@@ -18,6 +18,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/stream/ffmpeg", get(stream_ffmpeg))
         .route("/api/qr", get(crate::qr::matrix))
         .route("/api/offline/status", get(offline_status))
+        .route("/api/offline/engine", get(offline_engine))
         .route("/api/offline/install", post(crate::installer::route))
         .route("/api/bible-packs/status", get(crate::bible_packs::status))
         .route("/api/bible-packs/catalog", get(crate::bible_packs::catalog))
@@ -37,7 +38,8 @@ pub fn router() -> Router<Shared> {
         .route("/api/semantic-model/status", get(semantic_status))
         .route("/api/reranker-model/status", get(reranker_status))
         .route("/api/translate/languages", get(translate_languages))
-        .route("/api/service/import", post(service_import))
+        // A ProPresenter bundle or PowerPoint file, as base64 inside JSON.
+        .route("/api/service/import", post(service_import).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
         .route("/api/export", post(export))
         .route("/api/export/places", get(export_places))
         .route("/api/export/save", post(export_save).layer(axum::extract::DefaultBodyLimit::max(400 * 1024 * 1024)))
@@ -68,15 +70,14 @@ async fn forget_term(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Va
 }
 
 fn unprocessable(e: crate::import::ImportError) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    (axum::http::StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": e.0, "code": e.1 }))).into_response()
+    crate::util::error(axum::http::StatusCode::UNPROCESSABLE_ENTITY, e.1.unwrap_or("import_failed"), e.0)
 }
 
 use crate::util::{decode_b64, safe_file_name};
 
 async fn service_import(State(app): State<Shared>, Json(b): Json<Value>) -> axum::response::Response {
     use axum::response::IntoResponse;
-    use crate::import::{dedupe_image_layers, from_text, import_files, ImportError, Imported};
+    use crate::import::from_text;
     if let Some(t) = b["text"].as_str().filter(|t| !t.trim().is_empty()) {
         return Json(json!({ "ok": true, "format": "text", "blocks": from_text(t) })).into_response();
     }
@@ -91,8 +92,30 @@ async fn service_import(State(app): State<Shared>, Json(b): Json<Value>) -> axum
     // The request's base64 copy (up to 500 MB) isn't needed once decoded: freed before the
     // import unzips everything in it.
     drop(b);
+    import_bytes(&app, filename, data, companions).await
+}
+
+/// Imports a file's bytes the way `/api/service/import` does, answering with the same payload
+/// (also used for files that arrive in the cloud folder, inbox.rs).
+pub(crate) async fn import_bytes(app: &Shared, filename: String, data: Vec<u8>, companions: Vec<(String, Vec<u8>)>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    use crate::import::{dedupe_image_layers, import_files, ImportError, Imported};
     let assets = crate::propresenter::Assets::new(&app.cfg.app_data_dir);
-    let result = tokio::task::spawn_blocking(move || import_files(&filename, &data, &companions, &assets)).await.unwrap_or_else(|_| Err(ImportError("import failed".into(), None)));
+    let result = tokio::task::spawn_blocking(move || {
+        // Pictures go to disk here, and the page gets their addresses (propresenter::externalize).
+        import_files(&filename, &data, &companions, &assets).map(|r| match r {
+            Imported::Items { format, mut items, warnings } => {
+                items.iter_mut().for_each(|i| crate::propresenter::externalize(i, &assets));
+                Imported::Items { format, items, warnings }
+            }
+            Imported::Blocks { format, mut blocks, note, warnings } => {
+                blocks.iter_mut().for_each(|b| crate::propresenter::externalize(b, &assets));
+                Imported::Blocks { format, blocks, note, warnings }
+            }
+        })
+    })
+    .await
+    .unwrap_or_else(|_| Err(ImportError("import failed".into(), None)));
     match result {
         Ok(Imported::Items { format, mut items, warnings }) => {
             if items.is_empty() {
@@ -173,6 +196,40 @@ async fn offline_status(State(app): State<Shared>, Query(q): Query<std::collecti
         "model": model, "installed": installed, "needsUpdate": installed && version.as_deref() != Some(OFFLINE_VERSION),
         "modelPath": path, "installing": crate::installer::installing(model), "progress": crate::installer::progress(model), "approxMB": mb, "needed": needed,
         "engine": if model == "en" { crate::offline::engine_state() } else { "" },
+    }))
+}
+
+/// What this computer listens with, in one place for Settings: Whisper turbo where this computer is suited to it (its download,
+/// and whether it is ready: on a Mac, macOS prepares it for the Neural Engine, minutes; on a graphics card it loads in seconds),
+/// Nemotron otherwise and while Whisper isn't ready.
+async fn offline_engine(State(app): State<Shared>) -> Json<Value> {
+    let card = crate::offline::whisper_kind() == Some(crate::offline::WhisperKind::GraphicsCard);
+    // The download's size, and how long getting it ready usually takes, in seconds.
+    let (whisper_mb, prepare_secs): (u32, u32) = if card { (834, 30) } else { (640, 300) };
+    let suited = crate::offline::whisper_suited();
+    let dir = crate::offline::whisper_dir(&app);
+    let installed = crate::offline::whisper_present(&dir);
+    let state = crate::offline::whisper_state();
+    let nemotron = offline_present(&app, "en");
+    let (using, text) = if suited && installed && state == "ready" {
+        ("whisper", if card { "Whisper turbo on this computer's graphics card" } else { "Whisper turbo on this Mac's Neural Engine" })
+    } else if suited && installed && state != "failed" {
+        ("nemotron", if card {
+            "Getting Whisper turbo ready on the graphics card: usually under a minute. Start Listening begins as soon as it is ready."
+        } else {
+            "Getting Whisper turbo ready on this Mac: about 5 minutes, once, and again if macOS clears it. Kairo keeps working, and Start Listening begins as soon as it is ready."
+        })
+    } else if suited && installed {
+        ("nemotron", if card { "Whisper turbo couldn't start on this computer's graphics card: listening with Nemotron." } else { "Whisper turbo couldn't be prepared on this Mac: listening with Nemotron." })
+    } else if suited {
+        ("nemotron", if card { "Download Whisper turbo for the best listening on this computer." } else { "Download Whisper turbo for the best listening on this Mac." })
+    } else {
+        ("nemotron", "Nemotron")
+    };
+    Json(json!({
+        "suited": suited, "using": using, "text": text,
+        "whisper": { "installed": installed, "state": state, "since": crate::offline::whisper_since(), "installing": crate::installer::installing("whisper"), "progress": crate::installer::progress("whisper"), "approxMB": whisper_mb, "prepareSecs": prepare_secs },
+        "nemotron": { "installed": nemotron },
     }))
 }
 
@@ -276,17 +333,15 @@ async fn export(axum::extract::State(app): axum::extract::State<Shared>, Json(b)
         Some("verses") => (format!("KAIRO verses — {date}.txt"), list("verses").iter().map(|v| format!("{}  {}\n{}\n", s(v, "time"), s(v, "ref"), s(v, "text"))).collect::<Vec<_>>().join("\n").into_bytes()),
         Some("notes") => match sermon_notes(&app, &b, &date).await {
             Ok(x) => x,
-            Err(e) => return (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": e }))).into_response(),
+            Err(e) => return crate::util::error(axum::http::StatusCode::SERVICE_UNAVAILABLE, "unavailable", e),
         },
         _ => return crate::util::bad_request("Unknown export"),
     };
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
-        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "No home folder" }))).into_response();
-    };
-    let dir = std::path::PathBuf::from(home).join("Downloads");
+    let Some(home) = crate::util::home_dir() else { return no_home() };
+    let dir = home.join("Downloads");
     let name = safe_file_name(&filename);
     let written = crate::util::blocking(move || {
-        let _ = std::fs::create_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
         let file = crate::util::numbered_path(&dir, &name);
         std::fs::write(&file, data).map(|()| file)
     })
@@ -295,9 +350,9 @@ async fn export(axum::extract::State(app): axum::extract::State<Shared>, Json(b)
         Ok(Ok(file)) => file,
         Ok(Err(e)) => {
             eprintln!("[Export] failed: {e}");
-            return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response();
+            return crate::util::error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "write_failed", format!("The export couldn't be saved ({e})"));
         }
-        Err(e) => return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+        Err(e) => return crate::util::internal(e),
     };
     #[cfg(target_os = "macos")]
     {
@@ -308,20 +363,20 @@ async fn export(axum::extract::State(app): axum::extract::State<Shared>, Json(b)
 
 // ── Slide exports (PowerPoint, ProPresenter): saved where the operator chose, under the name they gave ──
 
-fn home_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
+fn no_home() -> axum::response::Response {
+    crate::util::error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "no_home_folder", "This computer's home folder can't be found.")
 }
 
-/// Where exports go unless the operator picks another folder (Documents/Kairo Exports, made if missing),
+/// Where exports go unless the operator picks another folder (Documents/Kairo/Exports, made if missing),
 /// and where ProPresenter keeps its media on this computer (a .probundle's pictures point there).
 async fn export_places() -> axum::response::Response {
     use axum::response::IntoResponse;
-    let Some(home) = home_dir() else {
-        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "No home folder" }))).into_response();
-    };
-    let exports = home.join("Documents").join("Kairo Exports");
+    let Some(home) = crate::util::home_dir() else { return no_home() };
+    let exports = crate::documents::exports(&home);
     let made = exports.clone();
-    let _ = crate::util::blocking(move || std::fs::create_dir_all(&made)).await;
+    if let Ok(Err(e)) = crate::util::blocking(move || std::fs::create_dir_all(&made)).await {
+        eprintln!("[Export] {} couldn't be made: {e}", exports.display());
+    }
     let media = home.join("Documents").join("ProPresenter").join("Media").join("Assets");
     Json(json!({ "exports": exports, "proMedia": media })).into_response()
 }
@@ -365,44 +420,36 @@ async fn export_save(Query(q): Query<SaveQuery>, body: axum::body::Bytes) -> axu
     use axum::response::IntoResponse;
     let path = match export_target(&q.dir, &q.name) {
         Ok(p) => p,
-        Err(e) => return (axum::http::StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        Err(e) => return crate::util::bad_request(e),
     };
     if path.exists() && !q.replace {
-        return (axum::http::StatusCode::CONFLICT, Json(json!({ "exists": true }))).into_response();
+        return crate::util::error_with(axum::http::StatusCode::CONFLICT, "exists", "A file with that name is already there.", json!({ "exists": true }));
     }
     let p = path.clone();
     match crate::util::blocking(move || {
         // Written beside, then moved into place: a half-written file never replaces a good one.
         let tmp = p.with_extension("kairo-part");
-        std::fs::write(&tmp, &body).and_then(|()| std::fs::rename(&tmp, &p))
+        std::fs::write(&tmp, &body).and_then(|()| std::fs::rename(&tmp, &p)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     })
     .await
     {
         Ok(Ok(())) => Json(json!({ "ok": true, "path": path })).into_response(),
-        Ok(Err(e)) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
-        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+        Ok(Err(e)) => crate::util::error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "write_failed", format!("The export couldn't be saved ({e})")),
+        Err(e) => crate::util::internal(e),
     }
 }
 
 /// Shows an exported file in Finder / Explorer (selected), or its folder elsewhere. Only a file of a kind
 /// the export writes.
 async fn export_reveal(Json(b): Json<Value>) -> axum::response::Response {
-    use axum::response::IntoResponse;
     let path = std::path::PathBuf::from(b["path"].as_str().unwrap_or(""));
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
     if !path.is_absolute() || !path.is_file() || !EXPORT_KINDS.contains(&ext.as_str()) {
-        return (axum::http::StatusCode::BAD_REQUEST, Json(json!({ "error": "That file can't be found." }))).into_response();
+        return crate::util::bad_request("That file can't be found.");
     }
-    #[cfg(target_os = "macos")]
-    let r = crate::proc::Command::new("open").arg("-R").arg(&path).spawn();
-    #[cfg(windows)]
-    let r = crate::proc::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
-    #[cfg(all(not(target_os = "macos"), not(windows)))]
-    let r = crate::proc::Command::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn();
-    match r {
-        Ok(_) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
-    }
+    crate::util::reveal(&path, "file")
 }
 
 #[cfg(test)]
@@ -441,4 +488,13 @@ async fn bundled_install() -> axum::response::Response {
 fn ndjson(lines: Vec<Value>) -> axum::response::Response {
     let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
     axum::response::Response::builder().header("content-type", "application/x-ndjson").body(axum::body::Body::from(body)).unwrap()
+}
+
+/// POST /api/pp-assets `{ dataUrl }`: a picture the page held inline, kept as a file; its address.
+/// Playlists saved before pictures went to disk are moved over with it on start (service.js).
+pub async fn picture_to_disk(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some(data_url) = b["dataUrl"].as_str().map(str::to_string) else { return Json(json!({ "ok": false })) };
+    let dir = app.cfg.app_data_dir.clone();
+    let url = tokio::task::spawn_blocking(move || crate::propresenter::Assets::new(&dir).put_data_url(&data_url)).await.ok().flatten();
+    Json(json!({ "ok": url.is_some(), "url": url }))
 }

@@ -70,6 +70,8 @@ pub struct Interpreter {
     sentence_at: Option<u64>,
     active: bool,
     song_live: bool,
+    /// The sound classifier hears singing: sung words are not an interpreter, whether or not a song slide is up yet.
+    singing: bool,
     /// Text heard during a turn that reads as the preacher's real words (a crowd's "Hallelujah"
     /// is no interpreter): kept, and handed back if the turn ends on his sentence.
     held: Vec<(String, bool)>,
@@ -111,6 +113,7 @@ impl Interpreter {
             sentence_at: None,
             active: false,
             song_live: false,
+            singing: false,
             held: Vec::new(),
             released: Vec::new(),
             lang: "en".into(),
@@ -137,8 +140,8 @@ impl Interpreter {
 
     /// A new listening session, in the service's spoken language.
     pub fn reset(&mut self, lang: &str) {
-        let (vad, known, song_live) = (self.vad.take(), self.known.take(), self.song_live);
-        *self = Interpreter { vad, known, song_live, lang: lang.to_lowercase(), ..Interpreter::load(Path::new("")) };
+        let (vad, known, song_live, singing) = (self.vad.take(), self.known.take(), self.song_live, self.singing);
+        *self = Interpreter { vad, known, song_live, singing, lang: lang.to_lowercase(), ..Interpreter::load(Path::new("")) };
         if let Some(v) = &self.vad {
             v.reset();
         }
@@ -157,6 +160,13 @@ impl Interpreter {
     pub fn set_song_live(&mut self, live: bool) -> Option<Change> {
         self.song_live = live;
         if live { self.end() } else { None }
+    }
+
+    /// The sound classifier hears singing (or no longer): while it does, no turn starts, and one under way ends. A song
+    /// found but not yet sent is sung with no song slide live, and its words read as another language (live, 27 Nov 2026).
+    pub fn set_singing(&mut self, singing: bool) -> Option<Change> {
+        self.singing = singing;
+        if singing { self.end() } else { None }
     }
 
     /// Moves the buckets to the audio clock's second (the ones passed are emptied).
@@ -204,7 +214,7 @@ impl Interpreter {
         }
         let (rate, voiced_ms) = self.window();
         let preacher_recent = self.sentence_at.is_some_and(|t| self.clock_ms.saturating_sub(t) <= PREACHER_RECENT_MS);
-        if self.known.is_some() && !self.song_live && preacher_recent && self.clock_ms >= self.quiet_until && voiced_ms >= START_VOICED_MS && rate < MAX_WORDS_PER_S {
+        if self.known.is_some() && !self.song_live && !self.singing && preacher_recent && self.clock_ms >= self.quiet_until && voiced_ms >= START_VOICED_MS && rate < MAX_WORDS_PER_S {
             self.active = true;
             return Some(Change::Started);
         }
@@ -339,6 +349,16 @@ mod tests {
         assert_eq!(i.speech_dropped(), Some(Change::Ended));
         assert!(!i.is_active());
         assert!(i.quiet_until > i.clock_ms);
+    }
+
+    #[test]
+    fn singing_ends_and_prevents_a_turn() {
+        let mut i = heard();
+        i.active = true;
+        assert_eq!(i.set_singing(true), Some(Change::Ended));
+        assert!(!i.is_active());
+        assert!(i.singing);
+        assert_eq!(i.set_singing(false), None);
     }
 
     #[test]

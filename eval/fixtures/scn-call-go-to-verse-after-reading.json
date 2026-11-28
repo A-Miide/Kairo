@@ -1,0 +1,35 @@
+{
+ "videoId": "scn-call-go-to-verse-after-reading",
+ "title": "Scenario: call-go-to-verse-after-reading",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "John chapter three verse sixteen"
+  },
+  {
+   "startMs": 2900,
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life"
+  },
+  {
+   "startMs": 13800,
+   "text": "go to verse seventeen"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  },
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 13800,
+   "verse": 17
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

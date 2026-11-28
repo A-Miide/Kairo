@@ -1,0 +1,311 @@
+//! How Whisper, which hears a whole stretch of audio at a time, is turned into the live text the detector reads.
+//!
+//! The same rules as the Neural Engine engine's (`whisper-speech/Sources/StreamPolicy/StreamPolicy.swift`), line for line, so
+//! both computers turn the same passes into the same text; the checks below are the Swift `policy-check` cases. Change both
+//! together.
+//!
+//! Every `HOP` seconds the audio since the buffer's start is transcribed whole. Words two passes in a row agree on are
+//! confirmed; what comes after is a tentative tail, shown at once so detection does not wait for it to settle. Confirmed
+//! words are fed back as the decoder's forced prefix, so the next pass cannot rewrite them. A chapter or verse number is held
+//! back from the tail until two passes agree on it: Whisper's first read of a number is often cut off mid-word and corrected a
+//! pass later ("Psalm 82.2" then "82, verse 6"). The buffer is cut after a finished sentence, or once it has run `CUT_AFTER`
+//! seconds.
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Segment {
+    pub words: Vec<String>,
+    pub start: f64,
+    pub end: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Output {
+    /// Sentences that ended, in order.
+    pub finals: Vec<String>,
+    /// The running text (confirmed words and the tail) when it changed.
+    pub interim: Option<String>,
+    /// Words of this pass that the buffer moved past (they are no longer in the forced prefix).
+    pub cut_words: usize,
+}
+
+/// Seconds of audio between passes.
+pub const HOP: f64 = 1.5;
+/// A buffer this long confirms all but its last segment, agreed or not.
+pub const MAX_BUFFER: f64 = 14.0;
+/// …and is cut at the last confirmed segment even without a sentence end.
+pub const CUT_AFTER: f64 = 14.0;
+/// Whisper hears 30 s at most: a buffer this long is finished and started over.
+pub const HARD_CUT: f64 = 25.0;
+/// With nothing new this long, what was heard is a finished sentence.
+pub const QUIET_FINAL: f64 = 2.5;
+
+#[derive(Default)]
+pub struct StreamPolicy {
+    pub buffer_start: f64,
+    /// Words confirmed in this buffer: the forced prefix of the next pass.
+    pub confirmed: Vec<String>,
+    done_in_buffer: usize,
+    previous: Option<Vec<String>>,
+    utterance: Vec<String>,
+    last_interim: String,
+    last_change: f64,
+}
+
+const NUMBER_WORDS: &[&str] = &[
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+    "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+    "eighty", "ninety", "hundred", "first", "second", "third", "fourth", "fifth",
+];
+
+pub fn norm(w: &str) -> String {
+    w.to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '\'').collect()
+}
+
+pub fn ends_sentence(w: &str) -> bool {
+    let t = w.trim_end_matches(['"', '”', '\'', '’']);
+    matches!(t.chars().last(), Some('.' | '?' | '!'))
+}
+
+pub fn is_number(w: &str) -> bool {
+    w.chars().any(|c| c.is_ascii_digit()) || NUMBER_WORDS.contains(&norm(w).as_str())
+}
+
+/// The tail up to its first number: that waits for a second pass to agree on it.
+fn holding_numbers(tail: &[String]) -> &[String] {
+    match tail.iter().position(|w| is_number(w)) {
+        Some(i) => &tail[..i],
+        None => tail,
+    }
+}
+
+impl StreamPolicy {
+    pub fn new() -> StreamPolicy {
+        StreamPolicy::default()
+    }
+
+    pub fn prefix(&self) -> String {
+        self.confirmed.join(" ")
+    }
+
+    /// A pass came back with fewer words than the last one although more audio has arrived: the model stopped right after the
+    /// forced prefix and the words it had heard a pass ago are gone. The caller decodes again from a shorter prefix.
+    pub fn shrank(&self, count: usize) -> bool {
+        match &self.previous {
+            Some(p) if !self.confirmed.is_empty() => count + 1 < p.len(),
+            _ => false,
+        }
+    }
+
+    /// Whether the audio window since `buffer_start` is worth transcribing at all.
+    pub fn worth_pass(&self, audio_end: f64, peak: f32) -> bool {
+        audio_end - self.buffer_start >= 0.5 && peak >= 0.003
+    }
+
+    /// One pass's result, heard at audio time `t` (seconds since the stream began). `segments` are the words with their
+    /// times relative to the window that was transcribed (which began at `buffer_start`).
+    pub fn apply(&mut self, segments: &[Segment], t: f64) -> Output {
+        let mut out = Output::default();
+        let words: Vec<String> = segments.iter().flat_map(|s| s.words.iter().cloned()).collect();
+        let mut agree = 0;
+        if let Some(prev) = &self.previous {
+            while agree < words.len() && agree < prev.len() && norm(&words[agree]) == norm(&prev[agree]) {
+                agree += 1;
+            }
+        }
+        if t - self.buffer_start > MAX_BUFFER && segments.len() >= 2 {
+            agree = agree.max(segments[..segments.len() - 1].iter().map(|s| s.words.len()).sum());
+        }
+        if agree > self.done_in_buffer {
+            for w in &words[self.done_in_buffer..agree] {
+                self.utterance.push(w.clone());
+                if ends_sentence(w) {
+                    out.finals.push(self.utterance.join(" "));
+                    self.utterance.clear();
+                }
+            }
+            self.done_in_buffer = agree;
+            self.confirmed = words[..agree].to_vec();
+        }
+        // Move the buffer on past the last segment wholly confirmed, at a sentence end or once it has run long.
+        let (mut cum, mut cut_words) = (0, 0);
+        let mut cut_at: Option<f64> = None;
+        let mut sentence_end = false;
+        for s in segments {
+            cum += s.words.len();
+            if cum <= self.done_in_buffer {
+                cut_at = Some(s.end);
+                cut_words = cum;
+                sentence_end = s.words.last().is_some_and(|w| ends_sentence(w));
+            }
+        }
+        let mut current = words.clone();
+        if let Some(c) = cut_at {
+            if c > 0.5 && (sentence_end || t - self.buffer_start > CUT_AFTER) {
+                self.buffer_start += c;
+                self.confirmed.drain(..cut_words.min(self.confirmed.len()));
+                current = words[cut_words..].to_vec();
+                self.done_in_buffer -= cut_words;
+                out.cut_words = cut_words;
+            }
+        }
+        self.previous = Some(current.clone());
+        let tail = &current[self.done_in_buffer.min(current.len())..];
+        let shown_words: Vec<String> = self.utterance.iter().cloned().chain(holding_numbers(tail).iter().cloned()).collect();
+        let shown = shown_words.join(" ");
+        if shown != self.last_interim {
+            self.last_change = t;
+            self.last_interim = shown.clone();
+            if !shown.is_empty() {
+                out.interim = Some(shown);
+            }
+        }
+        // A buffer that has run to Whisper's limit, or a long quiet: what was heard is finished, and the stream starts afresh.
+        if t - self.buffer_start > HARD_CUT || (!self.utterance.is_empty() && t - self.last_change >= QUIET_FINAL) {
+            let rest: Vec<String> = self.utterance.iter().cloned().chain(tail.iter().cloned()).collect();
+            if !rest.is_empty() {
+                out.finals.push(rest.join(" "));
+            }
+            // After a quiet the stream starts again where the words stopped changing, not now, so speech the model stopped
+            // short of is read afresh. A hard cut has read to its end, so it starts at now.
+            let quiet = t - self.buffer_start <= HARD_CUT;
+            let at = if quiet { self.buffer_start.max(self.last_change) } else { t };
+            self.restart(at);
+            if quiet {
+                self.last_change = t;
+            }
+        }
+        out
+    }
+
+    /// The audio ended: what is left, as a final.
+    pub fn finish(&mut self) -> Output {
+        let prev = self.previous.clone().unwrap_or_default();
+        let rest: Vec<String> =
+            self.utterance.iter().cloned().chain(prev[self.done_in_buffer.min(prev.len())..].iter().cloned()).collect();
+        let start = self.buffer_start;
+        self.restart(start);
+        Output { finals: if rest.is_empty() { vec![] } else { vec![rest.join(" ")] }, interim: None, cut_words: 0 }
+    }
+
+    /// Starts over at `t`: nothing confirmed, nothing waiting.
+    pub fn restart(&mut self, t: f64) {
+        self.buffer_start = t;
+        self.confirmed.clear();
+        self.done_in_buffer = 0;
+        self.previous = None;
+        self.utterance.clear();
+        self.last_interim.clear();
+        self.last_change = t;
+    }
+}
+
+// The Swift `policy-check` cases, the same inputs and the same expectations.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(text: &str, start: f64, end: f64) -> Segment {
+        Segment { words: text.split(' ').map(String::from).collect(), start, end }
+    }
+
+    #[test]
+    fn agreed_words_are_confirmed_and_the_tail_shows_at_once() {
+        let mut p = StreamPolicy::new();
+        let first = p.apply(&[seg("Turn to the book of", 0.0, 1.5)], 1.5);
+        assert_eq!(first.interim.as_deref(), Some("Turn to the book of"));
+        assert_eq!(p.prefix(), "");
+        let second = p.apply(&[seg("Turn to the book of Romans", 0.0, 3.0)], 3.0);
+        assert_eq!(p.prefix(), "Turn to the book of");
+        assert_eq!(second.interim.as_deref(), Some("Turn to the book of Romans"));
+    }
+
+    #[test]
+    fn a_number_waits_for_a_second_pass() {
+        let mut p = StreamPolicy::new();
+        let a0 = p.apply(&[seg("In Psalm 82.2", 0.0, 2.0)], 2.0);
+        assert_eq!(a0.interim.as_deref(), Some("In Psalm"));
+        let a = p.apply(&[seg("In Psalm 82, verse 6", 0.0, 3.5)], 3.5);
+        assert_eq!(a.interim, None);
+        assert_eq!(p.prefix(), "In Psalm");
+        let b = p.apply(&[seg("In Psalm 82, verse 6 Heaven", 0.0, 5.0)], 5.0);
+        assert_eq!(b.interim.as_deref(), Some("In Psalm 82, verse 6 Heaven"));
+    }
+
+    #[test]
+    fn a_finished_sentence_is_a_final_and_the_buffer_moves_past_it() {
+        let mut p = StreamPolicy::new();
+        let mut finals = vec![];
+        finals.extend(p.apply(&[seg("God is good.", 0.0, 1.5), seg("He is", 1.5, 3.0)], 3.0).finals);
+        finals.extend(p.apply(&[seg("God is good.", 0.0, 1.5), seg("He is faithful", 1.5, 4.5)], 4.5).finals);
+        finals.extend(p.apply(&[seg("God is good.", 0.0, 1.5), seg("He is faithful and", 1.5, 6.0)], 6.0).finals);
+        assert_eq!(finals, vec!["God is good."]);
+        assert!(p.buffer_start > 0.0);
+        assert!(!p.prefix().starts_with("God is good."));
+    }
+
+    #[test]
+    fn a_long_quiet_finishes_once_and_starts_afresh() {
+        let mut p = StreamPolicy::new();
+        let mut finals = vec![];
+        finals.extend(p.apply(&[seg("Amen", 0.0, 1.0)], 1.5).finals);
+        finals.extend(p.apply(&[seg("Amen", 0.0, 1.0)], 3.0).finals);
+        let mut t = 4.5;
+        while t <= 10.5 {
+            finals.extend(p.apply(&[], t).finals);
+            t += 1.5;
+        }
+        assert_eq!(finals, vec!["Amen"]);
+        assert_eq!(p.prefix(), "");
+    }
+
+    #[test]
+    fn a_shorter_pass_is_spotted() {
+        let mut p = StreamPolicy::new();
+        p.apply(&[seg("Now his older son was in the field and as he came near the house he heard music", 0.0, 6.0)], 6.0);
+        p.apply(&[seg("Now his older son was in the field and as he came near the house he heard music and dancing", 0.0, 7.5)], 7.5);
+        assert!(!p.shrank(19));
+        assert!(p.shrank(15));
+        assert!(!StreamPolicy::new().shrank(0));
+    }
+
+    #[test]
+    fn a_quiet_restart_keeps_the_audio_since_the_words_stopped() {
+        let mut p = StreamPolicy::new();
+        let s = [seg("There is joy before the angels of God", 0.0, 3.0)];
+        p.apply(&s, 3.0);
+        p.apply(&s, 4.5);
+        p.apply(&s, 6.0);
+        p.apply(&s, 7.5);
+        assert!(p.buffer_start <= 4.5 + 0.001, "got {}", p.buffer_start);
+    }
+
+    #[test]
+    fn a_buffer_at_the_limit_is_finished_and_restarted() {
+        let mut p = StreamPolicy::new();
+        let mut words = String::from("one");
+        let mut finals = vec![];
+        let mut t = 1.5;
+        while t <= 28.0 {
+            words += &format!(" w{}", t as i64);
+            finals.extend(p.apply(&[seg(&words, 0.0, t)], t).finals);
+            t += 1.5;
+        }
+        assert!(!finals.is_empty());
+        assert!(p.buffer_start < 28.0);
+    }
+
+    #[test]
+    fn finish_gives_what_is_left() {
+        let mut p = StreamPolicy::new();
+        p.apply(&[seg("Let us pray", 0.0, 2.0)], 2.0);
+        assert_eq!(p.finish().finals, vec!["Let us pray"]);
+    }
+
+    #[test]
+    fn silence_is_not_worth_a_pass() {
+        let p = StreamPolicy::new();
+        assert!(!p.worth_pass(3.0, 0.001));
+        assert!(!p.worth_pass(0.3, 0.5));
+        assert!(p.worth_pass(3.0, 0.2));
+    }
+}

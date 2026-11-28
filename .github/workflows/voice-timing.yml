@@ -12,7 +12,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Read the script, noting when each word starts
         shell: pwsh
         run: |
@@ -40,7 +40,7 @@ jobs:
           $words | Set-Content -Encoding utf8 timing.tsv
           "{0} words timed" -f $words.Count
           "{0:N1} min of audio" -f (([long]($words[-1] -split "`t")[1]) / 60000)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voice-timing
           path: |

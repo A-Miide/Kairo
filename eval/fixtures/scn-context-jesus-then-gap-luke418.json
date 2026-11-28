@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-context-jesus-then-gap-luke418",
+ "title": "Scenario: context-jesus-then-gap-luke418",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Jesus walked into the synagogue in Nazareth on the Sabbath day"
+  },
+  {
+   "startMs": 5300,
+   "text": "and the people there had known him since he was a boy, they had watched him grow up in that town and work with his hands and they thought they knew everything about him"
+  },
+  {
+   "startMs": 19800,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach the gospel to the poor"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Luke",
+   "chapter": 4,
+   "kind": "quote",
+   "startMs": 19800,
+   "verse": 18
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

@@ -209,7 +209,9 @@ pub fn restore(dir: &Path) -> bool {
 
 /// The rewrite isn't tried again in `dir`: the published encoder loaded where it didn't.
 pub fn decline(dir: &Path) {
-    let _ = std::fs::write(declined(dir), "");
+    if let Err(e) = std::fs::write(declined(dir), "") {
+        eprintln!("[Offline] {} couldn't be written, so the rewrite may be tried again: {e}", declined(dir).display());
+    }
 }
 
 /// Core ML compiles the model again at the next load: a few seconds on the CPU. (Not from tests:
@@ -219,7 +221,11 @@ fn forget_compiled() {
         return;
     }
     if let Some(home) = std::env::var_os("HOME") {
-        let _ = std::fs::remove_dir_all(Path::new(&home).join(COMPILED));
+        let compiled = Path::new(&home).join(COMPILED);
+        match std::fs::remove_dir_all(&compiled) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("[Offline] the compiled encoder {} couldn't be removed: {e}", compiled.display()),
+            _ => {}
+        }
     }
 }
 

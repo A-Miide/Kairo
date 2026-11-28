@@ -41,6 +41,12 @@ pub(crate) static READING_CUE: std::sync::LazyLock<regex::Regex> = std::sync::La
     regex::Regex::new(r"(?i)\b(go to|go from|turn to|turn with me|open (your bibles?|to)|let'?s read|let us read|read with me|read it together|we('re| are) reading|start(ing)? (from|at) verse|from verse)\b").unwrap()
 });
 
+/// …unless the preacher says he will not read it ("I'll just paraphrase it in Genesis forty one from verse thirty seven"):
+/// a verse that is summarised is not waited for through a digression (church PC, 25 Nov 2026).
+pub(crate) static PARAPHRASE_CUE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(paraphrase|summari[sz]e|i('ll| will) (just )?(skip|touch on)|won'?t (read|go through)|not (going )?to read)\b").unwrap()
+});
+
 impl Engine {
     /// Every candidate, before anything is decided: the called verse being read ends the wait; the
     /// digression's verse matched again keeps it going.
@@ -65,7 +71,8 @@ impl Engine {
         }
         if names_its_verse(method) {
             // A chapter named, then its verse, is a reading announced; otherwise the words say so.
-            let announced = method == Method::ContextCitation || READING_CUE.is_match(&self.t.words.recent(now, 15_000));
+            let recent = self.t.words.recent(now, 15_000);
+            let announced = (method == Method::ContextCitation || READING_CUE.is_match(&recent)) && !PARAPHRASE_CUE.is_match(&recent);
             self.called = announced.then_some(Called { verse: top, at: now, detour: None });
             return;
         }
@@ -98,6 +105,9 @@ impl Engine {
 
     /// After each final: the digression over, the called verse goes back up.
     pub(crate) fn maybe_return_to_called(&mut self, now: u64) {
+        if self.cfg.audit_off.iter().any(|o| o == "Detour") {
+            return; // the rule audit (scripts/eval/rule_audit.sh) switches it off to see what it earns
+        }
         let Some(called) = self.called else { return };
         if now.saturating_sub(called.at) > CHAPTER_NAMED_WAITS_MS {
             self.called = None;
@@ -128,5 +138,19 @@ impl Engine {
         back.twin_resolved = true;
         back.returning = true;
         self.decide(back, now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PARAPHRASE_CUE, READING_CUE};
+
+    #[test]
+    fn a_verse_the_preacher_will_paraphrase_is_not_a_reading() {
+        let said = "we have a long read here but I'll just paraphrase it in Genesis chapter forty one from verse thirty seven";
+        assert!(READING_CUE.is_match(said) && PARAPHRASE_CUE.is_match(said));
+        let reading = "let's read Genesis chapter forty one from verse thirty seven";
+        assert!(READING_CUE.is_match(reading) && !PARAPHRASE_CUE.is_match(reading));
+        assert!(PARAPHRASE_CUE.is_match("I will summarize Genesis forty one") && !PARAPHRASE_CUE.is_match("turn with me to Ezekiel twelve"));
     }
 }

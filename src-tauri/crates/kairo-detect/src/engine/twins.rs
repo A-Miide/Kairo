@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use kairo_bible::{VerseId, VerseRef};
 
 use super::core::{Engine, CONTEXT_WINDOW_MS, NAMED_PERSON_WINDOW_MS};
-use super::evidence::{meaningful_words, telling_words};
+use super::evidence::{meaningful_words, stem_lite, telling_words};
 use super::scoring::SAME_BOOK_WINDOW_MS;
 
 /// One verse's own words heard this many more times than the other's decides between them.
@@ -14,6 +14,8 @@ pub const TWIN_SPEECH_MARGIN: usize = 2;
 /// Twins sharing this much wording are offered together when nothing separates them.
 const TWIN_HOLD_MIN_SHARED: u32 = 3;
 const TWIN_DECISION_TTL_MS: u64 = 20_000;
+/// Parallel passages share at least this share of their meaningful words.
+const PARALLEL_PASSAGE_SHARE: f32 = 0.4;
 const TWINS_COMPARED: usize = 4;
 /// Speech this recent is what a twin decision weighs.
 const RECENT_SPEECH_MS: u64 = 6_000;
@@ -70,7 +72,13 @@ impl Engine {
         if self.cited_recently(v, now) || self.range.all.contains(&v) {
             return None;
         }
-        if let Some(t) = twins.iter().find(|t| self.cited_recently(t.verse, now)) {
+        // …except a verse just after the one up, the reading going on: Deuteronomy 28:12 up, "the LORD shall make thee
+        // the head, and not the tail" read is 28:13, not its look-alike 28:1 cited a minute before (church PC, 22 Nov 2026).
+        let reads_on = self.screen.up.is_some_and(|(up, at)| {
+            let (u, r) = (self.r(up), self.r(v));
+            u.book == r.book && u.chapter == r.chapter && r.verse > u.verse && r.verse <= u.verse + READ_ON_VERSES && now.saturating_sub(at) < SAME_BOOK_WINDOW_MS
+        });
+        if let Some(t) = twins.iter().find(|t| !reads_on && self.cited_recently(t.verse, now)) {
             self.note(|e| format!("twin {} of {} was cited", e.label(t.verse), e.label(v)));
             return Some(TwinOutcome::Switch(t.verse));
         }
@@ -113,7 +121,13 @@ impl Engine {
                     best = Some((TwinOutcome::Hold(t.verse), 0));
                 }
             } else if cand_only == 0 && twin_only == 0 {
-                if aff >= 2.0 && aff > cand_aff && self.passage_pointed_at(t.verse, now) {
+                if let Some(pick) = self.testament_pick(v, t.verse, now) {
+                    // Nothing in the words tells them apart and the talk is about Jesus: the New Testament one (Luke 4:18, not
+                    // Isaiah 61:1). The candidate itself stands when it is that one.
+                    if pick != v && !is_switch(&best) {
+                        best = Some((TwinOutcome::Switch(t.verse), 0));
+                    }
+                } else if aff >= 2.0 && aff > cand_aff && self.passage_pointed_at(t.verse, now) {
                     if !is_switch(&best) {
                         best = Some((TwinOutcome::Switch(t.verse), 0));
                     }
@@ -240,6 +254,22 @@ impl Engine {
         if self.decide(c, now) == super::types::Target::Screen {
             self.set_soft_range(before, now);   // its next verses held in case they're read on
         }
+    }
+
+    /// Of two look-alike verses, the one in the New Testament while Jesus was named in the last 45 s, when exactly one is.
+    fn testament_pick(&self, a: VerseId, b: VerseId, now: u64) -> Option<VerseId> {
+        let recent = self.jesus_at.is_some_and(|at| now.saturating_sub(at) < NAMED_PERSON_WINDOW_MS);
+        let (na, nb) = (self.r(a).book.is_new_testament(), self.r(b).book.is_new_testament());
+        if !recent || na == nb {
+            return None;
+        }
+        // Only for parallel passages, where the New Testament verse repeats the Old (Luke 4:18 and Isaiah 61:1 share half their
+        // words). Verses that merely look alike (Habakkuk 2:14 and Colossians 1:9 share a sixth) are not decided by who is named
+        // (Shiloh sermon, 26 Nov 2026: Colossians 1:9 went up for Habakkuk 2:14).
+        let words = |v: VerseId| -> HashSet<String> { meaningful_words(&self.match_text(v)).into_iter().map(|w| stem_lite(&w)).collect() };
+        let (wa, wb) = (words(a), words(b));
+        let shared = wa.intersection(&wb).count() as f32 / wa.union(&wb).count().max(1) as f32;
+        (shared >= PARALLEL_PASSAGE_SHARE).then(|| if na { a } else { b })
     }
 
     /// How strongly the sermon points at this verse's passage (0–3).

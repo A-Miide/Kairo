@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-monologue-patience",
+ "title": "Scenario: monologue-patience",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "some of us are tired of waiting on the promises of God"
+  },
+  {
+   "startMs": 5700,
+   "text": "but the Lord is not slack concerning his promise, as some men count slackness, but is longsuffering to us-ward"
+  },
+  {
+   "startMs": 14200,
+   "text": "he is never late, he is always on time"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "2 Peter",
+   "chapter": 3,
+   "kind": "quote",
+   "startMs": 5700,
+   "verse": 9
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

@@ -11,12 +11,7 @@
 //   air.
 'use strict';
 (function () {
-  function h(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
+  const h = window.KairoUI.el;
 
   // opts: { getSources(), getDevices(), getState() → {programId, mixed, hasOutputs, previewId},
   //         onProgram(id), onPreview(id), onPlaceholder(source, el), onAdd(el), grid: true|false, onGrid(on),

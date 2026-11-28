@@ -1,0 +1,78 @@
+10:12:05.489 screen direct Romans 8:28
+10:18:34.037 screen context-citation Mark 9:23
+10:18:35.773 screen direct Mark 9:23
+10:19:30.092 screen direct John 14:12
+10:21:58.429 screen stream Revelation 5:12
+10:22:25.397 screen direct Revelation 5:12
+10:23:38.233 screen context-citation Matthew 9:29
+10:23:39.210 screen direct Matthew 9:29
+10:27:49.103 screen direct Philippians 2:12
+10:28:34.919 screen direct James 2:14
+10:28:34.920 screen direct James 2:14, James 2:15, James 2:16, James 2:17, James 2:18
+10:28:42.231 screen direct James 2:15
+10:28:47.318 screen direct James 2:16
+10:28:59.009 screen direct James 2:17
+10:29:16.406 screen direct James 2:18
+10:29:31.464 screen direct-partial James 2:26
+10:32:40.307 screen stream Proverbs 3:27
+10:32:44.694 screen stream Proverbs 3:28
+10:32:56.443 screen direct 2 Corinthians 6:2
+10:34:00.351 screen context-citation Deuteronomy 28:1
+10:34:02.552 screen direct Deuteronomy 28:1, Deuteronomy 28:2, Deuteronomy 28:3, Deuteronomy 28:4, Deuteronomy 28:5, Deuteronomy 28:6
+10:34:14.874 screen direct Deuteronomy 28:2
+10:34:22.764 screen direct Deuteronomy 28:3
+10:34:24.354 screen fingerprint Deuteronomy 28:2
+10:34:29.417 screen stream Deuteronomy 28:3
+10:34:30.042 screen direct Deuteronomy 28:4
+10:34:39.521 screen direct Deuteronomy 28:5
+10:34:43.967 screen direct Deuteronomy 28:6
+10:34:54.602 screen direct-partial Deuteronomy 28:12
+10:35:09.803 screen stream Deuteronomy 28:13
+10:36:16.366 screen direct John 8:28
+10:36:16.367 screen direct John 8:28, John 8:29
+10:36:28.195 screen direct John 8:29
+10:37:10.132 screen direct Genesis 5:24
+10:37:17.990 screen direct Hebrews 11:5
+10:37:51.096 screen stream Amos 3:3
+10:39:40.774 screen direct Romans 4:17, Romans 4:18, Romans 4:19, Romans 4:20, Romans 4:21
+10:39:45.302 screen direct-partial Romans 4:20
+10:39:53.117 screen direct Romans 4:21
+10:40:38.493 screen fingerprint Romans 4:21
+10:41:05.913 screen direct Isaiah 43:13
+10:41:49.548 screen direct Matthew 5:36
+10:41:57.980 screen direct Mark 5:36
+10:42:33.242 screen context-citation Matthew 9:27
+10:42:34.996 screen direct Matthew 9:27
+10:42:38.986 screen direct Matthew 9:28
+10:42:46.883 screen direct Matthew 9:29
+10:43:29.331 screen direct John 11:39
+10:43:29.333 screen direct John 11:39, John 11:40, John 11:41, John 11:42, John 11:43, John 11:44, John 11:45
+10:44:57.787 screen direct Mark 9:23
+10:45:09.600 screen context-citation Matthew 8:8
+10:45:10.702 screen direct Matthew 8:8
+10:45:20.800 screen direct Matthew 8:9
+10:45:28.633 screen direct Matthew 8:10
+10:46:03.366 screen context-citation Matthew 8:30
+10:46:03.977 screen direct Matthew 8:30
+10:46:06.669 screen stream Matthew 8:13
+10:46:32.414 screen direct Matthew 15:25
+10:46:39.233 screen direct Matthew 15:26
+10:46:49.781 screen direct Matthew 15:27
+10:47:10.559 screen direct Matthew 15:28
+10:47:23.379 screen direct Isaiah 52:1
+10:47:28.420 screen stream Isaiah 53:1
+10:47:44.720 screen fingerprint Isaiah 53:1
+10:48:31.173 screen direct Luke 8:11
+10:48:38.464 screen direct Genesis 8:22
+10:49:00.356 screen direct Mark 11:23
+10:50:13.188 screen direct Matthew 8:26
+10:51:05.810 screen direct Romans 8:28
+10:51:23.709 screen direct Galatians 5:6
+10:51:56.147 screen direct Romans 10:10
+10:52:12.358 screen direct Luke 21:15
+10:53:10.668 screen direct Titus 1:15
+10:53:20.765 screen direct 1 Timothy 1:19
+10:53:52.675 screen direct 1 Timothy 3:9
+10:54:11.036 screen direct 1 Samuel 2:3
+10:54:51.393 screen direct Jeremiah 17:9, Jeremiah 17:10
+10:54:55.870 screen direct Jeremiah 17:10

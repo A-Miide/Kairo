@@ -253,6 +253,156 @@ S["turn-to-chapter-after-citation"] = [
 ]
 
 
+# ── Monologue: a preacher talking, a verse quoted in passing with no reference ────────────────────────────
+S["monologue-love-begotten"] = [
+    ("you see church God's love is not a feeling it is a decision", []),
+    ("it cost him everything, he gave his only begotten Son", [("quote", "John 3:16")]),
+    ("and that is why we can stand here today", []),
+]
+S["monologue-love-modern-words"] = [
+    ("think about how much God loves you", []),
+    ("he loved the world so much that he gave his one and only Son so that whoever believes in him will not perish but have eternal life", [("quote", "John 3:16")]),
+    ("that is the gospel in one sentence", []),
+]
+S["monologue-love-natural"] = [
+    ("God loved this world so much that he sent Jesus", [("quote", "John 3:16")]),
+    ("and everyone who believes in him gets to live forever", []),
+]
+S["monologue-patience"] = [
+    ("some of us are tired of waiting on the promises of God", []),
+    ("but the Lord is not slack concerning his promise, as some men count slackness, but is longsuffering to us-ward", [("quote", "2 Peter 3:9")]),
+    ("he is never late, he is always on time", []),
+]
+S["monologue-thoughts"] = [
+    ("so what do you do with the thoughts that keep you awake at night", []),
+    ("whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure, think on these things", [("quote", "Philippians 4:8")]),
+]
+S["monologue-no-verse"] = [
+    ("I want to talk to you about love tonight, real love, the kind that stays", []),
+    ("when your son is far away and you keep the light on, that is love", []),
+    ("and God keeps the light on for every one of us", []),
+]
+
+# ── Context: who is being talked about picks between look-alike verses ───────────────────────────────────
+S["context-jesus-luke418"] = [
+    ("Jesus walked into the synagogue in Nazareth on the Sabbath day", []),
+    ("and he stood up to read, and this is what he read", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach the gospel to the poor", [("quote", "Luke 4:18")]),
+]
+S["context-isaiah-isaiah61"] = [
+    ("the prophet Isaiah spoke about the coming Messiah hundreds of years before", []),
+    ("and this is what Isaiah said", []),
+    ("the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach good tidings unto the meek", [("quote", "Isaiah 61:1")]),
+]
+S["context-jesus-then-gap-luke418"] = [
+    ("Jesus walked into the synagogue in Nazareth on the Sabbath day", []),
+    ("and the people there had known him since he was a boy, they had watched him grow up in that town and work with his hands and they thought they knew everything about him", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach the gospel to the poor", [("quote", "Luke 4:18")]),
+]
+S["context-none-61-418"] = [
+    ("I want to talk about anointing tonight", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach the gospel to the poor", [("quote", "Luke 4:18")]),
+]
+
+# The words so far fit both look-alikes equally (the verses differ later): who is being talked about decides.
+S["context-jesus-partial-luke418"] = [
+    ("Jesus came to my mind last night when I was praying about my family", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach", [("quote", "Luke 4:18")]),
+]
+S["context-isaiah-partial-isaiah61"] = [
+    ("the prophet Isaiah spoke about the coming Messiah hundreds of years before and this is what Isaiah said", []),
+    ("the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach", [("quote", "Isaiah 61:1")]),
+]
+S["context-none-partial-61-418"] = [
+    ("I want to talk about anointing tonight", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach", []),
+]
+S["context-jesus-gap-partial-luke418"] = [
+    ("Jesus came to my mind last night when I was praying about my family", []),
+    ("and I thought about all the people who had walked with me through the years and how much they had given up for me and for this church and for this city and how little we ever say thank you", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach", [("quote", "Luke 4:18")]),
+]
+S["context-jesus-othername-partial-luke418"] = [
+    ("Jesus came to my mind last night and so did Peter and Paul", []),
+    ("the Spirit of the Lord is upon me, because he hath anointed me to preach", [("quote", "Luke 4:18")]),
+]
+
+# From the owner's report (26 Nov 2026): the verse quoted, then "the Apostle Peter in chapter five and verse eight" (2 Peter has no chapter 5).
+S["monologue-peter58-apostle"] = [
+    ("you know you have an enemy your adversary the devil walks around like a roaring lion seeking whom he may devour", [("quote", "1 Peter 5:8")]),
+    ("those are the words of the Apostle Peter in chapter five and verse eight", [("citation", "1 Peter 5:8")]),
+    ("who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after another", []),
+    ("no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours the battle is the Lord's", []),
+]
+S["monologue-atonement-1john2"] = [
+    ("Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever lived in the history of the world", [("quote", "1 John 2:2")]),
+    ("but oftentimes you ask someone to look at the cross and they only see a man dying", []),
+]
+S["monologue-peter58-one-run"] = [
+    ("you know you have an enemy your adversary, the devil walks around like a roaring lion seeking whom he may devour? Those are the words of the Apostle Peter in chapter five and verse eight Who is your Goliath? What what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after another? No one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours The battle is the Lord's", [("quote", "1 Peter 5:8")]),
+]
+# A book name that fits two books, and only one of them has the chapter: 2 Peter has three chapters, 2 John one.
+S["ambiguous-peter-chapter5"] = [
+    ("the Apostle Peter wrote in chapter five and verse eight, and listen to this", [("citation", "1 Peter 5:8")]),
+    ("be sober, be vigilant; because your adversary the devil, as a roaring lion, walketh about, seeking whom he may devour", []),
+]
+S["ambiguous-peter-chapter2"] = [
+    ("Peter says in chapter two and verse nine", []),
+    ("but ye are a chosen generation, a royal priesthood, an holy nation, a peculiar people", [("quote", "1 Peter 2:9")]),
+]
+S["ambiguous-john-chapter3-verse16"] = [
+    ("the Apostle John in chapter three and verse sixteen says", [("citation", "John 3:16")]),
+]
+# The chapter misheard: "thirty one" heard as "one" (identity clip, 25 Nov 2026); the words read are Deuteronomy 31:6.
+S["slip-chapter-deut31"] = [
+    ("Deuteronomy chapter one verse six he said fear not be strong", []),
+    ("for the Lord thy God, he it is that doth go with thee; he will not fail thee, nor forsake thee", [("quote", "Deuteronomy 31:6")]),
+]
+
+# Detector cases for how people really speak (26 Nov 2026): a verse said mid-sentence, the spoken "and" between
+# chapter and verse, ranges, a bare "verse N" after a chapter, and a number in plain talk that must not move the screen.
+S["call-midsentence-isaiah45"] = [
+    ("friends this morning we read in Isaiah forty five verse nineteen where God speaks plainly", [("citation", "Isaiah 45:19")]),
+    ("I have not spoken in secret, in a dark place of the earth: I said not unto the seed of Jacob, Seek ye me in vain", [("quote", "Isaiah 45:19")]),
+]
+S["call-and-between-isaiah45"] = [
+    ("Isaiah forty five and nineteen", [("citation", "Isaiah 45:19")]),
+]
+S["call-and-between-romans8"] = [
+    ("Romans eight and twenty eight", [("citation", "Romans 8:28")]),
+]
+S["call-and-between-psalm23"] = [
+    ("Psalm twenty three and four", [("citation", "Psalms 23:4")]),
+]
+S["call-range-john3"] = [
+    ("turn to John chapter three verses one to two", [("citation", "John 3:1-2")]),
+]
+S["call-number-in-plain-talk"] = [
+    ("John chapter three verse sixteen", [("citation", "John 3:16")]),
+    ("when I was nineteen we had forty five people in that little church and by verse of the second hour there were only twelve left", []),
+]
+S["call-two-quick-calls"] = [
+    ("Romans eight verse one, no wait, Romans eight verse twenty eight", [("citation", "Romans 8:1"), ("citation", "Romans 8:28")]),
+]
+
+
+# A verse called by its number once the reading of the one before has been heard (a bare "verse N" is a call only then).
+S["call-bare-verse-after-reading"] = [
+    ("John chapter three verse sixteen", [("citation", "John 3:16")]),
+    ("for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life", [("quote", "John 3:16")]),
+    ("verse seventeen", [("citation", "John 3:17")]),
+]
+S["call-verse-in-sentence-after-reading"] = [
+    ("John chapter three verse sixteen", [("citation", "John 3:16")]),
+    ("for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life", [("quote", "John 3:16")]),
+    ("and verse seventeen says that God sent not his Son into the world to condemn the world", [("citation", "John 3:17")]),
+]
+S["call-go-to-verse-after-reading"] = [
+    ("John chapter three verse sixteen", [("citation", "John 3:16")]),
+    ("for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life", [("quote", "John 3:16")]),
+    ("go to verse seventeen", [("citation", "John 3:17")]),
+]
+
 def answer(kind, ref, at):
     book, cv = ref.rsplit(" ", 1)
     c, v = cv.split(":")

@@ -71,3 +71,14 @@ fn a_correction_or_the_same_chapter_is_not_called_together() {
     assert_eq!(run(&[(0, "John three sixteen sorry Romans five eight")]).last().map(String::as_str), Some("Romans 5:8"));
     assert_eq!(run(&[(0, "John three sixteen and verse seventeen")]), ["John 3:16", "John 3:17"]);
 }
+
+// The preacher talking about one verse, then citing the next, is moving on, not listing: John 3:31 waited
+// for good behind 1 John 5:19, and "John five verse nineteen" re-heard as John 5:19 waited beside it
+// (dev build, 24 Nov 2026).
+#[test]
+fn a_verse_talked_about_then_another_cited_goes_up() {
+    let got = run(&[
+        (0, "But hear this say first John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one say he that is above is above what"),
+    ]);
+    assert_eq!(got, ["1 John 5:19", "John 3:31"]);
+}

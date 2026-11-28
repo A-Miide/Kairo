@@ -12,7 +12,7 @@
     if (sessionStorage.getItem('kairo-launched')) return;
     sessionStorage.setItem('kairo-launched', '1');
     if (localStorage.getItem('kairo-ftb')) localStorage.removeItem('kairo-ftb');
-  } catch {}
+  } catch {}   // no storage: nothing was faded either
 })();
 
 // ── Updates (Tauri only) ──────────────────────────────────────────────────
@@ -226,7 +226,7 @@ const REMOTE_ACTIONS = [
   { id: 'audio-stop',     label: 'Audio: stop',            run: () => window.KairoAudioLane?.stop({ fade: false }) },
   { id: 'audio-next',     label: 'Audio: next track',      run: () => window.KairoAudioLane?.next() },
   { id: 'audio-prev',     label: 'Audio: previous track',  run: () => window.KairoAudioLane?.prev() },
-  { id: 'overlays-off',    label: 'Overlays: turn all off', run: () => { fetch(`${SERVER}/api/overlays/clear`, { method: 'POST' }).catch(() => {}); } },
+  { id: 'overlays-off',    label: 'Overlays: turn all off', run: () => { fetch(`${SERVER}/api/overlays/clear`, { method: 'POST' }).catch(() => {}); } },   // problems.js reports a failed one
   { id: 'audio-fade-out', label: 'Audio: fade out and stop', run: () => window.KairoAudioLane?.fadeOut() },
   // Director mode (video_director.js). Each does nothing unless Director mode is on.
   { id: 'director-send',          label: 'Director: Send Preview to the screen', run: () => directorDo('send') },
@@ -265,47 +265,6 @@ function runRemoteAction(id) {
   else document.getElementById(action.btnId)?.click();
 }
 window.runRemoteAction = runRemoteAction;
-
-async function renderOscSettings() {
-  const enabled = document.getElementById('osc-enabled');
-  const port = document.getElementById('osc-port');
-  const status = document.getElementById('osc-status');
-  const list = document.getElementById('osc-addresses');
-  if (!enabled || !port) return;
-  enabled.checked = !!settings.oscEnabled;
-  port.value = settings.oscPort || 8765;
-  port.disabled = !enabled.checked;
-  if (list && !list.childElementCount) {
-    REMOTE_ACTIONS.forEach(a => {
-      const row = document.createElement('div');
-      row.className = 'dl-row';
-      row.innerHTML = `<code class="osc-address">/kairo/${escapeHtml(a.id)}</code><span class="dl-name">${escapeHtml(a.label)}</span>`;
-      list.appendChild(row);
-    });
-  }
-  if (!status) return;
-  if (!enabled.checked) { status.textContent = 'Off'; status.classList.remove('osc-error'); return; }
-  try {
-    const s = await (await fetch(`${SERVER}/api/osc/status`)).json();
-    status.textContent = s.error || (s.listening ? `Listening on UDP ${s.port}${s.last ? ` · last: ${s.last}` : ''}` : 'Starting…');
-    status.classList.toggle('osc-error', !!s.error);
-  } catch { status.textContent = ''; }
-}
-
-document.getElementById('osc-enabled')?.addEventListener('change', async (e) => {
-  settings.oscEnabled = e.target.checked;
-  await saveSettingsPatch({ oscEnabled: e.target.checked });
-  renderOscSettings();
-  setTimeout(renderOscSettings, 2500); // the server picks it up within 2 s
-});
-document.getElementById('osc-port')?.addEventListener('change', async (e) => {
-  const p = Math.round(Number(e.target.value));
-  if (!(p >= 1024 && p <= 65535)) { e.target.value = settings.oscPort || 8765; return; }
-  settings.oscPort = p;
-  await saveSettingsPatch({ oscPort: p });
-  setTimeout(renderOscSettings, 2500);
-});
-document.querySelector('.settings-nav-item[data-pane="shortcuts"]')?.addEventListener('click', () => renderOscSettings());
 
 function hotkeyFor(actionId) {
   const action = HOTKEY_ACTIONS.find(a => a.id === actionId);
@@ -405,12 +364,13 @@ document.addEventListener('keydown', (e) => {
   const action = HOTKEY_ACTIONS.find(a => hotkeyFor(a.id) === combo);
   if (!action) return;
   e.preventDefault();
+  // A held key steps once, not through the whole range.
+  if (e.repeat && (action.id === 'range-next' || action.id === 'output-back')) return;
   if (action.run) action.run();
   else document.getElementById(action.btnId)?.click();
 });
 
 renderHotkeysList();
-renderOscSettings();
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TRIGGERS — dispatch into the Timer tab (the server's Triggers (kairo-server library.rs), service.js)
@@ -456,7 +416,7 @@ registerActionHandler('clock-message', (msg) => window.KairoService?.onClockActi
   // The senders that draw the words themselves: NDI and Syphon/Spout, and DeckLink where output
   // windows can't be captured (Windows), which would otherwise play black (decklink.rs).
   const kinds = ['ndi', 'syphon'];
-  tauriInvoke('output_capture_supported').then((ok) => { if (!ok) { kinds.push('decklink'); window.KairoNativeOutputs.refresh(); } }).catch(() => {});
+  tauriInvoke('output_capture_supported').then((ok) => { if (!ok) { kinds.push('decklink'); window.KairoNativeOutputs.refresh(); } }).catch(kairoLogFailure('capture-support-failed'));
   function enabledNativeOutputs(kind) {
     return nativeOutputsOf(kind).filter(o => o.enabled);
   }
@@ -471,23 +431,23 @@ registerActionHandler('clock-message', (msg) => window.KairoService?.onClockActi
     // else (a video src, a plain http(s)/blob URL) clears: these senders draw pictures only.
     lastMediaDataUri = typeof dataUri === 'string' && /^data:image\/\w+;base64,/.test(dataUri) ? dataUri : null;
     for (const kind of kinds) {
-      for (const o of enabledNativeOutputs(kind)) tauriInvoke(`${kind}_update_media`, { id: o.id, imageBase64: mediaB64() }).catch(() => {});
+      for (const o of enabledNativeOutputs(kind)) tauriInvoke(`${kind}_update_media`, { id: o.id, imageBase64: mediaB64() }).catch(kairoLogFailure('native-push-failed', { kind, id: o.id, what: 'media' }));
     }
   };
   window.KairoNativeOutputs.pushTimer = function pushTimer(text) {
     lastTimerText = text || '';
     for (const kind of kinds) {
-      for (const o of enabledNativeOutputs(kind)) tauriInvoke(`${kind}_update_timer`, { id: o.id, text: lastTimerText }).catch(() => {});
+      for (const o of enabledNativeOutputs(kind)) tauriInvoke(`${kind}_update_timer`, { id: o.id, text: lastTimerText }).catch(kairoLogFailure('native-push-failed', { kind, id: o.id, what: 'timer' }));
     }
   };
   window.KairoNativeOutputs.pushToOne = function pushToOne(kind, id) {
     if (!kinds.includes(kind)) return; // DeckLink plays captured frames where windows can be captured
     const want = outputLayerMap()[id] || {};
     const layers = { bible: want.bible !== false, slide: want.slide !== false, media: want.media !== false, timer: want.timer !== false };
-    tauriInvoke(`${kind}_layers`, { id, layers }).catch(() => {});
-    tauriInvoke(`${kind}_update`, { id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(() => {});
-    tauriInvoke(`${kind}_update_media`, { id, imageBase64: mediaB64() }).catch(() => {});
-    tauriInvoke(`${kind}_update_timer`, { id, text: lastTimerText }).catch(() => {});
+    tauriInvoke(`${kind}_layers`, { id, layers }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'layers' }));
+    tauriInvoke(`${kind}_update`, { id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'words' }));
+    tauriInvoke(`${kind}_update_media`, { id, imageBase64: mediaB64() }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'media' }));
+    tauriInvoke(`${kind}_update_timer`, { id, text: lastTimerText }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'timer' }));
   };
   // A switch changed in Output Control: every running native output catches up (app_outputs.js applyOutputLayers).
   window.KairoNativeOutputs.refresh = function refresh() {
@@ -511,7 +471,7 @@ registerActionHandler('clock-message', (msg) => window.KairoService?.onClockActi
     // Each output's _update is a no-op if that specific instance isn't running.
     for (const kind of kinds) {
       for (const o of enabledNativeOutputs(kind)) {
-        tauriInvoke(`${kind}_update`, { id: o.id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(() => {});
+        tauriInvoke(`${kind}_update`, { id: o.id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(kairoLogFailure('native-push-failed', { kind, id: o.id, what: 'words' }));
       }
     }
   }
@@ -590,7 +550,7 @@ registerActionHandler('clock-message', (msg) => window.KairoService?.onClockActi
       });
     }
     await refreshDisplayStatus();
-    if (settingsLoaded && autoResumeDone && typeof reconcileDisplayWindows === 'function') reconcileDisplayWindows().catch(() => {});
+    if (settingsLoaded && autoResumeDone && typeof reconcileDisplayWindows === 'function') reconcileDisplayWindows().catch(kairoLogFailure('display-reconcile-failed'));
     const connected = cachedScreens.length > 1;
     // List-row dot/text (renderOutputsList, always present once the
     // Outputs pane has rendered at least once).
@@ -642,7 +602,7 @@ async function bootstrapStartup() {
   const finish = () => {
     if (overlay) { overlay.classList.add('done'); setTimeout(() => overlay.remove(), 500); }
     // How long the splash stayed up, so a slow start can be read from the log.
-    try { window.kairoLog && window.kairoLog('startup-splash', { ms: Date.now() - startedAt }); } catch {}
+    window.kairoLog?.('startup-splash', { ms: Date.now() - startedAt });
   };
   // Hard safety valve — never keep the overlay up longer than 90s.
   const safety = setTimeout(finish, 90000);
@@ -667,16 +627,30 @@ async function bootstrapStartup() {
     try {
       const s = await fetchServerSettings();
       engine = (s.speechEngine || 'deepgram').toLowerCase();
-    } catch {}
+    } catch (err) { kairoLogFailure('startup-settings-failed')(err); }   // starts as Deepgram; Start says what's missing
 
     if (engine === 'offline' || engine === 'browser') {
       try {
         // The model the spoken language runs on: English, or the other-
         // languages one (server's /api/offline/status reports which).
         const needed = (await (await fetch(`${SERVER}/api/offline/status`)).json()).needed === 'multi' ? 'multi' : 'en';
+        // A computer suited to Whisper turbo downloads that one model for English (the server says which; other languages stay with Nemotron).
+        const eng = await (await fetch(`${SERVER}/api/offline/engine`)).json().catch(() => null);
+        if (eng?.suited && needed === 'en') {
+          if (!eng.whisper.installed) {
+            fetch(`${SERVER}/api/offline/install?model=whisper`, { method: 'POST' }).catch(kairoLogFailure('offline-install-failed', { model: 'whisper' }));
+            for (let i = 0; i < 600; i++) {
+              await new Promise(r => setTimeout(r, 1000));
+              const e2 = await (await fetch(`${SERVER}/api/offline/engine`)).json().catch(() => ({}));
+              if (e2.whisper?.installed) break;
+              if (i >= 3 && e2.whisper?.installing === false) break;
+            }
+          }
+          return;
+        }
         const st = await (await fetch(`${SERVER}/api/offline/status?model=${needed}`)).json();
         if (!st.installed) {
-          fetch(`${SERVER}/api/offline/install?model=${needed}`, { method: 'POST' }).catch(() => {});
+          fetch(`${SERVER}/api/offline/install?model=${needed}`, { method: 'POST' }).catch(kairoLogFailure('offline-install-failed', { model: needed }));
           for (let i = 0; i < 600; i++) {          // up to ~10 min — the offline (sherpa-onnx) model is a sizable download
             await new Promise(r => setTimeout(r, 1000));
             const s2 = await (await fetch(`${SERVER}/api/offline/status?model=${needed}`)).json().catch(() => ({}));
@@ -733,7 +707,7 @@ wireRangeSliders();
   // returns. No-ops harmlessly outside Tauri (plain-browser dev).
   setTimeout(() => {
     const inv = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
-    inv?.('signal_main_ready').catch(() => {});
+    inv?.('signal_main_ready').catch(kairoLogFailure('signal-ready-failed'));   // Rust shows the window after 12 s anyway
   }, 50);
 })();
 

@@ -74,6 +74,8 @@ fn filler(w: &str) -> bool {
 const PASSING_READS_ON: u32 = 3;
 /// Words that make a number after them a verse called ("goes to twenty three").
 const LEAD_IN: &[&str] = &["to", "at", "from"];
+/// "…5:18" then "to 20" this soon after the citation is the passage's end.
+const CITED_RANGE_END_MS: u64 = 6_000;
 /// …as far as this from the verse being read.
 const LED_NUMBER_REACH: i64 = 5;
 
@@ -106,7 +108,10 @@ impl Engine {
             return;
         }
         let verse = self.r(up).verse as i64 + if back { -1 } else { 1 };
-        if let Some(v) = self.verse_in_chapter(up, verse) {
+        // After a chapter's last verse, the next chapter's first (the next book's after its last
+        // chapter); nothing after Revelation 22:21.
+        let next_in_order = || (!back).then(|| VerseId(up.0 + 1)).filter(|v| (v.0 as usize) < self.k.corpus.len());
+        if let Some(v) = self.verse_in_chapter(up, verse).or_else(next_in_order) {
             if back {
                 self.jump_range_to(v, now);
             }
@@ -153,6 +158,20 @@ impl Engine {
             return false;
         }
         self.throttle.bare_number_at = now;
+        // "2 Samuel chapter 5:18" then "to 20" after a pause: the passage's end, not a jump to verse 20
+        // (Oyedepo, held-out replay). The verse cited stays up; the passage reads on from it.
+        let just_cited = self.screen.last_detected.is_some_and(|(v, at, m)| v == base && matches!(m, Method::Direct | Method::ContextCitation) && now.saturating_sub(at) < CITED_RANGE_END_MS);
+        // Only "to 20" said on its own: "…and then it goes to twelve" still reads on to verse 12.
+        let to_alone = before == Some("to") && words[..at - 1].iter().all(|w| filler(w));
+        if to_alone && just_cited && step > 0 {
+            let first = self.r(base).verse as i64;
+            let verses: Vec<VerseId> = (first..=num.value).filter_map(|n| self.verse_in_chapter(base, n)).collect();
+            if verses.len() > 1 {
+                self.set_range(verses.clone(), now);
+                self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Screen), now);
+            }
+            return true;
+        }
         if !self.range.queue.is_empty() && self.range_is_up() && step == 1 {
             self.request_range_advance("the next verse number", now);
             return true;
@@ -219,6 +238,11 @@ impl Engine {
     /// "verse N" in speech still in progress (never a bare number there: an
     /// outline's "number two?" isn't a verse).
     pub(crate) fn interim_partial(&mut self, text: &str, now: u64) {
+        self.try_book_verse(now);
+        self.retry_bare_fit(now, false);
+        if self.book_named_without_chapter(text, now) {
+            return;
+        }
         let Some(p) = self.k.partials(self.cfg.lang).resolve(text, self.verse_call_context(now), false) else { return };
         let p = self.chapter_said_before(p, text, now);
         let p = self.announced_instead(p, text);
@@ -253,6 +277,11 @@ impl Engine {
     /// words ("Psalm twenty two will read twenty seven and twenty eight." in one final).
     pub(crate) fn chapter_named_now(&self, now: u64) -> bool {
         self.chapter_pending.as_ref().is_some_and(|p| p.at == now)
+    }
+
+    /// A chapter named lately still waiting for its verse.
+    pub(crate) fn chapter_still_waiting(&self, now: u64) -> bool {
+        self.chapter_pending.as_ref().is_some_and(|p| now.saturating_sub(p.at) <= NEXT_NUMBER_WITHIN_MS)
     }
 
     pub(crate) fn pending_chapter_numbers(&mut self, now: u64) -> bool {
@@ -312,6 +341,11 @@ impl Engine {
             }
             let Some(a) = number(i) else { continue };
             let mut end = i + a.consumed;
+            // A number with "verse" after it is the chapter of the next citation, its book lost: "Proverbs eighteen …
+            // [Deuteronomy thirty] one verse six" isn't Proverbs 18:1 (dev build, 24 Nov 2026).
+            if matches!(words.get(end).copied(), Some("verse" | "verses" | "chapter" | "chapters")) {
+                return None;
+            }
             let mut b = None;
             if matches!(words.get(end).copied(), Some("and" | "to" | "through" | "thru" | "till" | "until")) {
                 if let Some(n) = number(end + 1) {
@@ -568,6 +602,9 @@ impl Engine {
 
     /// "verse N" (or "verses 3 to 5") in a final, against the passage being read.
     pub(crate) fn final_partial(&mut self, text: &str, prev: Option<&(String, u64)>, now: u64) -> bool {
+        if self.book_named_without_chapter(text, now) {
+            return true;
+        }
         if self.announces_different_book(text, prev.cloned(), now) {
             return false;
         }

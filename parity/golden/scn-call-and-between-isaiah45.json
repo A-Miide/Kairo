@@ -1,0 +1,26 @@
+{
+ "source": "scn-call-and-between-isaiah45",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Isaiah forty five and nineteen",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Isaiah forty five and",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Isaiah forty five and nineteen",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

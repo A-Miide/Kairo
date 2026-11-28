@@ -1,0 +1,79 @@
+{
+ "source": "scn-monologue-patience",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "some of us are tired of waiting on the promises of God",
+   "audioMs": 0
+  },
+  {
+   "text": "but the Lord is not slack concerning his promise, as some men count slackness, but is longsuffering to us-ward",
+   "audioMs": 5700
+  },
+  {
+   "text": "he is never late, he is always on time",
+   "audioMs": 14200
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "some of us are",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "some of us are tired of waiting on",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "some of us are tired of waiting on the promises of God",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "but the Lord is",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but the Lord is not slack concerning his",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but the Lord is not slack concerning his promise, as some men",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but the Lord is not slack concerning his promise, as some men count slackness, but is",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but the Lord is not slack concerning his promise, as some men count slackness, but is longsuffering to us-ward",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "he is never late,",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "he is never late, he is always on",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "he is never late, he is always on time",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

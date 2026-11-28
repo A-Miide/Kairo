@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-ambiguous-john-chapter3-verse16",
+ "title": "Scenario: ambiguous-john-chapter3-verse16",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the Apostle John in chapter three and verse sixteen says"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

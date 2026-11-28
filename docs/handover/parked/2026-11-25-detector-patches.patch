@@ -1,0 +1,440 @@
+--- a/src-tauri/crates/kairo-detect/src/engine/decide.rs
++++ b/src-tauri/crates/kairo-detect/src/engine/decide.rs
+@@ -35,6 +35,10 @@
+ const LATE_CORROBORATION_WINDOW_MS: u64 = 20_000;
+ /// A partial quote corroborates another method only with half the verse heard in order.
+ pub const CORROBORATING_QUOTE_COVERAGE: f32 = 0.5;
++/// …or two fifths, on wording this identifying (`distinctive_wording`). Said loosely, "because Christ has redeemed
++/// us from the… curse" left Galatians 3:13 held by two methods for 14 s (live dev build, 25 Nov 2026). Common
++/// wording stays at half: "my blood which is shed for", in three Gospels, put Luke 22:20 up for Matthew 26:28.
++const CORROBORATING_QUOTE_COVERAGE_DISTINCTIVE: f32 = 0.4;
+ /// A near-complete quote is the verse being said; the on-screen comparison doesn't apply.
+ const ON_SCREEN_GUARD_MAX_COVERAGE: f32 = 0.8;
+ /// How long a book just named, numbers still to come, holds back readings of other books.
+@@ -51,6 +55,11 @@
+ /// dropped offers: 12 of 13 real at or above, 3 of 16 below.
+ const DISTINCTIVE_WORDING_IDF: f32 = 14.5;
+ 
++/// How much of a verse a partial quote must cover to be a second opinion for another method.
++fn quote_coverage_to_vouch(distinctive: bool) -> f32 {
++    if distinctive { CORROBORATING_QUOTE_COVERAGE_DISTINCTIVE } else { CORROBORATING_QUOTE_COVERAGE }
++}
++
+ fn distinctive_wording(c: &Candidate) -> bool {
+     let e = &c.evidence;
+     let weight = match c.method {
+@@ -194,7 +203,7 @@
+         let corroborated = self.ledger.corroborated(r, c.method);
+         let decided = scoring::target(s.total, c.method, corroborated, s.very_high);
+         let second_opinion = (decided != Target::Drop || continuity)
+-            && !(c.method == Method::Verbatim && c.evidence.similarity.unwrap_or(0.0) < CORROBORATING_QUOTE_COVERAGE);
++            && !(c.method == Method::Verbatim && c.evidence.similarity.unwrap_or(0.0) < quote_coverage_to_vouch(distinctive_wording(&c)));
+         let evidence = c.source.as_deref().map(|s| self.evidence_key(top, s));
+         self.ledger.record_evidence(r, c.method, now, second_opinion, evidence);
+ 
+--- a/src-tauri/crates/kairo-detect/src/engine/paths.rs
++++ b/src-tauri/crates/kairo-detect/src/engine/paths.rs
+@@ -281,9 +281,10 @@
+             let behind = |v: VerseId| self.behind_up(v);
+             self.verbatim_batch(&texts, VERBATIM_MIN_WORDS, |v| rescan && behind(v))
+         };
+-        // Nothing certain word for word, and the words have settled: what the search box would find, the
+-        // verse's words in its order with gaps allowed.
+-        if !rescan && self.t.interim.is_empty() && !results.iter().any(certain) {
++        // Nothing certain word for word: what the search box would find, the verse's words in its order with gaps
++        // allowed. On the live words too, not only once they settle: John 11:40 went up 5 s sooner on the live
++        // Enough is Enough run (25 Nov 2026); only settled words are sent on it alone (unique_phrase).
++        if !rescan && !results.iter().any(certain) {
+             let in_order = verbatim_in_order(&self.k.lexicon, text, VERBATIM_MIN_WORDS, VERBATIM_LIMIT);
+             if let Some(c) = self.unique_phrase(&in_order, text) {
+                 self.decide(c, now);
+@@ -613,7 +614,10 @@
+         let pointed_at = self.passage_pointed_at(lead.verse, now);
+         // …or no aligned word identifies anything: "and all those things … has been" (a
+         // YouTube ad) lined up with Isaiah 66:2 on everyday words (dev build 2026-10-21).
+-        let light = lead.peak_idf < STREAM_MIN_PEAK_IDF || (!pointed_at && lead.distinct_peak_idf < STREAM_MIN_PEAK_IDF);
++        // Not when its book and verse number were just said: "genes six one from verse twenty six… let us make man
++        // in our own image" is all everyday words, and Genesis 1:26 (dev build, 25 Nov 2026).
++        let numbered = self.book_and_verse_number_said(lead.verse, now);
++        let light = !numbered && (lead.peak_idf < STREAM_MIN_PEAK_IDF || (!pointed_at && lead.distinct_peak_idf < STREAM_MIN_PEAK_IDF));
+         // The passage in play excuses few weighty words, never none: an announced passage lasts 40 minutes.
+         // What was just said is the verse's own words, nearly all of them, in order: "the joy of the
+         // LORD is your strength" has two weighty words but nothing else it could be (path audit).
+@@ -689,6 +693,18 @@
+             }
+         }
+         out
++    }
++
++    /// Its book and its verse number were both just said, the chapter misheard or missing: "genes six one from
++    /// verse twenty six… let us make man" is Genesis 1:26 (dev build, 25 Nov 2026).
++    pub(crate) fn book_and_verse_number_said(&self, v: VerseId, now: u64) -> bool {
++        let r = self.r(v);
++        if !self.verse_numbers_said(now).contains(&r.verse) {
++            return false;
++        }
++        // Named as a book, or cited with numbers however misheard ("genes" is an everyday word as a name alone).
++        let recent = self.t.words.recent(now, VERSE_NUMBER_SAID_MS);
++        book_mentions(&recent, self.k.books, self.cfg.lang).contains(&r.book) || self.parse(&recent, now).iter().any(|c| c.book == r.book)
+     }
+ 
+     /// One of the two verses before `v` was just read word for word: "Again a message came to me
+--- a/src-tauri/crates/kairo-detect/src/engine/twins.rs
++++ b/src-tauri/crates/kairo-detect/src/engine/twins.rs
+@@ -307,7 +307,9 @@
+                 return true;
+             }
+         }
+-        self.in_announced_passage(r.book, r.chapter) || self.sermon.iter().any(|c| c.named && c.book == r.book && c.chapter == Some(r.chapter) && now.saturating_sub(c.at) < CONTEXT_WINDOW_MS)
++        self.in_announced_passage(r.book, r.chapter)
++            || self.sermon.iter().any(|c| c.named && c.book == r.book && c.chapter == Some(r.chapter) && now.saturating_sub(c.at) < CONTEXT_WINDOW_MS)
++            || self.book_and_verse_number_said(v, now)
+     }
+ 
+     /// A text match explained by the passage in play: its twin (or a chapter
+--- a/src-tauri/crates/kairo-detect/src/engine/citations.rs
++++ b/src-tauri/crates/kairo-detect/src/engine/citations.rs
+@@ -122,9 +122,14 @@
+     !w.is_empty() && (is_number_word(&w) || w == "hundred" || DANGLING.contains(&w.as_str()))
+ }
+ 
+-/// The interim stops on a word that carries a citation on to where it ends ("nineteen to…").
++/// The interim stops on a word that carries a citation on to where it ends ("nineteen to…"), or says its
++/// numbers aren't done ("…six one from [verse]": the verse is still to come, and the first numbers may not
++/// have been chapter and verse at all; "Genesis one" heard as "genes six one" put Genesis 6:1 up, dev build
++/// 25 Nov 2026).
+ fn ends_on_range_word(text: &str) -> bool {
+-    matches!(last_raw_word(text).to_lowercase().as_str(), "to" | "through" | "thru" | "and" | "till" | "until")
++    let words: Vec<String> = text.split_whitespace().rev().take(2).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
++    let (last, before) = (words.first().map_or("", String::as_str), words.get(1).map_or("", String::as_str));
++    matches!(last, "to" | "through" | "thru" | "and" | "till" | "until" | "from") || (matches!(last, "verse" | "verses") && before == "from")
+ }
+ 
+ /// A number at the end whose own sound can still grow ("seven…teen"), in the service's
+@@ -406,7 +411,7 @@
+         self.references(text, true, sent_from_interim, now)
+     }
+ 
+-    fn parse(&self, text: &str, now: u64) -> Vec<Citation> {
++    pub(crate) fn parse(&self, text: &str, now: u64) -> Vec<Citation> {
+         // The preacher asking the room and answering: "Daniel chapter what? Chapter six".
+         static ASKED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| re(r"(?i)\b(chapter|verse)\s+what\W*\s+(chapter|verse)\b"));
+         let text = ASKED.replace_all(text, "$2");
+@@ -1018,6 +1023,21 @@
+                     self.screen.last_citation = Some((v, at, b.words_from));
+                 }
+             }
++        }
++    }
++
++    /// `text` up to where another book is named or cited after `book`'s own mention.
++    fn words_before_another_book(&self, text: &str, book: Book, now: u64) -> String {
++        let words: Vec<&str> = text.split_whitespace().collect();
++        let other = |i: usize| {
++            let two = words[i..(i + 2).min(words.len())].join(" ");
++            book_mentions(&two, self.k.books, self.cfg.lang).iter().any(|b| *b != book)
++                || (i + 1 < words.len() && self.parse(&words[i..(i + 4).min(words.len())].join(" "), now).iter().any(|c| c.book != book))
++        };
++        let start = words.iter().position(|w| book_mentions(w, self.k.books, self.cfg.lang).contains(&book)).map_or(0, |i| i + 1);
++        match (start..words.len()).find(|&i| other(i)) {
++            Some(cut) => words[..cut].join(" "),
++            None => text.to_string(),
+         }
+     }
+ 
+@@ -1080,7 +1100,10 @@
+             self.note(|_| format!("chapter {} of {} is waiting, but the reading context moved on", pending.chapter, pending.book.name()));
+             return false;
+         }
+-        let since = self.t.words.text(pending.from..self.t.words.end());
++        // Only the words before the next book named: those after it are that book's. "Proverbs eighteen… they are safe
++        // and protected, Deuteronomy chapter one verse six… be strong" put Proverbs 18:10 up on "strong" from the
++        // verse after (dev build, 25 Nov 2026).
++        let since = self.words_before_another_book(&self.t.words.text(pending.from..self.t.words.end()), pending.book, now);
+         // The chapter named, and the reading starts at verse 1 word for word ("Psalm one forty nine…
+         // Praise ye the LORD. Sing…"): its first words in order are enough, as they are for reading on
+         // (ranges.rs advance_range_on_next_opening); its rarer words came five seconds in.
+@@ -1095,8 +1118,13 @@
+             return true;
+         }
+         if !is_final {
+-            let found = self.chapter_callout(pending.book, pending.chapter as u32, &since);
+-            return found.is_some_and(|v| self.send_chapter_keyword(pending.book, pending.chapter as u32, v, true, now));
++            if let Some(v) = self.chapter_callout(pending.book, pending.chapter as u32, &since) {
++                return self.send_chapter_keyword(pending.book, pending.chapter as u32, v, true, now);
++            }
++            // The verse's own words in the live words too, not only once the sentence ends: the Mac engine ran
++            // "Proverbs eighteen… a righteous run to me and they are safe" on for 14 s (dev build, 25 Nov 2026).
++            let accumulated = last_n_words(&since, CHAPTER_PENDING_TEXT_MAX_WORDS);
++            return self.chapter_by_keywords(pending.book, pending.chapter as u32, &accumulated).is_some_and(|(v, explicit)| self.send_chapter_keyword(pending.book, pending.chapter as u32, v, explicit, now));
+         }
+         let accumulated = last_n_words(&since, CHAPTER_PENDING_TEXT_MAX_WORDS);
+         match self.chapter_by_keywords(pending.book, pending.chapter as u32, &accumulated) {
+@@ -1164,7 +1192,17 @@
+             if !waiting && !other_waiting && self.chapter_resolved_for != Some((book, ch)) {
+                 self.chapter_pending = Some(ChapterPending { book, chapter: ch, from: self.said_at(book, text), at: now });
+             }
+-            self.send_quoted(book, ch, text, now);
++            if self.send_quoted(book, ch, text, now) {
++                return;
++            }
++            // The verse's own words said after the chapter, before any other book: "Proverbs eighteen… a righteous run
++            // to me and they are safe" went up 14 s late, on the final (dev build, 25 Nov 2026).
++            if !other_waiting {
++                let said = self.words_before_another_book(text, book, now);
++                if let Some((v, explicit)) = self.chapter_by_keywords(book, chapter, &said) {
++                    self.send_chapter_keyword(book, chapter, v, explicit, now);
++                }
++            }
+             return;
+         }
+         if self.send_quoted(book, ch, text, now) {
+--- a/src-tauri/crates/kairo-detect/tests/dev_build_24nov.rs
++++ b/src-tauri/crates/kairo-detect/tests/dev_build_24nov.rs
+@@ -110,3 +110,26 @@
+     assert!(pos("Philippians 2:10").is_some(), "{d:?}");
+     assert!(pos("Philippians 2:10") < pos("Jeremiah 17:7"), "{d:?}");
+ }
++
++const RUN4: &str = include_str!("dev_build_24nov/identity-in-christ-25nov.txt");
++
++/// The owner's run of 25 Nov: "Genesis one" heard as "genes six one from verse twenty six" put Genesis 6:1 up
++/// before the verse numbers were done, and Genesis 1:26 never followed. The quote that came with its book and
++/// verse number said is Genesis 1:26, and nothing goes up for "six one".
++#[test]
++fn a_misheard_chapter_waits_for_its_verse_numbers() {
++    let d = decisions(RUN4);
++    assert!(!d.iter().any(|v| v.starts_with("Genesis 6")), "{d:?}");
++    assert!(d.contains(&"Genesis 1:26".to_string()), "{d:?}");
++}
++
++/// The same run: "Proverbs eighteen… a righteous run to me and they are safe" waited for the end of a 14 s
++/// sentence and went up after the Deuteronomy verse that followed, on its "be strong". The chapter's verse is
++/// picked from the live words said before the next book.
++#[test]
++fn a_named_chapter_is_resolved_before_the_next_book() {
++    let d = decisions(RUN4);
++    let pos = |v: &str| d.iter().position(|x| x == v);
++    assert!(pos("Proverbs 18:10").is_some(), "{d:?}");
++    assert!(pos("Proverbs 18:10") < pos("Deuteronomy 1:6"), "{d:?}");
++}
+--- /dev/null
++++ b/src-tauri/crates/kairo-detect/tests/dev_build_24nov/identity-in-christ-25nov.txt
+@@ -0,0 +1,217 @@
++13627 I When you
++14214 I When you understand
++14774 I When you understand who you are
++15859 I When you understand who you are in Christ
++17164 I When you understand who you are in Christ, the
++17581 I When you understand who you are in Christ, the devil
++18111 I When you understand who you are in Christ, the devils
++18681 I When you understand who you are in Christ, the devils and their
++19251 I When you understand who you are in Christ, the devils and their agent
++19844 I When you understand who you are in Christ, the devils and their agent become afraid
++20342 I When you understand who you are in Christ, the devils and their agent become afraid of you
++21086 I When you understand who you are in Christ, the devils and their agent become afraid of you It
++21646 I When you understand who you are in Christ, the devils and their agent become afraid of you because you have
++22068 I When you understand who you are in Christ, the devils and their agent become afraid of you because you have never recogn
++22571 I When you understand who you are in Christ, the devils and their agent become afraid of you because you have never recognized
++23882 F When you understand who you are in Christ, the devils and their agent become afraid of you because you have never recognized
++23883 I God
++24673 I God in
++25292 I God in Psalm eighty
++25778 I God in Psalm eighty two, verse six
++28361 F God in Psalm eighty two, verse six
++28361 I Heaven
++28486 I Heaven say you are
++28793 I Heaven say you are a god
++30033 I Heaven say you are a god in the book of
++30461 I Heaven say you are a god in the book of Acts of
++31023 I Heaven say you are a god in the book of Acts of Apostle
++31561 I Heaven say you are a god in the book of Acts of Apostle one verse eight.
++32198 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It
++32698 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says
++33277 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit
++33777 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ
++34355 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters
++34929 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you
++35515 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what
++36012 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall
++36615 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what
++37766 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power
++38987 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes
++39430 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one
++39994 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse
++40495 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six
++41086 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight
++41649 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say
++42222 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us
++42738 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us make man
++43889 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us make man in our
++44470 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us make man in our own word
++44986 I Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us make man in our own word image
++46133 F Heaven say you are a god in the book of Acts of Apostle one verse eight. It says when the Spirit of Christ enters in you, what you shall receive is what power genes six one from verse twenty six to twenty eight say, let us make man in our own word image
++46722 I Anytime
++47284 I anytime you
++47652 I anytime you understand
++48803 F anytime you understand
++49378 I the devil will start
++49886 I the devil will start to fear you
++51345 F the devil will start to fear you
++53601 I one verse
++54186 I one verse seven say
++54692 I one verse seven say that the
++55261 I one verse seven say that the Spirit of Jesus
++55841 I one verse seven say that the Spirit of Jesus words
++56412 I one verse seven say that the Spirit of Jesus words can never give you
++56954 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear
++58079 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the
++58659 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and
++59178 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what
++59755 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound
++60327 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine
++60903 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John
++61411 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four
++61992 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says
++62565 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is
++63146 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you
++63652 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is
++64225 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than
++64803 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devil
++65378 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world
++66468 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but
++67049 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this
++67616 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say
++68138 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse
++68700 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have
++69287 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said
++69871 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the
++70359 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where
++70951 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is
++71524 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power
++72109 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by
++72611 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil
++73190 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one
++73772 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John
++74340 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse
++74857 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one
++75436 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says
++76015 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is
++76582 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above
++77093 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above
++77670 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what
++78989 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you
++79921 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ab
++80489 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability
++81719 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability to understand
++82169 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability to understand the
++82706 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability to understand the God
++83289 I one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability to understand the God you are serving
++84541 F one verse seven say that the Spirit of Jesus words can never give you a spirit of fear that the boldness and what sound mine fa John four verse four says who is in you is greater than the devils in the world but hear this say John five verse nineteen have said the world where you are is under power controlled by the evil one but John three verse thirty one says he that is above is above what when you lost the ability to understand the God you are serving
++84772 I The
++85339 I the God
++85581 I the God I tell you with
++86047 I the God I tell you with him all
++86636 I the God I tell you with him all things are
++87209 I the God I tell you with him all things are possible
++87794 I the God I tell you with him all things are possible in
++88293 I the God I tell you with him all things are possible in Matthew eleven
++88868 I the God I tell you with him all things are possible in Matthew eleven second
++89439 I the God I tell you with him all things are possible in Matthew eleven second to me
++90019 I the God I tell you with him all things are possible in Matthew eleven second to me twent
++90529 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight
++91101 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that
++91689 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain
++92258 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I
++92775 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve
++93346 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem
++94694 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in
++95012 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten
++96149 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whoso
++96740 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whosoever call
++97252 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whosoever call upon the name of
++97828 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whosoever call upon the name of Jesus
++98394 I the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whosoever call upon the name of Jesus shall be saved
++99658 F the God I tell you with him all things are possible in Matthew eleven second to me twenty eight all you that are in pain I will solve the problem in Romans ten whosoever call upon the name of Jesus shall be saved
++100003 I Prover
++100266 I Proverbs eighteen
++101955 I Proverbs eighteen it said
++102893 I Proverbs eighteen it said a bel
++103456 I Proverbs eighteen it said a believer
++104710 I Proverbs eighteen it said a believer a light
++105120 I Proverbs eighteen it said a believer a light shall run
++105695 I Proverbs eighteen it said a believer a light shall run to me and
++106789 I Proverbs eighteen it said a believer a light shall run to me and they are safe
++107367 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected
++107941 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteron
++108447 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chap
++109023 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six
++110925 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not
++112665 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong
++113506 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be
++114094 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage
++115167 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for
++115725 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I
++116326 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heaven
++116894 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens
++117421 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will
++117986 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never
++118557 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never fail you
++119659 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never fail you or neither
++120222 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never fail you or neither disappoint
++120792 I Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never fail you or neither disappointed you
++121901 F Proverbs eighteen it said a believer a light shall run to me and they are safe and protected deuteronomy chapter one verse six he said fear not be strong be of courage for I the Lord of heavens will never fail you or neither disappointed you
++122240 I You
++122928 I instead
++123045 I instead of
++123639 I instead of verse ten
++124714 I instead of verse ten in my name
++125281 I instead of verse ten in my name Jesus
++126362 F instead of verse ten in my name Jesus
++126696 I Every
++127197 I every knee
++127528 I every knee shall do
++128094 I every knee shall do what
++129364 I every knee shall do what every knee
++129741 I every knee shall do what every knee shall do what
++131051 F every knee shall do what every knee shall do what
++131713 I Jeremiah
++131997 I Jeremiah seventeen
++132581 I Jeremiah seventeen verse seven
++133094 I Jeremiah seventeen verse seven to eight
++134415 I Jeremiah seventeen verse seven to eight it
++134805 I Jeremiah seventeen verse seven to eight it said bless
++135311 I Jeremiah seventeen verse seven to eight it said blessed
++135908 I Jeremiah seventeen verse seven to eight it said blessed are those
++136560 I Jeremiah seventeen verse seven to eight it said blessed are those who
++137053 I Jeremiah seventeen verse seven to eight it said blessed are those who trust
++137566 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in
++138155 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus
++140060 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall
++140382 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like
++140961 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree
++142217 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree plant
++142621 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side
++143212 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer
++143775 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch
++144878 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never
++145448 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry
++146757 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one
++147110 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five
++148253 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one
++148770 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two
++149930 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say
++150495 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall
++151006 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like
++151589 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain
++152167 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion
++153252 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and
++153823 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody
++154398 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can
++154972 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away
++155505 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from
++156062 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your posit
++156635 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position
++157918 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today
++158856 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today prepare
++159448 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today prepare the barrier
++159985 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today prepare the barrier of your enem
++160544 I Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today prepare the barrier of your enemies
++161679 F Jeremiah seventeen verse seven to eight it said blessed are those who trusted in the Lord Jesus for you shall be like a tree planted by the side of believer branch you will never dry Psalm one twenty five verse one and two it say you shall be like a mountain Zion and nobody can take you away from your position from today prepare the barrier of your enemies

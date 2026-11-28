@@ -29,6 +29,14 @@
 // Slides/Songs/Media sheet open over the Director (Preview hidden), they send at once as on the normal screen.
 'use strict';
 (function () {
+  // One step that threw: logged (debug.log) with where it happened, and the rest goes on.
+  function vdStep(where, fn) {
+    try { return fn(); } catch (err) { window.kairoLog('director-step-failed', { where, msg: String((err && err.message) || err).slice(0, 200) }); }
+  }
+  // The same for the remote / OSC actions below, which answer false when they didn't work.
+  function vdAction(where, fn) {
+    try { return fn(); } catch (err) { window.kairoLog('director-step-failed', { where, msg: String((err && err.message) || err).slice(0, 200) }); return false; }
+  }
   const D = {
     active: false,
     root: null,
@@ -104,7 +112,7 @@
         if (kind === 'pgm') sendToProgram(inp || null); else setPreview(inp || null);
       } else if (sl && kind === 'pvw') {
         e.preventDefault();
-        try { const v = JSON.parse(sl); stageSlide(v.itemId, v.index); } catch {}
+        vdStep('stage-dropped-slide', () => { const v = JSON.parse(sl); stageSlide(v.itemId, v.index); });
       }
     });
     return box;
@@ -138,7 +146,7 @@
   function post(kind, msg) {
     if (kind === 'pvw' && msg && pvwDedupe(msg)) return;
     const f = D.frames[kind];
-    try { f && f.frame.contentWindow && f.frame.contentWindow.postMessage({ kairoPreview: true, msg }, location.origin); } catch {}
+    try { f && f.frame.contentWindow && f.frame.contentWindow.postMessage({ kairoPreview: true, msg }, location.origin); } catch {}   // the frame is being rebuilt: it is fed again once loaded
   }
   // Preview is a persistent staging screen: it holds the layout (frame, layers), the staged content and the
   // staged input until something else is chosen, and it keeps showing them after a send. With nothing
@@ -164,8 +172,8 @@
   // Why something did not go to Preview: the Layout has no area for it.
   function layoutNote(kind) {
     const names = { media: 'media', words: 'slides', timer: 'the timer' };
-    try { window.kairoProblem?.(`This Layout has no area for ${names[kind] || kind}. Pick another Layout or add one in Theme Studio.`, 'vd-layout'); } catch {}
-    setTimeout(() => { try { window.kairoProblemCleared?.('vd-layout'); } catch {} }, 6000);
+    window.kairoProblem?.(`This Layout has no area for ${names[kind] || kind}. Pick another Layout or add one in Theme Studio.`, 'vd-layout');
+    setTimeout(() => window.kairoProblemCleared?.('vd-layout'), 6000);
   }
   // Clicking something turns its layer on (owner, 2026-10-19): a Layout with that layer off
   // gets it on for this Preview, and the Send puts it on the Output too. A kind the Layout has no area for
@@ -497,7 +505,7 @@
       D.staged.key = key;
       if (D.sentKey === key) { D.staged.sent = true; D.sentKey = null; }
       syncPreviewFrame(); refresh();
-    }).catch(() => {});
+    }).catch(window.kairoLogFailure('director-stage-failed', { key }));
     return true;
   }
   // Stage something and mark it as already sent (a direct send): Preview then holds it.
@@ -604,7 +612,7 @@
     const key = animation + '|' + speed;
     if (key === lastWords) return;
     lastWords = key;
-    try { KairoTransitions.words({ animation, speed }); } catch {}
+    vdStep('words-transition', () => KairoTransitions.words({ animation, speed }));
   }
   function publishTransition() {
     KairoTransitions.video(transitionPref());
@@ -764,7 +772,7 @@
     for (const k of ['bible', 'slide', 'media', 'timer']) layers[k] = ly[k] !== false;
     layers.video = ly.video === true;
     let overlays = null;
-    if (window.KairoOverlays && window.KairoOverlays.load) { try { overlays = (await window.KairoOverlays.load()).filter(o => o.live).map(o => o.id); } catch {} }
+    if (window.KairoOverlays && window.KairoOverlays.load) { try { overlays = (await window.KairoOverlays.load()).filter(o => o.live).map(o => o.id); } catch (err) { window.kairoLogFailure('director-overlays-failed')(err); } }
     // The screen theme framing the primary output, only when it is a screen theme.
     const cur = themeById(frameMap()[PRIMARY_DISPLAY]);
     return { videoId: ps.mixed ? null : ps.id, layers, overlays, themeId: cur && cur.groupId === 'grp-screen' ? cur.id : null };
@@ -849,9 +857,9 @@
   // the screens — and the default Layout waits on Preview for the operator to send. Only the first start
   // per app run does this; reopening the Director screen later keeps what is on air.
   function emptyOutputsOnOpen() {
-    try { setVideoLiveFor(videoOutputs().map(o => o.id), null); } catch {}
-    try { applyScreenTheme(null); } catch {}
-    try { restoreBaseline(); } catch {}
+    vdStep('video-off', () => setVideoLiveFor(videoOutputs().map(o => o.id), null));
+    vdStep('screen-theme-off', () => applyScreenTheme(null));
+    vdStep('restore-baseline', restoreBaseline);
     noteLiveLayout(null);
   }
   function startFromDefaultLayout(opts = {}) {
@@ -877,7 +885,7 @@
     const ps = programState();
     const vid = lookVideo(look);
     if (ps.on.length && !ps.mixed && !ps.id && vid && !inputsOff()) setVideoLiveFor(ps.on.map(o => o.id), vid);
-    try { window.kairoLog && window.kairoLog('director-default-layout', { layout: look.name }); } catch {}
+    window.kairoLog?.('director-default-layout', { layout: look.name });
     showOnPreview(look);
     return true;
   }
@@ -901,7 +909,7 @@
     }
     if (!changed.length) return;
     recordChanges({ layers: changed });
-    try { window.kairoLog && window.kairoLog('director-verse-over-layout', { layout: look.name, ref: v.reference || null, outputs: changed.map(c => c[0]) }); } catch {}
+    window.kairoLog?.('director-verse-over-layout', { layout: look.name, ref: v.reference || null, outputs: changed.map(c => c[0]) });
     refresh();
   }
   // `changed` collects [id, key, was, set] for each layer actually changed.
@@ -914,10 +922,8 @@
   }
   // Settings → Outputs: where each output's Video input is switched on.
   function openOutputsSettings() {
-    try {
-      document.getElementById('settings-btn')?.click();
-      setTimeout(() => { try { showSettingsPane('outputs'); } catch {} }, 60);
-    } catch {}
+    document.getElementById('settings-btn')?.click();
+    setTimeout(() => vdStep('open-outputs-settings', () => showSettingsPane('outputs')), 60);
   }
   // Esc: cancel what is staged and not yet sent. Something already sent stays held in Preview.
   function clearStaging() {
@@ -951,7 +957,7 @@
   const isBlack = () => { try { return !!(JSON.parse(localStorage.getItem('kairo-ftb') || 'null') || {}).on; } catch { return false; } };
   function fadeToBlack(on = !isBlack()) {
     try { localStorage.setItem('kairo-ftb', JSON.stringify({ on: !!on, ms: fadeMs(), at: Date.now() })); } catch {}
-    try { window.kairoLog && window.kairoLog('director-ftb', { on: !!on }); } catch {}
+    window.kairoLog?.('director-ftb', { on: !!on });
     refresh();
   }
   // One click on an input tile: straight to Program with the current transition,
@@ -984,17 +990,17 @@
   // opens (cameras open only while Preview or the Output uses one), and a tile click says why nothing happened.
   const inputsOff = () => settings.videoInputsOff === true;
   function inputsOffNote() {
-    try { window.kairoProblem?.('Input is off. Switch it on at the top of Inputs to use a camera.', 'vd-input-off'); } catch {}
-    setTimeout(() => { try { window.kairoProblemCleared?.('vd-input-off'); } catch {} }, 5000);
+    window.kairoProblem?.('Input is off. Switch it on at the top of Inputs to use a camera.', 'vd-input-off');
+    setTimeout(() => window.kairoProblemCleared?.('vd-input-off'), 5000);
   }
   function toggleInputs() {
     const off = !inputsOff();
     settings.videoInputsOff = off; saveSettingsPatch({ videoInputsOff: off });
     if (off) {
-      try { setVideoLiveFor(videoOutputs().map(o => o.id), null); } catch {}
+      vdStep('video-off', () => setVideoLiveFor(videoOutputs().map(o => o.id), null));
       D.previewId = null;
       syncPreviewFrame();
-    } else { try { window.kairoProblemCleared?.('vd-input-off'); } catch {} }
+    } else window.kairoProblemCleared?.('vd-input-off');
     refresh();
   }
   function setPreview(id) {
@@ -1100,7 +1106,7 @@
     document.removeEventListener('mousedown', h.off, true); document.removeEventListener('keydown', h.esc, true);
     h.anchor.setAttribute('aria-expanded', 'false');
     D.keyHelp = null;
-    try { h.anchor.focus(); } catch {}
+    try { h.anchor.focus(); } catch {}   // the button may be gone with the layout
   }
   function toggleKeyHelp(anchor) {
     if (D.keyHelp) { closeKeyHelp(); return; }
@@ -1488,8 +1494,8 @@
     // What the multiview display mirrors.
     try {
       const pub = JSON.stringify({ programId: ps.id, mixed: ps.mixed, hasOutputs: ps.on.length > 0, previewId: D.previewId });
-      if (D.lastPub !== pub) { D.lastPub = pub; try { localStorage.setItem('kairo-video-director', pub); } catch {} emitDirectorChange('program'); }
-    } catch {}
+      if (D.lastPub !== pub) { D.lastPub = pub; try { localStorage.setItem('kairo-video-director', pub); } catch {} emitDirectorChange('program'); }   // storage full: the multiview misses one change
+    } catch (err) { window.kairoLogFailure('director-publish-failed')(err); }
     D.grid.render();
     fitScreens();
     paintReady();
@@ -1632,7 +1638,7 @@
     // switch over half-built behind the system's permission prompt (owner, 2026-10-17).
     // Denied or not, Director mode then opens; without access it simply has no cameras.
     D.starting = true;
-    try { if (typeof refreshVideoDevices === 'function') await refreshVideoDevices(false); } catch {}
+    try { if (typeof refreshVideoDevices === 'function') await refreshVideoDevices(false); } catch (err) { window.kairoLogFailure('director-devices-failed')(err); }   // opens without cameras
     D.starting = false;
     if (!build()) return;
     D.active = true;
@@ -1643,7 +1649,7 @@
     document.addEventListener('dblclick', onDblClick, true);
     document.addEventListener('click', trackClick, true);
     wrapSend();
-    try { migrateScreenOrig(); } catch {}
+    vdStep('migrate-screen-orig', migrateScreenOrig);
     D.restoreLook = settings.directorPreviewLook || null;
     clearTimeout(D.offTimer); D.offTimer = null;   // a stop just before: its cleanup must not undo this start
     publishTransition();
@@ -1725,13 +1731,13 @@
     if (!keep) stopVideoSources();
     window.KairoVideoHub?.releaseAll();
     if (!keep) {
-      try { applyScreenTheme(null); } catch {}
-      try { restoreBaseline(); } catch {}
+      vdStep('screen-theme-off', () => applyScreenTheme(null));
+      vdStep('restore-baseline', restoreBaseline);
       noteLiveLayout(null);   // the outputs are their own again: the next start begins from the default Layout
       if (isBlack()) fadeToBlack(false);
     }
     closeKeyHelp();
-    try { window.KairoVideoPanels && window.KairoVideoPanels.closeAll(); } catch {}
+    vdStep('close-panels', () => window.KairoVideoPanels && window.KairoVideoPanels.closeAll());
     // Nothing of this session carries into the next: no Undo, no staged input, no remembered live content.
     D.last = null; D.previewId = null; D.liveMsg = null; D.liveMedia = null; D.detected = null;
     D.stageKey = null; D.stageAt = 0; D.sentKey = null; D.lookSent = false; D.composite = false; D.lookSnap = null;
@@ -1756,10 +1762,10 @@
     KairoTransitions.video('fade');
     setVideoLiveFor(videoOutputs().map(o => o.id), null);
     clearTimeout(D.offTimer); D.offTimer = setTimeout(() => { D.offTimer = null; KairoTransitions.video(null); }, 1500);
-    try { stopVideoSources(); } catch {}
+    vdStep('stop-sources', stopVideoSources);
     window.KairoVideoHub?.releaseAll();
-    try { applyScreenTheme(null); } catch {}
-    try { restoreBaseline(); } catch {}
+    vdStep('screen-theme-off', () => applyScreenTheme(null));
+    vdStep('restore-baseline', restoreBaseline);
     try { localStorage.setItem('kairo-video-live', '{}'); localStorage.removeItem('kairo-video-tbar'); localStorage.removeItem('kairo-video-director'); } catch {}
     KairoTransitions.videoFade(null);
     if (typeof applyOutputModes === 'function') applyOutputModes();
@@ -1777,21 +1783,21 @@
     // A timer that started (a double-click, or Send) is no longer waiting on Preview: Preview shows it counting.
     timerStarted: (seg) => { if (D.timer && seg && D.timer.seg.id === seg.id) { D.timer = null; syncPreviewFrame(); refresh(); } }, ensureLayer: (k) => { turnOnLayer(k); applyLayerOn(); }, stagedSlideKey, onServerMessage,
     // Remote and OSC actions (app_startup.js). Each is a no-op when Director mode is off, and never throws.
-    send() { try { if (!D.active) return false; if (D.ui.take && D.ui.take.disabled) return false; takeStaged(); return true; } catch { return false; } },
-    fadeToBlack() { try { if (!D.active) return false; fadeToBlack(); return true; } catch { return false; } },
-    useLayout(id) { try { return useLayout(id); } catch { return false; } },
+    send() { return vdAction('send', () => { if (!D.active) return false; if (D.ui.take && D.ui.take.disabled) return false; takeStaged(); return true; }); },
+    fadeToBlack() { return vdAction('fade-to-black', () => { if (!D.active) return false; fadeToBlack(); return true; }); },
+    useLayout(id) { return vdAction('use-layout', () => useLayout(id)); },
     // A display went back to following the Director (Outputs): it takes the live Layout now.
-    reapplyLayout() { try { if (!D.active || !D.looks || !D.liveLookId) return false; const l = D.looks.byId(D.liveLookId); if (!l) return false; applyLook(l); D.lookSnap = null; refresh(); return true; } catch { return false; } },
-    undo() { try { if (!D.active || !D.last) return false; undo(); return true; } catch { return false; } },
-    loadLayout(n) { try { return !!(D.active && D.looks && D.looks.loadIndex(Number(n) - 1)); } catch { return false; } },
+    reapplyLayout() { return vdAction('reapply-layout', () => { if (!D.active || !D.looks || !D.liveLookId) return false; const l = D.looks.byId(D.liveLookId); if (!l) return false; applyLook(l); D.lookSnap = null; refresh(); return true; }); },
+    undo() { return vdAction('undo', () => { if (!D.active || !D.last) return false; undo(); return true; }); },
+    loadLayout(n) { return vdAction('load-layout', () => !!(D.active && D.looks && D.looks.loadIndex(Number(n) - 1))); },
     sendInput(n) {
-      try {
+      return vdAction('send-input', () => {
         if (!D.active) return false;
         const src = videoSourceList().filter(x => x.enabled !== false)[Number(n) - 1];
         if (!src || VSRC.stateOf(src, videoState.devices) !== 'ready') return false;
         sendToProgram(src.id);
         return true;
-      } catch { return false; }
+      });
     },
     // A detected verse held back by Auto-send off: staged in Preview, never sent.
     // A verse the server held back (Auto-send off). It never replaces something the operator staged by hand:

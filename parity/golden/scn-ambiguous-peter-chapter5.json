@@ -1,0 +1,65 @@
+{
+ "source": "scn-ambiguous-peter-chapter5",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the Apostle Peter wrote in chapter five and verse eight, and listen to this",
+   "audioMs": 0
+  },
+  {
+   "text": "be sober, be vigilant; because your adversary the devil, as a roaring lion, walketh about, seeking whom he may devour",
+   "audioMs": 6500
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the Apostle Peter wrote",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the Apostle Peter wrote in chapter five and",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the Apostle Peter wrote in chapter five and verse eight, and listen",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the Apostle Peter wrote in chapter five and verse eight, and listen to this",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "be sober, be vigilant;",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "be sober, be vigilant; because your adversary the",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "be sober, be vigilant; because your adversary the devil, as a roaring",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "be sober, be vigilant; because your adversary the devil, as a roaring lion, walketh about, seeking",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "be sober, be vigilant; because your adversary the devil, as a roaring lion, walketh about, seeking whom he may devour",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

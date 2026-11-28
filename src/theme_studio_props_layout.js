@@ -1,0 +1,411 @@
+// ── Layout (free-canvas) props — Alignment / Position / Dimension ─────────
+// Chain-link state for the W/H fields (transformControls) — whether typing
+// one dimension scales the other proportionally, same idea as corner-drag
+// already locking aspect ratio for an image (tsDragMove), just extended to
+// the numeric fields. Transient UI preference, not theme data, so it's
+// tracked here by layer id rather than adding a field to the layer object
+// itself (which would bloat every saved/exported theme with UI state).
+// Defaults locked — unlinking is the deliberate opt-out for "scale just
+// this one dimension".
+const layerAspectLock = new Map();
+
+// A layer's Position: align to the canvas, X / Y / W / H with the W–H link,
+// the angle and Reset to layout — every one kept in step while the layer is
+// dragged, resized or turned on the canvas (tsSyncPosInputs). The fields
+// themselves; renderLayoutProps below lays them out as the Position section,
+// and the multi-select Align/Transform panel (renderProps) builds its own
+// group equivalent from the same idea for several layers at once.
+function transformControls(layer) {
+  const cur = measurePos(layer);
+  const isText = layer.type === 'text';
+
+  // X / Y / W / H as design tools show them: compact boxes, two to a line.
+  // (A text box's height of 0 means "as tall as its text": shown as auto.)
+  const posField = (key, label, min, max, { aspect = false } = {}) => {
+    const autoH = key === 'h' && isText;
+    const f = numField(label, autoH && !cur.h ? '' : cur[key], {
+      min, max, placeholder: autoH ? 'auto' : '',
+      title: autoH ? 'Height — leave empty to fit the text' : '',
+      onChange: (v) => {
+        const p = ensurePos(layer);
+        const before = { w: p.w, h: p.h };
+        p[key] = Math.round(v ?? 0);
+        if (aspect && (layerAspectLock.get(layer.id) ?? true) && before.w > 0 && before.h > 0) {
+          if (key === 'w') p.h = Math.max(1, Math.round(before.h * (p.w / before.w)));
+          else p.w = Math.max(1, Math.round(before.w * (p.h / before.h)));
+          tsSyncPosInputs(layer);
+        }
+        renderPreview();
+        // Pre-existing gap in theme mode: these inputs never called
+        // scheduleThemeAutosave() either — out of scope to fix here. Item
+        // mode needs this, additively — typing an exact position is one of
+        // the two ways (with drag) to set a position override.
+        if (tsMode === 'item') tsSave();
+      },
+    });
+    f.querySelector('input').dataset.posInput = key;
+    // A layer following its verse is placed under it, not at its own Y.
+    if (key === 'y' && layer.follows) {
+      const inp = f.querySelector('input');
+      inp.disabled = true;
+      inp.value = '';
+      inp.placeholder = 'under the verse';
+      inp.title = 'Placed just under the verse — turn off "Follows the verse", or drag it, to set its own position';
+    }
+    return f;
+  };
+
+  // Alignment: snap the box to canvas edges/center.
+  const alignWrap = document.createElement('div');
+  alignWrap.className = 'ts-align-group';
+  [
+    ['left',     p => { p.x = 0; }],
+    ['h-center', p => { p.x = Math.round((TS_DESIGN_W - p.w) / 2); }],
+    ['right',    p => { p.x = TS_DESIGN_W - p.w; }],
+    ['top',      p => { p.y = 0; }],
+    ['v-center', p => { p.y = Math.round((TS_DESIGN_H - tsEffectiveH(layer, p)) / 2); }],
+    ['bottom',   p => { p.y = TS_DESIGN_H - tsEffectiveH(layer, p); }],
+  ].forEach(([kind, act]) => {
+    alignWrap.appendChild(tsAlignIconBtn(kind, () => {
+      const p = ensurePos(layer);
+      act(p);
+      renderPreview();
+      tsSyncPosInputs(layer);
+      if (tsMode === 'item') tsSave(); // same pre-existing-gap note as posField above
+    }));
+  });
+
+  // Chain link — locked (default) means typing W or H scales the other
+  // dimension to keep the box's current proportions; unlinked scales just
+  // that one field. Per-layer, not persisted (see layerAspectLock's own
+  // comment above).
+  const linked = layerAspectLock.get(layer.id) ?? true;
+  const linkBtn = document.createElement('button');
+  linkBtn.type = 'button';
+  linkBtn.className = 'ts-aspect-link ts-row-icon' + (linked ? ' active' : '');
+  linkBtn.title = linked ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
+  linkBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/></svg>';
+  linkBtn.addEventListener('click', () => {
+    const now = !(layerAspectLock.get(layer.id) ?? true);
+    layerAspectLock.set(layer.id, now);
+    linkBtn.classList.toggle('active', now);
+    linkBtn.title = now ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
+  });
+  const parts = {
+    align: alignWrap,
+    x: posField('x', 'X', -TS_DESIGN_W, TS_DESIGN_W), y: posField('y', 'Y', -TS_DESIGN_H, TS_DESIGN_H),
+    w: posField('w', 'W', 40, TS_DESIGN_W, { aspect: true }), h: posField('h', 'H', 0, TS_DESIGN_H, { aspect: true }),
+    link: linkBtn, rotation: null, reset: null,
+  };
+
+  // Rotation, about the layer's own centre — a countdown running up the side
+  // of the screen, a tilted photo, a slanted headline. Turned with the handle
+  // under the box on the canvas, as in any editor; this is the exact angle,
+  // kept in step while the handle turns (tsSyncPosInputs). Only for a layer
+  // with its own box: a layout-preset text layer centres itself with a
+  // transform, and the canvas fill is always the whole screen.
+  const isCanvasFill = layer.type === 'background' && !layer.pos;
+  if ((layer.pos || !isText) && !isCanvasFill) {
+    const rot = numField('↻', Math.round(layer.rotation || 0), {
+      min: -180, max: 180, unit: '°', title: 'Rotation — or turn it with the round handle under the box',
+      onChange: (v) => { layer.rotation = v || 0; if (isText) ensurePos(layer); up(); },
+    });
+    rot.querySelector('input').dataset.posInput = 'rotation';
+    parts.rotation = rot;
+  }
+  // Escape hatch back to the layout preset once a layer has been freed — an
+  // icon in the row's icon column, as a design tool's small actions are. Not for a shape: without its box it
+  // would become a second canvas.
+  if (layer.pos && layer.type !== 'background') {
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'ts-aspect-link ts-row-icon';
+    reset.title = 'Reset to layout — put this layer back where the theme\'s layout places it';
+    reset.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
+    reset.addEventListener('click', () => {
+      delete layer.pos;
+      up();
+      renderProps();
+    });
+    parts.reset = reset;
+  }
+  return parts;
+}
+// The Position section itself, in the panel on the right: align on its own
+// row, X/Y, then W/H with the link, then angle and reset sharing a row — the
+// same layout every layer type with a box gets (renderBgProps, renderImageProps,
+// renderImageCycleProps, renderMotionProps, renderTextProps).
+function renderLayoutProps(panel, layer) {
+  const t = transformControls(layer);
+  const kids = [
+    fieldRow([t.align]),
+    fieldRow([t.x, t.y]),
+    fieldRow([t.w, t.h, t.link]),
+  ];
+  const rotRow = [t.rotation, t.reset].filter(Boolean);
+  if (rotRow.length) kids.push(fieldRow(rotRow, { cols: 2 }));
+  panel.appendChild(section('layout', 'Position', ...kids));
+}
+
+// ── Animate tab ───────────────────────────────────────────────────────────
+// How a layer arrives when its slide goes live (build-in: its own animation,
+// delay and duration, so a slide's pieces arrive one after another — a text
+// layer can come in word by word or letter by letter) and what it keeps
+// doing once it's there (idle: float, drift, breathe, sway, pulse). Play
+// replays the whole slide's build-ins on the canvas.
+function renderAnimateProps(panel, layer) {
+  const M = window.KairoMotion;
+  if (!M) return;
+
+  // Preview — replays the whole slide's Arrives, every layer in turn, same
+  // as a real transition onto it; not just this one layer's (was "Play", a
+  // bare icon lost in the tool bar under the canvas — one clearly-named
+  // button here instead, where the animation settings actually are).
+  const preview = fieldBtn('▶  Preview', () => tsPlayAnimations(), 'Replay this slide\'s animations, every layer in turn');
+  panel.appendChild(section('animate', null, fieldRow([preview])));
+
+  const b = M.normalizeBuild(layer.build);
+  const isText = layer.type === 'text';
+  const builds = M.BUILDS.filter(x => !x.text || isText).map(x => ({ label: x.label, value: x.id }));
+  const setBuild = (patch) => {
+    layer.build = { ...M.normalizeBuild(layer.build), ...patch };
+    if (layer.build.type === 'none') delete layer.build;
+    up();
+  };
+  const arrives = [fieldRow([makeSelect(builds, b.type, v => { setBuild({ type: v }); renderProps(); })])];
+  if (b.type !== 'none') arrives.push(fieldRow([
+    numField('Delay', b.delay, { min: 0, max: 10, step: 0.1, unit: 's', title: 'How long after the slide appears', onChange: v => setBuild({ delay: v ?? 0 }) }),
+    numField('Length', b.duration, { min: 0.1, max: 5, step: 0.1, unit: 's', title: 'How long the animation takes', onChange: v => setBuild({ duration: v ?? 0.8 }) }),
+  ]));
+  panel.appendChild(section('animate', 'Arrives', ...arrives));
+
+  const m = M.normalizeIdle(layer.idle);
+  const setIdle = (patch) => {
+    layer.idle = { ...M.normalizeIdle(layer.idle), ...patch };
+    if (layer.idle.type === 'none') delete layer.idle;
+    up();
+  };
+  // One list of motions for every layer. A picture's slow zoom (layer.motion,
+  // the renderers' own Ken Burns animation) is one of them, so a picture never
+  // has a second motion control somewhere else.
+  const isPicture = layer.type === 'image' || layer.type === 'image-cycle';
+  const motions = M.IDLES.map(x => ({ label: x.label, value: x.id }));
+  if (isPicture) motions.splice(1, 0, { label: 'Slow zoom', value: 'kenburns' });
+  const current = isPicture && layer.motion === 'kenburns' ? 'kenburns' : m.type;
+  const moving = [fieldRow([makeSelect(motions, current, v => {
+    if (isPicture) layer.motion = v === 'kenburns' ? 'kenburns' : 'none';
+    setIdle({ type: v === 'kenburns' ? 'none' : v });
+    renderProps();
+  })])];
+  if (current !== 'none' && current !== 'kenburns') moving.push(fieldRow([
+    numField('Amount', m.amount, { min: 1, max: 100, unit: '%', onChange: v => setIdle({ amount: v ?? 20 }) }),
+    numField('Speed', m.speed, { min: 0.1, max: 3, step: 0.05, unit: '×', onChange: v => setIdle({ speed: v ?? 1 }) }),
+  ]));
+  panel.appendChild(section('animate', 'Keeps moving', ...moving));
+}
+
+// The slide as a whole — what its Canvas stands for, shown with the Canvas or
+// nothing selected: where the verse sits (the theme's layout). Keying the
+// background out for a video mixer is each output's (Settings → Outputs), not
+// the theme's: one theme serves the projector and the stream overlay alike.
+const THEME_LAYOUTS = [
+  { label: 'Full screen', value: 'fullscreen' },
+  { label: 'Lower third', value: 'lower-third' },
+  { label: 'Split, text left', value: 'split-left' },
+  { label: 'Split, text right', value: 'split-right' },
+];
+// The canvas's size — W/H and the connected displays, in the layout tab. The same panel in every editor (theme, slide,
+// timer): what the canvas is, not what any one design puts on it. Saved on the design itself.
+function renderCanvasSize(panel) {
+  if (!activeLook) return;
+  // Size — was a plain preset dropdown off in the tool bar under the canvas;
+  // here with the rest of the slide's own layout, and a real W/H a size the
+  // presets don't cover can be typed into directly, not just picked from a
+  // synthesized "(Custom)" option nothing ever actually offered a way to
+  // reach.
+  const size = themeCanvasSize(activeLook);
+  const setSize = (w, h) => { activeLook.canvasSize = { w, h }; renderPreview(); tsSave(); };
+  const sizeOptions = [{ label: '1920 × 1080 (Default)', value: '1920x1080' }];
+  if (typeof displayOutputs === 'function' && typeof outputScreenMap === 'function') {
+    const screens = outputScreenMap();
+    displayOutputs().forEach(d => {
+      const s = screens[d.id];
+      if (s) sizeOptions.push({ label: `${d.name}: ${s.width} × ${s.height}`, value: `${s.width}x${s.height}` });
+    });
+  }
+  const wantValue = `${size.w}x${size.h}`;
+  if (!sizeOptions.some(o => o.value === wantValue)) sizeOptions.push({ label: `${size.w} × ${size.h} (Custom)`, value: wantValue });
+  const sizeSel = makeSelect(sizeOptions, wantValue, v => {
+    const [w, h] = v.split('x').map(Number);
+    if (w && h) { setSize(w, h); renderProps(); }
+  });
+  sizeSel.title = 'A configured output\'s resolution — or type your own below';
+  panel.appendChild(section('layout', 'Size', fieldRow([sizeSel]), fieldRow([
+    numField('W', size.w, { min: 240, max: 7680, unit: 'px', onChange: v => { if (v) { setSize(v, themeCanvasSize(activeLook).h); renderProps(); } } }),
+    numField('H', size.h, { min: 240, max: 7680, unit: 'px', onChange: v => { if (v) { setSize(themeCanvasSize(activeLook).w, v); renderProps(); } } }),
+  ])));
+}
+
+function renderSlideLayout(panel) {
+  if (!activeLook) return;
+  const layouts = [...THEME_LAYOUTS];
+  // A theme on a layout the list doesn't offer (a lower-third card, two
+  // languages…) shows it as it is rather than as something else.
+  if (activeLook.layout && !layouts.some(o => o.value === activeLook.layout)) {
+    layouts.push({ label: activeLook.layout.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), value: activeLook.layout });
+  }
+  const layoutSel = makeSelect(layouts, activeLook.layout || 'fullscreen', v => { activeLook.layout = v; renderPreview(); scheduleThemeAutosave(); });
+  layoutSel.title = 'Where the text sits on the screen';
+  // Design — templates, backgrounds, your own image, or none — used to be
+  // its own button in the tool bar under the canvas; that bar's gone now
+  // that Image sits with the tools, and Design was never a tool (nothing to
+  // drag on the canvas with it), it's a whole-slide choice, same as Layout
+  // right above it, so it moved in here with it (2026-09-30).
+  const designBtn = fieldBtn('Design…', () => { if (activeLook) openDesignGallery(); }, 'Templates to start from, backgrounds, your own image, or none');
+  // A Layout's screen (Director mode): its zones are placed from here, not from the tools over the canvas
+  // (owner, 2026-10-19). Each zone is optional; a Layout with none for something shows none of it.
+  if (activeLook.groupId === 'grp-screen') {
+    const rows = ['videozone', 'contentzone', 'slidezone', 'mediazone', 'timerzone'].map(type => {
+      const zone = activeLook.layers.find(l => l.type === type);
+      const label = ZONE_INFO[type].name;
+      if (!zone) {
+        return fieldRow([fieldBtn(`Add ${label}`, () => {
+          if (type === 'videozone') addVideoZone();
+          else if (type === 'contentzone') addContentZone();
+          else addZone(type);
+        }, ZONE_INFO[type].hint)]);
+      }
+      // A zone that is there: its own controls (position, frame, shadow, card…) one click away, or take it out.
+      return fieldRow([
+        fieldBtn(label, () => { activeLayer = zone; multiSelectedLayerIds.clear(); activePropsTab = 'style'; renderLayersList(); renderProps(); renderPreview(); }, `Edit the ${label}: where it sits, its frame, shadow${type === 'videozone' ? ' and how the picture fits' : ', card and padding'}`),
+        fieldBtn('Remove', () => { activeLook.layers = activeLook.layers.filter(l => l.type !== type); if (activeLayer && activeLayer.type === type) activeLayer = null; up(); renderProps(); }, `Take the ${label} out of this Layout`),
+      ], { cols: 2 });
+    });
+    panel.appendChild(section('layout', 'Zones', ...rows));
+  }
+  panel.appendChild(section('layout', 'Slide', prop('Layout', layoutSel), fieldRow([designBtn])));
+
+  renderCanvasSize(panel);
+}
+
+// Background layer properties — a shape, or the canvas itself (always the
+// whole screen: its layout is the slide's, see renderSlideLayout).
+function renderBgProps(panel, layer) {
+  // The canvas has no panel: its eye in the layer list is the transparency switch. Its colour is the Background shape (splitCanvasFill).
+  if (!layer.pos) return;
+  if (layer.pos) renderLayoutProps(panel, layer);
+
+  // Shape (a shape layer only — the canvas fill is always the whole screen):
+  // which shape, drawn as its icon (shapeKindPicker, the same flyout the
+  // Shape tool's own corner caret opens), and for a rectangle its corner
+  // radius (the other shapes have their own edges and ignore it).
+  if (layer.pos) {
+    const isRect = (layer.shape || 'rect') === 'rect';
+    const each = Array.isArray(layer.corners);
+    const rows = [fieldRow([
+      shapeKindPicker(layer.shape || 'rect', v => { layer.shape = v; up(); renderProps(); }),
+      isRect && !each && numField('Corners', layer.radius || 0, { min: 0, max: 400, unit: 'px', onChange: v => { layer.radius = v ?? 0; up(); } }),
+    ])];
+    if (isRect) {
+      rows.push(fieldRow([toggleField('Each corner', each, on => {
+        if (on) layer.corners = [0, 1, 2, 3].map(() => layer.radius || 0); else { layer.radius = Math.max(...layer.corners); delete layer.corners; }
+        up(); renderProps();
+      }, 'Round each corner by its own amount')]));
+      if (each) rows.push(fieldRow(['Top left', 'Top right', 'Bottom right', 'Bottom left'].map((name, i) =>
+        numField(name.split(' ').map(w => w[0].toUpperCase()).join(''), layer.corners[i] || 0, { min: 0, max: 400, title: name,
+          onChange: v => { layer.corners = layer.corners.map((c, j) => (j === i ? (v ?? 0) : c)); up(); } }))));
+    }
+    panel.appendChild(section('style', 'Shape', ...rows));
+  }
+
+  // Fill: its kind, then what that kind needs — a colour and its opacity; a
+  // gradient's two colours, angle and opacity; or a picture, darkened for
+  // legible text. Picking Picture with none yet starts on a bundled one
+  // (nothing else to show yet), so the canvas changes the moment it's
+  // chosen — but the grid offered to pick from is the operator's OWN media
+  // (the Media Bin's bin + smart folders), not bundled stock: a church
+  // isn't going to use stock photos here (the owner's call, 2026-09-30).
+  const rows = [fieldRow([makeFillSelect(layer.fill, v => {
+    layer.fill = v;
+    if (v === 'image' && !layer.src && (window.KairoBackgrounds || []).length) useBackground(layer, window.KairoBackgrounds[0]);
+    up(); renderProps();
+  })])];
+  // (The layer's opacity is in the Layers panel, with its blend mode.)
+  if (layer.fill === 'gradient') {
+    rows.push(...gradientEditorRows(layer, () => up()));
+  } else if (layer.fill === 'image') {
+    rows.push(
+      fieldRow([makeMediaBinGrid(layer.src, item => { layer.fill = 'image'; layer.src = item.url; up(); })]),
+      fieldRow([fieldBtn('Your own image…', () => pickOwnBackground(layer))]),
+      fieldRow([numField('Darken', layer.dim || 0, { min: 0, max: 80, unit: '%', title: 'Darken the picture so text on it reads', onChange: v => { layer.dim = v ?? 0; up(); } })], { cols: 2 }));
+  } else if (layer.fill !== 'transparent') {
+    rows.push(fieldRow([colorField(layer.color, v => { layer.color = v; up(); })], { cols: 2 }));
+  }
+  panel.appendChild(section('style', 'Fill', ...rows));
+  if (!layer.pos) return;
+
+  // Stroke: a line around the shape, its colour and width.
+  // A new stroke starts in a colour that shows against the fill (dark on a light shape, white on a dark one).
+  const fillHex = /^#[0-9a-f]{6}$/i.test(layer.color || '') ? layer.color : '#000000';
+  const fillLight = (parseInt(fillHex.slice(1, 3), 16) * 299 + parseInt(fillHex.slice(3, 5), 16) * 587 + parseInt(fillHex.slice(5, 7), 16) * 114) / 1000 > 150;
+  const stroke = layer.stroke || { enabled: false, color: fillLight ? '#1B1B1F' : '#FFFFFF', width: 4 };
+  panel.appendChild(section('style', 'Stroke', ...[
+    fieldRow([toggleField('Stroke', !!stroke.enabled, on => { layer.stroke = { ...stroke, enabled: on }; up(); renderProps(); })]),
+    stroke.enabled && fieldRow([
+      colorField(stroke.color, v => { layer.stroke = { ...(layer.stroke || stroke), color: v }; up(); }, 'Stroke colour'),
+      numField('Width', stroke.width, { min: 1, max: 60, unit: 'px', onChange: v => { layer.stroke = { ...(layer.stroke || stroke), width: v ?? 1 }; up(); } }),
+    ])].filter(Boolean)));
+
+  // Shadow: a drop shadow under the shape — colour and strength, then blur and offset.
+  const drop = layer.drop || { enabled: false, color: '#000000', opacity: 45, blur: 40, x: 0, y: 20 };
+  const setDrop = (patch) => { layer.drop = { ...(layer.drop || drop), ...patch }; up(); };
+  panel.appendChild(section('style', 'Shadow', ...[
+    fieldRow([toggleField('Shadow', !!drop.enabled, on => { layer.drop = { ...drop, enabled: on }; up(); renderProps(); })]),
+    drop.enabled && colorOpacityRow(drop.color, v => setDrop({ color: v }), drop.opacity, v => setDrop({ opacity: v })),
+    drop.enabled && fieldRow([
+      numField('Blur', drop.blur, { min: 0, max: 200, onChange: v => setDrop({ blur: v ?? 0 }) }),
+      numField('X', drop.x, { min: -200, max: 200, title: 'Horizontal offset', onChange: v => setDrop({ x: v ?? 0 }) }),
+      numField('Y', drop.y, { min: -200, max: 200, title: 'Vertical offset', onChange: v => setDrop({ y: v ?? 0 }) }),
+    ])].filter(Boolean)));
+
+  // Liquid glass: what's behind shows frosted through the shape (its fill becomes a faint tint).
+  panel.appendChild(section('style', 'Glass', ...[
+    fieldRow([toggleField('Liquid glass', !!layer.glass, on => { if (on) layer.glass = true; else delete layer.glass; up(); renderProps(); },
+      'Frost what is behind the shape, with a bright edge and sheen')]),
+    layer.glass && fieldRow([numField('Frost', layer.glassBlur ?? 22, { min: 0, max: 80, unit: 'px', title: 'How much what is behind is blurred',
+      onChange: v => { layer.glassBlur = v ?? 0; up(); } })], { cols: 2 })].filter(Boolean)));
+}
+
+// The Canvas isn't text, so its Style tab shows Text/Color inert rather than
+// not at all — the same Layout/Style/Animate shape every layer's panel has
+// (the owner's call, 2026-09-30), not a different, narrower one just because
+// nothing here happens to be selected. Built from a throwaway object (never
+// read back — there's nowhere on the canvas for it to live) with the exact
+// same fields renderTextProps shows for a real one, wrapped greyed out and
+// non-interactive.
+function renderInertTextStyle(panel) {
+  const ghost = { family: 'Manrope', weight: 500, size: 64, lineHeight: 1.2, letterSpacing: 0, transform: 'none', italic: false, align: 'center', color: '#ffffff' };
+  const wrap = document.createElement('div');
+  wrap.className = 'ts-inert';
+  wrap.title = 'Select a text layer to edit its type';
+  wrap.append(
+    fieldRow([makeFontSelect(ghost.family, () => {})]),
+    fieldRow([
+      makeWeightSelect(ghost.weight, () => {}),
+      numField('Size', ghost.size, { min: 8, max: 300, unit: 'px', onChange: () => {} }),
+    ]),
+    fieldRow([
+      numField('Line', ghost.lineHeight, { min: 0.5, max: 4, step: 0.05, title: 'Line spacing', onChange: () => {} }),
+      numField('Letter', ghost.letterSpacing, { min: -5, max: 30, step: 0.5, unit: 'px', title: 'Letter spacing', onChange: () => {} }),
+    ]),
+    fieldRow([makeAlignBtns(ghost.align, () => {}), makeSelect([
+      { label: 'Aa  As typed', value: 'none' }, { label: 'AA  Uppercase', value: 'uppercase' }, { label: 'aa  Lowercase', value: 'lowercase' },
+    ], ghost.transform, () => {}), iconToggle('I', false, '', () => {}, { italic: true })]),
+  );
+  panel.appendChild(section('style', 'Text', wrap));
+  const colorWrap = document.createElement('div');
+  colorWrap.className = 'ts-inert';
+  colorWrap.title = 'Select a text layer to edit its colour';
+  colorWrap.append(fieldRow([colorField(ghost.color, () => {})], { cols: 2 }));
+  panel.appendChild(section('style', 'Color', colorWrap));
+}

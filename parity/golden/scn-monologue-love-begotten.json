@@ -1,0 +1,74 @@
+{
+ "source": "scn-monologue-love-begotten",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "you see church God's love is not a feeling it is a decision",
+   "audioMs": 0
+  },
+  {
+   "text": "it cost him everything, he gave his only begotten Son",
+   "audioMs": 6100
+  },
+  {
+   "text": "and that is why we can stand here today",
+   "audioMs": 11000
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "you see church God's",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you see church God's love is not a",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you see church God's love is not a feeling it is a",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you see church God's love is not a feeling it is a decision",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "it cost him everything,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "it cost him everything, he gave his only",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "it cost him everything, he gave his only begotten Son",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "and that is why",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and that is why we can stand here",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and that is why we can stand here today",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

@@ -145,13 +145,31 @@ fn cache_key(app_data: &Path) -> Option<ring::aead::LessSafeKey> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+                    eprintln!("[ApiBible] {} couldn't be made private: {e}", path.display());
+                }
             }
             b
         }
     };
     let key = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &bytes).ok()?;
     Some(ring::aead::LessSafeKey::new(key))
+}
+
+/// Writes a cached file, its folder made first. A failure only costs the cache: it is logged.
+fn save_file(path: &Path, data: &[u8]) {
+    let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, data));
+    if let Err(e) = saved {
+        eprintln!("[ApiBible] {} couldn't be saved: {e}", path.display());
+    }
+}
+
+/// Removes a folder the operator asked to remove; one already gone is fine, any other failure is logged.
+fn remove_dir(d: &Path) {
+    match std::fs::remove_dir_all(d) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("[ApiBible] {} couldn't be removed: {e}", d.display()),
+        _ => {}
+    }
 }
 
 const SEALED: &[u8] = b"KAB1";
@@ -335,12 +353,9 @@ async fn fetch_chapter(app: &Shared, want: &Want, pause: &std::sync::Mutex<std::
             ok = !verses.is_empty();
             if ok {
                 let path = chapter_file(&app.cfg.app_data_dir, &code, book, chapter);
-                if let Some(p) = path.parent() {
-                    let _ = std::fs::create_dir_all(p);
-                }
                 let map: HashMap<String, &String> = verses.iter().map(|(n, t)| (n.to_string(), t)).collect();
                 if let Some(sealed) = seal(&app.cfg.app_data_dir, &serde_json::to_vec(&json!({ "verses": map })).unwrap_or_default()) {
-                    let _ = std::fs::write(&path, sealed);
+                    save_file(&path, &sealed);
                 }
                 if let Some(b) = app.bible.get() {
                     b.forget_translation(&code);
@@ -415,7 +430,7 @@ pub async fn bibles(State(app): State<Shared>, Query(q): Query<HashMap<String, S
 /// Asked once per Bible (one chapter, John 3) and kept for 30 days in `api-bibles/access.json`.
 async fn coverage(app: &Shared, key: &str, ids: &[String], refresh: bool) -> HashMap<String, String> {
     let path = dir(&app.cfg.app_data_dir).join("access.json");
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now = crate::util::epoch_ms() / 1000;
     let mut known: HashMap<String, (String, u64)> = if refresh {
         HashMap::new()
     } else {
@@ -438,10 +453,7 @@ async fn coverage(app: &Shared, key: &str, ids: &[String], refresh: bool) -> Has
             known.insert(id, (c, now));
         }
     }
-    if let Some(p) = path.parent() {
-        let _ = std::fs::create_dir_all(p);
-    }
-    let _ = std::fs::write(&path, serde_json::to_vec(&known).unwrap_or_default());
+    save_file(&path, &serde_json::to_vec(&known).unwrap_or_default());
     known.into_iter().map(|(id, (c, _))| (id, c)).collect()
 }
 
@@ -558,7 +570,7 @@ pub async fn mine(State(app): State<Shared>, Query(_): Query<HashMap<String, Str
 pub async fn remove(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
     let d = dir(&app.cfg.app_data_dir);
     if b["all"] == true {
-        let _ = std::fs::remove_dir_all(&d);
+        remove_dir(&d);
         let mut m = serde_json::Map::new();
         m.insert(KEY.into(), Value::Null);
         app.settings.merge(m).await;
@@ -566,7 +578,7 @@ pub async fn remove(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Val
         return Json(json!({ "ok": true }));
     }
     let Some(code) = b["code"].as_str().and_then(crate::bible_import::clean_code) else { return Json(json!({ "ok": false })) };
-    let _ = std::fs::remove_dir_all(d.join(&code));
+    remove_dir(&d.join(&code));
     let ok = std::fs::remove_file(d.join(format!("{code}.json"))).is_ok();
     if let Some(bible) = app.bible.get() {
         bible.forget_translation(&code);

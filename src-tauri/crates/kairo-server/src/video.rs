@@ -52,6 +52,26 @@ pub struct Video {
     poster_gate: Mutex<()>,
 }
 
+/// Longest one poster frame may take: a damaged or network file must not hold the poster gate
+/// (and every card waiting on it) for ever.
+const POSTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Waits for `child`; past [`POSTER_TIMEOUT`] it is killed. True when it finished in time and succeeded.
+fn finished_in_time(mut child: std::process::Child) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if start.elapsed() < POSTER_TIMEOUT => std::thread::sleep(std::time::Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 impl Video {
     /// The ffmpeg this copy of Kairo uses, if any.
     pub fn ffmpeg_path(&self) -> Option<&std::path::Path> {
@@ -76,16 +96,16 @@ impl Video {
         }
         let tmp = out.with_extension("jpg.tmp");
         let ok = Command::new(ff)
-            .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", "0.5", "-i"]).arg(source)
+            .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", "1", "-i"]).arg(source)
             .args(["-frames:v", "1", "-an", "-sn", "-vf"]).arg(format!("scale={width}:-2"))
             .args(["-c:v", "mjpeg", "-q:v", "5", "-f", "image2"]).arg(&tmp)
-            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-        // A clip shorter than the seek has no frame there: the first frame, then.
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok_and(finished_in_time);
+        // A clip shorter than a second has no frame there: the first frame, then.
         let ok = ok && tmp.is_file() || Command::new(ff)
             .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i"]).arg(source)
             .args(["-frames:v", "1", "-an", "-sn", "-vf"]).arg(format!("scale={width}:-2"))
             .args(["-c:v", "mjpeg", "-q:v", "5", "-f", "image2"]).arg(&tmp)
-            .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok_and(finished_in_time);
         if !ok || !tmp.is_file() || std::fs::rename(&tmp, &out).is_err() {
             let _ = std::fs::remove_file(&tmp);
             return None;

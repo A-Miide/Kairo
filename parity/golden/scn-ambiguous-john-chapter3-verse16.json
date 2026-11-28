@@ -1,0 +1,31 @@
+{
+ "source": "scn-ambiguous-john-chapter3-verse16",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the Apostle John in chapter three and verse sixteen says",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the Apostle John in",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the Apostle John in chapter three and verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the Apostle John in chapter three and verse sixteen says",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

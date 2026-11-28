@@ -4,16 +4,27 @@
 #
 # What this does:
 #   1. Asks for your GitHub username and patches all placeholder URLs
-#   2. Uploads TAURI_SIGNING_PRIVATE_KEY to GitHub Actions secrets via gh CLI
+#   2. Uploads the updater signing key and its password to GitHub Actions
+#      secrets (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
 #   3. Reminds you about optional Apple code-signing secrets
 #
 # Requirements:
 #   - GitHub CLI (gh) installed and authenticated: brew install gh && gh auth login
-#   - The signing keypair at /tmp/kairo-updater.key (already generated)
-#     If it doesn't exist, run: npx @tauri-apps/cli signer generate -p "" -w /tmp/kairo-updater.key
+#
+# The signing key:
+#   - By default a new key is generated with a random password, in a private
+#     temporary folder that is deleted when the script ends. The new public key
+#     is written into src-tauri/tauri.conf.json. Installed copies of Kairo only
+#     accept updates signed with the key they shipped with, so a new key means
+#     existing users must reinstall once by hand.
+#   - To reuse a key you already have, run:
+#       KAIRO_UPDATER_KEY=/path/to/kairo-updater.key scripts/setup-release.sh
+#     and type its password when asked.
+#   - Secrets are passed to `gh` on stdin, never on the command line, and are
+#     never printed.
 # ─────────────────────────────────────────────────────────────────────────────
 
-set -e
+set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
@@ -45,43 +56,63 @@ sed -i.bak "s|YOUR_GITHUB_USERNAME/KAIRO|$REPO_SLUG|g" \
 echo "✓ URLs patched"
 
 # ── 2. Upload signing key to GitHub secrets ───────────────────────────────────
-KEY_FILE="/tmp/kairo-updater.key"
-if [ ! -f "$KEY_FILE" ]; then
+if ! command -v gh &>/dev/null || ! gh auth status &>/dev/null; then
   echo ""
-  echo "⚠  Signing key not found at $KEY_FILE"
-  echo "   Run this first:"
-  echo "   npx @tauri-apps/cli signer generate -p \"\" -w /tmp/kairo-updater.key"
-  echo ""
-  echo "   Then re-run this script."
+  echo "❌ GitHub CLI (gh) is missing or not signed in."
+  echo "   Install it: brew install gh   then:  gh auth login"
+  echo "   Then re-run this script. (The signing key is never printed.)"
   exit 1
 fi
 
-echo ""
-echo "→ Uploading TAURI_SIGNING_PRIVATE_KEY to GitHub secrets…"
+KEY_DIR="$(mktemp -d)"
+chmod 700 "$KEY_DIR"
+trap 'rm -rf "$KEY_DIR"' EXIT
 
-if ! command -v gh &>/dev/null; then
-  echo "❌ GitHub CLI (gh) not found."
-  echo "   Install it: brew install gh   then:  gh auth login"
-  echo ""
-  echo "   Alternatively, set this secret manually in:"
-  echo "   https://github.com/$REPO_SLUG/settings/secrets/actions"
-  echo ""
-  echo "   Secret name:  TAURI_SIGNING_PRIVATE_KEY"
-  echo "   Secret value: $(cat $KEY_FILE)"
-  echo ""
-  echo "   Secret name:  TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
-  echo "   Secret value: (leave empty — key was generated with no password)"
+if [ -n "${KAIRO_UPDATER_KEY:-}" ]; then
+  if [ ! -f "$KAIRO_UPDATER_KEY" ]; then
+    echo "❌ No key file at $KAIRO_UPDATER_KEY"; exit 1
+  fi
+  KEY_FILE="$KAIRO_UPDATER_KEY"
+  read -rsp "Password for that key: " KEY_PASSWORD; echo ""
 else
-  gh secret set TAURI_SIGNING_PRIVATE_KEY \
-    --repo "$REPO_SLUG" \
-    --body "$(cat $KEY_FILE)"
-
-  gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
-    --repo "$REPO_SLUG" \
-    --body ""
-
-  echo "✓ Signing secrets uploaded"
+  echo ""
+  echo "⚠  This makes a NEW updater signing key. Copies of Kairo already installed"
+  echo "   will not accept updates signed with it; their users must reinstall once."
+  read -rp "Type 'new key' to continue: " CONFIRM
+  if [ "$CONFIRM" != "new key" ]; then
+    echo "Stopped. To reuse your existing key, see the top of this script."; exit 1
+  fi
+  KEY_FILE="$KEY_DIR/kairo-updater.key"
+  KEY_PASSWORD="$(openssl rand -base64 32 | tr -d '\n')"
+  # The CLI only takes the password as an argument; it is visible to local
+  # process listings for the second the command runs, and never leaves this Mac.
+  CI=true npx --yes @tauri-apps/cli@2 signer generate -p "$KEY_PASSWORD" -w "$KEY_FILE" >/dev/null
+  PUBKEY="$(tr -d '\n' < "$KEY_FILE.pub")"
+  sed -i.bak "s|\"pubkey\": \"[^\"]*\"|\"pubkey\": \"$PUBKEY\"|" src-tauri/tauri.conf.json \
+    && rm -f src-tauri/tauri.conf.json.bak
+  echo "✓ New key made; its public key is now in src-tauri/tauri.conf.json (commit that)"
 fi
+
+echo ""
+echo "→ Uploading TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD…"
+gh secret set TAURI_SIGNING_PRIVATE_KEY --repo "$REPO_SLUG" < "$KEY_FILE"
+printf '%s' "$KEY_PASSWORD" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo "$REPO_SLUG"
+echo "✓ Signing secrets uploaded"
+
+if [ -z "${KAIRO_UPDATER_KEY:-}" ]; then
+  echo ""
+  echo "   GitHub can't show secrets back. Save a copy in your password manager now"
+  echo "   (without it, a later move to new CI means another new key)."
+  read -rp "   Press Enter to copy the private key to the clipboard (or type 'skip'): " ANSWER
+  if [ "$ANSWER" != "skip" ]; then
+    pbcopy < "$KEY_FILE"
+    read -rp "   Pasted it? Press Enter to copy the password: " _
+    printf '%s' "$KEY_PASSWORD" | pbcopy
+    read -rp "   Pasted it? Press Enter to clear the clipboard: " _
+    printf '' | pbcopy
+  fi
+fi
+unset KEY_PASSWORD
 
 # ── 3. Apple notarization reminder ───────────────────────────────────────────
 echo ""

@@ -1,0 +1,116 @@
+{
+  "about": "Test sets for judging a speech engine against the standard one. Each set is a stretch of a sermon with an answer key (eval/fixtures). 'baseline' is the standard engine's transcript in parity/offline; a candidate engine's transcript is named <set>.<engine>.json. Minutes are on the sermon's own clock. 'group' says whether the detector was ever tuned on the set: tuned-on sets favour the standard engine (its quirks were fitted over a month), held-out sets are the fair test. A candidate must pass every held-out set; a tuned-on set that fails is reported and does not block.",
+  "rules": {
+    "found": "at least as many verses found as the baseline",
+    "wrong": "no more wrong sends than the baseline",
+    "delay_over_baseline_s": 2.0,
+    "delay_over_baseline_s_about": "a candidate fails a set when its median delay for any kind is more than this many seconds slower than the baseline's, on the same set"
+  },
+  "sets": [
+    {
+      "name": "oyedepo-enough-is-enough",
+      "fixture": "enough-is-enough",
+      "baseline": "enough-is-enough.coreml",
+      "from": 37.772,
+      "to": 43.772,
+      "group": "tuned-on"
+    },
+    {
+      "name": "accented-identity-in-christ",
+      "fixture": "2026-09-26-identity-in-christ-1",
+      "baseline": "2026-09-26-identity-in-christ-1",
+      "from": 0,
+      "to": 1000,
+      "group": "tuned-on"
+    },
+    {
+      "name": "adeboye-holy-ghost",
+      "fixture": "yt-adeboye-holy-ghost-oct2026",
+      "baseline": "yt-adeboye-holy-ghost-oct2026",
+      "from": 21.89,
+      "to": 27.89,
+      "group": "held-out"
+    },
+    {
+      "name": "begg-compassion",
+      "fixture": "yt-begg-compassion",
+      "baseline": "yt-begg-compassion",
+      "from": 0.38,
+      "to": 6.38,
+      "group": "held-out"
+    },
+    {
+      "name": "jakes-discerning-moment",
+      "fixture": "yt-jakes-discerning-moment",
+      "baseline": "yt-jakes-discerning-moment",
+      "from": 26.35,
+      "to": 32.35,
+      "group": "tuned-on",
+      "note": "moved from held-out on 28 Nov 2026: its wrong sends were used to find detector rules"
+    },
+    {
+      "name": "baucham-forgiveness",
+      "fixture": "yt-baucham-forgiveness",
+      "baseline": "yt-baucham-forgiveness",
+      "from": 24.77,
+      "to": 30.77,
+      "group": "held-out"
+    },
+    {
+      "name": "bolaji-holy-spirit-win",
+      "fixture": "yt-bolaji-holy-spirit-win",
+      "baseline": "yt-bolaji-holy-spirit-win",
+      "from": 5.36,
+      "to": 11.36,
+      "group": "tuned-on"
+    },
+    {
+      "name": "evans-distract",
+      "fixture": "yt-evans-distract",
+      "baseline": "yt-evans-distract",
+      "from": 45.18,
+      "to": 51.18,
+      "group": "held-out"
+    },
+    {
+      "name": "furtick-you-get-to-choose",
+      "fixture": "yt-furtick-you-get-to-choose",
+      "baseline": "yt-furtick-you-get-to-choose",
+      "from": 43.63,
+      "to": 49.63,
+      "group": "tuned-on"
+    },
+    {
+      "name": "iren-prevailing-prayer",
+      "fixture": "yt-iren-prevailing-prayer",
+      "baseline": "yt-iren-prevailing-prayer",
+      "from": 8.34,
+      "to": 14.34,
+      "group": "held-out"
+    },
+    {
+      "name": "keller-man-born-blind",
+      "fixture": "yt-keller-man-born-blind",
+      "baseline": "yt-keller-man-born-blind",
+      "from": 0.27,
+      "to": 6.27,
+      "group": "tuned-on"
+    },
+    {
+      "name": "rogers-worry-matthew6",
+      "fixture": "yt-rogers-worry-matthew6",
+      "baseline": "yt-rogers-worry-matthew6",
+      "from": 1.91,
+      "to": 7.91,
+      "group": "tuned-on"
+    },
+    {
+      "name": "stanley-thoughts",
+      "fixture": "yt-stanley-thoughts",
+      "baseline": "yt-stanley-thoughts",
+      "from": 3.38,
+      "to": 9.38,
+      "group": "tuned-on"
+    }
+  ]
+}

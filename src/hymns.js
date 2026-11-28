@@ -329,17 +329,37 @@ async function loadHymnBank(url = 'hymn-bank.json') {
 
 // Case/punctuation-insensitive search across title, author and lyric lines so
 // an operator can find a hymn by whatever they remember of it.
+// Typo-tolerant matching for what the exact search misses ("amazin grace how swet"): the lyric matcher over the title and every
+// line, built when the pool changes.
+let fuzzy = null;
+function fuzzyIndex(pool) {
+  const SI = (typeof require === 'function' && typeof module !== 'undefined') ? require('./song_identify.js') : window.KairoSongIdentify;
+  if (!SI) return null;
+  const key = `${pool.length}:${pool.length ? pool[pool.length - 1].id : ''}`;
+  if (!fuzzy || fuzzy.key !== key) {
+    fuzzy = { key, index: new SI.SongIdentifier(pool.map(h => ({ id: h.id, title: h.title, blocks: [{ label: '', lines: [h.title, ...h.blocks.flatMap(b => b.lines || [])] }] }))) };
+  }
+  return fuzzy.index;
+}
+
 function searchHymns(query) {
   const pool = allHymns();
   const q = String(query || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
   if (!q) return pool;
-  return pool.filter(h => {
+  const exact = pool.filter(h => {
     const hay = [
       h.title, h.author,
       ...h.blocks.flatMap(b => b.lines || []),
     ].join(' ').toLowerCase().replace(/[^a-z0-9\s]/g, '');
     return hay.includes(q);
   });
+  // The exact matches come first, in the pool's order; a search with few of them is filled with the songs it resembles.
+  if (exact.length >= 5 || q.length < 4) return exact;
+  const index = fuzzyIndex(pool);
+  if (!index) return exact;
+  const have = new Set(exact.map(h => h.id));
+  const byId = new Map(pool.map(h => [h.id, h]));
+  return [...exact, ...index.search(query, 8).filter(r => !have.has(r.id)).map(r => byId.get(r.id)).filter(Boolean)];
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -348,6 +368,7 @@ if (typeof module !== 'undefined' && module.exports) {
   window.searchHymns    = searchHymns;
   window.loadHymnBank   = loadHymnBank;
   window.setLibrarySongs = setLibrarySongs;
+  window.allHymns       = allHymns;
 }
 
 })();

@@ -152,7 +152,7 @@ pub async fn install_route(State(app): State<Shared>, Json(b): Json<Value>) -> R
     {
         let mut busy = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if busy.contains(&m.lang) {
-            return (StatusCode::CONFLICT, Json(json!({ "error": "install already in progress" }))).into_response();
+            return crate::util::error(StatusCode::CONFLICT, "in_progress", "That download is already running.");
         }
         busy.push(m.lang);
     }
@@ -175,13 +175,13 @@ pub async fn remove_route(State(app): State<Shared>, Json(b): Json<Value>) -> Re
         return crate::util::bad_request("Unknown language");
     };
     if installing(m.lang) {
-        return (StatusCode::CONFLICT, Json(json!({ "error": "install in progress" }))).into_response();
+        return crate::util::error(StatusCode::CONFLICT, "in_progress", "That language is still downloading. Remove it once the download ends.");
     }
     app.translator.forget_model(m.lang);
     match tokio::fs::remove_dir_all(dir_of(&app, m)).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Json(json!({ "ok": true })).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+        Err(e) => crate::util::error(StatusCode::INTERNAL_SERVER_ERROR, "remove_failed", format!("The translation model couldn't be removed ({e})")),
     }
 }
 
@@ -425,8 +425,7 @@ mod tests {
 
     #[test]
     fn an_empty_precompiled_normalizer_is_dropped() {
-        let dir = std::env::temp_dir().join(format!("kairo-mt-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::util::test_util::temp_dir("mt");
         let path = dir.join("tokenizer.json");
         let vocab: Vec<Value> = ["</s>", "<unk>", "\u{2581}hi"].iter().map(|p| json!([p, 0.0])).collect();
         let t = json!({

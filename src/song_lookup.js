@@ -1,0 +1,215 @@
+// KAIRO — A song sung that the library doesn't hold: find it online, check it, offer it.
+//
+// While people sing, the finals heard are kept as one "stretch". When the library has no match, the phrases the
+// stretch repeats (a chorus hook: "mercy said no", "holy forever") are searched in LRCLIB, a free lyrics database
+// that needs no key and searches titles. Whatever it returns is checked before anyone sees it:
+//   1. the heard words must match the returned lyrics (the same matcher as the library: two different lines of
+//      the song, or one long line well matched), so a title that merely shares the hook is dropped;
+//   2. the lyrics must read as worship (several worship words), so a secular song with the same hook is dropped;
+//   3. the offer is a card the operator taps; nothing is added or sent by itself.
+// Only a few repeated words leave the computer, only while singing, only when the library has no match, and only
+// when the church has switched online lookup on.
+(function (root) {
+  'use strict';
+
+  const SI = (typeof require === 'function' && typeof module !== 'undefined') ? require('./song_identify.js') : root.KairoSongIdentify;
+
+  const DEFAULTS = {
+    minStretchMs: 12000,    // singing must have gone on this long
+    minLines: 4,            // ...with this many finals heard
+    retryAfterLines: 3,     // a new search needs this many new finals
+    maxQueries: 4,          // searches per stretch
+    maxHooks: 2,            // hook phrases searched at a time
+    maxCandidates: 8,       // results checked per search
+    gapMs: 450,             // between two requests (the database asks for 200-500 ms)
+    minWorshipWords: 3,     // distinct worship words needed in what was heard and in the lyrics
+    verifyLines: 3,         // different lines of the lyric that must be heard (a whole database is searched, so more than the library asks)
+    prerollMs: 90000,       // what was heard before the singing check came on still counts (it comes on late)
+  };
+
+  const WORSHIP = new Set(('god lord jesus christ holy spirit praise worship glory grace mercy savior saviour king hallelujah '
+    + 'amen hosanna heaven cross faith blessed lamb father almighty redeemer messiah emmanuel salvation jehovah yahweh '
+    + 'hallelu halleluyah righteous sanctuary throne '
+    // Spanish, Portuguese, French (accents are stripped before the match)
+    + 'dios senor cristo santo espiritu gloria aleluya alabanza adoracion adorar rey salvador gracia misericordia cordero padre poderoso redentor mesias bendito cielo cruz sangre '
+    + 'deus senhor espirito aleluia louvor adoracao graca cordeiro pai redentor ceu sangue '
+    + 'dieu seigneur saint esprit gloire alleluia louange adoration adorer roi sauveur misericorde agneau pere redempteur messie beni ciel croix sang '
+    // Yoruba, Igbo, Hausa, Swahili
+    + 'oluwa olorun jesu mimo emi ogo iyin halleluyah baba oba olugbala anu kabiyesi chineke jehova otito ekele halleluya ubangiji yesu mungu bwana roho utukufu sifa').split(' '));
+  const STOP = new Set(('the a an and or but of to in on at for with is are was were be been am i you your we our us he his him '
+    + 'she her they them it its my me that this these those so as by from oh yeah').split(' '));
+  // Said all the time in church, and never a song's name.
+  const GENERIC = new Set(['thank you', 'thank you jesus', 'thank you lord', 'praise the lord', 'praise god', 'god bless', 'god bless you', 'in jesus name', 'amen', 'hallelujah', 'glory to god', 'give god praise', 'say thank you']);
+
+  const words = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}\s']/gu, ' ').split(/\s+/).filter(Boolean);
+
+  // How many different worship words the text holds.
+  function worshipWords(text) {
+    const seen = new Set();
+    for (const w of words(text)) if (WORSHIP.has(w)) seen.add(w);
+    return seen.size;
+  }
+
+  // The phrases the lines repeat, best first: 2 to 5 words with filler trimmed off both ends ("his mercy said no" and "mercy said
+  // no" are one phrase), said at least twice, holding a word that is not filler, and not a church-wide saying.
+  function hooks(lines, max) {
+    const count = new Map();
+    for (const line of lines) {
+      const w = words(line);
+      for (let n = 2; n <= 5; n++) {
+        for (let i = 0; i + n <= w.length; i++) {
+          let g = w.slice(i, i + n);
+          while (g.length && STOP.has(g[0])) g = g.slice(1);
+          while (g.length && STOP.has(g[g.length - 1])) g = g.slice(0, -1);
+          if (g.length < 2 || !g.some((x) => x.length >= 4)) continue;
+          const k = g.join(' ');
+          if (GENERIC.has(k)) continue;
+          count.set(k, (count.get(k) || 0) + 1);
+        }
+      }
+    }
+    const cand = [...count].filter(([, c]) => c >= 2).map(([k, c]) => ({ k, c, n: k.split(' ').length, score: c * Math.min(4, k.split(' ').length) }));
+    cand.sort((a, b) => b.score - a.score || b.n - a.n);
+    const out = [];
+    for (const x of cand) {
+      // A phrase inside a longer one already chosen adds nothing.
+      if (out.some((y) => y.k.includes(x.k))) continue;
+      out.push(x);
+      if (out.length >= max) break;
+    }
+    return out.map((x) => x.k);
+  }
+
+  // Plain lyrics as song blocks: a blank line ends a stanza. The lyrics carry no section names, so they are given: a stanza sung
+  // again (the same words, or nearly) is the Chorus, the others are Verse 1, 2, 3 in order, as a hymnal or ProPresenter names them.
+  function lyricsToBlocks(lyrics) {
+    const blocks = String(lyrics || '').split(/\r?\n\s*\r?\n/)
+      .map((p) => p.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))
+      .filter((lines) => lines.length)
+      .map((lines) => ({ label: '', lines }));
+    return nameSections(blocks);
+  }
+
+  function nameSections(blocks) {
+    if (blocks.length < 2) return blocks;
+    const words = (b) => new Set(b.lines.join(' ').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').split(/\s+/).filter(Boolean));
+    const sets = blocks.map(words);
+    const like = (a, b) => {
+      let both = 0;
+      a.forEach((w) => { if (b.has(w)) both++; });
+      return both / Math.max(1, a.size + b.size - both) >= 0.8;
+    };
+    const sung = blocks.map((_, i) => sets.some((o, j) => j !== i && like(sets[i], o)));
+    if (!sung.some(Boolean)) return blocks;   // nothing is repeated: no way to tell a chorus, so no names rather than wrong ones
+    let verse = 0;
+    return blocks.map((b, i) => ({ ...b, label: sung[i] ? 'Chorus' : `Verse ${++verse}` }));
+  }
+
+  // A typed title searched on its own: worship songs only, best first.
+  async function searchTitle(fetchJson, query, max) {
+    const res = await fetchJson(lrclibUrl(query));
+    return candidates(res, max || 6, (r) => worshipWords(r.plainLyrics) >= DEFAULTS.minWorshipWords);
+  }
+
+  // Two lines to show someone which song this is: the first that say something (three words or more), not "(Holy)" or "Ooh".
+  function previewLines(lyrics) {
+    const lines = String(lyrics || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const full = lines.filter((l) => l.split(/\s+/).length >= 3);
+    return (full.length >= 2 ? full : lines).slice(0, 2).join(' / ');
+  }
+
+  function lrclibUrl(q) { return `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`; }
+
+  // The usable results of a search: vocal tracks with plain lyrics, one per title and artist.
+  function candidates(results, max, keep) {
+    const seen = new Set();
+    const out = [];
+    for (const r of Array.isArray(results) ? results : []) {
+      if (!r || r.instrumental || !r.plainLyrics || !r.trackName) continue;
+      if (SI.looksLikeService(r.trackName, r.plainLyrics)) continue;   // a medley or a whole service is no one song
+      if (keep && !keep(r)) continue;                       // before the one-per-song choice, so a secular copy can't take a worship song's place
+      // One per title and artist, and one per set of words: the same lyrics filed under three artists is one song.
+      // One result per song: the first of the database's order (the best known version), whatever artist or label it is filed under.
+      const key = `t:${SI.normTitle(r.trackName)}`;
+      const words = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
+      if (seen.has(key) || seen.has(`w:${words}`)) continue;
+      seen.add(key);
+      seen.add(`w:${words}`);
+      const o = SI.orientTitle(r.trackName, String(r.artistName || '').trim(), r.plainLyrics);
+      out.push({ id: `lrclib:${r.id}`, title: SI.cleanTitle(o.title, o.artist), author: String(o.artist || '').trim(), lyrics: String(r.plainLyrics) });
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  // Do the heard finals match this lyric? (The library's matcher over just this song, asking for several different lines.)
+  function verified(candidate, heardLines, needLines) {
+    const song = { id: candidate.id, title: candidate.title, author: candidate.author, blocks: [{ label: '', lines: candidate.lyrics.split(/\r?\n/) }] };
+    const id = new SI.SongIdentifier([song], { soloWords: 1e9 });
+    let hit = false;
+    heardLines.forEach((l, i) => { if (id.feed(l, 1000 + i * 3500).some((m) => m.lines >= (needLines || 3))) hit = true; });
+    return hit;
+  }
+
+  function SongLookup(opts) {
+    this.fetchJson = opts.fetchJson;
+    this.enabled = opts.enabled || (() => true);
+    this.libraryMatched = opts.libraryMatched || (() => false);
+    this.inLibrary = opts.inLibrary || (() => false);   // (title) => already in the library or playlist
+    this.onOffer = opts.onOffer;
+    this.cfg = Object.assign({}, DEFAULTS, opts.config || {});
+    this.stretch = null;
+    this.recent = [];            // { at, text } of the last minute and a half, sung or not
+    this.offered = new Map();    // title|author -> when
+    this.busy = false;
+  }
+
+  // One final heard. `singing` is the singing check's state now.
+  SongLookup.prototype.hear = function (text, o) {
+    const now = (o && o.now) || Date.now();
+    const t = String(text || '').trim();
+    if (t) this.recent.push({ at: now, text: t });
+    this.recent = this.recent.filter((x) => now - x.at <= this.cfg.prerollMs);
+    if (!o || !o.singing) { this.stretch = null; return Promise.resolve(null); }
+    if (!this.stretch) this.stretch = { startedAt: now, lines: this.recent.map((x) => x.text), queries: new Set(), sinceLast: this.recent.length ? 1 : 0 };
+    else if (t) { this.stretch.lines.push(t); this.stretch.sinceLast++; }
+    return this._maybe(this.stretch, now);
+  };
+
+  SongLookup.prototype._maybe = async function (s, now) {
+    const c = this.cfg;
+    if (this.busy || !this.enabled() || this.libraryMatched()) return null;
+    if (now - s.startedAt < c.minStretchMs || s.lines.length < c.minLines) return null;
+    if (s.queries.size >= c.maxQueries || (s.queries.size > 0 && s.sinceLast < c.retryAfterLines)) return null;
+    if (worshipWords(s.lines.join(' ')) < c.minWorshipWords) return null;   // not worship, or not enough heard to tell
+    const phrases = hooks(s.lines, c.maxHooks + s.queries.size).filter((p) => !s.queries.has(p)).slice(0, c.maxHooks);
+    if (!phrases.length) return null;
+    this.busy = true;
+    s.sinceLast = 0;
+    try {
+      for (const p of phrases) {
+        s.queries.add(p);
+        let results;
+        try { results = await this.fetchJson(lrclibUrl(p)); } catch { continue; }
+        for (const cand of candidates(results, c.maxCandidates, (r) => worshipWords(r.plainLyrics) >= c.minWorshipWords)) {
+          if (this.stretch !== s) return null;                    // the singing stopped meanwhile
+          if (!verified(cand, s.lines, c.verifyLines)) continue;
+          const key = `${cand.title.toLowerCase()}|${cand.author.toLowerCase()}`;
+          const before = this.offered.get(key);
+          if (this.inLibrary(cand.title) || (before !== undefined && now - before < 5 * 60 * 1000)) continue;
+          this.offered.set(key, now);
+          this.onOffer({ title: cand.title, artist: cand.author, lyrics: cand.lyrics, hook: p });
+          return cand;
+        }
+        await new Promise((r) => setTimeout(r, c.gapMs));
+      }
+      return null;
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, nameSections, searchTitle, previewLines, lrclibUrl, DEFAULTS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  if (root) root.KairoSongLookup = API;
+})(typeof window !== 'undefined' ? window : null);

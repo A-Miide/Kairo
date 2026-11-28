@@ -27,11 +27,15 @@ pub struct Citation {
     /// A bare number heard between "chapter" and "verse" that may have been
     /// the chapter restated. The words read next decide.
     pub alt_chapter: Option<u32>,
+    /// A range running on into a later chapter ("Romans 8:28 to 9:5"): the chapter and verse it
+    /// ends at. `verses` then holds this chapter's part (8:28-39), so a reader that knows only one
+    /// chapter still gets its start.
+    pub through: Option<(u32, u32)>,
 }
 
 impl Citation {
     pub(crate) fn new(book: Book, chapter: u32, verses: Verses) -> Citation {
-        Citation { book, chapter, verses, alternatives: Vec::new(), alt_chapter: None }
+        Citation { book, chapter, verses, alternatives: Vec::new(), alt_chapter: None, through: None }
     }
 
     /// The verse numbers as the KJV has them, for a citation said in `lang`'s numbering: a French
@@ -40,6 +44,12 @@ impl Citation {
         // German Bibles number Genesis 32 as the Hebrew does: their 32:2 is the KJV's 32:1 (Jacob at
         // Peniel, "1. Mose 32,26" is the KJV's 32:25; de-malgo-johannes15).
         let genesis_32 = lang == Lang::De && self.book == Book::from_name("Genesis").expect("Genesis") && self.chapter == 32;
+        // Their 32:1 is the KJV's last verse of chapter 31 (31:55), not 32:1.
+        if genesis_32 && self.verses == Verses::One(1) {
+            self.chapter = 31;
+            self.verses = Verses::One(55);
+            return self;
+        }
         let d = if self.book == Book::from_name("Psalms").expect("Psalms") { psalm_title_verses(lang, self.chapter) } else if genesis_32 { 1 } else { 0 };
         if d == 0 {
             return self;

@@ -11,7 +11,7 @@ use kairo_detect::reference::{Active, Lang, Verses};
 use serde_json::{json, Map, Value};
 
 use crate::detect::epoch_ms;
-use crate::hub::Underneath;
+use crate::hub::slide_message;
 use crate::bible::Bible;
 use crate::{ws, Shared};
 
@@ -25,6 +25,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/learned", get(learned).delete(learned_forget))
         .route("/api/start-listening", post(start_listening))
         .route("/api/stop-listening", post(stop_listening))
+        .route("/api/service-report", get(service_report))
         .route("/api/audio-inputs", get(audio_inputs))
         .route("/api/audio-preview", post(audio_preview))
         .route("/api/capture", post(capture_open).get(capture_status))
@@ -38,6 +39,9 @@ pub fn router() -> Router<Shared> {
         .route("/api/verse/step", post(verse_step))
         .route("/api/range/clear", post(range_clear))
         .route("/api/range/jump-to", post(range_jump))
+        .route("/api/capability", get(capability_get))
+        .route("/api/detect/songs", post(songs_set))
+        .route("/api/detect/slides", post(slides_set))
         .route("/api/follow/deck", post(deck_set))
         .route("/api/follow/deck/at", post(deck_at))
         .route("/api/follow/deck/clear", post(deck_clear))
@@ -78,15 +82,24 @@ async fn serve_file(app: &Shared, rel: &str) -> Response {
     // root prefixes, and no backslashes (a separator on Windows).
     let plain = std::path::Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)));
     if rel.contains('\\') || !plain || rel.split('/').any(|p| p.starts_with('.')) {
-        return StatusCode::NOT_FOUND.into_response();
+        return crate::util::not_found("No such file");
     }
     let path = app.cfg.ui_dir.join(rel);
     match tokio::fs::read(&path).await {
-        // The page and its scripts are read from disk on every request and must never be
-        // kept by the web view: an old copy of a script or style left in its cache shows
-        // up as "the app didn't change" after the files were updated.
-        Ok(bytes) => ([(axum::http::header::CONTENT_TYPE, mime(rel)), (axum::http::header::CACHE_CONTROL, "no-store")], bytes).into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+        Ok(bytes) => ([(axum::http::header::CONTENT_TYPE, mime(rel)), (axum::http::header::CACHE_CONTROL, cache_policy(rel))], bytes).into_response(),
+        Err(_) => crate::util::not_found("No such file"),
+    }
+}
+
+/// The page and its code are read from disk on every request and never kept by the web view: an old
+/// copy of a script or style left in its cache shows up as "the app didn't change" after the files
+/// were updated. Pictures, fonts and clips (a theme's background) may be kept for an hour: with
+/// no-store, WebKit fetched and decoded a theme's background again for every slide, because the
+/// output builds each slide afresh, so the words showed before their background (24 Nov 2026).
+fn cache_policy(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" | "js" | "mjs" | "css" | "json" | "map" => "no-store",
+        _ => "max-age=3600",
     }
 }
 
@@ -179,7 +192,7 @@ async fn post_settings(State(app): State<Shared>, Json(body): Json<Map<String, V
     }
     // In use either way, but not on disk: say so, so the operator knows it won't survive a restart.
     if let Some(e) = save_error {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("settings couldn't be saved to disk ({e})") }))).into_response();
+        return crate::util::error(StatusCode::INTERNAL_SERVER_ERROR, "write_failed", format!("Settings couldn't be saved to disk ({e}). They apply until Kairo restarts."));
     }
     Json(json!({ "ok": true })).into_response()
 }
@@ -329,13 +342,29 @@ async fn stop_listening(State(app): State<Shared>) -> Json<Value> {
         None => {}
     }
     crate::util::lock(&app.keep_awake).take();
+    // The service's one-page summary, from what was logged (service_report.rs). Written after the
+    // log thread has caught up with the last lines.
+    let data = app.cfg.app_data_dir.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if let Ok(Some(path)) = tokio::task::spawn_blocking(move || crate::service_report::write(&data)).await {
+            eprintln!("[Server] Service summary: {}", path.display());
+        }
+    });
     Json(json!({ "ok": true }))
+}
+
+/// The newest service summary (service_report.rs), as text.
+async fn service_report(State(app): State<Shared>) -> Json<Value> {
+    let data = app.cfg.app_data_dir.clone();
+    let text = tokio::task::spawn_blocking(move || crate::service_report::latest(&data)).await.ok().flatten();
+    Json(json!({ "text": text }))
 }
 
 // ── Lookups and search ──────────────────────────────────────────────────────
 
 fn not_ready() -> Response {
-    (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "engine not ready" }))).into_response()
+    crate::util::error(StatusCode::SERVICE_UNAVAILABLE, "not_ready", "The detection engine is still loading.")
 }
 
 async fn lookup(State(app): State<Shared>, Json(body): Json<Value>) -> Response {
@@ -390,7 +419,7 @@ async fn slides_scripture(State(app): State<Shared>, Json(body): Json<Value>) ->
     Json(json!({ "refs": refs }))
 }
 
-fn typed_reference(app: &crate::bible::Bible, query: &str) -> Option<kairo_detect::reference::Citation> {
+pub(crate) fn typed_reference(app: &crate::bible::Bible, query: &str) -> Option<kairo_detect::reference::Citation> {
     let q: String = query.trim().to_lowercase().chars().map(|c| if ".,!?;".contains(c) { ' ' } else { c }).collect();
     let k = app.k();
     let parser = k.parser(Lang::En);
@@ -409,9 +438,18 @@ fn typed_reference(app: &crate::bible::Bible, query: &str) -> Option<kairo_detec
     None
 }
 
-fn citation_verses(bible: &crate::bible::Bible, c: &kairo_detect::reference::Citation) -> Vec<VerseId> {
+pub(crate) fn citation_verses(bible: &crate::bible::Bible, c: &kairo_detect::reference::Citation) -> Vec<VerseId> {
     let book = c.book.name();
     let chapter = c.chapter as u64;
+    // "Romans 8:28 – 9:5": `verses` holds the first chapter's part, `through` where the range ends.
+    if let (Some((end_chapter, end_verse)), Verses::Span(a, _) | Verses::One(a)) = (c.through, &c.verses) {
+        let mut all = bible.range(book, chapter, *a as u64, u64::MAX);
+        for ch in chapter + 1..end_chapter as u64 {
+            all.extend(bible.chapter(book, ch));
+        }
+        all.extend(bible.range(book, end_chapter as u64, 1, end_verse as u64));
+        return all;
+    }
     match &c.verses {
         Verses::Chapter => bible.chapter(book, chapter),
         Verses::One(v) => bible.find(book, chapter, *v as u64).into_iter().collect(),
@@ -577,6 +615,84 @@ async fn verse_step(State(app): State<Shared>, Json(body): Json<Value>) -> Json<
     Json(json!({ "ok": true, "verse": bible.reference(v) }))
 }
 
+// ── The church's songs, for the engine to hear which one is sung (kairo-detect songs.rs) ────────
+
+static SONGS_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SLIDES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether this is what the engine was last given (by a hash of its JSON); remembers it when it is not.
+fn unchanged<T: serde::Serialize>(last: &std::sync::atomic::AtomicU64, what: &T) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(what).unwrap_or_default().hash(&mut h);
+    let v = h.finish() | 1;   // never 0, the "nothing sent yet" value
+    last.swap(v, std::sync::atomic::Ordering::Relaxed) == v
+}
+
+/// `{ songs: [{ id, title, author, lang?, lines: [text] }] }`: replaces the last set. Cut, not refused, when it is huge.
+/// What this computer can run, and the engine it is suited to.
+async fn capability_get() -> Json<Value> {
+    let c = crate::capability::detect();
+    let tier = crate::capability::tier(&c);
+    Json(json!({ "capability": c, "suited_to": tier, "suited_to_text": tier.describe() }))
+}
+
+async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let text = |v: &Value, n: usize| v.as_str().unwrap_or("").chars().take(n).collect::<String>();
+    let songs: Vec<kairo_detect::songs::SongEntry> = b["songs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(20_000)
+        .map(|s| kairo_detect::songs::SongEntry {
+            id: text(&s["id"], 200),
+            title: text(&s["title"], 300),
+            author: text(&s["author"], 300),
+            lang: s["lang"].as_str().map(|l| l.chars().take(12).collect()),
+            lines: s["lines"].as_array().into_iter().flatten().take(1000).map(|l| text(l, 600)).collect(),
+        })
+        .collect();
+    let n = songs.len();
+    // The page sends the set at every load, library change and start; the engine (and the log that records what it was given, which
+    // a replay needs) takes it only when it differs from the last.
+    if unchanged(&SONGS_SENT, &songs) {
+        return Json(json!({ "ok": true, "songs": n, "unchanged": true }));
+    }
+    d.send(Event::SongsSet(songs));
+    Json(json!({ "ok": true, "songs": n }))
+}
+
+// ── The slides to find from speech (kairo-detect slides.rs) ─────────────────────────────────────
+
+/// `{ on?, slides: [{ key, auto, song, item, text }], decks: [{ id, opening }], exclude: [item ids] }`: replaces the last set; `on` switches
+/// slide lookup (the page's auto-follow). Cut, not refused, when it is huge.
+async fn slides_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let text = |v: &Value, n: usize| v.as_str().unwrap_or("").chars().take(n).collect::<String>();
+    let slides: Vec<kairo_detect::slides::SlideEntry> = b["slides"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(50_000)
+        .map(|s| kairo_detect::slides::SlideEntry { key: text(&s["key"], 300), auto: s["auto"].as_bool().unwrap_or(false), song: s["song"].as_bool().unwrap_or(false), item: text(&s["item"], 200), text: text(&s["text"], 4000) })
+        .collect();
+    let decks: Vec<kairo_detect::slides::DeckEntry> = b["decks"].as_array().into_iter().flatten().take(5_000).map(|s| kairo_detect::slides::DeckEntry { id: text(&s["id"], 200), opening: text(&s["opening"], 4000) }).collect();
+    let exclude: Vec<String> = b["exclude"].as_array().into_iter().flatten().take(100).map(|s| text(s, 200)).collect();
+    let n = slides.len();
+    if unchanged(&SLIDES_SENT, &(&slides, &decks, &exclude)) {
+        if let Some(on) = b["on"].as_bool() {
+            d.send(Event::SlideLookup(on));
+        }
+        return Json(json!({ "ok": true, "slides": n, "unchanged": true }));
+    }
+    d.send(Event::SlidesSet { slides, decks, exclude });
+    if let Some(on) = b["on"].as_bool() {
+        d.send(Event::SlideLookup(on));
+    }
+    Json(json!({ "ok": true, "slides": n }))
+}
+
 // ── A live slide deck, followed by the engine's reading rules (kairo-detect engine/deck.rs) ─────
 
 /// The live deck: `{ deck, slides: [words of each slide], index }`. The engine answers with
@@ -682,20 +798,7 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
             }
         }
     }
-    if is_bible {
-        app.hub.set_bible_on_top(true);
-    } else {
-        let on_top = {
-            let mut l = crate::util::lock(&app.hub.live);
-            l.underneath = Some(Underneath { verse: verse.clone(), look: look.clone(), next: next.clone() });
-            l.bible_on_top
-        };
-        if on_top && auto && !follow {
-            app.hub.layer_state();
-            return "under-bible";
-        }
-        app.hub.set_bible_on_top(false);
-    }
+    // A verse goes on the Bible layer and a slide on the slide layer, each when it is broadcast below; neither touches the other.
     if let Some((bible, d)) = app.ready() {
         match verse["book"].as_str().and_then(|b| bible.find(b, verse["chapter"].as_u64().unwrap_or(0), verse["verse"].as_u64().unwrap_or(0))) {
             Some(v) => {
@@ -705,22 +808,18 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
                     crate::learned::operator_put_up(v);
                 }
                 crate::learned::shown(v);
-                song_live(&app, false);
+                song_live(app, false);
                 crate::util::lock(&app.log).shown.push(crate::notes::Shown { verse: v, at: epoch_ms(), how: crate::notes::How::Cited });
             }
             None if !is_bible => {
                 // A slide holds nothing back: scripture read over it goes up as it would over a blank screen.
                 // (Whether a song is up still tells the interpreter to stand down.)
-                song_live(&app, verse["songSlide"] == true);
+                song_live(app, verse["songSlide"] == true);
             }
             None => {}
         }
     }
-    app.hub.broadcast(json!({
-        "type": "detection", "target": "viewer", "method": "service",
-        "verses": [verse], "topScore": 1, "look": if look.is_null() { Value::Null } else { look },
-        "next": next, "timestamp": epoch_ms(),
-    }));
+    app.hub.broadcast(slide_message(&verse, &look, &next, epoch_ms()));
     "sent"
 }
 
@@ -729,19 +828,8 @@ async fn service_send(State(app): State<Shared>, Json(body): Json<Value>) -> Res
     if verse.is_null() {
         return crate::util::bad_request("No slide provided");
     }
-    // keepBible: a slide the follower moved to while a verse is still being
-    // read goes under the verse instead of replacing it (src/service.js).
-    if body["keepBible"] == true && verse["book"].as_str().is_none_or(|b| b == "Service") {
-        let mut l = crate::util::lock(&app.hub.live);
-        if l.bible_on_top {
-            l.underneath = Some(Underneath { verse: verse.clone(), look: body["look"].clone(), next: clean_next(&body["next"]) });
-            drop(l);
-            app.hub.layer_state();
-            return Json(json!({ "ok": true, "underBible": true, "skipped": Value::Null })).into_response();
-        }
-    }
     let landed = send_service_slide(&app, verse, body["look"].clone(), body["auto"] == true, body["follow"] == true, clean_next(&body["next"])).await;
-    Json(json!({ "ok": true, "underBible": landed == "under-bible", "skipped": if landed == "scripture-slide" { json!("scripture") } else { Value::Null } })).into_response()
+    Json(json!({ "ok": true, "skipped": if landed == "scripture-slide" { json!("scripture") } else { Value::Null } })).into_response()
 }
 
 async fn send_media(State(app): State<Shared>, Json(body): Json<Value>) -> Response {
@@ -773,8 +861,8 @@ async fn send_timer(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Val
     Json(json!({ "ok": true }))
 }
 
-/// Clears a layer: `bible` brings back the slide under it; `slide` under a
-/// Bible only forgets the slide.
+/// Clears a layer, and only that layer: `bible` takes the verse down and the slide layer beneath it is simply there;
+/// `slide` clears the slide and leaves a verse up. `all` clears every layer.
 pub(crate) async fn clear_layer(app: &Shared, layer: &str) -> Value {
     if layer == "timer" || layer == "all" {
         app.segments.stop_live();
@@ -782,28 +870,10 @@ pub(crate) async fn clear_layer(app: &Shared, layer: &str) -> Value {
             app.triggers.stop(&id);
         }
     }
-    if layer == "bible" {
-        app.hub.set_bible_on_top(false);
-        let under = crate::util::lock(&app.hub.live).underneath.clone();
-        if let Some(u) = under {
-            Box::pin(send_service_slide(app, u.verse, u.look, false, false, u.next)).await;
-            return json!({ "restored": true });
-        }
-        // viaBible: the verse went off with no slide beneath it, so the deck's follower keeps following.
-        app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "slide", "viaBible": true }));
-        screen_cleared(app);
-        return json!({ "restored": false });
-    }
-    if layer == "slide" && crate::util::lock(&app.hub.live).bible_on_top {
-        crate::util::lock(&app.hub.live).underneath = None;
-        app.hub.layer_state();
-        return json!({ "keptBible": true });
-    }
     app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": layer }));
-    if layer == "slide" || layer == "all" {
-        crate::util::lock(&app.hub.live).underneath = None;
-        app.hub.set_bible_on_top(false);
-        app.hub.layer_state();
+    app.hub.layer_state();
+    // The detector hears the verse is off the screen, so the same verse can go up again.
+    if layer == "bible" || layer == "all" {
         screen_cleared(app);
     }
     json!({})
@@ -864,31 +934,35 @@ async fn output_back(State(app): State<Shared>) -> Json<Value> {
     let (prev, undone) = {
         let mut l = crate::util::lock(&app.hub.live);
         let Some(prev) = l.history.pop_back() else { return Json(json!({ "ok": false, "reason": "Nothing earlier to go back to" })) };
-        l.underneath = prev.underneath.clone();
         (prev, l.screen_now.clone())
     };
-    match &prev.slide {
-        Some(slide) => {
-            let mut m = slide.clone();
+    // Each layer goes back as it was: its content sent again, or cleared.
+    let restore = |slot: &Option<Value>, layer: &str| match slot {
+        Some(m) => {
+            let mut m = m.clone();
             m["timestamp"] = json!(epoch_ms());
             m["restoredByBack"] = json!(true);
             app.hub.broadcast(m);
         }
-        None => app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "slide", "restoredByBack": true })),
-    }
+        None => app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": layer, "restoredByBack": true })),
+    };
+    restore(&prev.slide, "slide");
+    restore(&prev.bible, "bible");
     {
         let mut l = crate::util::lock(&app.hub.live);
-        l.bible_on_top = prev.bible_on_top;
+        l.slide = prev.slide.clone();
+        l.bible = prev.bible.clone();
+        l.screen_now = prev.screen.clone();
     }
     app.hub.layer_state();
-    note_likely_wrong_send(&app, undone.as_ref(), prev.slide.as_ref());
-    let restored_ref = prev.slide.as_ref().and_then(|s| s["verses"][0]["reference"].as_str().map(str::to_string));
+    note_likely_wrong_send(&app, undone.as_ref(), prev.screen.as_ref());
+    let restored_ref = prev.screen.as_ref().and_then(|s| s["verses"][0]["reference"].as_str().map(str::to_string));
     if let Some((bible, d)) = app.ready() {
         let id = |m: Option<&Value>| {
             let v = &m?["verses"][0];
             bible.find(v["book"].as_str()?, v["chapter"].as_u64()?, v["verse"].as_u64()?)
         };
-        d.send(Event::Restored { up: id(prev.slide.as_ref()), taken_down: id(undone.as_ref()) });
+        d.send(Event::Restored { up: id(prev.screen.as_ref()), taken_down: id(undone.as_ref()) });
     }
     Json(json!({ "ok": true, "restored": restored_ref }))
 }
@@ -1015,7 +1089,7 @@ pub(crate) fn write_debug_global(event: &str, data: Value) {
 
 fn write_debug_to(path: std::path::PathBuf, event: &str, data: Value) {
     let line = format!("{}\n", json!({ "t": epoch_ms(), "event": event, "data": data }));
-    let tx = crate::util::lock(&debug_log_sender()).clone();
+    let tx = crate::util::lock(debug_log_sender()).clone();
     let _ = tx.send((path, line));
 }
 
@@ -1112,4 +1186,17 @@ async fn set_translation(app: &Shared, code: &str, heard: &str) {
     msg["retranslated"] = json!(true);
     msg["timestamp"] = json!(crate::util::epoch_ms());
     app.hub.broadcast(msg);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn code_is_never_kept_and_pictures_are() {
+        for code in ["index.html", "display.html", "service_stack.js", "styles.css", "backgrounds/backgrounds.js", "x.json"] {
+            assert_eq!(super::cache_policy(code), "no-store", "{code}");
+        }
+        for asset in ["backgrounds/teal-studio.jpg", "backgrounds/thumbs/teal-studio.jpg", "fonts/a.woff2", "x.PNG"] {
+            assert_eq!(super::cache_policy(asset), "max-age=3600", "{asset}");
+        }
+    }
 }

@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-context-jesus-partial-luke418",
+ "title": "Scenario: context-jesus-partial-luke418",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Jesus came to my mind last night when I was praying about my family"
+  },
+  {
+   "startMs": 6500,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Luke",
+   "chapter": 4,
+   "kind": "quote",
+   "startMs": 6500,
+   "verse": 18
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

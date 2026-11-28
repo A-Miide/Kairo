@@ -1,0 +1,79 @@
+{
+ "source": "scn-monologue-love-modern-words",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "think about how much God loves you",
+   "audioMs": 0
+  },
+  {
+   "text": "he loved the world so much that he gave his one and only Son so that whoever believes in him will not perish but have eternal life",
+   "audioMs": 3700
+  },
+  {
+   "text": "that is the gospel in one sentence",
+   "audioMs": 15400
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "think about how much",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "think about how much God loves you",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he gave his one and",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he gave his one and only Son so that",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he gave his one and only Son so that whoever believes in him",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he gave his one and only Son so that whoever believes in him will not perish but",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he loved the world so much that he gave his one and only Son so that whoever believes in him will not perish but have eternal life",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "that is the gospel",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "that is the gospel in one sentence",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

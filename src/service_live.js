@@ -1,0 +1,293 @@
+'use strict';
+
+// Compact status chip — present while a song, or a 'slides' item with its
+// Auto-Deploy switch on, is live. Shows the tracked position + a
+// confidence bar, and carries the master auto-follow toggle.
+function renderFollowHud(snap) {
+  let el = document.getElementById('lyric-follow-hud');
+  const liveItem = liveSlideKey && service && service.items.find(i => i.id === liveSlideKey.split(':')[0]);
+  const followable = liveItem && ((liveItem.type === 'song' && liveItem.auto) || sermonFollowEligible(liveItem));
+  if (!followable) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'lyric-follow-hud';
+    el.className = 'lyric-follow-hud';
+    // Docked at the foot of the playlist it follows — floating over the
+    // window's bottom-left corner, it covered the Live Transcript (owner).
+    (document.querySelector('.ls-playlist-section') || document.body).appendChild(el);
+  }
+  const on = autoFollow;
+  const state = !on ? 'off' : !snap ? 'idle' : snap.frozen ? 'frozen' : snap.armed ? 'armed' : 'tracking';
+  const pct = snap ? Math.round(snap.confidence * 100) : 0;
+  // The lyrics follower's snapshot names the block; the sermon follower
+  // just has a slide index — name it from the deck's own slide text so
+  // the HUD still reads as "here's where it thinks we are", not a bare number.
+  const posLabel = !snap ? 'listening…'
+    : snap.blockLabel ? snap.blockLabel
+    : (slidesFor(liveItem)[snap.index]?.text || '').split('\n')[0].slice(0, 40) || `Slide ${snap.index + 1}`;
+  // Status only — following is on exactly while Kairo is listening.
+  el.innerHTML =
+    `<span class="lfh-status ${on ? 'on' : ''}" title="${on ? 'Slides advance as they are sung or preached' : 'Start Listening to follow along'}">` +
+      `<span class="lfh-dot ${state}"></span>${on ? 'Following' : 'Not listening'}</span>` +
+    (on ? `<span class="lfh-info">${escapeHtml(posLabel)}` +
+      `<span class="lfh-bar"><i style="width:${pct}%"></i></span></span>` : '');
+}
+
+// auto: a change the operator didn't click (auto-follow, auto-lookup, a live
+// slide refreshed after an edit) — while a scripture covers the output it
+// updates the slide underneath instead of uncovering it (see the server's
+// output-layer rule). An operator's click always sends.
+// follow: the slides moving on because the speech matched one (the follower,
+// content lookup) — that takes the screen back from a scripture. Other
+// automatic re-sends (a theme edit re-rendering the live slide) stay under it.
+// What comes after a slide, for a stage display's "Next" (display.html's
+// stage view): the item's next slide, else the first slide of the next item
+// that has one.
+function nextSlideInfo(item, index) {
+  let slide = slidesFor(item)[index + 1], from = item;
+  if (!slide && service) {
+    const at = service.items.findIndex(i => i.id === item.id);
+    for (const later of at >= 0 ? service.items.slice(at + 1) : []) {
+      const first = slidesFor(later)[0];
+      if (first) { slide = first; from = later; break; }
+    }
+  }
+  if (!slide) return null;
+  return {
+    text: slide.text || '',
+    reference: slide.reference || '',
+    label: from.type === 'song' ? (slide.label || '') : '',
+    image: !!slide.image,
+  };
+}
+
+// What the output is sent for a slide: its theme, the verse-shaped content and what comes next. Shared by the
+// real send and by Video director mode, which stages the same thing in Preview first.
+async function slideSendBody(item, index) {
+  const slide = slidesFor(item)[index];
+  if (!slide) return null;
+  const translatedText = await awaitTranslatedText(item, slide);
+  const look = slide.isScene ? { layers: slide.layers || [], ...(slide.canvasSize ? { canvasSize: slide.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(slide, item) || itemLookOverride(item), item, index);
+  return {
+    look,
+    next: nextSlideInfo(item, index),
+    verse: {
+      reference: slide.reference || '',
+      label: item.type === 'song' ? (slide.label || '') : '',
+      text: slide.text || '',
+      nlt_text: slide.text || '',
+      translatedText,
+      image: slide.image || null,
+      fit: item.type === 'image' ? (item.fit || 'contain') : undefined,
+      slideStyle: item.slideStyles?.[index] || null,
+      // A Scripture item goes out as the verse it is, so each output's Scripture switch applies to it (sent as book
+      // "Service" it went out as a slide: only "Slides and songs" hid it; review of the outputs, 19 Nov 2026).
+      ...(item.type === 'scripture' && slide.book && Number(slide.chapter) > 0
+        ? { book: slide.book, chapter: Number(slide.chapter), verse: Number(slide.verse) || 1 }
+        : { book: 'Service', chapter: 0, verse: index + 1 }),
+      songSlide: item.type === 'song' ? true : undefined,   // lyrics can quote scripture: the detector holds back for them alone
+      similarity: 1, method: 'service',
+    },
+  };
+}
+
+// direct: skip Video director mode's staging (an explicit send, or a quick cut).
+// A slide goes on the slide layer and nothing else: a verse up on the Bible layer stays, with the slide beneath it
+// (owner, 26 Nov 2026: every output element owns its layer, the slide follower included).
+// `source` says which route sent it: 'click' (the default: a click, Enter, a numbered point), 'next' (Next/Previous),
+// 'follow' (the follower), 'find' (found from speech) or 'refresh' (the slide already up, sent again after an edit).
+// A refresh never changes which slide is up, so it is not a move.
+async function sendSlide(item, index, { auto = false, follow = false, direct = false, source = null } = {}) {
+  const slide = slidesFor(item)[index];
+  if (!slide) return;
+  // Video director mode: a click stages the slide in Preview; Send to screen puts it on the Output.
+  if (!auto && !follow && !direct && window.KairoVideoDirector?.stageSlide?.(item, index, () => slideSendBody(item, index))) return;
+  const wasLive = liveSlideKey;
+  const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
+  if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
+  liveSlideKey = `${item.id}:${index}`;
+  // Keep the follower in step with what's actually on screen.
+  if (item.type === 'song') {
+    const blockIdx = slide.blockIndex ?? 0;
+    if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
+    else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(blockIdx);
+  } else if (sermonFollowEligible(item)) {
+    if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
+    else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(index);
+    // Any other way this slide went up (a click, a numbered point, its scripture): the engine follows on from it.
+    if (follower && followItemId === item.id && !engineMoving) engineDeck('/at', { index });
+  } else if (follower) {
+    stopFollower(); // this item has nothing for either follower to track
+  }
+  renderFollowHud(follower ? follower.snapshot() : null);
+  renderStack();
+  if (activeItemId === item.id && !document.getElementById('svc-fullscreen')?.classList.contains('hidden')) {
+    renderFlowView(item); // refresh the "live" highlight onto this row
+  }
+  // Resolved (not just kicked off) — this is the actual live output, so it
+  // must carry the real translation rather than sending blank and letting
+  // a later re-render catch up. (The same content staging shows in Preview: slideSendBody.)
+  const built = await slideSendBody(item, index);
+  // Another slide was sent while this one waited for its translation (or this one was
+  // deleted): the newer send owns the screen.
+  if (!built || liveSlideKey !== `${item.id}:${index}`) return false;
+  const look = built.look;
+  if (item.type === 'song' && sentAs !== 'refresh') window.KairoSongUsage?.record(item);
+  debugLog('send-slide', {
+    itemId: item.id,
+    itemType: item.type,
+    themeId: item.themeId || null,
+    resolvedLookId: look?.id || null,
+    previewLookId: themeForItem(item)?.id || null,
+    hasImage: !!slide.image,
+    fit: item.type === 'image' ? (item.fit || 'contain') : null,
+    hasText: !!(slide.text && slide.text.trim()),
+    index,
+    // who sent it: the operator's click, or Kairo (follower / finder / lookup)
+    by: follow ? 'follower' : auto ? 'auto' : 'operator',
+    source: sentAs,
+  });
+  try {
+    const res = await fetchWithTimeout(`${SERVER}/api/service/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        look,
+        auto,
+        follow,
+        next: built.next,
+        verse: built.verse,
+      }),
+    });
+    // fetch only rejects on network-level failure — a 4xx/5xx (e.g. an
+    // oversized image tripping the body-size cap, or a stale auth token)
+    // resolves normally and was silently swallowed as "sent" with nothing
+    // ever reaching the display and no error anywhere to explain why.
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { msg = kairoErrorText(await res.json(), msg); } catch {}   // no JSON body: the status says it
+      throw new Error(msg);
+    }
+    return true;
+  } catch (err) {
+    debugLog('send-slide-error', { itemId: item.id, message: err.message });
+    // It never reached the screen: the live highlight goes back to what is really up.
+    // (The problem strip already says the send didn't work.)
+    if (liveSlideKey === `${item.id}:${index}`) {
+      liveSlideKey = wasLive;
+      renderStack();
+      if (activeItemId === item.id && !document.getElementById('svc-fullscreen')?.classList.contains('hidden')) renderFlowView(item);
+    }
+    return false;
+  }
+}
+
+// Cycle the CURRENTLY LIVE song slide's section label through the
+// standard section set — a one-click fix for a wrong or
+// missing auto-detected type (see slide_import.js's own SECTION_LABEL_RE,
+// applied at import time), right where the operator is already looking,
+// rather than a trip back into the song editor. Entry point for app.js's
+// live-preview section badge (window.KairoService.cycleSectionLabel,
+// exposed below) — the badge click itself lives in app.js since that's
+// where the preview DOM is, but playlists/liveSlideKey/slidesFor/
+// sendSlide are all private to this file's own closure.
+//
+// Session-only: updates the in-memory item and re-sends so the live
+// output picks it up immediately; does NOT write back to the Song
+// Library — a real per-song edit still belongs in the editor, this is
+// for "the import guessed wrong, fix it now" during a live service.
+const SECTION_CYCLE = ['Verse', 'Chorus', 'Refrain', 'Solo', 'Pre-Chorus', 'Bridge', 'Tag', 'Intro', 'Outro'];
+// sectionTypeClass comes from client_common.js (shared with app.js).
+function cycleSectionLabel() {
+  if (!liveSlideKey) return;
+  const [itemId, idxStr] = liveSlideKey.split(':');
+  const item = playlists.flatMap(p => p.items || []).find(it => it.id === itemId);
+  if (!item || item.type !== 'song') return;
+  const idx = Number(idxStr);
+  const slide = slidesFor(item)[idx];
+  if (!slide || slide.blockIndex == null) return;
+  const block = item.blocks[slide.blockIndex];
+  if (!block) return;
+  const currentBase = String(block.label || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  let nextIdx = 0;
+  if (currentBase) {
+    const i = SECTION_CYCLE.findIndex(s => currentBase.startsWith(s.toLowerCase().replace(/[^a-z]/g, '')));
+    nextIdx = i >= 0 ? (i + 1) % SECTION_CYCLE.length : 0;
+  }
+  block.label = SECTION_CYCLE[nextIdx];
+  renderStack();
+  sendSlide(item, idx, { auto: true, source: 'refresh' });
+}
+
+// The operator's Clear Slide/Clear All action (app.js's clearOutputLayer)
+// wipes the real output and the top preview panel, but until this existed
+// never told the PLAYLIST what happened — the slide's row/thumbnail in the
+// Stack/Sidebar kept showing itself as "live" indefinitely after Clear,
+// and the staged-deck list kept wrongly excluding that item from
+// auto-lookup's candidate pool since it still thought it was live. Also
+// stops a follower tracking the now-cleared item, same as removeItem —
+// nothing is live for it to sync position against anymore.
+// keepFollower: a Bible verse went off with no slide under it. The speaker is still in the deck, so the
+// follower keeps its place and the next slide it hears goes up (it used to stop here and never advance again).
+function clearLive({ keepFollower = false } = {}) {
+  if (!liveSlideKey) return;
+  liveSlideKey = null;
+  if (keepFollower && follower) renderFollowHud(follower.snapshot());
+  else if (follower) stopFollower(); // already calls renderFollowHud(null) internally
+  else renderFollowHud(null);
+  renderStack();
+  renderSidebar();
+}
+
+async function awaitTranslatedText(item, slide) {
+  const lang = effectiveTranslateTo(item);
+  if (!lang || !themeNeedsTranslation(themeForItem(item))) return '';
+  const key = translationCacheKey(lang, slide);
+  const cached = translationCache.get(key);
+  if (cached) return cached;
+  if (!slide.text && !(slide.book && slide.chapter && slide.verse)) return '';
+  try {
+    const r = await fetchWithTimeout(`${SERVER}/api/translate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: slide.text || '', lang, book: slide.book, chapter: slide.chapter, verse: slide.verse }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(kairoErrorText(d, 'Translation failed'));
+    translationCache.set(key, d.text || '');
+    return d.text || '';
+  } catch {
+    // Silent — same reasoning as getTranslatedText's catch above: a live
+    // service shouldn't get interrupted by a translation miss, it should
+    // just send without the right-hand panel filled in.
+    return '';
+  }
+}
+
+// Move the live slide forward/back within whichever item is currently on
+// air. If nothing is live yet, starts the active/expanded item at its first
+// slide instead of doing nothing.
+// direct: a remote command (OSC) moves the live slide itself, never through Preview. In Video director
+// mode a plain Next/Previous inside a SONG that is live moves the live slide directly (singing along needs
+// speed); any other slide is staged in Preview, stepping from the one already staged.
+function advanceLiveSlide(delta, { direct = false } = {}) {
+  if (!service) return;
+  if (!liveSlideKey) {
+    const item = activeItem();
+    const slides = item ? slidesFor(item) : [];
+    if (slides.length) sendSlide(item, 0, { direct });
+    return;
+  }
+  const staged = !direct && window.KairoVideoDirector?.stagedSlideKey?.();
+  const baseKey = staged || liveSlideKey;
+  const sep = baseKey.lastIndexOf(':');
+  const itemId = baseKey.slice(0, sep);
+  const idx = parseInt(baseKey.slice(sep + 1), 10);
+  const item = service.items.find(i => i.id === itemId);
+  if (!item) return;
+  const slides = slidesFor(item);
+  if (!slides.length) return;
+  const next = Math.max(0, Math.min(slides.length - 1, idx + delta));
+  if (next === idx) return;   // already at the edge
+  // A live song steps live; so does a remote command.
+  sendSlide(item, next, { source: 'next', direct: direct || (item.type === 'song' && !staged && liveSlideKey.startsWith(item.id + ':')) }); // also refreshes Flow's "live" highlight if it's open
+}

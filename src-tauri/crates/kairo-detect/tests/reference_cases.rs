@@ -340,3 +340,32 @@ fn hundreds_heard_as_two_numbers() {
     assert_eq!(all("Psalm 23 1"), ["Psalms 23:1"]);
     assert_eq!(all("John 3 16"), ["John 3:16"]);
 }
+
+/// A chapter said first ("the tenth chapter of Luke") and then "chapter twenty three through twenty four" in the same breath:
+/// the second pair of numbers are the verses of the chapter just named, not a different chapter.
+#[test]
+fn a_chapter_named_then_chapter_n_through_m_reads_n_to_m_as_verses() {
+    assert_eq!(
+        all("We're going quickly to the tenth chapter of the Gospel of St. Luke, chapter twenty three through twenty four"),
+        ["Luke 10:23-24"]
+    );
+    // A plain second chapter stays a chapter.
+    assert_eq!(all("Luke chapter ten and then Luke chapter twenty three"), ["Luke 10:", "Luke 23:"]);
+}
+
+/// What names the kind of book may sit between "chapter of" and the book itself.
+#[test]
+fn words_naming_the_kind_of_book_may_come_before_the_book() {
+    for text in [
+        "the tenth chapter of the Gospel of St. Luke",
+        "the tenth chapter of the Gospel of Saint Luke",
+        "the tenth chapter of the gospel according to Luke",
+        "the tenth chapter of the book of Luke",
+        "chapter ten of the book of Luke",
+    ] {
+        assert_eq!(all(text), ["Luke 10:"], "{text}");
+    }
+    assert_eq!(all("the third chapter of the epistle to the Romans"), ["Romans 3:"]);
+    // Everyday words after "of" are still not a book.
+    assert_eq!(all("the tenth chapter of the story to be told"), Vec::<String>::new());
+}

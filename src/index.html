@@ -197,9 +197,13 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15l4.5-4.5a2 2 0 0 1 2.8 0L15 15"/><path d="M14 14l1.5-1.5a2 2 0 0 1 2.8 0L21 15"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>
                 <span>Media Bin</span>
             </button>
+            <!-- The count of new files in the cloud folder: its own button on the corner, opening Received (received.js). -->
+            <span class="tb-count-wrap">
+            <button type="button" class="tb-count" id="settings-count" hidden></button>
             <button id="settings-btn" class="tb-studio-btn tb-icon-only" title="Settings" aria-label="Settings">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
+            </span>
             <!-- Window controls: hidden on macOS -->
             <div class="window-controls">
                 <button id="minimize-btn" class="win-btn" aria-label="Minimize">
@@ -232,8 +236,6 @@
                         <span class="ls-bcast-label" id="ls-bcast-label">Idle</span>
                     </div>
                 </div>
-                <!-- While listening: the input is clipping (input_health.js). Opens Audio settings. -->
-                <button type="button" class="ls-input-health" id="ls-input-health" hidden></button>
                 <div class="ls-metrics-bar">
                     <div class="ls-metric">
                         <span class="ls-metric-val" id="verse-count">0</span>
@@ -321,13 +323,15 @@
                 <div class="cs-search-wrap">
                     <svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                     <input type="text" id="scripture-search-input" class="cs-search-input"
-                           placeholder='Jn 3:16  ·  Ps 23:1-3  ·  "God so loved the world"'>
+                           placeholder='Search verses, e.g. Jn 3:16 or "God so loved the world"'>
                     <button id="scripture-search-clear" class="cs-search-clear" title="Clear" style="display:none;">
                         <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                     </button>
                     <!-- Verses suggested as you type (3+ words, any order or
                          wording) — one click sends to the screen. -->
                     <div id="scripture-suggest" class="cs-suggest" role="listbox" hidden></div>
+                    <!-- Book names completed as the start of one is typed (book_complete.js). -->
+                    <div id="scripture-books" class="cs-suggest" role="listbox" aria-label="Books" hidden></div>
                 </div>
                 <!-- Real, distinct text — kjv.json and translations/BSB.json (both
                      public domain), applied by apply_translation() in the server
@@ -359,7 +363,7 @@
                  Live Queue while the operator is working the playlist. -->
             <div class="cs-live-queue-section cs-live-queue-main hidden" id="svc-stack-view">
                 <div class="cs-section-header svc-header">
-                    <span class="cs-section-label">Slides</span>
+                    <span class="cs-section-label cs-label-quiet">Slides</span>
                     <!-- Keyword search across every slide in this playlist — doesn't
                          filter the list (a slide can matter for reasons a text search
                          can't see, e.g. it's an image), just auto-expands whichever
@@ -369,7 +373,7 @@
                          one bar, not two. -->
                     <div class="cs-search-wrap svc-slide-search-wrap">
                         <svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                        <input type="text" id="svc-slide-search" class="cs-search-input" placeholder="Find a word or phrase across all slides…">
+                        <input type="text" id="svc-slide-search" class="cs-search-input" placeholder="Search slides, e.g. a word or phrase">
                         <button id="svc-slide-search-clear" class="cs-search-clear" title="Clear" style="display:none;">
                             <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                         </button>
@@ -427,9 +431,11 @@
                  Add-to-playlist confirmation as every other content source. -->
             <div class="cs-live-queue-section cs-live-queue-main hidden" id="songs-library-view">
                 <div class="cs-section-header svc-header">
-                    <span class="cs-section-label">Songs</span>
+                    <span class="cs-section-label cs-label-quiet">Songs</span>
                     <div class="svc-header-right svc-header-right-grow">
-                        <input type="text" id="hymn-search" class="cs-search-input" placeholder="Search by title, author or a line…">
+                        <div class="cs-search-wrap"><svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                        <input type="text" id="hymn-search" class="cs-search-input" placeholder="Search songs by title, author or a line">
+                        <button type="button" class="cs-search-clear" data-clears="hymn-search" title="Clear" aria-label="Clear the search" style="display:none;"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
                         <button id="song-import-btn" class="modal-btn primary svc-edit-btn">+ Import Song</button>
                     </div>
                 </div>
@@ -439,20 +445,20 @@
 
             <!-- Media tab — images/video sent to the independent media layer
                  (see display.html's #media-layer). "+ Smart Folder" creates a
-                 real folder under ~/Documents/Kairo Media from just a name;
+                 real folder under ~/Documents/Kairo/Media from just a name;
                  KAIRO watches it and reflects whatever's dropped in there
                  (from Finder, another app, anywhere) rather than owning a
                  copy. -->
             <div class="cs-live-queue-section cs-live-queue-main hidden" id="media-library-view">
                 <div class="cs-section-header svc-header">
-                    <span class="cs-section-label">Media</span>
+                    <span class="cs-section-label cs-label-quiet">Media</span>
+                    <div class="media-folder-rail" id="media-folder-rail" aria-label="Media folders"></div>
                     <div class="svc-header-right">
                         <button id="media-add-folder-btn" class="modal-btn secondary svc-edit-btn" title="Create a folder on disk — stays in sync automatically">+ Smart Folder</button>
                         <button id="media-upload-btn" class="modal-btn secondary svc-edit-btn">+ Upload</button>
                         <input type="file" id="media-upload-file" accept="image/*,video/*" multiple style="display:none">
                     </div>
                 </div>
-                <div class="media-folder-rail" id="media-folder-rail"></div>
                 <div class="media-dropzone" id="media-dropzone">
                     <div class="media-grid" id="media-grid"></div>
                     <div class="media-dropzone-hint hidden" id="media-dropzone-hint">Drop to add to this folder</div>
@@ -511,7 +517,7 @@
             <div class="media-bin hidden" id="media-bin">
                 <div class="media-bin-splitter" id="media-bin-splitter" title="Drag to resize · double-click to line up with the transcript"></div>
                 <div class="media-bin-header">
-                    <span class="cs-section-label">Media Bin</span>
+                    <span class="cs-section-label cs-label-quiet">Media Bin</span>
                     <select id="media-bin-folder" class="media-bin-folder" title="Show one folder" aria-label="Folder"></select>
                     <!-- How media comes on screen (media_transition.js): Fade unless chosen otherwise. -->
                     <select id="media-bin-transition" class="media-bin-folder" title="How pictures and videos come on screen" aria-label="Media transition">
@@ -626,13 +632,6 @@
                         <div class="live-screen-text" id="preview-verse-text">Nothing on screen</div>
                         <div class="live-screen-ref" id="preview-verse-ref"></div>
                     </div>
-                    <!-- Song section annotation (Verse/
-                         Chorus/Bridge/etc.) — shown only for a 'song' item's
-                         slide, which carries its own block.label separately
-                         from the song title already in preview-verse-ref.
-                         Click to override the detected type for this slide
-                         (see cycleSectionLabel in app.js). -->
-                    <button type="button" class="live-screen-section-badge hidden" id="preview-section-badge" title="Click to change section type"></button>
                     <!-- Shown instead of live-screen-inner when the sent item
                          carries its own theme (e.g. a ProPresenter import) —
                          paintLookLayers renders straight into this. -->
@@ -1063,6 +1062,11 @@
                         <span class="imp-text"><b>Clipboard</b><small>Paste text you copied</small></span>
                         <span class="imp-exts"><i>Paste</i></span>
                     </button>
+                    <button type="button" class="imp-row" data-kind="received" id="imp-received-row" hidden>
+                        <span class="imp-ico imp-ico-cloud"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.7 1.5A3.75 3.75 0 0 0 6.5 19z"/></svg></span>
+                        <span class="imp-text"><b>Shared folder</b><small id="imp-received-sub">Files your team dropped in the shared folder</small></span>
+                        <span class="imp-exts"><i>Received</i></span>
+                    </button>
                     <div class="imp-sep"></div>
                     <button type="button" class="imp-row" data-kind="theme">
                         <span class="imp-ico imp-ico-theme"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14h10M7 10h6"/></svg></span>
@@ -1071,6 +1075,44 @@
                     </button>
                 </div>
                 <p class="setting-hint imp-status" id="imp-status"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ RECEIVED — what arrived in the cloud folder (received.js, inbox.rs, docs/CLOUD_FOLDER.md) ═══
+         Its own view so a few hundred files stay easy to work through: filters, search, folders,
+         pages of 50, and bulk Add to / Dismiss. Opened from the count on Settings, the Import hub
+         and Settings → Integrations. -->
+    <div id="received-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content rcv-view" role="dialog" aria-labelledby="received-heading">
+            <div class="modal-header">
+                <h2 id="received-heading">Received</h2>
+                <button id="close-received" class="modal-close-btn">
+                    <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                    <span>Close</span>
+                </button>
+            </div>
+            <div class="rcv-tools" id="rcv-tools">
+                <div class="cs-search-wrap"><svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="rcv-search" class="cs-search-pad setting-input rcv-search" placeholder="Search received files by name or folder" autocomplete="off" spellcheck="false" aria-label="Search received files"></div>
+            </div>
+            <div class="rcv-bar" id="rcv-bar">
+                <label class="rcv-all"><input type="checkbox" id="rcv-select-all" aria-label="Select all shown"> <span id="rcv-selected">Select all</span></label>
+                <div class="rcv-actions" id="rcv-actions" hidden>
+                    <button type="button" class="modal-btn primary set-btn" id="rcv-add">Add to…</button>
+                    <button type="button" class="modal-btn secondary set-btn" id="rcv-dismiss">Dismiss</button>
+                    <button type="button" class="modal-btn secondary set-btn rcv-clear" id="rcv-clear">Clear</button>
+                </div>
+                <span class="rcv-bar-note" id="rcv-note" aria-live="polite"></span>
+            </div>
+            <div class="rcv-body" id="rcv-body">
+                <div class="rcv-message" id="rcv-message" hidden>
+                    <p class="setting-hint" id="rcv-message-text"></p>
+                    <button type="button" class="modal-btn secondary set-btn" id="rcv-setup" hidden>Open Settings</button>
+                </div>
+                <div class="rcv-list" id="rcv-list" role="list"></div>
+                <p class="setting-hint rcv-empty" id="rcv-empty" hidden></p>
+                <button type="button" class="modal-btn secondary set-btn rcv-more" id="rcv-more" hidden>Show more</button>
             </div>
         </div>
     </div>
@@ -1288,6 +1330,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>
                     <span>Streaming</span>
                 </button>
+                <button class="settings-nav-item" data-pane="integrations">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
+                    <span>Integrations</span>
+                </button>
                 <button class="settings-nav-item" data-pane="macros">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h7M4 18h10"/><path d="M17 9l4 3-4 3z"/></svg>
                     <span>Macros</span>
@@ -1472,7 +1518,7 @@
                         </div>
                         <div class="bi-row bi-one-line">
                             <div class="bi-combo">
-                                <input id="api-bible-search" class="setting-input bi-field" placeholder="Add a Bible: NIV, Message, Catholic…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="api-bible-options" aria-label="Bible to add">
+                                <div class="cs-search-wrap"><svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input id="api-bible-search" class="cs-search-pad setting-input bi-field" placeholder="Search Bibles, e.g. NIV, Message" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="api-bible-options" aria-label="Bible to add"></div>
                                 <ul class="bi-combo-list" id="api-bible-options" role="listbox" hidden></ul>
                             </div>
                             <button type="button" id="api-bible-add" class="setting-input btn-brand bi-btn">Add</button>
@@ -1539,18 +1585,143 @@
                     <p class="setting-hint" style="margin-bottom:12px;">Click Change, then press the keys. These work alongside the shortcuts in the app’s menus.</p>
                     <div id="hotkeys-list"></div>
                 </div>
+            </section>
+
+            <section class="settings-pane" data-pane="streaming">
+                <!-- Destinations, Video, Sound, Recording: each a numbered section of its own (streaming_panel.js). -->
+                <div id="streaming-panel"></div>
+            </section>
+
+            <section class="settings-pane" data-pane="integrations">
+                <!-- ── INTEGRATIONS ── (app_integrations.js)
+                     1 Cloud folder: files volunteers drop in a shared, synced folder, listed under
+                       Received to bring in with one click (inbox.rs, docs/CLOUD_FOLDER.md).
+                     2 AI assistant: an assistant on this computer prepares songs, scripture and
+                       playlists, never what is on screen (mcp.rs, docs/MCP.md). The key is never shown.
+                     3 Remote control (OSC). -->
+                <div class="settings-section" id="inbox-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Shared folder</div>
+                        <button type="button" class="modal-btn secondary" id="inbox-reveal" hidden>Open folder</button>
+                        <button type="button" class="modal-btn primary" id="inbox-choose">Choose folder</button>
+                    </div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="inbox-enabled">Receive files</label>
+                            <p class="setting-hint">Files your team drops in this folder show up in Received.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="inbox-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label">Folder</label>
+                        <div class="int-folder-row">
+                            <span class="int-folder" id="inbox-folder"><span class="int-folder-name" id="inbox-folder-name">None chosen</span><span class="int-folder-parent" id="inbox-folder-parent"></span></span>
+                        </div>
+                        <p class="setting-hint" id="inbox-message" hidden></p>
+                    </div>
+                    <div class="setting-group" id="inbox-received" hidden>
+                        <label class="setting-label" for="inbox-open">Received</label>
+                        <div class="int-folder-row">
+                            <span class="int-received" id="inbox-summary">Nothing new</span>
+                            <button type="button" class="modal-btn secondary set-btn" id="inbox-open">Open Received</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-section" id="mcp-section">
+                    <div class="settings-section-label">AI assistant</div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="mcp-enabled">Let an AI assistant help</label>
+                            <p class="setting-hint">It can prepare songs, scripture and playlists. It never changes what&rsquo;s on screen.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="mcp-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group" id="mcp-status-row" hidden>
+                        <label class="setting-label">Status</label>
+                        <span class="setting-status" id="mcp-status"></span>
+                    </div>
+                    <div class="setting-group" id="mcp-setup-row" hidden>
+                        <label class="setting-label" for="mcp-copy">Set up</label>
+                        <div class="int-actions">
+                            <button type="button" class="modal-btn secondary set-btn" id="mcp-copy">Copy setup</button>
+                            <button type="button" class="modal-btn secondary set-btn" id="mcp-copy-command">Copy command</button>
+                        </div>
+                        <p class="setting-hint" id="mcp-copy-note">Paste it into the assistant&rsquo;s settings, then restart the assistant.</p>
+                    </div>
+                    <div class="setting-group" id="mcp-advanced-row" hidden>
+                        <details class="int-advanced">
+                            <summary>Advanced</summary>
+                            <div class="int-advanced-body">
+                                <button type="button" class="modal-btn secondary set-btn" id="mcp-new-key">Reset access</button>
+                                <span class="setting-hint">Makes a new key. The old one stops working.</span>
+                            </div>
+                        </details>
+                    </div>
+                </div>
+
+                <!-- Songs and licensing (app_songs_licensing.js, song_usage.js): the church's licence number, the
+                     songs shown (once a day each) with a CSV report, and the sites a song is looked up in. -->
+                <div class="settings-section" id="songs-licensing-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Songs and licensing</div>
+                        <button type="button" class="modal-btn primary" id="songs-report-export" disabled>Export report</button>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="ccli-licence">Church licence number</label>
+                        <input type="text" id="ccli-licence" class="setting-input" placeholder="Your CCLI licence number" spellcheck="false" autocomplete="off" style="max-width:240px;">
+                        <span class="setting-hint">Written on every row of the report.</span>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="songs-report-from">Report</label>
+                        <div class="int-actions">
+                            <input type="date" id="songs-report-from" class="setting-input" aria-label="From" style="max-width:160px;">
+                            <input type="date" id="songs-report-to" class="setting-input" aria-label="To" style="max-width:160px;">
+                        </div>
+                        <p class="setting-hint" id="songs-usage-status"></p>
+                    </div>
+                </div>
+
+                <div class="settings-section" id="lyric-sources-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Lyric sources</div>
+                        <button type="button" class="modal-btn primary" id="lyric-source-open">Add site</button>
+                    </div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="songlookup-enabled">Find songs online</label>
+                            <p class="setting-hint">Searches LRCLIB, a free lyrics database, when a song is not in your library. Off: nothing leaves this computer.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="songlookup-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="dl-list" id="lyric-sources-list"></div>
+                    <div class="setting-group" id="lyric-source-form" hidden>
+                        <div class="int-actions">
+                            <input type="text" id="lyric-source-name" class="setting-input" placeholder="Name" aria-label="Name" spellcheck="false" autocomplete="off" style="max-width:160px;">
+                            <input type="text" id="lyric-source-url" class="setting-input" placeholder="https://example.com/search?q={query}" aria-label="Search address" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="int-actions" id="lyric-source-presets"></div>
+                        <div class="int-actions">
+                            <button type="button" class="modal-btn primary set-btn" id="lyric-source-add">Add</button>
+                            <button type="button" class="modal-btn secondary set-btn" id="lyric-source-cancel">Cancel</button>
+                        </div>
+                        <p class="setting-hint" id="lyric-source-message" hidden></p>
+                    </div>
+                    <p class="setting-hint">Sites are offered when a search finds no song. You are responsible for using their lyrics. Put <code>{query}</code> in an address where the song words go.</p>
+                </div>
+
                 <!-- OSC remote (kairo-server osc.rs): control surfaces,
                      a lighting desk or a show controller sends /kairo/<action>
                      over UDP; the UI runs it like the matching button
                      (app_startup.js runRemoteAction). Off by default — any
                      device on the network could send to it. -->
-                <div class="settings-section">
+                <div class="settings-section" id="osc-section">
                     <div class="settings-section-label">Remote control (OSC)</div>
                     <div class="setting-group setting-checks">
                         <label class="bs-check-label">
                             <input type="checkbox" id="osc-enabled">
                             <span><strong>Allow remote control over OSC</strong>
-                            <span class="setting-hint">For a control surface, a lighting desk or another show controller on this network. Anything on the network can send to it, so leave it off unless you use it.</span></span>
+                            <span class="setting-hint">For a control surface, a lighting desk or another show controller. Only this computer can send to it, plus the devices listed below.</span></span>
                         </label>
                     </div>
                     <div class="setting-group osc-port-row">
@@ -1559,15 +1730,17 @@
                         <span class="setting-hint" id="osc-status"></span>
                     </div>
                     <div class="setting-group">
-                        <label class="setting-label">Addresses</label>
-                        <div id="osc-addresses" class="dl-list osc-addresses"></div>
+                        <label class="setting-label" for="osc-allow">Other devices allowed</label>
+                        <input type="text" id="osc-allow" class="setting-input" placeholder="e.g. 192.168.1.40, 192.168.1.41" spellcheck="false" autocomplete="off">
+                        <span class="setting-hint">IP addresses, separated by commas. Leave empty for this computer only.</span>
+                    </div>
+                    <div class="setting-group">
+                        <details class="int-advanced" id="osc-addresses-details">
+                            <summary>Addresses</summary>
+                            <div id="osc-addresses" class="dl-list osc-addresses"></div>
+                        </details>
                     </div>
                 </div>
-            </section>
-
-            <section class="settings-pane" data-pane="streaming">
-                <!-- Destinations, Video, Sound, Recording: each a numbered section of its own (streaming_panel.js). -->
-                <div id="streaming-panel"></div>
             </section>
 
             <section class="settings-pane" data-pane="macros">
@@ -1605,7 +1778,7 @@
                     <!-- Search: shows only the sections that mention every word typed,
                          opened, with the words marked. Enter steps through them. -->
                     <div class="help-search-row">
-                        <input type="search" id="help-search" class="setting-input help-search" placeholder="Search help, e.g. clipping, next verse, NDI" autocomplete="off" spellcheck="false" aria-label="Search help">
+                        <div class="cs-search-wrap"><svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="help-search" class="cs-search-pad setting-input help-search" placeholder="Search help, e.g. clipping, next verse" autocomplete="off" spellcheck="false" aria-label="Search help"></div>
                         <span class="help-search-count" id="help-search-count" aria-live="polite"></span>
                     </div>
 
@@ -1699,7 +1872,7 @@
                                     <li><strong>Paste from clipboard</strong> — pasted lyrics/text, split into slides automatically.</li>
                                 </ul>
                                 <p><strong>ProPresenter files are handled specially.</strong> Kairo auto-detects them and preserves the file's own design exactly as authored — fonts, colors, positions, images, layer structure — instead of reformatting it into a Kairo theme. The Add dialog shows a notice confirming this rather than asking you to pick a theme, since none is needed. A playlist file with several presentations imports all of them at once, each keeping its own original layout.</p>
-                                <p><strong>Exporting.</strong> Right-click a deck or song in the playlist (or open <strong>Actions</strong> in Quick edit) and choose <strong>Export…</strong>. Pick <strong>PowerPoint</strong> (opens in most slide apps) or <strong>ProPresenter</strong>, change the name if you like, and choose the folder: exports go to <strong>Documents &rarr; Kairo Exports</strong> unless you pick another, and Kairo remembers your choice. Words stay real text and shapes stay shapes, so you can still edit them. Install the slides' fonts on the computer that opens the file.</p>
+                                <p><strong>Exporting.</strong> Right-click a deck or song in the playlist (or open <strong>Actions</strong> in Quick edit) and choose <strong>Export…</strong>. Pick <strong>PowerPoint</strong> (opens in most slide apps) or <strong>ProPresenter</strong>, change the name if you like, and choose the folder: exports go to <strong>Documents &rarr; Kairo &rarr; Exports</strong> unless you pick another, and Kairo remembers your choice. Words stay real text and shapes stay shapes, so you can still edit them. Install the slides' fonts on the computer that opens the file.</p>
                                 <p><strong>For ProPresenter.</strong> A deck with pictures is saved as a <code>.probundle</code> (the presentation with its pictures inside), otherwise as a <code>.pro</code>. Import it in ProPresenter (File &rarr; Import &rarr; File).</p>
                                 <p>A plain text/Word import instead asks how to split it into slides (by paragraph, or a fixed number of lines each) and which theme to render it with, since there's no original design to preserve.</p>
                                 <p><strong>Sermon slides.</strong> A Word file always offers <strong>Make sermon slides</strong>, and so does pasted text that reads like a sermon. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. The import window says how it was read; check the result in the slide editor, where <strong>In the deck</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. Before making the deck, choose its <strong>Style</strong> and, beside it, its four <strong>Colours</strong> (background, second tone, text, accent: click one to open the colour picker, where you can also type its hex code).</p>
@@ -2010,7 +2183,7 @@
                     <div class="outputs-shell-header">
                         <div>
                             <div class="settings-section-label" style="border-bottom:none;padding-bottom:0;margin-bottom:2px;">Outputs</div>
-                            <p class="setting-hint" style="margin:0;">The screens and streams Kairo sends to. Changes here apply right away.</p>
+                            <p class="setting-hint" style="margin:0;">The screens and streams Kairo sends to.</p>
                         </div>
                         <button id="outputs-add-btn" class="modal-btn primary outputs-add-btn">+ Add Output</button>
                     </div>
@@ -2623,6 +2796,7 @@
     <script src="backgrounds/backgrounds.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
+    <script src="pp_boxes.js"></script>
     <script src="sermon_slides.js"></script>
     <script src="export_pptx.js"></script>
     <script src="dom_raster.js"></script>
@@ -2633,21 +2807,67 @@
     <script src="content_browser.js"></script>
     <script src="hymns.js"></script>
     <script src="lyrics_follow.js"></script>
+    <script src="song_identify.js"></script>
+    <script src="song_lookup.js"></script>
     <script src="slide_markers.js"></script>
     <script src="report.js"></script>
     <script src="memory_probe.js"></script>
     <script src="video_looks.js"></script>
     <script src="slide_follow.js"></script>
-    <script src="content_lookup.js"></script>
-    <script src="slide_finder.js"></script>
     <script src="service_plan.js"></script>
-    <script src="service.js"></script>
+    <script src="service_logic.js"></script>
+    <script src="service_state.js"></script>
+    <script src="service_playlists.js"></script>
+    <script src="service_slides_model.js"></script>
+    <script src="service_follower.js"></script>
+    <script src="service_live.js"></script>
+    <script src="service_sidebar.js"></script>
+    <script src="service_media_bin.js"></script>
+    <script src="service_stack.js"></script>
+    <script src="service_popovers.js"></script>
+    <script src="service_quick_edit.js"></script>
+    <script src="service_look_paint.js"></script>
+    <script src="service_flow_view.js"></script>
+    <script src="service_add_confirm.js"></script>
+    <script src="service_song_library.js"></script>
+    <script src="service_media_library.js"></script>
+    <script src="service_segments.js"></script>
+    <script src="service_segment_cards.js"></script>
+    <script src="service_import.js"></script>
+    <script src="service_init.js"></script>
+    <script src="service_api.js"></script>
     <script src="service_strip.js"></script>
     <script src="audio_level.js"></script>
-    <script src="input_health.js"></script>
     <script src="queue_order.js"></script>
     <script src="app.js"></script>
-    <script src="app_theme_studio.js"></script>
+    <script src="app_transcript.js"></script>
+    <script src="app_preview.js"></script>
+    <script src="app_live_queue.js"></script>
+    <script src="app_range.js"></script>
+    <script src="app_audio_capture.js"></script>
+    <script src="app_settings.js"></script>
+    <script src="book_complete.js"></script>
+    <script src="app_search_devices.js"></script>
+    <script src="app_models.js"></script>
+    <script src="app_shell.js"></script>
+    <script src="theme_studio_looks_data.js"></script>
+    <script src="theme_studio_state.js"></script>
+    <script src="theme_studio_layers.js"></script>
+    <script src="theme_studio_stage.js"></script>
+    <script src="theme_studio_canvas.js"></script>
+    <script src="theme_studio_fields.js"></script>
+    <script src="theme_studio_history.js"></script>
+    <script src="theme_studio_props_layout.js"></script>
+    <script src="theme_studio_props_media.js"></script>
+    <script src="theme_studio_props_text.js"></script>
+    <script src="theme_studio_modal.js"></script>
+    <script src="theme_studio_item_mode.js"></script>
+    <script src="theme_studio_tools.js"></script>
+    <script src="settings_panes.js"></script>
+    <script src="settings_search.js"></script>
+    <script src="theme_studio_media.js"></script>
+    <script src="theme_studio_qr.js"></script>
+    <script src="theme_studio_import_export.js"></script>
     <script src="output_capture.js"></script>
     <script src="app_outputs.js"></script>
     <script src="output_routing.js"></script>
@@ -2655,6 +2875,10 @@
     <script src="video_director_boot.js"></script>
     <script src="app_startup.js"></script>
     <script src="import_hub.js"></script>
+    <script src="received.js"></script>
+    <script src="app_integrations.js"></script>
+    <script src="song_usage.js"></script>
+    <script src="app_songs_licensing.js"></script>
     <script src="global_search.js"></script>
     <script src="onboarding_reel.js"></script>
     <script src="bible_import.js"></script>

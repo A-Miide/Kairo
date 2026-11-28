@@ -36,6 +36,7 @@ eval-results/
 
 # Tauri build output
 src-tauri/target/
+src-tauri/whisper-ggml/target/
 
 # Logs
 *.log
@@ -69,3 +70,12 @@ src-tauri/bin/*
 databases/learned-keyterms.json
 node_modules
 src-tauri/coreml-speech/.build/
+src-tauri/whisper-speech/.build/
+
+# Church PC debug logs: replayed by scripts/eval/scorecard.sh, kept off the repo.
+eval/live_logs/
+# Whisper reference transcripts and answer-key review sheets (scripts/eval/draft_answer_key.py): working files.
+eval/reference_tx/
+
+# The worship song pack: built from collected lyrics (scripts/worship-pack), treated as lyrics for rights purposes
+src/worship-songs.pack

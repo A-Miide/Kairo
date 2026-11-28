@@ -1,0 +1,89 @@
+// The streaming policy's checks. `swift run policy-check` (scripts/build-whisper-speech.sh runs it before building).
+import Foundation
+import StreamPolicy
+
+var failures = 0
+func expect(_ ok: Bool, _ what: String) {
+    if !ok { failures += 1; print("FAIL: \(what)") }
+}
+func seg(_ text: String, _ start: Double, _ end: Double) -> Segment {
+    Segment(words: text.split(separator: " ").map(String.init), start: start, end: end)
+}
+
+do { // words two passes agree on are confirmed; the tail shows at once
+    let p = StreamPolicy()
+    let first = p.apply([seg("Turn to the book of", 0, 1.5)], at: 1.5)
+    expect(first.interim == "Turn to the book of", "the tail shows at once")
+    expect(p.prefix == "", "nothing confirmed after one pass")
+    let second = p.apply([seg("Turn to the book of Romans", 0, 3)], at: 3)
+    expect(p.prefix == "Turn to the book of", "the first four agreed")
+    expect(second.interim == "Turn to the book of Romans", "the tail grows")
+}
+do { // a number waits for a second pass to agree on it
+    let p = StreamPolicy()
+    let a0 = p.apply([seg("In Psalm 82.2", 0, 2)], at: 2)
+    expect(a0.interim == "In Psalm", "the half-heard number is not shown (got \(a0.interim ?? "nil"))")
+    let a = p.apply([seg("In Psalm 82, verse 6", 0, 3.5)], at: 3.5)
+    expect(a.interim == nil, "nothing new shows while the number is still unsettled (got \(a.interim ?? "nil"))")
+    expect(p.prefix == "In Psalm", "only the words before the number are confirmed")
+    let b = p.apply([seg("In Psalm 82, verse 6 Heaven", 0, 5)], at: 5)
+    expect(b.interim == "In Psalm 82, verse 6 Heaven", "once agreed the number shows (got \(b.interim ?? "nil"))")
+}
+do { // a finished sentence is a final and the buffer moves past it (Whisper puts a sentence in a segment of its own)
+    let p = StreamPolicy()
+    var finals: [String] = []
+    finals += p.apply([seg("God is good.", 0, 1.5), seg("He is", 1.5, 3)], at: 3).finals
+    finals += p.apply([seg("God is good.", 0, 1.5), seg("He is faithful", 1.5, 4.5)], at: 4.5).finals
+    finals += p.apply([seg("God is good.", 0, 1.5), seg("He is faithful and", 1.5, 6)], at: 6).finals
+    expect(finals == ["God is good."], "the first sentence is a final (got \(finals))")
+    expect(p.bufferStart > 0, "the buffer moved on")
+    expect(!p.prefix.hasPrefix("God is good."), "the finished sentence is not the forced prefix (got \(p.prefix))")
+}
+do { // a long quiet finishes what was heard, and the stream starts afresh on audio that is new
+    let p = StreamPolicy()
+    var finals: [String] = []
+    finals += p.apply([seg("Amen", 0, 1)], at: 1.5).finals
+    finals += p.apply([seg("Amen", 0, 1)], at: 3).finals
+    for t in stride(from: 4.5, through: 10.5, by: 1.5) { finals += p.apply([], at: t).finals }
+    expect(finals == ["Amen"], "a quiet makes it a final, once (got \(finals))")
+    expect(p.prefix == "", "started afresh")
+}
+do { // a pass that comes back shorter than the last one, behind a forced prefix, is spotted; and the prefix can be shortened
+    let p = StreamPolicy()
+    _ = p.apply([seg("Now his older son was in the field and as he came near the house he heard music", 0, 6)], at: 6)
+    _ = p.apply([seg("Now his older son was in the field and as he came near the house he heard music and dancing", 0, 7.5)], at: 7.5)
+    expect(!p.shrank(to: 19), "the same length is not a shrink")
+    expect(p.shrank(to: 15), "four words fewer is")
+    expect(p.prefix(dropping: 3).split(separator: " ").count == p.prefix.split(separator: " ").count - 3, "the prefix can lose its last words")
+    expect(StreamPolicy().shrank(to: 0) == false, "nothing before, nothing shrunk")
+}
+do { // the model stops short while speech goes on: the next buffer starts where the words stopped, so that speech is read again
+    let p = StreamPolicy()
+    _ = p.apply([seg("There is joy before the angels of God", 0, 3)], at: 3)
+    _ = p.apply([seg("There is joy before the angels of God", 0, 3)], at: 4.5)
+    for t in stride(from: 6.0, through: 7.5, by: 1.5) { _ = p.apply([seg("There is joy before the angels of God", 0, 3)], at: t) }
+    expect(p.bufferStart <= 4.5 + 0.001, "a quiet restart keeps audio since the words stopped changing (got \(p.bufferStart))")
+}
+do { // a buffer at Whisper's limit is finished and restarted
+    let p = StreamPolicy()
+    var words = "one"
+    var finals: [String] = []
+    for t in stride(from: 1.5, through: 28, by: 1.5) {
+        words += " w\(Int(t))"
+        finals += p.apply([seg(words, 0, t)], at: t).finals
+    }
+    expect(!finals.isEmpty, "the long buffer was finished")
+    expect(p.bufferStart < 28, "and restarted")
+}
+do { // finish gives what is left
+    let p = StreamPolicy()
+    _ = p.apply([seg("Let us pray", 0, 2)], at: 2)
+    expect(p.finish().finals == ["Let us pray"], "finish gives the rest")
+}
+do { // silence is not worth a pass
+    let p = StreamPolicy()
+    expect(!p.worthPass(audioEnd: 3, peak: 0.001), "silence")
+    expect(!p.worthPass(audioEnd: 0.3, peak: 0.5), "too short")
+    expect(p.worthPass(audioEnd: 3, peak: 0.2), "speech")
+}
+if failures == 0 { print("policy-check: all checks pass"); exit(0) } else { print("policy-check: \(failures) failed"); exit(1) }

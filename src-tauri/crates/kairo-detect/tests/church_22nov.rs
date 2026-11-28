@@ -87,3 +87,12 @@ fn a_single_cited_verse_does_not_skip_on_without_its_own_words() {
     assert!(s.contains(&"Matthew 8:26".to_string()), "{s:?}");
     assert!(!s.contains(&"Matthew 8:28".to_string()), "{s:?}");
 }
+
+/// "Verse twelve [and] thirteen", 28:12 up, then "the LORD shall make thee the head, and not the tail" read: 28:13,
+/// not its look-alike 28:1 cited a minute before.
+#[test]
+fn reading_on_from_the_verse_up_beats_a_look_alike_cited_earlier() {
+    let s = sends(include_str!("church_22nov/deuteronomy-28.txt"));
+    let later = after(&s, "Deuteronomy 28:12");
+    assert!(later.contains(&"Deuteronomy 28:13".to_string()), "{s:?}");
+}

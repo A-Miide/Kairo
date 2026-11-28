@@ -1,0 +1,178 @@
+{
+ "source": "scn-monologue-peter58-apostle",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "you know you have an enemy your adversary the devil walks around like a roaring lion seeking whom he may devour",
+   "audioMs": 0
+  },
+  {
+   "text": "those are the words of the Apostle Peter in chapter five and verse eight",
+   "audioMs": 9300
+  },
+  {
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after another",
+   "audioMs": 15800
+  },
+  {
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours the battle is the Lord's",
+   "audioMs": 31500
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "you know you have",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you know you have an enemy your adversary",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you know you have an enemy your adversary the devil walks around",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you know you have an enemy your adversary the devil walks around like a roaring lion",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you know you have an enemy your adversary the devil walks around like a roaring lion seeking whom he may",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "you know you have an enemy your adversary the devil walks around like a roaring lion seeking whom he may devour",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "those are the words",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "those are the words of the Apostle Peter",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "those are the words of the Apostle Peter in chapter five and",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "those are the words of the Apostle Peter in chapter five and verse eight",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after another",
+   "isFinal": true
+  },
+  {
+   "cue": 3,
+   "text": "no one has to",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours the battle is the",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours the battle is the Lord's",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

@@ -1,0 +1,79 @@
+{
+ "source": "scn-monologue-no-verse",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "I want to talk to you about love tonight, real love, the kind that stays",
+   "audioMs": 0
+  },
+  {
+   "text": "when your son is far away and you keep the light on, that is love",
+   "audioMs": 6900
+  },
+  {
+   "text": "and God keeps the light on for every one of us",
+   "audioMs": 13800
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "I want to talk",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I want to talk to you about love",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I want to talk to you about love tonight, real love, the",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I want to talk to you about love tonight, real love, the kind that stays",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "when your son is",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when your son is far away and you",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when your son is far away and you keep the light on,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when your son is far away and you keep the light on, that is love",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "and God keeps the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and God keeps the light on for every",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and God keeps the light on for every one of us",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}
