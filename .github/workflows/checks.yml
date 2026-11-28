@@ -55,7 +55,7 @@ jobs:
           # sherpa-onnx's build script downloads its libraries here; the
           # cache keeps the script's output, so it must keep these too.
           cache-directories: src-tauri/target/sherpa-onnx-prebuilt
-          key: tests-with-sherpa-libs
+          key: tests-with-sherpa-libs-v2
           # Pull requests read the cache main writes; they don't each save their own.
           save-if: ${{ github.event_name != 'pull_request' }}
 
