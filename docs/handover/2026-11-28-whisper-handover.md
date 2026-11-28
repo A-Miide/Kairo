@@ -102,6 +102,13 @@ dropped chunks (fewer than before the fixes, still more than Nemotron), and noth
 
 ## The failing sets: what was found, what was not (start here)
 
+**Correction, 28 Nov (later):** the wrong sends below, and in the results table, were put on the wrong sermons
+(`--explain` printed them above each set's row). John 9:7, 9:37 and 9:13 are **Keller**'s (Nemotron sends them too; the passage
+is read aloud and the key leaves it out). **Iren**'s one wrong send is Mark 8:24. **Furtick**'s two were 2 Corinthians 9:14 and
+Jeremiah 45:2, both fixed since, with a third fix for words fed twice when a recogniser's guess gets shorter. The check now
+also cuts Nemotron's transcript to the same stretch of audio; on equal terms Rogers passes. Evans (delay) and Iren (Mark 8:24)
+still fail.
+
 Held-out (these block the engine gate):
 - **Evans**, Proverbs 14:12: sent 6.7 s after it was said, Nemotron 2.2 s. Whisper's interims: "there is a way that" (+1.4 s),
   "… seems right to man" (+3.0 s), "… man proverb" (+4.5 s), then the next pass dropped "proverb" (+6.1 s); the send came at 6.7 s.

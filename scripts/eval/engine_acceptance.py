@@ -5,7 +5,8 @@
 
 <engine> names the candidate: for each set in eval/acceptance/manifest.json its transcript is DIR/<set transcript>.<engine>.json
 (default DIR = parity/offline), in the offline format `replay` reads. The standard engine's transcript is the baseline.
-Both go through the same detector (`replay --offline`), and only the set's window is scored. A candidate passes a set when it
+Both go through the same detector (`replay --offline`) over the same
+stretch of audio (the baseline is cut to what the candidate covers), and only the set's window is scored. A candidate passes a set when it
 finds at least as many verses and sends no more wrong ones. Sets are tuned-on or held-out (manifest 'group'): every held-out set must pass,
 and a failing tuned-on set is reported but does not block, since the standard engine was fitted to those; delay is checked against the budget in the manifest and reported
 as a warning. Exit status 0 when every held-out set passes. --explain prints, for every miss and wrong send in a window, what the candidate and the
@@ -17,6 +18,7 @@ import json, os, re, shutil, subprocess, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OFFLINE = os.path.join(ROOT, 'parity', 'offline')
 REPLAY = os.environ.get('REPLAY', os.path.join(ROOT, 'src-tauri', 'target', 'release', 'replay'))
+STRETCH_SLACK_MS = 3000
 
 
 def replay(name, sends_dir=None):
@@ -53,28 +55,19 @@ def heard(path, minute, before=0.15, after=0.25):
     return ' | '.join(i['text'] for i in d['inputs'] if i.get('isFinal') and minute - before <= i['audioMs'] / 60000 <= minute + after)[:320]
 
 
-def replay_window(baseline, fixture, lo, hi):
-    """The baseline's transcript cut to the minutes lo..hi (with a minute either side), replayed: its delays over that stretch."""
+def same_stretch(baseline, candidate):
+    """The baseline's transcript cut to the audio the candidate's covers. The detector remembers what it has heard (the passage
+    announced, the chapter being read), so a candidate transcribed from the middle of a sermon is judged against a baseline that
+    starts there too, never one that has heard the whole sermon."""
     d = json.load(open(os.path.join(OFFLINE, baseline + '.json')))
-    keep = [i for i, x in enumerate(d['inputs']) if (lo - 1) * 60000 <= x.get('audioMs', 0) <= (hi + 1) * 60000]
-    if not keep:
-        return ''
-    d['inputs'] = [d['inputs'][i] for i in keep]
-    d['cues'] = [c for c in d.get('cues', []) if (lo - 1) * 60000 <= c.get('audioMs', 0) <= (hi + 1) * 60000]
-    first_cue = min((x['cue'] for x in d['inputs']), default=0)
-    cues = d['cues']
-    # cue numbers are positions in the cue list: renumber from the first one kept
-    all_cues = json.load(open(os.path.join(OFFLINE, baseline + '.json'))).get('cues', [])
-    offset = next((n for n, c in enumerate(all_cues) if c is not None and c.get('audioMs') == (cues[0]['audioMs'] if cues else -1)), first_cue)
-    for x in d['inputs']:
-        x['cue'] = max(0, x['cue'] - offset)
-    name = fixture + '.basewin'
-    path = os.path.join(OFFLINE, name + '.json')
-    json.dump(d, open(path, 'w'))
-    try:
-        return replay(name)
-    finally:
-        os.remove(path)
+    times = [x['audioMs'] for x in json.load(open(candidate))['inputs']]
+    # a few seconds' slack: the two engines put out their first and last words at slightly different moments
+    keep = [x for x in d['inputs'] if min(times) - STRETCH_SLACK_MS <= x['audioMs'] <= max(times) + STRETCH_SLACK_MS]
+    # a cue is an utterance, named by its place in the cue list: renumber from the first one kept
+    first, last = min(x['cue'] for x in keep), max(x['cue'] for x in keep)
+    d['inputs'] = [dict(x, cue=x['cue'] - first) for x in keep]
+    d['cues'] = d['cues'][first:last + 1]
+    return d
 
 
 def paired_delays(fixture, base_sends, cand_sends, lo, hi):
@@ -132,9 +125,17 @@ def main(argv):
             continue
         import tempfile
         sends = tempfile.mkdtemp()
-        base_text = replay(s['baseline'], sends)
+        # replay finds the answer key by the part of the name before the first dot
+        base_name = s['fixture'] + '.basewin'
+        base_staged = os.path.join(OFFLINE, base_name + '.json')
+        with open(base_staged, 'w') as out:
+            json.dump(same_stretch(s['baseline'], cand_file), out)
+        try:
+            base_text = replay(base_name, sends)
+        finally:
+            os.remove(base_staged)
         base_found, base_wrong = window_score(base_text, s['from'], s['to'], marked)
-        # replay finds the answer key by the part of the name before the first dot, so the candidate sits beside the baseline
+        # the candidate sits beside the baseline, where replay looks for it
         staged = os.path.join(OFFLINE, os.path.basename(cand_file))
         copied = os.path.abspath(cand_file) != os.path.abspath(staged)
         if copied:
@@ -145,22 +146,23 @@ def main(argv):
             if copied:
                 os.remove(staged)
         found, wrong = window_score(cand_text, s['from'], s['to'], marked)
-        paired = paired_delays(s['fixture'], json.load(open(os.path.join(sends, s['baseline'] + '.json'))), json.load(open(os.path.join(sends, os.path.basename(cand_file)[:-5] + '.json'))), s['from'], s['to'])
+        paired = paired_delays(s['fixture'], json.load(open(os.path.join(sends, base_name + '.json'))), json.load(open(os.path.join(sends, os.path.basename(cand_file)[:-5] + '.json'))), s['from'], s['to'])
         late = [f'{k} {c:.1f}s vs {b:.1f}s over {n}' for k, (c, b, n) in paired.items() if c > b + slack]
         passed = found >= base_found and wrong <= base_wrong and not late
         if s.get('group') == 'tuned-on':
             advisory_fail |= not passed
         else:
             ok_all &= passed
-        if explain:
-            for kind, minute, ref in window_items(cand_text, s['from'], s['to']):
-                print(f"    {kind:6s} {minute:6.2f} min  {ref}")
-                print(f"        {engine:10s}: {heard(cand_file, minute) or '(nothing heard)'}")
-                print(f"        {'baseline':10s}: {heard(os.path.join(OFFLINE, s['baseline'] + '.json'), minute) or '(nothing heard)'}")
         shown = '  '.join(f"{k[:3]} {c:.1f}s ({b:.1f}s, {n})" for k, (c, b, n) in sorted(paired.items())) or '-'
         verdict = 'PASS' if passed else ('FAIL (tuned-on, advisory)' if s.get('group') == 'tuned-on' else 'FAIL')
         why = f" (slower than the baseline by over {slack:.1f}s: " + '; '.join(late) + ')' if late else ''
         print(f"{s['name']:32s} {marked:6d} | {base_found:>10d} / {base_wrong:<7d} | {found:>13d} / {wrong:<8d} | {shown:30s} | {verdict}{why}")
+        if explain:
+            # under the set's own row, and naming it: items printed above the row were once read as the previous set's
+            for kind, minute, ref in window_items(cand_text, s['from'], s['to']):
+                print(f"    {s['name']}: {kind:6s} {minute:6.2f} min  {ref}")
+                print(f"        {engine:10s}: {heard(cand_file, minute) or '(nothing heard)'}")
+                print(f"        {'baseline':10s}: {heard(os.path.join(OFFLINE, s['baseline'] + '.json'), minute) or '(nothing heard)'}")
     print(('\nAll held-out sets pass' + (' (a tuned-on set did not: advisory only).' if advisory_fail else ', and so do the tuned-on sets.')) if ok_all else '\nNot every held-out set passes.')
     return 0 if ok_all else 1
 

@@ -10,8 +10,10 @@ scripts/eval/engine_acceptance.py <engine> [--dir DIR]
 
 `<engine>` names the candidate. For each set in `eval/acceptance/manifest.json` its transcript is
 `DIR/<fixture>.<engine>.json` (default `parity/offline`), in the offline format `replay` reads. The standard engine's own
-transcript (`baseline` in the manifest) is replayed beside it through the same detector, and only the set's window of minutes is
-scored against the answer key in `eval/fixtures`.
+transcript (`baseline` in the manifest) is replayed beside it through the same detector, cut to the stretch of audio the
+candidate's transcript covers (the detector remembers what it has heard, so both must start at the same place), and only the
+set's window of minutes is scored against the answer key in `eval/fixtures`. `--explain` prints each set's misses and wrong
+sends under its row, each line naming the set.
 
 A set **passes** when the candidate finds at least as many verses as the baseline and sends no more wrong ones. Delay is
 checked against `rules` in the manifest (on the verses both engines put on screen, a median no more than 2 s slower than the baseline for any kind: only verses both found are compared, so an engine that also finds, late, verses the other missed isn't penalised for finding them). A set with no

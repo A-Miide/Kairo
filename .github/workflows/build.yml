@@ -492,7 +492,7 @@ jobs:
         run: |
           APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/Kairo.app
           codesign --verify --deep --strict --verbose=2 "$APP"
-          signature="$(codesign -dv "$APP" 2>&1)"
+          signature="$(codesign -dvv "$APP" 2>&1)"
           case "$signature" in
             *"Authority=Developer ID Application:"*) ;;
             *) echo "::error::Kairo.app is not signed with a Developer ID certificate"; exit 1 ;;

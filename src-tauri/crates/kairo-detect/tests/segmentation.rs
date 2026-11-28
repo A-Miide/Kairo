@@ -348,3 +348,75 @@ fn a_revised_word_in_the_locked_part_is_not_settled_twice() {
     assert!(!settled.is_empty(), "a stretch past the lock threshold settles words");
     assert!(twice.is_empty(), "settled twice: {twice:?}");
 }
+
+/// What an offline engine's interims, one utterance, showed (screen or offered), in order.
+fn shown_for(interims: &[&str]) -> Vec<String> {
+    let mut e = Engine::new(K.clone(), Config { offline: true, explain: true, ..Config::default() });
+    let mut notes = Vec::new();
+    for (i, text) in interims.iter().enumerate() {
+        let is_final = i + 1 == interims.len();
+        let out = e.handle(Event::Speech(Segment { text: text.to_string(), is_final, speech_final: is_final, continues_live: false }), 10_000 + i as u64 * 1_500);
+        notes.extend(out.notes.into_iter().filter(|n| n.starts_with("stream ")));
+    }
+    notes
+}
+
+/// A recogniser that rereads its newest audio can hand back a shorter guess, then the longer one again
+/// (Whisper does every few passes). The words already followed through a verse aren't fed to the
+/// follower a second time: doubled words broke its place in the verse.
+#[test]
+fn a_shorter_guess_does_not_feed_the_same_words_twice() {
+    let grown = [
+        "Trust in the Lord with all thine heart",
+        "Trust in the Lord with all thine heart and lean not unto thine own",
+        "Trust in the Lord with all thine heart and lean not unto thine own understanding",
+    ];
+    let shrunk = [grown[0], "Trust in the Lord", grown[1], "Trust in the Lord with", grown[2]];
+    let (a, b) = (shown_for(&grown), shown_for(&shrunk));
+    assert!(a.iter().any(|n| n.contains("Proverbs 3:5")), "{a:?}");
+    assert_eq!(a, b);
+}
+
+/// Words that many verses hold are no "unique phrase", even when only one of those verses is short
+/// enough for them to cover most of it: the prophets' formula went up as the one short verse that is
+/// little else.
+#[test]
+fn a_formula_many_verses_hold_is_not_sent_as_one_of_them() {
+    let mut e = Engine::new(K_WORDINGS.clone(), Config { offline: true, explain: true, ..Config::default() });
+    let text = "I know you only got one jar, only got one jar, but this is what the Lord, the God of Israel, says.";
+    let out = e.handle(Event::Speech(Segment { text: text.into(), is_final: true, speech_final: true, continues_live: false }), 10_000);
+    let sent: Vec<_> = out.effects.iter().filter(|f| matches!(f, Effect::Show { target: Target::Screen, .. })).collect();
+    assert!(sent.is_empty(), "{:#?}", out.notes);
+}
+
+/// A passage being read, one verse quoted from elsewhere on the way, then the reading's next number:
+/// "verse 14" after 1 Kings 17:13 (found by its words, never named here) is 1 Kings 17:14, not verse 14
+/// of the chapter quoted in passing.
+#[test]
+fn the_next_number_after_a_passing_quote_reads_on_in_the_passage() {
+    let mut e = Engine::new(K_WORDINGS.clone(), Config { offline: true, ..Config::default() });
+    let (mut t, mut shown) = (10_000, Vec::new());
+    for line in [
+        "Go home and do as you have said, but first make a small loaf of bread for me from what you have and bring it to me.",
+        "And God is able to make all grace abound to you, so that in all things, at all times, in every way, you may have everything you need for every good work.",
+        "For this, verse fourteen.",
+    ] {
+        // Live words four at a time, at speaking pace, then the final.
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let ends: Vec<usize> = (4..words.len()).step_by(4).chain([words.len(), words.len()]).collect();
+        for (i, end) in ends.iter().enumerate() {
+            let is_final = i + 1 == ends.len();
+            t += if is_final { 200 } else { MS_PER_WORD * 4 };
+            let seg = Segment { text: words[..*end].join(" "), is_final, speech_final: is_final, continues_live: false };
+            for eff in e.handle(Event::Speech(seg), t).effects {
+                if let Effect::Show { verses, target, .. } = eff {
+                    let r = K.verse_ref(verses[0]);
+                    shown.push((format!("{} {}:{}", r.book.name(), r.chapter, r.verse), target));
+                }
+            }
+        }
+    }
+    assert!(shown.iter().any(|(v, to)| v == "2 Corinthians 9:8" && *to == Target::Screen), "the quote goes up: {shown:?}");
+    assert!(!shown.iter().any(|(v, _)| v == "2 Corinthians 9:14"), "{shown:?}");
+    assert!(shown.iter().any(|(v, _)| v == "1 Kings 17:14"), "{shown:?}");
+}

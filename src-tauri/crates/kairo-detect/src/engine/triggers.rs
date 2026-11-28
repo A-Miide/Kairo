@@ -421,7 +421,13 @@ impl Engine {
                 return p;
             }
         }
-        if p.chapter_given || self.in_announced_passage(p.citation.book, n16(p.citation.chapter)) {
+        if p.chapter_given {
+            return p;
+        }
+        if let Some(q) = self.passage_read_before(&p, n) {
+            return q;
+        }
+        if self.in_announced_passage(p.citation.book, n16(p.citation.chapter)) {
             return p;
         }
         if let Some(q) = self.sermon_passage_instead(&p, n, false) {
@@ -442,6 +448,34 @@ impl Engine {
             }
         }
         p
+    }
+
+    /// "verse N" that is the next verse of the passage read just before one verse of another chapter
+    /// went up: "…bring it to me. And God is able to make all grace abound to you… For this, verse 14"
+    /// is the 1 Kings 17 reading going on from 13, not 2 Corinthians 9:14. Not when the number also
+    /// reads on from the verse quoted.
+    fn passage_read_before(&self, p: &Partial, n: u32) -> Option<Partial> {
+        let here = (p.citation.book, n16(p.citation.chapter));
+        let lately = || {
+            self.screen
+                .recent_detections
+                .iter()
+                .filter(|(_, at)| self.last_now.saturating_sub(**at) <= super::scoring::SAME_BOOK_WINDOW_MS)
+                .map(|(v, at)| (self.r(*v), *at))
+        };
+        let mut up_here = lately().filter(|(r, _)| (r.book, r.chapter) == here);
+        let (quoted, quoted_at) = up_here.next()?;
+        if up_here.next().is_some() || (quoted.verse as u32..=quoted.verse as u32 + PASSING_READS_ON).contains(&n) {
+            return None;
+        }
+        let (read, _) = lately()
+            .filter(|(r, at)| (r.book, r.chapter) != here && r.verse as u32 + 1 == n && *at <= quoted_at)
+            .max_by_key(|(_, at)| *at)?;
+        self.k.id(VerseRef::new(read.book, read.chapter, n16(n)))?;
+        let mut q = p.clone();
+        q.citation.book = read.book;
+        q.citation.chapter = read.chapter as u32;
+        Some(q)
     }
 
     /// "verse N" said while a chapter only quoted in passing is in play: the sermon's own passage instead
@@ -577,7 +611,7 @@ impl Engine {
         // A number pointing back before the verse or two of a passage quoted in passing is the sermon's
         // passage again (1 Corinthians 6:19-20 up, then "vean el versículo 11" in a Romans 8 sermon).
         let p = match p.citation.verses {
-            Verses::One(n) if !p.chapter_given => self.sermon_passage_instead(&p, n, true).unwrap_or(p),
+            Verses::One(n) if !p.chapter_given => self.passage_read_before(&p, n).or_else(|| self.sermon_passage_instead(&p, n, true)).unwrap_or(p),
             _ => p,
         };
         let verses = self.citation_verses(&p.citation);
