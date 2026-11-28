@@ -55,7 +55,10 @@ jobs:
           # sherpa-onnx's build script downloads its libraries here; the
           # cache keeps the script's output, so it must keep these too.
           cache-directories: src-tauri/target/sherpa-onnx-prebuilt
-          key: tests-with-sherpa-libs-v2
+          key: tests-with-sherpa-libs-v3
+          # The cache's tidy-up before saving drops sherpa-onnx's libraries from the build folder, and a restored build then
+          # can't find them (28 Nov 2026, twice). Only downloaded crates are kept; the tests build their own code each time.
+          cache-targets: false
           # Pull requests read the cache main writes; they don't each save their own.
           save-if: ${{ github.event_name != 'pull_request' }}
 
