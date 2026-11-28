@@ -544,6 +544,7 @@ fn main() {
     let mut passes: Vec<f64> = vec![];
     let mut last_report = 0.0;
     let mut shrink_retries = 0;
+    let mut early_retries = 0;
     // The words of the last pass with their tokens, and how many of them the buffer has moved past.
     let mut last_words: Vec<Word> = vec![];
     let mut words_cut = 0usize;
@@ -588,12 +589,16 @@ fn main() {
                         // Shorter than the last pass although more audio came: the model stopped right after the forced prefix and
                         // the words it had just heard are gone. Once more from a prefix four words shorter, keeping the longer.
                         let count = heard.words.len();
-                        if policy.shrank(count) {
+                        let early = StreamPolicy::stopped_early(&heard.segments, window.len() as f64 / SAMPLE_RATE, &stream_policy::loudness(window));
+                        if policy.shrank(count) || (early && !policy.confirmed.is_empty()) {
                             let shorter = prefix_tokens(&engine, &policy, &last_words, words_cut, 4);
                             if let Ok(again) = engine.pass(window, &shorter, fallbacks) {
                                 if again.words.len() > count {
                                     heard = again;
                                     shrink_retries += 1;
+                                }
+                                if early {
+                                    early_retries += 1;
                                 }
                             }
                         }
@@ -622,7 +627,7 @@ fn main() {
             passes.sort_by(|a, b| a.total_cmp(b));
             let n = passes.len();
             note(&format!(
-                "[Whisper] {n} passes in the last minute: median {:.2} s, 95th {:.2} s, longest {:.2} s; peak memory {} MB; {shrink_retries} shrunk passes redone",
+                "[Whisper] {n} passes in the last minute: median {:.2} s, 95th {:.2} s, longest {:.2} s; peak memory {} MB; {shrink_retries} short passes redone and kept ({early_retries} stopped early)",
                 passes[n / 2],
                 passes[((n as f64 * 0.95) as usize).min(n - 1)],
                 passes[n - 1],

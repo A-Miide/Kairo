@@ -212,17 +212,17 @@ async fn offline_engine(State(app): State<Shared>) -> Json<Value> {
     let state = crate::offline::whisper_state();
     let nemotron = offline_present(&app, "en");
     let (using, text) = if suited && installed && state == "ready" {
-        ("whisper", if card { "Whisper turbo on this computer's graphics card" } else { "Whisper turbo on this Mac's Neural Engine" })
+        ("whisper", if card { "On this computer's graphics card" } else { "On this Mac's Neural Engine" })
     } else if suited && installed && state != "failed" {
         ("nemotron", if card {
-            "Getting Whisper turbo ready on the graphics card: usually under a minute. Start Listening begins as soon as it is ready."
+            "Getting ready: under a minute. Start Listening waits for it."
         } else {
-            "Getting Whisper turbo ready on this Mac: about 5 minutes, once, and again if macOS clears it. Kairo keeps working, and Start Listening begins as soon as it is ready."
+            "Getting ready: about 5 minutes, once. Start Listening waits for it."
         })
     } else if suited && installed {
-        ("nemotron", if card { "Whisper turbo couldn't start on this computer's graphics card: listening with Nemotron." } else { "Whisper turbo couldn't be prepared on this Mac: listening with Nemotron." })
+        ("nemotron", "Couldn't start Whisper turbo: listening with Nemotron.")
     } else if suited {
-        ("nemotron", if card { "Download Whisper turbo for the best listening on this computer." } else { "Download Whisper turbo for the best listening on this Mac." })
+        ("nemotron", "Download Whisper turbo for the best listening.")
     } else {
         ("nemotron", "Nemotron")
     };

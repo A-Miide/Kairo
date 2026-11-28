@@ -267,6 +267,18 @@ function buildImageThumb(item) {
   const img = document.createElement('img');
   img.loading = 'lazy';
   img.decoding = 'async';
+  // A picture that can't be read (a cloud drive's broken copy, a file that isn't really a picture) shows a plain tile that
+  // says so, like a video that can't play, not the browser's broken-picture icon.
+  img.addEventListener('error', () => {
+    img.style.visibility = 'hidden';
+    const card = img.closest('.media-card');
+    if (card && !card.querySelector('.media-card-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'media-card-badge';
+      badge.textContent = 'CAN\u2019T OPEN';
+      card.appendChild(badge);
+    }
+  }, { once: true });
   // A card is small: it shows a small copy the server made once, never the original (a 4800×2700 PNG is 52 MB
   // once decoded). The picture sent to the output is still the original, by its own address.
   img.dataset.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;

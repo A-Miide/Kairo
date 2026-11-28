@@ -1043,7 +1043,11 @@ async fn launch(
     if uses_coreml && engine_state() != "ready" {
         set_engine_state(app, "ready", false);
     }
-    state(app, "connected", None);
+    // Which engine is listening, named on the operator's screen and in the log: with two engines on a Mac, a Start pressed
+    // while Whisper was still being prepared left the owner unsure which one heard the service (28 Nov 2026).
+    let using = if whisper { "Whisper turbo" } else { "Nemotron" };
+    app.hub.broadcast(json!({ "type": "connection-state", "state": "connected", "engine": "offline", "using": using }));
+    crate::routes::write_debug_global("server:listening-with", json!({ "using": using, "model": model }));
     eprintln!("[Offline] Listening ({}).", if whisper { "Whisper turbo".to_string() } else { format!("{model} model") });
     Ok(Session { stop, done: Some(worker) })
 }
@@ -1317,13 +1321,27 @@ fn spawn_worker(dir: &std::path::Path, language: &Option<String>, coreml: Option
         }
     };
     cmd.arg(dir).arg(language.as_deref().unwrap_or("-"));
-    cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::inherit());
+    // A separate engine program's own notes (its load time, a line a minute on its passes) go to Kairo's log as well as the
+    // console, so a service's log says how fast speech ran on that computer. The built-in engine writes to the console itself.
+    let separate = coreml.is_some();
+    cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(if separate { std::process::Stdio::piped() } else { std::process::Stdio::inherit() });
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = cmd.spawn().map_err(|e| format!("couldn't start the speech engine: {e}"))?;
+    if let Some(err) = child.stderr.take() {
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(err).lines() {
+                let Ok(line) = line else { break };
+                eprintln!("{line}");
+                if line.starts_with("[Whisper]") {
+                    crate::routes::write_debug_global("server:engine-note", json!({ "text": line }));
+                }
+            }
+        });
+    }
     let stdout = child.stdout.take().ok_or("the speech engine has no output")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

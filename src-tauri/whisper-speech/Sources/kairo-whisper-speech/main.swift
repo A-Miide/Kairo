@@ -79,6 +79,35 @@ func readExactly(_ n: Int) -> Data? {
     return data
 }
 
+/// A word as heard, with the tokens the model spelled it with (empty when they couldn't be matched to the text).
+struct HeardWord { let text: String; let tokens: [Int] }
+
+/// A pass's segments as the policy reads them, and every word of them with its tokens. The words come from the segment's text;
+/// its tokens are matched to them by where a word starts (a token beginning with a space), and kept only when they spell the
+/// same words, so a mismatch falls back to spelling the prefix afresh, as before.
+func heard(_ result: [TranscriptionSegment], tokenizer: WhisperTokenizer?, special: Int) -> ([Segment], [HeardWord]) {
+    var segments: [Segment] = []
+    var all: [HeardWord] = []
+    for seg in result {
+        let ws = words(seg.text)
+        guard !ws.isEmpty else { continue }
+        segments.append(Segment(words: ws, start: Double(seg.start), end: Double(seg.end)))
+        var built: [(String, [Int])] = []
+        if let tok = tokenizer {
+            for t in seg.tokens where t < special {
+                let piece = tok.decode(tokens: [t])
+                if piece.hasPrefix(" ") || built.isEmpty { built.append(("", [])) }
+                built[built.count - 1].0 += piece
+                built[built.count - 1].1.append(t)
+            }
+            built = built.map { ($0.0.trimmingCharacters(in: .whitespaces), $0.1) }.filter { !$0.0.isEmpty }
+        }
+        let same = built.count == ws.count && zip(built, ws).allSatisfy { StreamPolicy.norm($0.0) == StreamPolicy.norm($1) }
+        all += same ? built.map { HeardWord(text: $0.0, tokens: $0.1) } : ws.map { HeardWord(text: $0, tokens: []) }
+    }
+    return (segments, all)
+}
+
 func words(_ text: String) -> [String] {
     text.replacingOccurrences(of: #"<\|[^|]*\|>"#, with: "", options: .regularExpression)
         .split(whereSeparator: \.isWhitespace).map(String.init)
@@ -145,7 +174,25 @@ func run() async -> Int32 {
     var passes: [Double] = []
     var lastReport = 0.0
     var shrinkRetries = 0
+    var earlyRetries = 0
     let special = pipe.tokenizer?.specialTokens.specialTokenBegin ?? Int.max
+    // The words of the last pass with their tokens, and how many of them the buffer has moved past.
+    var lastWords: [HeardWord] = []
+    var wordsCut = 0
+    /// The forced prefix for the next pass (the confirmed words, less the last `drop`), as the tokens the model chose for them on
+    /// the last pass; spelled afresh only if those words aren't the last pass's.
+    func prefixTokens(dropping drop: Int) -> [Int]? {
+        let n = policy.confirmed.count - drop
+        guard n > 0 else { return nil }
+        if lastWords.count >= wordsCut + n {
+            let own = lastWords[wordsCut..<(wordsCut + n)]
+            if zip(own, policy.confirmed[..<n]).allSatisfy({ !$0.tokens.isEmpty && StreamPolicy.norm($0.text) == StreamPolicy.norm($1) }) {
+                return own.flatMap(\.tokens)
+            }
+        }
+        let ids = pipe.tokenizer?.encode(text: " " + policy.confirmed[..<n].joined(separator: " ")).filter { $0 < special } ?? []
+        return ids.isEmpty ? nil : ids
+    }
 
     while true {
         var finished = false
@@ -165,29 +212,26 @@ func run() async -> Int32 {
             let window = Array(samples[min(from, samples.count)...])
             let peak = window.reduce(Float(0)) { max($0, abs($1)) }
             var segments: [Segment] = []
-            if policy.worthPass(audioEnd: audioEnd, peak: peak) {
-                var tokens: [Int]?
-                if !policy.prefix.isEmpty, let tok = pipe.tokenizer {
-                    let ids = tok.encode(text: " " + policy.prefix).filter { $0 < special }
-                    tokens = ids.isEmpty ? nil : ids
-                }
-                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: false, prefixTokens: tokens)
+            var words: [HeardWord] = []
+            let ran = policy.worthPass(audioEnd: audioEnd, peak: peak)
+            if ran {
+                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: false, prefixTokens: prefixTokens(dropping: 0))
                 let started = Date()
                 do {
                     let result = try await pipe.transcribe(audioArray: window, decodeOptions: options)
-                    segments = (result.first?.segments ?? []).map { Segment(words: words($0.text), start: Double($0.start), end: Double($0.end)) }.filter { !$0.words.isEmpty }
-                    // Shorter than the last pass although more audio came: the model stopped right after the forced prefix and the words
-                    // it had just heard are gone. Once more from a prefix four words shorter, keeping whichever has more words.
-                    let count = segments.reduce(0) { $0 + $1.words.count }
-                    if policy.shrank(to: count) {
-                        let shorter = policy.prefix(dropping: 4)
-                        let ids = shorter.isEmpty ? [] : (pipe.tokenizer?.encode(text: " " + shorter).filter { $0 < special } ?? [])
+                    (segments, words) = heard(result.first?.segments ?? [], tokenizer: pipe.tokenizer, special: special)
+                    // Shorter than the last pass although more audio came, or stopped well before the audio while the preacher
+                    // went on: words were dropped. Once more from a prefix four words shorter, keeping whichever has more words.
+                    let count = words.count
+                    let early = StreamPolicy.stoppedEarly(segments, window: Double(window.count) / sampleRate, frames: StreamPolicy.loudness(window))
+                    if policy.shrank(to: count) || (early && !policy.confirmed.isEmpty) {
                         var again = options
-                        again.prefixTokens = ids.isEmpty ? nil : ids
+                        again.prefixTokens = prefixTokens(dropping: 4)
                         if let r2 = try? await pipe.transcribe(audioArray: window, decodeOptions: again) {
-                            let seg2 = (r2.first?.segments ?? []).map { Segment(words: words($0.text), start: Double($0.start), end: Double($0.end)) }.filter { !$0.words.isEmpty }
-                            if seg2.reduce(0, { $0 + $1.words.count }) > count { segments = seg2; shrinkRetries += 1 }
+                            let h2 = heard(r2.first?.segments ?? [], tokenizer: pipe.tokenizer, special: special)
+                            if h2.1.count > count { (segments, words) = h2; shrinkRetries += 1 }
                         }
+                        if early { earlyRetries += 1 }
                     }
                 } catch {
                     note("[Whisper] a pass failed: \(error.localizedDescription)")
@@ -195,7 +239,12 @@ func run() async -> Int32 {
                 passes.append(Date().timeIntervalSince(started))
             }
             let before = policy.bufferStart
-            emit(policy.apply(segments, at: audioEnd))
+            let out = policy.apply(segments, at: audioEnd)
+            emit(out)
+            if ran {
+                lastWords = words
+                wordsCut = out.cutWords
+            }
             // The audio before the buffer's start is not heard again.
             let drop = min(samples.count, max(0, Int((policy.bufferStart - before) * sampleRate)))
             if drop > 0 { samples.removeFirst(drop); origin += drop }
@@ -204,7 +253,7 @@ func run() async -> Int32 {
         if audioEnd - lastReport >= 60, !passes.isEmpty {
             lastReport = audioEnd
             let sorted = passes.sorted()
-            note(String(format: "[Whisper] %d passes in the last minute: median %.2f s, 95th %.2f s, longest %.2f s; memory %d MB; %d shrunk passes redone", sorted.count, sorted[sorted.count / 2], sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))], sorted.last!, residentMB(), shrinkRetries))
+            note(String(format: "[Whisper] %d passes in the last minute: median %.2f s, 95th %.2f s, longest %.2f s; memory %d MB; %d short passes redone and kept (%d stopped early)", sorted.count, sorted[sorted.count / 2], sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))], sorted.last!, residentMB(), shrinkRetries, earlyRetries))
             passes.removeAll()
         }
         if ack { say(["k": "a"]) }

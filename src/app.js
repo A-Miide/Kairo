@@ -391,7 +391,7 @@ function handleServerMessage(msg) {
       break;
 
     case 'connection-state':
-      handleConnectionState(msg.state, msg.error, msg.errorKind);
+      handleConnectionState(msg.state, msg.error, msg.errorKind, msg.using);
       break;
 
     case 'listening-error':

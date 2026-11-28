@@ -24,6 +24,8 @@ public struct Output: Equatable {
     public var finals: [String] = []
     /// The running text (confirmed words and the tail) when it changed.
     public var interim: String?
+    /// Words of this pass that the buffer moved past (they are no longer in the forced prefix).
+    public var cutWords = 0
     public init(finals: [String] = [], interim: String? = nil) { self.finals = finals; self.interim = interim }
 }
 
@@ -38,6 +40,36 @@ public final class StreamPolicy {
     public static let hardCut = 25.0
     /// With nothing new this long, what was heard is a finished sentence.
     public static let quietFinal = 2.5
+    /// Loudness is measured in steps this long (seconds).
+    public static let frame = 0.1
+    /// A pass that ends this long before its audio…
+    public static let stoppedGap = 2.0
+    /// …with at least this much speech-loud audio after its last word stopped early.
+    public static let stoppedSpeech = 0.8
+
+    /// The loudness of 16 kHz audio in `frame` steps.
+    public static func loudness(_ pcm: [Float]) -> [Float] {
+        let n = Int(16_000 * frame)
+        return stride(from: 0, to: pcm.count, by: n).map { i in
+            let c = pcm[i..<min(i + n, pcm.count)]
+            return (c.reduce(Float(0)) { $0 + $1 * $1 } / Float(c.count)).squareRoot()
+        }
+    }
+
+    /// The model stopped well before the audio did while the preacher was still talking: its last word ends more than
+    /// `stoppedGap` seconds before the window's end, and the audio after it is as loud as the speech it did hear. Then words
+    /// were dropped, and the caller decodes again from a shorter prefix, keeping the longer result. The same rule as
+    /// whisper-ggml's stream_policy.rs.
+    public static func stoppedEarly(_ segments: [Segment], window: Double, frames: [Float]) -> Bool {
+        guard let lastEnd = segments.last(where: { !$0.words.isEmpty })?.end, window - lastEnd >= stoppedGap, !frames.isEmpty else { return false }
+        let split = min(Int(lastEnd / frame) + 3, frames.count)
+        let heard = frames[..<split].sorted()
+        let after = frames[split...]
+        guard !heard.isEmpty else { return false }
+        let speech = heard[heard.count * 3 / 4]
+        let speaking = Double(after.filter { $0 >= speech * 0.5 }.count) * frame
+        return speech > 0 && speaking >= stoppedSpeech
+    }
 
     public private(set) var bufferStart = 0.0
     /// Words confirmed in this buffer: the forced prefix of the next pass.
@@ -65,7 +97,7 @@ public final class StreamPolicy {
 
     static let numberWords: Set<String> = Set("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred first second third fourth fifth".split(separator: " ").map(String.init))
 
-    static func norm(_ w: String) -> String {
+    public static func norm(_ w: String) -> String {
         String(w.lowercased().unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "'" })
     }
 
@@ -78,6 +110,12 @@ public final class StreamPolicy {
 
     static func isNumber(_ w: String) -> Bool {
         w.unicodeScalars.contains { ("0"..."9").contains($0) } || numberWords.contains(norm(w))
+    }
+
+    /// `a`'s words are the first words of `b`, and `b` has more.
+    static func isWordPrefix(_ a: String, of b: String) -> Bool {
+        let aw = a.split(separator: " ").map { norm(String($0)) }, bw = b.split(separator: " ").map { norm(String($0)) }
+        return aw.count < bw.count && Array(bw.prefix(aw.count)) == aw
     }
 
     /// The tail up to its first number: that waits for a second pass to agree on it.
@@ -129,10 +167,16 @@ public final class StreamPolicy {
             confirmed = Array(confirmed.dropFirst(cutWords))
             current = Array(words.dropFirst(cutWords))
             doneInBuffer -= cutWords
+            out.cutWords = cutWords
         }
         previous = current
         let tail = Self.holdingNumbers(Array(current.dropFirst(min(doneInBuffer, current.count))))
-        let shown = (utterance + tail).joined(separator: " ")
+        var shown = (utterance + tail).joined(separator: " ")
+        // Steady text: a pass that only stops short of what is on screen takes nothing back (Whisper's last words flicker
+        // from pass to pass). A different word, or a finished sentence, still replaces it.
+        if out.finals.isEmpty && Self.isWordPrefix(shown, of: lastInterim) {
+            shown = lastInterim
+        }
         if shown != lastInterim {
             lastChange = t
             lastInterim = shown

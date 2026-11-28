@@ -80,6 +80,24 @@ do { // finish gives what is left
     _ = p.apply([seg("Let us pray", 0, 2)], at: 2)
     expect(p.finish().finals == ["Let us pray"], "finish gives the rest")
 }
+do { // a pass that stops while speech goes on is spotted; a pause, a full pass or nothing heard is not
+    let speech = [Float](repeating: 0.1, count: 60)
+    expect(StreamPolicy.stoppedEarly([seg("Now his older son", 0, 3)], window: 6, frames: speech), "stopped with speech after")
+    let paused = [Float](repeating: 0.1, count: 30) + [Float](repeating: 0.001, count: 30)
+    expect(!StreamPolicy.stoppedEarly([seg("Now his older son", 0, 3)], window: 6, frames: paused), "a pause")
+    expect(!StreamPolicy.stoppedEarly([seg("Now his older son was in the field", 0, 5.5)], window: 6, frames: speech), "words to the end")
+    expect(!StreamPolicy.stoppedEarly([], window: 6, frames: speech), "nothing heard")
+    let l = StreamPolicy.loudness([Float](repeating: 0.5, count: 16_000))
+    expect(l.count == 10 && abs(l[0] - 0.5) < 1e-6, "loudness in tenths of a second")
+}
+do { // a pass that stops short takes nothing back; a different word still replaces it
+    let p = StreamPolicy()
+    _ = p.apply([seg("When you understand who you are in Christ the devil", 0, 3)], at: 3)
+    let short = p.apply([seg("When you understand who you are in Christ", 0, 3)], at: 4.5)
+    expect(short.interim == nil, "the shorter pass changes nothing on screen (got \(short.interim ?? "nil"))")
+    let other = p.apply([seg("When you understand who you are in Christ the devils and", 0, 6)], at: 6)
+    expect(other.interim == "When you understand who you are in Christ the devils and", "a different word still replaces it")
+}
 do { // silence is not worth a pass
     let p = StreamPolicy()
     expect(!p.worthPass(audioEnd: 3, peak: 0.001), "silence")

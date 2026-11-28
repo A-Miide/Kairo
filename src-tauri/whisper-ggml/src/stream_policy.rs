@@ -38,6 +38,17 @@ pub const CUT_AFTER: f64 = 14.0;
 pub const HARD_CUT: f64 = 25.0;
 /// With nothing new this long, what was heard is a finished sentence.
 pub const QUIET_FINAL: f64 = 2.5;
+/// Loudness is measured in steps this long (seconds).
+pub const FRAME: f64 = 0.1;
+/// A pass that ends this long before its audio…
+pub const STOPPED_GAP: f64 = 2.0;
+/// …with at least this much speech-loud audio after its last word stopped early.
+pub const STOPPED_SPEECH: f64 = 0.8;
+
+/// The loudness of `pcm` (16 kHz) in `FRAME` steps.
+pub fn loudness(pcm: &[f32]) -> Vec<f32> {
+    pcm.chunks((16_000.0 * FRAME) as usize).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect()
+}
 
 #[derive(Default)]
 pub struct StreamPolicy {
@@ -70,6 +81,12 @@ pub fn is_number(w: &str) -> bool {
     w.chars().any(|c| c.is_ascii_digit()) || NUMBER_WORDS.contains(&norm(w).as_str())
 }
 
+/// `a`'s words are the first words of `b`, and `b` has more.
+fn is_word_prefix(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<String>, Vec<String>) = (a.split_whitespace().map(norm).collect(), b.split_whitespace().map(norm).collect());
+    a.len() < b.len() && b.starts_with(&a)
+}
+
 /// The tail up to its first number: that waits for a second pass to agree on it.
 fn holding_numbers(tail: &[String]) -> &[String] {
     match tail.iter().position(|w| is_number(w)) {
@@ -94,6 +111,24 @@ impl StreamPolicy {
             Some(p) if !self.confirmed.is_empty() => count + 1 < p.len(),
             _ => false,
         }
+    }
+
+    /// The model stopped well before the audio did while the preacher was still talking: its last word ends more than
+    /// `STOPPED_GAP` seconds before the window's end, and the audio after it is as loud as the speech it did hear. Then words
+    /// were dropped, and the caller decodes again from a shorter prefix, keeping the longer result. `frames` is the window's
+    /// loudness (RMS) in `FRAME` second steps from its start.
+    pub fn stopped_early(segments: &[Segment], window: f64, frames: &[f32]) -> bool {
+        let Some(last_end) = segments.iter().rev().find(|s| !s.words.is_empty()).map(|s| s.end) else { return false };
+        if window - last_end < STOPPED_GAP || frames.is_empty() {
+            return false;
+        }
+        let split = ((last_end / FRAME) as usize + 3).min(frames.len());
+        let (heard, after) = frames.split_at(split);
+        let mut loud: Vec<f32> = heard.to_vec();
+        loud.sort_by(|a, b| a.total_cmp(b));
+        let Some(&speech) = loud.get(loud.len() * 3 / 4) else { return false };
+        let speaking = after.iter().filter(|&&f| f >= speech * 0.5).count() as f64 * FRAME;
+        speech > 0.0 && speaking >= STOPPED_SPEECH
     }
 
     /// Whether the audio window since `buffer_start` is worth transcribing at all.
@@ -151,7 +186,12 @@ impl StreamPolicy {
         self.previous = Some(current.clone());
         let tail = &current[self.done_in_buffer.min(current.len())..];
         let shown_words: Vec<String> = self.utterance.iter().cloned().chain(holding_numbers(tail).iter().cloned()).collect();
-        let shown = shown_words.join(" ");
+        let mut shown = shown_words.join(" ");
+        // Steady text: a pass that only stops short of what is on screen takes nothing back (Whisper's last words flicker
+        // from pass to pass). A different word, or a finished sentence, still replaces it.
+        if out.finals.is_empty() && is_word_prefix(&shown, &self.last_interim) {
+            shown = self.last_interim.clone();
+        }
         if shown != self.last_interim {
             self.last_change = t;
             self.last_interim = shown.clone();
@@ -299,6 +339,38 @@ mod tests {
         let mut p = StreamPolicy::new();
         p.apply(&[seg("Let us pray", 0.0, 2.0)], 2.0);
         assert_eq!(p.finish().finals, vec!["Let us pray"]);
+    }
+
+    #[test]
+    fn a_pass_that_stops_short_takes_nothing_back() {
+        let mut p = StreamPolicy::new();
+        p.apply(&[seg("When you understand who you are in Christ the devil", 0.0, 3.0)], 3.0);
+        let short = p.apply(&[seg("When you understand who you are in Christ", 0.0, 3.0)], 4.5);
+        assert_eq!(short.interim, None, "the shorter pass changes nothing on screen");
+        let other = p.apply(&[seg("When you understand who you are in Christ the devils and", 0.0, 6.0)], 6.0);
+        assert_eq!(other.interim.as_deref(), Some("When you understand who you are in Christ the devils and"), "a different word still replaces it");
+    }
+
+    #[test]
+    fn a_pass_that_stops_while_speech_goes_on_is_spotted() {
+        // 6 s of speech, the model's words end at 3 s.
+        let speech = vec![0.1f32; 60];
+        assert!(StreamPolicy::stopped_early(&[seg("Now his older son", 0.0, 3.0)], 6.0, &speech));
+        // The same, but silence after 3 s: the preacher paused.
+        let mut paused = vec![0.1f32; 30];
+        paused.extend(vec![0.001f32; 30]);
+        assert!(!StreamPolicy::stopped_early(&[seg("Now his older son", 0.0, 3.0)], 6.0, &paused));
+        // Words up to the end of the audio: nothing was dropped.
+        assert!(!StreamPolicy::stopped_early(&[seg("Now his older son was in the field", 0.0, 5.5)], 6.0, &speech));
+        // Nothing heard at all is not this case (the quiet rules handle it).
+        assert!(!StreamPolicy::stopped_early(&[], 6.0, &speech));
+    }
+
+    #[test]
+    fn loudness_is_measured_in_tenths_of_a_second() {
+        let l = loudness(&vec![0.5f32; 16_000]);
+        assert_eq!(l.len(), 10);
+        assert!((l[0] - 0.5).abs() < 1e-6);
     }
 
     #[test]
