@@ -366,7 +366,10 @@ jobs:
           # cache keeps the script's output, so it must keep these too
           # (otherwise a warm cache links against a folder that's gone).
           cache-directories: src-tauri/target/sherpa-onnx-prebuilt
-          key: with-sherpa-libs
+          key: with-sherpa-libs-v2
+          # The cache's tidy-up before saving drops sherpa-onnx's libraries from the build folder, and a restored build then
+          # can't find them (28 Nov 2026, Windows and Linux). Only downloaded crates are kept; each build compiles afresh.
+          cache-targets: false
 
       # A partial cache match can bring back sherpa-onnx's build-script output
       # without the libraries it points at (v4.1.2's macOS build: "could not find
