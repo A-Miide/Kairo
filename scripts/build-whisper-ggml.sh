@@ -14,14 +14,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$ROOT/src-tauri/whisper-ggml"
 OUT="$ROOT/src-tauri/bin"
 export GGML_NATIVE=OFF
-export WHISPER_DONT_GENERATE_BINDINGS=1
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT) FEATURE=vulkan; EXE=.exe
     # One file with its C runtime inside, so nothing else has to be installed.
-    export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" ;;
-  Darwin) FEATURE=metal; EXE= ;;
-  *) FEATURE=vulkan; EXE= ;;
+    export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
+    # whisper.cpp's C types are laid out differently on Windows, so its bindings are made here (LLVM's libclang) and not
+    # taken ready-made from the crate, which are a Mac's and Linux's.
+    [[ -z "${LIBCLANG_PATH:-}" && -d "/c/Program Files/LLVM/bin" ]] && export LIBCLANG_PATH="C:\\Program Files\\LLVM\\bin" ;;
+  Darwin) FEATURE=metal; EXE=; export WHISPER_DONT_GENERATE_BINDINGS=1 ;;
+  *) FEATURE=vulkan; EXE=; export WHISPER_DONT_GENERATE_BINDINGS=1 ;;
 esac
 
 cargo test --release --manifest-path "$PKG/Cargo.toml" --lib

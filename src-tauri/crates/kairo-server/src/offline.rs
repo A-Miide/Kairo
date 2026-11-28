@@ -344,6 +344,10 @@ fn retire_nemotron(app: &Shared) {
     if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() {
         return;
     }
+    // On a graphics card Whisper hasn't yet listened to a live service: Nemotron stays as the fallback until it has.
+    if whisper_kind() == Some(WhisperKind::GraphicsCard) {
+        return;
+    }
     let dir = model_dir(app, "en");
     if dir.exists() && whisper_suited() && whisper_state() == "ready" && std::fs::remove_dir_all(&dir).is_ok() {
         eprintln!("[Offline] Whisper turbo is ready: Nemotron's English model removed from {} to give the space back.", dir.display());
