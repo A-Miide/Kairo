@@ -362,8 +362,10 @@ fn pick_free_port() -> u16 {
                 return p;
             }
         }
-        if std::net::TcpListener::bind("127.0.0.1:7777").is_ok() {
-            return 7777;
+        // The page's address includes the port, and Windows remembers a permission (the microphone) per address, so a
+        // random port asks again on every launch: a short fixed range first, so the same few addresses come back.
+        if let Some(p) = (7777..=7786).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()) {
+            return p;
         }
         std::net::TcpListener::bind("127.0.0.1:0")
             .ok()
@@ -1322,6 +1324,36 @@ fn syphon_update_timer(_id: String, _text: String) -> Result<(), String> { Ok(()
 // ── App entry ─────────────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Windows asks the operator before Kairo's own page may use the microphone (and the like), naming its address
+/// ("127.0.0.1:7777 wants to…"). Kairo's pages are its own, served on this computer, so those requests are allowed
+/// here and nobody is asked; a page from anywhere else is left to WebView2's normal prompt.
+#[cfg(windows)]
+fn allow_own_permissions(webview: &tauri::Webview) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler};
+    // By the webview itself, not its label: an output window opened again is a new webview under the same label.
+    static DONE: std::sync::LazyLock<Mutex<std::collections::HashSet<usize>>> = std::sync::LazyLock::new(Default::default);
+    let _ = webview.with_webview(|w| unsafe {
+        let Ok(core) = w.controller().CoreWebView2() else { return };
+        if !DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(windows_core::Interface::as_raw(&core) as usize) {
+            return;
+        }
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args: Option<ICoreWebView2PermissionRequestedEventArgs>| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = windows_core::PWSTR::null();
+            unsafe { args.Uri(&mut uri)? };
+            let uri = webview2_com::take_pwstr(uri);
+            if ["http://127.0.0.1:", "http://localhost:", "http://tauri.localhost"].iter().any(|p| uri.starts_with(p)) {
+                unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)? };
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        if let Err(e) = core.add_PermissionRequested(&handler, &mut token) {
+            eprintln!("[KAIRO] couldn't allow the page's own permissions: {e}");
+        }
+    });
+}
+
 pub fn run() {
     // Allocate the server's port + auth token ONCE, up front, so the same
     // values are visible to the Node sidecar (via env) and to the frontend
@@ -1333,6 +1365,14 @@ pub fn run() {
     println!("[KAIRO] Server will bind to 127.0.0.1:{}", server_config.port);
 
     let mut builder = tauri::Builder::default()
+        // Opening Kairo again brings the running copy forward: a second copy would start its own server on another port.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1357,6 +1397,12 @@ pub fn run() {
         .manage(stream::Engines::default())
         .manage(VideoBgState::default())
         .manage(Arc::new(camera::Hub::default()))
+        .on_page_load(|webview, _| {
+            #[cfg(windows)]
+            allow_own_permissions(webview);
+            #[cfg(not(windows))]
+            let _ = webview;
+        })
         // An output's capture window closing ends its video background.
         .on_window_event(|window, event| {
             // A capture window is kept off every screen. When a display is unplugged macOS moves it onto one
