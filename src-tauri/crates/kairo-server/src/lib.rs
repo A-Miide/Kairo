@@ -293,7 +293,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             h2.spawn(async move { routes::restore_translation(&a, code).await });
         });
         learned::start(&starting.cfg.app_data_dir, bible.clone(), detector.clone());
-        detect::load_song_pack(&starting.cfg.ui_dir, &detector);
+        detect::load_song_pack(&starting.cfg.ui_dir, &starting.cfg.app_data_dir, &detector);
+        h3.spawn(detect::update_song_pack(starting.cfg.app_data_dir.clone(), detector.clone()));
         let _ = starting.bible.set(bible);
         let _ = starting.detector.set(detector);
         // Chapters of a Bible the church connected through API.Bible are fetched as verses are shown.

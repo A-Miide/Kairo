@@ -711,6 +711,21 @@ impl Pack {
         // typed lines of the pack's own songs and on preaching): shown below it, a list of weak guesses is decision fatigue.
         let short = tokenize_keys(text, None).len() <= 2;
         best.retain(|b| b.1 >= if short { 0.8 } else { 0.7 });
+        // Words remembered from different lines, in any order ("zion king kadosh": "you ancient Zion's king" is one line, "Kadosh"
+        // another): a song that holds nearly all of the typed words anywhere. Only when the words single out a handful of songs, so
+        // common words ("lord jesus king") can't fill the list with guesses (owner, 29 Nov 2026).
+        if !short {
+            let held = self.held_anywhere(&tokenize_keys(text, None));
+            if (1..=ANYWHERE_MAX_SONGS).contains(&held.len()) {
+                for (si, cover) in held {
+                    let score = ANYWHERE_SCORE * cover;
+                    match best.iter_mut().find(|b| b.0 == si) {
+                        Some(b) => b.1 = b.1.max(score),
+                        None => best.push((si, score)),
+                    }
+                }
+            }
+        }
         best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         let mut seen: Vec<String> = Vec::new();
         let mut out = Vec::new();
@@ -726,6 +741,53 @@ impl Pack {
                 break;
             }
         }
+        out
+    }
+}
+
+/// A typed phrase that a song holds anywhere, in any order, must cover this share of the phrase's letter-runs (by rarity)…
+const ANYWHERE_COVER: f64 = 0.9;
+/// …and single out no more songs than this, or it says too little to name one.
+const ANYWHERE_MAX_SONGS: usize = 10;
+/// Where such a song ranks: below a whole line typed word for word (about 0.86), above the bar of 0.7.
+const ANYWHERE_SCORE: f64 = 0.82;
+
+impl Pack {
+    /// The songs that hold the typed words anywhere in their lines, in any order: each word's own letter-runs (not across words,
+    /// whose order differs) weighted by rarity, the share of them a song holds. `(song, share)` for songs at or above
+    /// `ANYWHERE_COVER`.
+    fn held_anywhere(&self, keys: &[String]) -> Vec<(usize, f64)> {
+        let mut total = 0.0f64;
+        let mut per_song: HashMap<usize, f64> = HashMap::new();
+        let mut seen_grams: HashSet<u32> = HashSet::new();
+        for k in keys {
+            if k.chars().count() < 3 {
+                continue;
+            }
+            for h in gram_hashes(k, gram_n(k), self.sample) {
+                if !seen_grams.insert(h) {
+                    continue;
+                }
+                let Ok(at) = self.hashes.binary_search(&h) else {
+                    total += 1.0;
+                    continue;
+                };
+                let wt = self.weights[at] as f64;
+                total += wt;
+                let mut songs: HashSet<usize> = HashSet::new();
+                for p in self.offsets[at] as usize..self.offsets[at + 1] as usize {
+                    songs.insert(self.line_song[self.postings[p] as usize] as usize);
+                }
+                for si in songs {
+                    *per_song.entry(si).or_insert(0.0) += wt;
+                }
+            }
+        }
+        if total <= 0.0 {
+            return Vec::new();
+        }
+        let mut out: Vec<(usize, f64)> = per_song.into_iter().map(|(si, w)| (si, w / total)).filter(|(_, c)| *c >= ANYWHERE_COVER).collect();
+        out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         out
     }
 }
