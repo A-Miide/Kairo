@@ -122,12 +122,8 @@ function attachVideoPreview(el, deviceId, statusEl) {
 }
 
 // ── DOM helpers ────────────────────────────────────────────────────────────
-function vEl(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
+// Global: video_director.js builds with it too.
+function vEl(tag, cls, text) { return window.KairoUI.el(tag, cls, text); }
 function vBtn(label, title, onClick, cls = 'modal-btn') {
   const b = vEl('button', cls, label);
   b.type = 'button';

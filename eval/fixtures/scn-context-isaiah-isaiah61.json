@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-context-isaiah-isaiah61",
+ "title": "Scenario: context-isaiah-isaiah61",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the prophet Isaiah spoke about the coming Messiah hundreds of years before"
+  },
+  {
+   "startMs": 5700,
+   "text": "and this is what Isaiah said"
+  },
+  {
+   "startMs": 9000,
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach good tidings unto the meek"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Isaiah",
+   "chapter": 61,
+   "kind": "quote",
+   "startMs": 9000,
+   "verse": 1
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

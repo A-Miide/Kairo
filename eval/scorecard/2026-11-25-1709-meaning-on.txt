@@ -1,0 +1,8 @@
+Detector scorecard 2026-11-25 16:31, meaning on, 1ab4ce9 + uncommitted
+set          found  wrong  offers/h  citation s   quote s     after
+                                     (med/90th)  (med/90th)  moved on
+dev          249/276      3      30     0.0/18.0     0.0/17.0        12
+held-out     319/356      8      31     0.0/18.0     0.0/16.0        17
+mac           84/100      0      25      2.6/5.1     3.1/12.3         5
+live         172/200     17       6      2.4/5.3     3.5/10.6         8
+windows     78 sends; 0 lines differ from eval/scorecard/windows-22nov.txt

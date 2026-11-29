@@ -280,19 +280,23 @@
       + `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`;
   }
 
+  // Text with "*word*" accent marks, as runs: [{ text, accent }]. Never empty. The ProPresenter export uses it too.
+  function accentRuns(text) {
+    const runs = [];
+    const re = /\*([^*\n]+)\*/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) runs.push({ text: text.slice(last, m.index), accent: false });
+      runs.push({ text: m[1], accent: true });
+      last = re.lastIndex;
+    }
+    if (last < text.length) runs.push({ text: text.slice(last), accent: false });
+    return runs.length ? runs : [{ text, accent: false }];
+  }
   // The words of a text layer, as paragraphs of runs; "*word*" shows in the accent colour.
   function runsOf(line, accent) {
-    if (!accent || !/\*[^*\n]+\*/.test(line)) return [{ text: line }];
-    const out = [];
-    let last = 0, m;
-    const re = /\*([^*\n]+)\*/g;
-    while ((m = re.exec(line))) {
-      if (m.index > last) out.push({ text: line.slice(last, m.index) });
-      out.push({ text: m[1], color: accent });
-      last = m.index + m[0].length;
-    }
-    if (last < line.length) out.push({ text: line.slice(last) });
-    return out;
+    if (!accent) return [{ text: line }];
+    return accentRuns(line).map(r => (r.accent ? { text: r.text, color: accent } : { text: r.text }));
   }
 
   function textXml(it, id) {
@@ -482,7 +486,7 @@
     return out;
   }
 
-  const api = { itemsFromLayers, ppText, buildPptx, parseColor, crc32, zip };
+  const api = { itemsFromLayers, ppText, buildPptx, parseColor, accentRuns, crc32, zip };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoPptx = api;
 })(typeof window !== 'undefined' ? window : globalThis);

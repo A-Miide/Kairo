@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-call-and-between-isaiah45",
+ "title": "Scenario: call-and-between-isaiah45",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Isaiah forty five and nineteen"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Isaiah",
+   "chapter": 45,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 19
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

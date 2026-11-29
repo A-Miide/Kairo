@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-call-and-between-romans8",
+ "title": "Scenario: call-and-between-romans8",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Romans eight and twenty eight"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 28
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

@@ -127,11 +127,12 @@ Where things live at runtime: in a release build, `settings.json`, `server.log`,
 
 | File | Role |
 |---|---|
-| `index.html`, `app.js`, `app_startup.js` | The operator window: Bible, Slides, Timer, Songs, Media, Theme Studio. `app.js` holds the WebSocket client and the message handlers. |
+| `index.html`, `app.js`, `app_*.js`, `app_startup.js` | The operator window: Bible, Slides, Timer, Songs, Media, Theme Studio. `app.js` holds the shared helpers and state, the WebSocket client and the message dispatch; `app_transcript.js`, `app_preview.js`, `app_live_queue.js`, `app_range.js`, `app_audio_capture.js`, `app_settings.js`, `app_search_devices.js`, `app_models.js` and `app_shell.js` hold the rest, by panel. |
 | `display.html` | The output renderer. One page, loaded as `display.html?output=<id>` by every display window and by the Monitor's live copies. It draws the layers (media, slide, Bible, timer) from the server's broadcasts. |
 | `app_outputs.js` | Settings → Outputs: displays, Monitor outputs, NDI, Syphon, OBS, per-output theme, keying and layers. |
-| `service.js` | The service planner: playlists, slides, songs, timer segments, the Media Bin. |
-| `app_theme_studio.js` | Theme Studio, a layer-based design tool for themes and per-slide edits. |
+| `app_integrations.js` | Settings → Integrations: the cloud folder's Received list (`docs/CLOUD_FOLDER.md`), the AI assistant (`docs/MCP.md`) and remote control over OSC. |
+| `service_*.js` | The service planner: playlists, slides, songs, timer segments, the Media Bin, in files by part from `service_state.js` to `service_api.js`, which builds `window.KairoService` for the other files and boots it. `service_logic.js` holds the rules node tests (`service.test.js`). |
+| `theme_studio_*.js` | Theme Studio, a layer-based design tool for themes and per-slide edits, in files by part: looks data and state, layers, stage and canvas, property panels, undo, item mode, tools, media, QR codes, import and export. `settings_panes.js` holds the Settings split view and the resizable splitters. |
 | `layer_geometry.js`, `motion_graphics.js`, `gradients.js`, `color_utils.js` | Shared by the editor and the renderer so a preview matches the output. |
 | `lyrics_follow.js`, `sermon_follow.js`, `hymns.js` | Speech-driven slide advance for songs and sermon slides, and the bundled hymn bank. |
 | `monitor.html`, `identify.html` | The Monitor popped out into its own window, and the "which screen is this" overlay. |
@@ -272,9 +273,10 @@ for f in src/*.test.js;    do node "$f" || echo "FAILED: $f"; done
 - **Comments explain why.** Most non-obvious code carries the incident that produced it. Keep
   doing that, and read it before changing a guard.
 - **`toast()` is a deliberate no-op.** Surface errors inline, next to the control that failed.
-- **Big files.** `server.js` (about 7.9k lines), `app_theme_studio.js` (about 7.5k) and `service.js`
-  (about 6.7k) are single closures with shared module state. Section banners are the map. Splitting
-  them is welcome, but do it as its own change with the tests green before and after.
+- **One shared scope.** The operator window's scripts (`app*.js`, `service_*.js`, `theme_studio_*.js`)
+  are plain scripts sharing one global scope, loaded in `index.html`'s order. A top-level name must be
+  unique across them, and code that runs as a file loads may only use files loaded before it.
+  `script_globals.test.js` checks both. Section banners are the map within each file.
 - **Versioning.** A release bumps the version in four places: `package.json`,
   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`.
 - **Wall-clock windows.** Detection rules use time windows (how long a chapter stays "in play",
@@ -307,5 +309,5 @@ Needs Node 22+, a Rust toolchain and Tauri's platform prerequisites. A few thing
 | Fix a wrong or missing verse in a real situation | `server/service_scenarios.test.js` first (reproduce it), then the layer that decided |
 | Improve the offline engine | `server/sherpa_engine.js` and `eval/ab_audio.js` |
 | Add an output type | `src/app_outputs.js`, `src-tauri/src/` and the output handling in `display.html` |
-| Change how a theme or slide is drawn | `src/layer_geometry.js` and `display.html` (the renderer), `src/app_theme_studio.js` (the editor) |
+| Change how a theme or slide is drawn | `src/layer_geometry.js` and `display.html` (the renderer), `src/theme_studio_*.js` (the editor) |
 | Support another spoken language | `server/citation_i18n.js` and `databases/bibles/packs/` |

@@ -85,11 +85,11 @@ function publishOutputsCoveringApp() {
     const cx = window.screenX + window.outerWidth / 2, cy = window.screenY + window.outerHeight / 2;
     const map = outputScreenMap();
     ids = Object.keys(map).filter((id) => { const r = map[id]; return r && cx >= r.left && cx < r.left + r.width && cy >= r.top && cy < r.top + r.height; });
-  } catch {}
+  } catch {}   // no screen map yet: none covers it
   try {
     const next = JSON.stringify(ids);
     if (localStorage.getItem('kairo-outputs-covering-app') !== next) localStorage.setItem('kairo-outputs-covering-app', next);
-  } catch {}
+  } catch {}   // storage full: the server's /api/output/leave carries the close too
 }
 setInterval(publishOutputsCoveringApp, 1500);
 window.addEventListener('storage', (e) => {
@@ -97,7 +97,7 @@ window.addEventListener('storage', (e) => {
   try {
     const { id } = JSON.parse(e.newValue);
     if (id && outputScreenMap()[id]) { switchOffDisplay(id); publishOutputsCoveringApp(); }
-  } catch {}
+  } catch (err) { kairoLogFailure('close-output-failed')(err); }
 });
 
 function displayOutputs() {
@@ -539,6 +539,14 @@ window.renderLangPills = renderLangPills;
 // other three are) rather than the old one-"+Add"-button-per-type layout.
 let selectedOutputId = null;
 
+// An output's name as the operator gave it, from the id an output window reports (display.html
+// lower-cases it); '' when it isn't one of this computer's outputs.
+window.kairoOutputName = (id) => {
+  const key = String(id || '').toLowerCase();
+  const o = allConfiguredOutputs().find(x => String(x.id).toLowerCase() === key);
+  return o ? o.name || '' : '';
+};
+
 function allConfiguredOutputs() {
   const list = [];
   for (const d of displayOutputs()) {
@@ -824,7 +832,7 @@ function buildOutputRowToggle(o) {
         toast(`${outputTypeLabel(kind)} failed: ` + msg, 'error');
       }
     } else {
-      try { await nativeStop(invokeFn, kind, o.id); } catch {}
+      try { await nativeStop(invokeFn, kind, o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind, id: o.id })(err); }
       updateNativeOutput(kind, o.id, { enabled: false });
     }
     renderOutputsList();
@@ -851,7 +859,7 @@ function setMediaOutput(deviceId) {
   fetch(`${SERVER}/api/service/audio-output`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceId: deviceId || null }),
-  }).catch(() => {});
+  }).catch(kairoLogFailure('audio-output-failed'));
 }
 const MEDIA_VOLUME_KEY = 'kairo-media-volume';
 function savedMediaVolume() {
@@ -864,13 +872,13 @@ function setMediaVolume(pct) {
   fetch(`${SERVER}/api/service/media-control`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'volume', value: pct / 100 }),
-  }).catch(() => {});
+  }).catch(() => {});   // problems.js reports a failed one
 }
 async function mediaOutputDevices() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     return devices.filter(d => d.kind === 'audiooutput' && d.deviceId);
-  } catch { return []; }
+  } catch (err) { kairoLogFailure('audio-outputs-list-failed')(err); return []; }
 }
 
 // Background music: sound that plays on its own, apart from slides and video.
@@ -1433,7 +1441,7 @@ function buildNdiRuntimeOffer(o, invokeFn) {
     } else if (st.platform === 'windows') {
       note.textContent = 'Windows will ask for permission once.';
     }
-  }).catch(() => {});
+  }).catch(kairoLogFailure('ndi-runtime-status-failed'));   // the download offer stays as it is
 
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -1538,7 +1546,7 @@ function renderNativeOutputDetail(host, o) {
     clearTimeout(debounce);
     debounce = setTimeout(async () => {
       if (!invokeFn) return;
-      try { await nativeStop(invokeFn, kind, o.id); } catch {}
+      try { await nativeStop(invokeFn, kind, o.id); } catch {}   // restarting: it may not be running
       try {
         await nativeStart(invokeFn, kind, {
           id: o.id, sourceName: srcInput.value.trim() || 'KAIRO Scripture',
@@ -1571,7 +1579,7 @@ function renderNativeOutputDetail(host, o) {
   del.style.marginTop = '4px';
   del.textContent = `Remove this ${outputTypeLabel(kind)} output`;
   del.addEventListener('click', async () => {
-    if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, kind, o.id); } catch {} }
+    if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, kind, o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind, id: o.id })(err); } }
     const list = nativeOutputsOf(kind).filter(x => x.id !== o.id);
     settings[`${kind}Outputs`] = list;
     const themes = { ...outputThemeMap() }; delete themes[o.id];
@@ -1618,7 +1626,7 @@ function renderDeckLinkDetail(host, o) {
   const restartIfLive = async () => {
     const cur = decklinkOutputs().find(x => x.id === o.id);
     if (!cur?.enabled || !invokeFn) return;
-    try { await nativeStop(invokeFn, 'decklink', o.id); } catch {}
+    try { await nativeStop(invokeFn, 'decklink', o.id); } catch {}   // restarting: it may not be running
     try { await nativeStart(invokeFn, 'decklink', { id: o.id }); updateNativeOutput('decklink', o.id, { lastError: null }); }
     catch (e) { updateNativeOutput('decklink', o.id, { enabled: false, lastError: String(e?.message || e) }); }
     renderOutputsList(); renderOutputsDetail();
@@ -1713,7 +1721,7 @@ function renderDeckLinkDetail(host, o) {
   del.style.marginTop = '4px';
   del.textContent = 'Remove this DeckLink output';
   del.addEventListener('click', async () => {
-    if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, 'decklink', o.id); } catch {} }
+    if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, 'decklink', o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind: 'decklink', id: o.id })(err); } }
     const list = decklinkOutputs().filter(x => x.id !== o.id);
     const themes = { ...outputThemeMap() }; delete themes[o.id];
     const layers = { ...outputLayerMap() }; delete layers[o.id];
@@ -1952,12 +1960,12 @@ async function reconcileDisplayWindows() {
     if (!assigned) { displaysWaiting.delete(d.id); delete displayStateText[d.id]; continue; }
     const hit = liveScreenFor(assigned, d.id);
     let win = null;
-    try { win = await getWin.getByLabel(`kairo-${d.id}`); } catch {}
+    try { win = await getWin.getByLabel(`kairo-${d.id}`); } catch {}   // no such window: it isn't open
     const stateNow = !hit ? 'Waiting for its display: not connected'
       : win ? `Showing on ${screenWords(hit)}` : (window.__kairoDisplayErrors && window.__kairoDisplayErrors[`kairo-${d.id}`]) ? `Could not open the output window: ${window.__kairoDisplayErrors[`kairo-${d.id}`]}` : `Display connected: ${screenWords(hit)}, output not open`;
     if (displayStateText[d.id] !== stateNow) { displayStateText[d.id] = stateNow; kairoLog('display-state', { outputId: d.id, state: stateNow }); }
     if (!hit && win) {
-      try { await win.close(); } catch {}
+      try { await win.close(); } catch (err) { kairoLogFailure('display-close-failed', { id: d.id })(err); }
       displaysWaiting.add(d.id);
       logDisplayLifecycleFallback('reconcileDisplayWindows', { outputId: d.id, reason: 'its screen was disconnected; window closed, waiting for it' });
     } else if (hit && !win && displaysWaiting.has(d.id)) {
@@ -1981,7 +1989,7 @@ async function windowIsOn(win, screen) {
     if (!m) return false;   // on no screen at all
     const x = Math.round(m.position.x / m.scaleFactor), y = Math.round(m.position.y / m.scaleFactor);
     return Math.abs(x - screen.left) <= 2 && Math.abs(y - screen.top) <= 2;
-  } catch { return true; }
+  } catch { return true; }   // can't ask: trust where it was put
 }
 
 // A targeted assertion on exactly the operation that broke 5 times this

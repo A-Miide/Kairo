@@ -18,6 +18,9 @@ optional="bible-packs/catalog.json"
 urls=$(
   { grep -rhoE 'kairo_download!\("[^"]+"\)' src-tauri/crates src-tauri/src | sed -E 's/.*\("([^"]+)"\).*/\1/' | sed "s|^|$base|"
     grep -hoE 'fallback: "https://[^"]+"' src-tauri/crates/kairo-server/src/installer.rs | sed -E 's/fallback: "([^"]+)"/\1/'
+    # Whisper's model and tokenizer (Hugging Face, pinned to one revision each): the largest file of each and one small one.
+    grep -hoE '"https://huggingface.co/argmaxinc/whisperkit-coreml/resolve/[^"]+"' src-tauri/crates/kairo-server/src/installer.rs | tr -d '"' | while read -r b; do echo "${b}AudioEncoder.mlmodelc/weights/weight.bin"; echo "${b}config.json"; done
+    grep -hoE '"https://huggingface.co/openai/whisper-large-v3-turbo/resolve/[^"]+"' src-tauri/crates/kairo-server/src/installer.rs | tr -d '"' | while read -r b; do echo "${b}tokenizer.json"; done
   } | sort -u
 )
 

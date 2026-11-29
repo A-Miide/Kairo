@@ -14,7 +14,7 @@
     <key>NSCameraUsageDescription</key>
     <string>KAIRO shows your camera or capture card as live video behind scripture on your outputs.</string>
 
-    <!-- Allow loading localhost over HTTP (the bundled Node server). -->
+    <!-- Allow loading localhost over HTTP (Kairo's own server, 127.0.0.1). -->
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

@@ -427,6 +427,15 @@ impl Parser<'_> {
             }
             return Some(Citation::new(book, chapter, Verses::Chapter));
         };
+        // A book named like an everyday word, said as one: "the numbers three and four" is a count, not
+        // Numbers 3:4 (detector probe, 23 Nov 2026). "The book of Numbers", or "chapter" or "verse"
+        // said, is still the book.
+        // ("three and four" counts as a verse marker above, so "verse" itself is looked for.)
+        let before = [lead, &w[..i]].concat();
+        let said_verse = w[i..].iter().take(8).any(|x| matches!(*x, "verse" | "verses"));
+        if self.books.is_ambiguous(w[i]) && !chapter_kw && !said_verse && before.last().is_some_and(|x| DETERMINERS.contains(x)) {
+            return None;
+        }
 
         let start = n32(v.value);
         if !repositioned {
@@ -437,6 +446,14 @@ impl Parser<'_> {
             idx += 1;
             if matches!(get(w, idx), "verse" | "verses") {
                 idx += 1;
+            }
+            if let Some((end_chapter, end_verse)) = self.later_chapter_end(w, idx, book, chapter) {
+                // "Romans 8:28 to 9:5": this chapter from the first verse to its last, then on.
+                let last = self.shape.verses(book, chapter).unwrap_or(start).max(start);
+                let mut c = Citation::new(book, chapter, if last > start { Verses::Span(start, last) } else { Verses::One(start) });
+                c.through = Some((end_chapter, end_verse));
+                c.alt_chapter = restated;
+                return Some(c);
             }
             match self.range_end(w, idx, book, chapter) {
                 Some((end, used)) => {
@@ -512,6 +529,26 @@ impl Parser<'_> {
         let mut c = Citation::new(book, chapter, verses);
         c.alt_chapter = restated;
         Some(c)
+    }
+
+    /// A range's end in a later chapter of the book: "9 : 5", "chapter 9 verse 5".
+    fn later_chapter_end(&self, w: &[&str], idx: usize, book: Book, chapter: u32) -> Option<(u32, u32)> {
+        let mut j = idx + usize::from(get(w, idx) == "chapter");
+        let c = num(w, j, None)?;
+        let end_chapter = n32(c.value);
+        if end_chapter <= chapter || end_chapter > self.shape.chapters(book) {
+            return None;
+        }
+        j += c.consumed;
+        if !matches!(get(w, j), ":" | "verse" | "verses") {
+            return None;
+        }
+        let v = num(w, j + 1, None)?;
+        let end_verse = n32(v.value);
+        if end_verse == 0 || self.shape.verses(book, end_chapter).is_none_or(|n| end_verse > n) {
+            return None;
+        }
+        Some((end_chapter, end_verse))
     }
 
     /// A range's end: a number, or `end` — the chapter's last verse.
@@ -628,11 +665,16 @@ impl Parser<'_> {
                     j += 1;
                 }
                 if j > i + 1 && get(&w, j) == "of" {
-                    if let Some(bt) = book_tokens(j + 1) {
-                        out.extend_from_slice(&w[j + 1..j + 1 + bt]);
+                    // "the tenth chapter of the Gospel of St. Luke": the words that name the kind of book sit between "of" and the book.
+                    let mut b = j + 1;
+                    while b - (j + 1) < 5 && TITLE_WORDS.contains(&get(&w, b)) {
+                        b += 1;
+                    }
+                    if let Some(bt) = book_tokens(b) {
+                        out.extend_from_slice(&w[b..b + bt]);
                         out.push("chapter");
                         out.extend_from_slice(&w[i + 1..j]);
-                        i = j + 1 + bt;
+                        i = b + bt;
                         continue;
                     }
                 }
@@ -701,6 +743,13 @@ impl Parser<'_> {
 /// A book whose name is also an everyday word, with only a chapter, is still a citation when it is
 /// the whole of what was said ("Genesis twenty nine", on its own, live 2026-10-28) or comes right
 /// after "go to", "turn to", "open to", "read"…: "the genesis of it" or "in numbers" isn't.
+/// Words that make the next one a noun ("the numbers", "his acts", "these judges").
+/// Words that say what kind of book comes next, between "chapter N of" and its name: "the Gospel of St. Luke",
+/// "the book of Luke", "the epistle to the Romans", "the gospel according to John".
+pub(super) const TITLE_WORDS: &[&str] = &["the", "book", "gospel", "epistle", "letter", "of", "to", "according", "saint", "st"];
+
+const DETERMINERS: &[&str] = &["the", "these", "those", "his", "her", "their", "our", "my", "your", "its", "all", "many", "some", "two", "three"];
+
 fn called_out(before: &[&str], ends_there: bool) -> bool {
     const LEAD: &[&str] = &["go", "to", "turn", "open", "let's", "lets", "let", "us", "read", "in", "from", "with", "me", "now", "and", "so"];
     const POINTS: &[&str] = &["to", "read", "open", "turn"];

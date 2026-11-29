@@ -3,7 +3,6 @@
 //! shapes, colours, a logo, a "Scan me" frame) as an SVG, sharp at any size, kept in the layer.
 
 use axum::extract::Query;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use qrcode::{Color, EcLevel, QrCode};
@@ -24,12 +23,12 @@ pub struct Params {
 pub async fn matrix(Query(p): Query<Params>) -> Response {
     let text = p.text.trim();
     if text.is_empty() || text.chars().count() > MAX_CHARS {
-        return (StatusCode::BAD_REQUEST, format!("A QR code holds 1 to {MAX_CHARS} characters")).into_response();
+        return crate::util::bad_request(format!("A QR code holds 1 to {MAX_CHARS} characters"));
     }
     let ec = if p.ec.as_deref() == Some("H") { EcLevel::H } else { EcLevel::M };
     let code = match QrCode::with_error_correction_level(text.as_bytes(), ec) {
         Ok(c) => c,
-        Err(e) => return (StatusCode::BAD_REQUEST, format!("That can't be made into a QR code: {e}")).into_response(),
+        Err(e) => return crate::util::bad_request(format!("That can't be made into a QR code: {e}")),
     };
     Json(json!({ "size": code.width(), "modules": modules(&code) })).into_response()
 }

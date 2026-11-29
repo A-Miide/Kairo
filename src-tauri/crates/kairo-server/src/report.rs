@@ -128,7 +128,6 @@ pub(crate) fn install_crash_hook(data: PathBuf) {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let dir = crash_dir(&data);
-        let _ = std::fs::create_dir_all(&dir);
         let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -138,7 +137,10 @@ pub(crate) fn install_crash_hook(data: PathBuf) {
         let trace: String = trace.lines().filter(|l| l.contains("kairo") || l.trim_start().starts_with(char::is_numeric)).take(40).collect::<Vec<_>>().join("\n");
         let text = scrub(&format!("Kairo {}\n{}\nthread: {thread}\nat: {at}\nerror: {msg}\n{trace}\n", version(), computer()));
         let stamp = crate::util::epoch_ms();
-        let _ = std::fs::write(dir.join(format!("crash-{stamp}.txt")), text);
+        let file = dir.join(format!("crash-{stamp}.txt"));
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, text)) {
+            eprintln!("[Crash] {} couldn't be written: {e}", file.display());
+        }
         // Only the newest few are kept.
         if let Ok(rd) = std::fs::read_dir(&dir) {
             let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt")).collect();
@@ -222,7 +224,11 @@ pub(crate) async fn send(State(app): State<Shared>, Json(b): Json<Value>) -> Jso
         Ok(r) if r.status().is_success() || r.status().is_redirection() => {
             crate::util::lock(&SENT).push(Instant::now());
             // A crash that was sent is not offered again.
-            if let Some((p, _)) = crash { let _ = std::fs::rename(&p, p.with_extension("sent")); }
+            if let Some((p, _)) = crash {
+                if let Err(e) = std::fs::rename(&p, p.with_extension("sent")) {
+                    eprintln!("[Report] {} couldn't be marked sent, so it may be offered again: {e}", p.display());
+                }
+            }
             Json(json!({ "ok": true }))
         }
         Ok(r) => Json(json!({ "error": format!("The report could not be delivered ({}).", r.status().as_u16()) })),
@@ -236,8 +242,7 @@ mod tests {
 
     #[test]
     fn events_leave_out_content_and_secrets() {
-        let dir = std::env::temp_dir().join(format!("kairo-report-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::util::test_util::temp_dir("report");
         let log = dir.join("debug.log");
         std::fs::write(&log, [
             r#"{"t":1792333383282,"event":"client:director","data":{"on":true}}"#,
@@ -254,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_crash_file_is_found_and_marked_sent() {
-        let dir = std::env::temp_dir().join(format!("kairo-crash-{}", std::process::id()));
+        let dir = crate::util::test_util::temp_dir("crash");
         std::fs::create_dir_all(crash_dir(&dir)).unwrap();
         std::fs::write(crash_dir(&dir).join("crash-1.txt"), "old").unwrap();
         std::fs::write(crash_dir(&dir).join("crash-2.txt"), "new").unwrap();

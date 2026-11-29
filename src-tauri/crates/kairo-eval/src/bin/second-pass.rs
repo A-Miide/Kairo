@@ -74,7 +74,7 @@ fn main() {
     let mut cues: Vec<Value> = Vec::new();
     let mut inputs: Vec<Value> = Vec::new();
     let mut work = 0.0f64;
-    let mut decode = |seg_start: i32, seg: &[f32], cues: &mut Vec<Value>, inputs: &mut Vec<Value>| {
+    let mut decode = |seg_start: i64, seg: &[f32], cues: &mut Vec<Value>, inputs: &mut Vec<Value>| {
         let t = Instant::now();
         let stream = recognizer.create_stream();
         stream.accept_waveform(RATE, seg);
@@ -84,7 +84,7 @@ fn main() {
         if text.is_empty() {
             return;
         }
-        let end_ms = ((seg_start as i64 + seg.len() as i64) * 1000 / RATE as i64) as u64;
+        let end_ms = ((seg_start + seg.len() as i64) * 1000 / RATE as i64) as u64;
         let cue = cues.len();
         cues.push(json!({ "audioMs": end_ms, "text": text }));
         inputs.push(json!({ "audioMs": end_ms, "t": end_ms, "cue": cue, "text": text, "isFinal": true, "speechFinal": true, "continues": false }));

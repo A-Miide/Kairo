@@ -1,0 +1,26 @@
+{
+ "source": "scn-call-and-between-psalm23",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Psalm twenty three and four",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Psalm twenty three and",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Psalm twenty three and four",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

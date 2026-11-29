@@ -16,16 +16,14 @@ fn new_id() -> String {
     crate::util::uuid_v4()
 }
 
+/// A list's file; a damaged one is read from its backup, never taken as empty (util::read_store).
 fn load(path: &PathBuf) -> Vec<Value> {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v.as_array().cloned()).unwrap_or_default()
+    crate::util::read_store(path, |b| serde_json::from_slice::<Value>(b).ok()?.as_array().cloned()).unwrap_or_default()
 }
 
 fn save(path: &PathBuf, items: &[Value]) {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
     if let Ok(b) = serde_json::to_vec_pretty(items) {
-        if let Err(e) = std::fs::write(path, b) {
+        if let Err(e) = crate::util::write_atomic(path, &b) {
             eprintln!("[Library] Save failed ({}): {e}", path.display());
         }
     }
@@ -55,7 +53,7 @@ impl Songs {
     }
 
     pub fn add(&self, r: &Value) -> Value {
-        let song = json!({
+        let mut song = json!({
             "id": new_id(),
             "title": r["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled"),
             "author": r["author"].as_str().unwrap_or(""),
@@ -64,6 +62,14 @@ impl Songs {
             "category": category(&r["category"]),
             "blocks": if r["blocks"].is_array() { r["blocks"].clone() } else { json!([]) },
         });
+        // A copyright line, when one was given (an assistant adding a song, mcp.rs).
+        if let Some(c) = r["copyright"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+            song["copyright"] = json!(c);
+        }
+        // The CCLI song number, kept for the usage report (Settings → Integrations).
+        if let Some(c) = r["ccli"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+            song["ccli"] = json!(c);
+        }
         let mut items = crate::util::lock(&self.items);
         items.push(song.clone());
         save(&self.path, &items);
@@ -73,7 +79,7 @@ impl Songs {
     pub fn update(&self, id: &str, r: &Value) -> Option<Value> {
         let mut items = crate::util::lock(&self.items);
         let song = items.iter_mut().find(|s| s["id"] == id)?;
-        for k in ["title", "author", "year", "themeId", "blocks"] {
+        for k in ["title", "author", "year", "themeId", "blocks", "copyright", "ccli"] {
             if let Some(v) = r.get(k) {
                 song[k] = v.clone();
             }

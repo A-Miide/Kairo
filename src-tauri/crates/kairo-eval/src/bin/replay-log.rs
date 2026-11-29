@@ -122,7 +122,13 @@ fn config(c: &Value, k: &Knowledge) -> Config {
         meaning_thresholds: serde_json::from_value::<MeaningThresholds>(c["thresholds"].clone()).unwrap_or(MeaningThresholds::LEGACY),
         learned: Arc::new(Learned::new(book_words, ids("familiar"), ids("takenDown"))),
         hidden_offers: c["hiddenOffers"].as_array().map(|a| a.iter().filter_map(|m| Method::ALL.into_iter().find(|x| Some(x.wire()) == m.as_str())).collect()).unwrap_or_default(),
+        audit_off: audit_off(),
     }
+}
+
+/// `KAIRO_AUDIT_OFF=ThinStream,fingerprint`: rules switched off for the rule audit (scripts/eval/rule_audit.sh).
+fn audit_off() -> Vec<String> {
+    std::env::var("KAIRO_AUDIT_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
 }
 
 fn clock(ms: u64) -> String {

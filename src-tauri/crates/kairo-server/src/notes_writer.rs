@@ -52,7 +52,7 @@ pub async fn available(app: &Shared) -> Result<(), String> {
     let mut cmd = crate::proc::AsyncCommand::new(exe);
     cmd.arg("--check").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(Duration::from_secs(15), cmd.output()).await.map_err(|_| "The notes writer didn't answer.".to_string())?.map_err(|e| format!("The notes writer couldn't start: {e}"))?;
-    let v: Value = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).last().unwrap_or(Value::Null);
+    let v: Value = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).next_back().unwrap_or(Value::Null);
     match v["available"].as_bool() {
         Some(true) => Ok(()),
         _ => Err(friendly(v["reason"].as_str().unwrap_or(""))),
@@ -71,9 +71,9 @@ pub fn input(segments: &[Segment]) -> Value {
 
 /// What the program printed: its last line that holds the notes.
 pub fn parse(stdout: &str) -> Result<Written, String> {
-    let done = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["done"].as_bool() == Some(true) || v.get("sections").is_some()).last();
+    let done = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["done"].as_bool() == Some(true) || v.get("sections").is_some()).next_back();
     let Some(v) = done else {
-        let why = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["error"].as_str().map(str::to_string)).last();
+        let why = stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["error"].as_str().map(str::to_string)).next_back();
         return Err(why.unwrap_or_else(|| "The notes writer gave no notes.".into()));
     };
     let text = |x: &Value| x.as_str().unwrap_or("").trim().to_string();

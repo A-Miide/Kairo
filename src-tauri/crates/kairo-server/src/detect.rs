@@ -211,6 +211,32 @@ struct RangeMirror {
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The id a request is answered under.
+/// The worship pack (`worship-songs.pack`, built by scripts/worship-pack) is read once at start, on its own thread, and handed
+/// to the engine; without the file the engine finds only the church's own songs.
+static SONG_PACK: std::sync::OnceLock<Arc<kairo_detect::songs::Pack>> = std::sync::OnceLock::new();
+
+/// The worship pack the engine hears with, for the Songs search to find a song by a typed line of its words.
+pub fn song_pack() -> Option<Arc<kairo_detect::songs::Pack>> {
+    SONG_PACK.get().cloned()
+}
+
+pub fn load_song_pack(ui_dir: &std::path::Path, detector: &Detector) {
+    let path = ui_dir.join("worship-songs.pack");
+    let detector = detector.clone();
+    std::thread::spawn(move || {
+        let Ok(bytes) = std::fs::read(&path) else { return };
+        match kairo_detect::songs::Pack::parse(&bytes) {
+            Ok(pack) => {
+                eprintln!("[Detect] worship pack: {} songs", pack.song_count());
+                let pack = Arc::new(pack);
+                let _ = SONG_PACK.set(pack.clone());
+                detector.send(Event::SongPack(kairo_detect::songs::PackHandle(pack)));
+            }
+            Err(e) => eprintln!("[Detect] worship pack not used: {e}"),
+        }
+    });
+}
+
 fn request_id(r: &Request) -> u32 {
     match r {
         Request::Paraphrase { id, .. } | Request::Scoped { id, .. } | Request::Compare { id, .. } => *id,
@@ -598,7 +624,6 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                     "correctsFrom": corrected_from.map(|f| bible.reference(f)),
                 }));
                 if to == Route::Screen {
-                    hub.set_bible_on_top(true);
                     let how = crate::notes::How::of(method.wire());
                     let at = epoch_ms();
                     log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).shown.extend(verses.iter().take(1).map(|v| crate::notes::Shown { verse: *v, at, how }));
@@ -649,6 +674,18 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                 eprintln!("[Detect] {} → called, waits for its reading", bible.reference(verse));
                 crate::routes::write_debug_global("server:detect", json!({ "verses": [bible.reference(verse)], "target": "called", "method": "direct" }));
                 hub.broadcast(json!({ "type": "called", "verses": list, "timestamp": epoch_ms() }));
+            }
+            // A staged deck's opening was heard, or slides were found (engine slides.rs): the page decides what goes up by itself.
+            Effect::SlideHeard(h) => {
+                crate::routes::write_debug_global("server:slide-heard", json!({ "deck": h.deck, "slides": h.slides }));
+                hub.broadcast(json!({ "type": "slide-heard", "deck": h.deck, "slides": h.slides }));
+            }
+            // A song matched, or newly worth offering (engine songs.rs): the page makes the cards.
+            Effect::SongHeard(h) => {
+                if !h.offers.is_empty() {
+                    crate::routes::write_debug_global("server:song-heard", json!({ "offers": h.offers.iter().map(|o| json!({ "title": o.title, "source": o.source, "lines": o.lines, "score": o.score })).collect::<Vec<_>>() }));
+                }
+                hub.broadcast(json!({ "type": "song-heard", "matched": h.matched, "offers": h.offers }));
             }
             Effect::WakeAt { .. } | Effect::ReadIn { .. } => {}
         }

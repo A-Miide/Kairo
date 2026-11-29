@@ -1,0 +1,50 @@
+{
+ "source": "scn-context-none-partial-61-418",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "I want to talk about anointing tonight",
+   "audioMs": 0
+  },
+  {
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach",
+   "audioMs": 3700
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "I want to talk",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I want to talk about anointing tonight",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

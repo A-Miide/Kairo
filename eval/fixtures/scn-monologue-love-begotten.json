@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-monologue-love-begotten",
+ "title": "Scenario: monologue-love-begotten",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "you see church God's love is not a feeling it is a decision"
+  },
+  {
+   "startMs": 6100,
+   "text": "it cost him everything, he gave his only begotten Son"
+  },
+  {
+   "startMs": 11000,
+   "text": "and that is why we can stand here today"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "quote",
+   "startMs": 6100,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

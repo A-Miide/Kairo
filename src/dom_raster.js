@@ -15,7 +15,20 @@
     r.readAsDataURL(blob);
   });
 
-  const dataCache = new Map();
+  // The last `limit` entries, the least recently used dropped first: a picture export reads each background
+  // once per slide, and an unbounded cache held every picture as data for the rest of the session.
+  function makeLru(limit) {
+    const m = new Map();
+    return {
+      has: (k) => m.has(k),
+      get(k) { if (!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; },
+      set(k, v) { m.delete(k); m.set(k, v); while (m.size > limit) m.delete(m.keys().next().value); },
+      delete: (k) => m.delete(k),
+      get size() { return m.size; },
+    };
+  }
+
+  const dataCache = makeLru(20);
   async function toDataUrl(url) {
     if (/^data:/.test(url)) return url;
     if (dataCache.has(url)) return dataCache.get(url);
@@ -120,7 +133,7 @@
     return { bytes: new Uint8Array(await blob.arrayBuffer()), w: canvas.width, h: canvas.height, ext: 'jpeg' };
   }
 
-  const API = { elementToPicture, toDataUrl };
+  const API = { elementToPicture, toDataUrl, makeLru };
   if (root) root.KairoDomRaster = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 

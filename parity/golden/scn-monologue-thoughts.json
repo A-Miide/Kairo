@@ -1,0 +1,65 @@
+{
+ "source": "scn-monologue-thoughts",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "so what do you do with the thoughts that keep you awake at night",
+   "audioMs": 0
+  },
+  {
+   "text": "whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure, think on these things",
+   "audioMs": 6500
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "so what do you",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "so what do you do with the thoughts",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "so what do you do with the thoughts that keep you awake",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "so what do you do with the thoughts that keep you awake at night",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "whatsoever things are true,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "whatsoever things are true, whatsoever things are honest,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "whatsoever things are true, whatsoever things are honest, whatsoever things are just,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure, think on these things",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

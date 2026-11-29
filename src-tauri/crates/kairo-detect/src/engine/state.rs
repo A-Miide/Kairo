@@ -136,7 +136,8 @@ impl Transcript {
         if self.finals.len() < 3 {
             return 1.0;
         }
-        let minutes = (self.finals.back().unwrap().at - self.finals.front().unwrap().at) as f64 / 60_000.0;
+        // Saturating: speech stamped earlier than what came before it (a clock reset) is no time at all.
+        let minutes = self.finals.back().unwrap().at.saturating_sub(self.finals.front().unwrap().at) as f64 / 60_000.0;
         if minutes < 0.75 {
             return 1.0;
         }
@@ -169,15 +170,24 @@ pub struct Screen {
     pub recent_detections: HashMap<VerseId, u64>,
     /// The last spoken citation sent, when, and the words heard at that moment.
     pub last_citation: Option<(VerseId, u64, u64)>,
+    /// The last verse sent from numbers said without a book (the book taken from the sermon so far), and when.
+    pub bookless: Option<(VerseId, u64)>,
     pub corrected_away: Option<CorrectedAway>,
     /// People are singing (heard, not a slide): scripture in the lyrics is only offered.
     pub singing: bool,
+    /// When the singing check last went off, and when a song last matched what was heard: a song is still going on a while after
+    /// either (the check flickers between lines, and comes on late).
+    pub singing_off_at: Option<u64>,
+    pub song_matched_at: Option<u64>,
     /// Verse → when it was last offered, and the kinds of match that offered it since.
     pub recent_suggestions: HashMap<VerseId, (u64, Vec<super::types::Method>)>,
     /// When a spoken citation last went through (suppresses redundant suggestions).
     pub last_citation_at: u64,
     /// Verse → the kinds of match that offered it lately, and when: two kinds agreeing are shown.
     pub offers: HashMap<VerseId, Vec<(u64, super::types::Method)>>,
+    /// Verse → when a citation of it was first heard but held back (which book was said wasn't settled), and the words
+    /// heard then. When it goes up later, "called with" counts the words from where it was said, not from the send.
+    pub cited_heard: HashMap<VerseId, (u64, u64)>,
 }
 
 impl Screen {

@@ -133,6 +133,10 @@ struct Score {
     outcomes: std::collections::BTreeMap<String, Outcomes>,
     /// Marked verses not sent but already up when said.
     on_screen_list: Vec<String>,
+    /// Kind → how long after it was said each found verse went up (ms).
+    delays: std::collections::BTreeMap<String, Vec<i64>>,
+    /// Found verses that went up after the next marked verse had begun: the preacher had moved on (owner rule).
+    after_moved_on: Vec<String>,
 }
 
 /// "1 John 5:4", "Psalms 23:1-3" → its first verse.
@@ -189,6 +193,10 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
             Some((i, d)) => {
                 used.insert(i);
                 s.found += 1;
+                s.delays.entry(g.kind.clone()).or_default().push(d.at_ms - g.at_ms);
+                if gt.iter().any(|n| n.at_ms > g.at_ms && n.at_ms < d.at_ms && !n.keys.iter().any(|v| g.keys.contains(v)) && !n.paraphrase) {
+                    s.after_moved_on.push(format!("{:>6.1}m {} ({}, {:.1}s after said)", g.at_ms as f64 / 60_000.0, label(k, g.keys[0]), d.method, (d.at_ms - g.at_ms) as f64 / 1000.0));
+                }
                 s.by_method.entry(d.method.clone()).or_default().0 += 1;
             }
             None => missed.push(g),
@@ -386,22 +394,53 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
     let trace = trace_range();
     // A recording can say which language the service was in ("lang": "es"), as Settings does.
     let lang = golden["lang"].as_str().map(kairo_detect::reference::Lang::from_code).unwrap_or_default();
-    let mut engine = Engine::new(k.clone(), Config { explain: trace.is_some(), meaning: m.is_some(), meaning_thresholds: thresholds, offline: golden["offline"].as_bool().unwrap_or(false), lang, ..Config::default() });
+    let mut engine = Engine::new(k.clone(), Config { explain: trace.is_some(), meaning: m.is_some(), meaning_thresholds: thresholds, offline: golden["offline"].as_bool().unwrap_or(false), lang, audit_off: std::env::var("KAIRO_AUDIT_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(), ..Config::default() });
     let cue_at = cue_ms(golden);
     let mut out = Vec::new();
+    // `SONGS_FILE=<json>` (the hymn bank's shape, or `{ "songs": [...] }`) and `SONG_PACK=<file>`: the songs the engine hears for, and
+    // `SONGS_LOG=1` prints every song offered ("[song] <source> <title> (<lines> lines, <score>) in <recording> at <minutes>").
+    if let Ok(path) = std::env::var("SONGS_FILE") {
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("SONGS_FILE {path}: {e}"))).expect("SONGS_FILE json");
+        let list = raw.get("songs").unwrap_or(&raw).as_array().cloned().unwrap_or_default();
+        let songs: Vec<kairo_detect::songs::SongEntry> = list
+            .iter()
+            .map(|s| {
+                let lines: Vec<String> = match s["lines"].as_array() {
+                    Some(l) => l.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+                    None => s["blocks"].as_array().into_iter().flatten().flat_map(|b| b["lines"].as_array().into_iter().flatten()).filter_map(|x| x.as_str().map(String::from)).collect(),
+                };
+                kairo_detect::songs::SongEntry { id: s["id"].as_str().unwrap_or("").into(), title: s["title"].as_str().unwrap_or("").into(), author: s["author"].as_str().unwrap_or("").into(), lang: None, lines }
+            })
+            .collect();
+        engine.handle(Event::SongsSet(songs), 0);
+    }
+    if let Ok(path) = std::env::var("SONG_PACK") {
+        let pack = kairo_detect::songs::Pack::parse(&std::fs::read(&path).unwrap_or_else(|e| panic!("SONG_PACK {path}: {e}"))).expect("SONG_PACK parse");
+        engine.handle(Event::SongPack(kairo_detect::songs::PackHandle(Arc::new(pack))), 0);
+    }
     let mut wakes: Vec<(u64, Event)> = Vec::new();
     let started = Instant::now();
     // Meaning requests sent and not yet answered, oldest first; and the time of the last input.
     let mut owed: std::collections::VecDeque<(kairo_detect::engine::Request, u64)> = std::collections::VecDeque::new();
     let mut last_t = 0u64;
     let mut heard = 0u64;
-    let collect = |o: Output, cue: usize, wakes: &mut Vec<(u64, Event)>, out: &mut Vec<Decision>| {
+    // A recording whose every input has its own time on the audio clock (an offline transcription, a live run) is
+    // scored at the moment each verse went up; one without (Deepgram's goldens) at its utterance's start. Stamped at
+    // the utterance, a verse sent from the live words of a 30 s Mac-engine sentence looked 30 s late.
+    let input_clock = golden["inputs"].as_array().and_then(|a| a.first()).is_some_and(|x| x["audioMs"].is_u64());
+    let collect = |o: Output, cue: usize, at: u64, wakes: &mut Vec<(u64, Event)>, out: &mut Vec<Decision>| {
         for e in o.effects {
             match e {
                 Effect::Show { verses, method, target, corrected_from, score } => {
-                    out.push(Decision { cue, at_ms: cue_at[cue.min(cue_at.len() - 1)], target, method: method.wire().to_string(), verses, corrected: corrected_from.is_some(), score })
+                    let at_ms = if input_clock { at as i64 } else { cue_at[cue.min(cue_at.len() - 1)] };
+                    out.push(Decision { cue, at_ms, target, method: method.wire().to_string(), verses, corrected: corrected_from.is_some(), score })
                 }
                 Effect::WakeAt { id, at_ms } => wakes.push((at_ms, Event::Timer(id))),
+                Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok() => {
+                    for o in h.offers {
+                        println!("[song] {:?} {} ({} lines, {:.2}) in {} at {:.1}m", o.source, o.title, o.lines, o.score, golden["source"].as_str().unwrap_or(""), at as f64 / 60000.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -461,7 +500,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
                     }
                 }
                 requests.extend(o.requests.iter().cloned());
-                collect(o, cue, &mut wakes, &mut out);
+                collect(o, cue, last_t, &mut wakes, &mut out);
             }
         }
         // Timers due before this input fire first.
@@ -469,7 +508,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
         while wakes.first().is_some_and(|w| w.0 <= t) {
             let (at, ev) = wakes.remove(0);
             let o = engine.handle(ev, at);
-            collect(o, cue, &mut wakes, &mut out);
+            collect(o, cue, at, &mut wakes, &mut out);
         }
         let traced = trace.is_some_and(|(a, b)| cue >= a && cue <= b);
         if traced {
@@ -494,7 +533,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
             }
         }
         owed.extend(o.requests.iter().cloned().map(|r| (r, heard)));
-        collect(o, cue, &mut wakes, &mut out);
+        collect(o, cue, t, &mut wakes, &mut out);
         last_t = t;
     }
     (out, started.elapsed().as_secs_f64())
@@ -642,6 +681,10 @@ fn main() {
                     for (kind, o) in s.outcomes {
                         t.outcomes.entry(kind).or_default().add(o);
                     }
+                    for (kind, d) in s.delays {
+                        t.delays.entry(kind).or_default().extend(d);
+                    }
+                    t.after_moved_on.extend(s.after_moved_on.iter().map(|l| format!("{name:<28} {l}")));
                     for (m, (n, r)) in s.offered_by {
                         let e = t.offered_by.entry(m).or_default();
                         e.0 += n;
@@ -731,6 +774,19 @@ fn main() {
             s.total - s.found,
             s.suggestions as f64 / s.hours.max(1e-9)
         );
+    }
+    // How soon found verses went up after they were said, by kind: the median and the slowest tenth.
+    let mut delays = String::new();
+    for (kind, d) in &rust_total.delays {
+        let mut d = d.clone();
+        d.sort_unstable();
+        let at = |q: f64| d.get(((d.len() as f64 - 1.0) * q) as usize).map_or(0.0, |x| *x as f64 / 1000.0);
+        delays.push_str(&format!("  {kind} {:.1}s (90th {:.1}s, {} found)", at(0.5), at(0.9), d.len()));
+    }
+    println!("Rust delay after said:{delays}");
+    println!("Rust sent after the preacher moved on: {} of {} found", rust_total.after_moved_on.len(), rust_total.found);
+    for l in &rust_total.after_moved_on {
+        println!("    late {l}");
     }
     println!("Rust breakdown:");
     print_breakdown("  ", &rust_total);

@@ -1,0 +1,30 @@
+[package]
+name = "kairo-whisper-ggml"
+version = "0.1.0"
+edition = "2021"
+description = "Kairo's speech engine for Windows and Intel Macs: Whisper large-v3-turbo on whisper.cpp (graphics card)"
+publish = false
+
+# Built on its own (scripts/build-whisper-ggml.sh, CI job whisper-ggml), not with the app: whisper.cpp takes minutes to
+# compile and only this program needs it.
+[workspace]
+
+[lib]
+name = "stream_policy"
+path = "src/stream_policy.rs"
+
+[[bin]]
+name = "kairo-whisper-ggml"
+path = "src/main.rs"
+
+[dependencies]
+whisper-rs-sys = "=0.15.0"
+
+[features]
+metal = ["whisper-rs-sys/metal"]
+vulkan = ["whisper-rs-sys/vulkan"]
+cuda = ["whisper-rs-sys/cuda"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

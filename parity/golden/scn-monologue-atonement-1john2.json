@@ -1,0 +1,85 @@
+{
+ "source": "scn-monologue-atonement-1john2",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever lived in the history of the world",
+   "audioMs": 0
+  },
+  {
+   "text": "but oftentimes you ask someone to look at the cross and they only see a man dying",
+   "audioMs": 13300
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Jesus on the cross",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever lived in the history",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever lived in the history of the world",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "but oftentimes you ask",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but oftentimes you ask someone to look at",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but oftentimes you ask someone to look at the cross and they",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but oftentimes you ask someone to look at the cross and they only see a man",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but oftentimes you ask someone to look at the cross and they only see a man dying",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

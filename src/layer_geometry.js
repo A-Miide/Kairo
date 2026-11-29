@@ -368,6 +368,24 @@ function stackFollowers(root) {
 }
 window.stackFollowers = stackFollowers;
 
+// ── A text box's vertical alignment and font ───────────────────────────────
+// Every text box renderer (display.html, service_look_paint.js, theme_studio_stage.js) lays a box out as a flex
+// column; `valign` says where its words sit in it. Middle unless set: a box imported from ProPresenter keeps its own.
+function textVAlignCss(layer, ov) {
+  const v = (ov && ov.valign) || (layer && layer.valign);
+  return v === 'top' ? 'flex-start' : v === 'bottom' ? 'flex-end' : 'center';
+}
+// The CSS font-family of a text box. `font.ps` is the exact installed face a box imported from ProPresenter asks
+// for ("APOLLO-Regular"): asked for by that name first (pp_render.js's alias), then its family. A font this computer
+// doesn't have falls back to Manrope, the font Kairo ships with (owner, 25 Nov 2026), not the system's.
+function textFontFamilyCss(font) {
+  const f = font || {};
+  const alias = f.ps && window.KairoPP?.fontAlias ? window.KairoPP.fontAlias(f.ps) : null;
+  return [alias && `"${alias}"`, f.family && `'${String(f.family).replace(/'/g, '')}'`, "'Manrope'", 'system-ui', 'sans-serif'].filter(Boolean).join(', ');
+}
+window.textVAlignCss = textVAlignCss;
+window.textFontFamilyCss = textFontFamilyCss;
+
 // Shrinks a text element's font until its text fits its box — what the
 // output window's auto-fit does for a long verse, for a preview, so the
 // operator sees what the room sees rather than the verse cut at its box.

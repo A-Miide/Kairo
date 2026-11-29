@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-call-number-in-plain-talk",
+ "title": "Scenario: call-number-in-plain-talk",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "John chapter three verse sixteen"
+  },
+  {
+   "startMs": 2900,
+   "text": "when I was nineteen we had forty five people in that little church and by verse of the second hour there were only twelve left"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

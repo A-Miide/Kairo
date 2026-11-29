@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-monologue-thoughts",
+ "title": "Scenario: monologue-thoughts",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "so what do you do with the thoughts that keep you awake at night"
+  },
+  {
+   "startMs": 6500,
+   "text": "whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure, think on these things"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Philippians",
+   "chapter": 4,
+   "kind": "quote",
+   "startMs": 6500,
+   "verse": 8
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

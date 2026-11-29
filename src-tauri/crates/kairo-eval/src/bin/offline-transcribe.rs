@@ -5,6 +5,8 @@
 //! `cargo run --release -p kairo-eval --bin offline-transcribe -- <audio> <name> [--beam] [--hotwords <score>] [--blank-penalty <x>] [--reset-after <words>]`
 //! writes `parity/offline/<name>.json`; then `replay --offline <name>`.
 //! `--beam` decodes with beam search; `--hotwords` also favours the book names.
+//! `--start <seconds>` and `--length <seconds>` transcribe a stretch of a long recording, its times kept as in the whole
+//! (so the answer key for the whole sermon scores it).
 //! `--coreml <program>` transcribes with the Core ML engine (src-tauri/coreml-speech, as on Apple
 //! Silicon) instead, through its own protocol, a frame at a time; the model folder is then
 //! `KAIRO_OFFLINE_MODEL` or `models/coreml-nemotron-en`.
@@ -45,8 +47,20 @@ fn main() {
         }
     };
 
+    let start_s: f64 = opt("--start").and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let length_s: Option<f64> = opt("--length").and_then(|s| s.parse().ok());
+    let base_ms = (start_s * 1000.0) as u64;
+    let mut cut: Vec<String> = Vec::new();
+    if start_s > 0.0 {
+        cut.extend(["-ss".to_string(), start_s.to_string()]);
+    }
+    if let Some(l) = length_s {
+        cut.extend(["-t".to_string(), l.to_string()]);
+    }
     let mut ffmpeg = Command::new("ffmpeg")
-        .args(["-v", "error", "-i", audio, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"])
+        .args(["-v", "error"])
+        .args(&cut)
+        .args(["-i", audio, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"])
         .stdout(Stdio::piped())
         .spawn()
         .expect("ffmpeg");
@@ -126,7 +140,7 @@ fn main() {
                 std::thread::sleep(arrives - now);
             } else if kairo_server::offline::too_far_behind(now - arrives, pace.value()) {
                 // Everything that has arrived by now is dropped, as the worker drops its queue.
-                let at = (fed * 1000 / SAMPLE_RATE_HZ) as u64;
+                let at = base_ms + (fed * 1000 / SAMPLE_RATE_HZ) as u64;
                 let mut dropped = samples.len();
                 fed += samples.len();
                 while started + std::time::Duration::from_millis((fed * 1000 / SAMPLE_RATE_HZ) as u64) <= Instant::now() {
@@ -145,7 +159,7 @@ fn main() {
         fed += samples.len();
         let busy = Instant::now();
         heard.accept(&samples);
-        let t = (fed * 1000 / SAMPLE_RATE_HZ) as u64;
+        let t = base_ms + (fed * 1000 / SAMPLE_RATE_HZ) as u64;
         if interp_on {
             if let Some(c) = interp.borrow_mut().audio(&samples) {
                 marks.borrow_mut().push(json!({ "audioMs": t, "active": c == Change::Started }));
@@ -160,7 +174,7 @@ fn main() {
         let total: u64 = skips.iter().filter_map(|s| s["skippedMs"].as_u64()).sum();
         eprintln!("[offline] realtime: {} skips, {:.1} s of audio dropped to stay live", skips.len(), total as f64 / 1000.0);
     }
-    let t = (fed * 1000 / SAMPLE_RATE_HZ) as u64;
+    let t = base_ms + (fed * 1000 / SAMPLE_RATE_HZ) as u64;
     if let Some(h) = heard.finish() {
         record(h, t, &mut cues, &mut inputs);
     }

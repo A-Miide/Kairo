@@ -35,7 +35,7 @@
       // window.kairoAuthToken), so it's loaded before any tile is built.
       await loadAuthToken();
       let tiles = [];
-      try { tiles = JSON.parse(new URLSearchParams(location.search).get('tiles') || '[]'); } catch {}
+      try { tiles = JSON.parse(new URLSearchParams(location.search).get('tiles') || '[]'); } catch (err) { window.kairoLog('monitor-tiles-unreadable', { msg: String(err && err.message).slice(0, 200) }); }
       const grid = document.getElementById('grid');
       if (!tiles.length) {
         grid.innerHTML = '<div class="empty">No outputs are on.</div>';

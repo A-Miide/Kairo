@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-call-midsentence-isaiah45",
+ "title": "Scenario: call-midsentence-isaiah45",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "friends this morning we read in Isaiah forty five verse nineteen where God speaks plainly"
+  },
+  {
+   "startMs": 6900,
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not unto the seed of Jacob, Seek ye me in vain"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Isaiah",
+   "chapter": 45,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 19
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

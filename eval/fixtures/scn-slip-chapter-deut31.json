@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-slip-chapter-deut31",
+ "title": "Scenario: slip-chapter-deut31",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Deuteronomy chapter one verse six he said fear not be strong"
+  },
+  {
+   "startMs": 5300,
+   "text": "for the Lord thy God, he it is that doth go with thee; he will not fail thee, nor forsake thee"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Deuteronomy",
+   "chapter": 31,
+   "kind": "quote",
+   "startMs": 5300,
+   "verse": 6
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

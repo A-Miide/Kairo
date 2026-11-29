@@ -1,0 +1,65 @@
+{
+ "source": "scn-call-number-in-plain-talk",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "John chapter three verse sixteen",
+   "audioMs": 0
+  },
+  {
+   "text": "when I was nineteen we had forty five people in that little church and by verse of the second hour there were only twelve left",
+   "audioMs": 2900
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "John chapter three verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "John chapter three verse sixteen",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five people in that little",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five people in that little church and by verse",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five people in that little church and by verse of the second hour",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five people in that little church and by verse of the second hour there were only twelve",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "when I was nineteen we had forty five people in that little church and by verse of the second hour there were only twelve left",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

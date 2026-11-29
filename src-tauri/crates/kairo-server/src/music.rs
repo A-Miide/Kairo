@@ -97,6 +97,10 @@ fn run(mut session: Session, rx: Receiver<Vec<f32>>, app: Shared) {
             crate::routes::write_debug_global("server:singing", json!({ "active": on }));
             // The transcript says so ("(music)"), so the operator knows why nothing is detected.
             app.hub.broadcast(json!({ "type": "singing", "active": on }));
+            // Sung words are not another language: an interpretation under way ends, and none starts while it goes on.
+            if let Some(change) = crate::interpretation::with(|i| i.set_singing(on)) {
+                crate::detect::announce_interpretation(&app.hub, change);
+            }
             if let Some((_, d)) = app.ready() {
                 d.send(Event::Singing(on));
             }

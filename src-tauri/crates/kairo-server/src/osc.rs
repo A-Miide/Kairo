@@ -2,10 +2,13 @@
 //! show controller send `/kairo/<action>` over UDP and Kairo does what the
 //! matching button does (the same actions as the Controls menu and hotkeys).
 //!
-//! Off until the operator turns it on (Settings → Remote control): anything
-//! on the network can send to it, so it only ever runs the named actions.
+//! Off until the operator turns it on (Settings → Remote control), and it only
+//! ever runs the named actions. On, it hears only this computer, unless the
+//! operator lists the addresses of the devices that may send (`oscAllowFrom`):
+//! then it opens the port to the network and drops anything from another
+//! address, so a phone on the guest Wi-Fi can't clear the screen.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -82,13 +85,15 @@ struct Status {
     listening_on: Option<u16>,
     error: Option<String>,
     last: Option<String>,
+    remote: bool,
+    refused: Option<String>,
 }
 
-static STATUS: Mutex<Status> = Mutex::new(Status { listening_on: None, error: None, last: None });
+static STATUS: Mutex<Status> = Mutex::new(Status { listening_on: None, error: None, last: None, remote: false, refused: None });
 
 pub fn status() -> Value {
     let s = STATUS.lock().map(|s| s.clone()).unwrap_or_default();
-    json!({ "listening": s.listening_on.is_some(), "port": s.listening_on, "error": s.error, "last": s.last, "actions": ACTIONS })
+    json!({ "listening": s.listening_on.is_some(), "port": s.listening_on, "error": s.error, "last": s.last, "remote": s.remote, "refused": s.refused, "actions": ACTIONS })
 }
 
 fn set_status(f: impl FnOnce(&mut Status)) {
@@ -97,13 +102,38 @@ fn set_status(f: impl FnOnce(&mut Status)) {
     }
 }
 
+/// The devices allowed to send besides this computer (`oscAllowFrom`): IP
+/// addresses, as a list or one string split on commas, spaces or new lines.
+/// Anything that isn't an address is left out.
+fn allow_list(v: Option<&Value>) -> Vec<IpAddr> {
+    let words: Vec<String> = match v {
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        Some(Value::String(s)) => s.split(|c: char| c == ',' || c.is_whitespace()).map(str::to_string).collect(),
+        _ => Vec::new(),
+    };
+    words.iter().filter_map(|w| w.trim().parse().ok()).collect()
+}
+
+/// This computer always may; another device only when it is listed.
+fn sender_allowed(from: IpAddr, allow: &[IpAddr]) -> bool {
+    from.is_loopback() || allow.contains(&from)
+}
+
+/// Where to listen: this computer only, unless some other device is allowed.
+fn bind_address(port: u16, allow: &[IpAddr]) -> SocketAddr {
+    let ip = if allow.is_empty() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    SocketAddr::from((ip, port))
+}
+
 /// Runs for the life of the server, following the settings.
 pub async fn run(app: Shared) {
-    let mut socket: Option<(u16, UdpSocket)> = None;
+    let mut socket: Option<(SocketAddr, UdpSocket)> = None;
     let mut buf = vec![0u8; 8192];
     loop {
         let enabled = app.settings.bool("oscEnabled").await.unwrap_or(false);
         let port = app.settings.get("oscPort").await.and_then(|v| v.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= 1024).unwrap_or(DEFAULT_PORT);
+        let allow = allow_list(app.settings.get("oscAllowFrom").await.as_ref());
+        let addr = bind_address(port, &allow);
         if !enabled {
             if socket.take().is_some() {
                 eprintln!("[OSC] Off");
@@ -112,16 +142,17 @@ pub async fn run(app: Shared) {
             tokio::time::sleep(SETTINGS_EVERY).await;
             continue;
         }
-        if socket.as_ref().is_none_or(|(p, _)| *p != port) {
+        if socket.as_ref().is_none_or(|(a, _)| *a != addr) {
             socket = None;
-            match UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], port))).await {
+            match UdpSocket::bind(addr).await {
                 Ok(s) => {
-                    eprintln!("[OSC] Listening on UDP port {port}");
+                    eprintln!("[OSC] Listening on UDP {addr}");
                     set_status(|st| {
                         st.listening_on = Some(port);
                         st.error = None;
+                        st.remote = !allow.is_empty();
                     });
-                    socket = Some((port, s));
+                    socket = Some((addr, s));
                 }
                 Err(e) => {
                     let msg = format!("Port {port} is in use or unavailable ({e}). Pick another port.");
@@ -138,6 +169,15 @@ pub async fn run(app: Shared) {
         let Some((_, sock)) = socket.as_ref() else { continue };
         match tokio::time::timeout(SETTINGS_EVERY, sock.recv_from(&mut buf)).await {
             Ok(Ok((n, from))) => {
+                if !sender_allowed(from.ip(), &allow) {
+                    let who = from.ip().to_string();
+                    let first = STATUS.lock().map(|s| s.refused.as_deref() != Some(who.as_str())).unwrap_or(true);
+                    if first {
+                        eprintln!("[OSC] Ignored a message from {who}: not in the allowed senders");
+                        set_status(|s| s.refused = Some(who));
+                    }
+                    continue;
+                }
                 for (address, args) in messages(&buf[..n]) {
                     let Some(action) = action_for(&address, &args) else { continue };
                     eprintln!("[OSC] {address} from {from} → {action}");
@@ -303,6 +343,26 @@ mod tests {
         let m = messages(&b);
         assert_eq!(m.len(), 1);
         assert_eq!(action_for(&m[0].0, &m[0].1), Some("clear-bible"));
+    }
+
+    #[test]
+    fn only_this_computer_unless_senders_are_listed() {
+        let none = allow_list(None);
+        assert!(none.is_empty());
+        assert_eq!(bind_address(8765, &none), "127.0.0.1:8765".parse().unwrap());
+        assert!(sender_allowed("127.0.0.1".parse().unwrap(), &none));
+        assert!(sender_allowed("::1".parse().unwrap(), &none));
+        assert!(!sender_allowed("192.168.1.50".parse().unwrap(), &none));
+
+        let listed = allow_list(Some(&json!("192.168.1.20, 10.0.0.7\nnot-an-ip")));
+        assert_eq!(listed.len(), 2);
+        assert_eq!(bind_address(8765, &listed), "0.0.0.0:8765".parse().unwrap());
+        assert!(sender_allowed("192.168.1.20".parse().unwrap(), &listed));
+        assert!(sender_allowed("10.0.0.7".parse().unwrap(), &listed));
+        assert!(!sender_allowed("192.168.1.21".parse().unwrap(), &listed));
+
+        let array = allow_list(Some(&json!(["192.168.1.20", 5, ""])));
+        assert_eq!(array, vec!["192.168.1.20".parse::<IpAddr>().unwrap()]);
     }
 
     #[test]

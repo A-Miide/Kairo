@@ -20,6 +20,45 @@ let AUTH_TOKEN = '';
 // their own — they borrow the token the operator window already holds.
 window.kairoAuthToken = () => AUTH_TOKEN;
 
+// Kairo's own server: this page's origin, or the same port under the other
+// loopback name (127.0.0.1 and localhost reach the same server). The token is
+// only ever sent there, never to another host or another local port.
+function kairoIsOwnServer(input) {
+  let u;
+  try {
+    const raw = typeof input === 'string' ? input : (input && input.url) || String(input ?? '');
+    u = new URL(raw, location.href);
+  } catch { return false; }
+  if (u.origin === location.origin) return true;
+  const loopback = (h) => h === '127.0.0.1' || h === 'localhost';
+  const page = new URL(location.href);
+  return /^(http|ws):$/.test(u.protocol) && loopback(u.hostname) && loopback(page.hostname)
+    && u.port !== '' && u.port === page.port;
+}
+window.kairoIsOwnServer = kairoIsOwnServer;
+
+// app.js wraps fetch to add the token to every request; this sits under that
+// wrapper and takes the token back off any request that isn't to Kairo's own
+// server (a Google Fonts sheet, an API the operator configured).
+{
+  const rawFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (AUTH_TOKEN && !kairoIsOwnServer(input)) {
+      const bearer = `Bearer ${AUTH_TOKEN}`;
+      if (init && init.headers) {
+        const headers = new Headers(init.headers);
+        if (headers.get('Authorization') === bearer) { headers.delete('Authorization'); init = { ...init, headers }; }
+      }
+      if (typeof Request !== 'undefined' && input instanceof Request && input.headers.get('Authorization') === bearer) {
+        const headers = new Headers(input.headers);
+        headers.delete('Authorization');
+        input = new Request(input, { headers });
+      }
+    }
+    return rawFetch(input, init);
+  };
+}
+
 // Every window's lines for the debug log (databases/debug.log, prefixed client: by the server):
 // one way to write them. They carry the token themselves, so they aren't refused (401) in the
 // packaged app, and a line written before the token has loaded waits for it instead of being
@@ -34,7 +73,7 @@ function _kairoPostLog(event, data) {
     const headers = { 'Content-Type': 'application/json' };
     if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
     return (window.__kairoRawFetch || fetch)(`${location.origin}/api/debug-log`, { method: 'POST', headers, body });
-  }).catch(() => {});
+  }).catch(() => {});   // a log line that can't reach the server has nowhere else to go
 }
 function kairoLog(event, data) {
   if (_kairoLogReady) { _kairoPostLog(event, data); return; }
@@ -47,6 +86,22 @@ function _kairoLogFlush() {
   _kairoLogQueue.splice(0).forEach(([e, d]) => _kairoPostLog(e, d));
 }
 window.kairoLog = kairoLog;
+// The words to show for a refusal from Kairo's server. Every error answer is
+// { "error": "<snake_case_code>", "message": "<plain sentence>" }: the sentence, never the code.
+// An answer from a part of the server that still puts its sentence in `error` keeps working;
+// a bare code (no spaces) is not shown.
+function kairoErrorText(body, fallback = '') {
+  if (!body || typeof body !== 'object') return fallback;
+  const say = (v) => (typeof v === 'string' ? v.trim() : '');
+  return say(body.message) || (/\s/.test(say(body.error)) ? say(body.error) : '') || fallback;
+}
+window.kairoErrorText = kairoErrorText;
+// A catch handler that puts a failure in the debug log under `event`, for failures the operator
+// needn't hear about but someone reading the log should: `.catch(kairoLogFailure('learned-load'))`.
+function kairoLogFailure(event, extra) {
+  return (err) => kairoLog(event, { ...extra, msg: String((err && err.message) || err || '').slice(0, 200) });
+}
+window.kairoLogFailure = kairoLogFailure;
 // A smaller copy of a picture imported from a ProPresenter file, for the operator's own tiles and
 // previews: a 4K slide image costs ~33 MB of memory once the web view decodes it, however small it
 // is drawn. The output screens keep the full picture. Anything else comes back as it was.
@@ -108,7 +163,7 @@ async function _loadAuthToken(attempts, delayMs) {
 
 // Append ?token=… to a WS URL so the server can authenticate the upgrade.
 function authedWsUrl(base) {
-  if (!AUTH_TOKEN) return base;
+  if (!AUTH_TOKEN || !kairoIsOwnServer(base)) return base;
   return base + (base.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(AUTH_TOKEN);
 }
 
@@ -119,9 +174,7 @@ function authedWsUrl(base) {
 // left alone.
 function authedMediaUrl(u) {
   if (!AUTH_TOKEN || typeof u !== 'string' || !u) return u;
-  const local = u.startsWith('/') && !u.startsWith('//');
-  const sameOrigin = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u);
-  if (!local && !sameOrigin) return u;
+  if (!/^(\/(?!\/)|https?:)/.test(u) || !kairoIsOwnServer(u)) return u;
   if (/[?&]token=/.test(u)) return u;
   return u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(AUTH_TOKEN);
 }
@@ -132,6 +185,12 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+}
+
+// CSS url() for a file path: double-quoted, with the characters that would end the string
+// escaped, so an apostrophe in a file name can't blank the picture.
+function cssUrl(src) {
+  return `url("${String(src ?? '').replace(/["\\\n\r]/g, c => encodeURIComponent(c))}")`;
 }
 
 const SECTION_TYPE_RE = /^(verse|chorus|refrain|solo|pre-?chorus|bridge|tag|intro|outro|ending)/i;

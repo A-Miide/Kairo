@@ -22,7 +22,7 @@ Also fixed: a verse sent while only a countdown was up never reached the screen 
 ## Open (needs the owner)
 
 - ~~Highlands and Ember as built-ins~~ **Done 12 Nov** (`8fbed66`): both ship; Ember keeps its script face over HOME (owner's call); Reach stays.
-- ~~Documents folder~~ **Decided 12 Nov: leave it.** New media folders stay at `Documents/Kairo Media/<name>`; the owner is happy with that. Do not move them into the data folder.
+- ~~Documents folder~~ **Decided 12 Nov: leave it.** New media folders stay in Documents, since 28 Nov under one folder: `Documents/Kairo/Media/<name>` (exports in `Documents/Kairo/Exports`; `documents.rs` moves the old `Kairo Media` and `Kairo Exports` in). Do not move them into the data folder.
 - **Pull request.** One for everything, or the detector commits first.
 
 ## Not verified

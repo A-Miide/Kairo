@@ -1,0 +1,65 @@
+{
+ "source": "scn-slip-chapter-deut31",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Deuteronomy chapter one verse six he said fear not be strong",
+   "audioMs": 0
+  },
+  {
+   "text": "for the Lord thy God, he it is that doth go with thee; he will not fail thee, nor forsake thee",
+   "audioMs": 5300
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Deuteronomy chapter one verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Deuteronomy chapter one verse six he said fear",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Deuteronomy chapter one verse six he said fear not be strong",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy God, he it is",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy God, he it is that doth go with",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy God, he it is that doth go with thee; he will not",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy God, he it is that doth go with thee; he will not fail thee, nor forsake",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for the Lord thy God, he it is that doth go with thee; he will not fail thee, nor forsake thee",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

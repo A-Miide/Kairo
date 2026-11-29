@@ -20,4 +20,4 @@ thiserror.workspace = true
 # ONNX Runtime 1.28.2 inside sherpa-onnx — linked here so every program
 # that uses ort has it, not only the app.
 [target.'cfg(any(all(windows, target_env = "msvc"), target_os = "macos"))'.dependencies]
-sherpa-onnx-sys = "1.13.8"
+sherpa-onnx-sys = "=2.0.1"

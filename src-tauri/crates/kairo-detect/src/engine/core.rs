@@ -37,11 +37,14 @@ pub struct Config {
     /// Kinds of match that are only offered and wrong too often to show alone (the server's measured
     /// accuracy): kept out of Possible Matches unless another kind offers the same verse (decide.rs).
     pub hidden_offers: Vec<Method>,
+    /// Measuring only (scripts/eval/rule_audit.sh, docs/DETECTOR_FOUNDATIONS.md stage 1): holds and methods switched
+    /// off by name ("ThinStream", "fingerprint"), to see what each one earns. Always empty in the app.
+    pub audit_off: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { lang: Lang::En, auto_send: true, auto_correct: true, offline: false, meaning: false, explain: false, meaning_thresholds: MeaningThresholds::LEGACY, learned: Default::default(), hidden_offers: Vec::new() }
+        Config { lang: Lang::En, auto_send: true, auto_correct: true, offline: false, meaning: false, explain: false, meaning_thresholds: MeaningThresholds::LEGACY, learned: Default::default(), hidden_offers: Vec::new(), audit_off: Vec::new() }
     }
 }
 
@@ -142,6 +145,10 @@ pub struct Throttles {
     pub verse_end_at: u64,
 }
 
+/// A song is taken to be going on this long after the singing check went off (it flickers between lines), and after a song matched.
+const SONG_HOLD_AFTER_SINGING_MS: u64 = 12_000;
+const SONG_HOLD_AFTER_MATCH_MS: u64 = 45_000;
+
 pub struct Engine {
     pub(crate) k: Arc<Knowledge>,
     pub(crate) cfg: Config,
@@ -150,12 +157,18 @@ pub struct Engine {
     pub(crate) range: Range,
     /// The live slide deck, followed as a range is (deck.rs).
     pub(crate) deck: super::deck::Deck,
+    /// Which song is being sung (songs.rs).
+    pub(crate) songs: crate::songs::Songs,
+    /// Which slide is being spoken (slides.rs).
+    pub(crate) slides: crate::slides::Slides,
     pub(crate) ledger: Ledger,
     pub(crate) reading: ReadingContext,
     pub(crate) sermon: Vec<Cited>,
     pub(crate) stream: StreamMatcher,
     /// The person most recently named, and when.
     pub(crate) person: Option<(String, u64)>,
+    /// When Jesus or Christ was last named: the talk is about him, so of two look-alike verses the New Testament one is meant.
+    pub(crate) jesus_at: Option<u64>,
     pub(crate) chapter_pending: Option<ChapterPending>,
     /// A verse called out, and the digression away from it (detour.rs).
     pub(crate) called: Option<super::detour::Called>,
@@ -213,11 +226,14 @@ impl Engine {
             screen: Screen::default(),
             range: Range::default(),
             deck: super::deck::Deck::default(),
+            songs: crate::songs::Songs::default(),
+            slides: crate::slides::Slides::default(),
             ledger: Ledger::default(),
             reading: ReadingContext::new(),
             sermon: Vec::new(),
             stream: StreamMatcher::new(),
             person: None,
+            jesus_at: None,
             chapter_pending: None,
             called: None,
             called_waiting: Vec::new(),
@@ -258,11 +274,34 @@ impl Engine {
     pub fn handle(&mut self, event: Event, now: u64) -> Output {
         self.last_now = now;
         match event {
-            Event::Speech(seg) => self.on_speech(seg, now),
+            Event::Speech(seg) => {
+                // Slides are found from interims too: the words grow while the preacher reads, and the finder holds a match a moment.
+                if let Some(h) = self.slides.hear(&seg.text, now) {
+                    self.effect(Effect::SlideHeard(h));
+                }
+                if seg.is_final {
+                    if let Some(h) = self.songs.hear(&seg.text, now, self.screen.singing) {
+                        if h.strong || (h.matched && self.screen.singing) {
+                            self.screen.song_matched_at = Some(now);
+                        }
+                        self.effect(Effect::SongHeard(h));
+                    }
+                }
+                self.on_speech(seg, now)
+            }
             Event::OperatorSent(v) => self.mark_shown(v, now),
             Event::OperatorCited(verses) => self.operator_cited(verses, now),
             Event::Restored { up, taken_down } => self.restored(up, taken_down, now),
-            Event::Singing(on) => self.screen.singing = on,
+            Event::Singing(on) => {
+                if self.screen.singing && !on {
+                    self.screen.singing_off_at = Some(now);
+                }
+                self.screen.singing = on;
+            }
+            Event::SongsSet(songs) => self.songs.set_library(songs),
+            Event::SongPack(pack) => self.songs.set_pack(pack),
+            Event::SlidesSet { slides, decks, exclude } => self.slides.set(slides, decks, exclude),
+            Event::SlideLookup(on) => self.slides.set_on(on),
             Event::ScreenCleared => self.screen.up = None,
             Event::RangeNext => {
                 self.request_range_advance("the operator's Next", now);
@@ -359,6 +398,8 @@ impl Engine {
         e.screen.up = self.screen.up;
         e.next_id = self.next_id;
         e.last_now = self.last_now;
+        e.songs = self.songs.fresh();
+        e.slides = self.slides.fresh();
         *self = e;
     }
 
@@ -368,10 +409,21 @@ impl Engine {
     pub fn restarted(&self, k: Arc<Knowledge>, cfg: Config) -> Engine {
         let mut e = Engine::new(k, cfg);
         e.screen.singing = self.screen.singing;
+        e.screen.singing_off_at = self.screen.singing_off_at;
+        e.screen.song_matched_at = self.screen.song_matched_at;
         e.screen.up = self.screen.up;
         e.next_id = self.next_id;
         e.last_now = self.last_now;
+        e.songs = self.songs.fresh();
+        e.slides = self.slides.fresh();
         e
+    }
+
+    /// A song is going on: people are singing, or were a moment ago, or a song just matched what was heard. Scripture heard in it
+    /// (a verse's words in the lyrics) is offered, never put up by itself.
+    pub(crate) fn song_ongoing(&self, now: u64) -> bool {
+        let within = |at: Option<u64>, ms: u64| at.is_some_and(|t| now.saturating_sub(t) < ms);
+        self.screen.singing || within(self.screen.singing_off_at, SONG_HOLD_AFTER_SINGING_MS) || within(self.screen.song_matched_at, SONG_HOLD_AFTER_MATCH_MS)
     }
 
     pub(crate) fn effect(&mut self, e: Effect) {
@@ -596,7 +648,7 @@ impl Engine {
             let deck_fresh = self.note_deck_speech(&text, false, false);
             self.follow_deck(&deck_fresh, now);
             let refs = self.process_references(&text, false, now);
-            let found = (refs && !self.chapter_named_now(now)) || self.pending_chapter_numbers(now) || refs;
+            let found = self.citation_found(refs, now);
             self.check_citation_siblings(&text, false, false, now);
             if !found && self.verse_call_context(now).book.is_some() && !self.announces_different_book(&text, self.prev_words(), now) {
                 self.interim_partial(&text, now);
@@ -655,12 +707,10 @@ impl Engine {
         let through = self.read_through_chapter(&text, prev_before.as_ref(), now);
         let mut found = through || {
             let refs = self.process_references_final(&text, &sent_from_interim, now);
-            (refs && !self.chapter_named_now(now)) || self.pending_chapter_numbers(now) || refs
+            self.citation_found(refs, now)
         };
         self.check_citation_siblings(&text, true, false, now);
-        if self.spoken_correction(&text, true, now) {
-            found = true;
-        } else if found && self.next_step_verse(&text, now) {
+        if self.spoken_correction(&text, true, now) || (found && self.next_step_verse(&text, now)) {
             found = true;
         } else if !found && self.verse_call_context(now).book.is_some() {
             found = self.final_partial(&text, prev_before.as_ref(), now);
@@ -756,6 +806,10 @@ impl Engine {
 
     /// The most recent person named in this segment (most recent wins outright).
     fn note_named_person(&mut self, text: &str, now: u64) {
+        // Jesus and Christ name no chapter (they are in thousands), but they say whose words and deeds are being talked about.
+        if text.split_whitespace().any(|w| matches!(w.trim_matches(|c: char| !c.is_alphabetic()).to_lowercase().as_str(), "jesus" | "christ")) {
+            self.jesus_at = Some(now);
+        }
         for w in text.split_whitespace().rev() {
             let w: String = w.chars().filter(|c| c.is_ascii_alphabetic()).collect::<String>().to_lowercase();
             if !w.is_empty() && self.k.is_name(&w) {
@@ -770,6 +824,18 @@ impl Engine {
         self.person.as_ref().is_some_and(|(name, at)| {
             now.saturating_sub(*at) < NAMED_PERSON_WINDOW_MS && self.k.name_chapters(name).is_some_and(|c| c.binary_search(&(v.book, v.chapter)).is_ok())
         })
+    }
+
+    /// Whether this segment held a citation (`refs`). A verse number said after a chapter named
+    /// earlier is looked for when nothing was cited, and also when the citation was only a chapter
+    /// named just now ("Psalm twenty two… twenty seven"): its verse may be in the same breath.
+    /// …and while a chapter named in this sentence still waits: the Mac engine runs a sentence on for a minute, so
+    /// every update repeats its earlier citations, and "Matthew eleven say come to me twenty eight" waited for the
+    /// next book named (Romans, 4 s later) to put 11:28 up (dev build, 24 Nov 2026).
+    fn citation_found(&mut self, refs: bool, now: u64) -> bool {
+        let try_numbers = !refs || self.chapter_named_now(now) || self.chapter_still_waiting(now);
+        let numbers = try_numbers && self.pending_chapter_numbers(now);
+        refs || numbers
     }
 
     /// The one way a verse leaves the engine, for the screen or Possible Matches (the server then

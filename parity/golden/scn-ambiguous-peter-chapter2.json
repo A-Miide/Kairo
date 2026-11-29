@@ -1,0 +1,50 @@
+{
+ "source": "scn-ambiguous-peter-chapter2",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Peter says in chapter two and verse nine",
+   "audioMs": 0
+  },
+  {
+   "text": "but ye are a chosen generation, a royal priesthood, an holy nation, a peculiar people",
+   "audioMs": 4100
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Peter says in chapter",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Peter says in chapter two and verse nine",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "but ye are a",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but ye are a chosen generation, a royal",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but ye are a chosen generation, a royal priesthood, an holy nation,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "but ye are a chosen generation, a royal priesthood, an holy nation, a peculiar people",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

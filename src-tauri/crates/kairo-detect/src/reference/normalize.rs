@@ -35,6 +35,7 @@ pub fn normalize(text: &str, books: &Books, lang: Lang) -> String {
     let t = if lang == Lang::En { text.to_lowercase() } else { localize(text, lang) };
     let t = drop_fillers(&t);
     let t = roman_after_keywords(&t);
+    let t = if lang == Lang::En { misheard_books(&t) } else { t };
     let t = if lang == Lang::En { spoken_variants(&t, books) } else { t };
     let t = drop_possessives(&t);
     let t = join_split_digits(&t);
@@ -44,6 +45,34 @@ pub fn normalize(text: &str, books: &Books, lang: Lang) -> String {
     let t = collapse_stutters(&t);
     let t = ordinal_forms(&t, books);
     self_corrections(&t)
+}
+
+/// What the offline recogniser hears instead of a book's name, read back as that book only where a
+/// citation follows: a chapter and "verse" and a number. Lined up against Deepgram's
+/// transcripts of the same sermons (Enough is Enough, Impartation; 23 Nov 2026): "Psalm thirty verse
+/// five" came through as "I'm thirty verse five", Joel as "drew", Luke as "look", Genesis as
+/// "genitrow is". Ordinary talk ("look four times", "I'm thirty years old") has no verse after it.
+const MISHEARD_BOOKS: &[(&str, &str)] = &[("i'm", "psalm"), ("im", "psalm"), ("some", "psalm"), ("drew", "joel"), ("look", "luke"), ("genitrow is", "genesis"), ("genitrow", "genesis")];
+
+fn misheard_books(t: &str) -> String {
+    static NUM: LazyLock<String> = LazyLock::new(|| {
+        let mut keys: Vec<&str> = WORD_TO_NUM_ORDERED.iter().map(|(w, _)| w.as_str()).collect();
+        keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        format!("(?:{}|[0-9]{{1,3}})", keys.join("|"))
+    });
+    // A chapter (a number or two) then "verse(s)" and a number. Not "chapter" and a number: German
+    // "im Kapitel 12" ("in chapter 12") would be Psalm 12 (de-reger-roemer12).
+    static FOLLOWS: LazyLock<String> = LazyLock::new(|| format!(r"(?= {n}(?: {n})?,? (?:verse|verses|vs) {n}{WB})", n = *NUM));
+    static RULES: LazyLock<Vec<(fancy_regex::Regex, &'static str)>> = LazyLock::new(|| {
+        MISHEARD_BOOKS.iter().map(|(heard, book)| (fre(&format!(r"{WB}{}{WB}{}", fancy_regex::escape(heard), *FOLLOWS)), *book)).collect()
+    });
+    // "Psalm thirty plus five": "plus" between a book's chapter and a number is "verse".
+    static PLUS: LazyLock<fancy_regex::Regex> = LazyLock::new(|| fre(&format!(r"(?<= {n}) plus(?= {n}{WB})", n = *NUM)));
+    let mut t = t.to_string();
+    for (rule, book) in RULES.iter() {
+        t = rule.replace_all(&t, *book).into_owned();
+    }
+    PLUS.replace_all(&t, " verse").into_owned()
 }
 
 /// Ways a citation is said, or written by a recogniser, that the grammar never sees as such: Roman numerals
@@ -383,6 +412,9 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
             .replace_all(&src, |c: &regex::Captures| {
                 let m = c.get(0).unwrap();
                 let rest: Vec<&str> = src[m.end()..].trim().split(' ').collect();
+                // "the tenth chapter of the Gospel of St. Luke": skip the words that name the kind of book before looking for it.
+                let skip = rest.iter().take(5).take_while(|w| super::parse::TITLE_WORDS.contains(w)).count();
+                let rest = &rest[skip..];
                 let (a, b) = (rest.first().copied().unwrap_or(""), rest.get(1).copied().unwrap_or(""));
                 let passage = a == "chapter" || books.is_single_word(a) || numbered_prefix(a).is_some_and(|n| books.numbered(n, b).is_some());
                 if !passage {
@@ -452,9 +484,16 @@ fn correct_in_place(t: &str) -> String {
         let after = m + marker.len();
         let Some(before1) = number_ending_at(m) else { continue };
         if let Some(next1) = consume_number(&w, after, None) {
-            // A chapter and verse restated replace both; a verse alone, just the verse.
-            let next2 = consume_number(&w, after + next1.consumed, None);
-            let before2 = if next2.is_some() { number_ending_at(before1.start) } else { None };
+            // A chapter and verse restated replace both; a verse alone, just the verse. "Verse" may
+            // sit between them on either side ("8 verse 28, sorry, 8 verse 29").
+            let verse_word = |i: usize| matches!(w.get(i), Some(&"verse" | &"verses"));
+            let at2 = after + next1.consumed;
+            let next2 = consume_number(&w, at2, None).or_else(|| consume_number(&w, at2 + 1, None).filter(|_| verse_word(at2)));
+            let before2 = if next2.is_some() {
+                number_ending_at(before1.start).or_else(|| before1.start.checked_sub(1).filter(|&i| verse_word(i)).and_then(number_ending_at))
+            } else {
+                None
+            };
             let from = before2.map_or(before1.start, |b| b.start);
             let mut v: Vec<&str> = w.clone();
             v.drain(from..after);
@@ -537,6 +576,7 @@ mod tests {
         assert_eq!(n("John 3:17, sorry, 16"), "john 3 16");
         assert_eq!(n("Romans 8:28, I mean 8:29"), "romans 8 29");
         assert_eq!(n("3:7 3:17 sorry"), "3 17");
+        assert_eq!(n("Romans eight verse twenty eight, sorry, eight verse twenty nine"), "romans eight verse twenty nine");
         assert_eq!(n("I'm sorry for that"), "i'm sorry for that");
     }
 }

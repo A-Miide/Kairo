@@ -207,7 +207,7 @@
   async function loadBibles() {
     search.placeholder = 'Loading your Bibles…';
     const r = await get('/api/api-bible/bibles').catch(() => ({}));
-    search.placeholder = 'Add a Bible: NIV, Message, Catholic…';
+    search.placeholder = 'Search Bibles, e.g. NIV, Message';
     if (!r.ok) return say(r.error || 'Kairo could not reach API.Bible.', true);
     bibles = r.bibles || [];
     if (!options.hidden) render();

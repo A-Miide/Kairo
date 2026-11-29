@@ -1,0 +1,350 @@
+'use strict';
+
+// ── Import (file / clipboard / paste-textarea fallback) ──────────────────
+// Default representation is 'slides' (one imported block = one fixed slide);
+// openAddConfirm's delimiter choice may rebuild this as a chunked 'song'
+// instead — the raw {label, lines} blocks travel alongside for that.
+function toBlocksItem(blocks, title) {
+  const item = {
+    id: uid('slides'), type: 'slides', title: title || 'Imported slides',
+    // A block carrying `.layers` is a real ProPresenter scene (position/
+    // font/color/images preserved as-authored — see slide_import.js's
+    // decodeCueSceneLayers and slidesFor's 'slides' branch). This used to
+    // fall through to the plain-text branch below, silently discarding
+    // every bit of that real layout the moment the raw import result
+    // became an actual playlist item — the one place all of it needs to
+    // survive into. A pure-image block (no lines, no layers) from an
+    // older-format ProPresenter import carries its own `image` — kept as
+    // an image-only block rather than forced into a text slide.
+    blocks: blocks.map(b => b.layers
+      ? { label: b.label, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '' }
+      : b.image
+      ? { label: b.label, image: b.image }
+      : { label: b.label, text: (b.lines || []).join('\n') }),
+  };
+  // Imported ProPresenter elements become Kairo's own text boxes (pp_boxes.js).
+  window.KairoPPBoxes?.convertItem(item);
+  return item;
+}
+
+// Song Library records always store {label, lines} blocks — every
+// consumer (slidesFor's 'song' case, the hymn-bank "Add to playlist"
+// flow) reads .lines, never .text. A Paragraph-mode import build
+// {label, text} blocks instead (see confirmAddConfirm's n===0 branch) —
+// the shape a 'slides'-type PLAYLIST item needs there, where slidesFor's
+// 'slides' case reads .text correctly. Library records are never
+// 'slides'-type, so that shape gets normalized right here, at the one
+// place it's actually persisted, rather than threading a destination-
+// aware branch back into confirmAddConfirm's delimiter logic (which
+// still has to produce {label,text} for the playlist-destination case).
+function toLibraryBlocks(blocks) {
+  return (blocks || []).map(b => b.image
+    ? { label: b.label, image: b.image }
+    : { label: b.label, lines: b.lines || (b.text ? b.text.split('\n') : []) });
+}
+
+// ProPresenter's own source images routinely come in far above the fixed
+// 1920x1080 canvas every Kairo slide actually renders at (real incident:
+// a 4800x2700 PNG background, 15MB as base64) — every one of those bytes
+// gets re-sent on EVERY single click-to-send (the live "look" payload is
+// sent fresh each time, not cached/referenced), which is exactly what
+// turned into the reported "tiny delay" the moment a click sent that
+// slide. Same canvas-based downscale `readImage`/`readImageFromUrl`
+// already use for a manually-imported image, just sourced from a data URI
+// already in memory instead of a File/URL.
+function resizeDataUriIfOversized(src) {
+  return new Promise(resolve => {
+    const m = typeof src === 'string' && /^data:(image\/\w+);base64,/.exec(src);
+    if (!m) return resolve(src); // not an image data URI — leave untouched
+    const img = new Image();
+    img.onerror = () => resolve(src); // never lose the image over a decode failure
+    img.onload = () => {
+      const scale = Math.min(1, 1920 / img.naturalWidth);
+      if (scale >= 1) return resolve(src); // already within the real canvas size
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale);
+      c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL(/png|webp/i.test(m[1]) ? 'image/png' : 'image/jpeg', 0.86));
+    };
+    img.src = src;
+  });
+}
+
+// Server dedupes repeated images across an import (one file's background reused
+// across many slides/layers) into a single `media` array plus `srcRef`/`imageRef`
+// indices on each block/layer, to avoid a multi-hundred-MB response. Expand those
+// references back into real `src`/`image` values here so nothing downstream
+// (beginImportResult, toBlocksItem, confirmAddConfirm) needs to know about the wire format.
+// Downscales each UNIQUE media entry once here too (see resizeDataUriIfOversized) —
+// the natural, cheap place to do it, since `media` already holds each real
+// image exactly once no matter how many slides/layers reference it.
+async function rehydrateMedia(d) {
+  const media = d && d.media;
+  if (!Array.isArray(media) || !media.length) return d;
+  for (let i = 0; i < media.length; i++) media[i] = await resizeDataUriIfOversized(media[i]);
+  const rehydrateBlocks = (blocks) => {
+    for (const b of blocks || []) {
+      if (b.imageRef !== undefined) { b.image = media[b.imageRef]; delete b.imageRef; }
+      for (const l of (b.layers || [])) {
+        if (l.srcRef !== undefined) { l.src = media[l.srcRef]; delete l.srcRef; }
+      }
+    }
+  };
+  if (Array.isArray(d.items)) { for (const item of d.items) rehydrateBlocks(item.blocks); }
+  else if (Array.isArray(d.blocks)) rehydrateBlocks(d.blocks);
+  return d;
+}
+
+async function fileBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+// `companions`: other files picked with it (an EasyWorship song library is two files).
+async function importArrayBufferAsFile(file, companions = []) {
+  const extra = await Promise.all(companions.map(async f => ({ filename: f.name, dataBase64: await fileBase64(f) })));
+  const r = await fetchWithTimeout(`${SERVER}/api/service/import`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: file.name, dataBase64: await fileBase64(file), ...(extra.length ? { companions: extra } : {}) }),
+  }, MEDIA_UPLOAD_TIMEOUT_MS);
+  const d = await r.json();
+  if (!r.ok || d.error) throw new Error(kairoErrorText(d, 'import failed'));
+  // A Word file laid out like a sermon outline: read here as one too (sermon_slides.js).
+  if (/\.docx$/i.test(file.name) && window.KairoSermonSlides) d.outline = await window.KairoSermonSlides.readDocx(await file.arrayBuffer());
+  return rehydrateMedia(d);
+}
+
+async function importTextViaServer(text) {
+  const r = await fetchWithTimeout(`${SERVER}/api/service/import`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  const d = await r.json();
+  if (d.error) throw new Error(kairoErrorText(d, 'import failed'));
+  if (window.KairoSermonSlides) d.outline = window.KairoSermonSlides.readText(text);
+  return rehydrateMedia(d);
+}
+
+// A .proplaylist import resolves to multiple presentations (one per item
+// in the playlist) rather than one flat block list. Confirm the first like
+// any other import; the rest ride along on the same playlist/theme choice
+// once confirmed, via pendingExtraBlockItems (mirrors pendingExtraImages).
+// ProPresenter source files arrive already segmented into slides by
+// whoever built them there — re-chunking by line count would undo that
+// work, so these default the delimiter to "keep as-is" (0) instead of the
+// plain-text default. A PowerPoint deck arrives the same way, a slide per slide
+// (a deck imported as 2-line slides lost its own). Freeform text/.docx has no such
+// boundaries to preserve, so it keeps defaulting to DEFAULT_LINES_PER_SLIDE.
+// One line for the dialog: the importer's note, then its distinct warnings (a few, and a count).
+function importNoteText(note, warnings) {
+  const distinct = [...new Set((warnings || []).map(String))];
+  const shown = distinct.slice(0, 3).join(' ');
+  const more = distinct.length > 3 ? ` (and ${distinct.length - 3} more)` : '';
+  return [note ? `${note}` : '', shown ? shown + more : ''].filter(Boolean).join(' ');
+}
+
+// `opts.onDone`: called once the operator adds it (not when the step is closed without adding).
+// Into the Song Library: `opts.category` picks the category and `opts.alsoPlaylist`
+// ({ playlistId } or { newPlaylistName }) adds the song to that playlist too.
+function beginImportResult(d, fallbackTitle, opts = {}) {
+  const destination = opts.destination || 'playlist';
+  const onDone = opts.onDone || null;
+  // Slides someone already laid out (ProPresenter, PowerPoint, EasyWorship) keep their breaks.
+  const keepAsIs = /^(pro|pptx$|easyworship$)/.test(d.format || '');
+  // A ProPresenter file with several presentations is a playlist: it becomes one named after the file, offered
+  // first and chosen (owner, 22 and 24 Nov 2026: it all landed in Default). One presentation is a single deck, and
+  // the step asks which playlist it joins (owner, 26 Nov 2026). A playlist chosen before the step opened
+  // (`playlistId` or `newPlaylistName`) wins.
+  const severalDecks = (d.items || []).length > 1;
+  const ownPlaylist = opts.playlistId ? '' : opts.newPlaylistName || (/^pro/.test(d.format || '') && severalDecks ? fallbackTitle || 'ProPresenter playlist' : '');
+  const playlistId = opts.playlistId || null;
+  if (d.items && d.items.length) {
+    const [first, ...rest] = d.items;
+    pendingExtraBlockItems = rest;
+    // Songs carry their author (EasyWorship); it goes into the Song Library with them.
+    const firstItem = toBlocksItem(first.blocks, first.name || fallbackTitle);
+    if (first.author) firstItem.author = first.author;
+    if (opts.category) firstItem.category = opts.category;
+    openAddConfirm(firstItem, { showDelimiter: true, isImportBlocks: true, rawBlocks: first.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone });
+  } else {
+    const item = toBlocksItem(d.blocks, fallbackTitle);
+    if (opts.category) item.category = opts.category;
+    openAddConfirm(item, { showDelimiter: true, isImportBlocks: true, rawBlocks: d.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, outline: d.outline, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone });
+  }
+}
+
+// Direct path from the add-menu: pick a file, import, add as a section —
+// no confirmation dialog beyond the shared Add-to-playlist/Song-Library
+// step, since a folder should be quick to fill. `destination` ('playlist'
+// or 'library') is the one thing that varies between the Slides add-menu
+// and the Songs tab's own "+ Import Song" — see openSongImportPopover.
+// A Kairo deck (.kairo, kairoDeckFile): its pictures go into the Media Bin, and the item lands in the
+// playlist exactly as it was made, with no re-flowing of its slides. Answers whether it was added.
+async function importKairoDeck(file, target = service) {
+  try {
+    const { item, media } = window.KairoDeck.unpack(await file.text());
+    const addresses = [];
+    for (const m of media) {
+      try {
+        const r = await fetchWithTimeout(`${SERVER}/api/media/bin/upload`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: m.name, dataBase64: m.dataBase64 }),
+        }, MEDIA_UPLOAD_TIMEOUT_MS);
+        const d = await r.json().catch(() => ({}));
+        addresses.push(r.ok && d.name ? `/api/media/bin/file/${encodeURIComponent(d.name)}` : null);
+      } catch { addresses.push(null); }
+    }
+    const opened = window.KairoDeck.relink(item, addresses);
+    opened.id = uid(opened.type);
+    if (opened.themeId && typeof looks !== 'undefined' && Array.isArray(looks) && !looks.some(l => l.id === opened.themeId)) delete opened.themeId;
+    archiveImportToDefault(opened, target);
+    target.items.push(opened);
+    saveService();
+    if (target.id !== activePlaylistId) switchPlaylist(target.id);
+    else { renderSidebar(); renderStack(); }
+    if (addresses.some(a => a === null)) window.kairoProblem?.(`“${opened.title || file.name}” opened, but some of its pictures couldn’t be added to the Media Bin.`);
+    refreshMediaBinIfVisible();
+    return true;
+  } catch (err) {
+    openImport({ destination: 'playlist' });
+    const st = document.getElementById('import-status');
+    if (st) st.textContent = err.message;
+    return false;
+  }
+}
+
+async function quickImportFile(file, destination = 'playlist', companions = []) {
+  try {
+    const d = await importArrayBufferAsFile(file, companions);
+    beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination });
+  } catch (err) {
+    // toast() is a deliberate no-op in this app (see its own comment in
+    // app.js) — this used to call it anyway, so a failed quick-import
+    // (a real incident: a .proplaylist that failed to parse) produced
+    // literally no feedback at all, not even a console trace a user
+    // would think to check. Reuse the SAME inline-error surface the
+    // dialog-based import path already has (#import-status inside
+    // #import-modal) rather than inventing a new one — open that dialog
+    // straight into its error state so the failure is visible exactly
+    // where every other import failure already shows up.
+    openImport({ destination });
+    const st = document.getElementById('import-status');
+    if (st) st.textContent = err.message;
+  }
+}
+
+// Reads the OS clipboard directly — window.__TAURI__.clipboardManager
+// (tauri-plugin-clipboard-manager, see its own Cargo.toml/lib.rs comment)
+// when running as the real app, since a Tauri webview never grants the
+// plain web Clipboard API used below without it; navigator.clipboard is
+// kept only as a fallback for the rare case this runs outside Tauri.
+async function readClipboardText() {
+  if (window.__TAURI__?.clipboardManager?.readText) {
+    return await window.__TAURI__.clipboardManager.readText();
+  }
+  if (navigator.clipboard?.readText) return await navigator.clipboard.readText();
+  throw new Error('clipboard unavailable');
+}
+
+// Pasted text is named after its first three words ("Amazing Grace How").
+function pastedTitle(text) {
+  const words = String(text || '').replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
+  return words.length ? words.join(' ') : 'Pasted content';
+}
+
+async function quickImportClipboard(destination = 'playlist') {
+  try {
+    const text = await readClipboardText();
+    if (!text || !text.trim()) throw new Error('Clipboard is empty');
+    const d = await importTextViaServer(text);
+    // Routed through the same beginImportResult every other import path
+    // uses (not a direct openAddConfirm call) — keeps imported files'
+    // "keep as-is" defaulting and multi-item (.proplaylist) handling
+    // consistent regardless of which of the three entry points (quick
+    // file, quick clipboard, or the paste-dialog fallback) was used.
+    beginImportResult(d, pastedTitle(text), { destination });
+  } catch (err) {
+    // Permission denied or nothing to read — fall back to the paste dialog.
+    openImport({ destination });
+  }
+}
+
+// Fallback dialog (manual paste when clipboard read is blocked) — also
+// reused as-is by the Songs tab's "+ Import Song" button, just tagged with
+// a different destination so confirmImport() routes the result into the
+// Song Library instead of a playlist.
+let importPending = null;
+let importDestination = 'playlist';
+// Bumped every time the dialog opens (fresh or reopened for a different
+// destination) — importFileIntoDialog captures this before its async parse
+// and checks it again on resolve, so a slow parse from a cancelled/
+// superseded dialog session can't land in a LATER session's importPending
+// (and get imported to whatever destination that later session was for).
+let importGeneration = 0;
+function openImport(opts = {}) {
+  importGeneration++;
+  importPending = null;
+  importDestination = opts.destination || 'playlist';
+  const ta = document.getElementById('import-text');
+  const st = document.getElementById('import-status');
+  if (ta) ta.value = '';
+  if (st) st.textContent = '';
+  // Same modal either way (see this section's own header comment) — just
+  // relabeled so a Songs-tab operator isn't told they're "Import slides"-
+  // ing into a heading/button that never mentions songs.
+  const heading = document.getElementById('import-heading');
+  if (heading) heading.textContent = importDestination === 'library' ? 'Import song' : 'Import slides';
+  const confirmBtn = document.getElementById('import-confirm');
+  if (confirmBtn) confirmBtn.textContent = importDestination === 'library' ? 'Add song' : 'Add slides';
+  document.getElementById('import-modal')?.classList.remove('hidden');
+  ta?.focus();
+}
+function closeImport() { document.getElementById('import-modal')?.classList.add('hidden'); }
+
+async function importFileIntoDialog(file) {
+  const myGeneration = importGeneration;
+  const st = document.getElementById('import-status');
+  if (st) st.textContent = `Reading ${file.name}…`;
+  try {
+    const d = await importArrayBufferAsFile(file);
+    // The dialog was closed and reopened (fresh or for a different
+    // destination) while this parse was in flight — that session's own
+    // openImport() already reset importPending; don't resurrect this
+    // stale result over it.
+    if (myGeneration !== importGeneration) return;
+    importPending = d;
+    d.__title = file.name.replace(/\.[^.]+$/, '');
+    const count = d.items ? d.items.length : d.blocks.length;
+    const label = d.items ? `presentation${count === 1 ? '' : 's'}` : `slide${count === 1 ? '' : 's'}`;
+    if (st) st.textContent = `${count} ${label} found in ${file.name}${d.note ? ` (${d.note})` : ''} — press “Add slides”.`;
+  } catch (err) {
+    if (myGeneration !== importGeneration) return;
+    importPending = null;
+    if (st) st.textContent = err.message;
+  }
+}
+
+async function confirmImport() {
+  const ta = document.getElementById('import-text');
+  const st = document.getElementById('import-status');
+  let d = importPending;
+  if (!d && ta && ta.value.trim()) {
+    try { d = await importTextViaServer(ta.value); }
+    // Same dead-toast bug as quickImportFile's own comment — the dialog
+    // is already open right here, #import-status is right there. No
+    // reason this path alone should still funnel through a no-op.
+    catch (err) { if (st) st.textContent = err.message; return; }
+  }
+  const hasContent = d && ((d.items && d.items.length) || (d.blocks && d.blocks.length));
+  if (!hasContent) {
+    if (st) st.textContent = 'Nothing to import';
+    return;
+  }
+  closeImport();
+  beginImportResult(d, (importPending === d && d.__title) || pastedTitle(ta?.value), { destination: importDestination });
+}

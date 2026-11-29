@@ -1,0 +1,31 @@
+{
+ "source": "scn-call-range-john3",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "turn to John chapter three verses one to two",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "turn to John chapter",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to John chapter three verses one to",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to John chapter three verses one to two",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

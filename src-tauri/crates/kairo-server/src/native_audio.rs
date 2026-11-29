@@ -154,6 +154,9 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
             // Tries at the input that failed since it dropped, and whether the page was told.
             let mut failed_tries = 0u32;
             let mut told = false;
+            // KAIRO_RECORD_INPUT=<file>: the exact audio the speech engine is given, 16 kHz 16-bit mono PCM with no
+            // header, appended. For checking what a live run heard against the source (words missing, 24 Nov 2026).
+            let mut record = std::env::var_os("KAIRO_RECORD_INPUT").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
             while !stop_t.load(Ordering::Relaxed) {
                 // The input went away (unplugged, or the system stopped it): open it again at once, then
                 // at growing gaps; the page is told only if the first try doesn't bring it back, so a
@@ -196,7 +199,7 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                         Err(e) => {
                             failed_tries += 1;
                             // The first few failures and then now and again, so a long outage isn't a long log.
-                            if failed_tries <= 3 || failed_tries % 15 == 0 {
+                            if failed_tries <= 3 || failed_tries.is_multiple_of(15) {
                                 // What the system has now, so the log shows a device that came back renamed.
                                 crate::routes::write_debug_global("server:native-capture-retry", json!({ "device": name, "tries": failed_tries, "error": e, "inputs": inputs() }));
                             }
@@ -219,13 +222,17 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                     let mut frame: Vec<f32> = pending.drain(..FRAME).collect();
                     let (peak, clipped) = level.apply(&mut frame);
                     let bytes: Vec<u8> = frame.iter().flat_map(|s| ((s * 32767.0).round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()).collect();
+                    if let Some(f) = record.as_mut() {
+                        use std::io::Write;
+                        if f.write_all(&bytes).is_err() { record = None; }
+                    }
                     // Waits for the engine rather than drop a frame.
                     if feed {
                         rt.block_on(crate::ws::forward_audio_lossless(&app, bytes::Bytes::from(bytes)));
                     }
                     frames += 1;
                     // The page's meters and silence watch, about six times a second.
-                    if frames % 3 == 0 {
+                    if frames.is_multiple_of(3) {
                         remember_gain(&name, level.gain);
                         app.hub.broadcast(json!({ "type": "input-level", "peak": peak, "clipped": clipped, "gain": level.gain, "device": name }));
                     }

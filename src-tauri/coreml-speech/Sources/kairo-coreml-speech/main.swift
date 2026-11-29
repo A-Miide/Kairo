@@ -25,8 +25,14 @@ import Foundation
 let sampleRate = 16_000.0
 /// The recogniser restarts its context at a pause once this many words are in it.
 let resetAfterWords = 300
+/// Stalls decoded again on the side (`Transcriber.side`); KAIRO_RECOVER_STALLS=0 turns it off, for measuring.
+let recoverStalls = ProcessInfo.processInfo.environment["KAIRO_RECOVER_STALLS"] != "0"
+/// KAIRO_DEBUG_GAPS=1: each stall and what was found in it, on standard error.
+let debugGaps = ProcessInfo.processInfo.environment["KAIRO_DEBUG_GAPS"] == "1"
 /// An utterance ends after this long with no new word (offline.rs UTTERANCE_END_SECS).
 let utteranceEndSecs = 1.2
+/// No word for this long while the audio is speech: a stall, decoded again on the side once words come.
+let stallSecs = 0.8
 /// Taken off the "nothing said" score at every decoding step, as the ONNX engine does (offline.rs
 /// BLANK_PENALTY; FluidAudio patched for it, patches/fluidaudio-blank-penalty.patch). Without it
 /// this recogniser heard a short word after a pause as silence ("in Psalm eighty two verse six"
@@ -92,6 +98,32 @@ enum Heard {
     }
 }
 
+/// Each 20 ms frame's level in dBFS.
+func frameLevels(_ samples: ArraySlice<Float>) -> [Float] {
+    let frame = Int(sampleRate) / 50
+    var out: [Float] = []
+    var i = samples.startIndex
+    while i + frame <= samples.endIndex {
+        var sum: Float = 0
+        for j in i..<(i + frame) { sum += samples[j] * samples[j] }
+        out.append(10 * log10(sum / Float(frame) + 1e-12))
+        i += frame
+    }
+    return out
+}
+
+/// The share of `samples`' frames within 12 dB of the speaker's level (the loudest tenth of the 10 s before them):
+/// speech, not the music or the room under a pause. A fixed -40 dBFS took a sermon's music bed for speech at nearly
+/// every pause (1,490 times in 38 minutes of Enough is Enough).
+func speechShare(_ samples: ArraySlice<Float>, before: ArraySlice<Float>) -> Double {
+    let reference = frameLevels(before).sorted()
+    guard reference.count >= 50 else { return 0 }
+    let speaker = reference[reference.count * 9 / 10]
+    let levels = frameLevels(samples)
+    guard !levels.isEmpty else { return 0 }
+    return Double(levels.filter { $0 > max(speaker - 12, -40) }.count) / Double(levels.count)
+}
+
 /// One recognition stream: audio in, what was heard out. Unlike the ONNX engine (offline.rs) no
 /// words are locked in while a sentence runs on: this recogniser never revises a word once it has
 /// one, and its words come a chunk at a time, so locking cut sentences into pieces detection read
@@ -109,16 +141,78 @@ final class Transcriber {
     var fed = 0
     /// Tokens heard when the last utterance ended.
     var tokensAtEnd = 0
+    /// The last half minute of audio fed (for decoding again from the last word), and the sample count since the
+    /// recogniser last started over at which it begins.
+    var history: [Float] = []
+    var historyStart = 0
+    /// An utterance ended while speech went on: where its last word ended (samples since the recogniser started
+    /// over). The stretch up to the next word heard is decoded fresh once that word comes.
+    var gapFrom: Int?
+    /// Tokens and words heard when that stall began.
+    var gapTokens = 0
+    var gapWords = 0
+    /// While a stall lasts: a second decoder state, fresh from where it began, fed each new piece as it comes, and
+    /// what it has heard so far. Its words go out with the live text, so nothing found in a stall arrives late.
+    var side: NemotronSnapshot?
+    var sideText = ""
 
     init(engine: StreamingNemotronAsrManager) { self.engine = engine }
 
-    func accept(_ samples: [Float]) async throws {
-        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+    func buffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
+        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return nil }
         buf.frameLength = AVAudioFrameCount(samples.count)
         samples.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        return buf
+    }
+
+    func accept(_ samples: [Float]) async throws {
+        guard let buf = buffer(samples) else { return }
         try await engine.appendAudio(buf)
         try await engine.processBufferedAudio()
         fed += samples.count
+        if let s = side, let main = try? await engine.snapshot() {
+            await engine.restore(s)
+            try? await engine.appendAudio(buf)
+            try? await engine.processBufferedAudio()
+            sideText = await engine.getPartialTranscript()
+            side = try? await engine.snapshot()
+            await engine.restore(main)
+        }
+        if recoverStalls {
+            history.append(contentsOf: samples)
+            let keep = Int(sampleRate) * 30
+            if history.count > keep + Int(sampleRate) * 5 {
+                let drop = history.count - keep
+                history.removeFirst(drop)
+                historyStart += drop
+            }
+        }
+    }
+
+    /// The side decoder starts fresh on `samples`, the running state put back after.
+    func startSide(_ samples: [Float]) async {
+        guard let main = try? await engine.snapshot(), let buf = buffer(samples) else { return }
+        await engine.reset()
+        try? await engine.appendAudio(buf)
+        try? await engine.processBufferedAudio()
+        sideText = await engine.getPartialTranscript()
+        side = try? await engine.snapshot()
+        await engine.restore(main)
+    }
+
+    /// `samples` decoded from a fresh start on the side: the running state is saved first and put back after, so
+    /// the context the rest of the sermon is heard with is kept.
+    func decodeFresh(_ samples: [Float]) async -> String {
+        guard let saved = try? await engine.snapshot(), let buf = buffer(samples) else { return "" }
+        await engine.reset()
+        var text = ""
+        do {
+            try await engine.appendAudio(buf)
+            try await engine.processBufferedAudio()
+            text = try await engine.finish()
+        } catch {}
+        await engine.restore(saved)
+        return text
     }
 
     func words() async -> [String] {
@@ -131,6 +225,11 @@ final class Transcriber {
         fed = 0
         tokensAtEnd = 0
         lastPartial = ""
+        history = []
+        historyStart = 0
+        gapFrom = nil
+        side = nil
+        sideText = ""
     }
 
     /// Says what changed since last asked.
@@ -140,6 +239,23 @@ final class Transcriber {
         let timings = await engine.getTokenTimings()
         // What has been decoded: whole chunks only.
         let decoded = Double(fed - fed % chunkSamples) / sampleRate
+        // Speech going on where the recogniser has heard nothing for a while, mid-sentence or at its end: the running
+        // context can score real words as silence, and the same audio decoded fresh is heard ("…never recognized" |
+        // "[whom God created here in Psalm eighty two, verse six]" | "Heaven say", 24 Nov 2026). Where it begins is
+        // kept; once words come again the stretch is decoded on the side, the running context untouched (starting
+        // afresh at every end lost more words than it found).
+        if recoverStalls, gapFrom == nil, let last = timings.last, decoded - last.endTime >= stallSecs {
+            let from = min(history.count, max(0, Int(last.endTime * sampleRate) - historyStart))
+            let before = history[max(0, from - Int(sampleRate) * 10)..<from]
+            let share = history.count - from >= Int(stallSecs * sampleRate) ? speechShare(history[from...], before: before) : 0
+            if share >= 0.6 {
+                gapFrom = Int(last.endTime * sampleRate)
+                gapTokens = timings.count
+                gapWords = words.count
+                await startSide(Array(history[from...]))
+            }
+            if debugGaps { FileHandle.standardError.write("[gap] quiet from \(last.endTime)s, speech \(share) -> \(gapFrom != nil)\n".data(using: .utf8)!) }
+        }
         // Ended: 1.2 s decoded past the last word's end (ending 1.2 s after the last new word
         // instead made longer sentences, and found fewer verses: 60 against 62).
         if timings.count > tokensAtEnd, let last = timings.last, decoded - last.endTime >= utteranceEndSecs {
@@ -149,13 +265,37 @@ final class Transcriber {
             lastPartial = ""
             locked = words.count
             tokensAtEnd = timings.count
-            if words.count >= resetAfterWords { await startOver() }
+            if words.count >= resetAfterWords {
+                await startOver()
+            }
             return heard
         }
-        let live = words[locked...].joined(separator: " ")
-        guard !live.isEmpty && live != lastPartial else { return [] }
+        var recovered: [Heard] = []
+        if let g = gapFrom, timings.count > gapTokens {
+            gapFrom = nil
+            side = nil
+            sideText = ""
+            let to = Int(max(0, timings[gapTokens].startTime - 0.1) * sampleRate) - historyStart
+            let from = max(0, g - historyStart)
+            if to > from + Int(sampleRate) / 2, to <= history.count {
+                let found = await decodeFresh(Array(history[from..<to]))
+                if debugGaps { FileHandle.standardError.write("[gap] decoded \(Double(to - from) / sampleRate)s: \(found)\n".data(using: .utf8)!) }
+                if found.split(whereSeparator: \.isWhitespace).count >= 2 {
+                    // In order: the words before the stall end their sentence, then the words found in it.
+                    if gapWords > locked, gapWords <= words.count {
+                        recovered.append(.final(words[locked..<gapWords].joined(separator: " ")))
+                        locked = gapWords
+                        lastPartial = ""
+                    }
+                    recovered.append(.final(found))
+                }
+            }
+        }
+        // During a stall, the side decoder's words follow the live text, as soon as it hears them.
+        let live = (words[locked...] + (sideText.isEmpty ? [] : [sideText])).joined(separator: " ")
+        guard !live.isEmpty && live != lastPartial else { return recovered }
         lastPartial = live
-        return [.interim(live)]
+        return recovered + [.interim(live)]
     }
 
     /// Recognition fell behind and the waiting audio was dropped: what was heard so far ends as a
@@ -216,9 +356,15 @@ final class Inbox: @unchecked Sendable {
 func readExactly(_ n: Int) -> Data? {
     var data = Data()
     while data.count < n {
-        let chunk = FileHandle.standardInput.readData(ofLength: n - data.count)
-        if chunk.isEmpty { return nil }
-        data.append(chunk)
+        // readData hands back autoreleased memory, and the reader thread has no pool of its own to free it: every
+        // piece of audio read was kept for the whole session (about 15 MB a minute live, 25 Nov 2026).
+        let more = autoreleasepool { () -> Bool in
+            let chunk = FileHandle.standardInput.readData(ofLength: n - data.count)
+            if chunk.isEmpty { return false }
+            data.append(chunk)
+            return true
+        }
+        if !more { return nil }
     }
     return data
 }

@@ -9,5 +9,9 @@ fn main() {
     if let Some(code) = kairo_server::offline::worker_main() {
         std::process::exit(code);
     }
+    // Started by an AI assistant as its connection to Kairo (`--mcp-stdio`, kairo-server mcp.rs): be only that.
+    if let Some(code) = kairo_server::mcp::stdio_main() {
+        std::process::exit(code);
+    }
     kairo_lib::run();
 }

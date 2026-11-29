@@ -19,6 +19,8 @@ use crate::reference::{book_mentions, Citation, Verses};
 pub const PREV_FINAL_JOIN_WINDOW_MS: u64 = 8_000;
 /// How long a cited numbered book ("First John") claims its bare name.
 const SIBLING_CONTEXT_MS: u64 = 120_000;
+/// The longest range into a later chapter taken as cited; longer is read as the first chapter's part.
+const CROSS_CHAPTER_MAX_VERSES: usize = 60;
 /// A citation split by a pause is joined with at most this many words heard before it.
 const JOIN_WORDS: usize = 24;
 /// An unfinished interim citation acts only when parsed identically this recently.
@@ -59,6 +61,9 @@ const DANGLING: &[&str] = &["and", "to", "through", "verse", "verses"];
 /// Spoken numbers whose sound can still grow into a longer one (four → fourteen, forty).
 const GROWABLE: &[i64] = &[4, 6, 7, 8, 9, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const RECENT_TEXT_WORDS: usize = 60;
+
+/// A citation held back for its book is remembered this long, to say where it was said when it goes up.
+const CITED_HEARD_MS: u64 = 30_000;
 
 /// A citation, and whether the choice among its books is still open.
 #[derive(Clone, Debug)]
@@ -217,6 +222,18 @@ pub(crate) struct CitationState {
     decided: Vec<RestatedDecided>,
     seq: u32,
     pub(crate) bare: Option<BareCitation>,
+    pub(crate) book_verse: Option<BookVerse>,
+}
+
+/// "Philippians [two, misheard] verse ten": a book and a verse heard, the chapter lost. The words said next pick
+/// the chapter among that book's (dev build, 24 Nov 2026: "Philippians over verse ten … in my name Jesus … every
+/// knee" took the chapter of the reading before, Genesis 1).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BookVerse {
+    book: Book,
+    verse: u16,
+    at: u64,
+    words_from: u64,
 }
 
 /// "17 verse seven to eight" with no book heard (dropped, or misheard): the
@@ -232,6 +249,8 @@ pub(crate) struct BareCitation {
     resolved: Option<VerseId>,
     /// Sentences of later speech already tried for the quote the numbers are followed by.
     fit_tries: u8,
+    /// Where in the word buffer the words after the numbers begin: each try reads all of them so far.
+    words_from: u64,
 }
 
 const BARE_CITATION_MS: u64 = 30_000;
@@ -245,6 +264,10 @@ const BARE_FIT_ALONE_MIN_IDF: f32 = 12.0;
 const BARE_FIT_ALONE_MARGIN: f32 = 1.5;
 /// …and at least this many different words of the verse.
 const BARE_FIT_ALONE_MIN_WORDS: usize = 3;
+/// …or, standing this far clear of every other book's verse at those numbers, the plain minimum weight: "[First
+/// John] four verse four … who is in you is greater than the devils in the world" fit 1 John 4:4 at 9.9 and the
+/// next book at 3.2 in the BSB, and went up late or not at all (dev build, 24 Nov 2026).
+const BARE_FIT_CLEAR_MARGIN: f32 = 3.0;
 /// How much of the speech after the numbers is read to pick the book: a few seconds of quote, not half a minute
 /// of preaching (some verse 1:13 somewhere fits that).
 const BARE_FIT_WORDS: usize = 20;
@@ -366,7 +389,16 @@ impl Engine {
             Verses::Spans(s) => s.clone(),
         };
         let ch = n16(c.chapter);
-        spans.iter().flat_map(|&(a, b)| (a..=b.min(a.saturating_add(200))).filter_map(move |v| self.k.id(VerseRef::new(c.book, ch, n16(v))))).collect()
+        let mut out: Vec<VerseId> = spans.iter().flat_map(|&(a, b)| (a..=b.min(a.saturating_add(200))).filter_map(move |v| self.k.id(VerseRef::new(c.book, ch, n16(v))))).collect();
+        // A range into a later chapter ("Romans 8:28 to 9:5") runs on through the verses between.
+        if let (Some((end_chapter, end_verse)), Some(&first)) = (c.through, out.first()) {
+            if let Some(end) = self.k.id(VerseRef::new(c.book, n16(end_chapter), n16(end_verse))) {
+                if end.0 > first.0 && ((end.0 - first.0) as usize) < CROSS_CHAPTER_MAX_VERSES {
+                    out = (first.0..=end.0).map(VerseId).collect();
+                }
+            }
+        }
+        out
     }
 
     pub(crate) fn process_references(&mut self, text: &str, is_final: bool, now: u64) -> bool {
@@ -439,7 +471,23 @@ impl Engine {
         });
         let text = self.cfg.learned.books_put_back(&text);
         let text = PSALM_HEARD.replace_all(&text, |c: &regex::Captures| format!("Psalm {} verse {}", digits(&c[1]), digits(&c[2])));
-        self.k.parser(self.cfg.lang).parse_all(&text, self.active(now))
+        let active = self.active(now);
+        let parser = self.k.parser(self.cfg.lang);
+        let parsed = parser.parse_all(&text, active);
+        // A chapter that was only named (heard in the interim of this same line) is not a passage being read, so "N and M"
+        // after it is the chapter's verse, not a second verse: "Isaiah forty five", then "and nineteen", is Isaiah 45:19.
+        if let (Some(b), Some(c)) = (active.book, active.chapter) {
+            let chapter_only = parsed.iter().any(|x| x.book == b && x.chapter == c && matches!(x.verses, Verses::Chapter));
+            let verses_heard = self.sermon.iter().any(|e| e.book == b && e.chapter == Some(n16(c)) && e.verse.is_some())
+                || self.screen.up.is_some_and(|(u, _)| (self.r(u).book, u32::from(self.r(u).chapter)) == (b, c));
+            if chapter_only && !verses_heard {
+                let named_only = parser.parse_all(&text, crate::reference::Active { book: Some(b), chapter: None });
+                if named_only.iter().any(|x| x.book == b && x.chapter == c && !matches!(x.verses, Verses::Chapter)) {
+                    return named_only;
+                }
+            }
+        }
+        parsed
     }
 
     fn references(&mut self, text: &str, is_final: bool, sent_from_interim: &HashSet<VerseId>, now: u64) -> bool {
@@ -524,6 +572,10 @@ impl Engine {
         if refs.is_empty() {
             return held || self.no_citation(text, is_final, now);
         }
+        if is_final {
+            self.retry_bare_fit(now, true);
+            self.try_book_verse(now);
+        }
 
         let cited_now: HashSet<VerseId> = refs
             .iter()
@@ -572,6 +624,7 @@ impl Engine {
             self.passing = passing;
 
             let mut verses = self.citation_verses(&c);
+            let mut guessed = false;
             if verses.is_empty() {
                 if let Verses::One(v) = c.verses {
                     // A verse the chapter doesn't have: the chapter's verse that fits
@@ -580,6 +633,7 @@ impl Engine {
                     if self.k.shape.chapters(book) != 1 {
                         if let Some(found) = self.pick_chapter_verse_by_idf(book, chapter, &self.t.last_words(RECENT_TEXT_WORDS)) {
                             verses = vec![found];
+                            guessed = true;
                         }
                     }
                     // Else a book that sounds like it has that verse: offered only.
@@ -592,6 +646,11 @@ impl Engine {
                 }
             }
             if verses.is_empty() {
+                continue;
+            }
+            // Not the verse said, only one the words fit: offered, never sent.
+            if guessed {
+                self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(Hold::ChapterPickUnsure), now);
                 continue;
             }
 
@@ -626,6 +685,11 @@ impl Engine {
                 }
             } else {
                 // Never sent: every reading is offered for the operator to pick.
+                let words_end = self.t.words.end();
+                self.screen.cited_heard.retain(|_, (at, _)| now.saturating_sub(*at) < CITED_HEARD_MS);
+                for v in &verses {
+                    self.screen.cited_heard.entry(*v).or_insert((now, words_end));
+                }
                 self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(Hold::AmbiguousCitation), now);
                 continue;
             }
@@ -658,6 +722,9 @@ impl Engine {
                         }
                     }
                 }
+                if verses.len() == 1 && self.rehears_namesake(verses[0], now) {
+                    continue;
+                }
                 // Called in the same breath as the verse up: it waits for its reading (called.rs).
                 if verses.len() == 1 && self.called_with_another(verses[0], text, now) {
                     self.wait_called(verses[0], now);
@@ -681,6 +748,9 @@ impl Engine {
                     kr.book == tr.book && kr.chapter != tr.chapter && !cited_now.contains(k)
                 });
                 if rehears {
+                    continue;
+                }
+                if verses.len() == 1 && self.rehears_namesake(top, now) {
                     continue;
                 }
                 if verses.len() == 1 && self.called_with_another(top, text, now) {
@@ -833,12 +903,29 @@ impl Engine {
             self.cites.bare = None;
             return shown;
         }
+        let ids: Vec<VerseId> = Book::all().filter_map(|book| self.k.id(VerseRef::new(book, b.chapter, b.from))).collect();
+        let (best, second) = match self.fit_words(&ids, spoken) {
+            Ok(best) => best,
+            Err(Some((best, w, second))) => {
+                self.note(|e| format!("{}:{} without a book: the words after it fit {} at {w:.1}, the next at {second:.1}: not enough to name the book", b.chapter, b.from, e.label(best)));
+                return None;
+            }
+            Err(None) => return None,
+        };
+        let _ = second;
+        let book = self.r(best).book;
+        self.bare_put_up(b, book, Some(best), "the words after the numbers", now)
+    }
+
+    /// Which of `ids` the words in `spoken` pick, by the weight of each verse's distinct words said: the best
+    /// and the next best weight. Err with them when the pick isn't clear enough to send.
+    fn fit_words(&self, ids: &[VerseId], spoken: &str) -> Result<(VerseId, f32), Option<(VerseId, f32, f32)>> {
         let said: HashSet<String> = super::evidence::evidence_words(spoken);
         // Each distinct word of a verse counts once: "world" and "God" twice over made James 4:4 fit a sentence about
         // the church and the world.
-        let mut rows: Vec<(VerseId, f32, usize)> = Book::all()
-            .filter_map(|book| self.k.id(VerseRef::new(book, b.chapter, b.from)))
-            .map(|id| {
+        let mut rows: Vec<(VerseId, f32, usize)> = ids
+            .iter()
+            .map(|&id| {
                 let mut seen = HashSet::new();
                 let (mut w, mut n) = (0.0_f32, 0);
                 for word in super::evidence::meaningful_words(self.verse_text(id)) {
@@ -852,13 +939,57 @@ impl Engine {
             })
             .collect();
         rows.sort_by(|x, y| y.1.total_cmp(&x.1));
-        let (best, second) = (rows.first()?, rows.get(1).map_or(0.0, |r| r.1));
-        if best.2 < BARE_FIT_ALONE_MIN_WORDS || best.1 < BARE_FIT_ALONE_MIN_IDF || best.1 < second * BARE_FIT_ALONE_MARGIN {
-            self.note(|e| format!("{}:{} without a book: the words after it fit {} at {:.1}, the next at {:.1}: not enough to name the book", b.chapter, b.from, e.label(best.0), best.1, second));
-            return None;
+        let Some(&(best, w, n)) = rows.first() else { return Err(None) };
+        let second = rows.get(1).map_or(0.0, |r| r.1);
+        // Clear of every other: two of its words are enough ("greater" and "world" are all "who is in you is greater
+        // than the devils in the world" shares with 1 John 4:4, 9.9 against 3.2; 21:01 run, 24 Nov 2026).
+        let clear = n >= 2 && w >= BARE_FIT_MIN_IDF && w >= second * BARE_FIT_CLEAR_MARGIN;
+        if !clear && (n < BARE_FIT_ALONE_MIN_WORDS || w < BARE_FIT_ALONE_MIN_IDF || w < second * BARE_FIT_ALONE_MARGIN) {
+            return Err(Some((best, w, second)));
         }
-        let book = self.r(best.0).book;
-        self.bare_put_up(b, book, Some(best.0), "the words after the numbers", now)
+        Ok((best, second))
+    }
+
+    /// A book named just before "verse N" with no chapter between ("Philippians over verse ten"), another book than the
+    /// reading in play: the verse waits for the words said next to pick its chapter. True when it does.
+    pub(crate) fn book_named_without_chapter(&mut self, text: &str, now: u64) -> bool {
+        let w = tokens(text);
+        let Some(i) = w.iter().rposition(|t| t == "verse" || t == "verses") else { return false };
+        let refs: Vec<&str> = w.iter().map(String::as_str).collect();
+        let Some(n) = super::super::reference::numbers::consume_number(&refs, i + 1, Some(176)) else { return false };
+        let before = w[i.saturating_sub(3)..i].join(" ");
+        let Some(&book) = book_mentions(&before, self.k.books, self.cfg.lang).last() else { return false };
+        // A number between the book and "verse" is its chapter: an ordinary citation.
+        if w[i.saturating_sub(3)..i].iter().any(|t| t.chars().all(|c| c.is_ascii_digit())) || self.verse_call_context(now).book == Some(book) {
+            return false;
+        }
+        let verse = n16(n.value as u32);
+        if !self.cites.book_verse.is_some_and(|b| b.book == book && b.verse == verse && now.saturating_sub(b.at) < BARE_CITATION_MS) {
+            let after = w.len().saturating_sub(i + 1 + n.consumed) as u64;
+            let words_from = self.t.words.end().saturating_sub(after).max(self.t.words.start());
+            self.cites.book_verse = Some(BookVerse { book, verse, at: now, words_from });
+            self.note(|_| format!("{} verse {verse} named without its chapter: waiting for the words that follow", book.name()));
+        }
+        self.try_book_verse(now);
+        true
+    }
+
+    /// The words said since a book's "verse N" pick its chapter.
+    pub(crate) fn try_book_verse(&mut self, now: u64) {
+        let Some(b) = self.cites.book_verse.filter(|b| now.saturating_sub(b.at) < BARE_CITATION_MS) else { return };
+        let quote = tokens(&self.t.words.text(b.words_from..self.t.words.end())).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
+        if quote.split_whitespace().count() < BARE_FIT_ALONE_MIN_WORDS {
+            return;
+        }
+        let ids: Vec<VerseId> = (1..=self.k.corpus.chapter_count(b.book)).filter_map(|c| self.k.id(VerseRef::new(b.book, c, b.verse))).collect();
+        let Ok((v, _)) = self.fit_words(&ids, &quote) else { return };
+        self.cites.book_verse = None;
+        let r = self.r(v);
+        self.note(|_| format!("the words after the verse number quote {} {}:{}, named without its chapter", r.book.name(), r.chapter, r.verse));
+        self.set_soft_range(v, now);
+        self.note_cited(r.book, Some(r.chapter), Some(r.verse), true, now);
+        self.reading.update(r.book, Some(r.chapter as u32), now);
+        self.decide(Candidate::new(vec![v], Method::Direct, 1.0, Target::Screen), now);
     }
 
     /// Puts up the verses at a bare citation's numbers in `book`.
@@ -882,28 +1013,72 @@ impl Engine {
         Some(Candidate::new(verses, Method::Direct, 1.0, Target::Screen))
     }
 
+    /// Numbers said without a book still waiting: tried again on every word said since them, up to the quote's
+    /// length. Also before a final's own citations go up, so the verse goes up in the order said.
+    /// `counts`: a final's try, of which there are `BARE_FIT_TRIES`; the words in progress are tried as they come
+    /// ("…two verse ten in my name Jesus" | "every knee shall do what" waited for the next final, 14 s, and went up
+    /// after the citation that followed it, dev build 24 Nov 2026).
+    pub(crate) fn retry_bare_fit(&mut self, now: u64, counts: bool) {
+        let Some(b) = self.cites.bare.filter(|b| b.resolved.is_none() && b.fit_tries < BARE_FIT_TRIES && now.saturating_sub(b.at) < BARE_CITATION_MS) else { return };
+        // Another citation went up since the numbers: the preacher moved on, and these going up now would go back.
+        if self.screen.last_citation_at > b.at {
+            self.cites.bare = None;
+            return;
+        }
+        // The numbers came at the end of a sentence, or the recogniser split the quote off: every word said
+        // since the numbers, up to the quote's length. "…four verse four says who" | "is in you is greater
+        // than the devils in the world" was tried on "says who", then on a later sentence about something
+        // else (Mac engine, dev build, 24 Nov 2026).
+        let quote = tokens(&self.t.words.text(b.words_from..self.t.words.end())).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
+        if quote.split_whitespace().count() >= BARE_FIT_MIN_WORDS {
+            if counts {
+                if let Some(b) = self.cites.bare.as_mut() { b.fit_tries += 1; }
+            }
+            if let Some(cited) = self.bare_fit(&quote, now) {
+                self.decide(cited, now);
+                // Cited back where the numbers were said, not now: a verse cited after the preacher spoke about
+                // this one isn't "called with" it (called.rs).
+                if let Some((v, at, _)) = self.screen.last_citation.filter(|(_, at, _)| *at == now) {
+                    self.screen.last_citation = Some((v, at, b.words_from));
+                }
+            }
+        }
+    }
+
     fn no_citation(&mut self, text: &str, is_final: bool, now: u64) -> bool {
         if is_final {
             // Split over two finals: "chapter seven verse" | "twenty two is" (Oyedepo, dev build).
             let prev = self.t.finals.len().checked_sub(2).and_then(|i| self.t.finals.get(i)).filter(|f| now.saturating_sub(f.at) < PREV_FINAL_JOIN_WINDOW_MS && bare_citation(&f.text).is_none());
             let found = bare_citation_at(text).or_else(|| prev.and_then(|p| bare_citation_at(&format!("{} {text}", p.text))));
             if let Some(((chapter, from, to), after)) = found {
-                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0 });
+                let words_from = self.t.words.end().saturating_sub(tokens(&after).len() as u64).max(self.t.words.start());
+                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from });
                 self.note(|_| format!("chapter {chapter} verses {from}–{to} cited without a book"));
                 // The quote is the rest of the sentence the numbers are in.
                 let quote = text.split(['.', '?', '!']).find_map(|sentence| bare_citation_at(sentence).map(|(_, a)| a)).unwrap_or(after);
                 if let Some(cited) = self.bare_fit(&quote, now) {
                     self.decide(cited, now);
                 }
-            } else if let Some(b) = self.cites.bare.filter(|b| b.resolved.is_none() && b.fit_tries < BARE_FIT_TRIES && now.saturating_sub(b.at) < BARE_CITATION_MS) {
-                // The numbers came at the end of a sentence and the quote follows in the next: its first sentence.
-                let quote = tokens(text.split(['.', '?', '!']).next().unwrap_or("")).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
-                if quote.split_whitespace().count() >= BARE_FIT_MIN_WORDS {
-                    if let Some(b) = self.cites.bare.as_mut() { b.fit_tries += 1; }
-                    if let Some(cited) = self.bare_fit(&quote, now) {
-                        self.decide(cited, now);
-                    }
-                }
+            } else {
+                self.retry_bare_fit(now, true);
+            }
+            self.try_book_verse(now);
+        } else if let Some(((chapter, from, to), after)) = bare_citation_at(text).filter(|(_, after)| !after.trim().is_empty()) {
+            // The live words too: the Mac engine can run a sentence on for a minute, and "[Philippians, misheard] two
+            // verse ten … every knee" waited for its final until Jeremiah 17 was up (dev build, 24 Nov 2026). Once per
+            // numbers; the words after them are tried as they come (retry_bare_fit).
+            let fresh = self.cites.bare.is_some_and(|b| (b.chapter, b.from, b.to) == (chapter, from, to) && now.saturating_sub(b.at) < BARE_CITATION_MS);
+            let words_from = self.t.words.end().saturating_sub(tokens(&after).len() as u64).max(self.t.words.start());
+            // A book named just before the numbers (the sentence before, the recogniser's cut between): its citation,
+            // not numbers without a book. "…in Revelations chapter" | "five verse twenty" held Revelation 5:12 read
+            // next for half a minute (church PC, 22 Nov 2026).
+            let lead = self.t.words.text(words_from.saturating_sub(12).max(self.t.words.start())..words_from);
+            let lead: Vec<String> = tokens(&lead);
+            let named_before = !book_mentions(&lead[lead.len().saturating_sub(8)..].join(" "), self.k.books, self.cfg.lang).is_empty();
+            if !fresh && !named_before {
+                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from });
+                self.note(|_| format!("chapter {chapter} verses {from}–{to} cited without a book (live words)"));
+                self.retry_bare_fit(now, false);
             }
         }
         let books = book_mentions(text, self.k.books, self.cfg.lang);
@@ -952,7 +1127,17 @@ impl Engine {
             Some((v, explicit)) => self.send_chapter_keyword(pending.book, pending.chapter as u32, v, explicit, now),
             None => {
                 // Earlier words keep favouring the verse they were said about; the newest alone may name another.
-                let latest = format!("{} {} {text}", pending.book.name(), pending.chapter);
+                // Only words said since the chapter was named: a final can arrive late with words from before
+                // it. "…like a tree planted by the rivers… you will never" came after "Psalm one twent[y five]"
+                // was heard, and put Psalm 1:3 up on words said of Jeremiah 17:8, the verse up (dev build,
+                // 24 Nov 2026).
+                let newest = text_after_book_mention(text, pending.book, pending.chapter as u32);
+                let (heard, said) = (super::evidence::plain_tokens(&since), super::evidence::plain_tokens(&newest));
+                if said.is_empty() || !heard.ends_with(&said) {
+                    self.note(|_| format!("chapter {} of {} still waiting; no verse stands out from «{accumulated}»", pending.chapter, pending.book.name()));
+                    return false;
+                }
+                let latest = format!("{} {} {newest}", pending.book.name(), pending.chapter);
                 if let Some((v, explicit)) = self.chapter_by_keywords(pending.book, pending.chapter as u32, &latest) {
                     return self.send_chapter_keyword(pending.book, pending.chapter as u32, v, explicit, now);
                 }
@@ -1191,9 +1376,11 @@ impl Engine {
         let chapter_words: Vec<HashSet<String>> = (1..=self.k.corpus.verse_count(book, n16(chapter)).unwrap_or(0))
             .filter_map(|n| self.k.id(VerseRef::new(book, n16(chapter), n)))
             .filter(|id| *id != v)
-            .map(|id| super::evidence::meaningful_words(self.verse_text(id)).iter().map(|w| super::evidence::stem_lite(w)).collect())
+            .map(|id| super::evidence::meaningful_words(&self.every_wording(id)).iter().map(|w| super::evidence::stem_lite(w)).collect())
             .collect();
-        let identifying = super::evidence::meaningful_words(self.verse_text(v)).iter().any(|w| {
+        // In every wording loaded: "Proverbs eighteen … run to me and they are safe" is 18:10 in the BSB and NIV
+        // ("the righteous run to it"); the KJV's "runneth" left it only offered (dev build, 24 Nov 2026).
+        let identifying = super::evidence::meaningful_words(&self.every_wording(v)).iter().any(|w| {
             let idf = self.k.lexicon.idf_of(w);
             let stem = super::evidence::stem_lite(w);
             let elsewhere = chapter_words.iter().filter(|ws| ws.contains(&stem)).count();
@@ -1201,6 +1388,11 @@ impl Engine {
                 && said.get(&stem).is_some_and(|&spoken| (if spoken > 0.0 { idf.min(spoken) } else { idf }) >= CHAPTER_PICK_SEND_MIN_IDF)
         });
         Some((v, identifying))
+    }
+
+    /// A verse in the KJV and every other wording loaded, one after another.
+    pub(crate) fn every_wording(&self, v: VerseId) -> String {
+        std::iter::once(self.match_text(v)).chain(self.k.lexicon.others().iter().filter_map(|o| o.text(v)).map(str::to_string)).collect::<Vec<_>>().join(" ")
     }
 
     /// The chapter's verse sharing clearly the most identifying words with `text`.
@@ -1224,7 +1416,28 @@ impl Engine {
                 out.push(Cite { c, unresolved: false });
                 continue;
             }
-            let group: Vec<Book> = std::iter::once(c.book).chain(c.alternatives.iter().copied()).collect();
+            let mut group: Vec<Book> = std::iter::once(c.book).chain(c.alternatives.iter().copied()).collect();
+            // The books that have this chapter and verse: "the Apostle Peter, chapter five and verse eight" is 1 Peter 5:8,
+            // since 2 Peter has three chapters (church PC dev run, 26 Nov 2026). One book left settles it; several shrink the
+            // offer to those.
+            let verse = first_verse(&c);
+            let exists = |b: &Book| self.k.corpus.verse_count(*b, c.chapter as u16).is_some_and(|n| verse.is_none_or(|v| v >= 1 && v <= n as u32));
+            let real: Vec<Book> = group.iter().copied().filter(exists).collect();
+            // Only among books that share the name word ("Peter": 1 and 2 Peter). A book that merely sounds like the one heard
+            // (James for Joshua) is still a guess, offered and not sent (audit_wrong_sends).
+            let name_word = |b: &Book| b.name().to_lowercase().split(' ').next_back().unwrap_or("").to_string();
+            let numbered_siblings = group.iter().all(|b| name_word(b) == name_word(&group[0]));
+            if !numbered_siblings {
+                // fall through to the sound-alike handling below
+            } else if let [only] = real.as_slice() {
+                c.book = *only;
+                c.alternatives.clear();
+                out.push(Cite { c, unresolved: false });
+                continue;
+            }
+            if numbered_siblings && !real.is_empty() && real.len() < group.len() {
+                group = real;
+            }
             let word = c.book.name().to_lowercase().split(' ').next_back().unwrap_or("").to_string();
             let said = self.ordinal_said_before(&word, c.chapter);
             let ordinal = said.and_then(|n| group.iter().copied().find(|b| b.name().starts_with(&format!("{n} "))));

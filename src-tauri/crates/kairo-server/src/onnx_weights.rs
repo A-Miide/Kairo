@@ -475,8 +475,7 @@ mod tests {
         put_varint(&mut model, 8);
         put_bytes(&mut model, 7, &graph);
 
-        let dir = std::env::temp_dir().join(format!("kairo-onnx-weights-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::util::test_util::temp_dir("onnx-weights");
         let path = dir.join("encoder.int8.onnx");
         std::fs::write(&path, &model).unwrap();
         externalize(&path).unwrap();
@@ -572,6 +571,8 @@ impl PrepackLock {
 
 impl Drop for PrepackLock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if let Err(e) = std::fs::remove_file(&self.0) {
+            eprintln!("[Offline] {} couldn't be removed; the next prepare waits until it is stale: {e}", self.0.display());
+        }
     }
 }

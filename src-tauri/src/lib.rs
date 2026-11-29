@@ -397,6 +397,24 @@ fn generate_auth_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// The capability files (capabilities/*.json) grant nothing on their own
+/// (`"local": false`, no origin): the server's port is only known at run time,
+/// and a static file could only allow every local port. Each is granted here
+/// to this run's own server origin and no other page.
+const SERVER_CAPABILITIES: [&str; 2] = [
+    include_str!("../capabilities/main.json"),
+    include_str!("../capabilities/display.json"),
+];
+
+fn server_capability(file: &str, port: u16) -> String {
+    let mut cap: serde_json::Value = serde_json::from_str(file).expect("bundled capability is valid JSON");
+    let id = cap["identifier"].as_str().unwrap_or("kairo").to_string();
+    cap["identifier"] = format!("{id}-server").into();
+    cap["local"] = false.into();
+    cap["remote"] = serde_json::json!({ "urls": [format!("http://127.0.0.1:{port}")] });
+    cap.to_string()
+}
+
 // Output Looks: multiple independent named NDI/Syphon outputs (e.g. "Stage"
 // AND "NDI Output" as separate senders at once) rather than one fixed
 // sender each — one list of every output, like
@@ -1462,6 +1480,11 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
+            let port = app.state::<ServerConfig>().port;
+            for cap in SERVER_CAPABILITIES {
+                app.add_capability(server_capability(cap, port))?;
+            }
+
             // Owner: "can we remove this splash?" — the dedicated splash
             // window (branded loading screen shown while the Node sidecar
             // boots, ~2-4s cold start) is gone. The main window already only
@@ -1641,4 +1664,27 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::utils::acl::{capability::CapabilityFile, RemoteUrlPattern};
+
+    #[test]
+    fn capabilities_reach_only_this_runs_server() {
+        for file in SERVER_CAPABILITIES {
+            let cap = match server_capability(file, 7801).parse::<CapabilityFile>().unwrap() {
+                CapabilityFile::Capability(c) => c,
+                _ => panic!("expected one capability"),
+            };
+            assert!(!cap.local);
+            let urls = cap.remote.unwrap().urls;
+            assert_eq!(urls.len(), 1);
+            let pattern: RemoteUrlPattern = urls[0].parse().unwrap();
+            assert!(pattern.test(&"http://127.0.0.1:7801/display.html?output=a".parse().unwrap()));
+            assert!(!pattern.test(&"http://127.0.0.1:7777/".parse().unwrap()));
+            assert!(!pattern.test(&"http://localhost:7801/".parse().unwrap()));
+        }
+    }
 }

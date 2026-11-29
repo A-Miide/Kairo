@@ -68,7 +68,7 @@ pub async fn install(app: &Shared, progress: &crate::installer::Progress) -> Res
         let _ = tokio::fs::remove_dir_all(&staging).await;
         return Err("The meaning model's files were missing after unpacking. Nothing was installed.".into());
     }
-    let _ = std::fs::write(staging.join(".kairo-model-version"), version);
+    crate::installer::mark_version(&staging, version);
     let _ = tokio::fs::remove_dir_all(&final_dir).await;
     tokio::fs::rename(&staging, &final_dir).await.map_err(|e| e.to_string())?;
     let _ = progress.send(json!({ "phase": "done", "already": false }));

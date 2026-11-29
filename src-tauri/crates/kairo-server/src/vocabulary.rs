@@ -97,10 +97,14 @@ fn with_learned<T>(app: &Shared, f: impl FnOnce(&mut Learned) -> T) -> T {
     let mut guard = LEARNED.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.cfg.app_data_dir.join(LEARNED_FILE);
     if guard.as_ref().is_none_or(|l| l.path != path) {
-        let terms = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        *guard = Some(Learned { path, terms, dirty: false, saved_at: Instant::now() });
+        *guard = Some(Learned { terms: load(&path), path, dirty: false, saved_at: Instant::now() });
     }
     f(guard.as_mut().expect("loaded above"))
+}
+
+/// The learned names; a damaged file is read from its backup (util::read_store).
+fn load(path: &std::path::Path) -> HashMap<String, Seen> {
+    crate::util::read_store(path, |b| serde_json::from_slice(b).ok()).unwrap_or_default()
 }
 
 fn save(l: &mut Learned) {
@@ -108,9 +112,9 @@ fn save(l: &mut Learned) {
         return;
     }
     if let Ok(json) = serde_json::to_vec(&l.terms) {
-        let tmp = l.path.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &l.path).is_ok() {
-            l.dirty = false;
+        match crate::util::write_atomic(&l.path, &json) {
+            Ok(()) => l.dirty = false,
+            Err(e) => eprintln!("[Vocabulary] Save failed ({}): {e}", l.path.display()),
         }
     }
     l.saved_at = Instant::now();
@@ -225,7 +229,25 @@ use crate::util::epoch_ms as now_ms;
 
 #[cfg(test)]
 mod tests {
-    use super::names_in;
+    use super::*;
+
+    #[test]
+    fn learned_names_survive_a_damaged_file() {
+        let path = crate::util::test_util::temp_dir("vocab").join(LEARNED_FILE);
+        let mut l = Learned { path: path.clone(), terms: HashMap::new(), dirty: true, saved_at: Instant::now() };
+        l.terms.insert("Mensah".into(), Seen { count: 3, services: 2, last_service: 1 });
+        save(&mut l);
+        assert!(!l.dirty);
+        l.terms.insert("Kumasi".into(), Seen::default());
+        l.dirty = true;
+        save(&mut l);
+        assert_eq!(load(&path).len(), 2);
+        std::fs::write(&path, b"{\"Mens").unwrap();
+        let back = load(&path);
+        assert_eq!(back.len(), 1, "the backup, not an empty list");
+        assert_eq!(back["Mensah"].services, 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 
     #[test]
     fn names_are_mid_sentence_capitals_the_bible_does_not_use() {

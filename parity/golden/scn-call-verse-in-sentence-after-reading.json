@@ -1,0 +1,94 @@
+{
+ "source": "scn-call-verse-in-sentence-after-reading",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "John chapter three verse sixteen",
+   "audioMs": 0
+  },
+  {
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life",
+   "audioMs": 2900
+  },
+  {
+   "text": "and verse seventeen says that God sent not his Son into the world to condemn the world",
+   "audioMs": 13800
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "John chapter three verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "John chapter three verse sixteen",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "and verse seventeen says",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and verse seventeen says that God sent not",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and verse seventeen says that God sent not his Son into the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and verse seventeen says that God sent not his Son into the world to condemn the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and verse seventeen says that God sent not his Son into the world to condemn the world",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

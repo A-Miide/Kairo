@@ -1,0 +1,418 @@
+//! Which slide is being spoken? The same detector engine that finds verses finds slides, from the playlists the page hands it.
+//!
+//! Two jobs, both moved here from the page (`src/slide_finder.js`, `src/content_lookup.js`) so the same audio gives the same
+//! offers on every device and a recorded service replays to the same ones:
+//!
+//! - the **slide finder**: every slide of every deck (and every song title) is indexed by its own distinctive words, and a slide whose
+//!   words are clearly being said, with a clear lead over the next, held for a moment, is found. Never more than once per two minutes.
+//! - the **deck lookup**: the opening of a staged deck is heard, and the deck is brought up.
+//!
+//! Whether a found slide is only offered or put up by itself (the file's Auto-Deploy switch, the master switch, a verse just up, the cooldown)
+//! is the page's business: the engine says what was found, and whether the file was armed.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::songs::{key, tokenize_keys};
+
+/// Two keys match if equal, or one is a prefix of the other and the shorter is at least 4 characters ("believ"/"believed").
+fn key_match(a: &str, b: &str) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    let (s, l) = if a.chars().count() <= b.chars().count() { (a, b) } else { (b, a) };
+    s.chars().count() >= 4 && l.starts_with(s)
+}
+
+/// A slide, or a song's title, as the page hands it over.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SlideEntry {
+    /// The page's own name for this slide: sent back when it is found.
+    pub key: String,
+    /// The file's Auto-Deploy switch is on.
+    #[serde(default)]
+    pub auto: bool,
+    /// A song or hymn, found by its title being said.
+    #[serde(default)]
+    pub song: bool,
+    /// The deck or song the slide belongs to: the live one is not offered (it is followed, not found).
+    #[serde(default)]
+    pub item: String,
+    pub text: String,
+}
+
+/// A staged deck, found by its opening being said.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DeckEntry {
+    pub id: String,
+    pub opening: String,
+}
+
+/// A slide found.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct SlideOffer {
+    pub key: String,
+    /// Sent by itself only when it is the one armed slide that clearly won.
+    pub auto: bool,
+    /// Armed slides that could not be told apart are offered together.
+    pub ambiguous: bool,
+    pub confidence: f64,
+}
+
+/// A deck found by its opening.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct DeckFound {
+    pub id: String,
+    pub confidence: f64,
+}
+
+// ── the slide finder ────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug)]
+pub struct FinderConfig {
+    pub tail_words: usize,
+    pub min_keys: usize,
+    pub min_title_keys: usize,
+    pub min_hits: usize,
+    pub conf_match: f64,
+    pub lead_margin: f64,
+    pub sustain_ms: u64,
+    pub miss_grace_ms: u64,
+    pub repeat_ms: u64,
+}
+
+impl Default for FinderConfig {
+    fn default() -> Self {
+        FinderConfig { tail_words: 40, min_keys: 5, min_title_keys: 2, min_hits: 5, conf_match: 0.6, lead_margin: 1.5, sustain_ms: 1500, miss_grace_ms: 800, repeat_ms: 120_000 }
+    }
+}
+
+/// Words that say nothing about WHICH slide: function words, and what every sermon and song says anyway.
+fn stop() -> &'static HashSet<String> {
+    use std::sync::OnceLock;
+    static STOP: OnceLock<HashSet<String>> = OnceLock::new();
+    STOP.get_or_init(|| {
+        ("the a an and or but of to in on at is are be am was were been i you he she it we they me my your his her our their us him them this that these those \
+          with for as by from not no so do did does done have has had will would shall can could should may might must if then than there here what which who whom when where why how \
+          all any some every one oh yeah now let lets just also very lord god jesus christ holy hallelujah hosanna amen")
+            .split_whitespace()
+            .map(|w| key(w, None))
+            .collect()
+    })
+}
+
+/// The distinctive words of a text, each once, in the order first said.
+pub fn slide_keys(text: &str) -> Vec<String> {
+    let stop = stop();
+    let mut seen = HashSet::new();
+    tokenize_keys(text, None).into_iter().filter(|k| k.chars().count() >= 3 && !stop.contains(k) && seen.insert(k.clone())).collect()
+}
+
+struct Indexed {
+    key: String,
+    auto: bool,
+    song: bool,
+    item: String,
+    keys: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct SlideFinder {
+    cfg: FinderConfig,
+    slides: Vec<Indexed>,
+    by_key: HashMap<String, Vec<usize>>,
+    exclude: HashSet<String>,
+    offered_at: HashMap<String, u64>,
+    best_key: Option<String>,
+    best_since: u64,
+    best_last_seen_at: u64,
+}
+
+impl SlideFinder {
+    /// The slides to find, the live playlist's first. The same words in several places (a deck copied into two playlists) count
+    /// once, where they come first.
+    pub fn set_slides(&mut self, slides: &[SlideEntry]) {
+        self.slides.clear();
+        self.by_key.clear();
+        let mut seen = HashSet::new();
+        for s in slides {
+            let keys = slide_keys(&s.text);
+            if keys.len() < if s.song { self.cfg.min_title_keys } else { self.cfg.min_keys } {
+                continue;
+            }
+            let mut sig = keys.clone();
+            sig.sort();
+            if !seen.insert(sig.join(" ")) {
+                continue;
+            }
+            let at = self.slides.len();
+            for k in &keys {
+                self.by_key.entry(k.clone()).or_default().push(at);
+            }
+            self.slides.push(Indexed { key: s.key.clone(), auto: s.auto, song: s.song, item: s.item.clone(), keys });
+        }
+    }
+
+    /// Items whose slides are not offered (the deck that is live: the deck follower has it).
+    pub fn set_exclude(&mut self, items: impl IntoIterator<Item = String>) {
+        self.exclude = items.into_iter().collect();
+    }
+
+    pub fn reset(&mut self) {
+        self.offered_at.clear();
+        self.best_key = None;
+    }
+
+    pub fn ingest(&mut self, text: &str, now: u64) -> Vec<SlideOffer> {
+        if self.slides.is_empty() {
+            return Vec::new();
+        }
+        let mut heard = slide_keys(text);
+        if heard.len() > self.cfg.tail_words {
+            heard.drain(..heard.len() - self.cfg.tail_words);
+        }
+        if heard.is_empty() {
+            return Vec::new();
+        }
+        // Only slides sharing at least two exact words with the speech are scored, in the order they were first shared.
+        let mut order: Vec<usize> = Vec::new();
+        let mut shared: HashMap<usize, u32> = HashMap::new();
+        for k in &heard {
+            for at in self.by_key.get(k).into_iter().flatten() {
+                if !shared.contains_key(at) {
+                    order.push(*at);
+                }
+                *shared.entry(*at).or_insert(0) += 1;
+            }
+        }
+        let (mut best, mut second): (Option<(usize, f64)>, Option<(usize, f64)>) = (None, None);
+        for at in order {
+            if shared[&at] < 2 {
+                continue;
+            }
+            let s = &self.slides[at];
+            if self.exclude.contains(&s.item) {
+                continue;
+            }
+            let hits = s.keys.iter().filter(|k| heard.iter().any(|h| key_match(h, k))).count();
+            // A song's title must be heard whole; a slide needs enough of its own words.
+            if hits < if s.song { s.keys.len() } else { self.cfg.min_hits } {
+                continue;
+            }
+            let score = hits as f64 / s.keys.len() as f64;
+            if best.map_or(true, |b| score > b.1) {
+                second = best;
+                best = Some((at, score));
+            } else if second.map_or(true, |x| score > x.1) {
+                second = Some((at, score));
+            }
+        }
+        let second_score = second.map_or(0.0, |x| x.1);
+        let clear = best.is_some_and(|b| b.1 >= self.cfg.conf_match && !(second_score > 0.0 && b.1 < second_score * self.cfg.lead_margin));
+        // Armed slides that can't be told apart are offered together, not sent.
+        let ambiguous = match (best, second) {
+            (Some(b), Some(s)) => b.1 >= self.cfg.conf_match && !clear && (self.slides[b.0].auto || self.slides[s.0].auto),
+            _ => false,
+        };
+        if !clear && !ambiguous {
+            if self.best_key.is_some() && now.saturating_sub(self.best_last_seen_at) > self.cfg.miss_grace_ms {
+                self.best_key = None;
+            }
+            return Vec::new();
+        }
+        let group: Vec<(usize, f64)> = if ambiguous { vec![best.unwrap(), second.unwrap()] } else { vec![best.unwrap()] };
+        let group_key = group.iter().map(|g| self.slides[g.0].key.as_str()).collect::<Vec<_>>().join("|");
+        if self.best_key.as_deref() != Some(group_key.as_str()) {
+            self.best_key = Some(group_key);
+            self.best_since = now;
+            self.best_last_seen_at = now;
+            return Vec::new();
+        }
+        self.best_last_seen_at = now;
+        if now.saturating_sub(self.best_since) < self.cfg.sustain_ms {
+            return Vec::new();
+        }
+        let fresh: Vec<(usize, f64)> = group
+            .into_iter()
+            .filter(|g| !self.offered_at.get(&self.slides[g.0].key).is_some_and(|last| now.saturating_sub(*last) < self.cfg.repeat_ms))
+            .collect();
+        if fresh.is_empty() {
+            return Vec::new();
+        }
+        for g in &fresh {
+            self.offered_at.insert(self.slides[g.0].key.clone(), now);
+        }
+        self.best_key = None;
+        fresh.into_iter().map(|g| SlideOffer { key: self.slides[g.0].key.clone(), auto: self.slides[g.0].auto && !ambiguous, ambiguous, confidence: g.1 }).collect()
+    }
+}
+
+// ── the deck lookup ─────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug)]
+pub struct DeckConfig {
+    pub tail_words: usize,
+    pub conf_match: f64,
+    pub lead_margin: f64,
+    pub min_hits: usize,
+    pub sustain_ms: u64,
+    pub miss_grace_ms: u64,
+    pub cooldown_ms: u64,
+}
+
+impl Default for DeckConfig {
+    fn default() -> Self {
+        DeckConfig { tail_words: 30, conf_match: 0.55, lead_margin: 1.5, min_hits: 4, sustain_ms: 1500, miss_grace_ms: 800, cooldown_ms: 20_000 }
+    }
+}
+
+struct Candidate {
+    id: String,
+    keys: Vec<String>,
+    unique: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct DeckLookup {
+    cfg: DeckConfig,
+    candidates: Vec<Candidate>,
+    best_id: Option<String>,
+    best_since: u64,
+    best_last_seen_at: u64,
+    last_fire_at: Option<u64>,
+}
+
+impl DeckLookup {
+    pub fn set_candidates(&mut self, decks: &[DeckEntry]) {
+        self.candidates = decks
+            .iter()
+            .map(|d| {
+                let keys = tokenize_keys(&d.opening, None);
+                let mut seen = HashSet::new();
+                let unique = keys.iter().filter(|k| seen.insert((*k).clone())).cloned().collect();
+                Candidate { id: d.id.clone(), keys, unique }
+            })
+            .filter(|c| c.keys.len() >= self.cfg.min_hits)
+            .collect();
+    }
+
+    pub fn reset(&mut self) {
+        self.best_id = None;
+        self.last_fire_at = None;
+    }
+
+    pub fn ingest(&mut self, text: &str, now: u64) -> Option<DeckFound> {
+        if self.candidates.is_empty() || self.last_fire_at.is_some_and(|t| now.saturating_sub(t) < self.cfg.cooldown_ms) {
+            return None;
+        }
+        let mut keys = tokenize_keys(text, None);
+        if keys.len() > self.cfg.tail_words {
+            keys.drain(..keys.len() - self.cfg.tail_words);
+        }
+        if keys.is_empty() {
+            return None;
+        }
+        let (mut best, mut second_score): (Option<(usize, f64)>, f64) = (None, 0.0);
+        for (ci, c) in self.candidates.iter().enumerate() {
+            let mut seen: HashSet<&str> = HashSet::new();
+            for r in &keys {
+                for k in &c.unique {
+                    if seen.contains(k.as_str()) {
+                        continue;
+                    }
+                    if key_match(r, k) {
+                        seen.insert(k);
+                        break;
+                    }
+                }
+            }
+            if seen.len() < self.cfg.min_hits {
+                continue;
+            }
+            let score = seen.len() as f64 / c.keys.len().max(1) as f64;
+            if best.map_or(true, |b| score > b.1) {
+                if let Some(b) = best {
+                    second_score = second_score.max(b.1);
+                }
+                best = Some((ci, score));
+            } else {
+                second_score = second_score.max(score);
+            }
+        }
+        let Some((bi, bs)) = best.filter(|b| b.1 >= self.cfg.conf_match && !(second_score > 0.0 && b.1 < second_score * self.cfg.lead_margin)) else {
+            if self.best_id.is_some() && now.saturating_sub(self.best_last_seen_at) > self.cfg.miss_grace_ms {
+                self.best_id = None;
+            }
+            return None;
+        };
+        let id = self.candidates[bi].id.clone();
+        if self.best_id.as_deref() != Some(id.as_str()) {
+            self.best_id = Some(id);
+            self.best_since = now;
+            self.best_last_seen_at = now;
+            return None; // seen it once: it needs to hold before it is trusted
+        }
+        self.best_last_seen_at = now;
+        if now.saturating_sub(self.best_since) < self.cfg.sustain_ms {
+            return None;
+        }
+        self.last_fire_at = Some(now);
+        self.best_id = None;
+        Some(DeckFound { id, confidence: bs })
+    }
+}
+
+// ── what the engine holds ───────────────────────────────────────────────────────────────────────
+
+/// The slide finder and the deck lookup, which the page switches on and off with its auto-follow switch.
+#[derive(Default)]
+pub struct Slides {
+    on: bool,
+    entries: Vec<SlideEntry>,
+    deck_entries: Vec<DeckEntry>,
+    exclude: Vec<String>,
+    finder: SlideFinder,
+    decks: DeckLookup,
+}
+
+impl Slides {
+    pub fn set(&mut self, slides: Vec<SlideEntry>, decks: Vec<DeckEntry>, exclude: Vec<String>) {
+        self.finder.set_slides(&slides);
+        self.finder.set_exclude(exclude.clone());
+        self.decks.set_candidates(&decks);
+        self.entries = slides;
+        self.deck_entries = decks;
+        self.exclude = exclude;
+    }
+    pub fn set_on(&mut self, on: bool) {
+        self.on = on;
+    }
+    pub fn reset(&mut self) {
+        self.finder.reset();
+        self.decks.reset();
+    }
+    /// The same slides and switch with nothing heard yet (a new service, or an engine started again).
+    pub fn fresh(&self) -> Slides {
+        let mut s = Slides::default();
+        s.on = self.on;
+        s.set(self.entries.clone(), self.deck_entries.clone(), self.exclude.clone());
+        s
+    }
+    pub fn hear(&mut self, text: &str, now: u64) -> Option<SlideHeard> {
+        if !self.on {
+            return None;
+        }
+        let deck = self.decks.ingest(text, now);
+        let slides = self.finder.ingest(text, now);
+        (deck.is_some() || !slides.is_empty()).then_some(SlideHeard { deck, slides })
+    }
+}
+
+/// What speech said about slides: a staged deck whose opening was heard, and slides found.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct SlideHeard {
+    pub deck: Option<DeckFound>,
+    pub slides: Vec<SlideOffer>,
+}

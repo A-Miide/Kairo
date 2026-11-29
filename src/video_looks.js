@@ -109,7 +109,7 @@
       return n;
     }
     const byId = (id) => looks.find(l => l.id === id);
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = window.KairoUI;
     const themeOf = (look) => (look.themeId && ctx.screenThemes ? ctx.screenThemes().find(t => t.id === look.themeId) : null) || null;
 
     async function saveCurrent() {

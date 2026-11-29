@@ -48,15 +48,14 @@ fn re(p: &str) -> Regex {
     Regex::new(p).expect("pattern")
 }
 
-/// A book by any name or code a file might use: USFM or OSIS codes, the English name ("Song of Songs",
-/// "Revelation of John"), numbered books written "1 John", "I John", "First John" or "1John", and a
-/// book's number (1 to 66) when the whole thing is a number.
-
 /// The three-letter book code (GEN, JHN) that API.Bible names its chapters by ("JHN.3").
 pub(crate) fn usfm_code(book: usize) -> &'static str {
     USFM_CODES[book]
 }
 
+/// A book by any name or code a file might use: USFM or OSIS codes, the English name ("Song of Songs",
+/// "Revelation of John"), numbered books written "1 John", "I John", "First John" or "1John", and a
+/// book's number (1 to 66) when the whole thing is a number.
 fn book_from_code(code: &str) -> Option<usize> {
     let c = code.trim();
     if let Ok(n) = c.parse::<usize>() {
@@ -471,9 +470,7 @@ fn usx(x: &str) -> Parsed {
                 _ => {}
             },
             Tok::Close(n) => {
-                if matches!(n.as_str(), "note" | "book") && skip.last() == Some(&n) {
-                    skip.pop();
-                } else if n == "para" && skip.last().is_some_and(|k| k == "para") {
+                if (matches!(n.as_str(), "note" | "book") && skip.last() == Some(&n)) || (n == "para" && skip.last().is_some_and(|k| k == "para")) {
                     skip.pop();
                 }
             }
@@ -828,7 +825,11 @@ pub async fn import(State(app): State<Shared>, Query(q): Query<HashMap<String, S
     })
     .await;
     match built {
-        Ok(Ok((code, r))) => Json(json!({ "ok": true, "code": code, "name": r.name, "verses": r.verses, "books": r.books, "skipped": r.off_layout })),
+        Ok(Ok((code, r))) => {
+            // Detection reads every Bible the church has (service_bible.rs): this one too, from now.
+            crate::service_bible::rebuild_soon(&app);
+            Json(json!({ "ok": true, "code": code, "name": r.name, "verses": r.verses, "books": r.books, "skipped": r.off_layout }))
+        }
         Ok(Err(e)) => fail(e),
         Err(_) => fail("Kairo couldn't read this file."),
     }
@@ -863,6 +864,7 @@ pub async fn remove(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<V
     let ok = path.is_file() && std::fs::remove_file(&path).is_ok();
     if ok {
         bible.forget_translation(&code);
+        crate::service_bible::rebuild_soon(&app);
     }
     Json(json!({ "ok": ok }))
 }

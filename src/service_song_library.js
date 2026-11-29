@@ -1,0 +1,322 @@
+'use strict';
+
+// ── Recently used (Songs/Media pickers) ─────────────────────────────────
+// Small localStorage-backed MRU list per content kind — same idiom as
+// `kairo-output-themes` (app.js). Stores enough of the item to re-render
+// a row/card without a second fetch; a `key` field is the dedupe/lookup
+// handle (song id, media item URL, etc.). Entries pointing at something
+// that no longer exists are left for the caller to filter at render
+// time rather than pruned proactively here.
+const RECENTS_MAX = 8;
+function recentsStorageKey(kind) { return `kairo-recent-${kind}`; }
+function pushRecent(kind, key, data) {
+  let list = getRecents(kind);
+  list = list.filter(e => e.key !== key);
+  list.unshift({ key, ts: Date.now(), ...data });
+  list = list.slice(0, RECENTS_MAX);
+  try { localStorage.setItem(recentsStorageKey(kind), JSON.stringify(list)); } catch {}
+}
+function getRecents(kind) {
+  try { return JSON.parse(localStorage.getItem(recentsStorageKey(kind)) || '[]'); } catch { return []; }
+}
+
+// ── Song bank + persistent Song Library ─────────────────────────────────
+// The bundled/imported-JSON hymn bank (src/hymns.js) is read-only and has
+// no category — this is the operator's own persistent collection on top
+// of it. It merges into the same search/list via hymns.js's
+// setLibrarySongs(), so searchHymns() already includes it; librarySongs
+// itself is only kept here to know which rows are ours to edit/delete and
+// to drive the category-chip filter (bundled hymns never carry a
+// category, so they always show under "All Songs").
+const SONG_CATEGORIES = [
+  { id: 'worship', name: 'Worship' },
+  { id: 'praise', name: 'Praise' },
+  { id: 'hymn', name: 'Hymn' },
+];
+let librarySongs = [];
+let activeSongCategory = null; // null = "All Songs"
+let hymnListQuery = '';
+
+function isLibrarySong(id) { return librarySongs.some(s => s.id === id); }
+
+function syncLibraryIntoHymnBank() {
+  if (typeof setLibrarySongs === 'function') setLibrarySongs(librarySongs);
+  window.KairoService?.syncSongsToEngine?.(true);   // the engine hears the songs as they are now
+}
+
+async function loadSongLibrary() {
+  try {
+    const r = await fetchWithTimeout(`${SERVER}/api/songs`).then(r => r.json());
+    librarySongs = r.songs || [];
+    syncLibraryIntoHymnBank();
+  } catch { librarySongs = []; }
+}
+
+// An assistant added a song to the library (hub 'songs-changed', mcp.rs).
+async function onSongsChanged() {
+  await loadSongLibrary();
+  markSlidesDirty();
+  renderHymnList(hymnListQuery);
+}
+
+// The same song imported twice (same title and words) isn't added again.
+function inLibraryAlready(record) {
+  const words = (s) => (s.blocks || []).map(b => (b.lines || []).join('\n') || b.text || '').join('\n\n').trim();
+  const title = String(record.title || '').trim().toLowerCase();
+  const text = words(record);
+  return librarySongs.some(s => String(s.title || '').trim().toLowerCase() === title && words(s) === text);
+}
+
+async function addLibrarySong(record) {
+  const r = await fetchWithTimeout(`${SERVER}/api/songs`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record),
+  }).then(r => r.json());
+  if (r.song) { librarySongs.push(r.song); syncLibraryIntoHymnBank(); }
+  return r.song || null;
+}
+
+async function updateLibrarySong(id, record) {
+  const r = await fetchWithTimeout(`${SERVER}/api/songs/${id}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record),
+  }).then(r => r.json());
+  if (r.song) {
+    const idx = librarySongs.findIndex(s => s.id === id);
+    if (idx >= 0) librarySongs[idx] = r.song;
+    syncLibraryIntoHymnBank();
+  }
+  return r.song || null;
+}
+
+async function deleteLibrarySong(id) {
+  await fetchWithTimeout(`${SERVER}/api/songs/${id}`, { method: 'DELETE' });
+  librarySongs = librarySongs.filter(s => s.id !== id);
+  syncLibraryIntoHymnBank();
+  renderHymnList(hymnListQuery);
+}
+
+function showSongsLibrary() {
+  showCenterView('songs');
+  renderSongFolderRail();
+  renderHymnList('');
+  document.getElementById('hymn-search')?.focus();
+}
+
+// "Folder rail" name kept for the DOM id/CSS class (mirrors Media's own
+// chip rail exactly) even though these are 3 fixed preset categories, not
+// creatable/deletable folders — no add/remove chip, just a filter.
+function renderSongFolderRail() {
+  renderChipRail(document.getElementById('song-folder-rail'), {
+    items: SONG_CATEGORIES,
+    getId: cat => cat.id,
+    getLabel: cat => cat.name,
+    activeId: activeSongCategory,
+    allLabel: 'All Songs',
+    onSelect: (id) => { activeSongCategory = id; renderSongFolderRail(); renderHymnList(hymnListQuery); },
+  });
+}
+
+// A song from the bank, through the same "add to playlist" confirm the
+// Songs list opens on click (also the global search's Add).
+function addHymnViaConfirm(h) {
+  const item = {
+    id: uid('song'), type: 'song', songBank: true,
+    title: h.title, author: h.author, year: h.year,
+    linesPerSlide: DEFAULT_LINES_PER_SLIDE,
+    blocks: h.blocks.map(b => ({ label: b.label, lines: [...(b.lines || [])] })),
+  };
+  if (h.themeId) item.themeId = h.themeId;
+  pushRecent('song', h.id, { title: h.title, author: h.author, year: h.year });
+  openAddConfirm(item, { showDelimiter: true });
+}
+
+function buildHymnRow(h) {
+  const isLib = isLibrarySong(h.id);
+  const row = document.createElement('button');
+  row.className = 'hymn-row';
+  // Library songs commonly have no author/year (unlike bundled hymns,
+  // which always carry both) — omit each blank part instead of printing
+  // an empty string or literal "null".
+  const subParts = [h.author, h.year, `${h.blocks.length} stanzas`].filter(Boolean);
+  row.innerHTML =
+    `<div class="hymn-row-main"><div class="hymn-title">${escapeHtml(h.title)}</div>` +
+    `<div class="hymn-sub">${escapeHtml(subParts.join(' · '))}</div></div>` +
+    (isLib ? `<span class="hymn-edit" title="Edit">Edit</span><span class="hymn-delete" title="Delete">Delete</span>` : '') +
+    `<span class="hymn-add">Add</span>`;
+  // Default action for the whole row (matches the pre-existing
+  // whole-row-is-clickable behavior) — Edit/Delete below stop
+  // propagation so they override this instead of also triggering it.
+  row.addEventListener('click', () => addHymnViaConfirm(h));
+  if (isLib) {
+    row.querySelector('.hymn-edit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openAddConfirm({
+        id: uid('song'), type: 'song',
+        title: h.title, author: h.author, year: h.year, themeId: h.themeId || null,
+        category: h.category || null,
+        linesPerSlide: DEFAULT_LINES_PER_SLIDE,
+        blocks: h.blocks.map(b => ({ label: b.label, lines: [...(b.lines || [])] })),
+      }, { showDelimiter: true, destination: 'library', libraryId: h.id });
+    });
+    row.querySelector('.hymn-delete')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmDeletePopover(e.currentTarget, `Delete "${h.title}" from your Song Library?`, () => deleteLibrarySong(h.id));
+    });
+  }
+  return row;
+}
+
+// ── Online results, under the library's own ───────────────────────────────────────────────────────────────────────────────
+// A typed title, or a line of a song's words, is also looked up (song_lookup.js, the worship pack): worship songs only, one version of each, each with one button to
+// save it to the library. It searches by itself half a second after typing stops, unless the church switched "Look up
+// unknown worship songs online" off (Settings → Integrations): then nothing is searched.
+const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 600;
+const onlineSearch = { query: '', state: 'idle', results: [], seq: 0, timer: null };
+
+// A typed line of a song's words ("anywhere your name is glorified") is found in the worship pack, an index of the lines of
+// thousands of worship songs kept by the server (no network for that part); the words of the few best are then fetched by id.
+async function packSongsFor(q) {
+  if (q.split(/\s+/).length < 3) return [];
+  try {
+    const r = await fetchWithTimeout(`${SERVER}/api/songs/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q }) }, 6000);
+    const hits = (await r.json()).results || [];
+    const got = await Promise.all(hits.slice(0, 3).map(async (h) => {
+      try { const lyrics = await lrclibLyricsById(h.id); return lyrics && lyrics.trim() ? { id: h.id, title: h.title, author: h.author, lyrics } : null; } catch { return null; }
+    }));
+    return got.filter(Boolean);
+  } catch { return []; }
+}
+
+async function runOnlineSearch(q) {
+  const SL = window.KairoSongLookup;
+  const seq = ++onlineSearch.seq;
+  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = [];
+  renderHymnList(hymnListQuery);
+  const fetchJson = async (url) => { const r = await window.__kairoRawFetch(url); if (!r.ok) throw new Error(`lyrics search ${r.status}`); return r.json(); };
+  let byTitle = null, titleFailed = false;
+  const [fromPack] = await Promise.all([
+    packSongsFor(q),
+    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r; }).catch(() => { titleFailed = true; }),
+  ]);
+  if (seq !== onlineSearch.seq) return;
+  // The songs found by their words first, then the ones found by title that are not the same song.
+  const seen = new Set(fromPack.map((r) => window.KairoSongIdentify.normTitle(r.title)));
+  const results = [...fromPack, ...(byTitle || []).filter((r) => !seen.has(window.KairoSongIdentify.normTitle(r.title)))];
+  onlineSearch.results = results;
+  onlineSearch.state = titleFailed && !results.length ? 'error' : 'done';
+  renderHymnList(hymnListQuery);
+}
+
+function scheduleOnlineSearch(q) {
+  clearTimeout(onlineSearch.timer);
+  if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS || settings.songLookupOnline === false || onlineSearch.query === q) return;
+  onlineSearch.timer = setTimeout(() => { if (String(hymnListQuery || '').trim() === q) runOnlineSearch(q); }, ONLINE_DELAY_MS);
+}
+
+function onlineRow(text, className) {
+  const row = document.createElement('div');
+  row.className = `svc-empty svc-online-note ${className || ''}`.trim();
+  row.textContent = text;
+  return row;
+}
+
+function buildOnlineResult(r) {
+  const card = document.createElement('div');
+  card.className = 'svc-online-row';
+  const head = document.createElement('div');
+  head.className = 'svc-online-head';
+  const title = document.createElement('span');
+  title.className = 'svc-online-title';
+  title.textContent = r.author ? `${r.title} · ${r.author}` : r.title;
+  const globe = document.createElement('span');
+  globe.className = 'cand-globe';
+  globe.title = 'Found online, in a free lyrics database. Check the words before they go up.';
+  globe.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
+  head.append(title, globe);
+  const text = document.createElement('div');
+  text.className = 'svc-online-text';
+  text.textContent = window.KairoSongLookup.previewLines(r.lyrics);
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'cand-send cand-add svc-online-add';
+  add.textContent = 'Add to library';
+  add.addEventListener('click', async () => {
+    add.disabled = true;
+    const record = { title: r.title, author: r.author, year: null, themeId: null, category: activeSongCategory || null, blocks: window.KairoSongLookup.lyricsToBlocks(r.lyrics) };
+    const saved = await addLibrarySong(record).catch(() => null);
+    if (!saved) { add.disabled = false; window.kairoProblem?.(`${r.title} couldn’t be saved to the library.`); return; }
+    onlineSearch.results = onlineSearch.results.filter((x) => x !== r);
+    renderHymnList(hymnListQuery);
+  });
+  card.append(head, text, add);
+  return card;
+}
+
+// Appends the online part of the list for the query now in the box.
+function appendOnlineBlock(host, q) {
+  if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS) return;
+  scheduleOnlineSearch(q);
+  if (onlineSearch.query !== q) return;                         // the search starts in a moment
+  if (onlineSearch.state === 'busy') host.appendChild(onlineRow('Searching online…'));
+  else if (onlineSearch.state === 'error') host.appendChild(onlineRow('Couldn’t reach the lyrics database.'));
+  else if (!onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
+  else {
+    // Not the ones the library already holds.
+    const have = new Set((window.allHymns?.() || []).map((h) => String(h.title || '').trim().toLowerCase()));
+    const fresh = onlineSearch.results.filter((r) => !have.has(r.title.trim().toLowerCase()));
+    if (!fresh.length) host.appendChild(onlineRow('Nothing new online: those songs are in your library.'));
+    fresh.forEach((r) => host.appendChild(buildOnlineResult(r)));
+  }
+}
+
+function renderHymnList(query) {
+  hymnListQuery = query || '';
+  const host = document.getElementById('hymn-list');
+  if (!host || typeof searchHymns !== 'function') return;
+  let results = searchHymns(query);
+  if (activeSongCategory != null) {
+    results = results.filter(h => {
+      // The bundled 286-hymn bank has no per-song category (it's a
+      // read-only import, not the operator's own tagged library) — but
+      // every one of those songs genuinely IS a hymn by origin, so the
+      // "Hymn" chip specifically must include all of them, not just
+      // library songs someone happened to tag category:'hymn'. Real
+      // incident this fixes: selecting "Hymn" showed nothing from the
+      // actual hymn bank at all — only the operator's own manually-
+      // tagged library entries, which for most operators is empty.
+      if (activeSongCategory === 'hymn' && !isLibrarySong(h.id)) return true;
+      return isLibrarySong(h.id) && librarySongs.find(s => s.id === h.id)?.category === activeSongCategory;
+    });
+  }
+  host.innerHTML = '';
+
+  // "Recently Used" only makes sense as a view of the *unfiltered* bank —
+  // under a category chip or an active search it'd just be confusing
+  // noise ("why is this here, I filtered it out"), so it only shows when
+  // both are cleared. Recent picks still also appear in the full list
+  // below; this is a shortcut to the top, not a separate silo.
+  if (activeSongCategory == null && !hymnListQuery) {
+    const recentHymns = getRecents('song')
+      .map(r => results.find(h => h.id === r.key))
+      .filter(Boolean);
+    renderRecentsSection(host, { items: recentHymns, buildItem: buildHymnRow, allLabel: 'All Songs' });
+  }
+
+  if (!results.length) {
+    host.insertAdjacentHTML('beforeend', '<div class="svc-empty">No songs match that search</div>');
+    // The sites added under Settings → Integrations, in order: a web link opens in the computer's browser (app.js).
+    const q = String(hymnListQuery || '').trim();
+    if (q && window.KairoLyricSources) {
+      window.KairoLyricSources.links(q + ' lyrics').forEach((l) => {
+        const a = document.createElement('a');
+        a.className = 'svc-empty svc-web-link';
+        a.target = '_blank'; a.rel = 'noopener'; a.href = l.url;
+        a.textContent = `Search ${l.name} for “${q}”`;
+        host.appendChild(a);
+      });
+    }
+    appendOnlineBlock(host, q);
+    return;
+  }
+  results.forEach(h => host.appendChild(buildHymnRow(h)));
+  appendOnlineBlock(host, String(hymnListQuery || '').trim());
+}

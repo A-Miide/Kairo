@@ -16,7 +16,9 @@ macro_rules! kairo_download {
 pub mod accuracy;
 pub mod audio_stats;
 pub mod bible;
+pub mod capability;
 pub mod config;
+pub mod documents;
 mod deepgram;
 pub mod detect;
 pub mod hub;
@@ -26,6 +28,7 @@ mod clock;
 mod learned;
 mod library;
 mod media;
+mod inbox;
 mod import;
 mod installer;
 mod bible_packs;
@@ -55,6 +58,7 @@ mod routes;
 mod routes_library;
 mod routes_misc;
 mod service_bible;
+mod service_report;
 mod translate;
 mod util;
 pub mod settings;
@@ -64,6 +68,7 @@ mod ndi_runtime;
 mod osc;
 mod overlays;
 mod playlists;
+pub mod mcp;
 mod stream_check;
 mod vocabulary;
 mod ws;
@@ -73,7 +78,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde_json::json;
 
 pub use config::Config;
@@ -209,6 +214,10 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     interpretation::set_model_path(cfg.db_dir.parent().map(|d| d.join("vad/silero_vad.onnx")).unwrap_or_default());
     let settings = Settings::load(cfg.app_data_dir.join("settings.json"));
     let hub = Arc::new(Hub::new());
+    // One Kairo folder in Documents (documents.rs); before the media folders are read, so their places follow.
+    if let Some(home) = util::home_dir() {
+        documents::migrate(&home, &cfg.app_data_dir);
+    }
     let triggers = Arc::new(library::Triggers::open(&cfg.app_data_dir, hub.clone()));
     let app: Shared = Arc::new(App {
         cfg: cfg.clone(),
@@ -238,6 +247,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     tokio::spawn(osc::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
     offline::prepare_at_launch(app.clone());
+    // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
+    installer::migrate_to_whisper(&app);
     // Singing heard in the room (a sound classifier beside the speech detector), when installed.
     music::start(&cfg.db_dir.parent().map(|d| d.join("vad/yamnet.onnx")).unwrap_or_default(), app.clone());
     let obs_app = app.clone();
@@ -282,6 +293,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             h2.spawn(async move { routes::restore_translation(&a, code).await });
         });
         learned::start(&starting.cfg.app_data_dir, bible.clone(), detector.clone());
+        detect::load_song_pack(&starting.cfg.ui_dir, &detector);
         let _ = starting.bible.set(bible);
         let _ = starting.detector.set(detector);
         // Chapters of a Bible the church connected through API.Bible are fetched as verses are shown.
@@ -297,12 +309,18 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router())
+    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
+        // The assistant connection checks its own key, not the page's token (mcp.rs).
+        .merge(mcp::router())
+        .layer(middleware::from_fn(local_host_only))
+        .layer(middleware::from_fn(page_policy))
         // A request that panics answers 500 instead of dropping the
         // connection; shared state stays usable (locks recover from a
         // panic — `unwrap_or_else(PoisonError::into_inner)` throughout).
-        .layer(tower_http::catch_panic::CatchPanicLayer::new())
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(|_: Box<dyn std::any::Any + Send>| {
+            util::internal("Kairo hit a fault answering that request. Try again; the rest keeps working.")
+        }))
         // Kairo's own pages load from this server and call it at the same address, so nothing
         // needs other sites' requests answered. Permissive CORS let any web page open in a
         // browser read files the token doesn't cover (pictures in the media folders).
@@ -317,9 +335,15 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
                 .allow_methods(tower_http::cors::Any)
                 .allow_headers(tower_http::cors::Any),
         )
-        .layer(axum::extract::DefaultBodyLimit::max(500 * 1024 * 1024))
+        // Ordinary requests are small; the routes that take files set their own, larger limit.
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_JSON_BODY))
         .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.port)).await?;
+    mcp::announce(&cfg);
+    // What this computer is, once per start, in the console and in the saved log, so any log says which machine it came from.
+    let capability = capability::detect();
+    eprintln!("{}", capability::log_line(&capability));
+    routes::write_debug_global("server:capability", serde_json::json!({ "capability": capability, "suited_to": capability::tier(&capability) }));
     eprintln!("[Server] Listening on http://127.0.0.1:{}{}", cfg.port, if cfg.auth_required() { " (token required)" } else { "" });
     axum::serve(listener, router).await?;
     Ok(())
@@ -431,8 +455,9 @@ pub(crate) fn load_meaning(app: &Shared, multi: bool) {
             let b = kairo_semantic::Builder { embedder: &embedder, corpus: &k.corpus, cache_dir: cache };
             match b.build(&[k.corpus.kjv()], |_, _, _| {}) {
                 Ok(i) => {
-                    let _ = std::fs::create_dir_all(built.parent().unwrap_or(db));
-                    let _ = i.save(&built);
+                    if let Err(e) = std::fs::create_dir_all(built.parent().unwrap_or(db)).map_err(|e| e.to_string()).and_then(|()| i.save(&built).map_err(|e| e.to_string())) {
+                        eprintln!("[Server] The verse index couldn't be saved to {} ({e}); it is built again next start.", built.display());
+                    }
                     i
                 }
                 Err(e) => {
@@ -463,6 +488,55 @@ pub(crate) fn load_meaning(app: &Shared, multi: bool) {
     eprintln!("[Server] Meaning-based detection ready in {:.1}s ({}).", t.elapsed().as_secs_f32(), if multi { "multilingual" } else { "English" });
 }
 
+/// Largest ordinary JSON request body.
+pub(crate) const MAX_JSON_BODY: usize = 64 * 1024 * 1024;
+/// Largest upload sent the old way, as base64 inside JSON (about 380 MB of file). The body is held
+/// whole while it is decoded to disk; a bigger file goes as a raw body (util::Incoming), which
+/// streams to disk.
+pub(crate) const MAX_JSON_UPLOAD: usize = 512 * 1024 * 1024;
+
+/// The server listens on this computer only, so every real request names it: 127.0.0.1,
+/// localhost or [::1]. Any other Host is a web page that pointed its own name at 127.0.0.1 (DNS
+/// rebinding) to read the files served without a token (media pictures and videos). A request
+/// with no Host at all (a plain HTTP/1.0 client on this computer) is let through.
+async fn local_host_only(req: Request, next: Next) -> Response {
+    let host = req.headers().get(axum::http::header::HOST).and_then(|h| h.to_str().ok()).map(str::to_string).or_else(|| req.uri().host().map(str::to_string));
+    match host {
+        Some(h) if !is_local_host(&h) => crate::util::error(StatusCode::FORBIDDEN, "forbidden_host", "This server answers only requests addressed to this computer."),
+        _ => next.run(req).await,
+    }
+}
+
+/// What Kairo's own pages may load: scripts only from this server (no outside script can be
+/// pulled in by an imported file), no plugins, no `<base>` redirects. Pictures and media may still
+/// come from the web, since themes and decks can point at them.
+const PAGE_POLICY: &str = "default-src 'self'; \
+    script-src 'self' 'unsafe-inline'; \
+    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+    font-src 'self' data: https://fonts.gstatic.com; \
+    img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; \
+    media-src 'self' data: blob: mediastream: https: http://127.0.0.1:* http://localhost:*; \
+    connect-src 'self' ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* https: ipc: http://ipc.localhost; \
+    worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'";
+
+async fn page_policy(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let html = res.headers().get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
+    if html {
+        res.headers_mut().insert(axum::http::header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static(PAGE_POLICY));
+    }
+    res
+}
+
+fn is_local_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split_once(']').map_or(rest, |(n, _)| n)
+    } else {
+        host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(n, _)| n)
+    };
+    name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "::1"
+}
+
 fn is_static_asset(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     path == "/"
@@ -488,7 +562,7 @@ async fn auth(State(app): State<Shared>, req: Request, next: Next) -> Response {
     if token_from(req.headers(), req.uri()).as_deref() == Some(app.cfg.token.as_str()) {
         return next.run(req).await;
     }
-    (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "unauthorized" }))).into_response()
+    crate::util::error(StatusCode::UNAUTHORIZED, "unauthorized", "This request needs Kairo's access token.")
 }
 
 pub(crate) fn token_from(headers: &axum::http::HeaderMap, uri: &axum::http::Uri) -> Option<String> {
@@ -530,6 +604,16 @@ fn percent_decode(s: &str) -> String {
 
 #[cfg(test)]
 mod auth_tests {
+    #[test]
+    fn only_this_computers_names_pass_the_host_check() {
+        for ok in ["127.0.0.1:7777", "localhost:7777", "LOCALHOST", "[::1]:7777", "127.0.0.1"] {
+            assert!(super::is_local_host(ok), "{ok}");
+        }
+        for bad in ["evil.example:7777", "192.168.1.5:7777", "127.0.0.1.evil.example", "localhost.evil.example:7777", "[::2]:7777"] {
+            assert!(!super::is_local_host(bad), "{bad}");
+        }
+    }
+
     #[test]
     fn decoding_a_malformed_address_never_panics() {
         assert_eq!(super::percent_decode("a%20b"), "a b");

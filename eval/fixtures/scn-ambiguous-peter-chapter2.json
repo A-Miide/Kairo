@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-ambiguous-peter-chapter2",
+ "title": "Scenario: ambiguous-peter-chapter2",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Peter says in chapter two and verse nine"
+  },
+  {
+   "startMs": 4100,
+   "text": "but ye are a chosen generation, a royal priesthood, an holy nation, a peculiar people"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "1 Peter",
+   "chapter": 2,
+   "kind": "quote",
+   "startMs": 4100,
+   "verse": 9
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

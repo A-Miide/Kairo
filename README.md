@@ -44,10 +44,23 @@ The first build compiles the whole engine (15-30 minutes); later rebuilds are in
 
 ### Tests
 
+From the repository root:
+
 ```bash
+# JS tests (Node 22, nothing to install)
 node --test src/*.test.js
-cargo test --release --manifest-path src-tauri/Cargo.toml -p kairo -p kairo-server -p kairo-detect --lib
+
+# Rust: every engine crate, unit and integration tests (what CI runs on each pull request)
+cargo test --release --manifest-path src-tauri/Cargo.toml --workspace --exclude kairo
+
+# Rust: the app crate's own tests. Its build bundles the meaning models, so fetch them once first
+cargo run --release --manifest-path src-tauri/Cargo.toml -p kairo-eval --bin bundle-data
+cargo test --release --manifest-path src-tauri/Cargo.toml -p kairo --lib
 ```
+
+On Linux the Rust tests need `libssl-dev pkg-config libasound2-dev` (Ubuntu 24.04 or newer). Tests marked `#[ignore]` need files that aren't in git (the Core ML model, parity dumps); each says what it needs, and runs with `-- --ignored`.
+
+CI (`.github/workflows/checks.yml`) runs the JS tests and the engine crates' Rust tests on every pull request and push to `main`, and every release build waits for them.
 
 Detection evaluations (sermon replay, scenarios, the meaning benchmark) live in `eval/`.
 

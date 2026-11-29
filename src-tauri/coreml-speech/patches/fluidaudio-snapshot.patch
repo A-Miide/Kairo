@@ -1,0 +1,77 @@
+diff --git a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager+Snapshot.swift b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager+Snapshot.swift
+new file mode 100644
+index 0000000..028469a
+--- /dev/null
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager+Snapshot.swift
+@@ -0,0 +1,58 @@
++import CoreML
++import Foundation
++
++/// The whole recognition state at one moment, deep-copied, so a stretch can be decoded fresh and the running
++/// context put back afterwards (Kairo: words the running context scored as silence, decoded again on the side).
++public struct NemotronSnapshot: @unchecked Sendable {
++    fileprivate let audioBuffer: [Float]
++    fileprivate let tokenIds: [Int]
++    fileprivate let timings: [TokenTiming]
++    fileprivate let frameBase: Int
++    fileprivate let processedChunks: Int
++    fileprivate let cacheChannel: MLMultiArray?
++    fileprivate let cacheTime: MLMultiArray?
++    fileprivate let cacheLen: MLMultiArray?
++    fileprivate let melCache: MLMultiArray?
++    fileprivate let hState: MLMultiArray?
++    fileprivate let cState: MLMultiArray?
++    fileprivate let lastToken: Int32
++}
++
++private func copied(_ a: MLMultiArray?) throws -> MLMultiArray? {
++    guard let a else { return nil }
++    let out = try MLMultiArray(shape: a.shape, dataType: a.dataType)
++    let bytes: Int
++    switch a.dataType {
++    case .double: bytes = 8
++    case .float32, .int32: bytes = 4
++    case .float16: bytes = 2
++    default: bytes = 4
++    }
++    memcpy(out.dataPointer, a.dataPointer, a.count * bytes)
++    return out
++}
++
++extension StreamingNemotronAsrManager {
++    public func snapshot() throws -> NemotronSnapshot {
++        NemotronSnapshot(
++            audioBuffer: audioBuffer, tokenIds: accumulatedTokenIds, timings: accumulatedTokenTimings,
++            frameBase: absoluteFrameBase, processedChunks: processedChunks,
++            cacheChannel: try copied(cacheChannel), cacheTime: try copied(cacheTime), cacheLen: try copied(cacheLen),
++            melCache: try copied(melCache), hState: try copied(hState), cState: try copied(cState), lastToken: lastToken)
++    }
++
++    public func restore(_ s: NemotronSnapshot) {
++        audioBuffer = s.audioBuffer
++        accumulatedTokenIds = s.tokenIds
++        accumulatedTokenTimings = s.timings
++        absoluteFrameBase = s.frameBase
++        processedChunks = s.processedChunks
++        cacheChannel = s.cacheChannel
++        cacheTime = s.cacheTime
++        cacheLen = s.cacheLen
++        melCache = s.melCache
++        hState = s.hState
++        cState = s.cState
++        lastToken = s.lastToken
++    }
++}
+diff --git a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager.swift b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager.swift
+index 32ae766..7c377ad 100644
+--- a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager.swift
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager.swift
+@@ -32,7 +32,7 @@ public actor StreamingNemotronAsrManager {
+     public private(set) var config: NemotronStreamingConfig
+ 
+     // Audio Buffer
+-    private var audioBuffer: [Float] = []
++    internal var audioBuffer: [Float] = []
+ 
+     // Accumulated token IDs
+     internal var accumulatedTokenIds: [Int] = []

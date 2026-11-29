@@ -1,0 +1,419 @@
+# The most-sung hymns, for collect.py --titles. "Title = Other title or first line" is one hymn under its other names.
+# Praise and thanksgiving
+Holy, Holy, Holy = Holy Holy Holy Lord God Almighty
+Praise to the Lord, the Almighty
+All Creatures of Our God and King
+O Worship the King
+Praise My Soul the King of Heaven
+All People That on Earth Do Dwell = Old Hundredth
+Praise God From Whom All Blessings Flow = Doxology
+Now Thank We All Our God
+Immortal, Invisible, God Only Wise
+To God Be the Glory
+Great Is Thy Faithfulness
+How Great Thou Art
+Joyful, Joyful, We Adore Thee
+Come Thou Fount of Every Blessing = Come Thou Fount
+Come, Thou Almighty King
+O for a Thousand Tongues to Sing
+All Hail the Power of Jesus' Name
+Crown Him With Many Crowns
+Rejoice, the Lord Is King
+Fairest Lord Jesus = Beautiful Savior
+Begin, My Tongue, Some Heavenly Theme
+Praise Him! Praise Him! = Praise Him Praise Him Jesus Our Blessed Redeemer
+Praise the Saviour, Ye Who Know Him
+We Praise Thee, O God = Revive Us Again
+Count Your Blessings = When Upon Life's Billows ~ name them one by one
+For the Beauty of the Earth
+Let All Things Now Living
+Sing Praise to God Who Reigns Above
+When Morning Gilds the Skies
+This Is My Father's World
+All Things Bright and Beautiful
+Morning Has Broken ~ like the first morning
+We Plough the Fields and Scatter
+Come, Ye Thankful People, Come
+We Gather Together
+I Sing the Mighty Power of God
+O God, Our Help in Ages Past = Our God Our Help in Ages Past
+Guide Me, O Thou Great Jehovah = Guide Me O Thou Great Redeemer = Bread of Heaven
+A Mighty Fortress Is Our God
+God Moves in a Mysterious Way
+The God of Abraham Praise
+Ancient of Days Who Sittest Throned
+O Lord My God, When I in Awesome Wonder
+Bless the Lord, O My Soul
+How Good Is the God We Adore
+Sing to the Lord a New Song
+# Assurance, trust, testimony
+Amazing Grace ~ saved a wretch like me
+Blessed Assurance = Blessed Assurance Jesus Is Mine ~ this is my story
+It Is Well With My Soul = When Peace Like a River
+What a Friend We Have in Jesus
+'Tis So Sweet to Trust in Jesus
+Trust and Obey = When We Walk With the Lord
+Leaning on the Everlasting Arms
+Standing on the Promises
+My Hope Is Built on Nothing Less = The Solid Rock = On Christ the Solid Rock I Stand
+Rock of Ages ~ cleft for me
+Jesus, Lover of My Soul ~ let me to thy bosom fly
+He Hideth My Soul = A Wonderful Savior Is Jesus My Lord
+Under His Wings
+A Shelter in the Time of Storm
+The Haven of Rest = I've Anchored My Soul in the Haven of Rest
+In the Garden = I Come to the Garden Alone
+Because He Lives
+He Lives = I Serve a Risen Savior
+I Know Whom I Have Believed = I Know Not Why God's Wondrous Grace
+Since Jesus Came Into My Heart
+Victory in Jesus = I Heard an Old Old Story
+Heaven Came Down and Glory Filled My Soul
+Love Lifted Me = I Was Sinking Deep in Sin ~ sinking deep in sin
+He Touched Me = Shackled by a Heavy Burden
+O Happy Day = Oh Happy Day That Fixed My Choice ~ fixed my choice
+Redeemed, How I Love to Proclaim It = Redeemed How I Love to Proclaim It
+I Will Sing of My Redeemer
+My Redeemer Lives = I Know That My Redeemer Liveth ~ i know that my redeemer liveth
+Wonderful Grace of Jesus
+Grace Greater Than Our Sin = Marvelous Grace of Our Loving Lord
+Sunshine in My Soul = There Is Sunshine in My Soul Today
+Dwelling in Beulah Land
+Higher Ground = I'm Pressing on the Upward Way ~ pressing on the upward way
+Nearer, My God, to Thee
+Nearer, Still Nearer
+I Need Thee Every Hour
+Pass Me Not, O Gentle Savior
+Draw Me Nearer = I Am Thine O Lord
+Close to Thee = Thou My Everlasting Portion ~ my everlasting portion
+Just a Closer Walk With Thee
+Where He Leads Me = I Can Hear My Savior Calling
+All the Way My Saviour Leads Me
+He Leadeth Me
+Savior, Like a Shepherd Lead Us
+The Lord's My Shepherd
+The King of Love My Shepherd Is
+Lead, Kindly Light
+God Will Take Care of You = Be Not Dismayed Whate'er Betide
+Day by Day and With Each Passing Moment
+Be Still, My Soul
+Abide With Me ~ fast falls the eventide
+His Eye Is on the Sparrow = Why Should I Feel Discouraged
+Does Jesus Care
+No, Not One = There's Not a Friend Like the Lowly Jesus
+Jesus Never Fails
+I Must Tell Jesus
+Take It to the Lord in Prayer
+Sweet Hour of Prayer
+Teach Me to Pray ~ teach me to pray lord
+Search Me, O God = Cleanse Me ~ know my heart today
+Like a River Glorious
+Wonderful Peace = Far Away in the Depths of My Spirit Tonight ~ far away in the depths of my spirit
+Peace, Perfect Peace
+Moment by Moment = Dying With Jesus by Death Reckoned Mine
+Never Alone = I've Seen the Lightning Flashing ~ promised never to leave me
+Yield Not to Temptation
+Dare to Be a Daniel
+Will Your Anchor Hold = We Have an Anchor
+When the Storms of Life Are Raging = Stand by Me ~ stand by me
+Precious Lord, Take My Hand ~ lead me on
+The Old Rugged Cross
+# Consecration and surrender
+I Surrender All = All to Jesus I Surrender
+Take My Life and Let It Be
+Have Thine Own Way, Lord
+Is Your All on the Altar
+Living for Jesus
+I'll Go Where You Want Me to Go
+O Jesus, I Have Promised
+Jesus, I My Cross Have Taken
+I Have Decided to Follow Jesus ~ no turning back
+When I Survey the Wondrous Cross
+Make Me a Channel of Your Peace
+Make Me a Captive, Lord
+Breathe on Me, Breath of God
+Dear Lord and Father of Mankind
+Be Thou My Vision
+Love Divine, All Loves Excelling
+O Love That Wilt Not Let Me Go
+My Jesus, I Love Thee
+More Love to Thee
+More About Jesus
+Jesus, the Very Thought of Thee
+Jesus, Thou Joy of Loving Hearts
+How Sweet the Name of Jesus Sounds
+Take the Name of Jesus With You = Precious Name
+There Is a Name I Love to Hear = Oh How I Love Jesus ~ i love to sing its worth
+There Is Power in the Blood = Power in the Blood
+Nothing but the Blood = What Can Wash Away My Sin
+Are You Washed in the Blood
+There Is a Fountain Filled With Blood
+Down at the Cross = Glory to His Name
+At the Cross = Alas and Did My Saviour Bleed ~ did my sovereign die
+Near the Cross = Jesus Keep Me Near the Cross
+Beneath the Cross of Jesus
+Lead Me to Calvary = King of My Life I Crown Thee Now
+At Calvary = Years I Spent in Vanity and Pride
+Man of Sorrows, What a Name = Hallelujah What a Saviour ~ ruined sinners to reclaim
+There Is a Green Hill Far Away
+O Sacred Head, Now Wounded
+Were You There When They Crucified My Lord
+And Can It Be That I Should Gain
+Jesus Paid It All = I Hear the Savior Say
+Whiter Than Snow
+Grace, 'Tis a Charming Sound
+Depth of Mercy
+There's a Wideness in God's Mercy
+The Love of God = The Love of God Is Greater Far ~ greater far than tongue or pen
+I Stand Amazed in the Presence = How Marvelous
+What Wondrous Love Is This
+I Love to Tell the Story
+Tell Me the Old, Old Story
+Wonderful Words of Life
+Break Thou the Bread of Life
+Thy Word Have I Hid in My Heart
+# Invitation
+Just as I Am ~ without one plea
+Softly and Tenderly = Softly and Tenderly Jesus Is Calling ~ calling for you and for me
+Come, Every Soul by Sin Oppressed = Only Trust Him
+Come to the Saviour, Make No Delay
+Jesus Is Tenderly Calling You Home
+Almost Persuaded
+Into My Heart ~ into my heart lord jesus
+Lord, I'm Coming Home = I've Wandered Far Away From God
+I Hear Thy Welcome Voice = I Am Coming Lord
+Whosoever Will
+Only Believe ~ all things are possible
+Turn Your Eyes Upon Jesus
+Have You Any Room for Jesus
+What Will You Do With Jesus
+# Holy Spirit and revival
+Spirit of the Living God ~ melt me mold me
+Holy Spirit, Light Divine
+Come Down, O Love Divine
+Come, Holy Spirit, Heavenly Dove
+Breathe on Me
+There Shall Be Showers of Blessing
+Pentecostal Power
+Send the Fire = Thou Christ of Burning Cleansing Flame
+Channels Only
+Fill Me Now = Hover O'er Me Holy Spirit ~ hover oer me
+O Breath of Life
+# Mission, warfare, service
+Onward, Christian Soldiers
+Stand Up, Stand Up for Jesus
+Soldiers of Christ, Arise
+Fight the Good Fight With All Thy Might
+Am I a Soldier of the Cross
+Faith Is the Victory
+Sound the Battle Cry
+Hold the Fort
+Who Is on the Lord's Side ~ who will serve the king
+Lead On, O King Eternal
+We've a Story to Tell to the Nations
+Rescue the Perishing
+Bringing in the Sheaves
+Work, for the Night Is Coming
+Throw Out the Lifeline
+Send the Light ~ theres a call comes ringing
+Go, Tell It on the Mountain ~ over the hills and everywhere
+Jesus Shall Reign Where'er the Sun
+Hark! The Voice of Jesus Calling
+So Send I You
+# Church and communion
+The Church's One Foundation
+Blest Be the Tie That Binds
+In Christ There Is No East or West
+We Are One in the Spirit
+Glorious Things of Thee Are Spoken
+Christ Is Made the Sure Foundation
+Let Us Break Bread Together
+Here, O My Lord, I See Thee Face to Face
+Faith of Our Fathers ~ living still
+How Firm a Foundation
+For All the Saints
+God Be With You Till We Meet Again
+Now the Day Is Over
+The Day Thou Gavest, Lord, Is Ended
+Saviour, Again to Thy Dear Name
+Shall We Gather at the River
+# Heaven and the second coming
+When the Roll Is Called Up Yonder
+When We All Get to Heaven = Sing the Wondrous Love of Jesus
+In the Sweet By and By = Sweet By and By
+What a Day That Will Be
+I'll Fly Away
+When the Saints Go Marching In
+On Jordan's Stormy Banks I Stand = I Am Bound for the Promised Land
+Face to Face With Christ My Saviour
+Beyond the Sunset ~ beyond the sunset
+Jesus Is Coming Again ~ message we bring
+Lo! He Comes With Clouds Descending
+Mine Eyes Have Seen the Glory = Battle Hymn of the Republic
+Some Glad Day
+We Shall Behold Him
+Some Day the Silver Cord Will Break = Saved by Grace ~ silver cord will break
+Jerusalem the Golden
+There Is a Land of Pure Delight
+This World Is Not My Home
+# Christmas
+O Come, All Ye Faithful
+Hark! The Herald Angels Sing
+Joy to the World ~ the lord is come
+Silent Night
+Away in a Manger
+The First Noel
+Angels We Have Heard on High
+O Little Town of Bethlehem
+It Came Upon a Midnight Clear
+O Holy Night
+What Child Is This
+While Shepherds Watched Their Flocks
+Once in Royal David's City
+O Come, O Come, Emmanuel
+Angels From the Realms of Glory
+Good Christian Men, Rejoice
+We Three Kings
+As With Gladness Men of Old
+Brightest and Best of the Sons of the Morning
+Come, Thou Long Expected Jesus
+Thou Didst Leave Thy Throne
+In the Bleak Midwinter
+# Easter and ascension
+Christ the Lord Is Risen Today
+Jesus Christ Is Risen Today
+Up From the Grave He Arose = Low in the Grave He Lay = Christ Arose
+Thine Is the Glory
+Crown Him Lord of All
+All Glory, Laud and Honour
+Ride On, Ride On in Majesty
+The Strife Is O'er
+Hail, Thou Once Despised Jesus
+Look, Ye Saints, the Sight Is Glorious
+# New year, journey, thanksgiving
+Another Year Is Dawning
+Through the Love of God Our Saviour
+Great God, We Sing That Mighty Hand
+Father, I Stretch My Hands to Thee
+I Am So Glad That Our Father in Heaven = Jesus Loves Even Me
+Jesus Loves Me, This I Know
+Tell Me the Stories of Jesus
+When He Cometh
+# Songs of the spirituals and gospel hymn books
+Swing Low, Sweet Chariot
+Steal Away to Jesus
+There Is a Balm in Gilead = Balm in Gilead
+He's Got the Whole World in His Hands
+Give Me Oil in My Lamp
+This Little Light of Mine
+Kum Ba Yah ~ someones
+We Are Climbing Jacob's Ladder
+Deep River
+I Want Jesus to Walk With Me
+Down by the Riverside ~ study war no more
+Soon and Very Soon
+His Name Is Wonderful
+There's Something About That Name
+Surely Goodness and Mercy ~ pilgrim was i
+I'd Rather Have Jesus
+Farther Along
+Life's Railway to Heaven
+The Unclouded Day
+Jesus, Hold My Hand
+Where Could I Go but to the Lord
+Learning to Lean ~ learning to lean on jesus
+Someone to Care
+Jesus Is All the World to Me
+No One Ever Cared for Me Like Jesus
+Saved, Saved = I've Found a Friend Who Is All to Me ~ friend who is all to me
+Whisper a Prayer in the Morning
+# Much sung in Nigeria and other African churches
+All the Way to Calvary
+Pass Me Not ~ while on others thou art calling
+Showers of Blessing ~ there shall be showers of blessing
+O God of Bethel, by Whose Hand
+Through All the Changing Scenes of Life
+Sing Them Over Again to Me
+Come Let Us Join Our Cheerful Songs
+Jesus Calls Us O'er the Tumult
+Art Thou Weary, Art Thou Troubled
+Loving Shepherd of Thy Sheep
+Take My Hand and Lead Me, Father
+Lord, I Hear of Showers of Blessing = Even Me ~ lord i hear of showers
+O Christ, in Thee My Soul Hath Found = None but Christ Can Satisfy
+God Is Working His Purpose Out
+Anywhere With Jesus ~ anywhere with jesus
+I Am Not Skilled to Understand
+The Great Physician Now Is Near
+What a Wonderful Saviour = Christ Has for Sin Atonement Made
+Hallelujah, Thine the Glory ~ we praise thee o god
+When the Trumpet of the Lord Shall Sound
+Joy Unspeakable = I Have Found His Grace Is All Complete
+# Yoruba
+Yin Oluwa
+Oluwa Ni Oluso Agutan Mi
+Ki Oro Yi
+Jesu Olugbala
+Mimo Mimo Mimo
+# Igbo, Hausa
+Chineke Idi Ebube
+Bia Nara Ekele
+Mun Gode Allah
+# Swahili
+Mungu Wangu Wewe = Jinsi Ulivyo Mkuu
+Ni Salama Rohoni Mwangu
+Cha Kutumaini Sina
+Yesu Kwetu Ni Rafiki
+Twende Sisi Wakristo
+Mwamba Wenye Imara
+Neema ya Ajabu
+Usinipite Mwokozi
+Uniongoze Yesu
+Tumaini Langu
+# South African and Ghanaian
+Nkosi Sikelel' iAfrika
+Bawo Thixo Somandla
+Lizalis' Idinga Lakho
+Masithi Amen
+Siyahamba
+Jerusalema Ikhaya Lami
+Yesu Mo Mmoa
+Onyame Ye Kese
+# Spanish
+Cuan Grande Es El = Señor Mi Dios al Contemplar los Cielos
+Sublime Gracia
+Santo, Santo, Santo
+Castillo Fuerte Es Nuestro Dios
+Grande Es Tu Fidelidad
+Oh Que Amigo Nos Es Cristo
+En la Cruz
+Dulce Oracion
+Hay Poder en la Sangre
+Solo de Jesus la Sangre
+A Solas al Huerto Yo Voy
+Firmes y Adelante
+Alcance Salvacion
+Cuando Alla Se Pase Lista
+# Portuguese
+Grandioso És Tu
+Maravilhosa Graça
+Porque Ele Vive
+Rude Cruz
+Castelo Forte
+Santo, Santo, Santo, Deus Onipotente
+Sou Feliz
+Mais Perto Quero Estar
+Tu És Fiel, Senhor
+Firme nas Promessas
+Bem-Aventurança do Crente = Que Segurança Sou de Jesus
+Alvo Mais Que a Neve
+# French
+Dieu Tout-Puissant = Quand par Ta Parole ~ quand mon coeur considere
+Grâce Infinie
+Quel Ami Fidèle et Tendre
+Oh Quel Bonheur de Le Connaître
+À Toi la Gloire
+C'est un Rempart Que Notre Dieu
+Plus Près de Toi, Mon Dieu
+Torrents d'Amour et de Grâce
+Quand le Ciel Retentira

@@ -44,6 +44,10 @@ const CLAUSE_WINDOW_WORDS: usize = 14;
 const CLAUSE_WINDOW_STEP: usize = 7;
 const VERBATIM_MIN_WORDS: usize = 6;
 const VERBATIM_LIMIT: usize = 3;
+/// Two verses carrying this share of each other's matched weight can't be told apart by what was said.
+const SAME_WEIGHT: f32 = 0.98;
+/// Enough results to see every verse the search weighs: whether a phrase is one verse's own.
+const UNIQUE_PHRASE_SEARCH: usize = 300;
 /// Two verses matched this evenly, in different places, are the same words.
 /// A verse number said this recently picks between word-for-word matches.
 const VERSE_NUMBER_SAID_MS: u64 = 20_000;
@@ -200,7 +204,7 @@ impl Engine {
         // Another verse carries the same weight of what was said: this much of the speech can't
         // tell them apart yet (John 3:15 and 3:16 share "should not perish, but have").
         let ambiguous = |r: &[VerbatimHit]| {
-            r.get(1).is_some_and(|b| matches!((r[0].matched_idf, b.matched_idf), (Some(x), Some(y)) if y >= x * 0.98))
+            r.get(1).is_some_and(|b| matches!((r[0].matched_idf, b.matched_idf), (Some(x), Some(y)) if y >= x * SAME_WEIGHT))
         };
         let mut best: (Vec<VerbatimHit>, String) = (Vec::new(), String::new());
         for t in texts {
@@ -248,7 +252,14 @@ impl Engine {
         // Only an unbroken run of the verse's words is sent (or one whose only gaps are filler words); a
         // match that needed gaps is offered (owner, 2026-11-05: "I think it should be offered").
         let run = || matches!(first.tier, Tier::Phrase | Tier::LongVerse | Tier::NearRun) && first.score >= UNIQUE_PHRASE_SEND_SCORE;
-        let mut c = if close.is_empty() && settled && run() {
+        // A rival need not cover as much of itself as this verse does: "this is what the Lord, the God of
+        // Israel, says" is nearly all of Jeremiah 45:2 and a small part of many longer verses.
+        let held_elsewhere = || {
+            verbatim_in_order(&self.k.lexicon, found_in, VERBATIM_MIN_WORDS, UNIQUE_PHRASE_SEARCH)
+                .iter()
+                .any(|h| h.verse != first.verse && matches!(h.tier, Tier::Phrase | Tier::LongVerse | Tier::NearRun) && h.matched_idf.is_some_and(|m| m >= weight * SAME_WEIGHT))
+        };
+        let mut c = if close.is_empty() && settled && run() && !held_elsewhere() {
             let mut c = Candidate::new(vec![first.verse], Method::Verbatim, UNIQUE_PHRASE_SCORE, Target::Screen);
             c.evidence = Evidence { similarity: Some(UNIQUE_PHRASE_SCORE), ..evidence };
             c
@@ -420,7 +431,9 @@ impl Engine {
         }
         let fresh: Vec<String> = words.get(self.t.stream_watermark.min(words.len())..).unwrap_or(&[]).iter().map(|w| w.to_string()).collect();
         self.t.stream_watermark = if !is_final {
-            words.len()
+            // A shorter guess takes nothing back from the follower: counting down would feed it the
+            // same words again when the guess grows.
+            self.t.stream_watermark.max(words.len())
         } else if continues_live {
             self.t.stream_watermark.saturating_sub(words.len())
         } else {
