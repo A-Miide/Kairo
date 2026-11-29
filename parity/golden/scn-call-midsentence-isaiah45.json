@@ -1,0 +1,75 @@
+{
+ "source": "scn-call-midsentence-isaiah45",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "friends this morning we read in Isaiah forty five verse nineteen where God speaks plainly",
+   "audioMs": 0
+  },
+  {
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not unto the seed of Jacob, Seek ye me in vain",
+   "audioMs": 6900
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "friends this morning we",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "friends this morning we read in Isaiah forty",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "friends this morning we read in Isaiah forty five verse nineteen where",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "friends this morning we read in Isaiah forty five verse nineteen where God speaks plainly",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a dark place of the",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not unto the seed of",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not unto the seed of Jacob, Seek ye me",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "I have not spoken in secret, in a dark place of the earth: I said not unto the seed of Jacob, Seek ye me in vain",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

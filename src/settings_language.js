@@ -13,12 +13,7 @@
   };
   const VERSION_NAMES = { KJV: 'King James Version', BSB: 'Berean Standard Bible' };
 
-  const el = (tag, cls, text) => {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  };
+  const { el } = window.KairoUI;
   const ok = (text) => el('span', 'set-ok', `✓ ${text}`);
   const button = (label, primary, onClick) => {
     const b = el('button', `modal-btn ${primary ? 'primary' : 'secondary'} set-btn`, label);
@@ -42,6 +37,21 @@
     wrap.append(bar);
     return wrap;
   };
+  // The model being got ready (macOS preparing it for a Mac's Neural Engine, about five minutes; loading on a graphics card, under
+  // one): the time so far and a bar toward the usual time (it can run longer). `usual` is the server's, in seconds.
+  const preparing = (since, usual = 300) => {
+    const secs = since ? Math.max(0, Math.round((Date.now() - since) / 1000)) : 0;
+    const wrap = el('span', 'set-progress');
+    const long = secs > usual * 1.6;
+    const about = usual >= 60 ? `~${Math.round(usual / 60)} min` : `~${usual} s`;
+    wrap.append(el('span', null, `${long ? 'Still preparing' : 'Preparing'} \u00b7 ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}${long ? '' : ` of ${about}`}`));
+    const bar = el('span', 'set-bar');
+    const fill = el('i');
+    fill.style.width = `${Math.min(95, Math.round((secs / usual) * 100))}%`;
+    bar.append(fill);
+    wrap.append(bar);
+    return wrap;
+  };
   function row({ title, sub, right = [] }) {
     const r = el('div', 'set-row');
     const text = el('div', 'set-row-text');
@@ -55,6 +65,8 @@
 
   const get = async (url) => { try { return await (await fetch(`${SERVER}${url}`)).json(); } catch (_) { return null; } };
   const offlineStatus = (m) => get(`/api/offline/status?model=${m}`);
+  // What this computer listens with (the server decides: Whisper turbo on a computer suited to it).
+  const engineStatus = () => get('/api/offline/engine');
   const mtStatus = (code) => get(`/api/translate-model/status?lang=${code}`);
 
   const spokenBase = () => String($('stt-language')?.value || settings.sttLanguage || 'en-US').toLowerCase().split('-')[0];
@@ -64,6 +76,26 @@
   const offlineChosen = () => engine() === 'browser' || engine() === 'offline';
   const hasKey = () => !!(($('deepgram-key')?.value || '').trim() || settings.deepgramApiKey);
   const openPane = (pane) => { if (typeof showSettingsPane === 'function') showSettingsPane(pane); };
+
+
+  // ── Whisper turbo: where this computer is suited to it, the only speech model shown ──
+  // One row and one button, no languages to choose: it is downloaded, then got ready in the background (on a Mac, macOS prepares it,
+  // about 5 minutes once and after some updates; on a graphics card, under a minute),
+  // and Start waits for it (offline.rs). `eng` is /api/offline/engine.
+  const whisperOn = (eng) => !!eng?.suited;
+  function whisperSide(eng) {
+    const w = eng.whisper || {};
+    if (w.installing || running.has('whisper')) return [progress(typeof w.progress === 'number' ? w.progress : null)];
+    if (w.installed && w.state === 'preparing') return [preparing(w.since, w.prepareSecs || 300)];
+    if (w.installed && w.state === 'failed') return [el('span', 'set-row-sub', 'Could not be prepared'), button('Try again', false, () => installOffline('whisper'))];
+    if (w.installed) return [ok('Ready')];
+    return [button('Download', true, () => installOffline('whisper'))];
+  }
+  function whisperRow(eng, { short = false } = {}) {
+    const w = eng.whisper || {};
+    const sub = short ? eng.text : `${eng.text}${w.installed ? '' : ` ${w.approxMB} MB, once.`}`;
+    return row({ title: 'Whisper turbo', sub, right: [w.installed ? null : el('span', 'set-row-sub', `${w.approxMB} MB`), ...whisperSide(eng)] });
+  }
 
   // ── Downloads that are running, started here or anywhere else ──
   const running = new Set();
@@ -123,7 +155,7 @@
   const size = (st) => (st?.approxMB ? `${st.approxMB} MB` : '');
 
   // ── Language, step 2: how Kairo hears it (the Audio choice, shown here) ──
-  async function renderLangEngine(en, multi) {
+  async function renderLangEngine(en, multi, eng) {
     const host = $('lang-engine');
     if (!host) return;
     const toAudio = link('Change in Audio ›', () => openPane('audio'));
@@ -134,6 +166,8 @@
         sub: `Hears ${serviceName()} with nothing to download.`,
         right: [hasKey() ? ok('Key added') : el('span', 'set-row-sub', 'No key yet'), toAudio],
       }));
+    } else if (whisperOn(eng)) {
+      rows.push(row({ title: 'Offline · Whisper turbo', sub: eng.text, right: [...whisperSide(eng), toAudio] }));
     } else {
       const need = neededModel();
       const st = need === 'en' ? en : multi;
@@ -147,9 +181,14 @@
   }
 
   // ── Tour, Listening step: the one model the language picked on the first step needs ──
-  function renderTourModel(en, multi) {
+  function renderTourModel(en, multi, eng) {
     const host = $('first-run-model');
     if (!host) return;
+    if (whisperOn(eng)) {
+      host.replaceChildren(whisperRow(eng));
+      if (eng.whisper?.installed || en?.installed) window.checkOnboardingSpeechSetup?.();
+      return;
+    }
     const need = neededModel();
     const st = need === 'en' ? en : multi;
     host.replaceChildren(row({ title: MODELS[need].name, sub: `For ${serviceName()}. ${st?.installed ? '' : size(st)}`, right: modelSide(need, st, true) }));
@@ -157,15 +196,31 @@
   }
 
   // ── Audio: both offline models ──
-  function renderAudioModels(en, multi) {
+  // The model this language needs is shown; the other sits in a closed row beneath it, so the Offline card stays about as tall as
+  // Deepgram's. It opens by itself while it is downloading, and stays as the operator left it.
+  let otherModelOpen = false;
+  function renderAudioModels(en, multi, eng) {
     const host = $('offline-models');
-    if (host) {
+    if (host && whisperOn(eng)) {
+      host.replaceChildren(whisperRow(eng, { short: true }));
+    } else if (host) {
       const need = neededModel();
-      host.replaceChildren(...['en', 'multi'].map((m) => {
+      const rowFor = (m) => {
         const st = m === 'en' ? en : multi;
-        const sub = (m === need ? `Needed for ${serviceName()}. ` : '') + MODELS[m].sub;
+        // One short line here (the card sits beside Deepgram's); the full text is on Language and Downloads.
+        const sub = m === need ? `Needed for ${serviceName()}` : (m === 'multi' ? 'Five languages' : 'English services');
         return row({ title: MODELS[m].name, sub, right: [st?.installed ? null : el('span', 'set-row-sub', size(st)), ...modelSide(m, st, m === need)] });
-      }));
+      };
+      const other = need === 'en' ? 'multi' : 'en';
+      const otherSt = other === 'en' ? en : multi;
+      const more = document.createElement('details');
+      more.className = 'au-other-model';
+      more.open = otherModelOpen || !!(otherSt?.installing || running.has(other));
+      more.addEventListener('toggle', () => { otherModelOpen = more.open; });
+      const summary = document.createElement('summary');
+      summary.textContent = `Other model: ${MODELS[other].name}${otherSt?.installed ? ' (installed)' : ''}`;
+      more.append(summary, rowFor(other));
+      host.replaceChildren(rowFor(need), more);
     }
     const name = $('au-service-lang-name');
     if (name) name.textContent = serviceName();
@@ -174,16 +229,17 @@
   }
 
   // ── Downloads ──
-  async function renderDownloads(en, multi) {
+  async function renderDownloads(en, multi, eng) {
     const listening = $('dl-listening');
     if (!listening) return;
     const mt = await Promise.all(MT_LANGUAGES.map((l) => mtStatus(l.code)));
     const need = neededModel();
-    listening.replaceChildren(...['en', 'multi'].map((m) => {
+    // On a computer suited to Whisper: its one row. The standard models stay on disk for the fallback and are not offered here.
+    listening.replaceChildren(...(whisperOn(eng) ? [whisperRow(eng)] : ['en', 'multi'].map((m) => {
       const st = m === 'en' ? en : multi;
       const inUse = offlineChosen() && m === need && st?.installed;
       return row({ title: MODELS[m].name + (inUse ? ' · in use' : ''), sub: MODELS[m].sub, right: [el('span', 'set-row-sub', size(st)), ...modelSide(m, st, false)] });
-    }));
+    })));
     $('dl-translation')?.replaceChildren(...MT_LANGUAGES.map((l, i) => row({
       title: l.name,
       sub: l.code === 'pt' ? 'Larger model. Its licence allows non-commercial use only.' : '',
@@ -200,7 +256,7 @@
         right: [el('span', 'set-row-sub', saved ? `${saved} saved` : 'None saved'), button(saved ? 'Manage' : 'Connect', false, () => openPane('bible'))],
       }),
     );
-    const mb = [en, multi, ...mt].filter((s) => s?.installed).reduce((n, s) => n + (s.approxMB || 0), 0);
+    const mb = [en, multi, ...mt].filter((s) => s?.installed).reduce((n, s) => n + (s.approxMB || 0), 0) + (eng?.whisper?.installed ? eng.whisper.approxMB : 0);
     const space = $('dl-space');
     if (space) space.textContent = mb ? `${mb >= 1000 ? `${(mb / 1000).toFixed(2)} GB` : `${mb} MB`} used on this computer` : 'Nothing downloaded yet';
   }
@@ -269,15 +325,15 @@
   let timer = null;
   async function refresh() {
     clearTimeout(timer);
-    const [en, multi] = await Promise.all([offlineStatus('en'), offlineStatus('multi')]);
-    renderLangEngine(en, multi);
-    renderAudioModels(en, multi);
-    renderTourModel(en, multi);
-    await renderDownloads(en, multi);
+    const [en, multi, eng] = await Promise.all([offlineStatus('en'), offlineStatus('multi'), engineStatus()]);
+    renderLangEngine(en, multi, eng);
+    renderAudioModels(en, multi, eng);
+    renderTourModel(en, multi, eng);
+    await renderDownloads(en, multi, eng);
     renderBibleVersions();
     if (typeof renderSecondLangModel === 'function') renderSecondLangModel();
     window.renderLangCapability?.();
-    if (en?.installing || multi?.installing || running.size) timer = setTimeout(refresh, 1500);
+    if (en?.installing || multi?.installing || eng?.whisper?.installing || eng?.whisper?.state === 'preparing' || running.size) timer = setTimeout(refresh, 1500);
   }
 
   $('speech-engine-toggle')?.addEventListener('click', () => setTimeout(refresh, 0));

@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-monologue-love-modern-words",
+ "title": "Scenario: monologue-love-modern-words",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "think about how much God loves you"
+  },
+  {
+   "startMs": 3700,
+   "text": "he loved the world so much that he gave his one and only Son so that whoever believes in him will not perish but have eternal life"
+  },
+  {
+   "startMs": 15400,
+   "text": "that is the gospel in one sentence"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "quote",
+   "startMs": 3700,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

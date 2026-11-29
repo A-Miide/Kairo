@@ -4,9 +4,9 @@
 // toggle(checked, title, onChange, { stopClicks })
 //                             the pill switch (same look as the output switches)
 // popover(anchor, content, { cls, label, role, width, onClose })
-//                             a panel under a top-bar button: closes on a click outside or
-//                             Escape (focus goes back to the button), stays on screen at the
-//                             right edge, placed after it is drawn. Returns { el, close, isOpen }.
+//                             a panel under a button (above it when there is no room below):
+//                             closes on a click outside or Escape (focus goes back to the
+//                             button), stays on screen at the right edge, placed after it is drawn. Returns { el, close, isOpen }.
 //
 // These were copied into each panel (macros, sound mixer, replay, streaming, overlays) and had
 // drifted: one popover had no Escape, one showed nothing for 0, one went off screen.
@@ -45,7 +45,11 @@
     const place = () => {
       const r = anchor.getBoundingClientRect();
       const w = pop.offsetWidth;
-      pop.style.top = `${Math.round(r.bottom + 6)}px`;
+      const h = pop.offsetHeight;
+      // Below the button, or above it when it doesn't fit below and does above (a row near the
+      // bottom of a list); otherwise as low as it stays on screen.
+      const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h >= 8 ? r.top - 6 - h : Math.max(8, window.innerHeight - 8 - h);
+      pop.style.top = `${Math.round(top)}px`;
       pop.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)))}px`;
     };
     place();

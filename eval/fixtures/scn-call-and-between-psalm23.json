@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-call-and-between-psalm23",
+ "title": "Scenario: call-and-between-psalm23",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Psalm twenty three and four"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Psalms",
+   "chapter": 23,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 4
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

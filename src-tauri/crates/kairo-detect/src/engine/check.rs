@@ -19,7 +19,7 @@ const CHECK_WORDS: usize = 35;
 const CHECK_MS: u64 = 25_000;
 const MEANING_MIN_WORDS: usize = 6;
 const MEANING_EVERY_WORDS: usize = 8;
-const MAX_SIBLINGS: usize = 4;
+const MAX_SIBLINGS: usize = 8;
 /// The cross-encoder says "this is the verse" / "this is not".
 const RR_FITS: f32 = 0.5;
 const RR_NOT: f32 = 0.1;
@@ -36,13 +36,19 @@ const MEANING_WINDOW_WORDS: usize = 40;
 #[derive(Clone, Debug)]
 struct Sibling {
     verse: VerseId,
+    /// Another chapter of the same book: a misheard chapter number, which needs more than a misheard verse number to switch
+    /// ("thirty one" heard as "one"; a wrong switch put John 10:25 up for a cited verse, 26 Nov 2026).
+    far: bool,
     words: HashSet<String>,
+    /// Its rare words only in the other wordings loaded (`rare_words`): counted in speech after the citation only.
+    extra: HashSet<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct CitationCheck {
     verse: VerseId,
     words: HashSet<String>,
+    extra: HashSet<String>,
     siblings: Vec<Sibling>,
     /// Finished speech since the citation.
     finals: String,
@@ -73,8 +79,35 @@ fn sound_alike_numbers(v: u16) -> Vec<u16> {
     if (20..=90).contains(&v) && v % 10 == 0 {
         out.push(v / 10 + 10);
     }
+    // The tens word lost: "thirty one" heard as "one" (Deuteronomy 31:6 taken for 1:6, identity clip, 25 Nov 2026).
+    if v < 10 {
+        out.extend((2..=9).map(|t| v + t * 10));
+    }
     let mut seen = HashSet::new();
     out.into_iter().filter(|n| *n >= 1 && *n != v && seen.insert(*n)).map(|n| n as u16).collect()
+}
+
+/// The numbers and joining words that finish a citation ("forty one from verse thirty seven to forty four"),
+/// cut from the front of the speech after it. They name the verse; they say nothing of which verse is read, and a
+/// number word is also a word of the sibling verse ("seven" in Genesis 41:27 when 41:37 was cited, 25 Nov 2026).
+fn without_citation_tail(text: &str) -> String {
+    const TAIL: &[&str] = &[
+        "chapter", "chapters", "verse", "verses", "from", "to", "through", "and", "colon", "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+        "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred",
+    ];
+    let is_tail = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        w.is_empty() || w.chars().all(|c| c.is_ascii_digit()) || TAIL.contains(&w.as_str())
+    };
+    let mut rest = text.trim_start();
+    while let Some(w) = rest.split_whitespace().next() {
+        if !is_tail(w) {
+            break;
+        }
+        rest = rest[rest.find(w).map_or(0, |i| i + w.len())..].trim_start();
+    }
+    rest.to_string()
 }
 
 impl Engine {
@@ -93,8 +126,19 @@ impl Engine {
         out
     }
 
-    fn rare_words(&self, v: VerseId) -> HashSet<String> {
-        meaningful_words(&self.match_text(v)).into_iter().filter(|w| self.k.lexicon.idf_of(w) >= WORD_MIN_IDF).map(|w| stem_lite(&w)).collect()
+    /// The rare words of `v` in the KJV and the church's own wording, and those only in the other wordings loaded.
+    /// The others count only in speech after a spoken citation: "John five verse nineteen … the world … under power
+    /// controlled by the evil one" is 1 John 5:19 in the BSB, NIV and NLT ("under the control of the evil one"); the
+    /// KJV's "lieth in wickedness" shares only "world", and John 5:19 stayed up (dev build, 24 Nov 2026). Speech
+    /// before the citation, or a reading match's look-alikes, against every wording switched James 2:14 to Joshua 2:14
+    /// and John 8:8 to 8:6 (church PC 22 Nov, oyedepo-meditation).
+    fn rare_words(&self, v: VerseId, every_wording: bool) -> (HashSet<String>, HashSet<String>) {
+        let lex = &self.k.lexicon;
+        let rare = |text: &str| -> HashSet<String> { meaningful_words(text).into_iter().filter(|w| lex.idf_of(w) >= WORD_MIN_IDF).map(|w| stem_lite(&w)).collect() };
+        let base = rare(&self.match_text(v));
+        let others: Vec<String> = lex.others().iter().filter(|_| every_wording).filter_map(|o| o.text(v)).map(str::to_string).collect();
+        let extra = rare(&others.join(" ")).into_iter().filter(|w| !base.contains(w)).collect();
+        (base, extra)
     }
 
     pub(crate) fn start_citation_check(&mut self, v: VerseId, text: &str, is_final: bool, given: Option<Vec<VerseId>>, now: u64) {
@@ -109,17 +153,21 @@ impl Engine {
             None => {
                 let books = self.sibling_books(r.book).into_iter().filter_map(|b| self.k.id(VerseRef::new(b, r.chapter, r.verse)));
                 let numbers = sound_alike_numbers(r.verse).into_iter().filter_map(|n| self.k.id(VerseRef::new(r.book, r.chapter, n)));
-                books.chain(numbers).collect()
+                // The chapter can be misheard the same way as the verse; the words read decide, as for the verse number.
+                let chapters = sound_alike_numbers(r.chapter).into_iter().filter_map(|n| self.k.id(VerseRef::new(r.book, n, r.verse)));
+                books.chain(numbers).chain(chapters).collect()
             }
         };
         if siblings.is_empty() {
             return;
         }
         siblings.truncate(MAX_SIBLINGS);
+        let (words, extra) = self.rare_words(v, !reading);
         let mut check = CitationCheck {
             verse: v,
-            words: self.rare_words(v),
-            siblings: siblings.iter().map(|s| Sibling { verse: *s, words: self.rare_words(*s) }).collect(),
+            words,
+            extra,
+            siblings: siblings.iter().map(|s| { let (words, extra) = self.rare_words(*s, !reading); Sibling { verse: *s, far: self.r(*s).book == r.book && self.r(*s).chapter != r.chapter, words, extra } }).collect(),
             finals: String::new(),
             in_utterance: !is_final,
             at: now,
@@ -137,7 +185,7 @@ impl Engine {
         }
         check.before = self.speech_before_citation(text, r.book, is_final, now);
         if is_final {
-            check.finals = text_after_book_mention(text, r.book, r.chapter as u32);
+            check.finals = without_citation_tail(&text_after_book_mention(text, r.book, r.chapter as u32));
         }
         self.check = Some(check);
         self.check_citation_siblings(text, is_final, true, now);
@@ -167,7 +215,7 @@ impl Engine {
         let r = self.r(c.verse);
         let mut after = c.finals.clone();
         if !(just_started && is_final) {
-            let part = if c.in_utterance { text_after_book_mention(text, r.book, r.chapter as u32) } else { text.to_string() };
+            let part = if c.in_utterance { without_citation_tail(&text_after_book_mention(text, r.book, r.chapter as u32)) } else { text.to_string() };
             after = format!("{} {part}", c.finals);
             if is_final {
                 c.finals = after.clone();
@@ -179,14 +227,19 @@ impl Engine {
         let judged = judged_text.split_whitespace().count();
 
         let speech: HashSet<String> = meaningful_words(&judged_text).iter().map(|w| stem_lite(w)).collect();
+        let said_after: HashSet<String> = meaningful_words(&after).iter().map(|w| stem_lite(w)).collect();
         let mut by_words: Option<(VerseId, usize, usize)> = None;
         for s in &c.siblings {
-            let heard_only = c.words.iter().filter(|w| !s.words.contains(*w) && speech.contains(*w)).count();
-            let sibling_only = s.words.iter().filter(|w| !c.words.contains(*w) && speech.contains(*w)).count();
+            let only_after = |own: &HashSet<String>, other: &Sibling| own.iter().filter(|w| !other.words.contains(*w) && !other.extra.contains(*w) && said_after.contains(*w)).count();
+            let cited = Sibling { verse: c.verse, far: false, words: c.words.clone(), extra: c.extra.clone() };
+            let heard_only = c.words.iter().filter(|w| !s.words.contains(*w) && speech.contains(*w)).count() + only_after(&c.extra, s);
+            let sibling_only = s.words.iter().filter(|w| !c.words.contains(*w) && speech.contains(*w)).count() + only_after(&s.extra, &cited);
             if heard_only >= sibling_only + TWIN_SPEECH_MARGIN {
                 return; // the cited verse is being read: settled
             }
-            if sibling_only >= heard_only + TWIN_SPEECH_MARGIN && by_words.is_none_or(|(_, hits, _)| sibling_only > hits) {
+            // A misheard chapter is only believed when nothing of the cited verse was heard and the other verse's words are plain.
+            let believed = !s.far || (heard_only == 0 && sibling_only > TWIN_SPEECH_MARGIN);
+            if believed && sibling_only >= heard_only + TWIN_SPEECH_MARGIN && by_words.is_none_or(|(_, hits, _)| sibling_only > hits) {
                 by_words = Some((s.verse, sibling_only, heard_only));
             }
         }
@@ -303,7 +356,14 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::sound_alike_numbers;
+    use super::{sound_alike_numbers, without_citation_tail};
+
+    #[test]
+    fn the_citations_own_numbers_are_not_evidence() {
+        assert_eq!(without_citation_tail(" forty one from verse thirty seven to forty four talking about"), "talking about");
+        assert_eq!(without_citation_tail("chapter 2 verse 10 every knee shall bow"), "every knee shall bow");
+        assert_eq!(without_citation_tail("the seven years of famine"), "the seven years of famine");
+    }
 
     #[test]
     fn verse_numbers_that_sound_alike() {

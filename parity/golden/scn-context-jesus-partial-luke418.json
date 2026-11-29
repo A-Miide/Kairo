@@ -1,0 +1,60 @@
+{
+ "source": "scn-context-jesus-partial-luke418",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Jesus came to my mind last night when I was praying about my family",
+   "audioMs": 0
+  },
+  {
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach",
+   "audioMs": 6500
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Jesus came to my",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus came to my mind last night when",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus came to my mind last night when I was praying about",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Jesus came to my mind last night when I was praying about my family",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me,",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

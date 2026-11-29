@@ -10,7 +10,7 @@
 (function () {
   let back = null;
 
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const { el } = window.KairoUI;
   const SERVER_URL = () => (typeof SERVER !== 'undefined' ? SERVER : '');
 
   function close() { if (back) { back.remove(); back = null; } document.removeEventListener('keydown', onKey, true); }

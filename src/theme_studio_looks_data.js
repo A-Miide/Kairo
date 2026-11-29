@@ -1,0 +1,1353 @@
+// KAIRO — Theme Studio (theme + item editing: layers, canvas, properties, undo/redo,
+// image layers, theme import/export). Split out of app.js; loaded right after it and
+// sharing its global scope, in the same top-level order as before the split.
+
+// ── Theme Studio ──────────────────────────────────────────────────────────
+
+const FONTS = [
+  { label: 'Manrope',            value: 'Manrope',            google: true  },
+  { label: 'Inter',              value: 'Inter',              google: true  },
+  { label: 'Montserrat',         value: 'Montserrat',         google: true  },
+  { label: 'Raleway',            value: 'Raleway',            google: true  },
+  { label: 'Open Sans',          value: 'Open Sans',          google: true  },
+  { label: 'Playfair Display',   value: 'Playfair Display',   google: true  },
+  { label: 'Cormorant Garamond', value: 'Cormorant Garamond', google: true  },
+  { label: 'EB Garamond',        value: 'EB Garamond',        google: true  },
+  { label: 'Cinzel',             value: 'Cinzel',             google: true  },
+  { label: 'Bebas Neue',         value: 'Bebas Neue',         google: true  },
+  { label: 'Anton',              value: 'Anton',              google: true  },
+  { label: 'Archivo Black',      value: 'Archivo Black',      google: true  },
+  { label: 'System UI',          value: 'system-ui',          google: false },
+];
+
+
+// Weights named the way a font names them, not raw numbers.
+const FONT_WEIGHTS = [
+  { label: 'Thin',        value: 100 },
+  { label: 'Extra Light', value: 200 },
+  { label: 'Light',       value: 300 },
+  { label: 'Regular',     value: 400 },
+  { label: 'Medium',      value: 500 },
+  { label: 'Semi Bold',   value: 600 },
+  { label: 'Bold',        value: 700 },
+  { label: 'Extra Bold',  value: 800 },
+  { label: 'Black',       value: 900 },
+];
+
+
+// Real, installed-on-this-machine font families (fonts.rs, macOS via Core
+// Text) merged into the curated Google Fonts list above — an operator's
+// own installed font (a church brand font, anything from a design pack)
+// had no way to even show up in Theme Studio's font picker before this,
+// even though the real output is just a WebKit view that would happily
+// render it by name if it were only in the list. Runs once at boot;
+// non-macOS (or this file open with no Tauri bridge at all, e.g. a plain
+// browser tab for testing) just keeps the curated list exactly as it was.
+// Retries with backoff rather than one attempt — same real bug as
+// loadAuthToken's own comment above documents: on a fresh/cold launch the
+// injected `window.__TAURI__` bridge can attach a tick or two after this
+// script starts running, and the original single `if (!inv) return;` check
+// treated that race as "not running in Tauri at all", giving up on system
+// fonts forever for the rest of the session with nothing to explain why
+// they'd sometimes show up and sometimes not, purely depending on load
+// timing. That established retry pattern just never got applied here when
+// this was added.
+async function loadSystemFonts(attempts = 5, delayMs = 200) {
+  // Visible outcome either way — this exact class of bug (a command that
+  // silently returns nothing, with no error to explain why) is what the
+  // display-lifecycle logging elsewhere in this file exists to catch; the
+  // same blind spot applied here with no way to tell "the bridge never
+  // came up" from "the command ran and genuinely found zero fonts" from
+  // "it threw" apart, short of a debugger.
+  const report = (outcome, extra) => window.kairoLog('system-fonts', { outcome, ...extra });
+  for (let i = 0; i < attempts; i++) {
+    const inv = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+    if (inv) {
+      try {
+        const names = await inv('list_system_fonts');
+        if (Array.isArray(names) && names.length) {
+          const known = new Set(FONTS.map(f => f.value));
+          let added = 0;
+          names.forEach(name => {
+            if (!name || known.has(name)) return;
+            known.add(name);
+            FONTS.push({ label: name, value: name, google: false });
+            added++;
+          });
+          FONTS.sort((a, b) => a.label.localeCompare(b.label));
+          report('ok', { returned: names.length, added, attempt: i + 1 });
+          // A font picker already open (sitting on the Style tab) just
+          // missed these — refresh it in place instead of requiring a
+          // re-select.
+          if (typeof renderProps === 'function' && activeLayer?.type === 'text') renderProps();
+          return;
+        }
+        report('empty-result', { attempt: i + 1, isArray: Array.isArray(names), length: names?.length });
+      } catch (err) {
+        report('invoke-threw', { attempt: i + 1, message: err?.message || String(err) });
+      }
+    } else {
+      report('no-bridge-yet', { attempt: i + 1 });
+    }
+    await new Promise(r => setTimeout(r, delayMs * (i + 1)));
+  }
+  report('gave-up', { attempts });
+}
+loadSystemFonts();
+
+// ── Canonical theme variants ──────────────────────────────────────────────
+// Deliberately a short, purposeful set rather than a sprawl of near-duplicates:
+//   1. Full — Background      opaque canvas, verse centred
+//   2. Full — Transparent     same geometry, keyed canvas (chroma / alpha rigs)
+//   3. Lower Third            independently coloured verse + reference bands
+//   4/5. Split Left / Right   one half filled, the other fully transparent
+// Every layer carries an explicit `pos` (1920×1080 design space) so the canvas
+// is free-form from the start — drag anything, nothing is locked to a preset.
+const LOOKS_KEY = 'kairo-looks-v3';
+const TXT_SHADOW_SOFT = { enabled: true,  color: '#000000', opacity: 70, blur: 12, x: 0, y: 3 };
+const TXT_SHADOW_NONE = { enabled: false, color: '#000000', opacity: 70, blur: 4,  x: 0, y: 1 };
+const NO_OUTLINE      = { enabled: false, color: '#000000', width: 2 };
+
+// A built-in theme's canvas filled with one of the bundled backgrounds
+// (src/backgrounds, see backgrounds/backgrounds.js). Its colour is the
+// picture's average — shown while it loads, and kept if the fill is switched
+// to Solid; color2/angle are the old default gradient, there for Gradient.
+function poolColor(id) {
+  return (window.KairoBackgrounds || []).find(b => b.id === id)?.color || '#0b0b0f';
+}
+function poolCanvas(id) {
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+    fill: 'image', src: `backgrounds/${id}.jpg`, color: poolColor(id), opacity: 100, color2: '#1c1c30', angle: 160 };
+}
+
+// A built-in theme's canvas filled with one of the bundled gradients
+// (gradients.js) — its stops, angle and glows; color/color2 its ends, for
+// the Solid fill and anything that only reads one colour.
+function gradientCanvas(id) {
+  const p = (window.KairoGradients || []).find(gr => gr.id === id);
+  const stops = p ? p.stops.map(st => ({ ...st })) : [{ pos: 0, color: '#0b97df' }, { pos: 100, color: '#5a34ec' }];
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+    fill: 'gradient', color: stops[0].color, color2: stops[stops.length - 1].color, opacity: 100, angle: p ? p.angle : 60,
+    gradientStops: stops, ...(p?.glows ? { gradientGlows: p.glows.map(gl => ({ ...gl })) } : {}) };
+}
+
+const DEFAULT_LOOKS = [
+  {
+    // The default Bible theme (first, so a fresh install's outputs start on
+    // it): Kairo's own red into its darker shade (2026-10-12: the brand
+    // colours, chosen over the logo's exact orange gradient so white verse
+    // text stays readable on a projector).
+    id: 'full-bg', name: 'Full — Background', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      gradientCanvas('kairo'),
+      // h bumped 440 -> 700 (y unchanged) — owner: "for full screen or block
+      // themes, the text area should use a sizable height by default so
+      // that text don't cut off due to the constraint." A fixed-height text
+      // box centers short verses fine but visibly overflows/clips a long
+      // one against the canvas edge once wrapped content exceeds it — this
+      // just gives real headroom before that risk, without going fully
+      // unconstrained (h:0) and losing the vertical-centering short verses
+      // rely on. Reference line's own y moved down to match (was directly
+      // under the old, shorter box).
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // A cool gradient from the bundled set — Blue Hour, cyan into blue and
+    // violet with a violet glow, dark enough under white verse text (the
+    // default from 2026-10-01 until Full — Background on Crimson replaced
+    // it). Same text layout as Full — Background.
+    id: 'full-gradient', name: 'Full — Gradient', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      gradientCanvas('blue-hour'),
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Identical geometry to Full — Background, but the canvas is keyed out.
+    // Heavier shadow + outline so the text survives over any live source.
+    id: 'full-alpha', name: 'Full — Transparent', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#1c1c30', angle: 160 },
+      // Same h/ref-y adjustment as Full — Background, see its own comment.
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        font: { family: 'Manrope', size: 64, weight: 600, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 85, blur: 18, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 85, blur: 10, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Two independent bands so the verse section and the reference section can
+    // be recoloured separately — select either band layer and change its fill.
+    id: 'lower-third', name: 'Lower Third', layout: 'lower-third', animation: 'slide-up',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'band-verse', type: 'background', name: 'Verse Band', visible: true,
+        fill: 'solid', color: '#0a0e14', opacity: 95, color2: '#0a0e14', angle: 0, radius: 0,
+        pos: { x: 0, y: 754, w: 1920, h: 206 } },
+      { id: 'band-ref', type: 'background', name: 'Reference Band', visible: true,
+        fill: 'solid', color: '#ed1c24', opacity: 100, color2: '#8a2128', angle: 90, radius: 0,
+        pos: { x: 0, y: 960, w: 1920, h: 76 } },
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 96, y: 784, w: 1728, h: 150 },
+        font: { family: 'Manrope', size: 44, weight: 500, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 96, y: 980, w: 1728, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 800, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Lyrics default. Transparent canvas so it keys straight over camera or
+    // motion backgrounds, and a heavy block face sized for the two-line chunks
+    // the playlist produces — big, centred, no panel behind it. The reference
+    // line doubles as the song title.
+    id: 'lyrics-block', name: 'Lyrics — Block', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      // h bumped 380 -> 600, grown symmetrically around its old vertical
+      // center (still leaves a real gap before the Song Title line below)
+      // — same "sizable height by default" fix as Full — Background/
+      // Transparent above; this heavy 96px block face was the tightest of
+      // the three named directly ("Lyrics — Block") in the owner's report.
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 140, y: 250, w: 1640, h: 600 },
+        font: { family: 'Montserrat', size: 96, weight: 800, italic: false, lineHeight: 1.22, letterSpacing: 0, transform: 'uppercase' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 85, blur: 22, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 140, y: 880, w: 1640, h: 0 },
+        font: { family: 'Montserrat', size: 26, weight: 600, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
+        color: '#ffffff', opacity: 55, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 10, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Filled left half, fully transparent right half — the right side keys out
+    // so a camera / lyric feed shows through on a chroma or alpha rig. For keying in a
+    // vision mixer in normal mode; Director mode's own splits are the
+    // "Screen —" themes. The name says so (2026-10-18).
+    id: 'split-left', name: 'Split — Left, for keying', layout: 'split-left', animation: 'slide-up',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      // The camera half, dimmed a little so the brand panel reads as the
+      // focus (2026-10-12) — still see-through.
+      { id: 'shade', type: 'background', name: 'Other Half', visible: true,
+        fill: 'solid', color: '#000000', opacity: 35, color2: '#000000', angle: 0, radius: 0,
+        pos: { x: 960, y: 0, w: 960, h: 1080 } },
+      { id: 'panel', type: 'background', name: 'Filled Half', visible: true,
+        fill: 'gradient', color: '#F5301A', color2: '#9E1608', opacity: 100, angle: 160, gradientStops: [{ pos: 0, color: '#F5301A' }, { pos: 100, color: '#9E1608' }], radius: 0,
+        pos: { x: 0, y: 0, w: 960, h: 1080 } },
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 88, y: 325, w: 784, h: 430 },
+        font: { family: 'Manrope', size: 44, weight: 500, italic: false, lineHeight: 1.4, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 88, y: 762, w: 784, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 5, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Mirror of Split — Left: filled right half, transparent left half.
+    id: 'split-right', name: 'Split — Right, for keying', layout: 'split-right', animation: 'slide-up',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      // The camera half, dimmed a little so the brand panel reads as the
+      // focus (2026-10-12) — still see-through.
+      { id: 'shade', type: 'background', name: 'Other Half', visible: true,
+        fill: 'solid', color: '#000000', opacity: 35, color2: '#000000', angle: 0, radius: 0,
+        pos: { x: 0, y: 0, w: 960, h: 1080 } },
+      { id: 'panel', type: 'background', name: 'Filled Half', visible: true,
+        fill: 'gradient', color: '#F5301A', color2: '#9E1608', opacity: 100, angle: 160, gradientStops: [{ pos: 0, color: '#F5301A' }, { pos: 100, color: '#9E1608' }], radius: 0,
+        pos: { x: 960, y: 0, w: 960, h: 1080 } },
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 1048, y: 325, w: 784, h: 430 },
+        font: { family: 'Manrope', size: 44, weight: 500, italic: false, lineHeight: 1.4, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 1048, y: 762, w: 784, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 5, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Same left/right split geometry as Split — Left/Right, but both halves
+    // are filled (one screen, two languages) instead of one side keying out.
+    // One picture runs across the screen; the right panel darkens it more —
+    // that's the only visual difference between the two sides, by design —
+    // so the source language (left) and translation (right) read as two
+    // distinct panels at a glance. Right side text uses the 'verse_translated'
+    // / (shared) 'reference' bindings; the item's `translateTo` language code
+    // decides what actually fills that binding — see getTranslatedText() in
+    // service.js for the resolution + caching logic.
+    id: 'multi-language', name: 'Multi-Language', layout: 'multi-language', animation: 'fade',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      poolCanvas('midnight'),
+      { id: 'panel-left', type: 'background', name: 'Left Panel', visible: true,
+        fill: 'solid', color: '#000000', opacity: 10, color2: '#1c1c30', angle: 160, radius: 0,
+        pos: { x: 0, y: 0, w: 960, h: 1080 } },
+      { id: 'panel-right', type: 'background', name: 'Right Panel (darker)', visible: true,
+        fill: 'solid', color: '#000000', opacity: 45, color2: '#0a0a12', angle: 160, radius: 0,
+        pos: { x: 960, y: 0, w: 960, h: 1080 } },
+      { id: 'verse', type: 'text', name: 'Verse (source)', visible: true, binding: 'verse', customText: '',
+        pos: { x: 88, y: 325, w: 784, h: 430 },
+        font: { family: 'Manrope', size: 40, weight: 500, italic: false, lineHeight: 1.4, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference (source)', visible: true, binding: 'reference', customText: '',
+        pos: { x: 88, y: 762, w: 784, h: 0 },
+        font: { family: 'Manrope', size: 20, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 5, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'verse-translated', type: 'text', name: 'Verse (translated)', visible: true, binding: 'verse_translated', customText: '',
+        pos: { x: 1048, y: 325, w: 784, h: 430 },
+        font: { family: 'Manrope', size: 40, weight: 500, italic: false, lineHeight: 1.4, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref-translated', type: 'text', name: 'Reference (translated)', visible: true, binding: 'reference', customText: '',
+        pos: { x: 1048, y: 762, w: 784, h: 0 },
+        font: { family: 'Manrope', size: 20, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 5, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Transparent lower-third for keying over a live camera/backdrop, stacked
+    // two-language reading: up to two lines of the source language on top,
+    // one line of the translated language directly beneath it. Unlike
+    // Multi-Language's side-by-side split, both languages share one lower
+    // band so a single congregation display can read both at once. The
+    // translated line only ever populates when the item's own Multi-Language
+    // translateTo is set (see themeNeedsTranslation/getTranslatedText in
+    // service.js) — with no target language chosen it just renders empty.
+    id: 'lyrics-bilingual', name: 'Lyrics — Bilingual', layout: 'lower-third', animation: 'slide-up',
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics (source)', visible: true, binding: 'verse', customText: '',
+        pos: { x: 96, y: 750, w: 1728, h: 180 },
+        font: { family: 'Manrope', size: 44, weight: 600, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 85, blur: 18, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'verse-translated', type: 'text', name: 'Lyrics (translated)', visible: true, binding: 'verse_translated', customText: '',
+        pos: { x: 96, y: 945, w: 1728, h: 90 },
+        font: { family: 'Manrope', size: 32, weight: 500, italic: false, lineHeight: 1.25, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 85, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 85, blur: 14, x: 0, y: 3 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+    ],
+  },
+  {
+    // News-style scrolling banner along the bottom — for announcements/
+    // prayer requests running continuously under whatever else is on
+    // screen, same idea as a news channel's chyron. The band and text sit
+    // at the same free-canvas box; speed lives on the text layer itself
+    // (Properties panel → Scroll), not the theme, so it's tunable per
+    // service without duplicating the whole theme.
+    id: 'ticker', name: 'Ticker', layout: 'ticker', animation: 'cut',
+    groupId: 'grp-slides', groupName: 'Slides',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'band', type: 'background', name: 'Ticker Band', visible: true,
+        fill: 'solid', color: '#c0272d', opacity: 100, color2: '#c0272d', angle: 0, radius: 0,
+        pos: { x: 0, y: 990, w: 1920, h: 90 } },
+      { id: 'text', type: 'text', name: 'Ticker Text', visible: true, binding: 'custom', customText: 'Type your announcement here…',
+        pos: { x: 0, y: 990, w: 1920, h: 90 },
+        font: { family: 'Manrope', size: 36, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 1, transform: 'uppercase' },
+        color: '#ffffff', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE },
+        scroll: { enabled: true, speed: 20 } },
+    ],
+  },
+  {
+    // Large scrolling text filling most of the screen — a bigger, more
+    // dramatic marquee than Ticker's thin strip, for a single bold
+    // announcement/alert meant to dominate the display rather than run
+    // quietly under something else.
+    id: 'scroll-fill', name: 'Scroll — Fill Screen', layout: 'scroll-fill', animation: 'cut',
+    groupId: 'grp-slides', groupName: 'Slides',
+    layers: [
+      poolCanvas('charcoal'),
+      { id: 'text', type: 'text', name: 'Scroll Text', visible: true, binding: 'custom', customText: 'Type your announcement here…',
+        font: { family: 'Manrope', size: 140, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE },
+        scroll: { enabled: true, speed: 14 } },
+    ],
+  },
+  {
+    // The animated/dynamic lyrics option — same transparent, keyable design
+    // as Lyrics — Block, but each word of the verse leans in individually,
+    // bold and punchy (see word_split.js's buildWordSpans and the
+    // @keyframes kairo-word-in reveal in styles.css), instead of the plain
+    // whole-block Fade/Slide/Cut every other theme uses — a broadcast/LED-
+    // wall style cascade rather than a lower-third-style transition. Speed
+    // is adjustable per-theme via the slider next to the Transition chips
+    // (scales both each word's own reveal duration and the stagger between
+    // words). Multi-part lyrics (verse/chorus/bridge…) need nothing special
+    // here — they're just successive sends through the same binding:'verse'
+    // text every other lyrics theme already uses, so each new part gets the
+    // same word-by-word treatment automatically.
+    id: 'lyrics-motion', name: 'Lyrics — Motion', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'word-in', textAnimationSpeed: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 160, y: 700, w: 1600, h: 280 },
+        font: { family: 'Manrope', size: 58, weight: 700, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 16, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 160, y: 980, w: 1600, h: 0 },
+        font: { family: 'Manrope', size: 24, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 70, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // LED-wall preset: the verse box spans nearly the entire 1920×1080
+    // canvas (not Lyrics — Motion's lower-anchored band) — for a video wall
+    // where the whole screen IS the lyric display, not a caption over a
+    // camera feed. Pairs that full-bleed geometry with 'activate' (see
+    // @keyframes kairo-word-activate in styles.css): each word flashes from
+    // dim to fully lit with a brief glow, inspired by Final Cut Pro's
+    // "Activate" title.
+    id: 'lyrics-activate', name: 'Lyrics — Activate', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'activate', textAnimationSpeed: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 80, y: 60, w: 1760, h: 900 },
+        font: { family: 'Manrope', size: 72, weight: 800, italic: false, lineHeight: 1.25, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 20, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 80, y: 990, w: 1760, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 65, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // LED-wall preset, same full-bleed geometry as Lyrics — Activate, paired
+    // with 'karaoke' (see @keyframes kairo-word-karaoke in styles.css): each
+    // word sits dim ("unsung") until its turn, then snaps instantly to
+    // fully lit and stays that way — the classic sing-along chase. Gold
+    // reads as the traditional karaoke color at both the dim and lit ends
+    // of that opacity range, unlike white (which would look closer to grey
+    // scrim than "not yet sung" at 32% opacity).
+    id: 'lyrics-karaoke', name: 'Lyrics — Karaoke', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'karaoke', textAnimationSpeed: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 80, y: 60, w: 1760, h: 900 },
+        font: { family: 'Manrope', size: 72, weight: 800, italic: false, lineHeight: 1.25, letterSpacing: 0, transform: 'none' },
+        color: '#ffd23f', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 20, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 80, y: 990, w: 1760, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 65, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // LED-wall preset, same full-bleed geometry again, paired with
+    // 'typewriter' (see @keyframes kairo-char-type/kairo-caret-blink in
+    // styles.css): one character at a time, finishing with a blinking
+    // caret. Courier Prime (a real monospace Google Font, not just a system
+    // fallback) sells the "being typed" read far better than Manrope would —
+    // proportional fonts visibly reflow width as each character lands.
+    id: 'lyrics-typewriter', name: 'Lyrics — Typewriter', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'typewriter', textAnimationSpeed: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 80, y: 60, w: 1760, h: 900 },
+        font: { family: 'Courier Prime', size: 62, weight: 700, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 16, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 80, y: 990, w: 1760, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 65, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // LED-wall preset, same full-bleed geometry again, paired with 'impact'
+    // (see @keyframes kairo-word-in / .kairo-word-impact-hit in styles.css)
+    // — the "Hormozi preset"/CapCut dynamic-caption look: most words pop in
+    // at normal size, a handful of keyword words (picked by isImpactHit in
+    // word_split.js) run bigger, bolder, and gold. Base size is smaller
+    // than the other Lyrics — * presets since hit words scale up ~1.22×
+    // from it — sized so even the enlarged words stay comfortably inside
+    // the verse box instead of needing headroom baked into every layout.
+    id: 'lyrics-impact', name: 'Lyrics — Impact', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'impact', textAnimationSpeed: 1, textHighlightColor: '#ffd23f', textAnimationIntensity: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 80, y: 60, w: 1760, h: 900 },
+        font: { family: 'Manrope', size: 60, weight: 800, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 20, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 80, y: 990, w: 1760, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 65, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // LED-wall preset, same full-bleed geometry again, paired with
+    // 'bold-caption' (see @keyframes kairo-word-boldcap-in / .kairo-word-
+    // boldcap in styles.css) — the bold-caption style from viral short-form
+    // editing: verse text breaks into short stacked lines, every word runs
+    // at a flat heavy weight, and an occasional word explodes much bigger
+    // with tight kerning. Base size (64px, bigger than the other
+    // Lyrics — * presets' ~52-60px) plus buildBoldCapSpans' own
+    // space-evenly vertical distribution across the full verse box is what
+    // makes this "fill" the box regardless of a verse's length, rather
+    // than sitting as a small cluster in the middle. Weight is left at the
+    // layer's own default since .kairo-word-boldcap hardcodes 900 anyway.
+    id: 'lyrics-bold-caption', name: 'Lyrics — Bold Caption', layout: 'fullscreen', animation: 'cut', animationSpeed: 1, textAnimation: 'bold-caption', textAnimationSpeed: 1, textAnimationIntensity: 1,
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 80, y: 60, w: 1760, h: 900 },
+        font: { family: 'Manrope', size: 64, weight: 800, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 80, blur: 20, x: 0, y: 4 },
+        outline: { enabled: true, color: '#000000', width: 2 } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 80, y: 990, w: 1760, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 65, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 8, x: 0, y: 2 },
+        outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // The default look every timer segment falls back to until an operator
+    // assigns something else — the whole point is that opening "Edit" on a
+    // brand-new segment (themeId still null) shows a real, centered
+    // countdown right away instead of an empty canvas with no text layer
+    // to explain what the number will look like (see resolveItemBaseLook's
+    // timer-specific branch, which reaches for this by id rather than
+    // falling through to whatever the output's own default theme is).
+    id: 'timer-big', name: 'Timer — Big Countdown', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      // Plain black: only the Preservice timer has a picture behind its time.
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 160 },
+      { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
+        pos: { x: 160, y: 380, w: 1600, h: 320 },
+        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Each piece of the countdown as its OWN layer (timer-h/m/s bindings —
+    // see renderTextProps' "Binds to" chips) instead of one fixed "H:MM:SS"
+    // string, so they can be laid out however an operator wants — here,
+    // Minute stacked directly above Second with a plain separator between,
+    // rather than side by side. A layout variant available to any template
+    // the same way every other built-in theme is, not a one-off example.
+    id: 'timer-stacked-min-sec', name: 'Timer — Stacked Minute/Second', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      poolCanvas('ember'),
+      { id: 'minute', type: 'text', name: 'Minute', visible: true, binding: 'timer-m', customText: '',
+        pos: { x: 760, y: 340, w: 400, h: 220 },
+        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      // A plain 'custom' text layer — double-click it on the canvas to
+      // change it to anything (":", "MIN", etc.).
+      { id: 'sep', type: 'text', name: 'Separator', visible: true, binding: 'custom', customText: '..',
+        pos: { x: 760, y: 560, w: 400, h: 80 },
+        font: { family: 'Manrope', size: 60, weight: 700, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff88', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'second', type: 'text', name: 'Second', visible: true, binding: 'timer-s', customText: '',
+        pos: { x: 760, y: 640, w: 400, h: 220 },
+        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+    ],
+  },  // ── Motion themes (motion_graphics.js) ────────────────────────────────
+  // Every moving part is a 'motion' layer, so its colours, count, speed and
+  // placement are editable like anything else on the canvas.
+  {
+    // The countdown inside a ring that runs down with it, over slow light.
+    id: 'timer-ring', name: 'Timer — Progress Ring', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      poolCanvas('ocean'),
+      { id: 'light', type: 'motion', name: 'Aurora', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
+        graphic: { kind: 'aurora', colors: ['#4f46e5', '#0ea5e9', '#a855f7'], count: 3, size: 90, intensity: 38, speed: 0.5, blend: 'glow', seed: 42 } },
+      { id: 'ring', type: 'motion', name: 'Progress Ring', visible: true, opacity: 100, pos: { x: 600, y: 180, w: 720, h: 720 },
+        graphic: { kind: 'ring', colors: ['#ffffff', '#ffffff', '#e8a64a', '#ed1c24'], thickness: 3, trackOpacity: 14, direction: 'deplete', caps: 'round', glow: 40, stateColors: true, seed: 1 } },
+      { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
+        pos: { x: 600, y: 440, w: 720, h: 200 },
+        font: { family: 'Manrope', size: 150, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // A broadcast studio clock: sixty dots, one going dark each second.
+    id: 'timer-studio-clock', name: 'Timer — Studio Clock', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'solid', color: '#050507', opacity: 100, color2: '#050507', angle: 0 },
+      { id: 'dots', type: 'motion', name: 'Seconds Dots', visible: true, opacity: 100, pos: { x: 540, y: 120, w: 840, h: 840 },
+        graphic: { kind: 'dots', colors: ['#ff453a', '#ffffff', '#ffd60a', '#ffffff'], count: 60, size: 55, trackOpacity: 10, shape: 'circle', mode: 'seconds', glow: 45, stateColors: true, seed: 1 } },
+      { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
+        pos: { x: 560, y: 420, w: 800, h: 240 },
+        font: { family: 'Bebas Neue', size: 220, weight: 400, italic: false, lineHeight: 1, letterSpacing: 6, transform: 'none' },
+        color: '#ff453a', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ffffff',
+        shadow: { enabled: true, color: '#ff453a', opacity: 45, blur: 24, x: 0, y: 0 }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Pre-service warmth: beams of light, a few sparkles, the countdown and a
+    // bar that runs down under it.
+    id: 'timer-rays', name: 'Timer — Light Rays', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'gradient', color: '#1d140a', opacity: 100, color2: '#0a0a0d', angle: 180 },
+      { id: 'rays', type: 'motion', name: 'Light Rays', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
+        graphic: { kind: 'rays', colors: ['#ffe7b0'], count: 16, spread: 30, intensity: 26, originX: 50, originY: -12, motion: 'sway', speed: 0.7, seed: 1 } },
+      { id: 'sparkles', type: 'motion', name: 'Sparkles', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
+        graphic: { kind: 'sparkles', colors: ['#fff4d6'], count: 40, size: 2, intensity: 70, speed: 0.8, seed: 77 } },
+      { id: 'label', type: 'text', name: 'Label', visible: true, binding: 'custom', customText: 'Service begins in',
+        pos: { x: 360, y: 330, w: 1200, h: 80 },
+        font: { family: 'Manrope', size: 40, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 8, transform: 'uppercase' },
+        color: '#ffe7b0', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
+        pos: { x: 360, y: 420, w: 1200, h: 240 },
+        font: { family: 'Manrope', size: 190, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'bar', type: 'motion', name: 'Progress Bar', visible: true, opacity: 100, pos: { x: 660, y: 720, w: 600, h: 10 },
+        graphic: { kind: 'bar', colors: ['#ffe7b0', '#ffffff', '#e8a64a', '#ed1c24'], trackOpacity: 16, radius: 100, direction: 'deplete', glow: 30, stateColors: true, seed: 1 } },
+    ],
+  },
+  {
+    // Full — Background's layout over slow-moving light.
+    id: 'full-aurora', name: 'Full — Aurora', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-bible', groupName: 'Bible',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'gradient', color: '#07070c', opacity: 100, color2: '#10101c', angle: 160 },
+      { id: 'light', type: 'motion', name: 'Aurora', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
+        graphic: { kind: 'aurora', colors: ['#6d28d9', '#0ea5e9', '#db2777'], count: 4, size: 90, intensity: 42, speed: 0.45, blend: 'glow', seed: 5 } },
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // A night sky of twinkling stars behind the lyrics.
+    id: 'lyrics-starlight', name: 'Lyrics — Starlight', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-lyrics', groupName: 'Lyrics',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+        fill: 'gradient', color: '#020412', opacity: 100, color2: '#0b1030', angle: 180 },
+      { id: 'stars', type: 'motion', name: 'Sparkles', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
+        graphic: { kind: 'sparkles', colors: ['#ffffff', '#c7d2fe'], count: 90, size: 3, intensity: 90, speed: 0.8, seed: 8 } },
+      { id: 'verse', type: 'text', name: 'Lyrics', visible: true, binding: 'verse', customText: '',
+        pos: { x: 160, y: 250, w: 1600, h: 600 },
+        font: { family: 'Manrope', size: 76, weight: 700, italic: false, lineHeight: 1.25, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { enabled: true, color: '#000000', opacity: 70, blur: 18, x: 0, y: 4 }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '',
+        pos: { x: 160, y: 880, w: 1600, h: 0 },
+        font: { family: 'Manrope', size: 24, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: '#ffffff', opacity: 60, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  // The Announcements pack (announcement_pack.js) — the same slides the
+  // Timer tab's pre-service loop plays, as themes for a Slides item.
+  ...(window.KairoAnnouncements ? window.KairoAnnouncements.themes() : []),
+];
+
+// Screen themes (Director mode): a whole screen in one theme. The live picture shows in
+// the video zone, the verse or slide fills the other side, over a background. Listed only
+// while Director mode is on (groupId 'grp-screen').
+// The Screens' backdrop: a deep navy, dark enough for white text and a camera picture to stand out.
+function screenCanvas() {
+  const stops = [{ pos: 0, color: '#050b1f' }, { pos: 55, color: '#0a1a45' }, { pos: 100, color: '#13266b' }];
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true,
+    fill: 'gradient', color: stops[0].color, color2: stops[2].color, opacity: 100, angle: 150,
+    gradientStops: stops, gradientGlows: [{ x: 100, y: 100, rx: 55, ry: 45, color: '#1f3fb8' }] };
+}
+function screenTheme(id, name, videoLeft, videoW) {
+  const gap = 40, margin = 60, top = 120, h = 840;
+  const W = window.KAIRO_DESIGN_W || 1920;
+  const textW = W - margin * 2 - videoW - gap;
+  const vx = videoLeft ? margin : W - margin - videoW;
+  const tx = videoLeft ? margin + videoW + gap : margin;
+  const inset = 60;
+  return {
+    id, name, layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-screen', groupName: 'Screens (Director mode)',
+    layers: [
+      screenCanvas(),
+      { id: 'zone', type: 'videozone', name: 'Video zone', visible: true, radius: 36, frameWidth: 8, frameColor: '#ffffff', opacity: 100,
+        pos: { x: vx, y: top, w: videoW, h } },
+      // Where slides and Bible verses show. They keep their own theme and branding here; add text
+      // layers bound to the verse to this theme and it styles the text itself instead.
+      { id: 'content', type: 'contentzone', name: 'Content zone', visible: true, radius: 36, frameWidth: 0, frameColor: '#ffffff', opacity: 100,
+        pos: { x: tx, y: top, w: textW, h } },
+    ],
+  };
+}
+// The camera full screen, the words on a band across the bottom third (owner, 2026-10-18: over live
+// video it is a lower third or a split). The verse and reference are this theme's own text layers, not
+// a content zone: a zone scales a whole 16:9 theme into its box, and in a band that leaves tiny words.
+function screenLowerThird() {
+  return {
+    id: 'screen-lower-third', name: 'Screen — Lower third', layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-screen', groupName: 'Screens (Director mode)',
+    layers: [
+      screenCanvas(),
+      { id: 'zone', type: 'videozone', name: 'Video zone', visible: true, radius: 0, frameWidth: 0, frameColor: '#ffffff', opacity: 100,
+        pos: { x: 0, y: 0, w: 1920, h: 1080 } },
+      // Shown only while a verse or slide is up (display.html paintLayer showWith).
+      { id: 'band', type: 'background', name: 'Band', visible: true, showWith: 'words',
+        fill: 'gradient', color: '#050b1f', color2: '#0a1a45', opacity: 88, angle: 90, radius: 0,
+        pos: { x: 0, y: 760, w: 1920, h: 260 } },
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 120, y: 790, w: 1680, h: 150 },
+        font: { family: 'Manrope', size: 44, weight: 500, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 120, y: 958, w: 1680, h: 0 },
+        font: { family: 'Manrope', size: 22, weight: 800, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
+        color: '#ffffff', opacity: 90, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  };
+}
+DEFAULT_LOOKS.push(
+  screenTheme('screen-split-left', 'Screen — Video left', true, 640),
+  screenTheme('screen-split-right', 'Screen — Video right', false, 640),
+  screenTheme('screen-split-half', 'Screen — Half and half', true, 900),
+  screenLowerThird(),
+);
+
+// Lyric presets (groupId 'grp-lyrics'): ready-made looks for song lyrics, over a transparent canvas so they key
+// over a camera or motion background. Each is one style of type; the words, size and place can all be changed
+// after picking one, like any theme.
+function lyricCanvas() {
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 };
+}
+function lyricText(id, name, o) {
+  return { id, type: 'text', name, visible: true, binding: 'verse', customText: '',
+    pos: o.pos || { x: 140, y: 250, w: 1640, h: 580 },
+    font: { family: o.family, size: o.size, weight: o.weight, italic: !!o.italic, lineHeight: o.lineHeight, letterSpacing: o.spacing || 0, transform: o.transform || 'none' },
+    color: o.color || '#ffffff', opacity: o.opacity == null ? 100 : o.opacity, align: o.align || 'center',
+    shadow: o.shadow || { ...TXT_SHADOW_NONE }, outline: o.outline || { ...NO_OUTLINE } };
+}
+function lyricLook(id, name, layers, extra = {}) {
+  return { id, name, layout: 'fullscreen', animation: 'fade', groupId: 'grp-lyrics', groupName: 'Lyrics', ...extra,
+    layers: [lyricCanvas(), ...layers,
+      { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '', pos: { x: 140, y: 900, w: 1640, h: 0 },
+        font: { family: 'Inter', size: 26, weight: 600, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
+        color: '#ffffff', opacity: 55, align: 'center', shadow: { enabled: true, color: '#000000', opacity: 80, blur: 10, x: 0, y: 2 }, outline: { ...NO_OUTLINE } }] };
+}
+const LYRIC_SOFT = (blur, opacity, color) => ({ enabled: true, color: color || '#000000', opacity, blur, x: 0, y: 4 });
+DEFAULT_LOOKS.push(
+  // Big, tight, left-aligned and in sentence case: modern and confident.
+  lyricLook('lyrics-clean-left', 'Lyrics — Clean, left', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 124, weight: 800, lineHeight: 1.02, spacing: -3, align: 'left', pos: { x: 120, y: 250, w: 1500, h: 580 }, shadow: LYRIC_SOFT(26, 55) })]),
+  // Caps with a soft shadow: works over almost anything.
+  lyricLook('lyrics-caps-soft', 'Lyrics — Caps, soft shadow', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 108, weight: 800, lineHeight: 1.1, spacing: -1, transform: 'uppercase', shadow: LYRIC_SOFT(28, 70) })]),
+  // A heavy face with a blurry dark halo, so the words lift off bright, busy video.
+  lyricLook('lyrics-busy-video', 'Lyrics — For busy video', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 112, weight: 900, lineHeight: 1.08, transform: 'uppercase', shadow: LYRIC_SOFT(44, 95), outline: { enabled: true, color: '#000000', width: 3 } })]),
+  // Condensed poster caps, tight and tall, like a lyric video.
+  lyricLook('lyrics-poster', 'Lyrics — Poster', [
+    lyricText('verse', 'Lyrics', { family: 'Anton', size: 170, weight: 400, lineHeight: 0.98, transform: 'uppercase', pos: { x: 200, y: 200, w: 1520, h: 680 }, shadow: LYRIC_SOFT(20, 45) })]),
+  // Huge condensed caps that stay big and wrap onto more lines.
+  lyricLook('lyrics-condensed', 'Lyrics — Huge condensed', [
+    lyricText('verse', 'Lyrics', { family: 'Bebas Neue', size: 250, weight: 400, lineHeight: 0.9, spacing: 2, transform: 'uppercase', pos: { x: 160, y: 140, w: 1600, h: 800 }, shadow: LYRIC_SOFT(18, 35) })]),
+  // Screen-printed: warm ink a little off register behind cream caps.
+  lyricLook('lyrics-printed', 'Lyrics — Screen-printed', [
+    lyricText('ink', 'Ink', { family: 'Archivo Black', size: 112, weight: 400, lineHeight: 1.06, transform: 'uppercase', color: '#E8803C', opacity: 88, pos: { x: 150, y: 256, w: 1640, h: 580 } }),
+    lyricText('verse', 'Lyrics', { family: 'Archivo Black', size: 112, weight: 400, lineHeight: 1.06, transform: 'uppercase', color: '#FBF1E1', opacity: 100 })]),
+  // Soft, glowing caps with a wide track.
+  lyricLook('lyrics-glow', 'Lyrics — Soft glow', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 700, lineHeight: 1.18, spacing: 5, transform: 'uppercase', color: '#FFF1F4', shadow: LYRIC_SOFT(42, 95, '#FF9AB8') })]),
+  // One block of heavy capitals: every line sized to the same width, so short lines run big, one even gap apart
+  // (lyric_layout.js). Two-tone puts the last part in the highlight colour.
+  lyricLook('lyrics-stacked', 'Lyrics — Stacked', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 900, lineHeight: 1, transform: 'uppercase', pos: { x: 140, y: 110, w: 1640, h: 860 }, shadow: LYRIC_SOFT(30, 75) })],
+    { textAnimation: 'stacked' }),
+  lyricLook('lyrics-stacked-two-tone', 'Lyrics — Stacked, two-tone', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 900, lineHeight: 1, transform: 'uppercase', pos: { x: 140, y: 110, w: 1640, h: 860 }, shadow: LYRIC_SOFT(30, 75) })],
+    { textAnimation: 'stacked-two-tone', textHighlightColor: '#FFE11A' }),
+  // The slide's lines come in from alternate sides and stop to be read; at the next slide they carry on out.
+  lyricLook('lyrics-slide-in', 'Lyrics — Slide in', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 900, lineHeight: 1, transform: 'uppercase', pos: { x: 140, y: 110, w: 1640, h: 860 }, shadow: LYRIC_SOFT(30, 75) })],
+    { textAnimation: 'slide-in', textHighlightColor: '#FFE11A' }),
+  // Smaller lines low on the screen, for camera shots and the stream.
+  lyricLook('lyrics-lower-third', 'Lyrics — Lower third', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 58, weight: 700, lineHeight: 1.18, align: 'left', pos: { x: 120, y: 840, w: 1500, h: 150 }, shadow: LYRIC_SOFT(14, 85) })]),
+);
+
+// Monitor layouts (groupId 'grp-monitor'): what a Monitor output shows, for whoever is up
+// front. Text layers can show what is on screen now (the verse binding), its reference, the
+// next slide, the time of day, the countdown and the message from the booth. Picked per
+// Monitor under Settings → Outputs; never offered as a theme for slides or verses.
+// The next line on a Monitor is yellow, so it reads apart from what is on screen now (owner, 2026-10-17).
+const MONITOR_NEXT_YELLOW = '#ffd23f';
+function monitorText(id, name, binding, pos, size, opts = {}) {
+  return { id, type: 'text', name, visible: true, binding, customText: opts.text || '',
+    pos, font: { family: 'Manrope', size, weight: opts.weight || 600, italic: false, lineHeight: opts.lineHeight || 1.22, letterSpacing: opts.spacing || 0, transform: opts.transform || 'none' },
+    color: opts.color || '#ffffff', opacity: opts.opacity || 100, align: opts.align || 'left',
+    shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } };
+}
+function monitorCanvas() {
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 160 };
+}
+const MONITOR_GROUP = { groupId: 'grp-monitor', groupName: 'Monitor layouts' };
+DEFAULT_LOOKS.push(
+  { id: 'monitor-classic', name: 'Monitor — Now and next', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
+    layers: [
+      monitorCanvas(),
+      monitorText('clock', 'Time', 'mon-clock', { x: 77, y: 40, w: 600, h: 100 }, 80, { weight: 800 }),
+      monitorText('timer', 'Countdown', 'timer', { x: 1243, y: 40, w: 600, h: 100 }, 80, { weight: 800, align: 'right' }),
+      monitorText('ref', 'Reference', 'reference', { x: 77, y: 190, w: 1766, h: 50 }, 36, { weight: 700, spacing: 3, transform: 'uppercase', color: '#f5b74e' }),
+      monitorText('verse', 'On screen now', 'verse', { x: 77, y: 250, w: 1766, h: 520 }, 96),
+      monitorText('message', 'Message', 'mon-message', { x: 77, y: 790, w: 1766, h: 80 }, 48, { weight: 700, color: '#f5b74e' }),
+      monitorText('next-ref', 'Next (reference)', 'mon-next-ref', { x: 77, y: 890, w: 1766, h: 40 }, 26, { weight: 700, spacing: 3, transform: 'uppercase', color: MONITOR_NEXT_YELLOW }),
+      monitorText('next', 'Next', 'mon-next', { x: 77, y: 935, w: 1766, h: 110 }, 42, { weight: 500, color: MONITOR_NEXT_YELLOW }),
+    ] },
+  { id: 'monitor-words', name: 'Monitor — Big words', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
+    layers: [
+      monitorCanvas(),
+      monitorText('verse', 'On screen now', 'verse', { x: 77, y: 60, w: 1766, h: 820 }, 120, { align: 'center' }),
+      monitorText('message', 'Message', 'mon-message', { x: 77, y: 890, w: 1766, h: 70 }, 44, { weight: 700, color: '#f5b74e', align: 'center' }),
+      monitorText('clock', 'Time', 'mon-clock', { x: 77, y: 975, w: 600, h: 80 }, 56, { weight: 800, opacity: 70 }),
+      monitorText('timer', 'Countdown', 'timer', { x: 1243, y: 975, w: 600, h: 80 }, 56, { weight: 800, align: 'right' }),
+    ] },
+);
+// A boxed Monitor (owner's reference photo, 2026-10-17): time and countdown small across
+// the top, the booth's message in its own box top right, the words now in a ruled box
+// and the next line in the box under it. Every part is a layer: move or resize any of
+// them in Theme Studio to put the message (or anything) somewhere else.
+// A ruled box: a light shape, and the box's own colour 4 px inside it (two shapes, so
+// the rule's width and colour are edited like any shape).
+function monitorBox(id, name, pos, color) {
+  const shape = (sid, sname, c, p) => ({ id: sid, type: 'background', name: sname, visible: true, fill: 'solid', color: c, color2: c, opacity: 100, angle: 0, radius: 0, pos: p });
+  return [
+    shape(`${id}-rule`, `${name} rule`, '#e8ecf5', pos),
+    shape(id, name, color, { x: pos.x + 4, y: pos.y + 4, w: pos.w - 8, h: pos.h - 8 }),
+  ];
+}
+DEFAULT_LOOKS.push(
+  { id: 'monitor-boxed', name: 'Monitor — Boxed', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
+    layers: [
+      { ...monitorCanvas(), color: '#0d1530', color2: '#0d1530' },
+      monitorText('clock-label', 'Time label', 'custom', { x: 60, y: 28, w: 520, h: 30 }, 22, { weight: 800, spacing: 3, transform: 'uppercase', opacity: 60, text: 'Time of day' }),
+      monitorText('clock', 'Time', 'mon-clock', { x: 60, y: 62, w: 520, h: 80 }, 56, { weight: 800 }),
+      monitorText('timer-label', 'Countdown label', 'custom', { x: 620, y: 28, w: 520, h: 30 }, 22, { weight: 800, spacing: 3, transform: 'uppercase', opacity: 60, text: 'Segment countdown' }),
+      monitorText('timer', 'Countdown', 'timer', { x: 620, y: 62, w: 520, h: 80 }, 56, { weight: 800 }),
+      ...monitorBox('message-box', 'Message box', { x: 1180, y: 24, w: 680, h: 136 }, '#3b4fb8'),
+      monitorText('message', 'Message', 'mon-message', { x: 1204, y: 40, w: 632, h: 104 }, 40, { weight: 800, align: 'center' }),
+      ...monitorBox('now-box', 'Now box', { x: 60, y: 184, w: 1800, h: 560 }, '#0d1530'),
+      monitorText('verse', 'On screen now', 'verse', { x: 96, y: 210, w: 1728, h: 510 }, 104, { weight: 700, align: 'center', lineHeight: 1.12 }),
+      ...monitorBox('next-box', 'Next box', { x: 60, y: 744, w: 1800, h: 300 }, '#0d1530'),
+      monitorText('next-ref', 'Next (reference)', 'mon-next-ref', { x: 96, y: 760, w: 1728, h: 36 }, 24, { weight: 800, spacing: 3, transform: 'uppercase', color: MONITOR_NEXT_YELLOW }),
+      monitorText('next', 'Next', 'mon-next', { x: 96, y: 800, w: 1728, h: 220 }, 76, { weight: 600, align: 'center', color: MONITOR_NEXT_YELLOW }),
+    ] },
+);
+
+// Warm (owner, 2026-10-17: "same colors" as a set of warm church slides): cream, amber,
+// burnt orange and deep brown. Original layouts built from layers, every shape, size,
+// colour and font editable in Theme Studio. Titles are custom text: type your own.
+const WARM = { cream: '#fbf1de', sand: '#f3d6a4', amber: '#f2a03d', orange: '#d9661f', rust: '#a8401a', brown: '#3a1d0c', night: '#1f0f06' };
+const WARM_GROUP = { groupId: 'grp-warm', groupName: 'Warm' };
+function warmCanvas(stops, angle) {
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'gradient', color: stops[0], color2: stops[stops.length - 1],
+    opacity: 100, angle, gradientStops: stops.map((c, i) => ({ pos: Math.round(i * 100 / (stops.length - 1)), color: c })) };
+}
+// A bundled photo (src/backgrounds) as its own layer, under a warm tint layer: swap the
+// picture or change the tint's strength in Theme Studio.
+function warmPhoto(id, name, photo, pos) {
+  return { id, type: 'background', name, visible: true, fill: 'image', src: `backgrounds/${photo}.jpg`, color: poolColor(photo), color2: '#1c1c30', opacity: 100, angle: 0, radius: 0,
+    ...(pos ? { pos } : {}) };
+}
+function warmShape(id, name, pos, from, to, angle = 90, opacity = 100) {
+  return { id, type: 'background', name, visible: true, fill: from === to ? 'solid' : 'gradient', color: from, color2: to, opacity, angle, radius: 0,
+    ...(from === to ? {} : { gradientStops: [{ pos: 0, color: from }, { pos: 100, color: to }] }), pos };
+}
+function warmText(id, name, binding, pos, family, size, weight, color, opts = {}) {
+  return { id, type: 'text', name, visible: true, binding, customText: opts.text || '', ...(opts.follows ? { follows: opts.follows } : {}),
+    pos, font: { family, size, weight, italic: false, lineHeight: opts.lineHeight || 1.15, letterSpacing: opts.spacing || 0, transform: opts.transform || 'none' },
+    color, opacity: opts.opacity || 100, align: opts.align || 'left',
+    shadow: opts.shadow ? { ...TXT_SHADOW_SOFT } : { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } };
+}
+DEFAULT_LOOKS.push(
+  { id: 'warm-title-dark', name: 'Warm — Title, dark', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.rust], 135),
+      warmPhoto('photo', 'Photo', 'stage', { x: 0, y: 0, w: 1920, h: 1080 }),
+      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 120, 100), blendMode: 'Multiply' },
+      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 25),
+      warmShape('rule', 'Accent rule', { x: 146, y: 262, w: 120, h: 10 }, WARM.amber, WARM.amber),
+      warmText('title', 'Title', 'custom', { x: 140, y: 330, w: 1400, h: 260 }, 'Bebas Neue', 230, 400, WARM.sand, { text: 'WELCOME', lineHeight: 0.95, spacing: 2 }),
+      warmText('subtitle', 'Subtitle', 'custom', { x: 146, y: 600, w: 1400, h: 60 }, 'Montserrat', 40, 600, WARM.cream, { text: "We're glad you're here", transform: 'uppercase', spacing: 6, opacity: 85 }),
+      warmText('body', 'Slide words', 'verse', { x: 146, y: 720, w: 1300, h: 220 }, 'Montserrat', 34, 500, WARM.cream, { opacity: 75, lineHeight: 1.4 }),
+    ] },
+  { id: 'warm-title-light', name: 'Warm — Title, light', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 160),
+      warmText('title', 'Title', 'custom', { x: 140, y: 300, w: 1700, h: 190 }, 'Bebas Neue', 170, 400, WARM.rust, { text: 'SERVICE BEGINS', lineHeight: 0.95, spacing: 2 }),
+      warmText('subtitle', 'Subtitle', 'custom', { x: 146, y: 500, w: 1400, h: 60 }, 'Montserrat', 44, 600, WARM.brown, { text: 'In a moment', transform: 'uppercase', spacing: 6 }),
+      warmText('body', 'Slide words', 'verse', { x: 146, y: 620, w: 1400, h: 220 }, 'Montserrat', 34, 500, WARM.brown, { opacity: 80, lineHeight: 1.4 }),
+    ] },
+  { id: 'warm-split', name: 'Warm — Split panel', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.cream, WARM.sand], 180),
+      warmPhoto('photo', 'Panel photo', 'stage', { x: 0, y: 0, w: 860, h: 1080 }),
+      { ...warmShape('panel', 'Panel tint', { x: 0, y: 0, w: 860, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
+      warmShape('panel-shade', 'Text shade', { x: 0, y: 0, w: 860, h: 1080 }, WARM.night, WARM.night, 0, 25),
+      warmShape('edge', 'Panel edge', { x: 860, y: 0, w: 14, h: 1080 }, WARM.amber, WARM.orange, 180),
+      warmText('title', 'Title', 'custom', { x: 100, y: 240, w: 680, h: 600 }, 'Bebas Neue', 140, 400, WARM.sand, { text: 'FIRST TIME WITH US?', lineHeight: 0.95, spacing: 2 }),
+      warmText('body', 'Slide words', 'verse', { x: 980, y: 300, w: 840, h: 480 }, 'Montserrat', 46, 600, WARM.brown, { lineHeight: 1.35 }),
+      warmText('ref', 'Reference', 'reference', { x: 980, y: 800, w: 840, h: 50 }, 'Montserrat', 28, 700, WARM.rust, { transform: 'uppercase', spacing: 4 }),
+    ] },
+  { id: 'warm-scripture', name: 'Warm — Scripture', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 170),
+      warmText('verse', 'Verse', 'verse', { x: 210, y: 220, w: 1500, h: 560 }, 'Bebas Neue', 96, 400, WARM.rust, { align: 'center', lineHeight: 1.08, spacing: 1 }),
+      warmText('ref', 'Reference', 'reference', { x: 210, y: 820, w: 1500, h: 50 }, 'Montserrat', 32, 700, WARM.brown, { align: 'center', transform: 'uppercase', spacing: 5 }),
+    ] },
+  { id: 'warm-lower-third', name: 'Warm — Lower third', layout: 'lower-third', animation: 'slide-up', ...WARM_GROUP,
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      warmShape('band-verse', 'Verse band', { x: 0, y: 770, w: 1920, h: 200 }, WARM.brown, WARM.rust, 90, 94),
+      warmShape('band-ref', 'Reference band', { x: 0, y: 970, w: 1920, h: 70 }, WARM.amber, WARM.orange, 90),
+      warmText('verse', 'Verse', 'verse', { x: 96, y: 796, w: 1728, h: 150 }, 'Montserrat', 42, 600, WARM.cream, { align: 'center', lineHeight: 1.3 }),
+      warmText('ref', 'Reference', 'reference', { x: 96, y: 988, w: 1728, h: 0 }, 'Montserrat', 24, 800, WARM.night, { align: 'center', transform: 'uppercase', spacing: 6 }),
+    ] },
+  { id: 'warm-lyrics', name: 'Warm — Lyrics', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.orange], 160),
+      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
+      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 20),
+      warmText('verse', 'Lyrics', 'verse', { x: 160, y: 260, w: 1600, h: 560 }, 'Montserrat', 76, 700, WARM.cream, { align: 'center', lineHeight: 1.25, shadow: true }),
+    ] },
+);
+
+// Burst (owner, 2026-10-29: a conference title slide as reference): a pale panel holding the
+// verse and reference laid out as in Full — Background, and a right panel of accent rays on a
+// deep tone — one sunburst cut into three rings, each ring turned a little, so the rays step.
+// A theme set in three colours (blue, Kairo's brand red, green); each rays picture is
+// src/backgrounds/burst-<name>.svg, a layer of its own you can swap or resize in Theme Studio.
+const BURST_INK = '#0b0b0f';
+const BURST_SETS = [
+  { key: 'blue',  name: 'Blue',  paper: '#D9DFEB', accent: '#5E4CF2', deep: '#241B4A' },
+  { key: 'brand', name: 'Brand', paper: '#E8E3E1', accent: '#F5301A', deep: '#2A0B07' },
+  { key: 'green', name: 'Green', paper: '#DDE8E1', accent: '#1FA35A', deep: '#0B2A1A' },
+];
+function burstTheme(c) {
+  return { id: `burst-${c.key}`, name: `Burst — ${c.name}`, layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-burst', groupName: 'Burst',
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: c.paper, color2: c.paper, opacity: 100, angle: 0 },
+      { id: 'burst-bg', type: 'background', name: 'Burst base', visible: true, fill: 'solid', color: c.deep, color2: c.deep,
+        opacity: 100, angle: 0, radius: 0, pos: { x: 1320, y: 0, w: 600, h: 1080 } },
+      { id: 'burst', type: 'background', name: 'Burst rays', visible: true, fill: 'image', src: `backgrounds/burst-${c.key}.svg`,
+        color: '#00000000', color2: c.deep, opacity: 100, angle: 0, radius: 0, pos: { x: 1320, y: 0, w: 600, h: 1080 } },
+      // Full — Background's verse and reference, fitted to the pale panel (0-1320).
+      { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
+        pos: { x: 150, y: 190, w: 1020, h: 610 },
+        font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
+        color: BURST_INK, opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
+        pos: { x: 150, y: 820, w: 1020, h: 0 },
+        font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
+        color: c.accent, opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ] };
+}
+DEFAULT_LOOKS.push(...BURST_SETS.map(burstTheme));
+
+// Sample words for the Monitor-only bindings, in Theme Studio and thumbnails.
+const MONITOR_SAMPLES = { 'mon-next': 'And the next slide waits here', 'mon-next-ref': 'Next · Verse 2', 'mon-clock': '10:42', 'mon-message': 'Five minutes left' };
+window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
+
+function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// Load saved looks from localStorage and back-fill any NEW default-look IDs
+// the user doesn't have yet (so adding new built-in lower-third designs in
+// future releases shows up for existing users without nuking their custom themes).
+// Ids of the retired v2 built-ins. v3 replaced the sprawling preset list with
+// the canonical set above; on first v3 load we drop these stock themes but keep
+// anything the operator actually made or imported.
+const LEGACY_BUILTIN_IDS = new Set([
+  'default', 'lower-third', 'lower-third-broadcast', 'lower-third-ribbon',
+  'lower-third-bold', 'lower-third-whisper', 'lower-third-brand',
+  'card-bottom-left', 'corner-pop', 'side-rail-rail', 'no-bg',
+  'split-left', 'split-right',
+]);
+
+let looks = (function loadLooks() {
+  // A damaged value is kept aside (not lost) and Kairo starts from the built-in themes.
+  let stored = null;
+  const storedText = localStorage.getItem(LOOKS_KEY);
+  try { stored = JSON.parse(storedText || 'null'); } catch (err) {
+    try { localStorage.setItem(`${LOOKS_KEY}-damaged-${Date.now()}`, storedText); } catch {}
+    setTimeout(() => window.kairoProblem?.('Your themes couldn’t be read, so a copy was kept and the built-in themes are in use.'), 0);
+  }
+  if (Array.isArray(stored) && stored.length) {
+    // The Bokeh lyrics theme was removed from Kairo (owner, 19 Nov 2026), and the Scroll look a test build had became
+    // Slide in: a saved copy of either goes too.
+    stored = stored.filter(l => l && l.id !== 'lyrics-bokeh' && l.id !== 'lyrics-scroll');
+    // Renamed BEFORE knownIds/missing below are computed from stored's ids —
+    // otherwise the new id ('lyrics-bold-caption') still reads as entirely
+    // missing at that point and the back-fill appends a second, fresh copy
+    // alongside this renamed one instead of this being an in-place rename.
+    stored.forEach(l => {
+      // The Golden Bokeh picture was removed from Kairo (owner, 19 Nov 2026): a layer still pointing at it would show nothing.
+      if (Array.isArray(l.layers)) l.layers = l.layers.filter(ly => !String((ly && ly.src) || '').includes('backgrounds/golden-bokeh'));
+      if (l.id === 'lyrics-collage') { l.id = 'lyrics-bold-caption'; l.name = 'Lyrics — Bold Caption'; }
+      // The keying splits say what they are for (2026-10-18); a name the user changed stays.
+      if (l.id === 'split-left' && l.name === 'Split — Left') l.name = 'Split — Left, for keying';
+      if (l.id === 'split-right' && l.name === 'Split — Right') l.name = 'Split — Right, for keying';
+      // The Lower third's band shows only with words (saved by a build before that existed).
+      if (l.id === 'screen-lower-third') (l.layers || []).forEach(ly => { if (ly.id === 'band' && !ly.showWith) ly.showWith = 'words'; });
+    });
+    const knownIds = new Set(stored.map(l => l.id));
+    const missing  = DEFAULT_LOOKS.filter(d => !knownIds.has(d.id));
+    // Built-in themes saved before category grouping (Lyrics/Bible/Slides)
+    // was introduced won't carry a groupId/groupName of their own — the
+    // back-fill above only adds ids that are entirely missing, so an
+    // existing stored copy of e.g. 'lyrics-block' needs those two fields
+    // retrofitted from its current DEFAULT_LOOKS entry. Idempotent: once set,
+    // this is a no-op on every later load.
+    const defaultsById = new Map(DEFAULT_LOOKS.map(d => [d.id, d]));
+    const SONGTITLE_MIGRATION_KEY = 'kairo-migrated-songtitle-default-off';
+    const runSongTitleMigration = !localStorage.getItem(SONGTITLE_MIGRATION_KEY);
+    if (runSongTitleMigration) localStorage.setItem(SONGTITLE_MIGRATION_KEY, '1');
+    // split-left/split-right/multi-language's verse+reference used to default
+    // to left-aligned (matching their filled half being a narrower column) —
+    // now centered under each other, matching full-bg/full-alpha's own
+    // convention, so the reference reads as centered under the verse across
+    // most Bible themes rather than only the fullscreen ones. Gated (like
+    // the Song Title migration above) so a later deliberate operator choice
+    // to go back to left-aligned isn't fought forever — but ALSO force-
+    // persisted immediately (unlike that migration, which only actually
+    // writes back the next time something else happens to call saveLooks()
+    // — a real gap: an install that never edits an unrelated theme keeps the
+    // old value in storage forever even though the gate key is already set,
+    // so the in-memory fix silently never re-applies on the next launch).
+    const ALIGN_MIGRATION_KEY = 'kairo-migrated-bible-center-align';
+    const runAlignMigration = !localStorage.getItem(ALIGN_MIGRATION_KEY);
+    if (runAlignMigration) localStorage.setItem(ALIGN_MIGRATION_KEY, '1');
+    let alignMigrated = false;
+    // Full — Background/Transparent and Lyrics — Block's verse text box grew
+    // (440->700, 380->600) — owner: "the text area should use a sizable
+    // height by default so that text don't cut off due to the constraint."
+    // Same idiom as the align migration above: gated so it runs exactly
+    // once, and only touches a stored theme whose verse box is STILL
+    // sitting at the exact old shipped default — an operator who already
+    // deliberately resized it keeps their own choice untouched.
+    // References now sit just under their verse, bolder, with the verse box
+    // centred on the screen; Lower Third's text is centred (2026-10-12). Only a
+    // stored built-in still at its shipped layout changes — gated and
+    // force-persisted like the migrations above.
+    // A reference keeps the place its theme gives it (owner, 25 Nov 2026: "needs to hug the position and not move"):
+    // "Follows the verse" is the operator's choice in Theme Studio, never on by itself. Stored themes have it switched off
+    // once; a full-screen built-in still at its shipped boxes gets the verse box that now ends above its reference.
+    const KEEP_PLACE_KEY = 'kairo-migrated-reference-keeps-place';
+    const runKeepPlace = !localStorage.getItem(KEEP_PLACE_KEY);
+    if (runKeepPlace) localStorage.setItem(KEEP_PLACE_KEY, '1');
+    let keepPlaceMigrated = false;
+    const FOLLOW_MIGRATION_KEY = 'kairo-migrated-reference-follows-verse';
+    const runFollowMigration = !localStorage.getItem(FOLLOW_MIGRATION_KEY);
+    if (runFollowMigration) localStorage.setItem(FOLLOW_MIGRATION_KEY, '1');
+    let followMigrated = false;
+    const TEXTHEIGHT_MIGRATION_KEY = 'kairo-migrated-fullscreen-text-height';
+    const runTextHeightMigration = !localStorage.getItem(TEXTHEIGHT_MIGRATION_KEY);
+    if (runTextHeightMigration) localStorage.setItem(TEXTHEIGHT_MIGRATION_KEY, '1');
+    let textHeightMigrated = false;
+    // Built-in themes that shipped on a flat default gradient now ship on a
+    // bundled background picture (src/backgrounds). A stored copy whose
+    // fills are all STILL exactly the old shipped ones takes the new
+    // defaults; a theme the operator recoloured keeps its own. Gated and
+    // force-persisted, same as the align migration above.
+    const NEXTYELLOW_MIGRATION_KEY = 'kairo-migrated-monitor-next-yellow';
+    const runNextYellowMigration = !localStorage.getItem(NEXTYELLOW_MIGRATION_KEY);
+    if (runNextYellowMigration) localStorage.setItem(NEXTYELLOW_MIGRATION_KEY, '1');
+    let nextYellowMigrated = false;
+    const BACKGROUND_MIGRATION_KEY = 'kairo-migrated-builtin-backgrounds';
+    const runBackgroundMigration = !localStorage.getItem(BACKGROUND_MIGRATION_KEY);
+    if (runBackgroundMigration) localStorage.setItem(BACKGROUND_MIGRATION_KEY, '1');
+    let backgroundMigrated = false;
+    const OLD_GRADIENT = { fill: 'gradient', color: '#0b0b0f', color2: '#1c1c30', angle: 160, opacity: 100 };
+    const OLD_FILLS = {
+      'full-bg': { bg: OLD_GRADIENT }, 'scroll-fill': { bg: OLD_GRADIENT },
+      'timer-big': { bg: OLD_GRADIENT },
+      'timer-stacked-min-sec': { bg: OLD_GRADIENT },
+      'split-left': { panel: OLD_GRADIENT }, 'split-right': { panel: OLD_GRADIENT },
+      'multi-language': { bg: OLD_GRADIENT, 'panel-left': OLD_GRADIENT,
+        'panel-right': { ...OLD_GRADIENT, color: '#020203', color2: '#0a0a12' } },
+    };
+    stored.forEach(l => {
+      const def = defaultsById.get(l.id);
+      const oldFills = runBackgroundMigration && def && OLD_FILLS[l.id];
+      if (oldFills) {
+        const pairs = Object.keys(oldFills).map(id => [
+          (l.layers || []).find(ly => ly.id === id && ly.type === 'background'),
+          def.layers.find(ly => ly.id === id && ly.type === 'background'),
+          oldFills[id],
+        ]);
+        const untouched = pairs.every(([ly, shipped, was]) => ly && shipped && Object.keys(was).every(k => ly[k] === was[k]));
+        if (untouched) {
+          pairs.forEach(([ly, shipped]) => {
+            ['fill', 'src', 'color', 'color2', 'angle', 'opacity'].forEach(k => {
+              if (shipped[k] === undefined) delete ly[k]; else ly[k] = shipped[k];
+            });
+          });
+          backgroundMigrated = true;
+        }
+      }
+      if (def && def.groupId && !l.groupId) { l.groupId = def.groupId; l.groupName = def.groupName; }
+      // The first Screens had their own verse text; they now use a content zone, so slides and
+      // verses keep their own theme. Saved copies still on the old layers take the new ones.
+      if (def && def.groupId === 'grp-screen' && (l.layers || []).some(ly => ly.id === 'panel') && !(l.layers || []).some(ly => ly.type === 'contentzone')) {
+        l.layers = deepClone(def.layers);
+        backgroundMigrated = true;
+      }
+      // The first Screens shipped on bright Blue Hour; their backdrop is now a darker navy.
+      if (def && def.groupId === 'grp-screen') {
+        const cv = (l.layers || []).find(ly => ly.id === 'bg' && ly.type === 'background' && !ly.pos);
+        if (cv && cv.gradientStops && cv.gradientStops[0]?.color === '#0b97df') {
+          Object.assign(cv, deepClone(def.layers.find(ly => ly.id === 'bg')));
+          backgroundMigrated = true;
+        }
+      }
+      // Word/Activate/Karaoke/Typewriter/Impact/Bold Caption/Bounce/Highlight Box/
+      // Shimmer used to be crammed into the same `animation` field as the
+      // real Fade/Slide/Cut transitions — every install saved before that
+      // was split into its own `textAnimation` field still has one of those
+      // values sitting in `animation`. Migrate in place: move it to
+      // textAnimation, carry the old animationSpeed over as
+      // textAnimationSpeed (that field WAS controlling the text reveal's
+      // pace for these themes), and reset animation to 'cut' — the
+      // no-redundant-container-fade pairing every Lyrics — * preset above
+      // already uses. Only touches looks that still have the OLD shape; an
+      // operator who's since picked a real transition keeps that choice.
+      if (window.KairoWordSplit?.isPerElementMotion(l.animation)) {
+        l.textAnimation = l.animation;
+        l.textAnimationSpeed = l.animationSpeed ?? 1;
+        l.animation = 'cut';
+        l.animationSpeed = 1;
+      }
+      // Renamed from 'collage' once the actual chaotic-rotation design was
+      // reworked into the bold-caption style it is now — an install saved
+      // under the old name during that redesign still needs to resolve.
+      if (l.textAnimation === 'collage') l.textAnimation = 'bold-caption';
+      // The built-in Lyrics presets' "Song Title" layer used to default on,
+      // so it could paint alone (just the song title, no lyric line) on an
+      // otherwise-empty canvas — e.g. before any stanza is sent. Now off by
+      // default in DEFAULT_LOOKS; an install saved before that still has its
+      // own copy of the layer with the old visible:true baked in, so this
+      // in-place flip is needed too. Gated on SONGTITLE_MIGRATION_KEY below
+      // (checked once, outside this per-look loop) so it runs exactly once —
+      // without that gate this would re-run on every load and stomp an
+      // operator's own later choice to turn the layer back on.
+      if (runSongTitleMigration && def?.groupId === 'grp-lyrics') {
+        const ref = (l.layers || []).find(ly => ly.id === 'ref' && ly.binding === 'reference');
+        if (ref) ref.visible = false;
+      }
+      if (runAlignMigration && (l.id === 'split-left' || l.id === 'split-right' || l.id === 'multi-language')) {
+        (l.layers || []).forEach(ly => {
+          if (ly.type === 'text' && (ly.binding === 'verse' || ly.binding === 'verse_translated' || ly.binding === 'reference') && ly.align === 'left') {
+            ly.align = 'center';
+            alignMigrated = true;
+          }
+        });
+      }
+      if (runTextHeightMigration && (l.id === 'full-bg' || l.id === 'full-alpha')) {
+        const verse = (l.layers || []).find(ly => ly.id === 'verse');
+        const ref   = (l.layers || []).find(ly => ly.id === 'ref');
+        if (verse?.pos?.h === 440) { verse.pos.h = 700; textHeightMigrated = true; }
+        if (ref?.pos?.y === 560)   { ref.pos.y = 820;   textHeightMigrated = true; }
+      }
+      if (runKeepPlace) {
+        for (const ly of l.layers || []) {
+          if (!ly.follows) continue;
+          const lead = (l.layers || []).find(x => x.id === ly.follows);
+          delete ly.follows;
+          // The full-screen layout as shipped: its verse box reached past the reference's place (the reference used to
+          // be moved under the words); now it ends above it.
+          if (lead?.pos && ly.pos && lead.pos.y === 190 && lead.pos.h === 700 && ly.pos.y === 820) lead.pos.h = 610;
+          keepPlaceMigrated = true;
+        }
+      }
+      if (runFollowMigration && def) {
+        const byId = id => (l.layers || []).find(ly => ly.id === id);
+        const pairs = { verse: 'ref', 'verse-translated': 'ref-translated' };
+        for (const [vId, rId] of Object.entries(pairs)) {
+          const verse = byId(vId), ref = byId(rId);
+          const shippedV = def.layers.find(ly => ly.id === vId), shippedR = def.layers.find(ly => ly.id === rId);
+          if (!verse?.pos || !ref?.pos || !shippedV?.pos || !shippedR?.follows || ref.follows) continue;
+          const wasFull  = verse.pos.y === 80 && verse.pos.h === 700 && ref.pos.y === 820;
+          const wasSplit = verse.pos.y === 300 && verse.pos.h === 430 && ref.pos.y === 762;
+          if (wasFull || wasSplit) {
+            verse.pos.y = shippedV.pos.y;
+            ref.follows = shippedR.follows;
+            // Bolder, for contrast (2026-10-12) — unless already restyled heavier.
+            if (ref.font && shippedR.font && (ref.font.weight ?? 0) < shippedR.font.weight) ref.font.weight = shippedR.font.weight;
+            if ((ref.opacity ?? 100) < shippedR.opacity) ref.opacity = shippedR.opacity;
+            followMigrated = true;
+          }
+        }
+        if (l.id === 'lower-third') {
+          (l.layers || []).forEach(ly => {
+            if (ly.type === 'text' && (ly.binding === 'verse' || ly.binding === 'reference') && ly.align === 'left') { ly.align = 'center'; followMigrated = true; }
+          });
+        }
+      }
+      // The Monitor layouts' next line turns yellow: only where it is still the shipped white.
+      if (runNextYellowMigration && (l.id === 'monitor-boxed' || l.id === 'monitor-classic')) {
+        (l.layers || []).forEach(ly => {
+          if ((ly.id === 'next' || ly.id === 'next-ref') && (ly.color || '').toLowerCase() === '#ffffff') {
+            ly.color = MONITOR_NEXT_YELLOW; ly.opacity = 100; nextYellowMigrated = true;
+          }
+        });
+      }
+      if (runTextHeightMigration && l.id === 'lyrics-block') {
+        const verse = (l.layers || []).find(ly => ly.id === 'verse');
+        if (verse?.pos?.h === 380 && verse?.pos?.y === 360) {
+          verse.pos.y = 250; verse.pos.h = 600; textHeightMigrated = true;
+        }
+      }
+    });
+    const result = missing.length ? [...stored, ...missing] : stored;
+    // Persist the cycle-sample and align fixes directly (can't call
+    // saveLooks() here — it reads the module-level `looks` binding, which
+    // doesn't exist yet: this whole function is still IN THE MIDDLE of
+    // computing the value that assignment is waiting on). Every other
+    // migration above already gets written back out the ordinary way, the
+    // next time anything calls saveLooks() for an unrelated reason — these
+    // are the two migrations that need to survive even if nothing else ever
+    // does (the align one is gated, so without a forced write here it would
+    // silently never actually persist on an install that never happens to
+    // save an unrelated theme edit — the gate key alone doesn't get you that).
+    if (alignMigrated || textHeightMigrated || backgroundMigrated || followMigrated || nextYellowMigrated || keepPlaceMigrated) {
+      try { localStorage.setItem(LOOKS_KEY, JSON.stringify(result)); } catch {}   // full: the next save writes it (saveLooks says when it can't)
+    }
+    return result;
+  }
+  // First run on v3 — carry over the operator's own themes from v2, if any.
+  // Also mark the Song Title AND align migrations as already applied:
+  // DEFAULT_LOOKS already ships with both fixes baked in, so a genuinely
+  // fresh install has nothing to retroactively flip — without this, the
+  // FIRST save an operator makes (e.g. deliberately choosing left-align)
+  // would look like a pre-migration install on the next launch and get
+  // silently reverted by the migration above.
+  localStorage.setItem('kairo-migrated-songtitle-default-off', '1');
+  localStorage.setItem('kairo-migrated-bible-center-align', '1');
+  localStorage.setItem('kairo-migrated-fullscreen-text-height', '1');
+  localStorage.setItem('kairo-migrated-builtin-backgrounds', '1');
+  localStorage.setItem('kairo-migrated-reference-follows-verse', '1');
+  localStorage.setItem('kairo-migrated-monitor-next-yellow', '1');
+  let legacy = null;
+  try { legacy = JSON.parse(localStorage.getItem('kairo-looks-v2') || 'null'); } catch { /* unreadable: start from the built-in looks */ }
+  const custom = Array.isArray(legacy) ? legacy.filter(l => l && !LEGACY_BUILTIN_IDS.has(l.id)) : [];
+  return [...DEFAULT_LOOKS, ...custom];
+})();

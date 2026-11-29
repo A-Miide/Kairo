@@ -12,23 +12,33 @@ use tokio::sync::broadcast;
 
 const SCREEN_HISTORY_MAX: usize = 20;
 
-#[derive(Clone, Debug)]
-pub struct Underneath {
-    pub verse: Value,
-    pub look: Value,
-    pub next: Value,
-}
-
+/// What was on screen before a change, for Back: the message that was up, and what each layer held.
 #[derive(Clone, Debug)]
 pub struct Earlier {
+    pub screen: Option<Value>,
     pub slide: Option<Value>,
-    pub underneath: Option<Underneath>,
-    pub bible_on_top: bool,
+    pub bible: Option<Value>,
 }
 
+/// A slide, song line or announcement as the output is sent it (book "Service", chapter 0): the one message that
+/// puts it on screen and the one the slide layer keeps.
+pub fn slide_message(verse: &Value, look: &Value, next: &Value, timestamp: u64) -> Value {
+    json!({
+        "type": "detection", "target": "viewer", "method": "service",
+        "verses": [verse], "topScore": 1, "look": if look.is_null() { Value::Null } else { look.clone() },
+        "next": next, "timestamp": timestamp,
+    })
+}
+
+/// What each output layer holds now. A layer is its own slot: a verse going up or coming down changes the
+/// Bible slot and nothing else, so the slide beneath it is simply still there (owner, 25 Nov 2026: one place per
+/// layer). The windows are still sent the one message that is on top; the slide is re-sent when the verse clears.
 #[derive(Default)]
 pub struct Live {
+    /// The slide layer: the last slide, song line or announcement sent, whether or not a verse covers it.
     pub slide: Option<Value>,
+    /// The Bible layer: the verse (or range) up. Covers the slide.
+    pub bible: Option<Value>,
     pub media: Option<Value>,
     pub timer: Option<Value>,
     pub range_state: Option<Value>,
@@ -36,14 +46,14 @@ pub struct Live {
     /// Who the message is for: "monitors", "screens" or "all".
     pub monitor_message_to: String,
     pub connection_state: String,
-    pub bible_on_top: bool,
-    pub underneath: Option<Underneath>,
     /// The detection(viewer) message on screen, and what was before it.
     pub screen_now: Option<Value>,
     pub history: VecDeque<Earlier>,
     /// The last per-output themes sent ("look-update" with themes, look and layers): a window
     /// that connects later gets it with the rest of what's on screen.
     pub looks: Value,
+    /// The last layer-state the windows were sent, so a change is told once.
+    pub layers_sent: Value,
 }
 
 pub struct Hub {
@@ -61,6 +71,25 @@ const MAX_REPORT_BYTES: usize = 16 * 1024;
 
 fn screen_key(m: Option<&Value>) -> String {
     m.map(|m| format!("{}|{}", m["verses"][0]["reference"].as_str().unwrap_or(""), m["verses"][0]["text"].as_str().unwrap_or(""))).unwrap_or_default()
+}
+
+/// A scripture (book, chapter) as against a slide or song sent as book "Service": the same rule as
+/// the send route and the output window.
+fn is_scripture(m: &Value) -> bool {
+    if m["type"] == "range-active" {
+        return true;
+    }
+    let v = &m["verses"][0];
+    v["book"].as_str().is_some_and(|b| !b.is_empty() && b != "Service") && v["chapter"].as_u64().unwrap_or(0) > 0
+}
+
+/// The layer-state message: which layer covers which, and what each layer holds now, so the
+/// clear buttons can show which layers are on screen (owner, 24 Nov 2026).
+fn layer_state_msg(l: &Live) -> Value {
+    json!({
+        "type": "layer-state", "bibleOnTop": l.bible.is_some(), "slideUnderneath": l.bible.is_some() && l.slide.is_some(),
+        "on": { "media": l.media.is_some(), "slide": l.slide.is_some(), "timer": l.timer.is_some(), "bible": l.bible.is_some() },
+    })
 }
 
 impl Default for Hub {
@@ -100,20 +129,30 @@ impl Hub {
         self.tx.subscribe()
     }
 
-    /// Tells every window, and remembers what's live.
+    /// Tells every window, and remembers what's live. The change and the send happen under one
+    /// lock (a broadcast send never waits), so two broadcasts reach the windows in the order the
+    /// state changed: sent after the lock, a later one could overtake an earlier one.
     pub fn broadcast(&self, data: Value) {
+        let mut l = crate::util::lock(&self.live);
         {
-            let mut l = crate::util::lock(&self.live);
             let ty = data["type"].as_str().unwrap_or("");
             let viewer = data["target"] == "viewer";
             if ty == "detection" && viewer && data["verses"].as_array().is_some_and(|v| !v.is_empty()) {
                 note_screen_change(&mut l, Some(&data), data["restoredByBack"] == true);
-            } else if ty == "clear-layer" && matches!(data["layer"].as_str(), Some("slide") | Some("all")) {
+            } else if ty == "clear-layer" && matches!(data["layer"].as_str(), Some("slide") | Some("bible") | Some("all")) {
                 note_screen_change(&mut l, None, data["restoredByBack"] == true);
             }
             match ty {
-                "detection" if viewer => l.slide = Some(data.clone()),
-                "range-active" => l.slide = Some(data.clone()),
+                // Each layer has its own slot: a verse changes the Bible layer and a slide the slide layer, neither the
+                // other (owner, 26 Nov 2026: every output element owns its layer).
+                "detection" if viewer => {
+                    if is_scripture(&data) {
+                        l.bible = Some(data.clone());
+                    } else {
+                        l.slide = Some(data.clone());
+                    }
+                }
+                "range-active" => l.bible = Some(data.clone()),
                 "media" => l.media = Some(data.clone()),
                 "timer-slide" => l.timer = if data["clear"] == true { None } else { Some(data.clone()) },
                 "range-state" => l.range_state = (data["remaining"].as_u64().unwrap_or(0) > 0).then(|| data.clone()),
@@ -122,6 +161,9 @@ impl Hub {
                     let layer = data["layer"].as_str().unwrap_or("");
                     if layer == "slide" || layer == "all" {
                         l.slide = None;
+                    }
+                    if layer == "bible" || layer == "all" {
+                        l.bible = None;
                     }
                     if layer == "media" || layer == "all" {
                         l.media = None;
@@ -138,7 +180,19 @@ impl Hub {
                 _ => {}
             }
         }
+        // What is on screen now is the top layer's message: the verse over a slide, else the slide.
+        if matches!(data["type"].as_str(), Some("detection") | Some("range-active") | Some("clear-layer")) {
+            l.screen_now = l.bible.clone().or_else(|| l.slide.clone());
+        }
         let _ = self.tx.send(data.to_string());
+        // A layer put up or cleared: the buttons learn which layers are on now.
+        if data["type"] != "layer-state" {
+            let now = layer_state_msg(&l);
+            if now != l.layers_sent {
+                l.layers_sent = now.clone();
+                let _ = self.tx.send(now.to_string());
+            }
+        }
     }
 
     /// Keeps one part of the per-output settings (layers, keying, fit, frames, monitors, modes) in the look-update a
@@ -173,14 +227,15 @@ impl Hub {
         let mut out = vec![
             json!({ "type": "worker-status", "ready": worker_ready }),
             json!({ "type": "connection-state", "state": l.connection_state }),
-            json!({ "type": "layer-state", "bibleOnTop": l.bible_on_top, "slideUnderneath": l.underneath.is_some() }),
+            layer_state_msg(&l),
             json!({ "type": "output-transition", "animation": animation, "speed": speed }),
         ];
         // Before the slide, so it is drawn in its output's theme.
         if !l.looks.is_null() {
             out.push(l.looks.clone());
         }
-        out.extend([&l.slide, &l.media, &l.timer, &l.range_state].into_iter().flatten().cloned());
+        // Each layer's own content: the slide first, the verse over it.
+        out.extend([l.slide.as_ref(), l.bible.as_ref(), l.media.as_ref(), l.timer.as_ref(), l.range_state.as_ref()].into_iter().flatten().cloned());
         if !l.monitor_message.is_empty() {
             out.push(json!({ "type": "monitor-message", "text": l.monitor_message, "to": if l.monitor_message_to.is_empty() { "monitors" } else { l.monitor_message_to.as_str() } }));
         }
@@ -188,23 +243,14 @@ impl Hub {
     }
 
     pub fn layer_state(&self) {
-        let (on_top, under) = {
-            let l = crate::util::lock(&self.live);
-            (l.bible_on_top, l.underneath.is_some())
-        };
-        self.broadcast(json!({ "type": "layer-state", "bibleOnTop": on_top, "slideUnderneath": under }));
+        let mut l = crate::util::lock(&self.live);
+        Self::send_layer_state(&self.tx, &mut l);
     }
 
-    pub fn set_bible_on_top(&self, on: bool) {
-        let changed = {
-            let mut l = crate::util::lock(&self.live);
-            let changed = l.bible_on_top != on;
-            l.bible_on_top = on;
-            changed
-        };
-        if changed {
-            self.layer_state();
-        }
+    /// The layer-state message, sent and remembered under the caller's lock.
+    fn send_layer_state(tx: &broadcast::Sender<String>, l: &mut Live) {
+        l.layers_sent = layer_state_msg(l);
+        let _ = tx.send(l.layers_sent.to_string());
     }
 }
 
@@ -219,7 +265,7 @@ fn note_screen_change(l: &mut Live, next: Option<&Value>, restored: bool) {
     if screen_key(next) == screen_key(l.screen_now.as_ref()) {
         return;
     }
-    let earlier = Earlier { slide: l.screen_now.take(), underneath: l.underneath.clone(), bible_on_top: l.bible_on_top };
+    let earlier = Earlier { screen: l.screen_now.take(), slide: l.slide.clone(), bible: l.bible.clone() };
     l.history.push_back(earlier);
     if l.history.len() > SCREEN_HISTORY_MAX {
         l.history.pop_front();
@@ -279,3 +325,106 @@ mod look_cache_tests {
     }
 }
 
+
+#[cfg(test)]
+mod layer_slot_tests {
+    use super::*;
+
+    fn verse(r: &str) -> Value {
+        json!({ "type": "detection", "target": "viewer", "method": "stream", "verses": [{ "book": "John", "chapter": 3, "verse": 16, "reference": r, "text": "For God so loved" }] })
+    }
+    fn slide(words: &str) -> Value {
+        slide_message(&json!({ "book": "Service", "chapter": 0, "verse": 0, "reference": "", "text": words }), &Value::Null, &Value::Null, 1)
+    }
+    fn state(hub: &Hub) -> Value {
+        crate::util::lock(&hub.live).layers_sent.clone()
+    }
+    fn caught_up(hub: &Hub) -> Vec<Value> {
+        hub.catch_up(true, Value::Null, Value::Null).iter().map(|m| serde_json::from_str(m).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_verse_over_a_slide_leaves_the_slide_in_its_own_slot() {
+        let hub = Hub::new();
+        hub.broadcast(slide("Welcome"));
+        hub.broadcast(verse("John 3:16"));
+        {
+            let l = crate::util::lock(&hub.live);
+            assert!(l.slide.as_ref().is_some_and(|m| m["verses"][0]["text"] == "Welcome"), "the slide is still held");
+            assert!(l.bible.as_ref().is_some_and(|m| m["verses"][0]["reference"] == "John 3:16"));
+        }
+        let st = state(&hub);
+        assert_eq!(st["bibleOnTop"], true);
+        assert_eq!(st["slideUnderneath"], true);
+        assert_eq!((st["on"]["slide"].clone(), st["on"]["bible"].clone()), (json!(true), json!(true)));
+    }
+
+    #[test]
+    fn a_slide_sent_while_a_verse_is_up_goes_in_its_own_layer_and_the_verse_stays() {
+        let hub = Hub::new();
+        hub.broadcast(verse("John 3:16"));
+        hub.broadcast(slide("Next point"));
+        let l = crate::util::lock(&hub.live);
+        assert!(l.bible.as_ref().is_some_and(|m| m["verses"][0]["reference"] == "John 3:16"), "the verse is still up");
+        assert!(l.slide.as_ref().is_some_and(|m| m["verses"][0]["text"] == "Next point"));
+        assert_eq!(l.screen_now.as_ref().map(|m| m["verses"][0]["reference"].clone()), Some(json!("John 3:16")), "the verse is what shows");
+        drop(l);
+        assert_eq!(state(&hub)["bibleOnTop"], true);
+    }
+
+    #[test]
+    fn each_layer_clears_alone_and_clearing_all_empties_everything() {
+        let hub = Hub::new();
+        hub.broadcast(slide("Welcome"));
+        hub.broadcast(verse("John 3:16"));
+        hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "slide" }));
+        {
+            let l = crate::util::lock(&hub.live);
+            assert!(l.slide.is_none() && l.bible.is_some(), "clearing the slide leaves the verse");
+        }
+        assert_eq!(state(&hub)["on"]["slide"], false);
+        hub.broadcast(slide("Welcome again"));
+        hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "bible" }));
+        {
+            let l = crate::util::lock(&hub.live);
+            assert!(l.bible.is_none() && l.slide.is_some(), "clearing the verse leaves the slide");
+            assert_eq!(l.screen_now.as_ref().map(|m| m["verses"][0]["text"].clone()), Some(json!("Welcome again")), "the slide shows again");
+        }
+        hub.broadcast(slide("Again"));
+        hub.broadcast(json!({ "type": "media", "target": "viewer", "src": "/m.png", "kind": "image" }));
+        hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "all" }));
+        let l = crate::util::lock(&hub.live);
+        assert!(l.slide.is_none() && l.bible.is_none() && l.media.is_none());
+    }
+
+    #[test]
+    fn a_window_that_connects_is_sent_each_layer_the_slide_first() {
+        let hub = Hub::new();
+        hub.broadcast(slide("Welcome"));
+        let ours = |msgs: &[Value]| msgs.iter().filter(|m| m["type"] == "detection").map(|m| m["verses"][0]["text"].clone()).collect::<Vec<_>>();
+        assert_eq!(ours(&caught_up(&hub)), vec![json!("Welcome")]);
+        hub.broadcast(verse("John 3:16"));
+        assert_eq!(ours(&caught_up(&hub)), vec![json!("Welcome"), json!("For God so loved")], "the slide, then the verse over it");
+    }
+
+    #[test]
+    fn back_snapshots_each_layer() {
+        let hub = Hub::new();
+        hub.broadcast(slide("Welcome"));
+        hub.broadcast(verse("John 3:16"));
+        hub.broadcast(verse("Romans 8:28"));
+        let l = crate::util::lock(&hub.live);
+        assert_eq!(l.history.len(), 3);
+        // Before the slide: nothing on any layer.
+        let first = &l.history[0];
+        assert!(first.screen.is_none() && first.slide.is_none() && first.bible.is_none());
+        // Before the first verse: the slide was up, the Bible layer empty.
+        let second = &l.history[1];
+        assert!(second.screen.as_ref().is_some_and(|m| m["verses"][0]["text"] == "Welcome"));
+        assert!(second.slide.is_some() && second.bible.is_none());
+        // Before the second verse: the first verse on the Bible layer, the slide still beneath it.
+        let third = &l.history[2];
+        assert!(third.bible.as_ref().is_some_and(|m| m["verses"][0]["reference"] == "John 3:16"));
+        assert!(third.slide.as_ref().is_some_and(|m| m["verses"][0]["text"] == "Welcome"), "the slide beneath the verse");
+    }
+}

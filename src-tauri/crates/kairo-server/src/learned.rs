@@ -56,10 +56,22 @@ fn verse(bible: &Bible, key: &str) -> Option<VerseId> {
 /// Loads what was learned and hands it to the detector.
 pub fn start(app_data: &std::path::Path, bible: Arc<Bible>, detector: Detector) {
     let path = app_data.join("learned.json");
-    let data = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let store = Store { path, data, bible, detector, heard: VecDeque::new() };
+    let store = Store { data: load(&path), path, bible, detector, heard: VecDeque::new() };
     store.apply();
     *crate::util::lock(&STORE) = Some(store);
+}
+
+/// What was learned; a damaged file is read from its backup (util::read_store).
+fn load(path: &std::path::Path) -> Data {
+    crate::util::read_store(path, |b| serde_json::from_slice(b).ok()).unwrap_or_default()
+}
+
+fn save(path: &std::path::Path, data: &Data) {
+    if let Ok(json) = serde_json::to_vec_pretty(data) {
+        if let Err(e) = crate::util::write_atomic(path, &json) {
+            eprintln!("[Learned] Save failed ({}): {e}", path.display());
+        }
+    }
 }
 
 impl Store {
@@ -73,12 +85,7 @@ impl Store {
     }
 
     fn save(&self) {
-        if let Ok(json) = serde_json::to_vec_pretty(&self.data) {
-            let tmp = self.path.with_extension("json.tmp");
-            if std::fs::write(&tmp, json).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.path);
-            }
-        }
+        save(&self.path, &self.data);
     }
 }
 
@@ -176,4 +183,25 @@ pub fn summary() -> serde_json::Value {
         });
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_learned_survives_a_damaged_file() {
+        let path = crate::util::test_util::temp_dir("learned").join("learned.json");
+        let mut data = Data::default();
+        data.book_words.insert("san".into(), "Psalms".into());
+        save(&path, &data);
+        data.taken_down.insert("John|3|16".into(), 1);
+        save(&path, &data);
+        assert_eq!(load(&path).taken_down.len(), 1);
+        std::fs::write(&path, b"{\"bookWo").unwrap();
+        let back = load(&path);
+        assert_eq!(back.book_words.get("san").map(String::as_str), Some("Psalms"), "read from the backup");
+        assert!(back.taken_down.is_empty());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 }

@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-context-jesus-luke418",
+ "title": "Scenario: context-jesus-luke418",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Jesus walked into the synagogue in Nazareth on the Sabbath day"
+  },
+  {
+   "startMs": 5300,
+   "text": "and he stood up to read, and this is what he read"
+  },
+  {
+   "startMs": 11000,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach the gospel to the poor"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Luke",
+   "chapter": 4,
+   "kind": "quote",
+   "startMs": 11000,
+   "verse": 18
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

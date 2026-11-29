@@ -1,0 +1,95 @@
+{
+ "_about": "Review decisions applied by scripts/eval/draft_answer_key.py after drafting: entries removed (not scripture put on screen) or changed. Reviewed 26 Nov 2026 against the review sheets (eval/reference_tx/<name>.review.txt). Each entry says why.",
+ "church-service-4": {
+  "remove": [
+   {
+    "ref": "1 Kings 2:9",
+    "why": "\"you know what you ought to do… it's a sin\": a paraphrase of James 4:17, matched on an everyday phrase"
+   }
+  ],
+  "change": [
+   {
+    "ref": "Exodus 34:31",
+    "to": {
+     "chapter": 34,
+     "verseStart": 30,
+     "verseEnd": 35
+    },
+    "why": "\"Exodus chapter 30… from verse 30 to 35\": the reading of Exodus 34:30-35 (Moses' face shone)"
+   }
+  ]
+ },
+ "yt-adeboye-holy-ghost-oct2026": {
+  "remove": [
+   {
+    "ref": "2 Samuel 22:4",
+    "why": "\"he is worthy to be praised\": a praise chant, not a reading"
+   },
+   {
+    "ref": "Psalms 18:3",
+    "why": "the same praise chant"
+   }
+  ]
+ },
+ "yt-evans-distract": {
+  "remove": [
+   {
+    "ref": "Proverbs 16:25",
+    "why": "twin of Proverbs 14:12, which he named (\"proverbs 14 12\")"
+   },
+   {
+    "ref": "1 Timothy 1:7",
+    "why": "\"they want to be like you\": not a quote"
+   }
+  ]
+ },
+ "yt-furtick-you-get-to-choose": {
+  "remove": [
+   {
+    "ref": "Acts 18:22",
+    "why": "\"the church at Jerusalem\": a phrase, not a quote"
+   }
+  ]
+ },
+ "yt-iren-prevailing-prayer": {
+  "remove": [
+   {
+    "ref": "Revelation 5:4",
+    "why": "\"my eyes started welling… I began to groan\": his own story"
+   }
+  ]
+ },
+ "yt-jakes-discerning-moment": {
+  "remove": [
+   {
+    "ref": "2 Samuel 13:22",
+    "why": "\"he never said a word about\": an everyday phrase"
+   },
+   {
+    "ref": "Luke 10:1",
+    "why": "\"god is about to burn them up\": not a quote"
+   }
+  ]
+ },
+ "yt-stanley-thoughts": {
+  "remove": [
+   {
+    "ref": "2 Corinthians 12:19",
+    "why": "\"have you been thinking about god\": not a quote"
+   }
+  ]
+ },
+ "church-service-2": {
+  "change": [
+   {
+    "ref": "Isaiah 58:None",
+    "to": {
+     "chapter": 58,
+     "verse": 8,
+     "situation": "full"
+    },
+    "why": "\"verse 8 of that Isaiah chapter 58 it says shall thy light break forth\": the reading names verse 8 (the draft had the chapter only)"
+   }
+  ]
+ }
+}

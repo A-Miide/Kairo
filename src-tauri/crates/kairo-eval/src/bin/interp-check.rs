@@ -55,10 +55,7 @@ fn main() {
             }
             // Kept aside as possibly the preacher's and handed back: not lost.
             held -= it.take_released().len().min(held);
-            match c {
-                Some(Change::Ended) => spans.push((started, now)),
-                _ => {}
-            }
+            if let Some(Change::Ended) = c { spans.push((started, now)) }
             next += 1;
         }
     }

@@ -1,0 +1,79 @@
+{
+ "source": "scn-context-isaiah-isaiah61",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the prophet Isaiah spoke about the coming Messiah hundreds of years before",
+   "audioMs": 0
+  },
+  {
+   "text": "and this is what Isaiah said",
+   "audioMs": 5700
+  },
+  {
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach good tidings unto the meek",
+   "audioMs": 9000
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the prophet Isaiah spoke",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the prophet Isaiah spoke about the coming Messiah",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the prophet Isaiah spoke about the coming Messiah hundreds of years before",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "and this is what",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "and this is what Isaiah said",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the Lord GOD is upon",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach good tidings unto",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "the Spirit of the Lord GOD is upon me, because the LORD hath anointed me to preach good tidings unto the meek",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

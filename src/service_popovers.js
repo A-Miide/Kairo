@@ -1,0 +1,620 @@
+'use strict';
+
+// ── Popovers ─────────────────────────────────────────────────────────────
+// Tracks the current outside-click closer so closePopover() (called from
+// every menu item's own click handler) can remove it explicitly — without
+// this, picking a menu item left its "click outside" listener behind
+// forever (it only ever unregistered itself on the OUTSIDE-click branch),
+// piling up one stale capture-phase document listener per open/pick cycle.
+let activePopoverClose = null;
+let activePopoverScroll = null;   // follows the anchor while a grid behind it scrolls
+let activePopoverAnchor = null;
+function openPopover(anchor, build) {
+  const pop = document.getElementById('svc-popover');
+  if (!pop) return;
+  if (activePopoverClose) { document.removeEventListener('mousedown', activePopoverClose, true); activePopoverClose = null; }
+  if (activePopoverScroll) { document.removeEventListener('scroll', activePopoverScroll, true); activePopoverScroll = null; }
+  activePopoverAnchor?.classList.remove('is-popover-anchor');
+  pop.innerHTML = '';
+  build(pop);
+  // Opened from inside a dialog, it shows over that dialog.
+  pop.classList.toggle('over-modal', !!anchor.closest('.modal'));
+  pop.classList.remove('hidden');
+  // The thing being edited stays marked while its popover is open, and the popover moves with it when the
+  // list behind scrolls (it used to stay put while the card slid away: "where am I editing?").
+  anchor.classList.add('is-popover-anchor');
+  activePopoverAnchor = anchor;
+  // The popover follows its anchor when the page behind scrolls, not when its own list does.
+  activePopoverScroll = (e) => {
+    if (e && e.target instanceof Node && pop.contains(e.target)) return;
+    if (!anchor.isConnected) { closePopover(); return; }
+    const a = anchor.getBoundingClientRect();
+    if (a.bottom < 40 || a.top > window.innerHeight - 20) { closePopover(); return; }
+    pop.style.left = Math.max(4, Math.min(a.left, window.innerWidth - pop.offsetWidth - 4)) + 'px';
+    const below = a.bottom + 4;
+    pop.style.top = (below + pop.offsetHeight > window.innerHeight - 4 ? Math.max(4, a.top - pop.offsetHeight - 4) : below) + 'px';
+  };
+  document.addEventListener('scroll', activePopoverScroll, true);
+  // Fixed positioning + raw viewport coordinates from getBoundingClientRect()
+  // — no offsetParent math. offsetParent-relative positioning (the previous
+  // approach) silently broke whenever the popover's nearest positioned
+  // ancestor didn't match the assumption baked into that math (e.g. opening
+  // from a card inside a scrolling grid), landing the popover pinned near
+  // the top of the page instead of under the button that opened it.
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(4, r.left) + 'px';
+  pop.style.top  = (r.bottom + 4) + 'px';
+  // Clamp so a popover opened near the right/bottom edge doesn't render
+  // partially off-screen — measured after content is in place above.
+  requestAnimationFrame(() => {
+    const pr = pop.getBoundingClientRect();
+    if (pr.right > window.innerWidth - 4) {
+      pop.style.left = Math.max(4, window.innerWidth - pr.width - 4) + 'px';
+    }
+    if (pr.bottom > window.innerHeight - 4) {
+      // Flip above the anchor only if there's actually room — a tall
+      // popover (e.g. theme list + "Translate to" language list stacked)
+      // opened from a button near the top of the screen has nowhere near
+      // enough space above it either. The previous version always flipped
+      // and clamped the result to a 4px floor, which silently pinned the
+      // whole popover to the top of the screen, detached from its anchor,
+      // instead of actually fitting it anywhere sensible.
+      const spaceAbove = r.top - 4;
+      const spaceBelow = window.innerHeight - r.bottom - 4;
+      if (spaceAbove > spaceBelow && spaceAbove >= pr.height) {
+        pop.style.top = (r.top - pr.height - 4) + 'px';
+      } else {
+        // Doesn't fully fit on either side — clamp fully on-screen and
+        // let the popover's own max-height/scroll (see CSS) absorb the
+        // rest, rather than flying off to a disconnected position.
+        pop.style.top = Math.max(4, window.innerHeight - pr.height - 4) + 'px';
+      }
+    }
+  });
+  const close = (e) => {
+    if (pop.contains(e.target) || anchor.contains(e.target)) return;
+    closePopover();
+  };
+  activePopoverClose = close;
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
+function closePopover() {
+  document.getElementById('svc-popover')?.classList.add('hidden');
+  if (activePopoverClose) { document.removeEventListener('mousedown', activePopoverClose, true); activePopoverClose = null; }
+  if (activePopoverScroll) { document.removeEventListener('scroll', activePopoverScroll, true); activePopoverScroll = null; }
+  activePopoverAnchor?.classList.remove('is-popover-anchor');
+  activePopoverAnchor = null;
+}
+// Escape is the standard way to dismiss any context menu/popover — closing
+// only on an outside click (the previous behavior) left keyboard-driven
+// dismissal broken. Ignored while typing in a focused input/contenteditable
+// so it doesn't steal Escape from e.g. an in-place rename or slide-edit
+// field that has its own more specific Escape handling.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+  // Marked as used only when something was open: Director mode's Esc (clear what is staged)
+  // must not also fire for the press that just closed a menu.
+  const pop = document.getElementById('svc-popover');
+  if (pop && !pop.classList.contains('hidden')) e.preventDefault();
+  closePopover();
+});
+
+// ── Right-click context menus ───────────────────────────────────────────
+// Built on openPopover rather than a parallel popover/menu system —
+// #svc-ctxmenu-anchor (index.html) is a permanent, reused, invisible 0×0
+// element that openPopover's anchor.getBoundingClientRect()/.contains()
+// calls need a real DOM element for.
+//
+// `sections` is MenuItem[][] — each inner array renders as one
+// .svc-popover-list, with a divider between groups (same idiom
+// openAddContentPopover already uses). MenuItem: { label, onClick,
+// disabled?, danger?, submenu?: MenuItem[] }. A submenu-bearing row
+// re-renders the SAME popover with that item's own sections (plus a
+// "‹ Back" row) — the same "append/replace within one popover" convention
+// openThemePopover already uses for its Multi-Language language picker,
+// rather than building separate flyout-positioning logic for two submenus.
+function openContextMenu(x, y, sections) {
+  const anchor = document.getElementById('svc-ctxmenu-anchor');
+  if (!anchor) return;
+  anchor.style.left = x + 'px';
+  anchor.style.top  = y + 'px';
+  openPopover(anchor, (pop) => buildContextMenu(pop, sections, sections));
+}
+
+function buildContextMenu(pop, sections, topSections) {
+  pop.innerHTML = ''; // re-invoked directly (not via openPopover) when a submenu row is clicked — must clear the previous level's content first
+  if (sections !== topSections) {
+    const back = document.createElement('button');
+    back.className = 'svc-popover-item';
+    back.textContent = '‹ Back';
+    back.addEventListener('click', () => buildContextMenu(pop, topSections, topSections));
+    pop.appendChild(back);
+    const sep = document.createElement('div');
+    sep.className = 'svc-add-menu-sep';
+    pop.appendChild(sep);
+  }
+  sections.forEach((group, i) => {
+    if (i > 0) {
+      const sep = document.createElement('div');
+      sep.className = 'svc-add-menu-sep';
+      pop.appendChild(sep);
+    }
+    const list = document.createElement('div');
+    list.className = 'svc-popover-list';
+    group.forEach(mi => {
+      const b = document.createElement('button');
+      b.className = 'svc-popover-item'
+        + (mi.danger ? ' danger' : '')
+        + (mi.submenu ? ' has-submenu' : '')
+        + (mi.selected ? ' active' : ''); // e.g. Fit Mode's current value — marked, still clickable
+      b.textContent = mi.label;
+      b.disabled = !!mi.disabled;
+      b.addEventListener('click', () => {
+        // mi.submenu is a flat MenuItem[] (one group) — buildContextMenu's
+        // own `sections` param is MenuItem[][] (groups of items), so it's
+        // wrapped here rather than requiring every submenu definition to
+        // remember to double-wrap itself.
+        if (mi.submenu) { buildContextMenu(pop, [mi.submenu], topSections); return; }
+        closePopover();
+        mi.onClick?.();
+      });
+      list.appendChild(b);
+    });
+    pop.appendChild(list);
+  });
+}
+
+// Whole-item menu — shared by the sidebar row and the stack card head,
+// both of which represent one item (as opposed to the per-slide menu in
+// flowRow/slideCard). `anchorEl` is whichever real element triggered the
+// menu, needed by Change Theme/Delete since they reuse openThemePopover/
+// confirmDeletePopover, which anchor to a real element rather than a
+// coordinate.
+function openItemContextMenu(x, y, item, titleEl, anchorEl) {
+  const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
+  const sections = [
+    [
+      { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
+      { label: 'Duplicate', onClick: () => duplicateItem(item) },
+      { label: 'Change Theme', onClick: () => openThemePopover(anchorEl, item) },
+      ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchorEl, item) }] : []),
+      ...(onOlderTheme(item) ? [{ label: 'Update to the current theme', onClick: () => updateToCurrentTheme(item) }] : []),
+      { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
+      { label: 'Quick edit', onClick: () => openFullEdit(item.id) },
+      ...(canExportPptx(item) ? [{ label: 'Export…', onClick: () => openExportDialog(item) }] : []),
+      // Auto-advance (src/lyrics_follow.js for songs, src/slide_follow.js for decks)
+      // — opt-in per item, unlike a song (which always auto-follows once
+      // Start Listening is on): a 'slides' deck is just as often
+      // announcements or a photo set that should never react to ambient
+      // speech, so this is the explicit "yes, listen for THIS one" — and
+      // WHICH way to listen for it, since a prepared announcement (read
+      // close to verbatim off the slide) and a sermon outline (talked
+      // AROUND, not read) need genuinely different tracking engines.
+      // Omitted rather than shown-but-empty when there's nowhere else to
+      // move to (e.g. only one playlist exists) — same convention as
+      // every Copy/Duplicate/Paste item elsewhere in this menu (see the
+      // file header), which reads as a broken button rather than an
+      // absent one.
+      ...(otherPlaylists.length ? [{
+        label: 'Move to Playlist',
+        submenu: otherPlaylists.map(p => ({
+          label: p.name + (p.isDefault ? ' 📌' : ''),
+          onClick: () => moveItemToPlaylist(item.id, p.id),
+        })),
+      }] : []),
+    ],
+    [
+      { label: 'Delete', danger: true, onClick: () =>
+        confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from this playlist?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
+    ],
+  ];
+  openContextMenu(x, y, sections);
+}
+
+function duplicateItem(item) {
+  const copy = JSON.parse(JSON.stringify(item));
+  copy.id = uid(item.type);
+  delete copy.libraryId; // a duplicate is a new, independent thing, not a linked Default copy
+  const idx = service.items.findIndex(i => i.id === item.id);
+  service.items.splice(idx + 1, 0, copy);
+  saveService(); renderSidebar(); renderStack();
+}
+
+function fitModeMenuItems(item) {
+  const current = item.fit || 'contain';
+  return [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']].map(([v, label]) => ({
+    label, selected: current === v,
+    onClick: () => { item.fit = v; saveService(); renderStack(); if (activeItemId === item.id) renderFullEdit(); },
+  }));
+}
+
+// Direct pick, mirroring cycleSectionLabel's own normalize-and-compare
+// logic (so a manually-imported "Chorus:" label and a menu-picked
+// "Chorus" are recognized as the same value, not treated as distinct).
+function sectionMenuItems(item, s, i) {
+  const block = item.blocks[s.blockIndex];
+  if (!block) return [];
+  const current = String(block.label || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  const items = SECTION_CYCLE.map(lbl => ({
+    label: lbl,
+    selected: current === lbl.toLowerCase().replace(/[^a-z]/g, ''),
+    onClick: () => {
+      block.label = lbl;
+      saveService();
+      renderStack();
+      // Refresh the on-air badge too if this exact slide is currently live
+      // — otherwise the operator's live output would show a stale label
+      // until the next send.
+      if (liveSlideKey === `${item.id}:${i}`) sendSlide(item, i, { auto: true, source: 'refresh' });
+    },
+  }));
+  items.push({
+    label: 'None', selected: !current,
+    onClick: () => { block.label = ''; saveService(); renderStack(); },
+  });
+  return items;
+}
+
+function openLinesPopover(anchor, item) {
+  openPopover(anchor, (pop) => {
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = 'Lines per slide';
+    pop.appendChild(label);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.className = 'svc-delim-input';
+    input.value = linesPerSlideValue(item);
+    const hint = document.createElement('div');
+    hint.className = 'svc-popover-hint';
+    hint.textContent = '0 = keep each slide/stanza as-is';
+    input.addEventListener('change', () => {
+      const requested = Math.max(0, Math.floor(Number(input.value)) || 0);
+      const applied = setLinesPerSlide(item, requested);
+      input.value = linesPerSlideValue(item);
+      if (!applied) {
+        hint.textContent = "Can't group image slides into a song";
+        return;
+      }
+      hint.textContent = '0 = keep each slide/stanza as-is';
+      refreshAfterSlideEdit(item);
+    });
+    pop.appendChild(input);
+    pop.appendChild(hint);
+    requestAnimationFrame(() => input.focus());
+  });
+}
+
+// Content-level add menu — reached from the stack view's "+ Add content",
+// scoped to whichever playlist is currently open (the folder you're "in").
+function openAddContentPopover(anchor) {
+  openPopover(anchor, (pop) => {
+    pop.classList.add('svc-popover-wide');
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = 'Add to playlist';
+    pop.appendChild(label);
+
+    const row = (kind, text) => {
+      const b = document.createElement('button');
+      b.className = 'svc-popover-item';
+      b.textContent = text;
+      b.addEventListener('click', () => {
+        closePopover();
+        // Songs come from the Song Library now (bundled hymns + the
+        // operator's own persistent collection, searchable/foldered) —
+        // not a blank verse typed from scratch each time.
+        if (kind === 'song') showSongsLibrary();
+        else if (kind === 'image') document.getElementById('svc-image-file')?.click();
+        else if (MAKERS[kind]) openAddConfirm(MAKERS[kind](), { showDelimiter: false });
+      });
+      return b;
+    };
+
+    const list = document.createElement('div');
+    list.className = 'svc-popover-list';
+    [['song', 'Song…'], ['slides', 'Slides'], ['scripture', 'Scripture'], ['image', 'Image…']]
+      .forEach(([k, t]) => list.appendChild(row(k, t)));
+    pop.appendChild(list);
+
+    const sep = document.createElement('div');
+    sep.className = 'svc-add-menu-sep';
+    pop.appendChild(sep);
+
+    const list2 = document.createElement('div');
+    list2.className = 'svc-popover-list';
+    buildImportRows(list2, 'playlist');
+    pop.appendChild(list2);
+  });
+}
+
+// Shared "Import file…" / "Paste from clipboard" menu rows — the two
+// quick-import entry points every add-content menu offers alongside its
+// own type-specific options. Used by both openAddContentPopover (Slides,
+// destination:'playlist') and openSongImportPopover (Songs tab's own
+// "+ Import Song", destination:'library') so the two stay wired
+// identically rather than drifting into separate implementations — see
+// this file's "Import (file / clipboard / paste-textarea fallback)"
+// section below for the destination-aware functions these call into.
+function buildImportRows(list, destination) {
+  const fileRow = document.createElement('button');
+  fileRow.className = 'svc-popover-item';
+  fileRow.textContent = 'Import…';
+  fileRow.addEventListener('click', () => {
+    closePopover();
+    // The Import window lists every format; fall back to the bare picker.
+    if (window.KairoImport) { window.KairoImport.open({ destination }); return; }
+    const input = document.getElementById('quick-import-file');
+    if (input) { input.dataset.destination = destination; input.click(); }
+  });
+  list.appendChild(fileRow);
+
+  const clipRow = document.createElement('button');
+  clipRow.className = 'svc-popover-item';
+  clipRow.textContent = 'Paste from clipboard';
+  clipRow.addEventListener('click', () => {
+    closePopover();
+    quickImportClipboard(destination);
+  });
+  list.appendChild(clipRow);
+}
+
+// Songs tab's own import entry point — the Song-Library equivalent of
+// Slides' "+ Add content" import rows (openAddContentPopover above),
+// scoped down to just the two quick-import options since a library entry
+// has no "blank slides/scripture" maker the way a playlist section does.
+function openSongImportPopover(anchor) {
+  openPopover(anchor, (pop) => {
+    const list = document.createElement('div');
+    list.className = 'svc-popover-list';
+    buildImportRows(list, 'library');
+    pop.appendChild(list);
+  });
+}
+
+// `opts.slideIndices` aims the pick at those slides of a Slides deck (the
+// slide's own theme) instead of the whole item.
+function openThemePopover(anchor, item, opts = {}) {
+  const slideIdx = (hasSlideThemes(item) && Array.isArray(opts.slideIndices) && opts.slideIndices.length) ? opts.slideIndices : null;
+  const slideThemes = slideIdx ? slideIdx.map(i => slideThemeIdOf(item, i)) : [];
+  const sharedSlideTheme = slideIdx && slideThemes.every(t => t === slideThemes[0]) ? slideThemes[0] : undefined;
+  const currentThemeId = slideIdx ? sharedSlideTheme : item.themeId;
+  const applyTheme = (id) => {
+    if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
+    if (slideIdx) {
+      slideIdx.forEach(i => setSlideThemeId(item, i, id));
+      saveService(); refreshAfterSlideEdit(item);
+    } else {
+      // Re-theming a whole deck replaces any slide-by-slide choices.
+      if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
+      delete item.slideThemes;
+      item.themeId = id; saveService(); renderStack();
+    }
+  };
+  // The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
+  const fixedTextOf = (look) => (look.layers || [])
+    .filter(x => x.type === 'text' && x.binding === 'custom' && !x.decor && String(x.customText || '').trim() && !/\{\w+\}/.test(x.customText))
+    .map(x => String(x.customText).trim());
+  const finishTheme = () => {
+    if (activeItemId === item.id) renderFullEdit();
+    window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+    closePopover();
+  };
+  // The choice, shown in place of the list: every slide, only the first (the title), or nothing.
+  const askAboutFixedText = (pop, look, fixed, targets) => {
+    pop.innerHTML = '';
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = `"${look.name}" has fixed text`;
+    pop.appendChild(label);
+    const note = document.createElement('div');
+    note.className = 'svc-popover-hint';
+    note.textContent = `It shows ${fixed.slice(0, 2).map(t => `"${t.length > 24 ? t.slice(0, 24) + '…' : t}"`).join(' and ')} on every slide you apply it to. Put on the whole deck, it would leave that text off.`;
+    pop.appendChild(note);
+    const choice = (text, run) => {
+      const btn = document.createElement('button');
+      btn.className = 'svc-popover-item';
+      btn.textContent = text;
+      btn.addEventListener('click', run);
+      pop.appendChild(btn);
+    };
+    choice(`Only the first slide (slide ${targets[0] + 1})`, () => { setSlideThemeId(item, targets[0], look.id); saveService(); refreshAfterSlideEdit(item); finishTheme(); });
+    choice(`All ${targets.length} selected slides anyway`, () => { applyTheme(look.id); finishTheme(); });
+    choice('Cancel', () => closePopover());
+  };
+  openPopover(anchor, (pop) => {
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = slideIdx ? (slideIdx.length === 1 ? 'Theme for this slide' : `Theme for ${slideIdx.length} slides`) : 'Theme';
+    pop.appendChild(label);
+    const list = document.createElement('div');
+    list.className = 'svc-popover-list';
+
+    const dflt = document.createElement('button');
+    dflt.className = 'svc-popover-item' + (!currentThemeId ? ' active' : '');
+    dflt.textContent = slideIdx ? 'Same as the deck' : 'Output default';
+    dflt.addEventListener('click', () => {
+      applyTheme(null); renderFullEditHeader();
+      window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+      closePopover();
+    });
+    list.appendChild(dflt);
+
+    const all = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks : [];
+    // Same clustering as Theme Studio's own list (Bible/Lyrics/Slides,
+    // plus any imported .protheme bundle) — this used to list every theme
+    // as unrelated flat rows with no preview, which read as a completely
+    // different (and unhelpfully longer) picker than the one in Theme
+    // Studio for the exact same set of themes.
+    const buildRow = (l) => {
+      const b = document.createElement('button');
+      b.className = 'svc-popover-item has-thumb' + (currentThemeId === l.id ? ' active' : '');
+      const thumb = document.createElement('div');
+      thumb.className = 'ts-theme-thumb';
+      paintLookThumbnail(thumb, l);
+      const label = document.createElement('span');
+      label.textContent = l.name;
+      b.appendChild(thumb);
+      b.appendChild(label);
+      b.addEventListener('click', () => {
+        // A theme on a whole deck restyles it and leaves the theme's typed text off (deckLevelLook). On several chosen
+        // slides each takes the whole design, typed text included: ask first (owner, 26 Nov 2026).
+        const fixed = fixedTextOf(l);
+        if (fixed.length && slideIdx && slideIdx.length > 1) { askAboutFixedText(pop, l, fixed, slideIdx); return; }
+        applyTheme(l.id);
+        if (activeItemId === item.id) renderFullEdit();
+        window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+        // Any theme with a verse_translated layer (not just the one
+        // built-in preset whose id literally is 'multi-language' — a
+        // custom theme, or "Lyrics — Bilingual", needs this exactly as
+        // much) needs a target language before it's actually showing
+        // anything on the right panel — keep the popover open and show
+        // the picker instead of closing on a half-finished choice.
+        if (themeNeedsTranslation(l)) {
+          // renderStack() just destroyed and rebuilt every card, so the
+          // original `anchor` (that card's theme button) is now a detached
+          // node — getBoundingClientRect() on it returns an all-zero rect,
+          // which pinned the reopened popover to the top-left corner
+          // instead of back under the button. Re-find the fresh one.
+          const freshAnchor = document.querySelector(`.svc-card[data-id="${CSS.escape(item.id)}"] .svc-card-actions-btn`);
+          openThemePopover(freshAnchor && freshAnchor.isConnected ? freshAnchor : anchor, item, opts);
+        } else closePopover();
+      });
+      return b;
+    };
+    list.appendChild(buildThemeTree(all, buildRow, currentThemeId));
+    pop.appendChild(list);
+
+    // Use themeForItem (not a raw id lookup against `all`) so this also
+    // shows for an item left on "Output default" when that default
+    // itself happens to need a translation — matching how sendSlide/
+    // getTranslatedText resolve the theme for real, not just an explicit
+    // per-item override.
+    if (themeNeedsTranslation(themeForItem(item))) {
+      const langLabel = document.createElement('div');
+      langLabel.className = 'svc-popover-label';
+      langLabel.style.marginTop = '8px';
+      langLabel.textContent = 'Translate to';
+      pop.appendChild(langLabel);
+      const langList = document.createElement('div');
+      langList.className = 'svc-popover-list';
+      // Point-of-use upsell slot: only occupied (and only holds the
+      // popover open past the pick) when the chosen language isn't
+      // installed yet — an installed pick still closes immediately,
+      // matching the pre-existing one-click behavior.
+      const upsellSlot = document.createElement('div');
+      upsellSlot.style.marginTop = '8px';
+      const showUpsell = (code) => {
+        if (installedMtLangs && installedMtLangs.has(code)) { upsellSlot.innerHTML = ''; return; }
+        if (typeof renderInlineTranslateUpsell === 'function') renderInlineTranslateUpsell(upsellSlot, code);
+      };
+      TRANSLATE_LANGUAGES.forEach(({ code, name }) => {
+        const b = document.createElement('button');
+        b.className = 'svc-popover-item' + (item.translateTo === code ? ' active' : '');
+        b.textContent = name;
+        b.addEventListener('click', () => {
+          item.translateTo = code; saveService(); renderStack();
+          if (activeItemId === item.id) renderFullEdit();
+          langList.querySelectorAll('.svc-popover-item').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+          if (installedMtLangs && installedMtLangs.has(code)) closePopover();
+          else showUpsell(code);
+        });
+        langList.appendChild(b);
+      });
+      pop.appendChild(langList);
+      pop.appendChild(upsellSlot);
+      if (item.translateTo) showUpsell(item.translateTo);
+    }
+  });
+}
+
+// ── Bible tab theme picker ──────────────────────────────────────────────
+// Auto-detected and manually-searched scripture carry no per-item theme —
+// they've always rendered with whichever theme is assigned to the primary
+// output in Settings (outputThemeMap/applyOutputThemes, defined in app.js).
+// This just surfaces that same assignment as a one-click shortcut right
+// next to the search bar, instead of it only being reachable from Settings.
+function openBibleThemePopover(anchor) {
+  openPopover(anchor, (pop) => {
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = 'Theme for auto-detect & search';
+    pop.appendChild(label);
+
+    const all = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks : [];
+    const primaryKey = (typeof PRIMARY_DISPLAY !== 'undefined') ? PRIMARY_DISPLAY : 'display-1';
+    const map = (typeof outputThemeMap === 'function') ? outputThemeMap() : {};
+    const current = map[primaryKey];
+
+    const list = document.createElement('div');
+    list.className = 'svc-popover-list';
+    // Same clustering + thumbnails as the per-item theme popover above —
+    // see its own comment for why.
+    const buildRow = (l) => {
+      const b = document.createElement('button');
+      b.className = 'svc-popover-item has-thumb' + (l.id === current ? ' active' : '');
+      const thumb = document.createElement('div');
+      thumb.className = 'ts-theme-thumb';
+      paintLookThumbnail(thumb, l);
+      const lbl = document.createElement('span');
+      lbl.textContent = l.name;
+      b.appendChild(thumb);
+      b.appendChild(lbl);
+      b.addEventListener('click', () => {
+        if (typeof settings !== 'undefined' && typeof outputThemeMap === 'function') {
+          settings.outputThemes = { ...outputThemeMap(), [primaryKey]: l.id };
+          if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ outputThemes: settings.outputThemes });
+          if (typeof applyOutputThemes === 'function') applyOutputThemes();
+        }
+        // Multi-Language needs a target language before the right panel
+        // shows anything — keep the popover open and show the picker
+        // instead of closing on a half-finished choice (same pattern as
+        // the per-item theme popover above).
+        if (l.id === 'multi-language') openBibleThemePopover(anchor);
+        else closePopover();
+      });
+      return b;
+    };
+    list.appendChild(buildThemeTree(all, buildRow, current));
+    pop.appendChild(list);
+
+    if (current === 'multi-language') {
+      const langLabel = document.createElement('div');
+      langLabel.className = 'svc-popover-label';
+      langLabel.style.marginTop = '8px';
+      langLabel.textContent = 'Translate to';
+      pop.appendChild(langLabel);
+      const langList = document.createElement('div');
+      langList.className = 'svc-popover-list';
+      const upsellSlot = document.createElement('div');
+      upsellSlot.style.marginTop = '8px';
+      const showUpsell = (code) => {
+        if (installedMtLangs && installedMtLangs.has(code)) { upsellSlot.innerHTML = ''; return; }
+        if (typeof renderInlineTranslateUpsell === 'function') renderInlineTranslateUpsell(upsellSlot, code);
+      };
+      TRANSLATE_LANGUAGES.forEach(({ code, name }) => {
+        const b = document.createElement('button');
+        b.className = 'svc-popover-item' + ((typeof settings !== 'undefined' && settings.bibleTranslateTo === code) ? ' active' : '');
+        b.textContent = name;
+        b.addEventListener('click', () => {
+          if (typeof settings !== 'undefined') {
+            settings.bibleTranslateTo = code;
+            if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ bibleTranslateTo: code });
+          }
+          langList.querySelectorAll('.svc-popover-item').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+          if (installedMtLangs && installedMtLangs.has(code)) closePopover();
+          else showUpsell(code);
+        });
+        langList.appendChild(b);
+      });
+      pop.appendChild(langList);
+      pop.appendChild(upsellSlot);
+      if (typeof settings !== 'undefined' && settings.bibleTranslateTo) showUpsell(settings.bibleTranslateTo);
+    }
+  });
+}

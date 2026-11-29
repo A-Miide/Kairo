@@ -1,0 +1,16 @@
+{
+ "videoId": "scn-context-none-partial-61-418",
+ "title": "Scenario: context-none-partial-61-418",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "I want to talk about anointing tonight"
+  },
+  {
+   "startMs": 3700,
+   "text": "the Spirit of the Lord is upon me, because he hath anointed me to preach"
+  }
+ ],
+ "groundTruth": [],
+ "note": "eval/scenarios/make_scenarios.py"
+}

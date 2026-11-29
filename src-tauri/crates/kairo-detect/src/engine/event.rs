@@ -52,6 +52,17 @@ pub enum Event {
     /// The recogniser reconnected mid-service: forget the half-heard
     /// utterance, keep the sermon's context.
     Reconnected,
+    /// The church's songs, for finding which one is being sung (songs.rs). The page sends them when listening starts and
+    /// whenever its songs change; they replace the last set.
+    SongsSet(Vec<crate::songs::SongEntry>),
+    /// The slides and decks to find from speech (slides.rs), and the deck that is live (its own slides are followed, not found).
+    /// The page sends them when listening starts and whenever its playlists or the live deck change; they replace the last set.
+    SlidesSet { slides: Vec<crate::slides::SlideEntry>, decks: Vec<crate::slides::DeckEntry>, exclude: Vec<String> },
+    /// Slide lookup on or off: the page's auto-follow switch.
+    SlideLookup(bool),
+    /// The worship pack, read from disk by the server (not part of a recorded run: it is a file, not something that happened).
+    #[serde(skip)]
+    SongPack(crate::songs::PackHandle),
     /// A new service: forget everything about the last one.
     Reset,
 }
@@ -92,6 +103,10 @@ pub enum Effect {
     Called { verse: VerseId },
     /// The speaker reached this slide of the live deck (deck.rs).
     DeckMoved { deck: String, index: usize },
+    /// A staged deck's opening was heard, or slides were found (slides.rs).
+    SlideHeard(crate::slides::SlideHeard),
+    /// What a final said about songs (songs.rs): a song matched, and the songs newly worth offering.
+    SongHeard(crate::songs::SongHeard),
     /// The opening of a long stretch still being said, settled for detection (core.rs on_speech):
     /// the transcript shows it locked too, not waiting for the speech engine's pause.
     Settled { text: String },

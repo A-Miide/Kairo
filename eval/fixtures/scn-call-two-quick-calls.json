@@ -1,0 +1,27 @@
+{
+ "videoId": "scn-call-two-quick-calls",
+ "title": "Scenario: call-two-quick-calls",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Romans eight verse one, no wait, Romans eight verse twenty eight"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 1
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 28
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::import::{pb_fields, Field};
+use crate::util::uid;
 
 // ── protobuf access ─────────────────────────────────────────────────────────
 
@@ -87,9 +88,12 @@ impl<'a> Archive<'a> {
     }
     /// The file a rv.data.URL points at: by its relative path, its absolute
     /// path, or (last) its file name.
+    /// Paths from a Windows PC come with backslashes ("C:\Users\…\Media\Assets\November.png"): read as
+    /// forward slashes, or no bundle made on Windows found its own pictures (church PC, 25 Nov 2026).
     fn find(&self, url: &[Field<'_>]) -> Option<(String, &'a [u8])> {
-        let abs = string(url, 1).map(|a| crate::percent_decode(a.trim_start_matches("file://")).trim_start_matches('/').to_string());
-        let rel = msg(url, 4).and_then(|l| string(&l, 2)).map(|p| p.trim_start_matches('/').to_string());
+        let slashes = |p: String| p.replace('\\', "/");
+        let abs = string(url, 1).map(|a| slashes(crate::percent_decode(a.trim_start_matches("file://"))).trim_start_matches('/').to_string());
+        let rel = msg(url, 4).and_then(|l| string(&l, 2)).map(|p| slashes(p).trim_start_matches('/').to_string());
         let lower = |s: &str| s.to_lowercase();
         for (name, bytes) in &self.files {
             let n = lower(name);
@@ -98,7 +102,21 @@ impl<'a> Archive<'a> {
             }
         }
         let base = abs.as_deref().or(rel.as_deref())?.rsplit('/').next()?.to_lowercase();
-        self.files.iter().find(|(n, _)| n.rsplit('/').next().is_some_and(|b| b.to_lowercase() == base)).map(|(n, b)| (n.clone(), *b))
+        let name_of = |n: &str| n.rsplit('/').next().unwrap_or(n).to_lowercase();
+        if let Some((n, b)) = self.files.iter().find(|(n, _)| name_of(n) == base) {
+            return Some((n.clone(), *b));
+        }
+        // ProPresenter numbers a file whose name is already in the bundle ("Electronic Giving1.jpeg" for "Electronic
+        // Giving.jpeg"): the same name with a number before its extension, when only one file is.
+        let (stem, ext) = base.rsplit_once('.')?;
+        let renamed: Vec<_> = self.files.iter().filter(|(n, _)| {
+            let n = name_of(n);
+            n.rsplit_once('.').is_some_and(|(s, e)| e == ext && s.len() > stem.len() && s.starts_with(stem) && s[stem.len()..].chars().all(|c| c.is_ascii_digit()))
+        }).collect();
+        match renamed.as_slice() {
+            [(n, b)] => Some((n.clone(), *b)),
+            _ => None,
+        }
     }
 }
 
@@ -127,12 +145,52 @@ impl Assets {
             // Written aside and renamed into place: a crash or full disk mid-write can't leave a
             // cut-off picture that is then served (and never rewritten) under the finished name.
             let part = self.dir.join(format!("{file}.part"));
-            if std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path)).is_err() {
+            if let Err(e) = std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path)) {
+                eprintln!("[Import] {} couldn't be saved: {e}", path.display());
                 let _ = std::fs::remove_file(&part);
                 return None;
             }
         }
         Some(format!("/api/pp-assets/{file}"))
+    }
+
+    /// A picture written inline (`data:image/png;base64,…`) kept as a file instead; its address.
+    pub fn put_data_url(&self, s: &str) -> Option<String> {
+        use base64::Engine as _;
+        let rest = s.strip_prefix("data:")?;
+        let (head, b64) = rest.split_once(',')?;
+        let mime = head.strip_suffix(";base64")?;
+        let ext = match mime {
+            "image/jpeg" | "image/jpg" => "jpg",
+            "image/png" => "png",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            "image/bmp" => "bmp",
+            "image/tiff" => "tif",
+            _ => return None,
+        };
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
+        self.put(&format!("picture.{ext}"), &bytes)
+    }
+}
+
+/// Inline pictures this large and up are worth a file of their own; smaller ones (an icon, a mask)
+/// stay as they are.
+const INLINE_PICTURE_MAX: usize = 2048;
+
+/// Every inline picture in `v` kept as a file and referred to by its address: an imported deck's
+/// pictures live on disk, not in the page's memory and every save (owner, 24 Nov 2026).
+pub fn externalize(v: &mut serde_json::Value, assets: &Assets) {
+    use serde_json::Value;
+    match v {
+        Value::String(s) if s.len() > INLINE_PICTURE_MAX && s.starts_with("data:image/") => {
+            if let Some(url) = assets.put_data_url(s) {
+                *s = url;
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| externalize(x, assets)),
+        Value::Object(o) => o.values_mut().for_each(|x| externalize(x, assets)),
+        _ => {}
     }
 }
 
@@ -556,7 +614,7 @@ fn media(m: &[Field<'_>], ctx: &mut Ctx<'_, '_>) -> Option<Value> {
     let name_hint = url.as_ref().and_then(|u| string(u, 1)).unwrap_or_default();
     let found = url.as_ref().and_then(|u| ctx.archive.find(u));
     let Some((name, bytes)) = found else {
-        ctx.warnings.push(format!("Media \"{}\" isn't inside the file — the element shows its fill without it.", name_hint.rsplit('/').next().unwrap_or("?")));
+        ctx.warnings.push(format!("Media \"{}\" isn't inside the file — the element shows its fill without it.", name_hint.rsplit(['/', '\\']).next().unwrap_or("?")));
         return None;
     };
     let src = ctx.assets.put(&name, bytes)?;
@@ -688,7 +746,7 @@ pub fn element(wrapper: &[Field<'_>], slide_w: f64, slide_h: f64, static_text: b
     };
 
     let mut layer = json!({
-        "id": uid("pp"),
+        "id": uid("pp", 6),
         "type": "pp",
         "name": if name.is_empty() { if has_words { "Text".to_string() } else if fill_v.get("media").is_some() { "Media".to_string() } else { "Shape".to_string() } } else { name.clone() },
         "visible": !boolean(&el, 16),
@@ -716,10 +774,6 @@ pub fn element(wrapper: &[Field<'_>], slide_w: f64, slide_h: f64, static_text: b
     Some(layer)
 }
 
-fn uid(prefix: &str) -> String {
-    crate::util::uid(prefix, 6)
-}
-
 /// A rv.data.Slide → Kairo layers (bottom first), its canvas size, and its words.
 pub fn slide(slide: &[Field<'_>], static_text: bool, ctx: &mut Ctx<'_, '_>) -> (Vec<Value>, Value, String) {
     let size = msg(slide, 6).unwrap_or_default();
@@ -731,9 +785,9 @@ pub fn slide(slide: &[Field<'_>], static_text: bool, ctx: &mut Ctx<'_, '_>) -> (
     let canvas = match &bg {
         Some(c) => {
             let a = c[3].as_f64().unwrap_or(1.0);
-            json!({ "id": uid("bg"), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": hex(c), "opacity": (a * 100.0).round() })
+            json!({ "id": uid("bg", 6), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": hex(c), "opacity": (a * 100.0).round() })
         }
-        None => json!({ "id": uid("bg"), "type": "background", "name": "Canvas", "visible": true, "fill": "transparent", "color": "#000000", "opacity": 100 }),
+        None => json!({ "id": uid("bg", 6), "type": "background", "name": "Canvas", "visible": true, "fill": "transparent", "color": "#000000", "opacity": 100 }),
     };
     // ProPresenter lists elements top first; Kairo paints bottom first.
     let mut layers: Vec<Value> = msgs(slide, 1).iter().filter_map(|wr| element(wr, w, h, static_text, ctx)).collect();
@@ -759,7 +813,7 @@ pub fn theme_document(buf: &[u8], group_name: &str, ctx: &mut Ctx<'_, '_>) -> Op
         let Some(base) = msg(ts, 1) else { continue };
         let name = string(ts, 2).unwrap_or_else(|| format!("{group_name} {}", i + 1));
         let (layers, canvas, _) = slide(&base, false, ctx);
-        looks.push(json!({ "id": uid("protheme"), "name": name, "layout": "fullscreen", "animation": "fade", "canvasSize": canvas, "layers": layers, "source": "propresenter" }));
+        looks.push(json!({ "id": uid("protheme", 6), "name": name, "layout": "fullscreen", "animation": "fade", "canvasSize": canvas, "layers": layers, "source": "propresenter" }));
     }
     Some(looks)
 }
@@ -833,7 +887,7 @@ pub fn playlist_items(buf: &[u8]) -> Vec<(String, String)> {
                 let name = string(&it, 2).unwrap_or_default();
                 if let Some(pres) = msg(&it, 4) {
                     let path = msg(&pres, 1).and_then(|u| msg(&u, 4).and_then(|l| string(&l, 2)).or_else(|| string(&u, 1))).unwrap_or_default();
-                    out.push((name, crate::percent_decode(path.rsplit('/').next().unwrap_or(""))));
+                    out.push((name, crate::percent_decode(path.rsplit(['/', '\\']).next().unwrap_or(""))));
                 }
             }
         }
@@ -852,6 +906,29 @@ pub fn playlist_items(buf: &[u8]) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bundle with two pictures of one name: ProPresenter numbered the second, and the slide still asks for the name.
+    #[test]
+    fn a_numbered_copy_is_the_picture_asked_for() {
+        let path = "file:///C:/Users/Media/Electronic Giving.jpeg";
+        let mut url = vec![0x0a, path.len() as u8];
+        url.extend_from_slice(path.as_bytes());
+        let fields = pb_fields(&url).unwrap();
+        let files = vec![("Media/Electronic Giving1.jpeg".to_string(), vec![1u8]), ("Media/Other.jpeg".to_string(), vec![2u8])];
+        assert_eq!(Archive::new(&files).find(&fields).map(|(n, _)| n), Some("Media/Electronic Giving1.jpeg".to_string()));
+    }
+
+    /// A bundle made on Windows: the picture's path has backslashes, and the picture is in the bundle's Media folder.
+    #[test]
+    fn a_windows_path_finds_its_picture_in_the_bundle() {
+        let path = "file:///C:\\Users\\Media\\Documents\\ProPresenter\\Media\\Assets\\6b27November.png";
+        let mut url = vec![0x0a, path.len() as u8];
+        url.extend_from_slice(path.as_bytes());
+        let fields = pb_fields(&url).unwrap();
+        let files = vec![("Media/6b27November.png".to_string(), vec![1u8, 2, 3])];
+        let archive = Archive::new(&files);
+        assert_eq!(archive.find(&fields).map(|(n, _)| n), Some("Media/6b27November.png".to_string()));
+    }
 
     #[test]
     fn cocoa_rtf_runs_and_paragraphs() {
@@ -904,5 +981,27 @@ second line}";
         let bs = '\\';
         let src = format!("{{{bs}rtf1{{{bs}fonttbl{bs}f0 Arial;}}{bs}f0{bs}uc0{bs}u8220 Hi{bs}u8221 }}");
         assert_eq!(plain_text(&parse_rtf(&src)), "\u{201c}Hi\u{201d}");
+    }
+}
+
+#[cfg(test)]
+mod externalize_tests {
+    use super::*;
+
+    #[test]
+    fn inline_pictures_become_files_once() {
+        use base64::Engine as _;
+        let dir = std::env::temp_dir().join(format!("kairo-assets-{}", std::process::id()));
+        let assets = Assets::new(&dir);
+        let png = base64::engine::general_purpose::STANDARD.encode(vec![7u8; 4000]);
+        let pic = format!("data:image/png;base64,{png}");
+        let mut v = serde_json::json!([{ "image": pic.clone(), "layers": [{ "src": pic.clone() }, { "src": "data:image/png;base64,AAAA" }] }]);
+        externalize(&mut v, &assets);
+        let a = v[0]["image"].as_str().unwrap();
+        assert!(a.starts_with("/api/pp-assets/") && a.ends_with(".png"), "{a}");
+        assert_eq!(v[0]["layers"][0]["src"], v[0]["image"], "the same picture is one file");
+        assert_eq!(v[0]["layers"][1]["src"], "data:image/png;base64,AAAA", "a tiny one stays inline");
+        assert_eq!(std::fs::read_dir(dir.join("pp-assets")).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

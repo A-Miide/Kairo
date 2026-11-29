@@ -71,6 +71,8 @@ The line under Live Status (PR #27, shipped in 4.7.1) showed during the service 
 
 **Owner's decision (22 Nov):** "I don't think we need the no sound input." Remove the silent message; **keep the clipping warning** ("Input too loud: it is clipping").
 
+**Superseded 24 Nov:** the owner asked for the clipping line to go as well. The whole line under Live Status (`input_health.js`) is removed; Settings → Audio's level meter still says when the input is too loud.
+
 To do:
 - `src/input_health.js`: drop the `silent` state and its message (keep the rules and tests for clipping).
 - `src/app.js` `showInputHealth`: only `clipping` shows the line.

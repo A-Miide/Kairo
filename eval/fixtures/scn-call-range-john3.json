@@ -1,0 +1,21 @@
+{
+ "videoId": "scn-call-range-john3",
+ "title": "Scenario: call-range-john3",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "turn to John chapter three verses one to two"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verseStart": 1,
+   "verseEnd": 2
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

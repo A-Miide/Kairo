@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-monologue-atonement-1john2",
+ "title": "Scenario: monologue-atonement-1john2",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "Jesus on the cross is making atonement for us taking into Himself all of the sins of all the men and women who ever lived in the history of the world"
+  },
+  {
+   "startMs": 13300,
+   "text": "but oftentimes you ask someone to look at the cross and they only see a man dying"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "1 John",
+   "chapter": 2,
+   "kind": "quote",
+   "startMs": 0,
+   "verse": 2
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

@@ -78,16 +78,7 @@
   // Words with *accent* marks → runs; the accent colour is a second colour in the table.
   function runsOf(text, accent) {
     if (!accent) return [{ t: text, accent: false }];
-    const runs = [];
-    const re = /\*([^*\n]+)\*/g;
-    let last = 0, m;
-    while ((m = re.exec(text))) {
-      if (m.index > last) runs.push({ t: text.slice(last, m.index), accent: false });
-      runs.push({ t: m[1], accent: true });
-      last = re.lastIndex;
-    }
-    if (last < text.length) runs.push({ t: text.slice(last), accent: false });
-    return runs.length ? runs : [{ t: text, accent: false }];
+    return root.KairoPptx.accentRuns(text).map(r => ({ t: r.text, accent: r.accent }));
   }
   const rgb255 = (c) => [0, 2, 4].map(i => parseInt(c.hex.slice(i, i + 2), 16));
   function buildRtf(it, fontName, color, accentColor) {
@@ -162,14 +153,17 @@
   }
   const fullBox = (it) => ({ x: it.x, y: it.y, w: Math.max(1, it.w), h: Math.max(1, it.h), rotation: it.rotation, opacity: it.opacity });
 
-  function gradientMsg(fill) {
-    const stops = (fill.stops || []).map((s) => {
-      const c = root.KairoPptx.parseColor(s.color, fill.opacity);
-      return c ? fMsg(4, [mColor(1, c), fDbl(2, clamp(num(s.pos), 0, 100) / 100), fDbl(3, 0.5)]) : null;
-    }).filter(Boolean);
+  // A gradient's stops that have a colour; none (an empty or unreadable list) and the gradient is drawn solid.
+  function gradientStops(fill) {
+    return (Array.isArray(fill && fill.stops) ? fill.stops : [])
+      .map((s) => ({ s, c: s ? root.KairoPptx.parseColor(s.color, fill.opacity) : null }))
+      .filter(x => x.c);
+  }
+  function gradientMsg(fill, stops) {
+    const msgs = stops.map(({ s, c }) => fMsg(4, [mColor(1, c), fDbl(2, clamp(num(s.pos), 0, 100) / 100), fDbl(3, 0.5)]));
     // CSS runs clockwise from "up", ProPresenter counter-clockwise from "right".
     const angle = (((90 - num(fill.angle, 135)) % 360) + 360) % 360;
-    return fMsg(2, [fVar(1, 0), fDbl(2, angle), fDbl(3, 1), ...stops]);
+    return fMsg(2, [fVar(1, 0), fDbl(2, angle), fDbl(3, 1), ...msgs]);
   }
   // ProPresenter gives every element a text block, an empty one when the element has no words; without
   // it ProPresenter's editor showed its "Text" placeholder over each shape (a reference pill read "Text
@@ -189,7 +183,9 @@
     const fill = it.fill;
     let fillM;
     // The fill message: colour (1) or gradient (2), switched on by field 4.
-    if (fill && fill.kind === 'gradient') fillM = fMsg(9, [gradientMsg(fill), fBool(4, true)]);
+    const stops = fill && fill.kind === 'gradient' ? gradientStops(fill) : [];
+    if (stops.length > 1) fillM = fMsg(9, [gradientMsg(fill, stops), fBool(4, true)]);
+    else if (stops.length) fillM = fMsg(9, [mColor(1, stops[0].c), fBool(4, true)]);
     else if (fill && fill.color) fillM = fMsg(9, [mColor(1, fill.color), fBool(4, true)]);
     else fillM = fMsg(9, [mColor(1, { hex: '000000', a: 1 })]);
     const st = it.stroke;
@@ -245,7 +241,7 @@
     const family = it.font.family || 'Arial';
     const bold = num(it.font.weight, 400) >= 600;
     const fontName = family.replace(/\s+/g, '') + (bold ? '-Bold' : '');
-    const picked = (it.fill && it.fill.kind === 'solid' && it.fill.color) || (it.fill && it.fill.stops && root.KairoPptx.parseColor(it.fill.stops[0].color)) || { hex: 'FFFFFF', a: 1 };
+    const picked = (it.fill && it.fill.kind === 'solid' && it.fill.color) || (it.fill && Array.isArray(it.fill.stops) && it.fill.stops[0] && root.KairoPptx.parseColor(it.fill.stops[0].color)) || { hex: 'FFFFFF', a: 1 };
     // How faint the words are (the point numeral is 7%, the footer 55%) is kept by ProPresenter on the element: the
     // colour in the RTF has no alpha, so left in the colour those words were drawn at full strength (owner, 18 Nov 2026).
     const color = { hex: picked.hex, a: 1 };

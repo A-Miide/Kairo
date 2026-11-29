@@ -1,12 +1,12 @@
 {
   "name": "kairo",
-  "version": "4.7.5",
+  "version": "4.8.0",
   "description": "KAIRO — live scripture detection for church services (Tauri + Rust)",
   "scripts": {
     "server": "cargo run --release --manifest-path src-tauri/Cargo.toml -p kairo-server",
-    "dev": "npx @tauri-apps/cli@latest dev",
-    "build": "npx @tauri-apps/cli@latest build",
-    "tauri": "npx @tauri-apps/cli@latest"
+    "dev": "npx @tauri-apps/cli@2.12.6 dev",
+    "build": "npx @tauri-apps/cli@2.12.6 build",
+    "tauri": "npx @tauri-apps/cli@2.12.6"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

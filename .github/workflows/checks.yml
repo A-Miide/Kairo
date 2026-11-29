@@ -1,0 +1,83 @@
+name: Checks
+
+# The app's tests: on every pull request, on pushes to main, and before every release build
+# (build.yml calls this workflow and builds nothing until it passes).
+#
+# Every action is pinned to a full commit SHA; the comment beside it is the release it is.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its older run; main and release runs always finish.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  js:
+    name: JS tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: JS tests
+        run: node --test src/*.test.js
+
+  rust:
+    name: Rust tests
+    # 24.04, not 22.04: the prebuilt ONNX Runtime the engine links needs
+    # glibc 2.38 / GCC 13's libstdc++ (first CI run, 2026-10-13).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libasound2-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-24
+        with:
+          toolchain: stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: './src-tauri -> target'
+          # sherpa-onnx's build script downloads its libraries here; the
+          # cache keeps the script's output, so it must keep these too.
+          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+          key: tests-with-sherpa-libs-v3
+          # The cache's tidy-up before saving drops sherpa-onnx's libraries from the build folder, and a restored build then
+          # can't find them (28 Nov 2026, twice). Only downloaded crates are kept; the tests build their own code each time.
+          cache-targets: false
+          # Pull requests read the cache main writes; they don't each save their own.
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      # A partial cache match can bring back sherpa-onnx's build-script output
+      # without the libraries it points at. Then forget that output, so the
+      # build script runs again and downloads them (same step as build.yml).
+      - name: Speech engine libraries present
+        shell: bash
+        run: |
+          if ! find src-tauri/target/sherpa-onnx-prebuilt -name '*sherpa-onnx-c-api*' 2>/dev/null | grep -q .; then
+            echo "sherpa-onnx libraries missing: rebuilding sherpa-onnx-sys"
+            rm -rf src-tauri/target/sherpa-onnx-prebuilt
+            find src-tauri/target -type d \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + 2>/dev/null || true
+            find src-tauri/target \( -name 'libsherpa_onnx_sys-*' -o -name 'sherpa_onnx_sys-*' \) -delete 2>/dev/null || true
+          fi
+
+      # Every engine crate (kairo-bible, -detect, -semantic, -server, -compositor, -eval). The app
+      # crate itself (`kairo`) is left out: its build bundles the meaning models and the native
+      # libraries a release build fetches, so it is tested locally (README, Tests).
+      # --release as in the README: the whole-Bible tests are slow in a debug build.
+      - name: Rust tests
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --workspace --exclude kairo

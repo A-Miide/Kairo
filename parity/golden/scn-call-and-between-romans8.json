@@ -1,0 +1,26 @@
+{
+ "source": "scn-call-and-between-romans8",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Romans eight and twenty eight",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Romans eight and twenty",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Romans eight and twenty eight",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

@@ -1,0 +1,24 @@
+{
+ "videoId": "scn-monologue-love-natural",
+ "title": "Scenario: monologue-love-natural",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "God loved this world so much that he sent Jesus"
+  },
+  {
+   "startMs": 4900,
+   "text": "and everyone who believes in him gets to live forever"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "quote",
+   "startMs": 0,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

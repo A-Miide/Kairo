@@ -473,8 +473,25 @@
     const items = [], other = [], header = [];
     let cur = null, verse = null, week = null, pointSeen = false;
     const flushVerse = () => { verse = null; };
+    // A line shaped like a point ("words – references") with the verses it cites right under it is a point, whatever
+    // its numbering says: Word files mis-number points (indent level 9 from copy and paste, a point left out of the
+    // list), and those were set aside as sub-points (church PC, 25 Nov 2026: 3 of 54 points missing from the deck).
+    const nextRole = (i) => { for (let k = i + 1; k < roles.length; k++) if (roles[k].role !== 'skip') return roles[k].role; return null; };
+    const pointShaped = (r, i) => {
+      if (!pointSeen || wordCount(r.text) > 60 || !findRefs(r.text).length) return null;
+      if (!['verseHead', 'verseInline'].includes(nextRole(i))) return null;
+      const split = splitStatement(r.text);
+      if (split.refs && split.refs.length && split.statement) return split;
+      const dash = /\s*[–—]\s*(?=(?:[1-3] ?)?[A-Z][a-z]{1,11}\.? ?\d)/.exec(r.text);   // "…church growth–Zch.12:10"
+      return dash ? { statement: r.text.slice(0, dash.index).trim(), refs: refsIn(r.text.slice(dash.index + dash[0].length)) } : null;
+    };
     // The document's own heading: the lines before its first point (numbered documents), or the capitals at its top.
     roles.forEach((r, i) => {
+      // …and a verse's own line only when it is "words – reference" exactly (a verse's text doesn't end that way).
+      if (r.role !== 'statement' && r.role !== 'verseHead' && r.role !== 'verseInline' && (r.role !== 'verseText' || splitStatement(r.text).statement)) {
+        const shaped = pointShaped(r, i);
+        if (shaped) r = { ...r, role: 'statement', statement: shaped.statement, refs: shaped.refs };
+      }
       const { role, p } = r;
       if (role === 'skip' || role === 'vs') return;
       if (role === 'note') { flushVerse(); items.push({ kind: 'note', text: r.text }); return; }
@@ -640,14 +657,40 @@
     }
     return null;
   }
+  // Nothing in a document is left out: whatever the reader did not carry into the outline (a heading word, a "VS:" line,
+  // a line it could not place) is added as a plain line the operator can see and put on a slide.
+  function withEverything(outline, paras) {
+    if (!outline) return outline;
+    const wordsOf = (t) => String(t || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const have = new Set();
+    const take = (t) => { if (Array.isArray(t)) t.forEach(take); else if (t && typeof t === 'object') Object.values(t).forEach(take); else wordsOf(t).forEach(w => have.add(w)); };
+    (outline.header || []).forEach(h => { take(h.text); take(h.refs); });
+    take(outline.week);
+    (outline.items || []).forEach(it => {
+      take(it.text); take(it.refs); take(it.notes);
+      take(it.verses);
+    });
+    take(outline.other);
+    const missing = [];
+    for (const p of paras || []) {
+      const w = wordsOf(p.text);
+      if (!w.length || w.filter(x => have.has(x)).length / w.length >= 0.85) continue;
+      missing.push(String(p.text).trim());
+      w.forEach(x => have.add(x));
+    }
+    if (missing.length) outline.other = [...(outline.other || []), ...missing];
+    return outline;
+  }
   async function readDocx(buf) {
     try {
       const xml = await zipEntry(buf, 'word/document.xml');
       // A Word file the operator chose is always offered: read as points, as headings, or paragraph by paragraph.
-      return xml ? outlineFrom(docxParagraphs(new TextDecoder().decode(xml)), { always: true }) : null;
+      if (!xml) return null;
+      const paras = docxParagraphs(new TextDecoder().decode(xml));
+      return withEverything(outlineFrom(paras, { always: true }), paras);
     } catch { return null; }
   }
-  const readText = (text) => outlineFrom(textParagraphs(text));
+  const readText = (text) => { const paras = textParagraphs(text); return withEverything(outlineFrom(paras), paras); };
 
   // ── words on a slide ────────────────────────────────────────────────────────────────────────────
   const STOP = new Set('the a an of to and as with from for that who which in on at is are was were be been had have has his her their our your my i we you they it this these those not only also but or so than then when while into by up out over all one every each whole even most there here just very really some what will would could should must can may through about after before because being does done him them its itself himself herself themselves us me'.split(' '));
@@ -1273,6 +1316,8 @@
       }
       // What the operator applied to every slide stays on every new slide too.
       for (const [id, props] of Object.entries(d.common || {})) {
+        if (props.removed) { b.layers = b.layers.filter(x => x.id !== id); continue; }
+        if (props.added) { if (!b.layers.some(x => x.id === id)) b.layers.push(JSON.parse(JSON.stringify(props.added))); continue; }
         const l = b.layers.find(x => x.id === id);
         if (l) for (const [k, v] of Object.entries(props)) { if (v === null) delete l[k]; else l[k] = JSON.parse(JSON.stringify(v)); }
       }
@@ -1284,15 +1329,15 @@
   // layer (by id) is on other slides too: the footer, the label, the card, a ghost word, a scripture
   // chip... Its words stay each slide's own (only the footer's words are the same everywhere); its look
   // and place carry.
-  const TEXT_STYLE = ['font', 'color', 'opacity', 'align', 'pos', 'shadow', 'outline', 'rotation', 'gradient', 'fill', 'color2', 'gradientStops', 'angle'];
-  const FILL = ['fill', 'color', 'color2', 'gradientStops', 'gradientGlows', 'angle', 'opacity', 'radius', 'src', 'corners', 'clip',
+  const TEXT_STYLE = ['visible', 'font', 'color', 'opacity', 'align', 'pos', 'shadow', 'outline', 'rotation', 'gradient', 'fill', 'color2', 'gradientStops', 'angle'];
+  const FILL = ['visible', 'fill', 'color', 'color2', 'gradientStops', 'gradientGlows', 'angle', 'opacity', 'radius', 'src', 'corners', 'clip',
     'stroke', 'drop', 'glass', 'glassBlur', 'lift', 'shape', 'rotation', 'dim'];
   const OWN_WORDS = { 'ss-footer': true };
   function carried(layer) {
     if (!layer) return [];
     if (layer.type === 'text') return OWN_WORDS[layer.id] ? ['customText', ...TEXT_STYLE] : TEXT_STYLE;
     if (layer.type === 'background') return [...FILL, ...(layer.pos ? ['pos'] : [])];
-    return ['opacity', 'pos', 'fit', 'rotation', 'blendMode'];
+    return ['visible', 'opacity', 'pos', 'fit', 'rotation', 'blendMode'];
   }
   // A slide's parts that changed: [{ id, name, props }] with the new values to carry.
   function commonChanges(before, after) {
@@ -1304,7 +1349,16 @@
       for (const k of carried(b)) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) props[k] = b[k] === undefined ? null : JSON.parse(JSON.stringify(b[k]));
       if (Object.keys(props).length) out.push({ id: b.id, name: String(b.name || 'part').toLowerCase(), props });
     }
+    // A part taken away from this slide, or a new one put on it (a logo, a shape): offered the same way.
+    for (const a of before || []) if (a.id && !(after || []).some(l => l.id === a.id)) out.push({ id: a.id, name: String(a.name || 'part').toLowerCase(), props: {}, removed: true });
+    for (const b of after || []) if (b.id && !(before || []).some(l => l.id === b.id)) out.push({ id: b.id, name: String(b.name || 'part').toLowerCase(), props: {}, added: JSON.parse(JSON.stringify(b)) });
     return out;
+  }
+  // The changes worth offering for a slide: a changed or removed part other slides have, or a new part they lack.
+  function offerChanges(item, before, after, fromIndex) {
+    return commonChanges(before, after).filter(c => c.added
+      ? slidesOf(item).some((b, i) => i !== fromIndex && !(b.layers || []).some(l => l.id === c.id))
+      : sharedWith(item, c.id, fromIndex) > 0);
   }
   // How many other slides of the deck have this part.
   const slidesOf = (item) => item.blocks || item.scenes || [];
@@ -1316,9 +1370,11 @@
     const d = item.sermon;   // a timer's slides have no deck record; the change just goes onto the slides
     if (scope === 'all' && d) d.common = { ...(d.common || {}) };
     for (const c of changes) {
-      if (scope === 'all' && d) d.common[c.id] = { ...(d.common[c.id] || {}), ...c.props };
+      if (scope === 'all' && d) d.common[c.id] = c.removed ? { removed: true } : c.added ? { added: c.added } : { ...(d.common[c.id] || {}), ...c.props };
       slidesOf(item).forEach((b, i) => {
         if (i === fromIndex || (scope === 'after' && i < fromIndex)) return;
+        if (c.removed) { b.layers = (b.layers || []).filter(x => x.id !== c.id); return; }
+        if (c.added) { if (!(b.layers || []).some(x => x.id === c.id)) (b.layers = b.layers || []).push(JSON.parse(JSON.stringify(c.added))); return; }
         const l = (b.layers || []).find(x => x.id === c.id);
         if (!l) return;
         for (const [k, v] of Object.entries(c.props)) { if (v === null) delete l[k]; else l[k] = JSON.parse(JSON.stringify(v)); }
@@ -1345,8 +1401,28 @@
     return { ...block, gen, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
   }
 
+  // The other way round: the words a slide's text layers hold now (changed in the full editor), written back to
+  // the slide's own text, so quick edit and the slide list show what the output shows.
+  function syncText(block) {
+    if (!block || !block.gen || !block.layers) return block;
+    const val = (id) => { const l = block.layers.find(x => x.id === id); return l && l.type === 'text' ? String(l.customText ?? '') : null; };
+    const gen = { ...block.gen };
+    const label = val('ss-label');
+    if (label != null) gen.label = label;
+    const head = val('ss-headline'), script = val('ss-script');
+    if (head != null) {
+      const words = script ? `${head} ${script}`.trim() : head;
+      if (gen.kind === 'title') gen.lines = [words, val('ss-subtitle') || ''].filter(Boolean);
+      else if (words !== (block.gen.lines || []).join(' ')) gen.lines = [words].filter(Boolean);
+    }
+    const refs = [];
+    for (let i = 0; val(`ss-chip-${i}-text`) != null; i++) if (val(`ss-chip-${i}-text`).trim()) refs.push(val(`ss-chip-${i}-text`).trim());
+    if (block.layers.some(l => /^ss-chip-\d+-text$/.test(l.id))) gen.refs = refs;
+    return { ...block, gen, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
+  }
+
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, build, newDeck, regenerate, commonChanges, applyCommon, sharedWith, withText, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, build, newDeck, regenerate, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

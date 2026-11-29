@@ -205,7 +205,7 @@ async fn run(app: Shared, key: String, mut audio: mpsc::Receiver<Bytes>, mut sto
     let mut gap_bytes = 0usize;
     let mut pending = Pending::default();
     // Names heard are counted per service (see vocabulary::observe).
-    let service = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let service = crate::util::epoch_ms();
     state(&app, "connecting", None);
 
     let lock_pending = |pending: &mut Pending, why: &str| {

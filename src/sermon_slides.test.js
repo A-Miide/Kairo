@@ -103,6 +103,17 @@ test('words changed in the slide list go into the text layers, styling kept', ()
   assert.equal(edited.layers.find(l => l.id === 'ss-chip-0-text').customText, 'Romans 4:18');
 });
 
+test('words changed on the slide in the full editor come back to the slide text (quick edit shows them)', () => {
+  const deck = S.build(S.readText(PASTED), { kit: 'ember' });
+  const b = JSON.parse(JSON.stringify(deck[2]));
+  b.layers.find(l => l.id === 'ss-headline').customText = 'new';
+  const synced = S.syncText(b);
+  assert.deepEqual(synced.gen.lines, ['new']);
+  assert.ok(synced.text.split('\n').includes('new'));
+  // unchanged words leave the slide's own lines alone
+  assert.deepEqual(S.syncText(deck[2]).gen.lines, deck[2].gen.lines);
+});
+
 test('every part of a slide is an ordinary, editable layer', () => {
   const deck = S.build(S.readText(PASTED), {});
   for (const b of deck) {
@@ -251,6 +262,52 @@ test('headings with paragraphs under them: each heading a point, its scriptures 
   assert.equal(deck[0].gen.footer, 'Pastor John');
 });
 
+test('nothing in a document is left out, whatever its layout', () => {
+  const docs = [
+    ['THE POWER OF FAITH', 'Pastor John', 'FAITH PLEASES GOD', 'Without faith it is impossible to please Him. Hebrews 11:6', 'Announcements: car park closed Sunday', 'FAITH COMES BY HEARING', 'Romans 10:17'].join('\n'),
+    ['Grace', 'Theme: X', '1. Faith pleases God – Heb. 11:6', 'Note', 'Bring the offering forward', 'VS: 10', 'zebra quokka marmot', '2. Faith comes – Rom. 10:17'].join('\n'),
+    ['random words that look like nothing', 'another unrelated line entirely', 'third line of odd content'].join('\n'),
+  ];
+  const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  for (const text of docs) {
+    const paras = S.textParagraphs(text);   // a Word file is always read, whatever it looks like
+    const o = S.withEverything(S.outlineFrom(paras, { always: true }), paras);
+    const have = new Set(words(JSON.stringify(o)));
+    for (const w of words(paras.map(p => p.text).join(' '))) assert.ok(have.has(w), `"${w}" is somewhere in the reading of: ${text.split('\n')[0]}`);
+  }
+});
+
+test('a common part hidden, removed or added on one slide is offered for the others, and kept when the deck is made again', () => {
+  const item = S.newDeck(S.readText(PASTED), { kit: 'ember' });
+  item.type = 'slides';
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const before = item.blocks[2].layers;
+  // hidden
+  let after = clone(before); after.find(l => l.id === 'ss-footer').visible = false;
+  let ch = S.offerChanges(item, before, after, 2);
+  assert.deepEqual(ch.map(c => c.id), ['ss-footer']);
+  S.applyCommon(item, ch, 2, 'all');
+  assert.ok(item.blocks.every((b, i) => i === 2 || b.layers.find(l => l.id === 'ss-footer').visible === false));
+  // removed
+  after = clone(item.blocks[2].layers).filter(l => l.id !== 'ss-number');
+  ch = S.offerChanges(item, item.blocks[2].layers, after, 2);
+  assert.ok(ch.length === 1 && ch[0].removed);
+  item.blocks[2].layers = after;
+  S.applyCommon(item, ch, 2, 'all');
+  assert.ok(item.blocks.every(b => !b.layers.some(l => l.id === 'ss-number')));
+  // added
+  const logo = clone(item.blocks[2].layers.find(l => l.id === 'ss-footer')); logo.id = 'logo-1'; logo.name = 'Logo';
+  after = [...clone(item.blocks[2].layers), logo];
+  ch = S.offerChanges(item, item.blocks[2].layers, after, 2);
+  assert.ok(ch.length === 1 && ch[0].added && ch[0].id === 'logo-1');
+  item.blocks[2].layers = after;
+  S.applyCommon(item, ch, 2, 'all');
+  assert.ok(item.blocks.every(b => b.layers.some(l => l.id === 'logo-1')));
+  // made again: the deck keeps all three
+  const fresh = S.regenerate(item);
+  assert.ok(fresh.every(b => b.layers.some(l => l.id === 'logo-1') && !b.layers.some(l => l.id === 'ss-number') && b.layers.find(l => l.id === 'ss-footer').visible === false));
+});
+
 test('prose: read as paragraphs when it names scriptures, never for lyrics or notices', () => {
   const prose = Array(8).fill('Faith is the substance of things hoped for, the evidence of things not seen, and Abraham believed God and it was counted to him as righteousness, as Romans 4:3 says.').join('\n');
   const o = S.readText(prose);
@@ -350,4 +407,22 @@ test('a long verse shrinks to fit its box instead of running off the slide', () 
     assert.ok(Math.ceil(chars / perLine) * h.font.size * 1.2 <= h.pos.h * 1.05, `${layout}: ${h.font.size}px does not fit ${h.pos.h}px`);
     assert.ok(!block.gen.tooLong);
   }
+});
+
+// A Word outline of 25 Nov 2026: three of its 54 points were numbered at another indent level (9 from copy and paste,
+// 2) and one had fallen out of the numbered list; all four were set aside as sub-points and never became slides.
+test('a point is its shape, not its numbering: a mis-numbered point with its verses under it is still a point', () => {
+  const para = (text, o = {}) => ({ text, list: false, family: null, level: 0, heading: false, bold: false, ...o });
+  const point = (text, level = 0) => para(text, { list: true, family: 'list', level });
+  const o = S.outlineFrom([
+    point('Revival is a season of divine opportunity – Hab. 3:1-6'), para('Hab 3:1-6'), para('A prayer of Habakkuk the prophet upon Shigionoth.'),
+    point('A revival is a season of rise of men and women of renown – Jer. 30:19-20'), para('Jer 30:19-20'), para('19 And out of them shall proceed thanksgiving and the voice of them that make merry'),
+    point('A revival is a spiritual awakening that causes the giant in us to rise – Ezk. 37:1-14', 8), para('Ezek 37:1-14'), para('The hand of the Lord was upon me, and carried me out in the spirit of the Lord'),
+    para('The fear of God – Pro. 9:10'), para('Prov 9:10'), para('10 The fear of the Lord is the beginning of wisdom'),
+    point('A genuine love for God – Rom. 8:35-38', 1), para('Rom 8:35-38'), para('35 Who shall separate us from the love of Christ?'),
+    point('A sub-point with no verses of its own', 1),
+  ]);
+  const points = o.items.filter(i => i.kind === 'point').map(i => i.text);
+  assert.deepEqual(points.slice(2), ['A revival is a spiritual awakening that causes the giant in us to rise', 'The fear of God', 'A genuine love for God']);
+  assert.deepEqual(o.other, ['A sub-point with no verses of its own'], 'a real sub-point is still set aside');
 });

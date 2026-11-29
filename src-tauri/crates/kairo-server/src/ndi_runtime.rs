@@ -124,7 +124,9 @@ async fn unpack_mac(pkg: &Path, out: &Path) -> Result<(), String> {
     }
     tokio::fs::copy(&found, out.join("libndi.dylib")).await.map_err(|e| e.to_string())?;
     if let Some(lic) = find(&tmp, "libndi_licenses.txt") {
-        let _ = tokio::fs::copy(lic, out.join("libndi_licenses.txt")).await;
+        if let Err(e) = tokio::fs::copy(lic, out.join("libndi_licenses.txt")).await {
+            eprintln!("[NDI] NDI's licence file couldn't be kept beside the runtime: {e}");
+        }
     }
     let _ = tokio::fs::remove_dir_all(&tmp).await;
     eprintln!("[NDI] Runtime ready: {}", out.join("libndi.dylib").display());

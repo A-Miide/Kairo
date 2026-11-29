@@ -6,7 +6,7 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 
@@ -18,7 +18,7 @@ pub async fn root(State(app): State<Shared>, uri: Uri, headers: HeaderMap, ws: R
         return crate::routes::index(&app).await;
     };
     if app.cfg.auth_required() && token_from(&headers, &uri).as_deref() != Some(app.cfg.token.as_str()) {
-        return StatusCode::UNAUTHORIZED.into_response();
+        return crate::util::error(StatusCode::UNAUTHORIZED, "unauthorized", "This connection needs Kairo's access token.");
     }
     let audio_only = query_param(uri.query().unwrap_or(""), "audio").as_deref() == Some("1");
     ws.on_upgrade(move |socket| async move {
@@ -112,9 +112,9 @@ async fn client(app: Shared, socket: WebSocket) {
         match m {
             Message::Binary(b) => forward_audio(&app, b).await,
             Message::Text(t) => {
-                // A display window reporting its media playback state back up.
+                // A display window reporting its media playback state, or a problem drawing, back up.
                 if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                    if v["type"] == "media-status" {
+                    if v["type"] == "media-status" || v["type"] == "output-problem" {
                         app.hub.broadcast(v);
                     } else if v["type"] == "state-report" {
                         // What a window shows now, kept for /api/state-reports (not broadcast).

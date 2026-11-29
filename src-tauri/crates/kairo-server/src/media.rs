@@ -43,7 +43,15 @@ pub struct Media {
     folders: Mutex<Vec<Folder>>,
 }
 
+/// What went wrong: a snake_case code and a sentence for the operator.
+#[derive(Debug)]
 pub struct MediaError(pub &'static str, pub String);
+
+impl MediaError {
+    pub fn respond(self, status: axum::http::StatusCode) -> axum::response::Response {
+        crate::util::error(status, self.0, self.1)
+    }
+}
 
 /// A linked folder's file: on this computer, or being downloaded from iCloud.
 pub enum FolderFile {
@@ -99,6 +107,49 @@ fn items_in(dir: &Path, url: impl Fn(&str) -> String) -> Result<(Vec<Value>, boo
     Ok((items.into_iter().map(|(_, v)| v).collect(), truncated))
 }
 
+/// `dir` as a folder that may be linked, or why not. Refused: a folder that doesn't exist or is
+/// a file, a drive's root, the home folder or the folder of homes, and the system's own folders.
+pub(crate) fn linkable(dir: &Path, home: Option<&Path>) -> Result<PathBuf, MediaError> {
+    let bad = |why: &str| MediaError("bad_folder", why.to_string());
+    let real = dir.canonicalize().map_err(|_| bad("That folder doesn't exist."))?;
+    if !real.is_dir() {
+        return Err(bad("That's a file, not a folder."));
+    }
+    // Compared without Windows' "\\?\" prefix and, on Windows, without case.
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/").trim_end_matches('/').to_string();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    let here = norm(&real);
+    if real.parent().is_none() || here.is_empty() || (here.len() <= 2 && here.ends_with(':')) {
+        return Err(bad("A whole drive can't be linked: pick a folder on it."));
+    }
+    let home = home.and_then(|h| h.canonicalize().ok()).map(|h| norm(&h));
+    if home.as_deref() == Some(here.as_str()) || home.as_deref().and_then(|h| h.rsplit_once('/')).is_some_and(|(homes, _)| homes == here) {
+        return Err(bad("The home folder can't be linked: pick a folder inside it."));
+    }
+    // Folders that only hold others' folders: linked whole, they'd serve everything below.
+    const WHOLE: &[&str] = &["/users", "/home", "/volumes", "/applications", "/library", "/private", "/private/var", "/private/tmp", "/var", "/tmp", "/opt", "/mnt", "/media"];
+    // The system's own folders and everything in them.
+    const SYSTEM: &[&str] = &["/system", "/usr", "/bin", "/sbin", "/etc", "/dev", "/proc", "/sys", "/boot", "/cores", "/private/etc", "/windows", "/program files", "/program files (x86)", "/programdata"];
+    // A Windows path is compared from just after its drive: "c:/windows" → "/windows".
+    let rest = match here.split_once(':') { Some((d, r)) if d.len() == 1 => r.to_string(), _ => here.clone() };
+    let lower = rest.to_lowercase();
+    let under = |p: &str| lower == p || lower.starts_with(&format!("{p}/"));
+    if WHOLE.contains(&lower.as_str()) || SYSTEM.iter().any(|p| under(p)) {
+        return Err(bad("A system folder can't be linked: pick a folder of your own."));
+    }
+    // In the home folder: its Library / AppData (an app's own files; iCloud Drive and other
+    // cloud folders inside them can still be linked) and its keys.
+    if let Some(h) = home.as_deref().map(str::to_lowercase) {
+        let at = here.to_lowercase();
+        if [format!("{h}/library"), format!("{h}/appdata")].contains(&at) || at == format!("{h}/.ssh") || at.starts_with(&format!("{h}/.ssh/")) {
+            return Err(bad("A system folder can't be linked: pick a folder of your own."));
+        }
+    }
+    Ok(real)
+}
+
 fn urlencode(s: &str) -> String {
     crate::util::urlencode_keeping(s, b"!*'()")
 }
@@ -109,9 +160,7 @@ impl Media {
         let manifest = app_data.join("media").join("folders.json");
         let audio = app_data.join("media").join("audio");
         let _ = std::fs::create_dir_all(&bin);
-        let folders: Vec<Folder> = std::fs::read(&manifest)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        let folders: Vec<Folder> = crate::util::read_store(&manifest, |b| serde_json::from_slice::<Vec<Value>>(b).ok())
             .unwrap_or_default()
             .into_iter()
             .filter_map(|f| Some(Folder { id: f["id"].as_str()?.into(), name: f["name"].as_str().unwrap_or("").into(), dir: PathBuf::from(f["dirPath"].as_str()?) }))
@@ -126,13 +175,10 @@ impl Media {
     /// but would be gone at the next start, so the route says so instead of answering ok.
     fn save(&self) -> Result<(), MediaError> {
         let list: Vec<Value> = crate::util::lock(&self.folders).iter().map(|f| json!({ "id": f.id, "name": f.name, "dirPath": f.dir })).collect();
-        if let Some(d) = self.manifest.parent() {
-            let _ = std::fs::create_dir_all(d);   // the write below reports a folder that couldn't be made
-        }
-        std::fs::write(&self.manifest, serde_json::to_vec_pretty(&list).unwrap_or_default()).map_err(|e| {
+        crate::util::write_atomic(&self.manifest, &serde_json::to_vec_pretty(&list).unwrap_or_default()).map_err(|e| {
             crate::routes::write_debug_global("server:media-manifest-write-failed", json!({ "path": self.manifest.display().to_string(), "error": e.to_string() }));
             eprintln!("[Media] could not save the folder list {}: {e}", self.manifest.display());
-            MediaError("SAVE_FAILED", format!("The media folder list couldn't be saved ({e}). The change is gone after a restart."))
+            MediaError("save_failed", format!("The media folder list couldn't be saved ({e}). The change is gone after a restart."))
         })
     }
 
@@ -170,16 +216,29 @@ impl Media {
         inside(&self.bin, name)
     }
 
-    pub fn write_to_bin(&self, filename: &str, data: &[u8]) -> Result<String, MediaError> {
+    pub fn write_to_bin(&self, filename: &str, fill: crate::util::Fill<'_>) -> Result<String, MediaError> {
         let base = Path::new(filename).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         if kind_for(&base).is_none() {
-            return Err(MediaError("BAD_TYPE", format!("Unsupported file type \"{}\"", Path::new(&base).extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).unwrap_or_default())));
+            return Err(MediaError("bad_type", format!("Unsupported file type \"{}\"", Path::new(&base).extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).unwrap_or_default())));
         }
-        crate::util::save_unique(&self.bin, &base, data).map_err(|e| MediaError("WRITE_FAILED", e.to_string()))
+        crate::util::save_new(&self.bin, &crate::util::unique_name(&base), fill).map_err(|e| MediaError("write_failed", format!("The file couldn't be saved ({e})")))
     }
 
     pub fn delete_bin_item(&self, name: &str) -> bool {
         self.bin_file(name).is_some_and(|p| std::fs::remove_file(p).is_ok())
+    }
+
+    /// A Media Bin file renamed on disk to `label`: the saved name's "<ms>-<hex>-" front (which keeps two uploads of one
+    /// name apart) and the file's own extension stay. Returns the saved name now.
+    pub fn rename_bin_item(&self, name: &str, label: &str) -> Result<String, MediaError> {
+        rename_in(&self.bin, name, label)
+    }
+
+    /// A file in a linked folder renamed on disk to `label` (the file's extension stays). Returns the name now.
+    pub fn rename_folder_item(&self, id: &str, name: &str, label: &str) -> Result<String, MediaError> {
+        let f = crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned().ok_or(MediaError("not_found", "No such folder".into()))?;
+        ensure_sync_app_running(&f.dir)?;
+        rename_in(&f.dir, name, label)
     }
 
     /// The audio lane's library, oldest first so a playlist keeps the order tracks were added.
@@ -204,12 +263,12 @@ impl Media {
         inside(&self.audio, name).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(is_audio))
     }
 
-    pub fn write_to_audio(&self, filename: &str, data: &[u8]) -> Result<String, MediaError> {
+    pub fn write_to_audio(&self, filename: &str, fill: crate::util::Fill<'_>) -> Result<String, MediaError> {
         let base = Path::new(filename).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         if !is_audio(&base) {
-            return Err(MediaError("BAD_TYPE", format!("\"{base}\" isn't a sound file (mp3, wav, m4a, aac, ogg, flac or aiff).")));
+            return Err(MediaError("bad_type", format!("\"{base}\" isn't a sound file (mp3, wav, m4a, aac, ogg, flac or aiff).")));
         }
-        crate::util::save_unique(&self.audio, &base, data).map_err(|e| MediaError("WRITE_FAILED", e.to_string()))
+        crate::util::save_new(&self.audio, &crate::util::unique_name(&base), fill).map_err(|e| MediaError("write_failed", format!("The file couldn't be saved ({e})")))
     }
 
     pub fn delete_audio_item(&self, name: &str) -> bool {
@@ -235,23 +294,19 @@ impl Media {
         Ok(out)
     }
 
-    /// Links an existing folder.
+    /// Links an existing folder: one that exists, is a folder, and isn't a drive's root, the
+    /// home folder itself or a system folder (its pictures are served and uploads land in it).
     pub fn add_folder(&self, name: Option<&str>, dir: &str) -> Result<Value, MediaError> {
-        let dir = PathBuf::from(dir);
-        let dir = dir.canonicalize().map_err(|_| MediaError("BAD_FOLDER", "Not a valid folder path".into()))?;
-        if !dir.is_dir() {
-            return Err(MediaError("BAD_FOLDER", "Not a valid folder path".into()));
-        }
-        self.register(name, dir)
+        self.register(name, linkable(Path::new(dir), crate::util::home_dir().as_deref())?)
     }
 
-    /// Creates a folder under ~/Documents/Kairo Media and links it.
+    /// Creates a folder under ~/Documents/Kairo/Media and links it.
     pub fn create_folder(&self, name: &str) -> Result<Value, MediaError> {
+        let home = crate::util::home_dir().ok_or(MediaError("bad_folder", "No home folder".into()))?;
         let safe: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string();
         let safe = if safe.is_empty() || safe == "." || safe == ".." { "New folder".to_string() } else { safe };
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or(MediaError("BAD_FOLDER", "No home folder".into()))?;
-        let dir = home.join("Documents").join("Kairo Media").join(&safe);
-        std::fs::create_dir_all(&dir).map_err(|e| MediaError("BAD_FOLDER", e.to_string()))?;
+        let dir = crate::documents::media(&home).join(&safe);
+        std::fs::create_dir_all(&dir).map_err(|e| MediaError("bad_folder", e.to_string()))?;
         self.register(Some(name).filter(|n| !n.is_empty()), dir)
     }
 
@@ -286,14 +341,118 @@ impl Media {
         Some(FolderFile::Downloading)
     }
 
-    pub fn write_into_folder(&self, id: &str, filename: &str, data: &[u8]) -> Result<(), MediaError> {
-        let f = crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned().ok_or(MediaError("NOT_FOUND", "No such folder".into()))?;
+    /// Saves an upload into a linked folder under a new name: a file already there with that
+    /// name is never replaced ("photo (2).jpg"). Returns the name it was saved as.
+    pub fn write_into_folder(&self, id: &str, filename: &str, fill: crate::util::Fill<'_>) -> Result<String, MediaError> {
+        let f = crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned().ok_or(MediaError("not_found", "No such folder".into()))?;
         let safe = Path::new(filename).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         if kind_for(&safe).is_none() {
-            return Err(MediaError("BAD_TYPE", format!("Unsupported file type \"{safe}\"")));
+            return Err(MediaError("bad_type", format!("Unsupported file type \"{safe}\"")));
         }
-        let dest = f.dir.join(&safe);
-        crate::util::write_clean(&dest, data).map_err(|e| MediaError("WRITE_FAILED", e.to_string()))
+        crate::util::save_new(&f.dir, &safe, fill).map_err(|e| MediaError("write_failed", format!("The file couldn't be saved ({e})")))
+    }
+}
+
+/// The unique front of a saved name ("<ms>-<hex8>-"), or "" for a file that has none.
+fn saved_prefix(name: &str) -> &str {
+    let mut parts = name.splitn(3, '-');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(ms), Some(hex), Some(_)) if ms.len() >= 10 && ms.bytes().all(|b| b.is_ascii_digit()) && hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()) => &name[..ms.len() + hex.len() + 2],
+        _ => "",
+    }
+}
+
+/// The sync app behind a folder in macOS's cloud storage (`~/Library/CloudStorage/GoogleDrive-…`), if it is one.
+fn sync_app_for(dir: &Path) -> Option<&'static str> {
+    let s = dir.to_string_lossy();
+    let provider = s.split("/Library/CloudStorage/").nth(1)?.split('/').next()?;
+    [("GoogleDrive", "Google Drive"), ("OneDrive", "OneDrive"), ("Dropbox", "Dropbox")].into_iter().find(|(prefix, _)| provider.starts_with(prefix)).map(|(_, app)| app)
+}
+
+/// A file renamed in a cloud folder while its sync app is off is synced as a delete (a Media Bin rename in Google
+/// Drive's folder put the file in Drive's Trash, 26 Nov 2026). So the app is started first, and given a moment to
+/// take up the folder, before the rename. Only on macOS, where those folders are File Provider folders.
+fn ensure_sync_app_running(dir: &Path) -> Result<(), MediaError> {
+    let Some(app) = sync_app_for(dir) else { return Ok(()) };
+    let running = || std::process::Command::new("/usr/bin/pgrep").args(["-x", app]).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    if running() {
+        return Ok(());
+    }
+    let _ = std::process::Command::new("/usr/bin/open").args(["-a", app]).status();
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if running() {
+            // Up, but it has to pick the folder up before a change in it is safe.
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            return Ok(());
+        }
+    }
+    Err(MediaError("sync_app_off", format!("{app} isn't running. Start it, wait for it to finish syncing, and rename again.")))
+}
+
+/// `name` in `root` renamed to `label`; see `Media::rename_bin_item`.
+fn rename_in(root: &Path, name: &str, label: &str) -> Result<String, MediaError> {
+    let from = inside(root, name).ok_or_else(|| MediaError("not_found", "No such file".into()))?;
+    let old = from.file_name().and_then(|n| n.to_str()).unwrap_or(name).to_string();
+    let ext = Path::new(&old).extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+    // Only a file's name: no folders, no characters a disk refuses, no leading dot, and the extension is the file's own.
+    let typed = Path::new(label.trim()).file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let mut clean: String = typed.chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).collect();
+    clean = clean.trim().trim_start_matches('.').trim().to_string();
+    if !ext.is_empty() && clean.to_lowercase().ends_with(&format!(".{}", ext.to_lowercase())) {
+        clean.truncate(clean.len() - ext.len() - 1);
+        clean = clean.trim().to_string();
+    }
+    let clean: String = clean.chars().take(120).collect();
+    if clean.is_empty() {
+        return Err(MediaError("empty_name", "Type a name for the file".into()));
+    }
+    let new = format!("{}{}{}", saved_prefix(&old), clean, if ext.is_empty() { String::new() } else { format!(".{ext}") });
+    if new == old {
+        return Ok(old);
+    }
+    let to = root.join(&new);
+    if to.exists() {
+        return Err(MediaError("name_taken", format!("A file named \"{clean}\" is already there")));
+    }
+    std::fs::rename(&from, &to).map_err(|e| MediaError("rename_failed", format!("The file couldn't be renamed ({e})")))?;
+    Ok(new)
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::{rename_in, sync_app_for};
+    use std::path::Path;
+
+    #[test]
+    fn cloud_storage_folders_name_their_sync_app() {
+        let drive = Path::new("/Users/a/Library/CloudStorage/GoogleDrive-a@b.com/.shortcut-targets-by-id/x/Folder");
+        assert_eq!(sync_app_for(drive), Some("Google Drive"));
+        assert_eq!(sync_app_for(Path::new("/Users/a/Library/CloudStorage/OneDrive-Church/Media")), Some("OneDrive"));
+        assert_eq!(sync_app_for(Path::new("/Users/a/Library/CloudStorage/Dropbox/Media")), Some("Dropbox"));
+        assert_eq!(sync_app_for(Path::new("/Users/a/Documents/Kairo/Media/Worship")), None);
+    }
+    use crate::util::test_util::temp_dir as temp;
+
+    #[test]
+    fn a_bin_file_is_renamed_on_disk_keeping_its_front_and_extension() {
+        let d = temp("rename");
+        std::fs::write(d.join("1763600000000-1a2b3c4d-crimson.jpg"), b"x").unwrap();
+        let new = rename_in(&d, "1763600000000-1a2b3c4d-crimson.jpg", "Sunday background.JPG").unwrap();
+        assert_eq!(new, "1763600000000-1a2b3c4d-Sunday background.jpg", "the typed extension is the file's own");
+        assert!(d.join(&new).is_file());
+        assert!(!d.join("1763600000000-1a2b3c4d-crimson.jpg").exists());
+        // unchanged, empty, folders, and a name already taken
+        assert_eq!(rename_in(&d, &new, "Sunday background").unwrap(), new);
+        assert_eq!(rename_in(&d, &new, "  ").unwrap_err().0, "empty_name");
+        let nested = rename_in(&d, &new, "../../etc/passwd").unwrap();
+        assert!(nested.ends_with("passwd.jpg") && d.join(&nested).is_file(), "folders in the name are dropped: {nested}");
+        std::fs::write(d.join("other.png"), b"x").unwrap();
+        std::fs::write(d.join("taken.png"), b"x").unwrap();
+        assert_eq!(rename_in(&d, "other.png", "taken").unwrap_err().0, "name_taken");
+        assert_eq!(rename_in(&d, "no-such.png", "x").unwrap_err().0, "not_found");
+        assert_eq!(rename_in(&d, "../outside.png", "x").unwrap_err().0, "not_found");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
@@ -317,5 +476,39 @@ mod cloud_tests {
         got.sort();
         assert_eq!(got, vec![("away.mp4".to_string(), true), ("here.jpg".to_string(), false)]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::linkable;
+    use std::path::Path;
+
+    use crate::util::test_util::temp_dir as temp;
+
+    #[test]
+    fn system_root_and_home_folders_cannot_be_linked() {
+        let home = temp("home");
+        std::fs::create_dir_all(home.join("Videos")).unwrap();
+        std::fs::create_dir_all(home.join("Library")).unwrap();
+        std::fs::write(home.join("a.mp4"), b"x").unwrap();
+        let refused = |p: &Path| linkable(p, Some(&home)).is_err();
+        assert!(refused(&home), "the home folder itself");
+        assert!(refused(&home.join("Library")));
+        assert!(refused(&home.join("a.mp4")), "a file");
+        assert!(refused(&home.join("no-such-folder")), "a folder that doesn't exist");
+        assert!(refused(home.parent().unwrap()), "the folder the home folder is in");
+        #[cfg(unix)]
+        for p in ["/", "/System", "/usr/lib", "/etc", "/tmp", "/Users", "/home"] {
+            if Path::new(p).exists() {
+                assert!(refused(Path::new(p)), "{p}");
+            }
+        }
+        #[cfg(windows)]
+        for p in [r"C:\", r"C:\Windows", r"C:\Windows\System32", r"C:\Program Files", r"C:\Users"] {
+            assert!(refused(Path::new(p)), "{p}");
+        }
+        assert!(linkable(&home.join("Videos"), Some(&home)).is_ok(), "a folder of the user's own");
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

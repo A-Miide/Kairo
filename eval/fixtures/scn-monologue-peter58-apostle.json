@@ -1,0 +1,32 @@
+{
+ "videoId": "scn-monologue-peter58-apostle",
+ "title": "Scenario: monologue-peter58-apostle",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "you know you have an enemy your adversary the devil walks around like a roaring lion seeking whom he may devour"
+  },
+  {
+   "startMs": 9300,
+   "text": "those are the words of the Apostle Peter in chapter five and verse eight"
+  },
+  {
+   "startMs": 15800,
+   "text": "who is your Goliath what giant seeks to liposuction the life out of your life does he come in the form of a disease or in the garb of debt or defeat one put down after another"
+  },
+  {
+   "startMs": 31500,
+   "text": "no one has to tell you giants roam this world no one has to tell you life is a battle but maybe someone needs to tell you the battle is not yours the battle is the Lord's"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "1 Peter",
+   "chapter": 5,
+   "kind": "quote",
+   "startMs": 0,
+   "verse": 8
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

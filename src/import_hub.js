@@ -1,5 +1,6 @@
 // Import hub (#import-options-modal): lists every format Kairo reads and
-// routes a picked or dropped file by its extension. Content goes through
+// routes a picked or dropped file by its extension. With a cloud folder set up, a Cloud folder row
+// opens Received (received.js). Content goes through
 // KairoService.quickImportFile (playlist or Song Library), themes through
 // Theme Studio's own importer (#import-look-file).
 (function () {
@@ -33,6 +34,7 @@
   function open(opts = {}) {
     if (opts.destination) setDestination(opts.destination);
     setStatus('');
+    window.KairoReceived?.summary?.();   // the Cloud folder row and its count
     modal.classList.remove('hidden');
   }
   function close() { modal.classList.add('hidden'); }
@@ -101,6 +103,7 @@
   modal.querySelectorAll('.imp-row').forEach(row => row.addEventListener('click', () => {
     const kind = row.dataset.kind;
     if (kind === 'clipboard') { close(); window.KairoService?.quickImportClipboard?.(destination); return; }
+    if (kind === 'received') { close(); window.KairoReceived?.open?.(); return; }
     choose(kind);
   }));
   modal.querySelectorAll('.imp-dest-btn').forEach(b => b.addEventListener('click', () => setDestination(b.dataset.dest)));
@@ -125,5 +128,5 @@
   modal.querySelector('.modal-overlay')?.addEventListener('click', close);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
 
-  window.KairoImport = { open, close };
+  window.KairoImport = { open, close, importTheme };
 })();

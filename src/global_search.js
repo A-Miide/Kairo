@@ -42,7 +42,6 @@
   let userMoved = false;    // the operator moved the highlight; until then it stays on the top result
 
   // ── Text helpers ──────────────────────────────────────────────────────────
-  const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function termsOf(q) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -353,7 +352,7 @@
       '<div class="gs-panel" role="dialog" aria-modal="true" aria-label="Search Kairo">' +
         '<div class="gs-input-row">' +
           '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
-          '<input type="text" class="gs-input" placeholder="Search Bible, songs, slides, media…" autocomplete="off" spellcheck="false" aria-label="Search">' +
+          '<input type="text" class="gs-input" placeholder="Search Bible, songs, slides and media" autocomplete="off" spellcheck="false" aria-label="Search">' +
           '<kbd class="gs-esc">esc</kbd>' +
         '</div>' +
         '<div class="gs-results" role="listbox"></div>' +

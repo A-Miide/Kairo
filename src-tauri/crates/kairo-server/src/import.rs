@@ -11,6 +11,8 @@ use base64::Engine as _;
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::util::uid;
+
 const MAX_INFLATED_ENTRY_BYTES: u64 = 200 * 1024 * 1024;
 /// All of a bundle's members together, unpacked: well above any real bundle
 /// (uploads stop at ~375 MB compressed), well below a zip bomb's appetite.
@@ -396,7 +398,7 @@ fn decode_text(buf: &[u8], ext: &str) -> Result<String, ImportError> {
         } else if pairs >= 2 && zeros_at(0) * 10 >= pairs * 7 && zeros_at(1) * 20 <= pairs {
             utf16(b, false)
         } else if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) || b.starts_with(b"PK\x03\x04") || zeros * 10 > b.len() {
-            return Err(ImportError(format!("That isn't a text file — .{ext} can't be read. Save it as .docx (Word) or .txt and import that."), Some("NOT_TEXT")));
+            return Err(ImportError(format!("That isn't a text file — .{ext} can't be read. Save it as .docx (Word) or .txt and import that."), Some("not_text")));
         } else {
             let b: Vec<u8> = b.iter().copied().filter(|&x| x != 0).collect();
             match std::str::from_utf8(&b) {
@@ -1083,7 +1085,7 @@ pub fn import_slides(filename: &str, buf: &[u8], assets: &pp::Assets) -> Result<
             let items = from_pro_playlist(buf, assets, &mut warnings)?;
             Ok(Imported::Items { format: "proplaylist", items, warnings })
         }
-        "pdf" => Err(ImportError("PDF import isn't supported yet".into(), Some("PDF_UNSUPPORTED"))),
+        "pdf" => Err(ImportError("PDF import isn't supported yet".into(), Some("pdf_unsupported"))),
         _ => Ok(Imported::Blocks { format: "text", blocks: from_text(&text_of(buf, &ext)?), note: Some(format!("treated .{ext} as plain text")), warnings }),
     }
 }
@@ -1097,10 +1099,6 @@ fn text_of(buf: &[u8], ext: &str) -> Result<String, ImportError> {
 // ── Themes ──────────────────────────────────────────────────────────────────
 
 const BOILERPLATE_FILL_HEX: &str = "#2196f2";
-
-fn uid(prefix: &str) -> String {
-    crate::util::uid(prefix, 4)
-}
 
 fn rgba(fields: &[Field<'_>]) -> (String, i64) {
     let c = |n| (num(Some(fields), n, 0.0) * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -1168,7 +1166,7 @@ fn decode_element(el: &[Field<'_>], media: &HashMap<String, Vec<u8>>, sx: f64, s
             return None;
         };
         return Some(Element::Layer(json!({
-            "id": uid("img"), "type": "image", "name": "Image", "visible": true,
+            "id": uid("img", 4), "type": "image", "name": "Image", "visible": true,
             "src": data_url(base.as_deref().unwrap_or(""), bytes), "fit": "cover", "opacity": 100, "radius": 0,
             "rotation": rotation, "pos": pos,
         })));
@@ -1195,7 +1193,7 @@ fn decode_element(el: &[Field<'_>], media: &HashMap<String, Vec<u8>>, sx: f64, s
         };
         let fill_hex = color.as_ref().map(|c| c.0.clone()).filter(|h| h != BOILERPLATE_FILL_HEX);
         return Some(Element::Layer(json!({
-            "id": uid("text"), "type": "text",
+            "id": uid("text", 4), "type": "text",
             "name": match binding { "reference" => "Reference", "verse" => "Verse", _ => "Text" }, "visible": true,
             "binding": binding, "customText": if binding == "custom" { txt.clone() } else { String::new() },
             "font": { "family": family, "size": (size * sy).round(), "weight": 500, "italic": false, "lineHeight": line_height, "letterSpacing": 0, "transform": "none" },
@@ -1230,9 +1228,9 @@ pub fn decode_slide(slide: &[Field<'_>], name: &str, media: &HashMap<String, Vec
                         others.push(prev);
                     }
                     bg_area = area;
-                    bg = Some(json!({ "id": uid("bg"), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": color, "opacity": opacity }));
+                    bg = Some(json!({ "id": uid("bg", 4), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": color, "opacity": opacity }));
                 } else {
-                    others.push(json!({ "id": uid("shape"), "type": "background", "name": "Shape", "visible": true, "fill": "solid", "color": color, "opacity": opacity, "radius": 0, "rotation": rotation, "pos": bounds }));
+                    others.push(json!({ "id": uid("shape", 4), "type": "background", "name": "Shape", "visible": true, "fill": "solid", "color": color, "opacity": opacity, "radius": 0, "rotation": rotation, "pos": bounds }));
                 }
             }
             Some(Element::Layer(l)) if l["type"] == "image" => images.push(l),
@@ -1242,12 +1240,12 @@ pub fn decode_slide(slide: &[Field<'_>], name: &str, media: &HashMap<String, Vec
     }
     let bg = bg.unwrap_or_else(|| {
         warnings.push(format!("\"{name}\" had no full-canvas fill in the original theme — imported with a plain black background."));
-        json!({ "id": uid("bg"), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": "#000000", "opacity": 100 })
+        json!({ "id": uid("bg", 4), "type": "background", "name": "Canvas", "visible": true, "fill": "solid", "color": "#000000", "opacity": 100 })
     });
     let mut layers = vec![bg];
     layers.extend(images);
     layers.extend(others);
-    json!({ "id": uid("protheme"), "name": name, "layout": "fullscreen", "animation": "fade", "canvasSize": { "w": w, "h": h }, "layers": layers })
+    json!({ "id": uid("protheme", 4), "name": name, "layout": "fullscreen", "animation": "fade", "canvasSize": { "w": w, "h": h }, "layers": layers })
 }
 
 pub fn from_pro_theme(buf: &[u8], assets: &pp::Assets) -> Result<(Vec<Value>, Vec<String>), ImportError> {
@@ -1376,7 +1374,7 @@ mod tests {
         // A binary file is refused with a reason, not turned into a slide of noise.
         let doc = [&[0xD0, 0xCF, 0x11, 0xE0][..], b"\0\0binary"].concat();
         let e = import_slides("old.doc", &doc, &pp::Assets::new(&std::env::temp_dir())).err().unwrap();
-        assert!(e.0.contains(".doc") && e.1 == Some("NOT_TEXT"), "{e:?}");
+        assert!(e.0.contains(".doc") && e.1 == Some("not_text"), "{e:?}");
     }
 
     #[test]

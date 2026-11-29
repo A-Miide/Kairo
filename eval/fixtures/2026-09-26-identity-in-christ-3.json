@@ -205,6 +205,13 @@
    "verse": 13
   },
   {
+   "book": "Proverbs",
+   "chapter": 18,
+   "kind": "citation",
+   "startMs": 94000,
+   "verse": 10
+  },
+  {
    "book": "Deuteronomy",
    "chapter": 31,
    "kind": "citation",
@@ -235,5 +242,5 @@
    "verseEnd": 2
   }
  ],
- "note": "Written by hand from the preaching: John four/five are 1 John by the words read; 'Ephesians 2:10' is quoted as Philippians 2:10."
+ "note": "Written by hand from the preaching: John four/five are 1 John by the words read; 'Ephesians 2:10' is quoted as Philippians 2:10; 'Proverbate him … run to me and they are safe' is Proverbs 18:10."
 }

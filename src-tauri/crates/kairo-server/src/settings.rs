@@ -14,22 +14,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// A damaged file is read from its backup and kept aside, never replaced by empty settings
+    /// on the next save (util::read_store).
     pub fn load(path: PathBuf) -> Settings {
-        let values = match std::fs::read(&path) {
-            Err(_) => Map::new(),
-            Ok(b) => match serde_json::from_slice::<Map<String, Value>>(&b) {
-                Ok(v) => v,
-                // A damaged file is kept beside it instead of being replaced by empty
-                // settings on the next save.
-                Err(e) => {
-                    let keep = path.with_extension(format!("damaged-{}.json", crate::detect::epoch_ms()));
-                    let _ = std::fs::copy(&path, &keep);
-                    eprintln!("[Settings] {} couldn't be read ({e}); kept as {}", path.display(), keep.display());
-                    crate::routes::write_debug_global("server:settings-damaged", serde_json::json!({ "error": e.to_string(), "kept": keep.display().to_string() }));
-                    Map::new()
-                }
-            },
-        };
+        let values = crate::util::read_store(&path, |b| serde_json::from_slice::<Map<String, Value>>(b).ok()).unwrap_or_default();
         Settings { path, values: RwLock::new(values), saving: tokio::sync::Mutex::new(()) }
     }
 
@@ -49,9 +37,9 @@ impl Settings {
         self.get(key).await.and_then(|v| v.as_bool())
     }
 
-    /// Merges `incoming` and writes the file: to a temporary file first, then renamed over
-    /// the old one, so a crash or full disk mid-save never leaves half a settings file.
-    /// The error, when the file couldn't be written (the values are still in use).
+    /// Merges `incoming` and writes the file with util::write_atomic, so a crash or full disk
+    /// mid-save never leaves half a settings file. The error, when the file couldn't be written
+    /// (the values are still in use).
     pub async fn merge(&self, incoming: Map<String, Value>) -> (Map<String, Value>, Option<String>) {
         {
             let mut v = self.values.write().await;
@@ -61,20 +49,41 @@ impl Settings {
         }
         let _one = self.saving.lock().await;
         let snapshot = self.values.read().await.clone();
-        let result: Result<(), String> = async {
-            if let Some(dir) = self.path.parent() {
-                tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+        let result = match serde_json::to_vec_pretty(&snapshot) {
+            Ok(bytes) => {
+                let path = self.path.clone();
+                crate::util::blocking(move || crate::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())).await.and_then(|r| r)
             }
-            let bytes = serde_json::to_vec_pretty(&snapshot).map_err(|e| e.to_string())?;
-            let tmp = self.path.with_extension("json.saving");
-            tokio::fs::write(&tmp, bytes).await.map_err(|e| e.to_string())?;
-            tokio::fs::rename(&tmp, &self.path).await.map_err(|e| e.to_string())
-        }.await;
+            Err(e) => Err(e.to_string()),
+        };
         let err = result.err();
         if let Some(e) = &err {
             eprintln!("[Settings] Save failed: {e}");
             crate::routes::write_debug_global("server:settings-save-failed", serde_json::json!({ "error": e }));
         }
         (snapshot, err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn one(k: &str, v: Value) -> Map<String, Value> {
+        Map::from_iter([(k.to_string(), v)])
+    }
+
+    #[tokio::test]
+    async fn saves_keep_a_backup_and_a_damaged_file_reads_it() {
+        let path = crate::util::test_util::temp_dir("settings").join("settings.json");
+        let s = Settings::load(path.clone());
+        assert!(s.merge(one("theme", "dark".into())).await.1.is_none());
+        assert!(s.merge(one("sttLanguage", "en-US".into())).await.1.is_none());
+        assert_eq!(Settings::load(path.clone()).str("sttLanguage").await.as_deref(), Some("en-US"));
+        std::fs::write(&path, b"{\"theme\":").unwrap();
+        let back = Settings::load(path.clone());
+        assert_eq!(back.str("theme").await.as_deref(), Some("dark"), "read from the backup, not empty");
+        assert!(back.get("sttLanguage").await.is_none());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

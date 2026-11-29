@@ -1,0 +1,29 @@
+Detector rule audit 2026-11-26 00:41, 1ab4ce9 + uncommitted, meaning off
+Each row: found and wrong sends per set (dev, held-out, Mac transcripts, live runs, other preachers), and the change
+against nothing off: Δfound (negative = the rule finds verses) and Δwrong (positive = the rule prevents wrong sends).
+(nothing off)              243 3 309 8 82 0 169 13 363 116
+AmbiguousCitation          243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+OtherReading               243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+ChapterPickUnsure          243 3 309 8 82 0 170 13 363 122   Δfound +1  Δwrong +6
+NamedPassage               243 3 309 8 82 0 169 13 363 118   Δfound +0  Δwrong +2
+ParaphraseUnsure           243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+QuoteBelowBar              246 4 314 9 83 0 169 13 363 120   Δfound +9  Δwrong +6
+QuoteBehindReading         249 3 316 8 84 0 172 13 366 118   Δfound +21  Δwrong +2
+QuoteExplainedElsewhere    243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+QuoteUncorroborated        246 3 313 8 83 0 172 13 364 122   Δfound +12  Δwrong +6
+QuoteTie                   243 3 309 8 82 0 169 13 363 117   Δfound +0  Δwrong +1
+ThinStream                 245 6 314 11 83 2 172 15 363 122   Δfound +11  Δwrong +16
+StrayVerseNumber           243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+VerseNumberAfterLapse      243 3 309 8 82 0 169 13 363 122   Δfound +0  Δwrong +6
+BareNumbersDisagree        243 3 310 8 82 0 169 13 363 116   Δfound +1  Δwrong +0
+RangeNotReadOnYet          243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+NumberReadInPassage        243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+LooksLikePassage           243 3 310 7 82 0 169 13 362 118   Δfound +0  Δwrong +1
+context-citation           243 3 309 8 81 0 159 13 362 115   Δfound -12  Δwrong -1
+continuation               243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0
+direct-partial             239 3 305 8 81 0 167 10 362 102   Δfound -12  Δwrong -17
+chapter-keyword            242 3 308 8 80 0 151 13 362 115   Δfound -23  Δwrong -1
+verbatim                   233 3 297 9 76 0 165 13 350 100   Δfound -45  Δwrong -15
+stream                     176 3 222 3 59 0 153 13 310 57   Δfound -246  Δwrong -64
+fingerprint                243 3 309 8 82 0 169 13 361 113   Δfound -2  Δwrong -3
+named-passage              243 3 309 8 82 0 169 13 363 116   Δfound +0  Δwrong +0

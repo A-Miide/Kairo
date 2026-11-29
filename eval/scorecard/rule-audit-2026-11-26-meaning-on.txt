@@ -1,0 +1,16 @@
+Detector rule audit 2026-11-26 04:53, 1ab4ce9 + uncommitted, meaning on
+Sets: dev held (dev, held-out, Mac transcripts, live runs, other preachers).
+Each row: found and wrong sends per set, and the change
+against nothing off: Δfound (negative = the rule finds verses) and Δwrong (positive = the rule prevents wrong sends).
+(nothing off)              249 3 319 8
+AmbiguousCitation          249 3 319 8   Δfound +0  Δwrong +0
+OtherReading               249 3 319 8   Δfound +0  Δwrong +0
+ParaphraseUnsure           253 5 325 14   Δfound +10  Δwrong +8
+QuoteExplainedElsewhere    249 3 319 8   Δfound +0  Δwrong +0
+StrayVerseNumber           249 3 319 8   Δfound +0  Δwrong +0
+RangeNotReadOnYet          249 3 319 8   Δfound +0  Δwrong +0
+NumberReadInPassage        249 3 319 8   Δfound +0  Δwrong +0
+QuoteTie                   249 3 319 8   Δfound +0  Δwrong +0
+BareNumbersDisagree        249 3 320 9   Δfound +1  Δwrong +1
+continuation               249 3 319 8   Δfound +0  Δwrong +0
+named-passage              249 3 319 8   Δfound +0  Δwrong +0

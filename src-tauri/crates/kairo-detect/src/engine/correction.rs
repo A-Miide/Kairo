@@ -50,6 +50,37 @@ pub(crate) fn ends_naming_a_book(source: &str, books: &crate::reference::Books, 
 }
 
 impl Engine {
+    /// Numbers said without a book went up in the book of the sermon so far, and the words read next
+    /// are the verse at the same numbers in another book: the book was misheard or never heard, and
+    /// the quote names it. "…genes each one from verse twenty six … let us make man in our image" put
+    /// Acts 1:26 up (Acts 1:8 just read) for Genesis 1:26; "[2 Timothy] one verse seven … the spirit of
+    /// fear" put Acts 1:7 up (dev build, 24 Nov 2026). The same numbers in both books are the second
+    /// opinion a quote this loose otherwise lacks.
+    pub(crate) fn quote_names_borrowed_book(&mut self, c: &Candidate, now: u64) -> Option<Candidate> {
+        if !self.cfg.auto_correct {
+            return None;
+        }
+        let (cited, at) = self.screen.bookless.filter(|(_, at)| now.saturating_sub(*at) <= CORRECTION_WINDOW_MS)?;
+        if self.screen.up_verse() != Some(cited) {
+            return None;
+        }
+        let cr = self.r(cited);
+        let top = c.verses.iter().copied().find(|v| {
+            let r = self.r(*v);
+            r.book != cr.book && r.chapter == cr.chapter && r.verse == cr.verse
+        })?;
+        let since = self.t.words.since(at.saturating_sub(1_000));
+        if self.share_said(cited, &since) >= CITED_READ_SHARE || fits_first_at_least_as_well(self.verse_text(cited), self.verse_text(top), &since) {
+            return None;
+        }
+        self.note(|e| format!("{} quoted at the numbers of {} (its book not said): the book was {}", e.label(top), e.label(cited), self_book(e, top)));
+        self.screen.bookless = None;
+        let mut named = Candidate::new(vec![top], Method::Direct, 1.0, Target::Screen);
+        named.corrected_from = Some(cited);
+        named.source = c.source.clone();
+        Some(named)
+    }
+
     /// Replaces the citation on screen with `top` when every condition holds.
     pub(crate) fn maybe_correct_miscitation(&mut self, top: &Match, source: &str, alternates: &[Match], now: u64) -> bool {
         if !self.cfg.auto_correct {
@@ -157,6 +188,10 @@ impl Engine {
         self.mark_shown(top.verse, now);
         true
     }
+}
+
+fn self_book(e: &Engine, v: VerseId) -> &'static str {
+    e.r(v).book.name()
 }
 
 #[cfg(test)]

@@ -1,0 +1,31 @@
+{
+ "source": "scn-call-two-quick-calls",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "Romans eight verse one, no wait, Romans eight verse twenty eight",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "Romans eight verse one,",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Romans eight verse one, no wait, Romans eight",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "Romans eight verse one, no wait, Romans eight verse twenty eight",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

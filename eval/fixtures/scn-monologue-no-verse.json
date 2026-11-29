@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-monologue-no-verse",
+ "title": "Scenario: monologue-no-verse",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "I want to talk to you about love tonight, real love, the kind that stays"
+  },
+  {
+   "startMs": 6900,
+   "text": "when your son is far away and you keep the light on, that is love"
+  },
+  {
+   "startMs": 13800,
+   "text": "and God keeps the light on for every one of us"
+  }
+ ],
+ "groundTruth": [],
+ "note": "eval/scenarios/make_scenarios.py"
+}

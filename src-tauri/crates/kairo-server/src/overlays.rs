@@ -72,7 +72,7 @@ impl Overlays {
     pub fn open(app_data: &Path) -> Overlays {
         let dir = app_data.join("overlays");
         let manifest = dir.join("overlays.json");
-        let mut items: Vec<Overlay> = std::fs::read(&manifest).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut items: Vec<Overlay> = crate::util::read_store(&manifest, |b| serde_json::from_slice(b).ok()).unwrap_or_default();
         items.retain(|o| dir.join(&o.file).is_file());
         for o in &mut items {
             o.live = o.show_on_launch;
@@ -81,8 +81,10 @@ impl Overlays {
     }
 
     fn save(&self, items: &[Overlay]) {
-        let _ = std::fs::create_dir_all(&self.dir);
-        let _ = std::fs::write(&self.manifest, serde_json::to_vec_pretty(items).unwrap_or_default());
+        let Ok(b) = serde_json::to_vec_pretty(items) else { return };
+        if let Err(e) = crate::util::write_atomic(&self.manifest, &b) {
+            eprintln!("[Overlays] Save failed ({}): {e}", self.manifest.display());
+        }
     }
 
     pub fn list(&self) -> Vec<Value> {
@@ -92,20 +94,20 @@ impl Overlays {
     fn file(&self, name: &str) -> Option<PathBuf> {
         let real = self.dir.join(name).canonicalize().ok()?;
         let root = self.dir.canonicalize().ok()?;
-        (real.starts_with(&root) && real != root && real.extension().is_some_and(|e| e != "json")).then_some(real)
+        // Only a picture or video: never the manifest, its backup or an upload still arriving.
+        let media = real.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.') && crate::media::kind_for(n).is_some());
+        (real.starts_with(&root) && real != root && media).then_some(real)
     }
 
     /// Adds a picture or video; it starts off, bottom-right, at a quarter of the screen's width.
-    pub fn add(&self, filename: &str, data: &[u8]) -> Result<Value, (&'static str, String)> {
+    pub fn add(&self, filename: &str, fill: crate::util::Fill<'_>) -> Result<Value, (&'static str, String)> {
         let base = Path::new(filename).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
-        let kind = crate::media::kind_for(&base).ok_or(("BAD_TYPE", format!("\"{base}\" isn't a picture or video (png, jpg, gif, webp, svg, mp4, webm, mov).")))?;
+        let kind = crate::media::kind_for(&base).ok_or(("bad_type", format!("\"{base}\" isn't a picture or video (png, jpg, gif, webp, svg, mp4, webm, mov).")))?;
         if lock(&self.items).len() >= MAX_OVERLAYS {
-            return Err(("TOO_MANY", format!("Up to {MAX_OVERLAYS} overlays.")));
+            return Err(("too_many", format!("Up to {MAX_OVERLAYS} overlays.")));
         }
         let id = format!("{}{}", epoch_ms(), crate::util::random_hex(4));
-        let file = format!("{id}-{base}");
-        std::fs::create_dir_all(&self.dir).map_err(|e| ("WRITE_FAILED", e.to_string()))?;
-        crate::util::write_clean(&self.dir.join(&file), data).map_err(|e| ("WRITE_FAILED", e.to_string()))?;
+        let file = crate::util::save_new(&self.dir, &format!("{id}-{base}"), fill).map_err(|e| ("write_failed", format!("The file couldn't be saved ({e})")))?;
         let name = Path::new(&base).file_stem().and_then(|s| s.to_str()).unwrap_or("Overlay").to_string();
         let o = Overlay { id, name, file, kind: kind.to_string(), x: 88.0, y: 10.0, w: 18.0, opacity: 1.0, show_on_launch: false, set: main_set(), live: false };
         let v = view(&o);
@@ -177,7 +179,7 @@ fn notify(hub: &Hub, o: &Overlays) {
 pub fn router() -> Router<Shared> {
     Router::new()
         .route("/api/overlays", get(list))
-        .route("/api/overlays/upload", post(upload))
+        .route("/api/overlays/upload", post(upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
         .route("/api/overlays/clear", post(clear))
         .route("/api/overlays/set-live", post(set_live))
         .route("/api/overlays/file/{name}", get(file))
@@ -188,26 +190,29 @@ async fn list(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "ok": true, "items": app.overlays.list() }))
 }
 
-async fn upload(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
-    let b = crate::util::body_or_empty(b);
+async fn upload(State(app): State<Shared>, req: Request) -> Response {
+    let body = match crate::util::Incoming::read(req).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
     // Decoding and writing a big file happens off the async runtime.
     let a = app.clone();
-    let added = crate::util::blocking(move || crate::util::upload_parts(&b).map(|(name, data)| a.overlays.add(&name, &data))).await;
+    let added = crate::util::blocking(move || body.save(|name, fill| a.overlays.add(name, fill))).await;
     match added {
         Ok(Some(Ok(item))) => {
             changed(&app);
             Json(json!({ "ok": true, "item": item })).into_response()
         }
-        Ok(Some(Err((code, error)))) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": error, "code": code }))).into_response(),
+        Ok(Some(Err((code, message)))) => crate::util::error(StatusCode::UNPROCESSABLE_ENTITY, code, message),
         Ok(None) => crate::util::bad_request("filename and dataBase64 required"),
-        Err(e) => crate::util::error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => crate::util::internal(e),
     }
 }
 
 async fn update(State(app): State<Shared>, UrlPath(id): UrlPath<String>, b: Option<Json<Value>>) -> Response {
     let b = crate::util::body_or_empty(b);
     if !app.overlays.update(&id, &b) {
-        return StatusCode::NOT_FOUND.into_response();
+        return crate::util::not_found("No such overlay");
     }
     changed(&app);
     Json(json!({ "ok": true })).into_response()
@@ -237,10 +242,10 @@ async fn set_live(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Val
 }
 
 async fn file(State(app): State<Shared>, UrlPath(name): UrlPath<String>, req: Request) -> Response {
-    let Some(p) = app.overlays.file(&name) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(p) = app.overlays.file(&name) else { return crate::util::not_found("No such file") };
     match tower_http::services::ServeFile::new(p).oneshot(req).await {
         Ok(r) => r.map(axum::body::Body::new).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(e) => crate::util::internal(e),
     }
 }
 
@@ -249,18 +254,15 @@ mod tests {
     use super::*;
 
     fn store() -> (Overlays, PathBuf) {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("kairo-overlays-{}-{}-{n}", std::process::id(), epoch_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::util::test_util::temp_dir("overlays");
         (Overlays::open(&dir), dir)
     }
 
     #[test]
     fn several_overlays_can_be_added_and_kept_between_runs() {
         let (o, dir) = store();
-        let a = o.add("logo.png", b"x").ok().unwrap();
-        let b = o.add("bug.mp4", b"y").ok().unwrap();
+        let a = o.add("logo.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap();
+        let b = o.add("bug.mp4", &mut |f| std::io::Write::write_all(f, b"y")).ok().unwrap();
         assert_ne!(a["id"], b["id"]);
         assert_eq!(a["kind"], "image");
         assert_eq!(b["kind"], "video");
@@ -271,15 +273,15 @@ mod tests {
     #[test]
     fn only_pictures_and_videos_are_accepted() {
         let (o, _) = store();
-        assert!(o.add("song.mp3", b"x").is_err());
-        assert!(o.add("notes.txt", b"x").is_err());
-        assert!(o.add("photo.JPG", b"x").is_ok());
+        assert!(o.add("song.mp3", &mut |f| std::io::Write::write_all(f, b"x")).is_err());
+        assert!(o.add("notes.txt", &mut |f| std::io::Write::write_all(f, b"x")).is_err());
+        assert!(o.add("photo.JPG", &mut |f| std::io::Write::write_all(f, b"x")).is_ok());
     }
 
     #[test]
     fn changes_are_clamped_and_launch_flag_decides_what_starts_on() {
         let (o, dir) = store();
-        let id = o.add("a.png", b"x").ok().unwrap()["id"].as_str().unwrap().to_string();
+        let id = o.add("a.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap()["id"].as_str().unwrap().to_string();
         assert!(o.update(&id, &json!({ "x": 500, "w": 0.1, "opacity": 3, "showOnLaunch": true, "live": true })));
         let v = &o.list()[0];
         assert_eq!(v["x"], 100.0);
@@ -295,7 +297,7 @@ mod tests {
     #[test]
     fn clear_turns_everything_off_and_remove_deletes_the_file() {
         let (o, dir) = store();
-        let id = o.add("a.png", b"x").ok().unwrap()["id"].as_str().unwrap().to_string();
+        let id = o.add("a.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap()["id"].as_str().unwrap().to_string();
         o.update(&id, &json!({ "live": true }));
         o.clear_live();
         assert_eq!(o.list()[0]["live"], false);
@@ -307,9 +309,9 @@ mod tests {
     #[test]
     fn overlays_belong_to_sets_that_switch_on_together() {
         let (o, _) = store();
-        let a = o.add("a.png", b"x").ok().unwrap()["id"].as_str().unwrap().to_string();
-        let b = o.add("b.png", b"x").ok().unwrap()["id"].as_str().unwrap().to_string();
-        let c = o.add("c.png", b"x").ok().unwrap()["id"].as_str().unwrap().to_string();
+        let a = o.add("a.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap()["id"].as_str().unwrap().to_string();
+        let b = o.add("b.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap()["id"].as_str().unwrap().to_string();
+        let c = o.add("c.png", &mut |f| std::io::Write::write_all(f, b"x")).ok().unwrap()["id"].as_str().unwrap().to_string();
         assert_eq!(o.list()[0]["set"], "Main");
         o.update(&a, &json!({ "set": "Youth night" }));
         o.update(&b, &json!({ "set": "Youth night" }));

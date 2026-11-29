@@ -12,7 +12,6 @@
   if (!SP) return;
   const SERVER = `${location.protocol}//${location.host}`;
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svc = () => window.KairoService;
   // Small inline icons (Kairo has no icon font).
   const SVG = (d, extra = '') => `<svg class="svp-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
@@ -121,8 +120,8 @@
       const total = (row.plannedEndMs - row.plannedStartMs) / 1000 + (Number(row.seg.extendedSec) || 0);
       const pct = over ? 100 : total > 0 ? Math.min(100, Math.max(0, 100 * (total - row.remainingSec) / total)) : 0;
       const nextLabel = next ? `Next: ${next.seg.name} at ${SP.timeOfDay(next.projStartMs)}` : `Last segment, ends ${SP.timeOfDay(plan.projectedEndMs)}`;
-      body = `<div class="svp-line" data-act="toggle" role="button" tabindex="0" aria-expanded="${expanded}" title="${esc(nextLabel)}. Click for the whole plan.">
-          <span class="svp-ico">${over ? ICON.over : ICON.clock}</span><span class="svp-name">${esc(row.seg.name)}</span>${driftChip}
+      body = `<div class="svp-line" data-act="toggle" role="button" tabindex="0" aria-expanded="${expanded}" title="${escapeHtml(nextLabel)}. Click for the whole plan.">
+          <span class="svp-ico">${over ? ICON.over : ICON.clock}</span><span class="svp-name">${escapeHtml(row.seg.name)}</span>${driftChip}
           <span class="svp-count${over ? ' red' : ''}">${over ? '+' : ''}${SP.clockText(over ? row.overSec : row.remainingSec)}</span>
           ${asked ? '' : `<button type="button" class="svp-skip" data-act="next" aria-label="${next ? 'Next segment' : 'Finish'}" title="${next ? 'Next segment' : 'Finish the service'}">${ICON.skip}</button>`}</div>
         <div class="svp-bar${over ? ' red' : ''}"><i style="width:${pct.toFixed(1)}%"></i></div>
@@ -133,7 +132,7 @@
         <div class="svp-btns"><button type="button" data-act="reset">Run again</button></div>`;
     } else if (next) {
       body = `<div class="svp-line" data-act="toggle" role="button" tabindex="0" aria-expanded="${expanded}" title="Service ends ${SP.timeOfDay(plan.plannedEndMs)}. Click for the whole plan.">
-          <span class="svp-ico">${ICON.clock}</span><span class="svp-name">${esc(next.seg.name)}</span><span class="svp-count dim">${startsIn(next.plannedStartMs)}</span>
+          <span class="svp-ico">${ICON.clock}</span><span class="svp-name">${escapeHtml(next.seg.name)}</span><span class="svp-count dim">${startsIn(next.plannedStartMs)}</span>
           <button type="button" class="svp-go" data-act="next">Start</button></div>`;
     }
 
@@ -147,7 +146,7 @@
         right = `<span class="${slid ? 'warn' : ''}">${SP.timeOfDay(r.projStartMs)}${r.seg.fixedAt ? ' fixed' : ''}</span>`;
       }
       const icon = r.status === 'done' ? ICON.check : r.status === 'live' ? ICON.play : r.seg.fixedAt ? ICON.lock : ICON.circle;
-      return `<div class="svp-row ${r.status}"><span class="svp-ico">${icon}</span><span class="svp-rname">${esc(r.seg.name)}</span>${right}</div>`;
+      return `<div class="svp-row ${r.status}"><span class="svp-ico">${icon}</span><span class="svp-rname">${escapeHtml(r.seg.name)}</span>${right}</div>`;
     }).join('')}<div class="svp-foot"><span>Ends ${SP.timeOfDay(plan.projectedEndMs)}</span><button type="button" data-act="plan">Edit</button></div></div>`;
 
     el.innerHTML = `${body}${list}`;
@@ -188,11 +187,11 @@
     wrap.className = 'svp-editor-back';
     const minutes = (s) => { const l = SP.lengthSec(s); return l == null ? '' : String(Math.round(l / 6) / 10); };
     const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
-    const rowHtml = (s) => `<div class="svp-erow${s && s.included === false ? ' out' : ''}" ${s ? `data-id="${esc(s.id)}"` : 'data-new="1"'}>
+    const rowHtml = (s) => `<div class="svp-erow${s && s.included === false ? ' out' : ''}" ${s ? `data-id="${escapeHtml(s.id)}"` : 'data-new="1"'}>
         <label class="svp-inc" title="In the service. Switch off to leave it out of the plan and Next (it stays in the Timer tab)."><input type="checkbox" class="svp-include" aria-label="In the service" ${!s || s.included !== false ? 'checked' : ''}></label>
-        ${s ? `<span class="svp-ename">${esc(s.name)}</span>` : '<input type="text" class="svp-newname" aria-label="Segment name" placeholder="Segment name" maxlength="60">'}
-        <input type="number" min="0" step="0.5" class="svp-len" aria-label="Length in minutes" value="${s ? esc(minutes(s)) : ''}" placeholder="min">
-        <input type="time" class="svp-fixed" aria-label="Fixed start time" value="${s ? esc(hhmm(s.fixedAt)) : ''}">
+        ${s ? `<span class="svp-ename">${escapeHtml(s.name)}</span>` : '<input type="text" class="svp-newname" aria-label="Segment name" placeholder="Segment name" maxlength="60">'}
+        <input type="number" min="0" step="0.5" class="svp-len" aria-label="Length in minutes" value="${s ? escapeHtml(minutes(s)) : ''}" placeholder="min">
+        <input type="time" class="svp-fixed" aria-label="Fixed start time" value="${s ? escapeHtml(hhmm(s.fixedAt)) : ''}">
         <span class="svp-ewhen"></span>
         <button type="button" class="svp-up" aria-label="Move up">&uarr;</button>
         <button type="button" class="svp-down" aria-label="Move down">&darr;</button>
@@ -200,7 +199,7 @@
     wrap.innerHTML = `<div class="svp-editor" role="dialog" aria-label="Order of service">
       <div class="svp-etop"><h3>Order of service</h3><button type="button" id="svp-add" class="svp-addbtn">+ Add segment</button></div>
       <div class="svp-field">
-        <label>Starts at <input type="time" id="svp-start" value="${esc(hhmm(serviceStart))}"></label>
+        <label>Starts at <input type="time" id="svp-start" value="${escapeHtml(hhmm(serviceStart))}"></label>
         <button type="button" id="svp-usenow" class="svp-addbtn">Use now</button>
         <span class="svp-startnote" id="svp-startnote"></span>
         <span class="svp-devtime">Now <b id="svp-now"></b></span>

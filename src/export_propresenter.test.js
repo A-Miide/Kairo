@@ -172,3 +172,20 @@ test('words that are faint in Kairo (a 7% numeral) keep their real colour, faded
   const c = sub(sub(sub(g, 13), 3), 3);
   assert.ok(Math.abs(one(c, 4).v - 0.07) < 1e-6, 'the text colour is 7% strong');
 });
+
+test('a gradient with no stops is drawn in a solid colour instead of failing the export', () => {
+  const slides = [{ items: [
+    { kind: 'shape', x: 0, y: 0, w: 1920, h: 1080, fill: { kind: 'gradient', stops: [], angle: 90 } },
+    { kind: 'shape', x: 0, y: 0, w: 100, h: 100, fill: { kind: 'gradient', stops: [{ color: '#336699', pos: 0 }], angle: 90 } },
+    { kind: 'text', x: 0, y: 0, w: 500, h: 200, text: 'Hi', font: { family: 'Inter', size: 60, weight: 400, lineHeight: 1 }, align: 'left', fill: { kind: 'gradient', stops: [] } },
+  ] }];
+  const { bytes } = R.buildPro(slides, { title: 'x' });
+  const cue = fields(all(fields(bytes), 13)[0].v);
+  const els = all(sub(sub(sub(sub(cue, 10), 23), 2), 1), 1);
+  assert.equal(els.length, 3);
+  const fillOf = (i) => sub(sub(fields(els[i].v), 1), 9);
+  assert.ok(!sub(fillOf(2), 2), 'no gradient message for an empty one');
+  const one_stop = fillOf(1);
+  assert.ok(!sub(one_stop, 2), 'one stop is a solid colour');
+  assert.equal(one(one_stop, 4).v, 1);
+});

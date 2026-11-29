@@ -1,0 +1,50 @@
+{
+ "source": "scn-monologue-love-natural",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "God loved this world so much that he sent Jesus",
+   "audioMs": 0
+  },
+  {
+   "text": "and everyone who believes in him gets to live forever",
+   "audioMs": 4900
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "God loved this world",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "God loved this world so much that he",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "God loved this world so much that he sent Jesus",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "and everyone who believes",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "and everyone who believes in him gets to",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "and everyone who believes in him gets to live forever",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

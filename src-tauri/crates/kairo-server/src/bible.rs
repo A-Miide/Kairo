@@ -82,7 +82,7 @@ impl Bible {
     }
 
     fn pack(&self, cache: &Mutex<HashMap<String, Pack>>, key: &str, path: PathBuf) -> Pack {
-        if let Some(p) = crate::util::lock(&cache).get(key) {
+        if let Some(p) = crate::util::lock(cache).get(key) {
             return p.clone();
         }
         let loaded = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|raw| {
@@ -122,7 +122,7 @@ impl Bible {
         if loaded.is_none() {
             eprintln!("[Translation] No pack for \"{key}\"");
         }
-        crate::util::lock(&cache).insert(key.to_string(), loaded.clone());
+        crate::util::lock(cache).insert(key.to_string(), loaded.clone());
         loaded
     }
 

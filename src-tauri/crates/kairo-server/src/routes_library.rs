@@ -14,6 +14,7 @@ use crate::Shared;
 pub fn router() -> Router<Shared> {
     Router::new()
         .route("/api/songs", get(songs).post(add_song))
+        .route("/api/songs/find", post(find_songs))
         .route("/api/songs/{id}", put(update_song).delete(remove_song))
         .route("/api/triggers", get(triggers).post(add_trigger))
         .route("/api/triggers/{id}", put(update_trigger).delete(remove_trigger))
@@ -30,22 +31,25 @@ pub fn router() -> Router<Shared> {
         .route("/api/timer-styles", get(timer_styles).post(add_timer_style))
         .route("/api/timer-styles/{id}", delete(remove_timer_style))
         .route("/api/media/bin", get(bin))
-        .route("/api/media/bin/upload", post(bin_upload))
+        .route("/api/media/bin/upload", post(bin_upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
         .route("/api/media/bin/{name}", delete(bin_delete))
+        .route("/api/media/bin/{name}/rename", post(bin_rename))
         .route("/api/media/bin/file/{name}", get(bin_file))
         .route("/api/media/folders", get(folders).post(add_folder))
         .route("/api/media/folders/{id}", delete(remove_folder))
         .route("/api/media/folders/{id}/items", get(folder_items))
-        .route("/api/media/folders/{id}/upload", post(folder_upload))
+        .route("/api/media/folders/{id}/upload", post(folder_upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
         .route("/api/media/folders/{id}/file/{name}", get(folder_file))
+        .route("/api/media/folders/{id}/file/{name}/rename", post(folder_rename))
         .route("/api/audio/tracks", get(audio_tracks))
-        .route("/api/audio/upload", post(audio_upload))
+        .route("/api/audio/upload", post(audio_upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
         .route("/api/audio/file/{name}", get(audio_file))
         .route("/api/audio/{name}", delete(audio_delete))
         .route("/api/media/prepare", post(prepare_video))
         .route("/api/media/resolve", post(resolve_media))
         .route("/api/media/prepared/{file}", get(prepared_file))
         .route("/api/pp-assets/{file}", get(pp_asset))
+        .route("/api/pp-assets", post(crate::routes_misc::picture_to_disk))
 }
 
 /// A picture or video imported from a ProPresenter file (see propresenter.rs's Assets).
@@ -57,7 +61,7 @@ async fn pp_asset(State(app): State<Shared>, Path(file): Path<String>, req: Requ
     let dir = crate::propresenter::Assets::new(&app.cfg.app_data_dir).dir().to_path_buf();
     let p = dir.join(&file);
     if !(ok && p.is_file()) {
-        return StatusCode::NOT_FOUND.into_response();
+        return not_found("No such file");
     }
     let width = req.uri().query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w="))).and_then(|w| w.parse::<u32>().ok());
     let p = match width {
@@ -67,7 +71,7 @@ async fn pp_asset(State(app): State<Shared>, Path(file): Path<String>, req: Requ
         }
         None => p,
     };
-    send_file(p, req).await
+    send_unchanging_file(p, req).await
 }
 
 /// The picture at `source` no wider than `width` (rounded up to a multiple of 160, at most 1920),
@@ -169,24 +173,24 @@ async fn prepare_video(State(app): State<Shared>, b: Option<Json<Value>>) -> Res
 async fn prepared_file(State(app): State<Shared>, Path(file): Path<String>, req: Request) -> Response {
     let key = file.strip_suffix(".mp4").or_else(|| file.strip_suffix(".webm")).unwrap_or("");
     if key.is_empty() || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return StatusCode::NOT_FOUND.into_response();
+        return not_found("No such file");
     }
     match app.video.prepared(key) {
         Some((p, _)) => send_file(p, req).await,
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => not_found("No such file"),
     }
 }
 
-use crate::util::{body_or_empty, not_found};
+use crate::util::{bad_request, body_or_empty, not_found};
 
-/// An upload: the file is decoded and written on the blocking pool, so a big video never
-/// holds up the async runtime (every other request waits behind a blocked worker).
-/// `Ok(None)`: the body had no usable file.
-async fn upload<T: Send + 'static>(b: Option<Json<Value>>, save: impl FnOnce(String, Vec<u8>) -> T + Send + 'static) -> Result<Option<T>, Response> {
-    let b = body_or_empty(b);
-    crate::util::blocking(move || crate::util::upload_parts(&b).map(|(name, data)| save(name, data)))
+/// An upload: the file is decoded (or streamed) straight to disk on the blocking pool, so a big
+/// video never holds up the async runtime (every other request waits behind a blocked worker)
+/// and is never held decoded in memory. `Ok(None)`: the body had no usable file.
+async fn upload<T: Send + 'static>(req: Request, save: impl FnOnce(&str, crate::util::Fill<'_>) -> T + Send + 'static) -> Result<Option<T>, Response> {
+    let body = crate::util::Incoming::read(req).await?;
+    crate::util::blocking(move || body.save(save))
         .await
-        .map_err(|e| crate::util::error(StatusCode::INTERNAL_SERVER_ERROR, e))
+        .map_err(crate::util::internal)
 }
 
 // ── Songs ───────────────────────────────────────────────────────────────────
@@ -197,6 +201,19 @@ async fn songs(State(app): State<Shared>) -> Json<Value> {
 async fn add_song(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     Json(json!({ "ok": true, "song": app.songs.add(&body_or_empty(b)) }))
 }
+/// `{ text }`: worship songs whose lines a typed phrase resembles, from the worship pack (no network, no lyrics kept): the page
+/// fetches the words of the one chosen by its id. `{ results: [{ id, title, author, score }] }`.
+async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
+    let text: String = b["text"].as_str().unwrap_or("").chars().take(300).collect();
+    let results: Vec<Value> = crate::detect::song_pack()
+        .map(|p| p.search(&text, 3))
+        .unwrap_or_default()
+        .iter()
+        .map(|m| json!({ "id": m.id, "title": m.title, "author": m.author, "score": m.score }))
+        .collect();
+    Json(json!({ "ok": true, "results": results }))
+}
+
 async fn update_song(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     match app.songs.update(&id, &body_or_empty(b)) {
         Some(song) => Json(json!({ "ok": true, "song": song })).into_response(),
@@ -205,6 +222,14 @@ async fn update_song(State(app): State<Shared>, Path(id): Path<String>, b: Optio
 }
 async fn remove_song(State(app): State<Shared>, Path(id): Path<String>) -> Json<Value> {
     Json(json!({ "ok": app.songs.remove(&id) }))
+}
+
+/// A store's answer: `{ "error": msg }` from it goes out as `fail(msg)`.
+fn answer(r: Value, fail: fn(String) -> Response) -> Response {
+    match r["error"].as_str() {
+        Some(msg) => fail(msg.to_string()),
+        None => Json(r).into_response(),
+    }
 }
 
 // ── Triggers ────────────────────────────────────────────────────────────────
@@ -226,7 +251,7 @@ async fn remove_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Js
 }
 async fn fire_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Response {
     let r = app.triggers.fire(&id);
-    if r.get("error").is_some() { (StatusCode::NOT_FOUND, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, not_found)
 }
 async fn stop_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Json<Value> {
     app.triggers.stop(&id);
@@ -260,11 +285,11 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
-    if r.get("error").is_some() { (StatusCode::BAD_REQUEST, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, bad_request)
 }
 async fn stop_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let r = app.segments.stop(&id, body_or_empty(b)["markDone"] == true);
-    if r.get("error").is_some() { (StatusCode::NOT_FOUND, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, not_found)
 }
 async fn timer_styles(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "ok": true, "styles": app.segments.styles.list() }))
@@ -276,7 +301,7 @@ async fn add_timer_style(State(app): State<Shared>, b: Option<Json<Value>>) -> R
     let seg = app.segments.list().into_iter().find(|s| s["id"] == b["segmentId"]);
     match (name, seg) {
         (Some(n), Some(s)) => Json(json!({ "ok": true, "style": app.segments.styles.add(n, &s) })).into_response(),
-        (None, _) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "Give the style a name" }))).into_response(),
+        (None, _) => bad_request("Give the style a name"),
         _ => not_found("No such segment"),
     }
 }
@@ -285,16 +310,16 @@ async fn remove_timer_style(State(app): State<Shared>, Path(id): Path<String>) -
 }
 async fn apply_segment_style(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let r = app.segments.apply_style(&id, body_or_empty(b)["styleId"].as_str().unwrap_or(""));
-    if r.get("error").is_some() { (StatusCode::BAD_REQUEST, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, bad_request)
 }
 async fn extend_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let seconds = body_or_empty(b)["seconds"].as_i64().unwrap_or(0).clamp(-3600, 3600);
     let r = app.segments.extend(&id, seconds);
-    if r.get("error").is_some() { (StatusCode::BAD_REQUEST, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, bad_request)
 }
 async fn reset_segment(State(app): State<Shared>, Path(id): Path<String>) -> Response {
     let r = app.segments.reset(&id);
-    if r.get("error").is_some() { (StatusCode::NOT_FOUND, Json(r)).into_response() } else { Json(r).into_response() }
+    answer(r, not_found)
 }
 
 // ── Media ───────────────────────────────────────────────────────────────────
@@ -303,8 +328,19 @@ async fn reset_segment(State(app): State<Shared>, Path(id): Path<String>) -> Res
 async fn send_file(path: std::path::PathBuf, req: Request) -> Response {
     match tower_http::services::ServeFile::new(path).oneshot(req).await {
         Ok(r) => r.map(Body::new).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(e) => crate::util::internal(e),
     }
+}
+
+/// [`send_file`] for an address that never names other content (a ProPresenter asset is named by its
+/// hash, a Media Bin file gets a new name on every upload): the web view keeps it, so the output does
+/// not fetch and decode the picture again each time it is shown.
+async fn send_unchanging_file(path: std::path::PathBuf, req: Request) -> Response {
+    let mut res = send_file(path, req).await;
+    if res.status().is_success() {
+        res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("max-age=31536000, immutable"));
+    }
+    res
 }
 
 
@@ -313,27 +349,48 @@ async fn bin(State(app): State<Shared>) -> Json<Value> {
     let items = tokio::task::spawn_blocking(move || m.bin_items()).await.unwrap_or_default();
     Json(json!({ "ok": true, "items": items }))
 }
-async fn bin_upload(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
+async fn bin_upload(State(app): State<Shared>, req: Request) -> Response {
     let m = app.media.clone();
-    match upload(b, move |name, data| m.write_to_bin(&name, &data)).await {
+    match upload(req, move |name, fill| m.write_to_bin(name, fill)).await {
         Err(r) => r,
-        Ok(None) => crate::util::bad_request("filename and dataBase64 required"),
+        Ok(None) => bad_request("filename and dataBase64 required"),
         Ok(Some(Ok(saved))) => Json(json!({ "ok": true, "name": saved })).into_response(),
-        Ok(Some(Err(e))) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
+        Ok(Some(Err(e))) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
     }
 }
 async fn bin_delete(State(app): State<Shared>, Path(name): Path<String>) -> Json<Value> {
     Json(json!({ "ok": app.media.delete_bin_item(&name) }))
 }
+async fn bin_rename(State(app): State<Shared>, Path(name): Path<String>, b: Option<Json<Value>>) -> Response {
+    let b = body_or_empty(b);
+    match app.media.rename_bin_item(&name, b["label"].as_str().unwrap_or("")) {
+        Ok(saved) => Json(json!({ "ok": true, "name": saved, "url": format!("/api/media/bin/file/{}", crate::util::urlencode(&saved)) })).into_response(),
+        Err(e) if e.0 == "not_found" => e.respond(StatusCode::NOT_FOUND),
+        Err(e) if e.0 == "rename_failed" => e.respond(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(e) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+async fn folder_rename(State(app): State<Shared>, Path((id, name)): Path<(String, String)>, b: Option<Json<Value>>) -> Response {
+    let b = body_or_empty(b);
+    // Can wait on a sync app starting: off the async threads.
+    let (media, label, folder, file) = (app.media.clone(), b["label"].as_str().unwrap_or("").to_string(), id.clone(), name.clone());
+    let done = tokio::task::spawn_blocking(move || media.rename_folder_item(&folder, &file, &label)).await.unwrap_or_else(|_| Err(crate::media::MediaError("rename_failed", "The rename didn't finish".into())));
+    match done {
+        Ok(saved) => Json(json!({ "ok": true, "name": saved, "url": format!("/api/media/folders/{}/file/{}", crate::util::urlencode(&id), crate::util::urlencode(&saved)) })).into_response(),
+        Err(e) if e.0 == "not_found" => e.respond(StatusCode::NOT_FOUND),
+        Err(e) if e.0 == "rename_failed" => e.respond(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(e) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
 async fn bin_file(State(app): State<Shared>, Path(name): Path<String>, req: Request) -> Response {
     match app.media.bin_file(&name) {
         Some(p) => {
             match media_thumb(&app, p, thumb_width(&req)).await {
-                Some(p) => send_file(p, req).await,
-                None => StatusCode::NOT_FOUND.into_response(),
+                Some(p) => send_unchanging_file(p, req).await,
+                None => not_found("No such file"),
             }
         }
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => not_found("No such file"),
     }
 }
 
@@ -385,13 +442,13 @@ async fn audio_tracks(State(app): State<Shared>) -> Json<Value> {
     let items = tokio::task::spawn_blocking(move || m.audio_items()).await.unwrap_or_default();
     Json(json!({ "ok": true, "items": items }))
 }
-async fn audio_upload(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
+async fn audio_upload(State(app): State<Shared>, req: Request) -> Response {
     let m = app.media.clone();
-    match upload(b, move |name, data| m.write_to_audio(&name, &data)).await {
+    match upload(req, move |name, fill| m.write_to_audio(name, fill)).await {
         Err(r) => r,
-        Ok(None) => crate::util::bad_request("filename and dataBase64 required"),
+        Ok(None) => bad_request("filename and dataBase64 required"),
         Ok(Some(Ok(saved))) => Json(json!({ "ok": true, "name": saved })).into_response(),
-        Ok(Some(Err(e))) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
+        Ok(Some(Err(e))) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
     }
 }
 async fn audio_delete(State(app): State<Shared>, Path(name): Path<String>) -> Json<Value> {
@@ -400,7 +457,7 @@ async fn audio_delete(State(app): State<Shared>, Path(name): Path<String>) -> Js
 async fn audio_file(State(app): State<Shared>, Path(name): Path<String>, req: Request) -> Response {
     match app.media.audio_file(&name) {
         Some(p) => send_file(p, req).await,
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => not_found("No such file"),
     }
 }
 async fn folders(State(app): State<Shared>) -> Json<Value> {
@@ -415,14 +472,14 @@ async fn add_folder(State(app): State<Shared>, b: Option<Json<Value>>) -> Respon
     };
     match r {
         Ok(folder) => Json(json!({ "ok": true, "folder": folder })).into_response(),
-        Err(e) if e.0 == "SAVE_FAILED" => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
-        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
+        Err(e) if e.0 == "save_failed" => e.respond(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(e) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
     }
 }
 async fn remove_folder(State(app): State<Shared>, Path(id): Path<String>) -> Response {
     match app.media.remove_folder(&id) {
         Ok(removed) => Json(json!({ "ok": removed })).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
+        Err(e) => e.respond(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 async fn folder_items(State(app): State<Shared>, Path(id): Path<String>) -> Response {
@@ -433,13 +490,13 @@ async fn folder_items(State(app): State<Shared>, Path(id): Path<String>) -> Resp
         None => not_found("No such folder"),
     }
 }
-async fn folder_upload(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
+async fn folder_upload(State(app): State<Shared>, Path(id): Path<String>, req: Request) -> Response {
     let m = app.media.clone();
-    match upload(b, move |name, data| m.write_into_folder(&id, &name, &data)).await {
+    match upload(req, move |name, fill| m.write_into_folder(&id, name, fill)).await {
         Err(r) => r,
-        Ok(None) => crate::util::bad_request("filename and dataBase64 required"),
-        Ok(Some(Ok(()))) => Json(json!({ "ok": true })).into_response(),
-        Ok(Some(Err(e))) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": e.1, "code": e.0 }))).into_response(),
+        Ok(None) => bad_request("filename and dataBase64 required"),
+        Ok(Some(Ok(saved))) => Json(json!({ "ok": true, "name": saved })).into_response(),
+        Ok(Some(Err(e))) => e.respond(StatusCode::UNPROCESSABLE_ENTITY),
     }
 }
 async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, String)>, req: Request) -> Response {
@@ -448,11 +505,11 @@ async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, 
         Some(crate::media::FolderFile::Here(p)) => {
             match media_thumb(&app, p, thumb_width(&req)).await {
                 Some(p) => send_file(p, req).await,
-                None => StatusCode::NOT_FOUND.into_response(),
+                None => not_found("No such file"),
             }
         }
         Some(crate::media::FolderFile::Downloading) => (StatusCode::ACCEPTED, Json(json!({ "ok": true, "downloading": true }))).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => not_found("No such file"),
     }
 }
 
@@ -460,12 +517,7 @@ async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, 
 mod pp_asset_tests {
     use super::{smaller_copy, smaller_copy_named};
 
-    fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("kairo-pp-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
+    use crate::util::test_util::temp_dir as temp;
 
     #[test]
     fn a_big_picture_gets_a_smaller_copy_made_once_and_a_small_one_is_left_alone() {

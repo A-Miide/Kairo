@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 
@@ -74,7 +74,7 @@ pub async fn install(State(app): State<Shared>, Query(q): Query<std::collections
     {
         let mut busy = crate::util::lock(&INSTALLING);
         if busy.contains(&lang) {
-            return (axum::http::StatusCode::CONFLICT, Json(json!({ "error": "install already in progress" }))).into_response();
+            return crate::util::error(axum::http::StatusCode::CONFLICT, "in_progress", "That download is already running.");
         }
         busy.push(lang.clone());
     }

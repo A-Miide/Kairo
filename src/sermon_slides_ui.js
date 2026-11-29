@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const S = () => window.KairoSermonSlides;
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const { el } = window.KairoUI;
   const TAG = { title: 'Title', story: 'Introduction', section: 'Section', closing: 'Closing', note: 'Note', line: 'Line' };
 
   // The panel is drawn anew after every change, and the "This slide" section above the contents list

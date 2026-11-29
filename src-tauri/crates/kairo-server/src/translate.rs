@@ -79,7 +79,7 @@ impl Translator {
     }
 
     pub async fn translate(&self, app: &Shared, text: &str, lang: &str, reference: Option<(&str, u64, u64)>) -> Result<Value, Failure> {
-        let Some(name) = lang_name(lang) else { return Err(Failure { code: "UNSUPPORTED_LANGUAGE", message: format!("Unsupported language \"{lang}\"") }) };
+        let Some(name) = lang_name(lang) else { return Err(Failure { code: "unsupported_language", message: format!("Unsupported language \"{lang}\"") }) };
         if let Some((b, c, v)) = reference {
             if let Some(t) = self.verse(app, lang, b, c, v) {
                 return Ok(json!({ "text": t, "source": "bible" }));
@@ -114,7 +114,7 @@ impl Translator {
                 }
             }
         }
-        Err(Failure { code: "NO_TRANSLATE_ENGINE", message: "No translation engine available — the local translation model isn't installed and Ollama is unavailable".into() })
+        Err(Failure { code: "no_translate_engine", message: "No translation engine available — the local translation model isn't installed and Ollama is unavailable".into() })
     }
 }
 
@@ -122,7 +122,7 @@ impl Translator {
 pub async fn route(axum::extract::State(app): axum::extract::State<Shared>, axum::Json(b): axum::Json<Value>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(lang) = b["lang"].as_str() else {
-        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "No target language provided" }))).into_response();
+        return crate::util::bad_request("No target language provided");
     };
     let num = |v: &Value| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()));
     let reference = match (b["book"].as_str(), num(&b["chapter"]), num(&b["verse"])) {
@@ -135,8 +135,8 @@ pub async fn route(axum::extract::State(app): axum::extract::State<Shared>, axum
             axum::Json(v).into_response()
         }
         Err(f) => {
-            let status = if f.code == "NO_TRANSLATE_ENGINE" { axum::http::StatusCode::BAD_REQUEST } else { axum::http::StatusCode::INTERNAL_SERVER_ERROR };
-            (status, axum::Json(json!({ "error": f.message, "code": f.code }))).into_response()
+            let status = if f.code == "no_translate_engine" { axum::http::StatusCode::BAD_REQUEST } else { axum::http::StatusCode::INTERNAL_SERVER_ERROR };
+            crate::util::error(status, f.code, f.message)
         }
     }
 }

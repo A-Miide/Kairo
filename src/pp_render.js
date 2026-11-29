@@ -73,7 +73,7 @@
     // marked bold is the family's bold, not Regular bolded by the engine
     // (WebKit fakes bold by overprinting offset copies — visible ghosts).
     const alias = weight === impliedWeight(ps, false) ? fontAlias(ps) : null;
-    const fam = [alias && `"${alias}"`, family && `"${family}"`, base.family && `"${base.family}"`, 'sans-serif'].filter(Boolean);
+    const fam = [alias && `"${alias}"`, family && `"${family}"`, base.family && `"${base.family}"`, '"Manrope"', 'sans-serif'].filter(Boolean);
     return {
       family: [...new Set(fam)].join(', '),
       weight,
@@ -538,5 +538,5 @@
     return ps.map(p => (p.runs || []).map(r => r.t || '').join('').replace(/\u2028/g, '\n')).join('\n');
   }
 
-  window.KairoPP = { render, plainText, rgba, cssGradient, titleCase };
+  window.KairoPP = { render, plainText, rgba, cssGradient, titleCase, fontAlias };
 })();

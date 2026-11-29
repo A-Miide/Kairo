@@ -73,6 +73,9 @@ impl Engine {
     /// Decides a candidate and applies the decision. Returns where it landed.
     pub(crate) fn decide(&mut self, mut c: Candidate, now: u64) -> Target {
         let Some(&top) = c.verses.first() else { return Target::Drop };
+        if !self.cfg.audit_off.is_empty() && self.cfg.audit_off.iter().any(|o| o == c.method.wire()) {
+            return Target::Drop;
+        }
         self.detour_seen(&c, now);
 
         // 0a. A refrain put up on its words alone: the verse any path finds next tells which it was.
@@ -91,6 +94,10 @@ impl Engine {
             if let Some(cited) = self.bare_citation_quoted(&c, now) {
                 return self.decide(cited, now);
             }
+            // …and one whose book was taken from the sermon so far, then quoted in another book.
+            if let Some(named) = self.quote_names_borrowed_book(&c, now) {
+                return self.decide(named, now);
+            }
             // …and a quote of a verse with other numbers waits: "chapter seven verse twenty two …
             // unless the beast of the field multiply" put Exodus 23:29 up before "little by little"
             // showed it was Deuteronomy 7:22 (Oyedepo, dev build 2026-10-21).
@@ -99,8 +106,23 @@ impl Engine {
             }
         }
 
+        // 0c. A number read out of the passage ("…fifty and six") isn't the preacher calling a verse.
+        if matches!(c.method, Method::DirectPartial | Method::Continuation) && self.number_read_in_passage() {
+            c.hold = Some(Hold::NumberReadInPassage);
+        }
+        // …nor is a word of it that sounds like a book ("…and Levites: one" is not Leviticus 1).
+        if matches!(c.method, Method::Direct | Method::ContextCitation | Method::DirectPartial) && c.hold.is_none() && self.book_word_read_in_passage(top, now) {
+            c.hold = Some(Hold::BookWordReadInPassage);
+            // Nor does its chapter wait for a verse: retried after the words moved on, it went up.
+            let b = self.r(top).book;
+            if self.chapter_pending.as_ref().is_some_and(|p| p.book == b) {
+                self.chapter_pending = None;
+            }
+        }
+
         // 1. A cited range's next verse moves the range, from any method.
-        match self.try_range_advance_by_detection(&c, now) {
+        let advance = if matches!(c.hold, Some(Hold::NumberReadInPassage | Hold::BookWordReadInPassage)) { RangeAdvance::No } else { self.try_range_advance_by_detection(&c, now) };
+        match advance {
             RangeAdvance::Moved => return Target::Screen,
             RangeAdvance::Held => c.hold = Some(Hold::RangeNotReadOnYet),
             RangeAdvance::No => {}
@@ -113,6 +135,20 @@ impl Engine {
         // its rare word "hearken" taken for 28:2 said again (church PC, 22 Nov 2026).
         if c.method.is_text_match() && c.hold.is_none() && self.behind_in_passage(top, now) {
             c.hold = Some(Hold::QuoteBehindReading);
+        }
+
+        // 1c. While a passage is read, a verse elsewhere that looks like one of its verses waits in
+        // Possible Matches: Psalm 103:8 went up over Exodus 34:6 read in the BSB, 1 Chronicles 1
+        // over Genesis 36 (read-passage, 23 Nov 2026).
+        if c.method.is_text_match() && c.hold.is_none() && self.looks_like_passage(top) {
+            c.hold = Some(Hold::LooksLikePassage);
+        }
+        // …and a look-alike of the verse on screen, cited or not.
+        // Not a correction: the verse read next telling which of a refrain's verses it was ("then shall the
+        // earth yield her increase" makes Psalm 67:3 up the refrain at 67:5) is exactly a look-alike
+        // replacing the one up.
+        if c.method.is_text_match() && c.hold.is_none() && c.corrected_from.is_none() && self.looks_like_verse_up(top, now) {
+            c.hold = Some(Hold::LooksLikeVerseUp);
         }
 
         // 2. A verse continuing the chapter on screen is promoted.
@@ -199,7 +235,7 @@ impl Engine {
         // methods independently landing the verse, and the score clearing the screen bar with them,
         // is a preacher giving a verse in their own order ("believe in your heart the Lord Jesus,
         // confess with your mouth…" for Romans 10:9, live-clip test 2026-11-09).
-        let hold = c.hold.filter(|h| !(*h == Hold::QuoteBelowBar && corroborated && !c.verbatim_disagreed));
+        let hold = c.hold.filter(|h| !(*h == Hold::QuoteBelowBar && corroborated && !c.verbatim_disagreed) && !self.cfg.audit_off.iter().any(|o| *o == format!("{h:?}")));
         if target == Target::Screen && ((c.verbatim_disagreed && !continuity) || hold.is_some()) {
             target = Target::Suggestions;
         }
@@ -441,8 +477,11 @@ impl Engine {
             if fresh_send {
                 self.screen.last_sent = Some((top, now));
                 self.screen.last_sent_book = Some((r.book, now));
+                self.screen.bookless = (c.method == Method::DirectPartial).then_some((top, now));
                 if c.method == Method::Direct {
-                    self.screen.last_citation = Some((top, now, self.t.words.end()));
+                    // Said earlier and held back for its book: from where it was said.
+                    let said_at = self.screen.cited_heard.remove(&top).filter(|(at, _)| now.saturating_sub(*at) < 30_000).map_or_else(|| self.t.words.end(), |(_, w)| w);
+                    self.screen.last_citation = Some((top, now, said_at));
                 } else if c.method != Method::Continuation {
                     self.note_replaced_citation(top, now);
                 }
@@ -505,7 +544,7 @@ impl Engine {
 
     /// The text-match guards (rule 9).
     fn text_match_held(&self, c: &Candidate, top: VerseId, now: u64) -> bool {
-        if self.screen.singing {
+        if self.song_ongoing(now) {
             return true;
         }
         if self.shown_verse_returns_without_new_evidence(top, now) || self.range_left_verse_returns_without_new_evidence(top, now) {

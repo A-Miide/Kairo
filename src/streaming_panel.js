@@ -372,6 +372,12 @@
     .st-row-toggle .st-control { width: auto; }
     .st-row-toggle .st-control .output-toggle { align-self: center; }
     .st-row-toggle .st-hint { margin-top: 2px; }
+    /* Wide pane: the same name column and gap as every other settings row (styles.css), the control
+       right beside its name instead of at the far edge. */
+    @container (min-width: 600px) {
+      .st-row:not(.st-row-toggle) { display: grid; grid-template-columns: var(--setting-label-w) minmax(0, 1fr); column-gap: var(--setting-label-gap); }
+      .st-row:not(.st-row-toggle) .st-control { width: auto; }
+    }
     .st-hint { margin: 0; font-size: 12px; color: var(--text-3, #8b8b96); }
     .st-dest { border: 1px solid var(--border); border-radius: var(--radius-md, 10px); padding: 12px 14px; margin: 10px 0 0; }
     .st-dest.off { opacity: 0.6; }
@@ -381,7 +387,7 @@
     .st-dest-kind { font-size: 11.5px; color: var(--text-muted, #8b8b96); }
     .st-dest-actions { display: flex; align-items: center; gap: 8px; }
     .st-dest-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--text-muted, #8b8b96); font-family: ui-monospace, Menlo, monospace; }
-    .st-link { background: none; border: 0; padding: 0; color: var(--accent, #F5301A); cursor: pointer; font: inherit; font-family: inherit; font-size: 12px; }
+    .st-link { background: none; border: 0; padding: 0; color: var(--accent, #F5421A); cursor: pointer; font: inherit; font-family: inherit; font-size: 12px; }
     .st-result { margin: 8px 0 0; font-size: 12px; }
     .st-result.ok { color: #4cc38a; }
     .st-result.bad { color: var(--red, #ed1c24); }

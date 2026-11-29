@@ -31,7 +31,7 @@ flate2 = "1.1.10"
 # EasyWorship 6/7 song libraries and schedules are SQLite (easyworship.rs); SQLite is built in.
 rusqlite = { version = "0.32", features = ["bundled"] }
 regex = "1.13.1"
-sherpa-onnx = "1.13.8"
+sherpa-onnx = "=2.0.1"
 cpal = "0.15"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 qrcode = { version = "0.14", default-features = false }
@@ -42,7 +42,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = ["Win32_System_Threading"] }
 # The sound input opened raw, without Windows' own processing (wasapi_raw.rs). The version cpal uses.
-windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_Foundation", "Win32_Devices_Properties", "Win32_Media_KernelStreaming", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Media_Multimedia", "Win32_UI_Shell_PropertiesSystem"] }
+windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_Foundation", "Win32_Devices_Properties", "Win32_Media_KernelStreaming", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Media_Multimedia", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Dxgi", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 serde_urlencoded = "0.7"
