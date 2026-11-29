@@ -44,3 +44,10 @@ test('a common phrase that is nearly a whole line brings its song up a long list
   // Every exact match is still there, once.
   assert.equal(new Set(t).size, t.length);
 });
+
+test('words remembered from different lines find the song that holds them all', () => {
+  const song = { id: 'test-kadosh', title: 'Kadosh', author: 'Test', blocks: [{ label: 'Verse', lines: ['You reign, you ancient Zion\'s King', 'Holy, holy'] }, { label: 'Chorus', lines: ['Kadosh, kadosh'] }] };
+  H.setLibrarySongs([...bank.map((x) => ({ ...x, blocks: x.blocks.map((b) => ({ ...b, lines: (b.lines || []).map((l) => String(l).replace(/\*\s*/g, '')) })) })), song]);
+  assert.ok(titles('zion king kadosh').includes('Kadosh'));
+  assert.ok(titles('ancient zion kadosh').includes('Kadosh'));
+});

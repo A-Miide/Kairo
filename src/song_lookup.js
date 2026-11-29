@@ -105,10 +105,37 @@
     return blocks.map((b, i) => ({ ...b, label: sung[i] ? 'Chorus' : `Verse ${++verse}` }));
   }
 
-  // A typed title searched on its own: worship songs only, best first.
+  // Words common to too many worship songs to find one on their own.
+  const COMMON = new Set('the a an of and or to in on is are be you your my me i we our he his him she her it its this that for with all lord god jesus christ king holy love praise worship glory'.split(' '));
+
+  // A typed title searched on its own: worship songs only, best first. The lyrics source finds titles and artists, not words, so
+  // words remembered from a song ("zion king kadosh") find nothing as a whole. Then its rarest words are searched one at a time
+  // (at most three requests) and only songs whose words hold every typed word are kept: the song is found without its title
+  // (owner, 29 Nov 2026: "no point if I have to go on Google for the title").
   async function searchTitle(fetchJson, query, max) {
-    const res = await fetchJson(lrclibUrl(query));
-    return candidates(res, max || 6, (r) => worshipWords(r.plainLyrics) >= DEFAULTS.minWorshipWords);
+    const n = max || 6;
+    const worship = (r) => worshipWords(r.plainLyrics) >= DEFAULTS.minWorshipWords;
+    const found = candidates(await fetchJson(lrclibUrl(query)), n, worship);
+    const typed = String(query).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length >= 2);
+    if (found.length || typed.length < 2) return found;
+    const rare = [...new Set(typed.filter((w) => !COMMON.has(w)))].sort((x, y) => y.length - x.length).slice(0, 3);
+    const holdsAll = (r) => {
+      const words = `${r.trackName || ''} ${r.plainLyrics || ''}`.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/);
+      return typed.every((t) => words.some((w) => w.startsWith(t)));
+    };
+    const seen = new Set();
+    const out = [];
+    for (const w of rare) {
+      let res;
+      try { res = await fetchJson(lrclibUrl(w)); } catch { continue; }
+      for (const c of candidates(res, 20, (r) => worship(r) && holdsAll(r))) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        out.push(c);
+      }
+      if (out.length >= n) break;
+    }
+    return out.slice(0, n);
   }
 
   // Two lines to show someone which song this is: the first that say something (three words or more), not "(Holy)" or "Ooh".
