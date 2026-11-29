@@ -26,7 +26,6 @@ pub mod meaning_multi;
 pub mod interpretation;
 mod clock;
 mod learned;
-mod lab;
 mod library;
 mod media;
 mod inbox;
@@ -311,7 +310,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
+    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())
