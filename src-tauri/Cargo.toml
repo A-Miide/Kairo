@@ -92,6 +92,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 # objc2 to talk to Cocoa + the bundled Syphon.framework; gl_loader / gl
 # for the CGL context and texture upload. All macOS-gated so non-Mac
 # builds (Linux .deb / Windows .msi) skip these entirely.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2            = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSString", "NSDictionary", "NSValue", "NSGeometry"] }
@@ -121,6 +124,10 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 # this dependency at all.
 [target.'cfg(windows)'.dependencies]
 spout2-rs = "0.1"
+# Allowing Kairo's own page its permissions without a prompt (lib.rs, allow_own_permissions): the WebView2 bindings
+# wry itself uses, at its version.
+webview2-com = "0.38"
+windows-core = "0.61"
 
 # No `panic = "abort"`: WebKit reports a stopped request by raising an
 # Objective-C exception, which wry catches with objc2::exception::catch —
