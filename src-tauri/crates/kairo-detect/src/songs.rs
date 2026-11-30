@@ -628,6 +628,13 @@ impl Pack {
         self.songs.len()
     }
 
+    /// Which of these song ids ("lrclib:123") the pack holds.
+    pub fn holds(&self, ids: &[&str]) -> Vec<bool> {
+        let want: std::collections::HashSet<&str> = ids.iter().copied().collect();
+        let held: std::collections::HashSet<&str> = self.songs.iter().map(|s| s.id.as_str()).filter(|id| want.contains(id)).collect();
+        ids.iter().map(|id| held.contains(id)).collect()
+    }
+
     /// Reads the file the pack builder writes: a JSON header, the fixed arrays, then the gram lists as delta varints.
     pub fn parse(buf: &[u8]) -> Result<Pack, String> {
         let u32_at = |o: usize| -> Result<u32, String> {

@@ -1,5 +1,11 @@
 'use strict';
 
+// Songs found online are offered only when the worship pack holds them (song_lookup.js, setPackCheck).
+window.KairoSongLookup?.setPackCheck(async (ids) => {
+  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then((x) => x.json());
+  return r && r.pack ? new Set(ids.filter((_, i) => r.held && r.held[i])) : null;
+});
+
 // ── Recently used (Songs/Media pickers) ─────────────────────────────────
 // Small localStorage-backed MRU list per content kind — same idiom as
 // `kairo-output-themes` (app.js). Stores enough of the item to re-render
