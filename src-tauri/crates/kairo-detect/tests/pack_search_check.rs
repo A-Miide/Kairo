@@ -9,10 +9,9 @@ fn typed_lyrics_find_their_songs() {
     let path = std::env::var("KAIRO_PACK").expect("KAIRO_PACK");
     let pack = Pack::parse(&std::fs::read(path).unwrap()).unwrap();
     println!("{} songs", pack.song_count());
-    for q in ["zion king kadosh", "our god is greater our god is stronger", "worthy lamb kadosh throne", "mercy said no", "way maker miracle worker promise keeper"] {
+    for q in ["zion king kadosh", "our god is greater our god is stronger", "worthy lamb kadosh throne", "mercy said no", "way maker miracle worker promise keeper", "oluwatosin", "this jesus that i know"] {
         let hits = pack.search(q, 5);
         println!("{q:45} -> {}", hits.iter().map(|m| format!("{} / {} ({:.2})", m.title, m.author, m.score)).collect::<Vec<_>>().join("; "));
     }
-    let ids = ["lrclib:1", "nope"];
-    println!("holds {:?}", pack.holds(&ids));
+    println!("holds {:?}", pack.holds(&[("lrclib:1", "nope"), ("other-recording", "Oluwatosin")]));
 }

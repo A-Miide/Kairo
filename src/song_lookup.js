@@ -171,7 +171,7 @@
   }
 
   // The worship pack as the last word on what is worship: a song found online is offered only when the pack holds it, once
-  // the app has wired `setPackCheck` (ids -> the Set of those the pack holds, or null with no pack). The pack is built from the
+  // the app has wired `setPackCheck` ([{id, title}] -> the Set of ids the pack holds by id or title, or null with no pack). The pack is built from the
   // whole lyrics database with each artist judged by their catalogue, so a secular artist's song that names God a few times,
   // which passes the worship-word count, is left out (owner, 30 Nov 2026: a secular song came up online). No pack: as before.
   let packCheck = null;
@@ -179,7 +179,7 @@
   async function inPack(list) {
     if (!packCheck || !list.length) return list;
     let held = null;
-    try { held = await packCheck(list.map((c) => c.id)); } catch { held = null; }
+    try { held = await packCheck(list.map((c) => ({ id: c.id, title: c.title }))); } catch { held = null; }
     return held ? list.filter((c) => held.has(c.id)) : list;
   }
 

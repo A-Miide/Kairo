@@ -1,9 +1,9 @@
 'use strict';
 
 // Songs found online are offered only when the worship pack holds them (song_lookup.js, setPackCheck).
-window.KairoSongLookup?.setPackCheck(async (ids) => {
-  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then((x) => x.json());
-  return r && r.pack ? new Set(ids.filter((_, i) => r.held && r.held[i])) : null;
+window.KairoSongLookup?.setPackCheck(async (songs) => {
+  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ songs }) }).then((x) => x.json());
+  return r && r.pack ? new Set(songs.filter((_, i) => r.held && r.held[i]).map((s) => s.id)) : null;
 });
 
 // ── Recently used (Songs/Media pickers) ─────────────────────────────────
