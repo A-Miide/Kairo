@@ -21,6 +21,9 @@ let singingFrame = UInt32.max
 /// pass slower and the run less repeatable. Measured: 5 (its default) found the most on the accented and the slow sets.
 let fallbacks = Int(ProcessInfo.processInfo.environment["KAIRO_WHISPER_FALLBACKS"] ?? "") ?? 5
 let trace = ProcessInfo.processInfo.environment["KAIRO_WHISPER_TRACE"] == "1"
+/// Word timings from each pass (WhisperKit's alignment heads), so a number heard well before the audio's end shows at once
+/// (StreamPolicy.numberMargin). KAIRO_WHISPER_WORD_TIMES=0 turns them off for measuring.
+let wordTimes = ProcessInfo.processInfo.environment["KAIRO_WHISPER_WORD_TIMES"] != "0"
 
 let out = FileHandle.standardOutput
 func say(_ line: String) { out.write(("K1 " + line + "\n").data(using: .utf8)!) }
@@ -92,7 +95,7 @@ func heard(_ result: [TranscriptionSegment], tokenizer: WhisperTokenizer?, speci
     for seg in result {
         let ws = words(seg.text)
         guard !ws.isEmpty else { continue }
-        segments.append(Segment(words: ws, start: Double(seg.start), end: Double(seg.end)))
+        segments.append(Segment(words: ws, start: Double(seg.start), end: Double(seg.end), ends: seg.words.flatMap { endsOf(ws, $0) }))
         var built: [(String, [Int])] = []
         if let tok = tokenizer {
             for t in seg.tokens where t < special {
@@ -107,6 +110,25 @@ func heard(_ result: [TranscriptionSegment], tokenizer: WhisperTokenizer?, speci
         all += same ? built.map { HeardWord(text: $0.0, tokens: $0.1) } : ws.map { HeardWord(text: $0, tokens: []) }
     }
     return (segments, all)
+}
+
+/// When each of the text's words ends: the timing of the word its last letter falls in. Whisper's timed words are its own
+/// pieces ("82," and " verse"), matched to the text's words by their letters in order; nil when they don't spell the same.
+func endsOf(_ ws: [String], _ timed: [WordTiming]) -> [Double]? {
+    var marks: [(Int, Double)] = []
+    var n = 0
+    for t in timed {
+        n += StreamPolicy.norm(t.word).count
+        marks.append((n, Double(t.end)))
+    }
+    var ends: [Double] = []
+    var m = 0
+    for w in ws {
+        m += StreamPolicy.norm(w).count
+        guard let hit = marks.first(where: { $0.0 >= m }) else { return nil }
+        ends.append(hit.1)
+    }
+    return m == n ? ends : nil
 }
 
 func words(_ text: String) -> [String] {
@@ -217,7 +239,7 @@ func run() async -> Int32 {
             var words: [HeardWord] = []
             let ran = policy.worthPass(audioEnd: audioEnd, peak: peak)
             if ran {
-                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: false, prefixTokens: prefixTokens(dropping: 0))
+                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: wordTimes, prefixTokens: prefixTokens(dropping: 0))
                 let started = Date()
                 do {
                     let result = try await pipe.transcribe(audioArray: window, decodeOptions: options)

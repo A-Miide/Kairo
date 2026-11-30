@@ -29,6 +29,14 @@ do { // a number waits for a second pass to agree on it
     let b = p.apply([seg("In Psalm 82, verse 6 Heaven", 0, 5)], at: 5)
     expect(b.interim == "In Psalm 82, verse 6 Heaven", "once agreed the number shows (got \(b.interim ?? "nil"))")
 }
+do { // a number heard well before the end of the audio shows at once, by the word timings; one at the edge still waits
+    let p = StreamPolicy()
+    let a = p.apply([Segment(words: ["Turn", "to", "Psalm", "82"], start: 0, end: 2.4, ends: [0.4, 0.6, 1.0, 1.4])], at: 2.5)
+    expect(a.interim == "Turn to Psalm 82", "82 ended 1.1 s before the audio: shown from the first pass (got \(a.interim ?? "nil"))")
+    let q = StreamPolicy()
+    let b = q.apply([Segment(words: ["Turn", "to", "Psalm", "82"], start: 0, end: 2.4, ends: [0.4, 0.6, 1.0, 2.3])], at: 2.5)
+    expect(b.interim == "Turn to Psalm", "82 ended at the edge: it waits (got \(b.interim ?? "nil"))")
+}
 do { // a finished sentence is a final and the buffer moves past it (Whisper puts a sentence in a segment of its own)
     let p = StreamPolicy()
     var finals: [String] = []

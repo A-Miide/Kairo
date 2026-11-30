@@ -16,7 +16,12 @@ public struct Segment {
     public var words: [String]
     public var start: Double
     public var end: Double
-    public init(words: [String], start: Double, end: Double) { self.words = words; self.start = start; self.end = end }
+    /// When each word ends, in seconds from the window's start (Whisper's word timings), when they are known.
+    public var ends: [Double]?
+    public init(words: [String], start: Double, end: Double, ends: [Double]? = nil) {
+        self.words = words; self.start = start; self.end = end
+        self.ends = ends.flatMap { $0.count == words.count ? $0 : nil }
+    }
 }
 
 public struct Output: Equatable {
@@ -30,8 +35,12 @@ public struct Output: Equatable {
 }
 
 public final class StreamPolicy {
-    /// Seconds of audio between passes.
-    public static let hop = 1.5
+    /// Seconds of audio between passes. KAIRO_WHISPER_HOP overrides it for measuring.
+    public static let hop = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_HOP"] ?? "") ?? 1.5
+    /// A number that ended this long before the audio did was heard whole: it shows from the pass that first heard it. One
+    /// nearer the end may be cut off mid-word ("Psalm 82.2" for "82, verse 6") and waits for a second pass to agree.
+    /// KAIRO_WHISPER_NUMBER_MARGIN overrides it for measuring.
+    public static let numberMargin = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_NUMBER_MARGIN"] ?? "") ?? 0.6
     /// A buffer this long confirms all but its last segment, agreed or not.
     public static let maxBuffer = 14.0
     /// …and is cut at the last confirmed segment even without a sentence end.
@@ -128,10 +137,12 @@ public final class StreamPolicy {
     /// agree on it. "Agree" is local: the same number after the same word ("Psalm 82", "verse 6") in the last pass, wherever it
     /// stood there. Agreement from the start of the stretch let an unsettled word earlier in the sentence hold a citation back
     /// for the whole sentence (the accented clip, 28 Nov 2026: "Psalm 82 verse 6" shown 6 to 10 s late).
-    static func holdingNumbers(_ words: [String], from start: Int, lastPass: [String]) -> [String] {
+    static func holdingNumbers(_ words: [String], from start: Int, lastPass: [String], whole: [Bool] = []) -> [String] {
         var heard = Set<String>()
         if lastPass.count > 1 { for i in 1..<lastPass.count { heard.insert(norm(lastPass[i - 1]) + " " + norm(lastPass[i])) } }
         for k in start..<words.count where isNumber(words[k]) {
+            // Heard whole by the audio's own clock: it shows at once, a pass sooner than agreement would allow.
+            if k < whole.count && whole[k] { continue }
             // A number with two words after it in this pass wasn't cut off by the end of the audio: it shows at once. Only one
             // at the very end waits for the next pass ("Psalm 82.2" read as the audio ended, "82, verse 6" a pass later).
             if words.count - k > 2 { continue }
@@ -166,6 +177,9 @@ public final class StreamPolicy {
     public func apply(_ segments: [Segment], at t: Double) -> Output {
         var out = Output()
         let words = segments.flatMap(\.words)
+        // Which words ended `numberMargin` before the window did: heard whole.
+        let windowEnd = t - bufferStart
+        let whole: [Bool] = segments.flatMap { s in s.ends.map { $0.map { windowEnd - $0 >= Self.numberMargin } } ?? Array(repeating: false, count: s.words.count) }
         let lastPass = previous ?? []
         var agree = 0
         if let prev = previous {
@@ -195,15 +209,17 @@ public final class StreamPolicy {
             }
         }
         var current = words
+        var currentWhole = whole
         if let c = cutAt, c > 0.5, sentenceEnd || t - bufferStart > Self.cutAfter {
             bufferStart += c
             confirmed = Array(confirmed.dropFirst(cutWords))
             current = Array(words.dropFirst(cutWords))
+            currentWhole = Array(whole.dropFirst(cutWords))
             doneInBuffer -= cutWords
             out.cutWords = cutWords
         }
         previous = current
-        let tail = Self.holdingNumbers(current, from: min(doneInBuffer, current.count), lastPass: lastPass)
+        let tail = Self.holdingNumbers(current, from: min(doneInBuffer, current.count), lastPass: lastPass, whole: currentWhole)
         var shown = (utterance + tail).joined(separator: " ")
         // Steady text: a pass that only stops short of what is on screen takes nothing back (Whisper's last words flicker
         // from pass to pass). A different word, or a finished sentence, still replaces it.
