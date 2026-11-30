@@ -215,12 +215,13 @@ async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
     Json(json!({ "ok": true, "results": results }))
 }
 
-/// POST /api/songs/in-pack {ids}: which songs found online the worship pack holds (song_lookup.js offers only those).
+/// POST /api/songs/in-pack {songs: [{id, title}]}: which songs found online the worship pack holds (song_lookup.js offers only those).
 /// `pack: false` when there is none, and then nothing is left out.
 async fn songs_in_pack(Json(b): Json<Value>) -> Json<Value> {
-    let ids: Vec<&str> = b["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).take(200).collect()).unwrap_or_default();
+    // {songs: [{id, title}]}; each held when the pack has that recording or a song of that title.
+    let songs: Vec<(&str, &str)> = b["songs"].as_array().map(|a| a.iter().take(200).map(|x| (x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
     match crate::detect::song_pack() {
-        Some(p) if p.song_count() > 0 => Json(json!({ "ok": true, "pack": true, "held": p.holds(&ids) })),
+        Some(p) if p.song_count() > 0 => Json(json!({ "ok": true, "pack": true, "held": p.holds(&songs) })),
         _ => Json(json!({ "ok": true, "pack": false })),
     }
 }
