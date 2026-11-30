@@ -27,6 +27,7 @@ pub mod interpretation;
 mod clock;
 mod learned;
 mod lab;
+mod lab_qwen3;
 mod library;
 mod media;
 mod inbox;

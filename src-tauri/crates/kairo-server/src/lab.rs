@@ -49,7 +49,7 @@ fn folders() -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().join("tokens.txt").is_file() || (crate::offline::coreml() && coreml(&e.path())))
+        .filter(|e| e.path().join("tokens.txt").is_file() || qwen3(&e.path()) || (crate::offline::coreml() && coreml(&e.path())))
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     out.sort();
@@ -62,8 +62,16 @@ pub fn coreml(model: &std::path::Path) -> bool {
     model.join("encoder.mlmodelc").is_dir() && std::fs::read_to_string(model.join("metadata.json")).is_ok_and(|m| m.contains("\"prompt_dictionary\""))
 }
 
+/// A folder holds Qwen3-ASR as sherpa-onnx exports it (an offline model, run in short pieces by lab_qwen3.rs).
+pub fn qwen3(model: &std::path::Path) -> bool {
+    model.join("conv_frontend.onnx").is_file() && model.join("tokenizer").is_dir()
+}
+
 /// What the menu calls a folder: a Core ML bundle by its chunk size ("Nemotron 3.5, 1120 ms, Neural Engine"), others by name.
 fn label(name: &str) -> String {
+    if dir().is_some_and(|d| qwen3(&d.join(name))) {
+        return "Qwen3-ASR 0.6B (ONNX, speech and songs)".into();
+    }
     let Some(d) = dir().map(|d| d.join(name)).filter(|d| coreml(d)) else { return name.to_string() };
     let meta: Value = std::fs::read(d.join("metadata.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let ms = meta["chunk_ms"].as_u64().or_else(|| meta["chunk_mel_frames"].as_u64().map(|f| f * 10)).unwrap_or(0);

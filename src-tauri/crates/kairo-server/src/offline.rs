@@ -1283,36 +1283,18 @@ fn above_normal_unthrottled() {
     }
 }
 
-fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
-    use std::io::{Read, Write};
-    // Live speech goes before a browser tab or video player on a busy media machine (a YouTube
-    // tab at 78% CPU had it skipping speech, 2026-10-26). Set before the model loads: the
-    // runtime's threads, and the reader below, inherit it. Not user-interactive: that is the UI's.
-    #[cfg(target_os = "macos")]
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
-    }
-    #[cfg(windows)]
-    above_normal_unthrottled();
-    let mut decoding = Decoding::live();
-    let mut song = SongDecoding::default();
-    let rec = match recognizer(dir, &decoding) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("[Offline] {e}");
-            return 2;
-        }
-    };
-    let out = std::io::stdout();
-    let say = |line: String| {
-        let mut o = out.lock();
-        let _ = writeln!(o, "K1 {line}");
-        let _ = o.flush();
-    };
-    say("ready".into());
-    // Each chunk with when it arrived (for the catch-up rule). `gone`: the server closed our
-    // input (stopped listening, or the server itself went): no one is listening any more, so
-    // nothing still queued is decoded (it used to decode minutes of backlog for no one).
+/// What the server sends the worker: each chunk with when it arrived (for the catch-up rule), and what it says about
+/// singing and music. `gone`: the server closed our input (stopped listening, or the server itself went): no one is
+/// listening any more, so nothing still queued is decoded (it used to decode minutes of backlog for no one).
+pub(crate) struct Input {
+    pub(crate) rx: std::sync::mpsc::Receiver<Option<(Instant, Vec<u8>)>>,
+    pub(crate) gone: Arc<AtomicBool>,
+    pub(crate) singing: Arc<AtomicBool>,
+    pub(crate) music: Arc<AtomicBool>,
+}
+
+pub(crate) fn read_input() -> Input {
+    use std::io::Read;
     let (tx, rx) = std::sync::mpsc::channel::<Option<(Instant, Vec<u8>)>>();
     let gone = Arc::new(AtomicBool::new(false));
     let gone_reader = gone.clone();
@@ -1353,6 +1335,40 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
             }
         }
     });
+    Input { rx, gone, singing, music }
+}
+
+fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
+    use std::io::Write;
+    // Live speech goes before a browser tab or video player on a busy media machine (a YouTube
+    // tab at 78% CPU had it skipping speech, 2026-10-26). Set before the model loads: the
+    // runtime's threads, and the reader below, inherit it. Not user-interactive: that is the UI's.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+    }
+    #[cfg(windows)]
+    above_normal_unthrottled();
+    if crate::lab::qwen3(dir) {
+        return crate::lab_qwen3::run(dir);
+    }
+    let mut decoding = Decoding::live();
+    let mut song = SongDecoding::default();
+    let rec = match recognizer(dir, &decoding) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[Offline] {e}");
+            return 2;
+        }
+    };
+    let out = std::io::stdout();
+    let say = |line: String| {
+        let mut o = out.lock();
+        let _ = writeln!(o, "K1 {line}");
+        let _ = o.flush();
+    };
+    say("ready".into());
+    let Input { rx, gone, singing, music } = read_input();
     eprintln!("[Offline] Decoding: {}", if decoding.beam { "beam search with the book names" } else { "greedy" });
     let mut heard = Transcriber::new(rec, language.clone());
     let emit = |h: Heard| {
