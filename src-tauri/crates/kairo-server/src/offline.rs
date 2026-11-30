@@ -1605,7 +1605,8 @@ fn supervise(
                 }
                 crate::audio_stats::STATS.engine_frames.fetch_add(1, Ordering::Relaxed);
                 // Music without words (a band playing, singing heard) is sound an engine rightly says nothing to.
-                if crate::music::SINGING.load(Ordering::Relaxed) { unanswered_ms = 0 } else { unanswered_ms += sound_ms(&chunk) }
+                let music = crate::music::SINGING.load(Ordering::Relaxed) || crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
+                if music { unanswered_ms = 0 } else { unanswered_ms += sound_ms(&chunk) }
                 recent.push_back(chunk);
                 if recent.len() > REPLAY_FRAMES {
                     recent.pop_front();
