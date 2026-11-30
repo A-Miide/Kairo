@@ -1649,6 +1649,10 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 /* An output's link for OBS (app_outputs.js appendObsLinkSection), above Remove. */
 .outputs-obs-link { margin: 18px 0 14px; }
 .outputs-obs-link .setting-hint { margin-top: 4px; }
+.outputs-obs-link .outputs-detail-inline-row { margin-top: 8px; }
+/* The OBS entry's second choice, under the link. */
+.outputs-obs-words { border-top: 1px solid var(--border); padding-top: 14px; }
+.outputs-obs-words .setting-group { margin-bottom: 10px; }
 .display-output-row {
   display: grid;
   grid-template-columns: 1fr 1fr 1.3fr auto auto;
