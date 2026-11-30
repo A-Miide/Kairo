@@ -2,7 +2,8 @@
 
 // ── Listening / Audio ──────────────────────────────────────────────────────
 listenBtn?.addEventListener('click', async () => {
-  if (isListening) {
+  // While connecting (a model loading) the button stops too: the start is given up.
+  if (isListening || _startingListening) {
     await stopListening();
   } else {
     await startListening();
@@ -402,9 +403,11 @@ function teardownCaptureGraph(g) {
 // This window is starting a session itself (it knows what it is capturing): the "connected"
 // message that arrives mid-start must not trigger resumeCaptureIfNeeded (for a reloaded window).
 let _startingListening = false;
+let _startCancelled = false;   // Stop pressed while connecting
 async function startListening() {
   if (isListening || _startingListening) return;
   _startingListening = true;
+  _startCancelled = false;
   try { await startListeningInner(); } finally { _startingListening = false; }
 }
 async function startListeningInner() {
@@ -459,6 +462,10 @@ async function startListeningInner() {
       body: JSON.stringify({ engine: serverEngine, ...(wantNative !== null ? { nativeInput: wantNative } : {}) }),
     });
     const d = await r.json();
+    if (d.cancelled || _startCancelled) {
+      stopAudioCapture();
+      return;
+    }
     if (d.error) {
       stopAudioCapture();
       // toast() is a permanent no-op in this app (see its own comment) — this
@@ -601,6 +608,7 @@ async function resumeCaptureIfNeeded() {
 }
 
 async function stopListening() {
+  if (_startingListening) _startCancelled = true;
   await fetch(`${SERVER}/api/stop-listening`, { method: 'POST' }).catch(err => console.warn('[KAIRO] stop-listening request failed:', err.message));
   stopAudioCapture();
   clearInterval(elapsedInterval); elapsedInterval = null;
