@@ -475,6 +475,22 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 
 
 /// Waits for a started engine's model to load: the engine, or why it didn't.
+/// Stop pressed while a start was still loading its model (routes.rs stop_listening): the load is given up within a moment
+/// instead of Stop waiting for it. Cleared by the next start.
+static START_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub fn begin_start() {
+    START_CANCELLED.store(false, Ordering::SeqCst);
+}
+
+pub fn cancel_start() {
+    START_CANCELLED.store(true, Ordering::SeqCst);
+}
+
+pub fn start_cancelled() -> bool {
+    START_CANCELLED.load(Ordering::SeqCst)
+}
+
 fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker, String> {
     let deadline = Instant::now() + START_WAIT;
     loop {
@@ -486,7 +502,7 @@ fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker
                 let _ = child.wait();
                 return Err("the offline model could not be loaded".to_string());
             }
-            _ if stopping.load(Ordering::SeqCst) || Instant::now() > deadline => {
+            _ if stopping.load(Ordering::SeqCst) || start_cancelled() || Instant::now() > deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("the engine didn't start in time".to_string());
@@ -961,6 +977,7 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     if let Some((exe, wdir)) = pick_whisper(&app, model) {
         match launch(&app, &detector, wdir.clone(), language.clone(), Some(exe), WHISPER_START_WAIT, true, model).await {
             Ok(session) => return Ok(session),
+            Err(e) if start_cancelled() => return Err(e),
             Err(e) => {
                 eprintln!("[Offline] Whisper turbo didn't start ({e}): listening with Nemotron, and preparing Whisper again.");
                 set_whisper_state(&app, "preparing");
@@ -1056,6 +1073,9 @@ async fn launch(
         .unwrap_or_else(|e| Err(e.to_string()));
     if let Err(e) = started {
         stop.store(true, Ordering::SeqCst);
+        if start_cancelled() {
+            return Err(json!({ "cancelled": true }));
+        }
         if whisper {
             // The caller listens with Nemotron instead: no error to the screens.
             return Err(json!({ "error": e }));
