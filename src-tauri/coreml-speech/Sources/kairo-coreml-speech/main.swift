@@ -38,8 +38,8 @@ let stallSecs = 0.8
 /// BLANK_PENALTY; FluidAudio patched for it, patches/fluidaudio-blank-penalty.patch and
 /// fluidaudio-multilingual-blank-penalty.patch). Without it this recogniser heard a short word after a pause as silence
 /// ("in Psalm eighty two verse six" came out "in eighty two verse six", 19 Nov 2026), and next to nothing of a song.
-/// The song one is swapped in after `songDecodingAfterSecs` of music and out after as long without, so preaching
-/// keeps the speech one. Measured with offline-transcribe (30 Nov 2026), song words of 3 min of sung worship (clean /
+/// The song one is swapped in after `songDecodingOnAfterSecs` of music or singing (a song's first lines matter most for
+/// naming it) and out after `songDecodingOffAfterSecs` without, so preaching keeps the speech one. Measured with offline-transcribe (30 Nov 2026), song words of 3 min of sung worship (clean /
 /// clipped like the church's feed) and a 6-minute sermon window (Enough is Enough):
 ///   English model: speech 1.0 (20 Nov: words lost 423 -> 279, same verses, 1 wrong send); songs 2.5: 133 -> 157 clean,
 ///     105 -> 180 clipped, stray words in proportion (3.5 heard more but strayed more).
@@ -49,15 +49,16 @@ func penalties(multilingual: Bool) -> (speech: Float, song: Float) {
     (penaltyFromEnvironment("KAIRO_BLANK_PENALTY") ?? (multilingual ? 1.5 : 1.0),
      penaltyFromEnvironment("KAIRO_SONG_BLANK_PENALTY") ?? (multilingual ? 3.5 : 2.5))
 }
-let songDecodingAfterSecs = 8.0
+let songDecodingOnAfterSecs = 3.0
+let songDecodingOffAfterSecs = 8.0
 
 /// A penalty set for a measuring run (offline-transcribe), else nil.
 func penaltyFromEnvironment(_ name: String) -> Float? {
     ProcessInfo.processInfo.environment[name].flatMap(Float.init)
 }
 
-/// Whether the engine decodes for a song (offline.rs SongDecoding): music heard for a while turns it on, its absence for
-/// as long turns it off.
+/// Whether the engine decodes for a song (offline.rs SongDecoding): music heard for a moment turns it on, its absence
+/// for a while turns it off.
 struct SongDecoding {
     var on = false
     var otherFor = 0.0
@@ -69,7 +70,7 @@ struct SongDecoding {
             return nil
         }
         otherFor += secs
-        if otherFor < songDecodingAfterSecs { return nil }
+        if otherFor < (music ? songDecodingOnAfterSecs : songDecodingOffAfterSecs) { return nil }
         on = music
         otherFor = 0
         return music
@@ -719,7 +720,7 @@ func run() async -> Int32 {
             if ended { return 0 }
             continue
         }
-        if let on = song.chunk(music: inbox.music, secs: Double(samples.count) / sampleRate) {
+        if let on = song.chunk(music: inbox.music || sung, secs: Double(samples.count) / sampleRate) {
             await engine.setBlankPenalty(on ? engine.blankPenalties.song : engine.blankPenalties.speech)
             FileHandle.standardError.write("[Offline] decoding for \(on ? "a song" : "speech")\n".data(using: .utf8)!)
         }
