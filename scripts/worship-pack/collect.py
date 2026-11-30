@@ -4,7 +4,7 @@ one polite request at a time, resumable. Keeps tracks whose lyrics read as worsh
   collect.py <artists.txt> <out.jsonl>            songs of each artist
   collect.py <titles.txt> <out.jsonl> --titles    one recording of each listed song: for hymns, which many artists record
 
-An artist line is "Name" or "Name|es". A title line is "Title" or "Title = Other title or first line"; "#" starts a comment.
+An artist line is "Name" or "Name|es" (a key of WORDS_BY: its search words). A title line is "Title" or "Title = Other title or first line"; "#" starts a comment.
 Where other songs share the title, "Title ~ words from the hymn" keeps only recordings whose lyrics hold those words."""
 import json, os, re, sys, time, urllib.parse, urllib.request, urllib.error
 import unicodedata
@@ -19,9 +19,27 @@ WORSHIP = set(('god lord jesus christ holy spirit praise worship glory grace mer
 HYMN = set(('soul sin sins redeemed redeem redemption calvary zion pray prayer bless blessing eternal everlasting angels gospel saved save '
     'shepherd crown guide trust rejoice rejoicing thee thou thy thine shall sinner sinners saint saints pardon mercies precious master '
     'crucified calvary tomb risen christian').split())
+# Words of African gospel: names of God and praise in Nigerian, Ghanaian, East and Southern African and Congolese languages, and the
+# English its songs lean on. Counted only for an artist listed under one of those keys, so other artist searches are unchanged.
+AFRICA = set(('reign reigns reigning worthy mighty miracle miracles testimony wonder wonders adore exalt exalted magnify covenant anointing thank thanks '
+    'adonai elohim shaddai kadosh ancient zion '
+    'chukwu chukwuoma ekele imela nara ebube eze otuto idinma olisa osanobua oghene abasi '
+    'olodumare eledumare eleda adupe ope mimo kabiyesi '
+    'onyankopon awurade agya yesu nhyira ayeyi nyongmo '
+    'asante hosana yahwe mfalme baraka utukufu '
+    'siyabonga bonga uyingcwele inkosi umoya '
+    'nzambe nkolo mokonzi yawe lokumu matondi').split())
+AFRICAN = {'af', 'yo', 'ig', 'gh', 'sw', 'za', 'cd'}
 def strip_accents(t): return ''.join(c for c in unicodedata.normalize('NFD', t) if unicodedata.category(c) != 'Mn')
 WORDS_BY = {
     'en': ['', 'holy', 'jesus', 'lord', 'god', 'praise', 'glory', 'king', 'grace', 'name', 'worship', 'hallelujah', 'spirit', 'love', 'faithful', 'blessed', 'heaven'],
+    # African artists: a search returns 20, so more of the words their titles are made of
+    'af': ['', 'jesus', 'god', 'lord', 'holy', 'praise', 'worship', 'glory', 'king', 'great', 'you', 'my', 'the', 'na', 'baba', 'yahweh', 'live', 'ft'],
+    'gh': ['', 'jesus', 'god', 'lord', 'praise', 'worship', 'glory', 'you', 'my', 'the', 'live', 'ft', 'nyame', 'awurade', 'yesu', 'aseda', 'me', 'wo'],
+    'ig': ['', 'chukwu', 'chineke', 'jesus', 'god', 'praise', 'worship', 'you', 'my', 'nara', 'ekele', 'eze', 'onye', 'imela', 'live', 'ft'],
+    'sw': ['', 'mungu', 'yesu', 'bwana', 'baba', 'roho', 'sifa', 'neema', 'wewe', 'ni', 'wa', 'jesus', 'god', 'live', 'ft'],
+    'za': ['', 'jesu', 'nkosi', 'baba', 'thixo', 'modimo', 'jesus', 'god', 'lord', 'holy', 'worship', 'you', 'my', 'the', 'ngi', 'live'],
+    'cd': ['', 'yesu', 'nzambe', 'yahweh', 'jesus', 'dieu', 'seigneur', 'gloire', 'tu', 'mon', 'na', 'saint', 'live', 'ft'],
     'es': ['', 'dios', 'jesus', 'senor', 'santo', 'gloria', 'aleluya', 'amor', 'rey', 'alabanza', 'espiritu', 'fuego'],
     'pt': ['', 'deus', 'jesus', 'senhor', 'santo', 'gloria', 'aleluia', 'amor', 'rei', 'louvor', 'espirito', 'fogo'],
     'fr': ['', 'dieu', 'jesus', 'seigneur', 'saint', 'gloire', 'alleluia', 'amour', 'roi', 'louange', 'esprit'],
@@ -86,7 +104,7 @@ def collect_artists(path, OUT, done, dn):
             for r in data:
                 if not usable(r): continue
                 ws = set(words_of(r['plainLyrics']))
-                if worship_count(ws) < 3: continue
+                if worship_count(ws, WORSHIP | AFRICA if lang in AFRICAN else WORSHIP) < 3: continue
                 nt = norm_title(r['trackName'], r.get('artistName') or '')
                 if not nt: continue
                 if any(jacc(ws, other) > 0.5 for other in songs.get(nt, [])): continue

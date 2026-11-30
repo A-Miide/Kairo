@@ -15,6 +15,7 @@ pub fn router() -> Router<Shared> {
     Router::new()
         .route("/api/songs", get(songs).post(add_song))
         .route("/api/songs/find", post(find_songs))
+        .route("/api/songs/in-pack", post(songs_in_pack))
         .route("/api/songs/{id}", put(update_song).delete(remove_song))
         .route("/api/triggers", get(triggers).post(add_trigger))
         .route("/api/triggers/{id}", put(update_trigger).delete(remove_trigger))
@@ -212,6 +213,17 @@ async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
         .map(|m| json!({ "id": m.id, "title": m.title, "author": m.author, "score": m.score }))
         .collect();
     Json(json!({ "ok": true, "results": results }))
+}
+
+/// POST /api/songs/in-pack {songs: [{id, title}]}: which songs found online the worship pack holds (song_lookup.js offers only those).
+/// `pack: false` when there is none, and then nothing is left out.
+async fn songs_in_pack(Json(b): Json<Value>) -> Json<Value> {
+    // {songs: [{id, title}]}; each held when the pack has that recording or a song of that title.
+    let songs: Vec<(&str, &str)> = b["songs"].as_array().map(|a| a.iter().take(200).map(|x| (x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+    match crate::detect::song_pack() {
+        Some(p) if p.song_count() > 0 => Json(json!({ "ok": true, "pack": true, "held": p.holds(&songs) })),
+        _ => Json(json!({ "ok": true, "pack": false })),
+    }
 }
 
 async fn update_song(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
