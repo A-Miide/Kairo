@@ -526,6 +526,11 @@ function onSongHeard(msg) {
   for (const m of msg.offers || []) {
     if (live && live.type === 'song' && sameTitle(live.title, m.title)) continue;   // it is on screen already
     const inList = playlistSong(m.title);
+    // The same song by several artists: one card listing each recording, the church's own first, to pick the one it sings.
+    if (!inList && (m.versions || []).length > 1) {
+      offerVersions(m, pool, lastFinalText);
+      continue;
+    }
     if (m.source === 'pack') {
       if (inList) continue;   // held already: the library's own path offers it
       offerPackMatch(m, lastFinalText);
@@ -575,6 +580,24 @@ async function lrclibLyricsById(packId) {
   if (!r.ok) throw new Error(`lyrics ${r.status}`);
   return (await r.json()).plainLyrics || '';
 }
+function offerVersions(m, pool, heard) {
+  const versions = m.versions.map((v) => {
+    if (v.source === 'library') {
+      const song = pool.find((h) => h.id === v.id);
+      return song && { artist: v.author || song.author || '', online: false, add: () => addHymnToPlaylist(song) };
+    }
+    return {
+      artist: v.author || '', online: true,
+      add: async (andSend) => {
+        const lyrics = await lrclibLyricsById(v.id);
+        if (!lyrics.trim()) throw new Error('no lyrics');
+        return addFoundSong(v.title, v.author || '', lyrics, andSend);
+      },
+    };
+  }).filter(Boolean);
+  window.KairoSongOffer?.({ title: m.title, line: m.line || `“${String(heard).replace(/\s+/g, ' ').trim().slice(0, 90)}”`, lines: m.lines, versions });
+}
+
 function offerPackMatch(m, heard) {
   const title = m.title, artist = m.author || '';
   window.KairoSongOffer?.({

@@ -8475,6 +8475,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .cand-card .cand-send.cand-primary { background: var(--brand) !important; color: #fff !important; border-color: var(--brand) !important; padding: 5px 0; }
 .cand-card .cand-send.cand-primary:hover { background: var(--brand-hover) !important; border-color: var(--brand-hover) !important; }
 .cand-card .cand-send { padding: 5px 0; }
+/* A song by several artists: one row per recording, the artist, where it is from, and its own Add. */
+.cand-versions { display: flex; flex-direction: column; gap: 4px; }
+.cand-version { display: flex; align-items: center; gap: 6px; }
+.cand-version-artist { flex: 1; min-width: 0; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cand-card .cand-version .cand-send { flex: none; padding: 3px 10px; }
 .svc-web-link { display: block; text-decoration: none; color: var(--text); cursor: pointer; }
 .svc-web-link:hover { color: var(--brand); }
 #mcp-status.is-on { color: var(--green); }
