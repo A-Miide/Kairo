@@ -178,10 +178,11 @@ function buildHymnRow(h) {
 const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 600;
 const onlineSearch = { query: '', state: 'idle', results: [], seq: 0, timer: null };
 
-// A typed line of a song's words ("anywhere your name is glorified") is found in the worship pack, an index of the lines of
-// thousands of worship songs kept by the server (no network for that part); the words of the few best are then fetched by id.
+// A typed line of a song's words ("anywhere your name is glorified"), or a song's title ("Oluwatosin"), is found in the worship
+// pack, an index of the lines and titles of thousands of worship songs kept by the server (no network for that part); the words of
+// the few best are then fetched by id.
 async function packSongsFor(q) {
-  if (q.split(/\s+/).length < 3) return [];
+  if (q.trim().length < 3) return [];
   try {
     const r = await fetchWithTimeout(`${SERVER}/api/songs/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q }) }, 6000);
     const hits = (await r.json()).results || [];
@@ -204,9 +205,10 @@ async function runOnlineSearch(q) {
     SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r; }).catch(() => { titleFailed = true; }),
   ]);
   if (seq !== onlineSearch.seq) return;
-  // The songs found by their words first, then the ones found by title that are not the same song.
-  const seen = new Set(fromPack.map((r) => window.KairoSongIdentify.normTitle(r.title)));
-  const results = [...fromPack, ...(byTitle || []).filter((r) => !seen.has(window.KairoSongIdentify.normTitle(r.title)))];
+  // The pack's songs first, then the ones found online that are not the same song (same title and artist: two songs can share a title).
+  const key = (r) => `${window.KairoSongIdentify.normTitle(r.title)}|${String(r.author || '').trim().toLowerCase()}`;
+  const seen = new Set(fromPack.map(key));
+  const results = [...fromPack, ...(byTitle || []).filter((r) => !seen.has(key(r)))];
   onlineSearch.results = results;
   onlineSearch.state = titleFailed && !results.length ? 'error' : 'done';
   renderHymnList(hymnListQuery);
