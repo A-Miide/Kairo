@@ -189,7 +189,9 @@ func run() async -> Int32 {
     reader.qualityOfService = .userInitiated
     reader.start()
 
-    let policy = StreamPolicy()
+    // The model's window (30 s as published; Kairo's shortened encoder reads 15 s, so a pass costs about half).
+    let policy = StreamPolicy(window: Double(pipe.featureExtractor.windowSamples ?? 480_000) / sampleRate)
+    note(String(format: "[Whisper] reading windows of %.0f s", Double(pipe.featureExtractor.windowSamples ?? 480_000) / sampleRate))
     /// The audio from the buffer's start on, and the sample count before it.
     var samples: [Float] = []
     var origin = 0
@@ -237,12 +239,14 @@ func run() async -> Int32 {
             let peak = window.reduce(Float(0)) { max($0, abs($1)) }
             var segments: [Segment] = []
             var words: [HeardWord] = []
+            var timings: TranscriptionTimings?
             let ran = policy.worthPass(audioEnd: audioEnd, peak: peak)
             if ran {
                 let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: wordTimes, prefixTokens: prefixTokens(dropping: 0))
                 let started = Date()
                 do {
                     let result = try await pipe.transcribe(audioArray: window, decodeOptions: options)
+                    timings = result.first?.timings
                     (segments, words) = heard(result.first?.segments ?? [], tokenizer: pipe.tokenizer, special: special)
                     // Shorter than the last pass although more audio came, or stopped well before the audio while the preacher
                     // went on: words were dropped. Once more from a prefix four words shorter, keeping whichever has more words.
@@ -278,6 +282,9 @@ func run() async -> Int32 {
                 // KAIRO_WHISPER_TRACE=1 (measuring): every pass, its window, prefix length and the words it came back with.
                 if trace {
                     note(String(format: "[pass] t=%.1f window=%.1fs prefix=%d words=%d: %@", audioEnd, Double(window.count) / sampleRate, policy.confirmed.count, words.count, words.suffix(14).map(\.text).joined(separator: " ")))
+                    if let tm = timings {
+                        note(String(format: "[time] total %.2f mel %.2f encode %.2f prefill %.2f decode %.2f (%d tokens) words %.2f fallback %.2f", Date().timeIntervalSince(started), tm.logmels, tm.encoding, tm.prefill, tm.decodingLoop, Int(tm.totalDecodingLoops), tm.decodingWordTimestamps, tm.decodingFallback))
+                    }
                 }
             }
             let before = policy.bufferStart

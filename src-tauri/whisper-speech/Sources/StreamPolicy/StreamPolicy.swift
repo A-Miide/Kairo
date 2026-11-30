@@ -5,7 +5,7 @@
 // words are fed back as the decoder's forced prefix, so the next pass cannot rewrite them (this is what removed the
 // rewriting that sent wrong verses). A chapter or verse number is held back from the tail until two passes agree on it:
 // Whisper's first read of a number is often cut off mid-word and corrected a pass later ("Psalm 82.2" then "82, verse 6").
-// The buffer is cut after a finished sentence, or once it has run `cutAfter` seconds.
+// The buffer is cut after a finished sentence, or once it has run `cutAfter` seconds (both follow the model's window).
 //
 // Tuned and measured with the replay tool and the acceptance check (docs/ENGINE_ACCEPTANCE.md); the constants are from
 // those runs, not guesses.
@@ -41,12 +41,13 @@ public final class StreamPolicy {
     /// nearer the end may be cut off mid-word ("Psalm 82.2" for "82, verse 6") and waits for a second pass to agree.
     /// KAIRO_WHISPER_NUMBER_MARGIN overrides it for measuring.
     public static let numberMargin = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_NUMBER_MARGIN"] ?? "") ?? 0.6
-    /// A buffer this long confirms all but its last segment, agreed or not.
-    public static let maxBuffer = 14.0
+    /// A buffer this long confirms all but its last segment, agreed or not…
+    public let maxBuffer: Double
     /// …and is cut at the last confirmed segment even without a sentence end.
-    public static let cutAfter = 14.0
-    /// Whisper hears 30 s at most: a buffer this long is finished and started over.
-    public static let hardCut = 25.0
+    public let cutAfter: Double
+    /// The model hears `window` seconds at most (30 for Whisper as published, 15 for Kairo's shortened encoder): a buffer
+    /// this long is finished and started over.
+    public let hardCut: Double
     /// With nothing new this long, what was heard is a finished sentence.
     public static let quietFinal = 2.5
     /// The least audio a pass reads (seconds). Whisper invents words on very short stretches ("I don't know."), and two passes
@@ -95,7 +96,12 @@ public final class StreamPolicy {
     /// Words that stop changing while speech goes on are a stalled pass, not a finished sentence.
     public var speaking = false
 
-    public init() {}
+    /// `window`: the seconds of audio the model reads at once.
+    public init(window: Double = 30) {
+        hardCut = min(25, window - 1)
+        maxBuffer = min(14, window - 3)
+        cutAfter = maxBuffer
+    }
 
     public var prefix: String { confirmed.joined(separator: " ") }
 
@@ -185,7 +191,7 @@ public final class StreamPolicy {
         if let prev = previous {
             while agree < words.count && agree < prev.count && Self.norm(words[agree]) == Self.norm(prev[agree]) { agree += 1 }
         }
-        if t - bufferStart > Self.maxBuffer && segments.count >= 2 {
+        if t - bufferStart > maxBuffer && segments.count >= 2 {
             agree = max(agree, segments.dropLast().reduce(0) { $0 + $1.words.count })
         }
         if agree > doneInBuffer {
@@ -210,7 +216,7 @@ public final class StreamPolicy {
         }
         var current = words
         var currentWhole = whole
-        if let c = cutAt, c > 0.5, sentenceEnd || t - bufferStart > Self.cutAfter {
+        if let c = cutAt, c > 0.5, sentenceEnd || t - bufferStart > cutAfter {
             bufferStart += c
             confirmed = Array(confirmed.dropFirst(cutWords))
             current = Array(words.dropFirst(cutWords))
@@ -232,13 +238,13 @@ public final class StreamPolicy {
             if !shown.isEmpty { out.interim = shown }
         }
         // A buffer that has run to Whisper's limit, or a long quiet: what was heard is finished, and the stream starts afresh.
-        if t - bufferStart > Self.hardCut || (!utterance.isEmpty && t - lastChange >= Self.quietFinal && !speaking) {
+        if t - bufferStart > hardCut || (!utterance.isEmpty && t - lastChange >= Self.quietFinal && !speaking) {
             let rest = (utterance + current.dropFirst(min(doneInBuffer, current.count))).joined(separator: " ")
             if !rest.isEmpty { out.finals.append(rest) }
             // After a quiet the stream starts again where the words stopped changing, not now: when the model stops
             // short while the preacher goes on ("…the angels of God" then four seconds of speech lost, Begg 2026-11-28),
             // that audio is read afresh. A hard cut has read to its end, so it starts at now.
-            let quiet = t - bufferStart <= Self.hardCut
+            let quiet = t - bufferStart <= hardCut
             restart(at: quiet ? max(bufferStart, lastChange) : t)
             if quiet { lastChange = t }
         }
