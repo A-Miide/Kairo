@@ -202,20 +202,13 @@ renderOscSettings();
     renderMcp();
   });
 
-  async function copyText(text) {
-    const cm = window.__TAURI__?.clipboardManager;
-    if (cm?.writeText) {
-      try { return await cm.writeText(text); } catch (err) { kairoLogFailure('clipboard-write-failed')(err); }
-    }
-    return navigator.clipboard.writeText(text);
-  }
   async function copySetup(command) {
     const note = $('mcp-copy-note');
     try {
       const r = await fetch(`${SERVER}/api/mcp/client-config`);
       const d = await r.json();
       if (!r.ok || d.error) throw new Error(kairoErrorText(d, 'The setup couldn’t be read.'));
-      await copyText(command ? d.claudeCodeCommand : JSON.stringify(d.claudeDesktop, null, 2));
+      await kairoCopyText(command ? d.claudeCodeCommand : JSON.stringify(d.claudeDesktop, null, 2));
       if (note) note.textContent = command ? 'Copied. Run it in a terminal.' : 'Copied. Paste it into the assistant’s settings, then restart it.';
     } catch (err) {
       kairoLogFailure('mcp-copy-failed')(err);

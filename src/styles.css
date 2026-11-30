@@ -1646,6 +1646,9 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   line-height: 1;
 }
 .display-output-del:disabled { opacity: 0.35; cursor: not-allowed; }
+/* An output's link for OBS (app_outputs.js appendObsLinkSection), above Remove. */
+.outputs-obs-link { margin: 18px 0 14px; }
+.outputs-obs-link .setting-hint { margin-top: 4px; }
 .display-output-row {
   display: grid;
   grid-template-columns: 1fr 1fr 1.3fr auto auto;

@@ -1304,6 +1304,7 @@ function renderDisplayDetail(host, o) {
     host.appendChild(fitRow(o.id));
   }
   appendOutputLayersSection(host, o.id);
+  appendObsLinkSection(host, o.id);
 
   // The last Monitor is the basic one (see seedMonitorOutput): it stays.
   if (!o.primary && !(o.monitor && monitorOutputs().length <= 1)) {
@@ -1571,7 +1572,7 @@ function renderNativeOutputDetail(host, o) {
   host.appendChild(fitRow(o.id));
 
   appendOutputLayersSection(host, o.id);
-
+  appendObsLinkSection(host, o.id);
 
   const del = document.createElement('button');
   del.type = 'button';
@@ -2544,6 +2545,67 @@ function buildLayerChecksRow(outputId, map) {
 // Was copy-pasted (identical 4 lines + identical comment) between
 // renderDisplayDetail and renderNativeOutputDetail — one helper instead,
 // called from both.
+// A link for OBS: its Browser Source shows this output, with no plugin or password. The link keeps
+// working after Kairo restarts; Reset link makes a new one and the old one stops (kairo-server
+// output_links.rs).
+function appendObsLinkSection(host, outputId) {
+  const section = document.createElement('div');
+  section.className = 'outputs-obs-link';
+  section.dataset.unnumbered = '';   // part of this output's panel, not a step of the page
+  const head = document.createElement('div');
+  head.className = 'settings-section-head';
+  const label = document.createElement('div');
+  label.className = 'settings-section-label';
+  label.textContent = 'OBS';
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'modal-btn secondary';
+  reset.textContent = 'Reset link';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'modal-btn primary';
+  copy.textContent = 'Copy link for OBS';
+  head.append(label, reset, copy);
+  const hint = document.createElement('p');
+  hint.className = 'setting-hint';
+  hint.textContent = 'In OBS: + → Browser → paste the link. Set the size to 1920 × 1080.';
+  const note = document.createElement('p');
+  note.className = 'setting-hint';
+  note.setAttribute('role', 'status');
+  note.hidden = true;
+  const say = (text) => { note.textContent = text; note.hidden = !text; };
+  section.append(head, hint, note);
+  host.appendChild(section);
+
+  const linkFrom = async (res) => {
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.url) throw new Error(kairoErrorText(body, `HTTP ${res.status}`));
+    return body.url;
+  };
+  copy.addEventListener('click', async () => {
+    copy.disabled = true;
+    try {
+      await kairoCopyText(await linkFrom(await fetch(`${SERVER}/api/output-link?output=${encodeURIComponent(outputId)}`)));
+      say('Link copied.');
+    } catch (err) {
+      kairoLogFailure('obs-link-copy-failed', { output: outputId })(err);
+      say('The link couldn’t be copied. Try again.');
+    } finally { copy.disabled = false; }
+  });
+  reset.addEventListener('click', async () => {
+    const ok = await confirmDialog('OBS stops showing this output until you paste the new link.', { title: 'Reset link', confirmLabel: 'Reset link' });
+    if (!ok) return;
+    reset.disabled = true;
+    try {
+      await kairoCopyText(await linkFrom(await fetch(`${SERVER}/api/output-link/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output: outputId }) })));
+      say('New link copied. Paste it into OBS.');
+    } catch (err) {
+      kairoLogFailure('obs-link-reset-failed', { output: outputId })(err);
+      say('The link couldn’t be reset. Try again.');
+    } finally { reset.disabled = false; }
+  });
+}
+
 function appendOutputLayersSection(host, outputId, map) {
   // What an output shows is set once, in Output Control below; a second copy of the
   // same switches here is what made the two read as different settings.

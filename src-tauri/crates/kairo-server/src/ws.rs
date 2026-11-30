@@ -5,29 +5,83 @@
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::Extension;
+use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 
-use crate::{query_param, token_from, Shared};
+use crate::output_links::Access;
+use crate::{query_param, Shared};
 
-/// `/`: the UI's page, or the WebSocket when it's an upgrade.
-pub async fn root(State(app): State<Shared>, uri: Uri, headers: HeaderMap, ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
+/// `/`: the UI's page, or the WebSocket when it's an upgrade. Who may open the socket is the auth
+/// guard's to decide (lib.rs `auth`); what it let through is on the request. A link for OBS gets
+/// a read-only socket carrying only what its output page draws.
+pub async fn root(State(app): State<Shared>, uri: Uri, access: Option<Extension<Access>>, ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
     let Ok(ws) = ws else {
         return crate::routes::index(&app).await;
     };
-    if app.cfg.auth_required() && token_from(&headers, &uri).as_deref() != Some(app.cfg.token.as_str()) {
-        return crate::util::error(StatusCode::UNAUTHORIZED, "unauthorized", "This connection needs Kairo's access token.");
-    }
+    let view = match access.map(|Extension(a)| a) {
+        Some(Access::Full) => None,
+        Some(Access::View(output)) => Some((query_param(uri.query().unwrap_or(""), "view").unwrap_or_default(), output)),
+        None => return crate::util::error(StatusCode::UNAUTHORIZED, "unauthorized", "This connection needs Kairo's access token."),
+    };
     let audio_only = query_param(uri.query().unwrap_or(""), "audio").as_deref() == Some("1");
     ws.on_upgrade(move |socket| async move {
-        if audio_only {
-            audio(app, socket).await
-        } else {
-            client(app, socket).await
+        match view {
+            Some((key, output)) => viewer(app, socket, key, output).await,
+            None if audio_only => audio(app, socket).await,
+            None => client(app, socket).await,
         }
     })
+}
+
+/// A link for OBS: what is on screen now, then every message the output page draws, until the
+/// link is reset or its output removed. Nothing it sends is read.
+async fn viewer(app: Shared, socket: WebSocket, key: String, output: String) {
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = app.hub.subscribe();
+    let catch_up = |app: Shared| async move {
+        let animation = app.settings.get("outputAnimation").await.unwrap_or_else(|| "cut".into());
+        let speed = app.settings.get("outputAnimationSpeed").await.unwrap_or_else(|| 1.into());
+        app.hub.catch_up(app.ready().is_some(), animation, speed).into_iter().filter(|m| crate::output_links::for_display(m)).collect::<Vec<_>>()
+    };
+    for m in catch_up(app.clone()).await {
+        if sink.send(Message::Text(m.into())).await.is_err() {
+            return;
+        }
+    }
+    let mut recheck = tokio::time::interval(std::time::Duration::from_secs(2));
+    loop {
+        tokio::select! {
+            got = rx.recv() => match got {
+                Ok(m) if crate::output_links::for_display(&m) => {
+                    if sink.send(Message::Text(m.into())).await.is_err() {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    for m in catch_up(app.clone()).await {
+                        if sink.send(Message::Text(m.into())).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(_) => return,
+            },
+            _ = recheck.tick() => {
+                if !crate::output_links::still_valid(&app, &key, &output).await {
+                    let _ = sink.send(Message::Close(None)).await;
+                    return;
+                }
+            }
+            incoming = stream.next() => match incoming {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
 }
 
 pub(crate) async fn forward_audio(app: &Shared, data: bytes::Bytes) {

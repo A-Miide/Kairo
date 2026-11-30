@@ -15,7 +15,7 @@ function page(href = 'http://127.0.0.1:7777/index.html') {
     __TAURI__: { core: { invoke: async () => 'tok-123' } },
   };
   window.parent = window;
-  const ctx = { window, location: new URL(href), URL, Headers, Request, setTimeout: () => 0, console };
+  const ctx = { window, location: new URL(href), URL, URLSearchParams, Headers, Request, setTimeout: () => 0, console };
   vm.runInNewContext(`${src}\nthis.loadAuthToken = loadAuthToken; this.authedWsUrl = authedWsUrl; this.authedMediaUrl = authedMediaUrl;`, ctx);
   return { ctx, window, sent };
 }
@@ -59,4 +59,18 @@ test('WebSocket and media addresses get the token only for Kairo\'s server', asy
   assert.equal(ctx.authedMediaUrl('http://127.0.0.1:8000/a.mp4'), 'http://127.0.0.1:8000/a.mp4');
   assert.equal(ctx.authedMediaUrl('https://cdn.example/a.mp4'), 'https://cdn.example/a.mp4');
   assert.equal(ctx.authedMediaUrl('blob:http://127.0.0.1:7777/x'), 'blob:http://127.0.0.1:7777/x');
+});
+
+test('a link for OBS sends its view key, never a token, and only to Kairo\'s server', async () => {
+  const key = 'a'.repeat(64);
+  const { ctx, window, sent } = page(`http://127.0.0.1:7777/display.html?output=display-2&view=${key}`);
+  await ctx.loadAuthToken(1, 0);
+  const q = `output=display-2&view=${key}`;
+  assert.equal(ctx.authedWsUrl('ws://127.0.0.1:7777'), `ws://127.0.0.1:7777?${q}`);
+  assert.equal(ctx.authedMediaUrl('/api/media/bin/file/clip.mp4'), `/api/media/bin/file/clip.mp4?${q}`);
+  assert.equal(ctx.authedMediaUrl(`/api/overlays?${q}`), `/api/overlays?${q}`, 'not added twice');
+  assert.equal(ctx.authedMediaUrl('https://cdn.example/clip.mp4'), 'https://cdn.example/clip.mp4');
+  assert.equal(window.kairoAuthToken(), '', 'no token is asked for');
+  window.kairoLog('x', {});
+  assert.equal(sent.length, 0, 'it writes nothing to Kairo\'s log');
 });
