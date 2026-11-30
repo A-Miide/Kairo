@@ -23,6 +23,7 @@ use windows::Win32::Media::Audio::{
     MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_RAW,
     DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, StructuredStorage, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
@@ -50,6 +51,9 @@ pub struct RawOpened {
     pub rate: u32,
     pub channels: usize,
     pub raw: bool,
+    /// Whether Windows has the input muted, and its level (0–1), where the system says.
+    pub muted: Option<bool>,
+    pub volume: Option<f32>,
     pub capture: RawCapture,
 }
 
@@ -64,7 +68,7 @@ pub fn open(
 ) -> Result<RawOpened, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_t = stop.clone();
-    let (ready_tx, ready_rx) = mpsc::channel::<Result<(String, u32, usize, bool), String>>();
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<Ready, String>>();
     let thread = std::thread::Builder::new()
         .name("kairo-capture-raw".into())
         .spawn(move || unsafe {
@@ -78,10 +82,20 @@ pub fn open(
         .map_err(|e| e.to_string())?;
     let capture = RawCapture { stop, thread: Some(thread) };
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok((name, rate, channels, raw))) => Ok(RawOpened { name, rate, channels, raw, capture }),
+        Ok(Ok(Ready { name, rate, channels, raw, muted, volume })) => Ok(RawOpened { name, rate, channels, raw, muted, volume, capture }),
         Ok(Err(e)) => Err(e),
         Err(_) => Err("the input didn't start".into()),
     }
+}
+
+/// What the capture thread says once the input is running.
+struct Ready {
+    name: String,
+    rate: u32,
+    channels: usize,
+    raw: bool,
+    muted: Option<bool>,
+    volume: Option<f32>,
 }
 
 unsafe fn run(
@@ -89,7 +103,7 @@ unsafe fn run(
     want_default: bool,
     tx: &mpsc::Sender<Vec<f32>>,
     stop: &AtomicBool,
-    ready: &mpsc::Sender<Result<(String, u32, usize, bool), String>>,
+    ready: &mpsc::Sender<Result<Ready, String>>,
 ) -> Result<(), String> {
     CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(e("COM"))?;
     let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(e("devices"))?;
@@ -104,6 +118,11 @@ unsafe fn run(
             .ok_or_else(|| "no such input".to_string())?
     };
     let name = name_of(&device).unwrap_or_else(|| "Input".into());
+    // Windows' own mute and level for this input: raw mode doesn't bypass them, and a muted input still delivers its
+    // hiss. Read, never changed: another app may share the input, and someone may have muted it on purpose.
+    let endpoint: Option<IAudioEndpointVolume> = device.Activate(CLSCTX_ALL, None).ok();
+    let muted = endpoint.as_ref().and_then(|v| v.GetMute().ok()).map(|b| b.as_bool());
+    let volume = endpoint.as_ref().and_then(|v| v.GetMasterVolumeLevelScalar().ok());
     let client: IAudioClient2 = device.Activate(CLSCTX_ALL, None).map_err(e("open"))?;
     // Windows' processing off. Asked before Initialize, as the API requires.
     let props = AudioClientProperties {
@@ -114,7 +133,7 @@ unsafe fn run(
     };
     let raw = client.SetClientProperties(&props).is_ok();
     let format = client.GetMixFormat().map_err(e("format"))?;
-    let result = capture(&client, format, &name, raw, tx, stop, ready);
+    let result = capture(&client, format, Ready { name, rate: 0, channels: 0, raw, muted, volume }, tx, stop, ready);
     CoTaskMemFree(Some(format as *const _));
     result
 }
@@ -122,12 +141,13 @@ unsafe fn run(
 unsafe fn capture(
     client: &IAudioClient2,
     format: *mut WAVEFORMATEX,
-    name: &str,
-    raw: bool,
+    opened: Ready,
     tx: &mpsc::Sender<Vec<f32>>,
     stop: &AtomicBool,
-    ready: &mpsc::Sender<Result<(String, u32, usize, bool), String>>,
+    ready: &mpsc::Sender<Result<Ready, String>>,
 ) -> Result<(), String> {
+    let name = opened.name.clone();
+    let name = name.as_str();
     let f = *format;
     let channels = f.nChannels.max(1) as usize;
     let bits = f.wBitsPerSample;
@@ -142,7 +162,7 @@ unsafe fn capture(
     client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, format, None).map_err(e(name))?;
     let cap: IAudioCaptureClient = client.GetService().map_err(e(name))?;
     client.Start().map_err(e(name))?;
-    let _ = ready.send(Ok((name.to_string(), f.nSamplesPerSec, channels, raw)));
+    let _ = ready.send(Ok(Ready { rate: f.nSamplesPerSec, channels, ..opened }));
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10));
         loop {
