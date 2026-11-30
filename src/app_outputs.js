@@ -1145,7 +1145,13 @@ function buildThemeSelect(outputId) {
 // theme id; `onPick(id)` applies a choice; `defaultLabel` adds a first row meaning "no theme of its
 // own" (id ''). The button's refresh() repaints it after the value changes elsewhere.
 const THEME_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="13.5" r="2.5"/><circle cx="8.5" cy="13.5" r="2.5"/><path d="M12 21a9 9 0 1 1 0-18"/></svg>';
-function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme' }) {
+// A Monitor's built-in order-of-service boards (display.html, the service board): picked like a layout, drawn by the
+// output page itself.
+const SERVICE_BOARDS = [
+  { id: 'builtin:service-focus', label: 'Order of service: focus' },
+  { id: 'builtin:service-stacked', label: 'Order of service: stacked' },
+];
+function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [] }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'ls-icon-btn ls-icon-btn-labeled svc-card-theme-btn theme-pick';
@@ -1163,7 +1169,8 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     const look = currentLook();
     chosen.hidden = !look;
     if (look) window.KairoService?.renderLookThumbnail(chosen, look);
-    const label = look ? look.name : (defaultLabel || name.textContent);
+    const builtin = extra.find(x => x.id === value());
+    const label = look ? look.name : builtin ? builtin.label : (defaultLabel || name.textContent);
     const said = `${name.textContent}: ${label}`;
     trigger.title = said;
     trigger.setAttribute('aria-label', said);
@@ -1188,7 +1195,8 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
       const current = currentLook();
       const list = document.createElement('div');
       list.className = 'svc-popover-list';
-      if (defaultLabel) list.appendChild(row(null, defaultLabel, '', !current));
+      if (defaultLabel) list.appendChild(row(null, defaultLabel, '', !current && !extra.some(x => x.id === value())));
+      extra.forEach(x => list.appendChild(row(null, x.label, x.id, value() === x.id)));
       list.appendChild(S.buildThemeTree(looks, (l) => row(l, l.name, l.id, !!current && l.id === current.id), current && current.id, { monitor }));
       pop.appendChild(list);
     });
@@ -1274,7 +1282,7 @@ function renderDisplayDetail(host, o) {
     // Its own layout, words only — no theme or key to choose.
     const about = document.createElement('p');
     about.className = 'setting-hint';
-    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the segment countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own.';
+    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the segment countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own. Or pick an order of service layout: what’s running, its time left, and what’s next.';
     host.appendChild(about);
     // Its layout: the built-in one, or a Monitor layout made in Theme Studio.
     const layoutRow = document.createElement('div');
@@ -1290,6 +1298,7 @@ function renderDisplayDetail(host, o) {
       defaultLabel: 'Built-in',
       monitor: true,
       label: 'Layout',
+      extra: SERVICE_BOARDS,
     }));
     const how = document.createElement('p');
     how.className = 'setting-hint';
@@ -2257,8 +2266,9 @@ async function applyMonitorLooks() {
   const src = settings.monitorLooks && typeof settings.monitorLooks === 'object' ? settings.monitorLooks : {};
   const monitors = {};
   for (const d of monitorOutputs()) {
-    const look = src[d.id] && looks.find(l => l.id === src[d.id] && l.groupId === 'grp-monitor');
-    monitors[d.id] = look || null;
+    const board = SERVICE_BOARDS.find(b => b.id === src[d.id]);
+    const look = !board && src[d.id] && looks.find(l => l.id === src[d.id] && l.groupId === 'grp-monitor');
+    monitors[d.id] = board ? { builtin: board.id.slice('builtin:service-'.length) } : look || null;
   }
   storeLocal('kairo-monitor-looks', JSON.stringify(monitors));
   try {
