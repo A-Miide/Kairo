@@ -8,6 +8,7 @@
 //   kairo-coreml-speech <model dir> <language|->
 //   stdin: u32 length (little-endian) + 16 kHz 16-bit mono PCM; a zero length finishes;
 //          u32::MAX + one byte: singing heard (1) or not (0).
+//          u32::MAX - 1 + one byte: music heard (1) or not (0): after a while of it the engine decodes for a song.
 //   stdout: "K1 ready", then "K1 " + JSON per line: {"k":"i"|"l"|"f","t":…} what was heard
 //          (interim, locked, final; this engine sends no locked words), {"k":"s","ms":…,"sung":…}
 //          audio dropped to stay live.
@@ -34,12 +35,46 @@ let utteranceEndSecs = 1.2
 /// No word for this long while the audio is speech: a stall, decoded again on the side once words come.
 let stallSecs = 0.8
 /// Taken off the "nothing said" score at every decoding step, as the ONNX engine does (offline.rs
-/// BLANK_PENALTY; FluidAudio patched for it, patches/fluidaudio-blank-penalty.patch). Without it
-/// this recogniser heard a short word after a pause as silence ("in Psalm eighty two verse six"
-/// came out "in eighty two verse six", 19 Nov 2026). Measured on Enough is Enough (2026-11-20,
-/// offline-transcribe --coreml against its transcript): words lost 423 -> 279, gaps of 4+ words
-/// 22 -> 10, the same verses found (25 of 30) and wrong sends (1), suggestions 25 -> 22 an hour.
-let blankPenalty: Float = 1.0
+/// BLANK_PENALTY; FluidAudio patched for it, patches/fluidaudio-blank-penalty.patch and
+/// fluidaudio-multilingual-blank-penalty.patch). Without it this recogniser heard a short word after a pause as silence
+/// ("in Psalm eighty two verse six" came out "in eighty two verse six", 19 Nov 2026), and next to nothing of a song.
+/// The song one is swapped in after `songDecodingAfterSecs` of music and out after as long without, so preaching
+/// keeps the speech one. Measured with offline-transcribe (30 Nov 2026), song words of 3 min of sung worship (clean /
+/// clipped like the church's feed) and a 6-minute sermon window (Enough is Enough):
+///   English model: speech 1.0 (20 Nov: words lost 423 -> 279, same verses, 1 wrong send); songs 2.5: 133 -> 157 clean,
+///     105 -> 180 clipped, stray words in proportion (3.5 heard more but strayed more).
+///   Nemotron 3.5 (Lab): it had none, and said least of all of a song (90 / 58). Speech 1.5: one more verse of the
+///     sermon's six, nothing wrong; songs 3.5: 176 / 123 (2.5: 136 / 86; 5.0 is mostly stray words).
+func penalties(multilingual: Bool) -> (speech: Float, song: Float) {
+    (penaltyFromEnvironment("KAIRO_BLANK_PENALTY") ?? (multilingual ? 1.5 : 1.0),
+     penaltyFromEnvironment("KAIRO_SONG_BLANK_PENALTY") ?? (multilingual ? 3.5 : 2.5))
+}
+let songDecodingAfterSecs = 8.0
+
+/// A penalty set for a measuring run (offline-transcribe), else nil.
+func penaltyFromEnvironment(_ name: String) -> Float? {
+    ProcessInfo.processInfo.environment[name].flatMap(Float.init)
+}
+
+/// Whether the engine decodes for a song (offline.rs SongDecoding): music heard for a while turns it on, its absence for
+/// as long turns it off.
+struct SongDecoding {
+    var on = false
+    var otherFor = 0.0
+
+    /// `secs` of audio heard with music or without: the new state when it changes.
+    mutating func chunk(music: Bool, secs: Double) -> Bool? {
+        if music == on {
+            otherFor = 0
+            return nil
+        }
+        otherFor += secs
+        if otherFor < songDecodingAfterSecs { return nil }
+        on = music
+        otherFor = 0
+        return music
+    }
+}
 /// Audio waiting longer than this is dropped and recognition starts at the newest, unless this
 /// computer decodes fast enough to catch up (`Pace`); then only past `maxBehindHard` (offline.rs).
 let maxBehind = 4.0
@@ -76,6 +111,7 @@ func tooFarBehind(_ waited: Double, pace: Double) -> Bool {
     waited > maxBehindHard || (waited > maxBehind && pace < minPace)
 }
 let singingFrame = UInt32.max
+let musicFrame = UInt32.max - 1
 
 let out = FileHandle.standardOutput
 func say(_ line: String) {
@@ -144,6 +180,18 @@ enum Engine {
             }
         }
     }
+    var blankPenalties: (speech: Float, song: Float) {
+        if case .multilingual = self { return penalties(multilingual: true) }
+        return penalties(multilingual: false)
+    }
+
+    func setBlankPenalty(_ penalty: Float) async {
+        switch self {
+        case .english(let m): await m.setBlankPenalty(penalty)
+        case .multilingual(let m): await m.setBlankPenalty(penalty)
+        }
+    }
+
     var canSaveState: Bool {
         if case .english = self { return true }
         return false
@@ -393,10 +441,15 @@ final class Inbox: @unchecked Sendable {
     private let cond = NSCondition()
     // Set by the reader thread, read by the decode loop: under the same lock as the queue.
     private var _singing = false
+    private var _music = false
     private var _gone = false
     var singing: Bool {
         get { cond.lock(); defer { cond.unlock() }; return _singing }
         set { cond.lock(); _singing = newValue; cond.unlock() }
+    }
+    var music: Bool {
+        get { cond.lock(); defer { cond.unlock() }; return _music }
+        set { cond.lock(); _music = newValue; cond.unlock() }
     }
     var gone: Bool {
         get { cond.lock(); defer { cond.unlock() }; return _gone }
@@ -605,9 +658,9 @@ func run() async -> Int32 {
         } else {
             let m = StreamingNemotronAsrManager(configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: units))
             try await m.loadModels(from: dir)
-            await m.setBlankPenalty(blankPenalty)
             engine = .english(m)
         }
+        await engine.setBlankPenalty(engine.blankPenalties.speech)
     } catch {
         FileHandle.standardError.write("[Offline] \(error.localizedDescription)\n".data(using: .utf8)!)
         return 2
@@ -629,6 +682,11 @@ func run() async -> Int32 {
                 inbox.singing = on[0] == 1
                 continue
             }
+            if n == musicFrame {
+                guard let on = readExactly(1) else { inbox.gone = true; inbox.put(nil); return }
+                inbox.music = on[0] == 1
+                continue
+            }
             // A zero length is the server's "finish": the last words still matter.
             if n == 0 { inbox.put(nil); return }
             guard let pcm = readExactly(Int(n)) else { inbox.gone = true; inbox.put(nil); return }
@@ -643,6 +701,7 @@ func run() async -> Int32 {
 
     let heard = await Transcriber(engine: engine)
     var pace = Pace()
+    var song = SongDecoding()
     while true {
         guard let item = inbox.take(), let (arrived, samples) = item else {
             // Closed: no one is listening any more. Finished: the last words.
@@ -659,6 +718,10 @@ func run() async -> Int32 {
             say(["k": "s", "ms": (samples.count + more) * 1000 / Int(sampleRate), "sung": sung])
             if ended { return 0 }
             continue
+        }
+        if let on = song.chunk(music: inbox.music, secs: Double(samples.count) / sampleRate) {
+            await engine.setBlankPenalty(on ? engine.blankPenalties.song : engine.blankPenalties.speech)
+            FileHandle.standardError.write("[Offline] decoding for \(on ? "a song" : "speech")\n".data(using: .utf8)!)
         }
         let started = Date()
         do {

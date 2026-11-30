@@ -1,0 +1,83 @@
+diff --git a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/NemotronVocabularyBias.swift b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/NemotronVocabularyBias.swift
+index 5a9b3e2e..c77fda2c 100644
+--- a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/NemotronVocabularyBias.swift
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/NemotronVocabularyBias.swift
+@@ -455,7 +455,23 @@ extension StreamingNemotronMultilingualAsrManager {
+     /// When hotword biasing is active the fused-argmax step decoder (B2)
+     /// must yield to a logits-producing alternative — no logits, no bias.
+     internal var vocabularyBiasPrefersLogits: Bool {
+-        vocabularyBias != nil && (decoderJoint != nil || (decoder != nil && joint != nil))
++        (vocabularyBias != nil || blankPenalty != 0) && (decoderJoint != nil || (decoder != nil && joint != nil))
++    }
++
++    /// `plain` (the argmax) with `blankPenalty` taken off the blank score: blank still wins only when it beats every
++    /// other token by more than the penalty.
++    internal func penalizingBlank(plain: Int, count: Int, logit: (Int) -> Float) -> Int {
++        guard blankPenalty != 0, plain == config.blankIdx else { return plain }
++        var best = plain
++        var bestVal = logit(plain) - blankPenalty
++        for v in 0..<count where v != plain {
++            let x = logit(v)
++            if x > bestVal {
++                bestVal = x
++                best = v
++            }
++        }
++        return best
+     }
+ 
+     /// Argmax with hotword shallow fusion, for decode sites whose logits
+@@ -463,12 +479,12 @@ extension StreamingNemotronMultilingualAsrManager {
+     /// the plain argmax unless a vocabulary candidate's boosted logit
+     /// beats it.
+     internal func selectToken(_ logits: MLMultiArray) -> Int {
+-        let plain = findMaxIndex(logits)
++        let count = logits.count
++        let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: count)
++        let plain = penalizingBlank(plain: findMaxIndex(logits), count: count) { ptr[$0] }
+         guard let bias = vocabularyBias else { return plain }
+         let candidates = bias.candidates()
+         guard !candidates.isEmpty else { return plain }
+-        let count = logits.count
+-        let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: count)
+         let picked = Self.pickBiased(plain: plain, candidates: candidates, count: count) { ptr[$0] }
+         if picked != plain {
+             traceBiasFlip(plain: plain, picked: picked, plainLogit: ptr[plain], pickedLogit: ptr[picked])
+diff --git a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager+Decode.swift b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager+Decode.swift
+index e5be9ada..d628b2c3 100644
+--- a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager+Decode.swift
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager+Decode.swift
+@@ -220,6 +220,13 @@ extension StreamingNemotronMultilingualAsrManager {
+                         }
+                     }
+                 }
++                if blankPenalty != 0, bestIdx == blankIdx {
++                    bestIdx = penalizingBlank(plain: bestIdx, count: vocabSize) { v in
++                        logitsIsF16
++                            ? nemotronHalfBitsToFloat(logitsF16Ptr![frameBase + v * logitsStride3])
++                            : logitsF32Ptr![frameBase + v * logitsStride3]
++                    }
++                }
+                 // Hotword shallow fusion: a boosted vocabulary continuation
+                 // may overtake the plain argmax — including blank, which is
+                 // how a term the decoder was about to drop gets emitted.
+diff --git a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager.swift b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager.swift
+index 7cdabbd3..a513d315 100644
+--- a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager.swift
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronMultilingualAsrManager.swift
+@@ -98,6 +98,15 @@ public actor StreamingNemotronMultilingualAsrManager {
+     // rebuilt whenever a tokenizer becomes available.
+     internal var vocabularyTerms: [CustomVocabularyTerm] = []
+     internal var vocabularyBias: NemotronVocabularyBias?
++
++    /// Taken off the blank token's score at every decoding step (0: greedy as trained). Held back, the recogniser writes
++    /// the words it half hears (a short word after a pause, words sung over a band) instead of nothing.
++    internal var blankPenalty: Float = 0
++
++    /// Sets how much the blank token is held back (see `blankPenalty`).
++    public func setBlankPenalty(_ penalty: Float) {
++        blankPenalty = penalty
++    }
+     // Directory loadModels() read from, for lazy vocabulary-driven loads.
+     internal var modelDirectory: URL?
+ 

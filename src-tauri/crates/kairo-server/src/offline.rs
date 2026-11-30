@@ -1630,6 +1630,7 @@ fn supervise(
         // What this engine was last told about singing (a restarted one starts out not told).
         let mut told_singing = false;
         let mut told_music = false;
+        let decodes_for_songs = coreml.as_deref().is_none_or(|exe| exe.file_stem().is_some_and(|n| n == "kairo-coreml-speech"));
         // After a restart: the last seconds again first (see REPLAY_FRAMES).
         if !recent.is_empty() {
             catching_up.set(true);
@@ -1702,9 +1703,10 @@ fn supervise(
                     dead = true;
                 }
             }
-            // Only the ONNX engine (this program's worker) decodes for a song; the other helpers know the singing frame alone.
+            // The ONNX engine (this program's worker) and the Core ML Nemotron decode for a song; Whisper's helpers know the
+            // singing frame alone.
             let music = crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
-            if coreml.is_none() && music != told_music {
+            if decodes_for_songs && music != told_music {
                 told_music = music;
                 let w = input.as_mut().expect("engine input");
                 if w.write_all(&MUSIC_FRAME.to_le_bytes()).and_then(|_| w.write_all(&[music as u8])).is_err() {
