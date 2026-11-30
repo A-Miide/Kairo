@@ -224,7 +224,7 @@
       <div class="svp-rows" id="svp-rows"></div>
       <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add segment</button></div>
       <div class="oos-foot"><span id="oos-end"></span>
-        <label class="oos-auto" title="The service starts itself at its start time, and each pinned segment at its time, by this computer's clock."><input type="checkbox" id="svp-clock" ${runByClock ? 'checked' : ''}> Start segments by themselves</label>
+        <span class="oos-auto" title="The service starts itself at its start time, and each pinned segment at its time, by this computer's clock."><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start segments by themselves" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>Start segments by themselves</span>
         <span class="oos-footbtns"><button type="button" id="svp-cancel">Cancel</button><button type="button" id="svp-save">Save</button></span></div></div>`;
     document.body.appendChild(wrap);
     const rowsEl = $('svp-rows');
@@ -234,12 +234,12 @@
     const segByName = (name) => segments.find((x) => x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
     function rowEl(r) {
       const d = document.createElement('div');
-      d.className = `svp-erow oos-row${r.include ? '' : ' out'}`;
+      d.className = `oos-row${r.include ? '' : ' out'}`;
       d.draggable = true;
       const seg = r.id ? segments.find((x) => x.id === r.id) : segByName(r.name);
       if (seg) d.dataset.id = seg.id;
       d.dataset.fixed = r.fixed || '';
-      d.innerHTML = `<input type="checkbox" class="svp-include" aria-label="In the service" ${r.include ? 'checked' : ''}>
+      d.innerHTML = `<label class="bs-check-label oos-in"><input type="checkbox" class="svp-include" aria-label="In the service" ${r.include ? 'checked' : ''}></label>
         <span class="oos-grip" title="Drag to move" aria-hidden="true">${SVG('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>')}</span>
         <input type="text" class="oos-name" aria-label="Segment name" maxlength="60" placeholder="Segment name" value="${escapeHtml(r.name || '')}">
         <input type="number" min="1" step="1" class="svp-len" aria-label="Length in minutes" value="${r.len > 0 ? escapeHtml(String(r.len)) : ''}" placeholder="min">
