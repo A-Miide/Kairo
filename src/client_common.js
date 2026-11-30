@@ -281,20 +281,31 @@ function loadGoogleFont(family) {
 
 
 
-// A design with no visible full-screen background is see-through, as in other design tools: hide or delete the Background
-// layer and the canvas is clear (a video mixer can key it out). Only a design that has a canvas layer counts.
-function lookHasNoBackdrop(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
-  const layers = (look && look.layers) || [];
-  if (!layers.some(l => l.type === 'background' && !l.pos)) return false;
-  const shown = (l) => l.visible !== false && ((styleByLayerId || {})[l.id] || {}).visible !== false;
-  return !layers.some(l => l.type === 'background' && shown(l) && l.fill && l.fill !== 'none' && l.fill !== 'transparent'
-    && (l.opacity == null || l.opacity > 0) && (!l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95)));
+// A layer as one slide shows it: a slide's own change to a layer (its fill, its eye) counts over the design's. A timer
+// keeps "canvas off" this way, so reading the design alone missed it (owner, 29 Nov 2026).
+function layerAsShown(layer, styleByLayerId) {
+  const ov = (styleByLayerId || {})[layer.id] || {};
+  const out = { ...layer, visible: layer.visible !== false && ov.visible !== false };
+  if (ov.fill !== undefined) out.fill = ov.fill;
+  if (ov.opacity !== undefined) out.opacity = ov.opacity;
+  return out;
 }
 
 // The canvas layer's eye is the transparency switch, as in design tools: eye off = transparent, so no full-screen
 // background paints and a video mixer can key the output out.
-function lookCanvasClear(look) {
-  return !!((look && look.layers) || []).find(l => l.type === 'background' && !l.pos && l.fill === 'transparent');
+function lookCanvasClear(look, styleByLayerId) {
+  return ((look && look.layers) || []).some(l => l.type === 'background' && !l.pos && layerAsShown(l, styleByLayerId).fill === 'transparent');
+}
+
+// A design with no visible full-screen background is see-through, as in other design tools: hide or delete the Background
+// layer, or turn the canvas's eye off, and the canvas is clear (a video mixer can key it out). Only a design that has a
+// canvas layer counts. The one rule for the output (display.html), the editor and every thumbnail (paintLookLayers).
+function lookHasNoBackdrop(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
+  const layers = ((look && look.layers) || []).map(l => layerAsShown(l, styleByLayerId));
+  if (!layers.some(l => l.type === 'background' && !l.pos)) return false;
+  // A clear canvas paints no full-screen Background shape either (display.html buildLayerDOM).
+  const clear = lookCanvasClear(look, styleByLayerId);
+  return !layers.some(l => l.visible && isFullScreenFill(l, W, H) && (l.opacity == null || l.opacity > 0) && !(clear && l.pos));
 }
 function isFullScreenFill(layer, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
   return layer.type === 'background' && !!layer.fill && layer.fill !== 'none' && layer.fill !== 'transparent'

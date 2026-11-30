@@ -535,8 +535,16 @@
     });
     Object.defineProperty(window, 'slideLayer', { configurable: true, get: () => L.el });            // the layer being worked on
     Object.defineProperty(window, 'currentSlideIsBible', { configurable: true, get: () => L.isBible });
-    // The page is see-through when a layer's theme is: any layer's look asks for it.
-    function syncTransparent() { document.body.classList.toggle('transparent-bg', LAYERS.some(c => c.s.transparent)); }
+    // The page is see-through unless something showing paints a full background: the slide, the verse and the countdown
+    // each say whether theirs is clear (owner, 29 Nov 2026: what the editor's canvas shows is what the output sends).
+    // Kept by the layers' own changes (the observer below), so a clear or a countdown can't leave it stale.
+    function syncTransparent() {
+        const timer = document.getElementById('timer-layer');
+        const shown = [[slideCtx.el, slideCtx.s.transparent], [bibleCtx.el, bibleCtx.s.transparent], [timer, timer.classList.contains('transparent')]]
+            .filter(([el]) => el.childElementCount > 0);
+        document.body.classList.toggle('transparent-bg', shown.length > 0 && shown.every(([, clear]) => clear));
+    }
+    for (const id of ['slide-layer', 'bible-layer', 'timer-layer']) new MutationObserver(syncTransparent).observe(document.getElementById(id), { childList: true });
     // What the Monitor view follows: the verse on screen, else the slide.
     function noteConfidenceTop() {
         const top = bibleCtx.s.lastLiveSlide || slideCtx.s.lastLiveSlide;
@@ -1056,7 +1064,7 @@
                 if (bgOv.visible === false) return;
                 layer = withFillOverride(layer, bgOv);
                 // A clear canvas (its eye is off) paints no full-screen background.
-                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look)) return;
+                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, styleByLayerId)) return;
                 // A keyed output shows its key colour where the canvas would be (the Background shape stands for it).
                 if ((!layer.pos || layer.role === 'backdrop') && outputKeying !== 'none') return;
                 if (layer.fill === 'none') return;   // the canvas paints nothing: its colour is the Background shape
@@ -2172,8 +2180,7 @@
         const myGen = ++renderGen;
         if (outputMode === 'text') { slideLayer.innerHTML = ''; return; }   // a picture has no words
         const look = activeLook || FALLBACK_LOOK;
-        const bg = (look.layers || []).find(l => l.type === 'background' && !l.pos);
-        const isTransparent = !!(bg && bg.fill === 'transparent');
+        const isTransparent = lookCanvasClear(look);   // the same canvas rule as every other slide (client_common.js)
 
         const doRender = bound(() => {
             slideLayer.innerHTML = '';

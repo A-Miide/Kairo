@@ -74,3 +74,24 @@ test('a link for OBS sends its view key, never a token, and only to Kairo\'s ser
   window.kairoLog('x', {});
   assert.equal(sent.length, 0, 'it writes nothing to Kairo\'s log');
 });
+
+// What the editor's canvas shows is what the output sends, and the thumbnails agree: one rule, with the slide's own changes.
+test('a design is see-through when its canvas is off, in the design or in the slide\'s own change', () => {
+  const { ctx } = page();
+  vm.runInContext('this.lookHasNoBackdrop = lookHasNoBackdrop; this.lookCanvasClear = lookCanvasClear;', ctx);
+  const canvas = (fill) => ({ id: 'bg', type: 'background', visible: true, fill, color: '#000000', opacity: 100 });
+  const shape = { id: 'shape', type: 'background', role: 'backdrop', visible: true, fill: 'solid', color: '#203040', opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 } };
+  const words = { id: 'timer', type: 'text', visible: true, binding: 'timer' };
+  const plainTimer = { layers: [canvas('solid'), words] };
+  assert.equal(ctx.lookHasNoBackdrop(plainTimer, {}), false, 'a black canvas is opaque');
+  assert.equal(ctx.lookHasNoBackdrop(plainTimer, { bg: { fill: 'transparent' } }), true, 'the timer turned its canvas off');
+  assert.equal(ctx.lookCanvasClear(plainTimer, { bg: { fill: 'transparent' } }), true);
+  assert.equal(ctx.lookHasNoBackdrop(plainTimer, { bg: { visible: false } }), true, 'its canvas hidden');
+  const shaped = { layers: [canvas('none'), shape, words] };
+  assert.equal(ctx.lookHasNoBackdrop(shaped, {}), false, 'the Background shape gives it its colour');
+  assert.equal(ctx.lookHasNoBackdrop(shaped, { bg: { fill: 'transparent' } }), true, 'a clear canvas paints no Background shape');
+  assert.equal(ctx.lookHasNoBackdrop({ layers: [canvas('transparent'), shape] }, {}), true, 'the same, set in the design');
+  assert.equal(ctx.lookHasNoBackdrop(shaped, { shape: { visible: false } }), true, 'the shape hidden');
+  assert.equal(ctx.lookHasNoBackdrop({ layers: [canvas('transparent'), words] }, { bg: { fill: 'solid' } }), false, 'a slide can make it opaque again');
+  assert.equal(ctx.lookHasNoBackdrop({ layers: [words] }, {}), false, 'a design with no canvas layer is not judged');
+});
