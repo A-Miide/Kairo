@@ -47,6 +47,7 @@ mod native_audio;
 #[cfg(windows)]
 mod wasapi_raw;
 mod obs;
+mod output_links;
 mod pdf;
 pub mod easyworship;
 pub mod propresenter;
@@ -111,6 +112,8 @@ pub struct App {
     pub(crate) overlays: overlays::Overlays,
     pub(crate) video: Arc<video::Video>,
     pub(crate) obs: obs::Obs,
+    /// The view keys of the links for OBS (output_links.rs).
+    pub(crate) links: output_links::Links,
     pub(crate) translator: translate::Translator,
     pub(crate) meaning: std::sync::RwLock<Option<Arc<kairo_semantic::MeaningService>>>,
     pub(crate) log: detect::Log,
@@ -229,6 +232,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         overlays: overlays::Overlays::open(&cfg.app_data_dir),
         video: video::Video::open(&cfg.app_data_dir, &cfg.ui_dir),
         obs: obs::Obs::new(),
+        links: output_links::Links::open(&cfg.app_data_dir),
         translator: translate::Translator::default(),
         meaning: std::sync::RwLock::new(None),
         log: Default::default(),
@@ -310,7 +314,21 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
+    let router = router(&app);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.port)).await?;
+    mcp::announce(&cfg);
+    // What this computer is, once per start, in the console and in the saved log, so any log says which machine it came from.
+    let capability = capability::detect();
+    eprintln!("{}", capability::log_line(&capability));
+    routes::write_debug_global("server:capability", serde_json::json!({ "capability": capability, "suited_to": capability::tier(&capability) }));
+    eprintln!("[Server] Listening on http://127.0.0.1:{}{}", cfg.port, if cfg.auth_required() { " (token required)" } else { "" });
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+/// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
+pub(crate) fn router(app: &Shared) -> axum::Router {
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())
@@ -328,7 +346,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         .layer(
             tower_http::cors::CorsLayer::new()
                 .allow_origin(
-                    [format!("http://127.0.0.1:{}", cfg.port), format!("http://localhost:{}", cfg.port)]
+                    [format!("http://127.0.0.1:{}", app.cfg.port), format!("http://localhost:{}", app.cfg.port)]
                         .into_iter()
                         .filter_map(|o| o.parse::<axum::http::HeaderValue>().ok())
                         .collect::<Vec<_>>(),
@@ -338,16 +356,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         )
         // Ordinary requests are small; the routes that take files set their own, larger limit.
         .layer(axum::extract::DefaultBodyLimit::max(MAX_JSON_BODY))
-        .with_state(app.clone());
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.port)).await?;
-    mcp::announce(&cfg);
-    // What this computer is, once per start, in the console and in the saved log, so any log says which machine it came from.
-    let capability = capability::detect();
-    eprintln!("{}", capability::log_line(&capability));
-    routes::write_debug_global("server:capability", serde_json::json!({ "capability": capability, "suited_to": capability::tier(&capability) }));
-    eprintln!("[Server] Listening on http://127.0.0.1:{}{}", cfg.port, if cfg.auth_required() { " (token required)" } else { "" });
-    axum::serve(listener, router).await?;
-    Ok(())
+        .with_state(app.clone())
 }
 
 /// What goes on screen is written into OBS's text source, and cleared with it.
@@ -546,22 +555,43 @@ fn is_static_asset(path: &str) -> bool {
             .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
-/// Every request carries the token (header or `?token=`), except `/health`,
-/// reading the UI's own files, and the WebSocket upgrade (checked in its handler).
-async fn auth(State(app): State<Shared>, req: Request, next: Next) -> Response {
+/// The one place that decides who may do what. Every request carries the page token (header or
+/// `?token=`), except `/health` and reading the UI's own files (the output page itself included);
+/// a link for OBS carries its output's view key (`?view=`) instead, which reads that output's
+/// socket and media and nothing else
+/// (output_links.rs `view_access`). The WebSocket upgrade on `/` needs one or the other. What was
+/// allowed goes on the request (`output_links::Access`) for the routes that serve both.
+async fn auth(State(app): State<Shared>, mut req: Request, next: Next) -> Response {
+    use output_links::Access;
     if !app.cfg.auth_required() {
+        req.extensions_mut().insert(Access::Full);
         return next.run(req).await;
     }
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let upgrade = path == "/" && req.headers().get(axum::http::header::UPGRADE).and_then(|h| h.to_str().ok()).is_some_and(|h| h.eq_ignore_ascii_case("websocket"));
+    if path == "/health" {
+        return next.run(req).await;
+    }
+    if token_from(req.headers(), req.uri()).is_some_and(|t| mcp::same_secret(&t, &app.cfg.token)) {
+        req.extensions_mut().insert(Access::Full);
+        return next.run(req).await;
+    }
     // Reading the UI's files (and media images, which the pages reference
     // by address) needs no token; changing or deleting anything always does
     // — a DELETE to /api/media/bin/<name>.png used to pass as an "asset".
     let reading = matches!(*req.method(), axum::http::Method::GET | axum::http::Method::HEAD);
-    if path == "/health" || (reading && is_static_asset(path)) {
+    if reading && !upgrade && is_static_asset(&path) {
         return next.run(req).await;
     }
-    if token_from(req.headers(), req.uri()).as_deref() == Some(app.cfg.token.as_str()) {
-        return next.run(req).await;
+    if let Some(key) = query_param(&query, "view") {
+        return match output_links::view_access(&app, &key, req.method(), &path, &query, upgrade).await {
+            Ok(access) => {
+                req.extensions_mut().insert(access);
+                next.run(req).await
+            }
+            Err(refused) => refused,
+        };
     }
     crate::util::error(StatusCode::UNAUTHORIZED, "unauthorized", "This request needs Kairo's access token.")
 }

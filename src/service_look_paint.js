@@ -100,7 +100,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       const bgOv = (style || {})[layer.id] || {};
       if (bgOv.visible === false) return;
       layer = withFillOverride(layer, bgOv);
-      if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look)) return;   // a clear canvas paints no full-screen background
+      if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, style)) return;   // a clear canvas paints no full-screen background
       const d = document.createElement('div');
       d.style.position = 'absolute';
       if (layer.pos) {

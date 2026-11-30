@@ -7,6 +7,20 @@
 
 let AUTH_TOKEN = '';
 
+// A link for OBS (Settings → Outputs → Copy link for OBS): display.html?output=<id>&view=<key>.
+// The page has no Kairo window to take the token from, so it sends its output's view key
+// instead, which only reads this output (kairo-server output_links.rs).
+const KAIRO_VIEW = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.get('view') ? { key: q.get('view'), output: q.get('output') || '' } : null;
+  } catch { return null; }   // no page address (a test's sandbox)
+})();
+window.kairoViewLink = KAIRO_VIEW;
+function kairoViewQuery() {
+  return `output=${encodeURIComponent(KAIRO_VIEW.output)}&view=${encodeURIComponent(KAIRO_VIEW.key)}`;
+}
+
 // Retries with backoff rather than a single attempt: the packaged app runs
 // with AUTH_REQUIRED on (dev mode never sets KAIRO_AUTH_TOKEN, so this whole
 // path went untested all the way through this build), and a cold ad-hoc-signed
@@ -68,6 +82,7 @@ let _kairoLogReady = false;
 // One after another, so the log keeps the order things happened in.
 let _kairoLogChain = Promise.resolve();
 function _kairoPostLog(event, data) {
+  if (KAIRO_VIEW) return;   // a link for OBS can't write to Kairo's log
   const body = JSON.stringify({ event, data });
   _kairoLogChain = _kairoLogChain.then(() => {
     const headers = { 'Content-Type': 'application/json' };
@@ -96,6 +111,26 @@ function kairoErrorText(body, fallback = '') {
   return say(body.message) || (/\s/.test(say(body.error)) ? say(body.error) : '') || fallback;
 }
 window.kairoErrorText = kairoErrorText;
+// Copies text: through the app's clipboard where it has one (the web view's own needs a permission
+// it may not have), else the browser's, else the page's own copy command.
+async function kairoCopyText(text) {
+  const cm = window.__TAURI__?.clipboardManager;
+  if (cm?.writeText) {
+    try { return await cm.writeText(text); } catch (err) { kairoLogFailure('clipboard-write-failed')(err); }
+  }
+  try { return await navigator.clipboard.writeText(text); } catch (err) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    if (!copied) throw err;
+  }
+}
+window.kairoCopyText = kairoCopyText;
 // A catch handler that puts a failure in the debug log under `event`, for failures the operator
 // needn't hear about but someone reading the log should: `.catch(kairoLogFailure('learned-load'))`.
 function kairoLogFailure(event, extra) {
@@ -120,6 +155,7 @@ setTimeout(_kairoLogFlush, 8000);
 let _kairoAuthDone;
 window.kairoAuthReady = new Promise(r => { _kairoAuthDone = r; });
 async function loadAuthToken(attempts = 5, delayMs = 200) {
+  if (KAIRO_VIEW) { _kairoAuthDone(); return; }   // it has its view key, and no token to wait for
   try { await _loadAuthToken(attempts, delayMs); } finally { _kairoLogFlush(); _kairoAuthDone(); }
 }
 async function _loadAuthToken(attempts, delayMs) {
@@ -163,6 +199,7 @@ async function _loadAuthToken(attempts, delayMs) {
 
 // Append ?token=… to a WS URL so the server can authenticate the upgrade.
 function authedWsUrl(base) {
+  if (KAIRO_VIEW && kairoIsOwnServer(base)) return base + (base.includes('?') ? '&' : '?') + kairoViewQuery();
   if (!AUTH_TOKEN || !kairoIsOwnServer(base)) return base;
   return base + (base.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(AUTH_TOKEN);
 }
@@ -173,8 +210,9 @@ function authedWsUrl(base) {
 // gets a 401 and stays black. Anything else (data:, blob:, other hosts) is
 // left alone.
 function authedMediaUrl(u) {
-  if (!AUTH_TOKEN || typeof u !== 'string' || !u) return u;
+  if (!(AUTH_TOKEN || KAIRO_VIEW) || typeof u !== 'string' || !u) return u;
   if (!/^(\/(?!\/)|https?:)/.test(u) || !kairoIsOwnServer(u)) return u;
+  if (KAIRO_VIEW) return /[?&]view=/.test(u) ? u : u + (u.includes('?') ? '&' : '?') + kairoViewQuery();
   if (/[?&]token=/.test(u)) return u;
   return u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(AUTH_TOKEN);
 }
@@ -243,20 +281,31 @@ function loadGoogleFont(family) {
 
 
 
-// A design with no visible full-screen background is see-through, as in other design tools: hide or delete the Background
-// layer and the canvas is clear (a video mixer can key it out). Only a design that has a canvas layer counts.
-function lookHasNoBackdrop(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
-  const layers = (look && look.layers) || [];
-  if (!layers.some(l => l.type === 'background' && !l.pos)) return false;
-  const shown = (l) => l.visible !== false && ((styleByLayerId || {})[l.id] || {}).visible !== false;
-  return !layers.some(l => l.type === 'background' && shown(l) && l.fill && l.fill !== 'none' && l.fill !== 'transparent'
-    && (l.opacity == null || l.opacity > 0) && (!l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95)));
+// A layer as one slide shows it: a slide's own change to a layer (its fill, its eye) counts over the design's. A timer
+// keeps "canvas off" this way, so reading the design alone missed it (owner, 29 Nov 2026).
+function layerAsShown(layer, styleByLayerId) {
+  const ov = (styleByLayerId || {})[layer.id] || {};
+  const out = { ...layer, visible: layer.visible !== false && ov.visible !== false };
+  if (ov.fill !== undefined) out.fill = ov.fill;
+  if (ov.opacity !== undefined) out.opacity = ov.opacity;
+  return out;
 }
 
 // The canvas layer's eye is the transparency switch, as in design tools: eye off = transparent, so no full-screen
 // background paints and a video mixer can key the output out.
-function lookCanvasClear(look) {
-  return !!((look && look.layers) || []).find(l => l.type === 'background' && !l.pos && l.fill === 'transparent');
+function lookCanvasClear(look, styleByLayerId) {
+  return ((look && look.layers) || []).some(l => l.type === 'background' && !l.pos && layerAsShown(l, styleByLayerId).fill === 'transparent');
+}
+
+// A design with no visible full-screen background is see-through, as in other design tools: hide or delete the Background
+// layer, or turn the canvas's eye off, and the canvas is clear (a video mixer can key it out). Only a design that has a
+// canvas layer counts. The one rule for the output (display.html), the editor and every thumbnail (paintLookLayers).
+function lookHasNoBackdrop(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
+  const layers = ((look && look.layers) || []).map(l => layerAsShown(l, styleByLayerId));
+  if (!layers.some(l => l.type === 'background' && !l.pos)) return false;
+  // A clear canvas paints no full-screen Background shape either (display.html buildLayerDOM).
+  const clear = lookCanvasClear(look, styleByLayerId);
+  return !layers.some(l => l.visible && isFullScreenFill(l, W, H) && (l.opacity == null || l.opacity > 0) && !(clear && l.pos));
 }
 function isFullScreenFill(layer, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
   return layer.type === 'background' && !!layer.fill && layer.fill !== 'none' && layer.fill !== 'transparent'
