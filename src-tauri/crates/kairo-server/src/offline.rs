@@ -277,10 +277,19 @@ fn capability() -> &'static crate::capability::Capability {
 
 /// The Whisper build this computer is suited to, if any. Whisper is off unless `KAIRO_WHISPER=1` (owner, 28 Nov 2026: the next
 /// release ships everything but the switch to Whisper; Nemotron stays the speech engine until Whisper is ready for a service).
-/// `KAIRO_NO_WHISPER` turns it off for comparison runs.
+/// `KAIRO_NO_WHISPER` turns it off for comparison runs. In Kairo Lab it is on only while Whisper is the model chosen there, so
+/// Lab otherwise runs as released (nothing loaded in the background that the release wouldn't load).
 pub fn whisper_kind() -> Option<WhisperKind> {
-    let on = std::env::var("KAIRO_WHISPER").as_deref() == Ok("1") || crate::lab::is_lab();
-    if !on || std::env::var_os("KAIRO_NO_WHISPER").is_some() {
+    let on = std::env::var("KAIRO_WHISPER").as_deref() == Ok("1") || crate::lab::whisper_chosen();
+    if !on {
+        return None;
+    }
+    whisper_kind_here()
+}
+
+/// The Whisper build this computer could run, whether or not Whisper is on (Lab's model menu offers it by this).
+pub fn whisper_kind_here() -> Option<WhisperKind> {
+    if std::env::var_os("KAIRO_NO_WHISPER").is_some() {
         return None;
     }
     match crate::capability::tier(capability()) {

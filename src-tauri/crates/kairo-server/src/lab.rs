@@ -20,6 +20,19 @@ pub fn is_lab() -> bool {
         || std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains("Kairo Lab.app/"))
 }
 
+/// Whisper is the model chosen in Lab (`labSpeechModel` "whisper"): read at launch (`load`) and on every choice.
+static WHISPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn whisper_chosen() -> bool {
+    is_lab() && WHISPER.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Reads the Lab choice before anything is prepared at launch.
+pub async fn load(app: &Shared) {
+    let whisper = is_lab() && app.settings.str("labSpeechModel").await.as_deref() == Some("whisper");
+    WHISPER.store(whisper, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// The folder of test models, when this is a Lab build: `KAIRO_LAB_MODELS`, else "kairo-lab-models" in Application Support.
 fn dir() -> Option<PathBuf> {
     if !is_lab() {
@@ -85,7 +98,7 @@ async fn models(State(app): State<Shared>) -> Json<Value> {
         return Json(json!({ "enabled": false }));
     }
     let mut list = vec![json!({ "id": "nemotron", "label": "Nemotron (as released)" })];
-    if crate::offline::whisper_kind().is_some() {
+    if crate::offline::whisper_kind_here().is_some() {
         list.push(json!({ "id": "whisper", "label": "Whisper turbo" }));
     }
     list.extend(folders().into_iter().map(|f| json!({ "id": f, "label": label(&f) })));
@@ -102,6 +115,14 @@ async fn choose(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> 
     let mut m = serde_json::Map::new();
     m.insert("labSpeechModel".into(), json!(id));
     app.settings.merge(m).await;
+    WHISPER.store(id == "whisper", std::sync::atomic::Ordering::SeqCst);
+    // Whisper is prepared only once chosen: the next Start uses it when it is ready, Nemotron until then.
+    if id == "whisper" {
+        let wdir = crate::offline::whisper_dir(&app);
+        if crate::offline::whisper_present(&wdir) {
+            crate::offline::prepare_whisper_in_background(&app, &wdir);
+        }
+    }
     // Chosen while listening offline: the engine is swapped now, the input left open (it feeds whichever engine is running).
     let mut listening = app.listening.lock().await;
     let swapped = if let Some(crate::Listening::Offline(s)) = listening.take() {

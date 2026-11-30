@@ -251,6 +251,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     app.refresh_presentation().await;
     tokio::spawn(osc::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
+    lab::load(&app).await;
     offline::prepare_at_launch(app.clone());
     // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
     installer::migrate_to_whisper(&app);
