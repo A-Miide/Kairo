@@ -14,7 +14,7 @@ use super::evidence::{explained_better_by, meaningful_words, stem_lite};
 use super::scoring::{SAME_BOOK_WINDOW_MS, STREAM_IDF_FULL_CONFIDENCE, VERBATIM_CERTAIN_IDF};
 use super::twins::TwinOutcome;
 use super::types::{Evidence, Hold, Method, Target};
-use crate::lexical::{fingerprint, read_share, topic_library, verbatim, verbatim_in_order, Confidence, RecentCitation, Tier, VerbatimHit};
+use crate::lexical::{fingerprint, read_share, said_to_the_listener, topic_library, verbatim, verbatim_in_order, Confidence, RecentCitation, Tier, VerbatimHit};
 use crate::reference::book_mentions;
 
 /// A verse's words matched in its order, weighing this much, are a strong match: sent when no other
@@ -259,7 +259,9 @@ impl Engine {
                 .iter()
                 .any(|h| h.verse != first.verse && matches!(h.tier, Tier::Phrase | Tier::LongVerse | Tier::NearRun) && h.matched_idf.is_some_and(|m| m >= weight * SAME_WEIGHT))
         };
-        let mut c = if close.is_empty() && settled && run() && !held_elsewhere() {
+        // A verse turned to the listener is an instruction to the room, not the verse read (process_verbatim).
+        let to_the_room = || said_to_the_listener(&self.k.lexicon, first.verse, found_in);
+        let mut c = if close.is_empty() && settled && run() && !held_elsewhere() && !to_the_room() {
             let mut c = Candidate::new(vec![first.verse], Method::Verbatim, UNIQUE_PHRASE_SCORE, Target::Screen);
             c.evidence = Evidence { similarity: Some(UNIQUE_PHRASE_SCORE), ..evidence };
             c
@@ -351,7 +353,11 @@ impl Engine {
         // on screen on its own (live test, 2026-10-14).
         // Nearly all of the verse, though, is no four-word phrase: read at 0.93 it is the verse (French and
         // Yoruba packs read Matthew 26:28 word for word at 0.93-0.95, their elisions costing the rest).
-        let mut hold = (via_idf && !corroborated && top.score < READ_SIMILARITY).then_some(Hold::QuoteUncorroborated);
+        // A verse turned to the listener ("put your right hand upon your head", said to the congregation, for "upon his
+        // head") is an instruction or an application, not the verse read: offered, never put on screen alone. Cited, or
+        // in the passage being read, it goes up as before.
+        let to_the_room = !corroborated && said_to_the_listener(&self.k.lexicon, top.verse, &found_in);
+        let mut hold = ((via_idf && !corroborated && top.score < READ_SIMILARITY) || to_the_room).then_some(Hold::QuoteUncorroborated);
         // A quote running over into the next verses of the same passage goes up with them.
         let place = |v: VerseId| (self.r(v).book, self.r(v).chapter);
         // Only the verses after it in a row: a refrain matched in several places of one chapter isn't

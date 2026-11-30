@@ -1,0 +1,131 @@
+{
+ "source": "scn-instruction-right-hand-head",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "God's Word says in third John and verse three",
+   "audioMs": 0
+  },
+  {
+   "text": "he said, I wish above all things that thou mayest prosper and be in health, even as thy soul prospereth",
+   "audioMs": 4500
+  },
+  {
+   "text": "so first yes God is doing all this, but your health is also a concern",
+   "audioMs": 13400
+  },
+  {
+   "text": "amen, now put",
+   "audioMs": 20300
+  },
+  {
+   "text": "your right hand upon your head",
+   "audioMs": 22400
+  },
+  {
+   "text": "now I decree the perfection of your health in the name of Jesus",
+   "audioMs": 25700
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "God's Word says in",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "God's Word says in third John and verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "God's Word says in third John and verse three",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "he said, I wish",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he said, I wish above all things that",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he said, I wish above all things that thou mayest prosper and",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he said, I wish above all things that thou mayest prosper and be in health, even",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "he said, I wish above all things that thou mayest prosper and be in health, even as thy soul prospereth",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "so first yes God",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "so first yes God is doing all this,",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "so first yes God is doing all this, but your health is",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "so first yes God is doing all this, but your health is also a concern",
+   "isFinal": true
+  },
+  {
+   "cue": 3,
+   "text": "amen, now put",
+   "isFinal": true
+  },
+  {
+   "cue": 4,
+   "text": "your right hand upon",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "your right hand upon your head",
+   "isFinal": true
+  },
+  {
+   "cue": 5,
+   "text": "now I decree the",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "now I decree the perfection of your health",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "now I decree the perfection of your health in the name of",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "now I decree the perfection of your health in the name of Jesus",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

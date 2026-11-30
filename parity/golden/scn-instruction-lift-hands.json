@@ -1,0 +1,60 @@
+{
+ "source": "scn-instruction-lift-hands",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "everybody lift up your hands toward heaven and bless the Lord with me",
+   "audioMs": 0
+  },
+  {
+   "text": "come on, lift up your voice and give him praise in this house",
+   "audioMs": 6100
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "everybody lift up your",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "everybody lift up your hands toward heaven and",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "everybody lift up your hands toward heaven and bless the Lord with",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "everybody lift up your hands toward heaven and bless the Lord with me",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "come on, lift up",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "come on, lift up your voice and give",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "come on, lift up your voice and give him praise in this",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "come on, lift up your voice and give him praise in this house",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}
