@@ -33,6 +33,9 @@ const UTTERANCE_END_SECS: f32 = 1.2;
 const START_WAIT: Duration = Duration::from_secs(240);
 /// How long the Core ML engine may take to load the model in `prepare_coreml_now`.
 const PREPARE_WAIT: Duration = Duration::from_secs(600);
+/// Kairo Lab's Core ML test models load on the Neural Engine: on an 8 GB M1 (29 Nov 2026) the 1120 ms one took about a
+/// minute, the 560 ms one about six every time.
+const LAB_COREML_WAIT: Duration = PREPARE_WAIT;
 
 /// Live speech stays live: audio still waiting to be decoded when it is older than this is
 /// dropped and recognition starts again at the newest audio, unless this computer is catching up
@@ -276,7 +279,8 @@ fn capability() -> &'static crate::capability::Capability {
 /// release ships everything but the switch to Whisper; Nemotron stays the speech engine until Whisper is ready for a service).
 /// `KAIRO_NO_WHISPER` turns it off for comparison runs.
 pub fn whisper_kind() -> Option<WhisperKind> {
-    if std::env::var("KAIRO_WHISPER").as_deref() != Ok("1") || std::env::var_os("KAIRO_NO_WHISPER").is_some() {
+    let on = std::env::var("KAIRO_WHISPER").as_deref() == Ok("1") || crate::lab::is_lab();
+    if !on || std::env::var_os("KAIRO_NO_WHISPER").is_some() {
         return None;
     }
     match crate::capability::tier(capability()) {
@@ -349,7 +353,7 @@ fn set_whisper_state(app: &Shared, state: &'static str) {
 /// One speech model per device: when Whisper is ready on a Mac suited to it, Nemotron's English model is deleted to give the
 /// space back. A Mac where Whisper isn't ready keeps it, and `KAIRO_KEEP_NEMOTRON` keeps it for comparison runs.
 fn retire_nemotron(app: &Shared) {
-    if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() {
+    if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() || crate::lab::is_lab() {
         return;
     }
     // On a graphics card Whisper hasn't yet listened to a live service: Nemotron stays as the fallback until it has.
@@ -477,8 +481,8 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 
 
 /// Waits for a started engine's model to load: the engine, or why it didn't.
-fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker, String> {
-    let deadline = Instant::now() + START_WAIT;
+fn wait_ready((mut child, from): Worker, stopping: &AtomicBool, wait: Duration) -> Result<Worker, String> {
+    let deadline = Instant::now() + wait;
     loop {
         match from.recv_timeout(Duration::from_millis(100)) {
             Ok(FromWorker::Ready) => return Ok((child, from)),
@@ -980,9 +984,30 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     let spoken = app.settings.str("sttLanguage").await.unwrap_or_else(|| "en-US".into());
     let (model, language) = model_for(&spoken);
     state(&app, "connecting", None);
+    // Kairo Lab (never released): the speech model chosen in Settings → Audio listens instead (lab.rs). A test model runs on the
+    // ONNX engine, told the service's language when it is multilingual; a Core ML bundle runs on the Core ML engine, told the
+    // language as Settings has it ("en-US", which the model's prompts are keyed by).
+    let lab = crate::lab::choice(&app).await;
+    if let Some(crate::lab::Choice::Model(dir, name)) = &lab {
+        if crate::lab::coreml(dir) {
+            let Some(exe) = coreml_worker(&app) else {
+                let msg = "The Core ML speech engine is missing from this copy of Kairo Lab.";
+                state(&app, "error", Some(("unknown", msg.into())));
+                return Err(json!({ "error": msg }));
+            };
+            crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": spoken, "engine": "coreml" }));
+            eprintln!("[Lab] Listening with {name} on Core ML ({spoken}).");
+            return launch(&app, &detector, dir.clone(), Some(spoken.clone()), Some(exe), LAB_COREML_WAIT, false, "lab").await;
+        }
+        let lang = crate::lab::multilingual(dir).then(|| spoken.split('-').next().unwrap_or("en").to_lowercase());
+        crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": lang }));
+        eprintln!("[Lab] Listening with {name} ({}).", lang.as_deref().unwrap_or("English model"));
+        return launch(&app, &detector, dir.clone(), lang, None, START_WAIT, false, "lab").await;
+    }
+    let lab_nemotron = matches!(lab, Some(crate::lab::Choice::Nemotron));
     // Whisper is being prepared and Nemotron isn't installed (a new person, who downloaded Whisper only): Start waits for it, saying so,
     // and doesn't fail. With Nemotron installed it listens at once, as below.
-    if model == "en" && whisper_suited() && whisper_present(&whisper_dir(&app)) && whisper_state() == "preparing" && !offline_en_installed(&app) {
+    if !lab_nemotron && model == "en" && whisper_suited() && whisper_present(&whisper_dir(&app)) && whisper_state() == "preparing" && !offline_en_installed(&app) {
         app.hub.broadcast(json!({ "type": "speech-engine", "engine": "whisper", "state": "preparing", "waiting": true, "since": whisper_since() }));
         let deadline = Instant::now() + WHISPER_PREPARE_WAIT;
         while whisper_state() == "preparing" && Instant::now() < deadline {
@@ -991,7 +1016,7 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     }
     // Whisper turbo first, where this Mac is suited to it and it is ready. If it doesn't start (macOS dropped what it prepared,
     // the disk is nearly full), Nemotron listens at once and Whisper is prepared again in the background.
-    if let Some((exe, wdir)) = pick_whisper(&app, model) {
+    if let Some((exe, wdir)) = pick_whisper(&app, model).filter(|_| !lab_nemotron) {
         match launch(&app, &detector, wdir.clone(), language.clone(), Some(exe), WHISPER_START_WAIT, true, model).await {
             Ok(session) => return Ok(session),
             Err(e) => {
@@ -1547,7 +1572,7 @@ fn supervise(
     loop {
         // Start (or restart) the engine and wait for its model to load. The
         // audio queue isn't read meanwhile: it holds what's said.
-        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, &stopping));
+        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, &stopping, if crate::lab::coreml(&dir) { LAB_COREML_WAIT } else { START_WAIT }));
         let (mut child, from) = match ready {
             Ok(w) => w,
             Err(e) => {

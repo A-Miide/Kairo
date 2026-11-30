@@ -36,10 +36,11 @@ fn main() {
     let blank_penalty: f32 = opt("--blank-penalty").and_then(|s| s.parse().ok()).unwrap_or(kairo_server::offline::BLANK_PENALTY);
     let decoding = Decoding { beam: hotwords_score > 0.0 || args.iter().any(|a| a == "--beam"), hotwords_score, blank_penalty };
     let mut heard = match &coreml {
-        Some(exe) => Engine::CoreMl(CoreMl::start(exe, &model)),
+        Some(exe) => Engine::CoreMl(CoreMl::start(exe, &model, opt("--language").as_deref())),
         None => {
             let rec = recognizer(&model, &decoding).expect("offline model");
-            let mut t = Transcriber::new(rec, None);
+            // --language <code> pins the multilingual model to the service's language, as the app does ("en-US", "de", …).
+            let mut t = Transcriber::new(rec, opt("--language"));
             if let Some(n) = opt("--reset-after").and_then(|s| s.parse().ok()) {
                 t.reset_after = n;
             }
@@ -250,11 +251,11 @@ struct CoreMl {
 }
 
 impl CoreMl {
-    fn start(exe: &str, model: &std::path::Path) -> CoreMl {
+    fn start(exe: &str, model: &std::path::Path, language: Option<&str>) -> CoreMl {
         use std::io::BufRead;
         let mut child = Command::new(exe)
             .arg(model)
-            .arg("-")
+            .arg(language.unwrap_or("-"))
             .env("KAIRO_SPEECH_ACK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

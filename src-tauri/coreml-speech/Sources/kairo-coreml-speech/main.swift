@@ -40,8 +40,6 @@ let stallSecs = 0.8
 /// offline-transcribe --coreml against its transcript): words lost 423 -> 279, gaps of 4+ words
 /// 22 -> 10, the same verses found (25 of 30) and wrong sends (1), suggestions 25 -> 22 an hour.
 let blankPenalty: Float = 1.0
-/// The model decodes in chunks of this many samples (560 ms).
-let chunkSamples = 8_960
 /// Audio waiting longer than this is dropped and recognition starts at the newest, unless this
 /// computer decodes fast enough to catch up (`Pace`); then only past `maxBehindHard` (offline.rs).
 let maxBehind = 4.0
@@ -124,6 +122,76 @@ func speechShare(_ samples: ArraySlice<Float>, before: ArraySlice<Float>) -> Dou
     return Double(levels.filter { $0 > max(speaker - 12, -40) }.count) / Double(levels.count)
 }
 
+/// The recogniser: the English Nemotron Kairo ships, or (Kairo Lab only, lab.rs) Nemotron 3.5 for several languages, told the
+/// service's language. A model folder whose metadata.json lists language prompts (`prompt_dictionary`) is the second. Nemotron 3.5 can't save and restore its decoding
+/// state, so stalls aren't decoded again on the side with it; it re-decodes a stretch heard as silence itself (FluidAudio's
+/// blank rescue).
+enum Engine {
+    case english(StreamingNemotronAsrManager)
+    case multilingual(StreamingNemotronMultilingualAsrManager)
+
+    static func isMultilingual(_ dir: URL) -> Bool {
+        let meta = try? Data(contentsOf: dir.appendingPathComponent("metadata.json"))
+        return (meta.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["prompt_dictionary"] != nil
+    }
+
+    /// The model decodes in chunks of this many samples (560 ms for the English model, the folder's tier for Nemotron 3.5).
+    var chunkSamples: Int {
+        get async {
+            switch self {
+            case .english: return 8_960
+            case .multilingual(let m): return await m.config.chunkSamples
+            }
+        }
+    }
+    var canSaveState: Bool {
+        if case .english = self { return true }
+        return false
+    }
+
+    func feed(_ samples: [Float], _ buf: AVAudioPCMBuffer) async throws {
+        switch self {
+        case .english(let m):
+            try await m.appendAudio(buf)
+            try await m.processBufferedAudio()
+        case .multilingual(let m):
+            _ = try await m.process(samples: samples)
+        }
+    }
+    func partial() async -> String {
+        switch self {
+        case .english(let m): return await m.getPartialTranscript()
+        case .multilingual(let m): return await m.getPartialTranscript()
+        }
+    }
+    func timings() async -> [TokenTiming] {
+        switch self {
+        case .english(let m): return await m.getTokenTimings()
+        case .multilingual(let m): return await m.getTokenTimings()
+        }
+    }
+    func reset() async {
+        switch self {
+        case .english(let m): await m.reset()
+        case .multilingual(let m): await m.reset()
+        }
+    }
+    func finish() async throws -> String {
+        switch self {
+        case .english(let m): return try await m.finish()
+        case .multilingual(let m): return try await m.finish()
+        }
+    }
+    /// The decoding state, where this recogniser can save it.
+    func snapshot() async -> NemotronSnapshot? {
+        if case .english(let m) = self { return try? await m.snapshot() }
+        return nil
+    }
+    func restore(_ s: NemotronSnapshot) async {
+        if case .english(let m) = self { await m.restore(s) }
+    }
+}
+
 /// One recognition stream: audio in, what was heard out. Unlike the ONNX engine (offline.rs) no
 /// words are locked in while a sentence runs on: this recogniser never revises a word once it has
 /// one, and its words come a chunk at a time, so locking cut sentences into pieces detection read
@@ -132,7 +200,10 @@ func speechShare(_ samples: ArraySlice<Float>, before: ArraySlice<Float>) -> Dou
 /// and the two "wrong" both verses the preacher read that the answer key doesn't list
 /// (Habakkuk 3:2, Haggai 2:3).
 final class Transcriber {
-    let engine: StreamingNemotronAsrManager
+    let engine: Engine
+    let chunkSamples: Int
+    /// Stalls are decoded again on the side: wanted, and this recogniser can save its state.
+    let recover: Bool
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
     /// Words of the recogniser's text already sent as finals.
     var locked = 0
@@ -156,7 +227,11 @@ final class Transcriber {
     var side: NemotronSnapshot?
     var sideText = ""
 
-    init(engine: StreamingNemotronAsrManager) { self.engine = engine }
+    init(engine: Engine) async {
+        self.engine = engine
+        chunkSamples = await engine.chunkSamples
+        recover = recoverStalls && engine.canSaveState
+    }
 
     func buffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
         guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return nil }
@@ -167,18 +242,16 @@ final class Transcriber {
 
     func accept(_ samples: [Float]) async throws {
         guard let buf = buffer(samples) else { return }
-        try await engine.appendAudio(buf)
-        try await engine.processBufferedAudio()
+        try await engine.feed(samples, buf)
         fed += samples.count
-        if let s = side, let main = try? await engine.snapshot() {
+        if let s = side, let main = await engine.snapshot() {
             await engine.restore(s)
-            try? await engine.appendAudio(buf)
-            try? await engine.processBufferedAudio()
-            sideText = await engine.getPartialTranscript()
-            side = try? await engine.snapshot()
+            try? await engine.feed(samples, buf)
+            sideText = await engine.partial()
+            side = await engine.snapshot()
             await engine.restore(main)
         }
-        if recoverStalls {
+        if recover {
             history.append(contentsOf: samples)
             let keep = Int(sampleRate) * 30
             if history.count > keep + Int(sampleRate) * 5 {
@@ -191,24 +264,22 @@ final class Transcriber {
 
     /// The side decoder starts fresh on `samples`, the running state put back after.
     func startSide(_ samples: [Float]) async {
-        guard let main = try? await engine.snapshot(), let buf = buffer(samples) else { return }
+        guard let main = await engine.snapshot(), let buf = buffer(samples) else { return }
         await engine.reset()
-        try? await engine.appendAudio(buf)
-        try? await engine.processBufferedAudio()
-        sideText = await engine.getPartialTranscript()
-        side = try? await engine.snapshot()
+        try? await engine.feed(samples, buf)
+        sideText = await engine.partial()
+        side = await engine.snapshot()
         await engine.restore(main)
     }
 
     /// `samples` decoded from a fresh start on the side: the running state is saved first and put back after, so
     /// the context the rest of the sermon is heard with is kept.
     func decodeFresh(_ samples: [Float]) async -> String {
-        guard let saved = try? await engine.snapshot(), let buf = buffer(samples) else { return "" }
+        guard let saved = await engine.snapshot(), let buf = buffer(samples) else { return "" }
         await engine.reset()
         var text = ""
         do {
-            try await engine.appendAudio(buf)
-            try await engine.processBufferedAudio()
+            try await engine.feed(samples, buf)
             text = try await engine.finish()
         } catch {}
         await engine.restore(saved)
@@ -216,7 +287,7 @@ final class Transcriber {
     }
 
     func words() async -> [String] {
-        await engine.getPartialTranscript().split(whereSeparator: \.isWhitespace).map(String.init)
+        await engine.partial().split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
     func startOver() async {
@@ -236,7 +307,7 @@ final class Transcriber {
     func pump() async -> [Heard] {
         let words = await words()
         locked = min(locked, words.count)
-        let timings = await engine.getTokenTimings()
+        let timings = await engine.timings()
         // What has been decoded: whole chunks only.
         let decoded = Double(fed - fed % chunkSamples) / sampleRate
         // Speech going on where the recogniser has heard nothing for a while, mid-sentence or at its end: the running
@@ -244,7 +315,7 @@ final class Transcriber {
         // "[whom God created here in Psalm eighty two, verse six]" | "Heaven say", 24 Nov 2026). Where it begins is
         // kept; once words come again the stretch is decoded on the side, the running context untouched (starting
         // afresh at every end lost more words than it found).
-        if recoverStalls, gapFrom == nil, let last = timings.last, decoded - last.endTime >= stallSecs {
+        if recover, gapFrom == nil, let last = timings.last, decoded - last.endTime >= stallSecs {
             let from = min(history.count, max(0, Int(last.endTime * sampleRate) - historyStart))
             let before = history[max(0, from - Int(sampleRate) * 10)..<from]
             let share = history.count - from >= Int(stallSecs * sampleRate) ? speechShare(history[from...], before: before) : 0
@@ -488,12 +559,14 @@ func compareEncoders(_ a: String, _ b: String, units: MLComputeUnits) -> Int32 {
 /// (16 s of CPU work, 1.3 GB at most), and 40–48 s on the Neural Engine (30 s of CPU work,
 /// 2.2 GB), which also needs macOS to spend 6 minutes or more preparing the model after every
 /// macOS or Kairo update; the same words either way. Live it fell behind and dropped audio.
-func computeUnits() -> MLComputeUnits {
+/// Nemotron 3.5 (Kairo Lab) defaults to `fallback`, the Neural Engine its encoder was built for.
+func computeUnits(_ fallback: MLComputeUnits = .cpuOnly) -> MLComputeUnits {
     switch ProcessInfo.processInfo.environment["KAIRO_COMPUTE_UNITS"] {
     case "ane": return .cpuAndNeuralEngine
     case "gpu": return .cpuAndGPU
     case "all": return .all
-    default: return .cpuOnly
+    case "cpu": return .cpuOnly
+    default: return fallback
     }
 }
 
@@ -518,10 +591,23 @@ func run() async -> Int32 {
     if args[1] == "--compare", args.count >= 4 {
         return compareEncoders(args[2], args[3], units: units)
     }
-    let engine = StreamingNemotronAsrManager(configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: units))
+    let dir = URL(fileURLWithPath: args[1])
+    let engine: Engine
     do {
-        try await engine.loadModels(from: URL(fileURLWithPath: args[1]))
-        await engine.setBlankPenalty(blankPenalty)
+        if Engine.isMultilingual(dir) {
+            let m = StreamingNemotronMultilingualAsrManager(
+                configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: computeUnits(.cpuAndNeuralEngine)))
+            try await m.loadModels(from: dir)
+            let language = args.count >= 3 && args[2] != "-" ? args[2] : nil
+            await m.setLanguage(language)
+            FileHandle.standardError.write("[Offline] Nemotron 3.5, \(await m.config.chunkMs) ms chunks, language \(language ?? "auto") (prompt \(await m.promptId()))\n".data(using: .utf8)!)
+            engine = .multilingual(m)
+        } else {
+            let m = StreamingNemotronAsrManager(configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: units))
+            try await m.loadModels(from: dir)
+            await m.setBlankPenalty(blankPenalty)
+            engine = .english(m)
+        }
     } catch {
         FileHandle.standardError.write("[Offline] \(error.localizedDescription)\n".data(using: .utf8)!)
         return 2
@@ -555,7 +641,7 @@ func run() async -> Int32 {
     reader.qualityOfService = .userInitiated
     reader.start()
 
-    let heard = Transcriber(engine: engine)
+    let heard = await Transcriber(engine: engine)
     var pace = Pace()
     while true {
         guard let item = inbox.take(), let (arrived, samples) = item else {
