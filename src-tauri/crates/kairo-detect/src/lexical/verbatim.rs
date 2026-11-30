@@ -58,6 +58,22 @@ pub struct VerbatimHit {
     pub matched_idf: Option<f32>,
 }
 
+/// The words that speak to the listener: "you" now, "thee"/"thou"/"ye" in the KJV (one person, two spellings).
+const TO_THE_LISTENER: &[&str] = &["you", "your", "yours", "yourself", "yourselves", "ye", "thee", "thou", "thy", "thine", "thyself"];
+
+fn to_the_listener(text: &str) -> usize {
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| TO_THE_LISTENER.iter().any(|t| w.eq_ignore_ascii_case(t))).count()
+}
+
+/// The words heard speak to the listener more often than any wording of the verse does: the speaker turned the
+/// verse's "his" or "my" into "your", talking to the room ("now put your right hand upon your head", said to the
+/// congregation, is Genesis 48:18's "put your right hand upon his head" with "his" made "your": church PC,
+/// 29 Nov 2026). The matcher reads these words as filler, so only this tells the two apart.
+pub fn said_to_the_listener(lex: &Lexicon, v: VerseId, heard: &str) -> bool {
+    let heard = to_the_listener(heard);
+    heard > 0 && std::iter::once(lex.kjv()).chain(lex.others()).filter_map(|w| w.text(v)).all(|t| to_the_listener(t) < heard)
+}
+
 pub fn verbatim(lex: &Lexicon, text: &str, min_words: usize, limit: usize) -> Vec<VerbatimHit> {
     search(lex, text, min_words, limit, false)
 }
@@ -368,4 +384,17 @@ fn find(hay: &[WordId], needle: &[Option<WordId>]) -> Option<usize> {
         return None;
     }
     (0..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()].iter().zip(needle).all(|(h, n)| Some(*h) == *n))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_the_listener;
+
+    #[test]
+    fn words_to_the_listener_are_counted_in_either_spelling() {
+        assert_eq!(to_the_listener("now put your right hand upon your head"), 2);
+        assert_eq!(to_the_listener("put thy right hand upon his head"), 1);
+        assert_eq!(to_the_listener("Not so, my father: for this is the firstborn"), 0);
+        assert_eq!(to_the_listener("Ye are the light; you're blessed"), 1, "ye counts, a contraction does not");
+    }
 }

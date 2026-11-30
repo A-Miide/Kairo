@@ -1,0 +1,47 @@
+{
+ "videoId": "scn-instruction-right-hand-head",
+ "title": "Scenario: instruction-right-hand-head",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "God's Word says in third John and verse three"
+  },
+  {
+   "startMs": 4500,
+   "text": "he said, I wish above all things that thou mayest prosper and be in health, even as thy soul prospereth"
+  },
+  {
+   "startMs": 13400,
+   "text": "so first yes God is doing all this, but your health is also a concern"
+  },
+  {
+   "startMs": 20300,
+   "text": "amen, now put"
+  },
+  {
+   "startMs": 22400,
+   "text": "your right hand upon your head"
+  },
+  {
+   "startMs": 25700,
+   "text": "now I decree the perfection of your health in the name of Jesus"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "3 John",
+   "chapter": 1,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 3
+  },
+  {
+   "book": "3 John",
+   "chapter": 1,
+   "kind": "quote",
+   "startMs": 4500,
+   "verse": 2
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

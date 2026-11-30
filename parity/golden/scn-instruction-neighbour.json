@@ -1,0 +1,50 @@
+{
+ "source": "scn-instruction-neighbour",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "turn to your neighbour and say, neighbour, it is your season",
+   "audioMs": 0
+  },
+  {
+   "text": "lay your hand upon your neighbour and pray for them right now",
+   "audioMs": 5300
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "turn to your neighbour",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to your neighbour and say, neighbour, it",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to your neighbour and say, neighbour, it is your season",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "lay your hand upon",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "lay your hand upon your neighbour and pray",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "lay your hand upon your neighbour and pray for them right now",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

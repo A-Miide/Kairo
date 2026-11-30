@@ -1,0 +1,16 @@
+{
+ "videoId": "scn-instruction-lift-hands",
+ "title": "Scenario: instruction-lift-hands",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "everybody lift up your hands toward heaven and bless the Lord with me"
+  },
+  {
+   "startMs": 6100,
+   "text": "come on, lift up your voice and give him praise in this house"
+  }
+ ],
+ "groundTruth": [],
+ "note": "eval/scenarios/make_scenarios.py"
+}
