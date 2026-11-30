@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::Shared;
 
@@ -139,8 +139,9 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                 }
             };
             let mut name = opened.name.clone();
-            crate::routes::write_debug_global("server:native-capture-opened", json!({ "device": name, "rate": opened.rate, "channels": opened.channels, "format": opened.format }));
+            tell_opened(&app, "server:native-capture-opened", &name, &opened, json!({}));
             let _ = ready_tx.send(Ok(name.clone()));
+            let mut faint = FaintWatch::default();
 
             let mut lowpass = Biquad::lowpass(opened.rate as f32, 7000.0);
             let mut resample = Resampler::new(opened.rate, RATE);
@@ -187,11 +188,10 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                             }
                             lowpass = Biquad::lowpass(o.rate as f32, 7000.0);
                             resample = Resampler::new(o.rate, RATE);
-                            let (rate, channels, format) = (o.rate, o.channels, o.format.clone());
                             opened = o;
                             last_block = std::time::Instant::now();
                             let away_ms = lost_since.take().map_or(0, |t| t.elapsed().as_millis() as u64);
-                            crate::routes::write_debug_global("server:native-capture-back", json!({ "device": name, "awayMs": away_ms, "tries": failed_tries + 1, "rate": rate, "channels": channels, "format": format }));
+                            tell_opened(&app, "server:native-capture-back", &name, &opened, json!({ "awayMs": away_ms, "tries": failed_tries + 1 }));
                             if told {
                                 app.hub.broadcast(json!({ "type": "input-back", "device": name }));
                             }
@@ -231,6 +231,28 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                         rt.block_on(crate::ws::forward_audio_lossless(&app, bytes::Bytes::from(bytes)));
                     }
                     frames += 1;
+                    if feed {
+                        match faint.frame(peak, FRAME as u64 * 1000 / RATE as u64) {
+                            Some(Faint::Reopen(attempt)) => {
+                                let fresh = if attempt == 1 { open(&host, &name) } else { open_processed(&host, &name) };
+                                match fresh {
+                                    Ok(o) => {
+                                        lowpass = Biquad::lowpass(o.rate as f32, 7000.0);
+                                        resample = Resampler::new(o.rate, RATE);
+                                        opened = o;
+                                        last_block = std::time::Instant::now();
+                                        tell_opened(&app, "server:native-capture-faint-reopen", &name, &opened, json!({ "attempt": attempt }));
+                                    }
+                                    Err(e) => crate::routes::write_debug_global("server:native-capture-faint-reopen", json!({ "device": name, "attempt": attempt, "error": e })),
+                                }
+                                pending.clear();
+                                break;
+                            }
+                            Some(Faint::Healed(attempt)) => crate::routes::write_debug_global("server:native-capture-faint-healed", json!({ "device": name, "attempt": attempt })),
+                            Some(Faint::Still) => crate::routes::write_debug_global("server:native-capture-faint-still", json!({ "device": name })),
+                            None => {}
+                        }
+                    }
                     // The page's meters and silence watch, about six times a second.
                     if frames.is_multiple_of(3) {
                         remember_gain(&name, level.gain);
@@ -268,6 +290,9 @@ struct Opened {
     failed: Arc<AtomicBool>,
     /// What the system said when the stream failed.
     why: Arc<Mutex<String>>,
+    /// Whether the system has the input muted, and its level (0–1): Windows only.
+    muted: Option<bool>,
+    volume: Option<f32>,
     _stream: Keep,
 }
 
@@ -276,6 +301,72 @@ enum Keep {
     Cpal(#[allow(dead_code)] cpal::Stream),
     #[cfg(windows)]
     Raw(#[allow(dead_code)] crate::wasapi_raw::RawCapture),
+}
+
+/// An input that is open and delivering, but only its own hiss: no frame louder than `FAINT_PEAK` for
+/// `FAINT_FOR_MS`. Church PC, 29 Nov 2026: "Microphone (USB Audio)" gave -49 dB through the worship while the desk
+/// fed it; Kairo's reopenings changed nothing, and only disabling and enabling the device in Windows brought the
+/// sound back. So the input is opened afresh once, and if it is still faint `FAINT_RETRY_MS` later, once more without
+/// raw mode (Windows' own path); which one brought the sound back goes in the log. Once per spell of faintness.
+const FAINT_PEAK: f32 = 0.01;
+const FAINT_FOR_MS: u64 = 60_000;
+const FAINT_RETRY_MS: u64 = 15_000;
+
+#[derive(Debug, PartialEq)]
+enum Faint {
+    /// Open the input afresh: attempt 1 as before, attempt 2 without raw mode.
+    Reopen(u8),
+    /// Sound came back after this attempt.
+    Healed(u8),
+    /// Both attempts made and it is still faint: nothing more is tried this spell.
+    Still,
+}
+
+#[derive(Default)]
+struct FaintWatch {
+    faint_ms: u64,
+    attempt: u8,
+    since_attempt_ms: u64,
+}
+
+impl FaintWatch {
+    fn frame(&mut self, peak: f32, ms: u64) -> Option<Faint> {
+        if peak >= FAINT_PEAK {
+            let healed = (1..=2).contains(&self.attempt).then_some(Faint::Healed(self.attempt));
+            *self = FaintWatch::default();
+            return healed;
+        }
+        self.faint_ms += ms;
+        self.since_attempt_ms += ms;
+        match self.attempt {
+            0 if self.faint_ms >= FAINT_FOR_MS => {
+                self.attempt = 1;
+                self.since_attempt_ms = 0;
+                Some(Faint::Reopen(1))
+            }
+            1 if self.since_attempt_ms >= FAINT_RETRY_MS => {
+                self.attempt = 2;
+                self.since_attempt_ms = 0;
+                Some(Faint::Reopen(2))
+            }
+            2 if self.since_attempt_ms >= FAINT_RETRY_MS => {
+                self.attempt = 3;
+                Some(Faint::Still)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// What the log and the page are told about an input just opened: its format, and on Windows whether the system has
+/// it muted and at what level (the page says at once when it is muted: nothing would reach Kairo).
+fn tell_opened(app: &Shared, event: &str, name: &str, o: &Opened, extra: Value) {
+    let mut data = json!({ "device": name, "rate": o.rate, "channels": o.channels, "format": o.format, "muted": o.muted, "volume": o.volume });
+    if let (Some(d), Some(x)) = (data.as_object_mut(), extra.as_object()) {
+        d.extend(x.clone());
+    }
+    crate::routes::write_debug_global(event, data);
+    app.hub.broadcast(json!({ "type": "input-muted", "device": name, "muted": o.muted == Some(true) }));
 }
 
 fn open(host: &cpal::Host, want: &str) -> Result<Opened, String> {
@@ -288,6 +379,12 @@ fn open(host: &cpal::Host, want: &str) -> Result<Opened, String> {
             Err(e) => crate::routes::write_debug_global("server:native-capture-raw-failed", json!({ "device": want, "error": e })),
         }
     }
+    open_cpal(host, want)
+}
+
+/// The input opened through the system's ordinary path: on Windows without raw mode (Windows' processing on), where
+/// raw mode delivered only hiss; elsewhere the same as `open`.
+fn open_processed(host: &cpal::Host, want: &str) -> Result<Opened, String> {
     open_cpal(host, want)
 }
 
@@ -305,7 +402,7 @@ fn open_raw(want: &str) -> Result<Opened, String> {
     let o = crate::wasapi_raw::open(matches, want.trim().is_empty(), tx, failed.clone(), why.clone())?;
     // "F32 raw": Windows' processing is off; "F32 processed": the device refused that.
     let format = format!("F32 {}", if o.raw { "raw" } else { "processed" });
-    Ok(Opened { name: o.name, rate: o.rate, channels: o.channels, format, rx, failed, why, _stream: Keep::Raw(o.capture) })
+    Ok(Opened { name: o.name, rate: o.rate, channels: o.channels, format, rx, failed, why, muted: o.muted, volume: o.volume, _stream: Keep::Raw(o.capture) })
 }
 
 fn open_cpal(host: &cpal::Host, want: &str) -> Result<Opened, String> {
@@ -337,7 +434,7 @@ fn open_cpal(host: &cpal::Host, want: &str) -> Result<Opened, String> {
     }
     .map_err(|e| format!("{name}: {e}"))?;
     stream.play().map_err(|e| format!("{name}: {e}"))?;
-    Ok(Opened { name, rate, channels, format, rx, failed, why, _stream: Keep::Cpal(stream) })
+    Ok(Opened { name, rate, channels, format, rx, failed, why, muted: None, volume: None, _stream: Keep::Cpal(stream) })
 }
 
 pub(crate) fn mono<T: Copy>(data: &[T], channels: usize, f: impl Fn(T) -> f32) -> Vec<f32> {
@@ -491,6 +588,36 @@ impl LevelControl {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_faint_input_is_reopened_once_then_without_raw_mode_and_the_healing_is_told() {
+        let mut w = FaintWatch::default();
+        let hiss = 0.0035; // -49 dB
+        let mut seen = vec![];
+        for _ in 0..(95_000 / 64) {
+            if let Some(f) = w.frame(hiss, 64) {
+                seen.push(f);
+            }
+        }
+        assert_eq!(seen, vec![Faint::Reopen(1), Faint::Reopen(2), Faint::Still], "a minute, then 15 s, then 15 s");
+        // A louder frame ends the spell; a new spell starts from nothing.
+        assert_eq!(w.frame(0.3, 64), None, "after both attempts gave up, sound coming back isn't credited to them");
+        let mut w = FaintWatch::default();
+        for _ in 0..(61_000 / 64) {
+            w.frame(hiss, 64);
+        }
+        assert_eq!(w.frame(0.2, 64), Some(Faint::Healed(1)));
+        assert_eq!(w.frame(hiss, 64), None, "and the watch starts over");
+    }
+
+    #[test]
+    fn a_quiet_room_with_any_real_sound_is_never_reopened() {
+        let mut w = FaintWatch::default();
+        for i in 0..(600_000 / 64) {
+            let peak = if i % 300 == 0 { 0.05 } else { 0.004 }; // a word every ~19 s
+            assert_eq!(w.frame(peak, 64), None);
+        }
+    }
     use super::*;
 
     #[test]
