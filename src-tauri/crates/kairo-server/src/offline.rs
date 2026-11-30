@@ -103,6 +103,8 @@ pub fn too_far_behind(waited: Duration, pace: f64) -> bool {
 
 /// A frame length that isn't audio: one byte follows, 1 while singing is heard, else 0.
 const SINGING_FRAME: u32 = u32::MAX;
+/// The same for music heard, singing or not (`crate::music::MUSIC_HEARD`): the engine decodes for a song.
+const MUSIC_FRAME: u32 = u32::MAX - 1;
 const REQUIRED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 
 static NUMBER_WORD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -670,8 +672,39 @@ pub struct Decoding {
     pub blank_penalty: f32,
 }
 
-/// Measured on the eval sermons (`offline-transcribe --blank-penalty`).
-pub const BLANK_PENALTY: f32 = 1.0;
+/// Measured on the eval sermons (`offline-transcribe --blank-penalty`). 1.5 from 30 Nov 2026: on a sermon (Oyedepo,
+/// 6 min) the same verses found, nothing wrong, no more offers than at 1.0; on clipped singing 7% more of the song heard.
+pub const BLANK_PENALTY: f32 = 1.5;
+/// While music plays: the engine says much less of a song than of speech, and nothing at all through a loud band
+/// (church PC, 29 Nov 2026). On 3 min of sung worship clipped like that church's feed, 1.0 heard 106 of the song's words,
+/// 2.5 heard 136 (+28%; clean audio +19%), at about the same share of stray words as 2.0. Swapped in only after
+/// `SONG_DECODING_AFTER` of music and out after as long without, so preaching keeps `BLANK_PENALTY`.
+pub const SONG_BLANK_PENALTY: f32 = 2.5;
+const SONG_DECODING_AFTER_MS: u64 = 8_000;
+
+/// Whether the engine decodes for a song: music heard for a while turns it on, its absence for as long turns it off.
+#[derive(Default)]
+pub struct SongDecoding {
+    pub on: bool,
+    other_for_ms: u64,
+}
+
+impl SongDecoding {
+    /// Audio of `ms` heard with music (`music`) or without: the new state when it changes.
+    pub fn chunk(&mut self, music: bool, ms: u64) -> Option<bool> {
+        if music == self.on {
+            self.other_for_ms = 0;
+            return None;
+        }
+        self.other_for_ms += ms;
+        if self.other_for_ms < SONG_DECODING_AFTER_MS {
+            return None;
+        }
+        self.on = music;
+        self.other_for_ms = 0;
+        Some(music)
+    }
+}
 
 /// Beam search and the book names live only with this many cores: two decode, the rest is the app.
 const BEAM_MIN_CORES: usize = 4;
@@ -1208,6 +1241,7 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
     #[cfg(windows)]
     above_normal_unthrottled();
     let mut decoding = Decoding::live();
+    let mut song = SongDecoding::default();
     let rec = match recognizer(dir, &decoding) {
         Ok(r) => r,
         Err(e) => {
@@ -1230,6 +1264,8 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
     let gone_reader = gone.clone();
     let singing = Arc::new(AtomicBool::new(false));
     let singing_reader = singing.clone();
+    let music = Arc::new(AtomicBool::new(false));
+    let music_reader = music.clone();
     std::thread::spawn(move || {
         let mut input = std::io::stdin().lock();
         loop {
@@ -1239,14 +1275,15 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
                 let _ = tx.send(None);
                 return;
             }
-            if u32::from_le_bytes(len) == SINGING_FRAME {
+            let frame = u32::from_le_bytes(len);
+            if frame == SINGING_FRAME || frame == MUSIC_FRAME {
                 let mut on = [0u8; 1];
                 if input.read_exact(&mut on).is_err() {
                     gone_reader.store(true, Ordering::SeqCst);
                     let _ = tx.send(None);
                     return;
                 }
-                singing_reader.store(on[0] == 1, Ordering::Relaxed);
+                (if frame == SINGING_FRAME { &singing_reader } else { &music_reader }).store(on[0] == 1, Ordering::Relaxed);
                 continue;
             }
             let n = u32::from_le_bytes(len) as usize;
@@ -1307,9 +1344,24 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
                 pace.add(samples.len() as f64 / SAMPLE_RATE_HZ as f64, started.elapsed());
                 // Beam search costs more: a computer that falls behind with it decodes greedily
                 // for the rest of the service, from the next sentence.
+                // Music for a while: decoded for a song (more of it said); gone for a while: for speech again.
+                let swap_song = song.chunk(music.load(Ordering::Relaxed), (samples.len() * 1000 / SAMPLE_RATE_HZ) as u64);
+                if let Some(on) = swap_song {
+                    decoding.blank_penalty = if on { SONG_BLANK_PENALTY } else { BLANK_PENALTY };
+                    match recognizer(dir, &decoding) {
+                        Ok(r) => {
+                            if let Some(h) = heard.cut() {
+                                emit(h);
+                            }
+                            heard = Transcriber::new(r, language.clone());
+                            eprintln!("[Offline] Decoding for {} from now", if on { "a song" } else { "speech" });
+                        }
+                        Err(e) => eprintln!("[Offline] {e}"),
+                    }
+                }
                 if decoding.beam && pace.full() && pace.value() < BEAM_MIN_PACE {
                     let slow = pace.value();
-                    decoding = Decoding::default();
+                    decoding = Decoding { blank_penalty: decoding.blank_penalty, ..Decoding::default() };
                     match recognizer(dir, &decoding) {
                         Ok(r) => {
                             if let Some(h) = heard.cut() {
@@ -1523,6 +1575,7 @@ fn supervise(
         let mut unanswered_ms = 0u64;
         // What this engine was last told about singing (a restarted one starts out not told).
         let mut told_singing = false;
+        let mut told_music = false;
         // After a restart: the last seconds again first (see REPLAY_FRAMES).
         if !recent.is_empty() {
             catching_up.set(true);
@@ -1592,6 +1645,15 @@ fn supervise(
                 told_singing = singing;
                 let w = input.as_mut().expect("engine input");
                 if w.write_all(&SINGING_FRAME.to_le_bytes()).and_then(|_| w.write_all(&[singing as u8])).is_err() {
+                    dead = true;
+                }
+            }
+            // Only the ONNX engine (this program's worker) decodes for a song; the other helpers know the singing frame alone.
+            let music = crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
+            if coreml.is_none() && music != told_music {
+                told_music = music;
+                let w = input.as_mut().expect("engine input");
+                if w.write_all(&MUSIC_FRAME.to_le_bytes()).and_then(|_| w.write_all(&[music as u8])).is_err() {
                     dead = true;
                 }
             }
@@ -1669,6 +1731,15 @@ pub async fn stopped(app: &Shared) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn songs_are_decoded_for_after_a_while_of_music_and_speech_after_a_while_without() {
+        let mut d = super::SongDecoding::default();
+        assert_eq!((0..20).filter_map(|_| d.chunk(true, 500)).collect::<Vec<_>>(), vec![true], "on after 8 s of music, once");
+        assert_eq!(d.chunk(false, 3000), None, "a pause in the song changes nothing");
+        assert_eq!(d.chunk(true, 500), None);
+        assert_eq!((0..20).filter_map(|_| d.chunk(false, 500)).collect::<Vec<_>>(), vec![false], "off after 8 s without");
+    }
     #[test]
     fn live_speech_stays_live() {
         use std::time::Duration;

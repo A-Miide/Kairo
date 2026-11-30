@@ -240,7 +240,6 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                                         lowpass = Biquad::lowpass(o.rate as f32, 7000.0);
                                         resample = Resampler::new(o.rate, RATE);
                                         opened = o;
-                                        last_block = std::time::Instant::now();
                                         tell_opened(&app, "server:native-capture-faint-reopen", &name, &opened, json!({ "attempt": attempt }));
                                     }
                                     Err(e) => crate::routes::write_debug_global("server:native-capture-faint-reopen", json!({ "device": name, "attempt": attempt, "error": e })),
