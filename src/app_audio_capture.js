@@ -377,6 +377,15 @@ function noteInputSummary(peak, clipped, gain) {
   noteFaintInput(data);
 }
 
+// What the server read about the input it opened (Windows): muted by the system, which nothing in Kairo can hear past, is said at
+// once; USB selective suspend is kept for the faint-input warning below.
+let _inputUsbSuspend = false;
+function onInputMuted(msg) {
+  _inputUsbSuspend = !!msg.usbSuspend;
+  if (msg.muted) window.kairoProblem?.(`Windows has ${msg.device || 'the input'} muted. Unmute it in Windows Sound settings → Recording.`, 'input-muted');
+  else window.kairoProblemCleared?.('input-muted');
+}
+
 // An input that delivers only its own hiss: a steady level this low through a whole minute is no feed at all, not a
 // quiet room (29 Nov 2026, church PC: "Microphone (USB Audio)" sat at -49 dB through the worship, and its hiss passed
 // every check for sound, so nothing was said; disabling and enabling it in Windows brought the feed back). Said once
@@ -392,7 +401,8 @@ function noteFaintInput(d) {
     _faintShown = true;
     _healLog('the input carries almost no sound', { input: d.device, typicalPeakDb: d.typicalPeakDb });
     const win = document.documentElement.classList.contains('platform-win32');
-    window.kairoProblem?.(`Almost no sound from ${d.device || 'the input'}. Check the sound desk feed, then ${win ? 'disable and enable it in Windows Sound settings' : 'unplug it and plug it back in'}.`, 'input-faint');
+    const usb = win && _inputUsbSuspend && /usb/i.test(d.device || '');
+    window.kairoProblem?.(`Almost no sound from ${d.device || 'the input'}. Check the sound desk feed, then ${win ? 'disable and enable it in Windows Sound settings' : 'unplug it and plug it back in'}.${usb ? ' Windows may be powering the USB adapter down: turn off "USB selective suspend" in Power Options.' : ''}`, 'input-faint');
   }
   if (!faint && _faintShown) {
     _faintShown = false;

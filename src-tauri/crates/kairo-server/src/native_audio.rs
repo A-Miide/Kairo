@@ -360,12 +360,43 @@ impl FaintWatch {
 /// What the log and the page are told about an input just opened: its format, and on Windows whether the system has
 /// it muted and at what level (the page says at once when it is muted: nothing would reach Kairo).
 fn tell_opened(app: &Shared, event: &str, name: &str, o: &Opened, extra: Value) {
-    let mut data = json!({ "device": name, "rate": o.rate, "channels": o.channels, "format": o.format, "muted": o.muted, "volume": o.volume });
+    let usb_suspend = usb_selective_suspend();
+    let mut data = json!({ "device": name, "rate": o.rate, "channels": o.channels, "format": o.format, "muted": o.muted, "volume": o.volume, "usbSuspend": usb_suspend });
     if let (Some(d), Some(x)) = (data.as_object_mut(), extra.as_object()) {
         d.extend(x.clone());
     }
     crate::routes::write_debug_global(event, data);
-    app.hub.broadcast(json!({ "type": "input-muted", "device": name, "muted": o.muted == Some(true) }));
+    app.hub.broadcast(json!({ "type": "input-muted", "device": name, "muted": o.muted == Some(true), "usbSuspend": usb_suspend == Some(true) }));
+}
+
+/// Whether Windows' power plan lets it switch USB devices off to save power ("USB selective suspend"). A USB sound adapter
+/// it suspends can come back stuck, delivering only its own hiss until it is disabled and enabled (a likely cause of the
+/// church PC's dead input, 29 Nov 2026). Read from `powercfg`, which needs no administrator; None elsewhere or unreadable.
+fn usb_selective_suspend() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        // The USB settings group and its selective suspend setting, by their fixed ids.
+        let out = std::process::Command::new("powercfg")
+            .args(["/query", "SCHEME_CURRENT", "2a737441-1930-4402-8d77-b2bebba308a3", "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"])
+            .creation_flags(NO_WINDOW)
+            .output()
+            .ok()?;
+        return selective_suspend_on(&String::from_utf8_lossy(&out.stdout));
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// From `powercfg /query`'s output for the setting: on when the current mains (AC) or battery (DC) value is 1. The last two
+/// hexadecimal values are those two, whatever language Windows prints the labels in.
+fn selective_suspend_on(text: &str) -> Option<bool> {
+    let values: Vec<u32> = text.split_whitespace().filter_map(|w| w.strip_prefix("0x")).filter_map(|h| u32::from_str_radix(h, 16).ok()).collect();
+    match values.as_slice() {
+        [.., ac, dc] => Some(*ac == 1 || *dc == 1),
+        _ => None,
+    }
 }
 
 fn open(host: &cpal::Host, want: &str) -> Result<Opened, String> {
@@ -587,6 +618,15 @@ impl LevelControl {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn usb_selective_suspend_is_read_from_powercfg_in_any_language() {
+        let on = "Power Setting GUID: 48e6b7a6-50f5-4782-a5d4-53bb8f07e226  (USB selective suspend setting)\n  Possible Setting Index: 000\n  Possible Setting Friendly Name: Disabled\n  Possible Setting Index: 001\n  Possible Setting Friendly Name: Enabled\nCurrent AC Power Setting Index: 0x00000001\nCurrent DC Power Setting Index: 0x00000001\n";
+        assert_eq!(super::selective_suspend_on(on), Some(true));
+        let off = "Index du paramètre d'alimentation secteur actuel : 0x00000000\nIndex du paramètre d'alimentation batterie actuel : 0x00000000";
+        assert_eq!(super::selective_suspend_on(off), Some(false));
+        assert_eq!(super::selective_suspend_on(""), None);
+    }
 
     #[test]
     fn a_faint_input_is_reopened_once_then_without_raw_mode_and_the_healing_is_told() {
