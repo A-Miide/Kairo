@@ -84,6 +84,13 @@ The server binds to loopback only. Every HTTP request and WebSocket upgrade must
 (`Authorization: Bearer …` or `?token=`), except `/health` and static assets. The frontend fetches
 the token from Tauri on boot (`src/client_common.js`) and a patched `fetch` adds it to every call.
 
+The one exception is a **link for OBS** (Settings → Outputs → Copy link for OBS):
+`display.html?output=<id>&view=<key>`. Each output's view key is kept in `output-links.json`, so
+the link survives restarts, and it only reads that output: its socket (read-only, display messages
+only), its pictures and media, the overlays. Anything else answers 401 or 403. The auth guard
+(`lib.rs` `auth`, rules in `output_links.rs`) is the one place that decides this. Reset link makes
+a new key; a removed output's link stops working.
+
 A **dev run** is different: `npm run dev` starts `npm run server` first (port 7777, no token, so auth
 is off), and the Rust side does not spawn a second server. You can also run `npm run server` alone
 and open `http://localhost:7777` in a browser, which is enough for most UI work. Capturing the
@@ -206,7 +213,8 @@ A new connection gets a snapshot of the current state (`lastSlideBroadcast`, `la
   operator types).
 - **NDI, Syphon (macOS) and Spout (Windows)** senders live in Rust (`ndi.rs`, `syphon.rs`,
   `spout.rs`). The frontend pushes verse, media and timer updates through Tauri commands.
-- **OBS** gets verse text over obs-websocket (`sendToOBS()` in `server.js`).
+- **OBS** shows an output through its Browser Source (the link above), or gets verse text over
+  obs-websocket (`follow_screen_in_obs` in `lib.rs`).
 - **Layers.** Every output composes four layers: media, slide, Bible and timer, with the Bible above
   slides. Clear Bible brings back the slide underneath. Each output chooses which layers it shows,
   its theme, and keying.

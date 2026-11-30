@@ -1902,12 +1902,12 @@
                         <details class="help-group">
                             <summary>Sending to outputs</summary>
                             <div class="help-body">
-                                <p><strong>Settings → Outputs</strong> lists every destination on the left; click one to see and edit its settings on the right. Use <strong>+ Add Output</strong> (top right) to add a Display/Projector, an NDI output, or a Syphon output — each new one can be renamed and given its own theme. The switch in each output's header (list row or detail panel) turns that destination on or off; a dot next to it shows whether it's actually connected/broadcasting.</p>
+                                <p><strong>Settings → Outputs</strong> lists every destination on the left; click one to see and edit its settings on the right. Use <strong>+ Add Output</strong> (top right) to add a Display/Projector, a Monitor, an NDI or Syphon output, or to set up OBS. Each one can be renamed and given its own theme. The switch in each output's header (list row or detail panel) turns that destination on or off; a dot next to it shows whether it's actually connected/broadcasting.</p>
                                 <ul>
                                     <li><strong>External Display</strong> — a real window sent to a projector/screen/monitor. Enable at least one; it's what most services actually need. If it doesn't come back after restarting the app, reselect it here — this should happen automatically on launch, but a manual reselect always forces it.</li>
                                     <li><strong>NDI</strong> — broadcasts over the network to any NDI-aware app, on any platform. Requires the free <strong>NDI Tools</strong> runtime installed on this machine first (ndi.video/tools) — Kairo doesn't bundle it. If the toggle won't turn on, the output's status line will say why (usually "NDI runtime not found").</li>
                                     <li><strong>Syphon (macOS) / Spout (Windows)</strong> — same idea as NDI but same-machine only, and bundled with Kairo (nothing extra to install). Any Syphon- or Spout-aware app on the same computer can pick it up directly. The Add Output menu only offers the one that matches the computer Kairo is running on.</li>
-                                    <li><strong>OBS</strong> — a lightweight built-in text push into a single OBS Text Source, for a quick lower-third without adding an NDI/Syphon source in OBS. For full parity (images, video, timer, not just verse text), add an NDI or Syphon source inside OBS pointed at Kairo instead — that's the recommended setup.</li>
+                                    <li><strong>OBS</strong> — the easy way: click <strong>Copy link for OBS</strong> (in the OBS entry, or under any screen), then in OBS: <strong>+ → Browser → paste this link</strong>, size 1920 × 1080. It shows that output in full (verses, slides, media, timer), keeps working after a restart, and needs no plugin or password. Set the output's Keying to Transparent for words over the camera. <strong>Reset link</strong> makes a new one. Second choice: <em>Words only, into an OBS text source</em>, which sends plain verse text over OBS's WebSocket.</li>
                                 </ul>
                                 <p>The <strong>Monitor</strong> (right side, under Clear Bible) shows exactly what each output is showing right now. Pick <strong>Main</strong> or any output that's on from its list, or use the grid button to see them all side by side — click a tile to watch just that one. The arrow button opens the monitor in its own window, about the size of Settings: resize or move it as you like; it stays above Kairo while you keep working.</p>
                                 <p>Each NDI/Syphon output also has its own configurable resolution and network/source name, editable any time under its detail panel.</p>
@@ -2216,12 +2216,12 @@
                 </div>
 
                 <!-- Add-output type chooser — positioned near outputs-add-btn
-                     when opened. OBS isn't offered here: it's a single
-                     fixed WebSocket connection (one OBS instance), not a
-                     rendered/addable output the way Displays/NDI/Syphon are. -->
+                     when opened. OBS opens the one OBS entry, whose panel
+                     has the link for OBS's Browser Source. -->
                 <div id="outputs-add-menu" class="svc-popover hidden">
                     <div class="svc-popover-label">Add Output</div>
                     <div class="svc-popover-list">
+                        <button type="button" class="svc-popover-item" data-add-type="obs">OBS<span class="svc-popover-item-hint">+ → Browser → paste one link</span></button>
                         <button type="button" class="svc-popover-item" data-add-type="display">Display / Projector</button>
                         <button type="button" class="svc-popover-item" data-add-type="monitor">Monitor<span class="svc-popover-item-hint">Confidence monitor for whoever is up front</span></button>
                         <button type="button" class="svc-popover-item" data-add-type="ndi">NDI<span class="svc-popover-item-hint">Over the network; Kairo fetches NDI on first use</span></button>
@@ -2421,7 +2421,7 @@
                         <p class="ob-eyebrow">Screens <span class="ob-need">Set up any time</span></p>
                         <h2 class="ob-title">One verse. Every screen. Its own look.</h2>
                         <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Watch them all at once from the Monitor.</p>
-                        <div class="ob-chips"><span>HDMI</span><span>NDI</span><span>Syphon</span><span>Spout</span><span>DeckLink</span><span>OBS</span></div>
+                        <div class="ob-chips"><span>HDMI</span><span>NDI</span><span>Syphon</span><span>Spout</span><span>DeckLink</span><span>OBS link</span></div>
                         <button type="button" id="ob-add-screen" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Add a screen</button>
                         <p class="ob-hint">Or later, in Settings &rarr; Outputs.</p>
                     </div>

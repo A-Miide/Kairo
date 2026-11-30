@@ -322,6 +322,13 @@
        transparency (src-tauri capture.rs) — for keying, NDI alpha and a video
        background the app plays itself (video_bg.rs), hidden here. */
     html.is-capture body { background: transparent; }
+    /* A link for OBS (Browser Source): see-through wherever the theme paints nothing, so it sits over
+       a camera. A green or black key the output chose still shows. No connection notes on the
+       stream; a link that no longer works says so. */
+    html.is-link, html.is-link body:not([data-keying="chroma"]):not([data-keying="luma"]) { background: transparent; }
+    html.is-link #conn-status:not(.link-error) { display: none; }
+    html.link-refused body > :not(#conn-status) { visibility: hidden; }
+    html.is-link #conn-status.link-error { opacity: 1; top: 24px; left: 24px; padding: 12px 16px; border-radius: 10px; background: rgba(12, 12, 16, 0.88); color: #fff; font-size: 16px; letter-spacing: 0; text-transform: none; }
     html.is-capture[data-cap-bg="white"] { background: #fff; }
     .cap-under { visibility: hidden !important; }
 </style>
@@ -442,10 +449,13 @@
     // A capture window feeding the live stream (src-tauri stream.rs): the camera is put under
     // its picture by FFmpeg, so where the camera shows it must be see-through.
     const STREAM_CAP  = CAPTURE && params.get('stream') === '1';
+    // Opened from its link for OBS (client_common.js KAIRO_VIEW), not by Kairo.
+    const LINK        = !!window.kairoViewLink;
     if (MONITOR) document.documentElement.classList.add('is-monitor');
+    if (LINK) document.documentElement.classList.add('is-link');
     if (CAPTURE) document.documentElement.classList.add('is-capture');
     // A socket that is closing drops the message; the next state report or reconnect catches up.
-    function sendToServer(msg) { if (MONITOR) return; try { ws?.send(JSON.stringify(msg)); } catch {} }
+    function sendToServer(msg) { if (MONITOR || LINK) return; try { ws?.send(JSON.stringify(msg)); } catch {} }
     // This window's lines for the debug log, with which output wrote them.
     function outLog(event, data) { window.kairoLog(event, { ...data, output: (params.get('output') || 'external').toLowerCase() }); }
     // One step of drawing this screen that threw: logged with where it happened, and the rest of
@@ -525,8 +535,16 @@
     });
     Object.defineProperty(window, 'slideLayer', { configurable: true, get: () => L.el });            // the layer being worked on
     Object.defineProperty(window, 'currentSlideIsBible', { configurable: true, get: () => L.isBible });
-    // The page is see-through when a layer's theme is: any layer's look asks for it.
-    function syncTransparent() { document.body.classList.toggle('transparent-bg', LAYERS.some(c => c.s.transparent)); }
+    // The page is see-through unless something showing paints a full background: the slide, the verse and the countdown
+    // each say whether theirs is clear (owner, 29 Nov 2026: what the editor's canvas shows is what the output sends).
+    // Kept by the layers' own changes (the observer below), so a clear or a countdown can't leave it stale.
+    function syncTransparent() {
+        const timer = document.getElementById('timer-layer');
+        const shown = [[slideCtx.el, slideCtx.s.transparent], [bibleCtx.el, bibleCtx.s.transparent], [timer, timer.classList.contains('transparent')]]
+            .filter(([el]) => el.childElementCount > 0);
+        document.body.classList.toggle('transparent-bg', shown.length > 0 && shown.every(([, clear]) => clear));
+    }
+    for (const id of ['slide-layer', 'bible-layer', 'timer-layer']) new MutationObserver(syncTransparent).observe(document.getElementById(id), { childList: true });
     // What the Monitor view follows: the verse on screen, else the slide.
     function noteConfidenceTop() {
         const top = bibleCtx.s.lastLiveSlide || slideCtx.s.lastLiveSlide;
@@ -1046,7 +1064,7 @@
                 if (bgOv.visible === false) return;
                 layer = withFillOverride(layer, bgOv);
                 // A clear canvas (its eye is off) paints no full-screen background.
-                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look)) return;
+                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, styleByLayerId)) return;
                 // A keyed output shows its key colour where the canvas would be (the Background shape stands for it).
                 if ((!layer.pos || layer.role === 'backdrop') && outputKeying !== 'none') return;
                 if (layer.fill === 'none') return;   // the canvas paints nothing: its colour is the Background shape
@@ -2162,8 +2180,7 @@
         const myGen = ++renderGen;
         if (outputMode === 'text') { slideLayer.innerHTML = ''; return; }   // a picture has no words
         const look = activeLook || FALLBACK_LOOK;
-        const bg = (look.layers || []).find(l => l.type === 'background' && !l.pos);
-        const isTransparent = !!(bg && bg.fill === 'transparent');
+        const isTransparent = lookCanvasClear(look);   // the same canvas rule as every other slide (client_common.js)
 
         const doRender = bound(() => {
             slideLayer.innerHTML = '';
@@ -2619,8 +2636,20 @@
     // ── WebSocket ──────────────────────────────────────────────────────────
     // What a message puts on screen, in the operator's words.
     const SHOWS = { detection: 'The verse', 'range-active': 'The verse', media: 'The media', 'timer-slide': 'The countdown' };
-    function connect() {
+    // A link for OBS asks first: one that was reset says so on screen instead of trying for ever.
+    async function linkRefusal() {
+        try {
+            const r = await fetch(authedMediaUrl('/api/output-link/check'));
+            if (r.status === 401 || r.status === 403) return kairoErrorText(await r.json().catch(() => null), 'This link no longer works. Copy a new link in Kairo.');
+        } catch {}   // Kairo isn't running: keep trying, as any output does
+        return '';
+    }
+    async function connect() {
         if (ws) { try { ws.close(); } catch {} ws = null; }   // the old socket may already be closed
+        if (LINK) {
+            const refused = await linkRefusal();
+            if (refused) { document.documentElement.classList.add('link-refused'); setConnStatus('link-error', refused); return; }
+        }
 
         setConnStatus('reconnecting', 'Connecting…');
 
@@ -3388,7 +3417,7 @@
     // Since 2026-10-30: a big × bottom left (the small top-right "Close output" went
     // unseen), shown when the app says this output covers it, or opened it so (here=1, app_outputs.js
     // openDisplayOutput); the close goes through the server too, should the windows not share storage.
-    if (!PREVIEW && !MONITOR && !CAPTURE) {
+    if (!PREVIEW && !MONITOR && !CAPTURE && !LINK) {
         const covering = () => { if (params.get('here') === '1') return true; try { return JSON.parse(localStorage.getItem('kairo-outputs-covering-app') || '[]').includes(OUTPUT_KEY); } catch { return false; } };
         const closeOutput = () => {
             try { localStorage.setItem('kairo-close-output', JSON.stringify({ id: OUTPUT_KEY, at: Date.now() })); } catch {}
