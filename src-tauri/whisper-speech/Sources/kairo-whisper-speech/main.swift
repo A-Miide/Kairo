@@ -242,7 +242,12 @@ func run() async -> Int32 {
             var timings: TranscriptionTimings?
             let ran = policy.worthPass(audioEnd: audioEnd, peak: peak)
             if ran {
-                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: wordTimes, prefixTokens: prefixTokens(dropping: 0))
+                let prefix = prefixTokens(dropping: 0)
+                // A pass writes at most what the audio could hold (speech is about 4 tokens a second; 8 leaves room for
+                // timestamps and fast talkers): a pass stuck repeating itself used to write to the 224-token limit, 4 to 13 s
+                // live, and every word after it waited (30 Nov 2026).
+                let room = (prefix?.count ?? 0) + 12 + Int(Double(window.count) / sampleRate * 8)
+                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, sampleLength: min(Constants.maxTokenContext, room), withoutTimestamps: false, wordTimestamps: wordTimes, prefixTokens: prefix)
                 let started = Date()
                 do {
                     let result = try await pipe.transcribe(audioArray: window, decodeOptions: options)
