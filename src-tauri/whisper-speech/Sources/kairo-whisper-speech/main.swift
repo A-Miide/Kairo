@@ -232,7 +232,7 @@ func run() async -> Int32 {
             if !inbox.gone { emit(policy.finish()) }
             return 0
         }
-        if audioEnd - lastPass >= StreamPolicy.hop {
+        if audioEnd - lastPass >= policy.hop {
             lastPass = audioEnd
             let from = max(0, Int(policy.bufferStart * sampleRate) - origin)
             let window = Array(samples[min(from, samples.count)...])

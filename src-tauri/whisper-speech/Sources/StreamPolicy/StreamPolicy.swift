@@ -35,8 +35,10 @@ public struct Output: Equatable {
 }
 
 public final class StreamPolicy {
-    /// Seconds of audio between passes. KAIRO_WHISPER_HOP overrides it for measuring.
-    public static let hop = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_HOP"] ?? "") ?? 1.5
+    /// Seconds of audio between passes: 1.5 for the 30 s model (a pass took 0.83 s), 1.0 for the 15 s one (0.36 s). Measured
+    /// 30 Nov 2026 on Adeboye: 15 s at 1.0 found 11 of 11, none wrong, 1.5 s after the citation began (Nemotron 3.2 s); 0.5
+    /// found fewer. KAIRO_WHISPER_HOP overrides it for measuring.
+    public let hop: Double
     /// A number that ended this long before the audio did was heard whole: it shows from the pass that first heard it. One
     /// nearer the end may be cut off mid-word ("Psalm 82.2" for "82, verse 6") and waits for a second pass to agree.
     /// KAIRO_WHISPER_NUMBER_MARGIN overrides it for measuring.
@@ -98,6 +100,7 @@ public final class StreamPolicy {
 
     /// `window`: the seconds of audio the model reads at once.
     public init(window: Double = 30) {
+        hop = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_HOP"] ?? "") ?? (window <= 15 ? 1.0 : 1.5)
         hardCut = min(25, window - 1)
         maxBuffer = min(14, window - 3)
         cutAfter = maxBuffer
@@ -131,6 +134,32 @@ public final class StreamPolicy {
 
     static func isNumber(_ w: String) -> Bool {
         w.unicodeScalars.contains { ("0"..."9").contains($0) } || numberWords.contains(norm(w))
+    }
+
+    /// The pass without a loop: Whisper sometimes says a phrase over and over ("Romans 12 verse 15, Romans 12 verse 15,
+    /// Romans 12 verse 15…"), and numbers picked out of the loop went up (Adeboye, 30 Nov 2026). A phrase of two to eight
+    /// words said three times running is kept twice, and the pass ends there.
+    public static func withoutLoop(_ segments: [Segment]) -> [Segment] {
+        let words = segments.flatMap(\.words).map(norm)
+        var keep = words.count
+        search: for start in 0..<words.count {
+            for n in 2...8 where start + 3 * n <= words.count {
+                let a = words[start..<start + n]
+                if Array(a) == Array(words[start + n..<start + 2 * n]) && Array(a) == Array(words[start + 2 * n..<start + 3 * n]) {
+                    keep = start + 2 * n
+                    break search
+                }
+            }
+        }
+        guard keep < words.count else { return segments }
+        var out: [Segment] = []
+        var left = keep
+        for s in segments where left > 0 {
+            let n = min(left, s.words.count)
+            out.append(Segment(words: Array(s.words.prefix(n)), start: s.start, end: s.end, ends: s.ends.map { Array($0.prefix(n)) }))
+            left -= n
+        }
+        return out
     }
 
     /// `a`'s words are the first words of `b`, and `b` has more.
@@ -180,8 +209,9 @@ public final class StreamPolicy {
 
     /// One pass's result, heard at audio time `t` (seconds since the stream began). `segments` are the words with their
     /// times relative to the window that was transcribed (which began at `bufferStart`).
-    public func apply(_ segments: [Segment], at t: Double) -> Output {
+    public func apply(_ heard: [Segment], at t: Double) -> Output {
         var out = Output()
+        let segments = Self.withoutLoop(heard)
         let words = segments.flatMap(\.words)
         // Which words ended `numberMargin` before the window did: heard whole.
         let windowEnd = t - bufferStart
@@ -193,6 +223,12 @@ public final class StreamPolicy {
         }
         if t - bufferStart > maxBuffer && segments.count >= 2 {
             agree = max(agree, segments.dropLast().reduce(0) { $0 + $1.words.count })
+        }
+        // A number among the last words that the audio may have cut off ("verse 2." for "verse 26" as the window ended) is
+        // not confirmed, however many passes agree on it: confirmed, it would be a final and the next pass's forced prefix,
+        // and the rest of it could never be heard (Adeboye, 30 Nov 2026: Matthew 16:2 sent for 16:26).
+        if agree > doneInBuffer, let k = (doneInBuffer..<agree).first(where: { k in Self.isNumber(words[k]) && words.count - k <= 2 && !(k < whole.count && whole[k]) }) {
+            agree = k
         }
         if agree > doneInBuffer {
             for w in words[doneInBuffer..<agree] {

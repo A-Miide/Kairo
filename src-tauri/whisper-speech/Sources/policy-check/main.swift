@@ -37,6 +37,19 @@ do { // a number heard well before the end of the audio shows at once, by the wo
     let b = q.apply([Segment(words: ["Turn", "to", "Psalm", "82"], start: 0, end: 2.4, ends: [0.4, 0.6, 1.0, 2.3])], at: 2.5)
     expect(b.interim == "Turn to Psalm", "82 ended at the edge: it waits (got \(b.interim ?? "nil"))")
 }
+do { // a number at the edge of the audio is never confirmed, so it is neither a final nor forced on the next pass
+    let p = StreamPolicy()
+    _ = p.apply([Segment(words: ["said", "in", "Matthew", "16", "verse", "2."], start: 0, end: 3, ends: [0.3, 0.5, 1.0, 1.6, 2.4, 2.9])], at: 3)
+    let b = p.apply([Segment(words: ["said", "in", "Matthew", "16", "verse", "2."], start: 0, end: 3.9, ends: [0.3, 0.5, 1.0, 1.6, 2.4, 3.8])], at: 4)
+    expect(b.finals.isEmpty, "\"verse 2.\" at the edge is not a final (got \(b.finals))")
+    expect(!p.prefix.contains("2."), "the cut-off number is not in the forced prefix (got \(p.prefix))")
+}
+do { // a looping pass is cut at its second time round
+    let s = StreamPolicy.withoutLoop([seg("Romans 12 verse 15, Romans 12 verse 15, Romans 12 verse 15, Romans 12 verse 16", 0, 9)])
+    expect(s.flatMap(\.words).joined(separator: " ") == "Romans 12 verse 15, Romans 12 verse 15,", "the loop is kept twice (got \(s.flatMap(\.words)))")
+    let plain = StreamPolicy.withoutLoop([seg("holy holy holy is the Lord", 0, 3)])
+    expect(plain.flatMap(\.words).count == 6, "one word said three times is not a loop")
+}
 do { // a finished sentence is a final and the buffer moves past it (Whisper puts a sentence in a segment of its own)
     let p = StreamPolicy()
     var finals: [String] = []
