@@ -8993,9 +8993,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 /* Settings → Audio */
 .au-input-row { display: flex; gap: 8px; align-items: center; }
 .guide-calls:empty { display: none; }
-/* Settings → Integrations → MIDI: a channel beside its table. */
-.midi-inline { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
-.midi-inline .setting-label { grid-column: 1 / -1; }
 .midi-table .dl-row { gap: 10px; }
 .midi-table .midi-num { width: 28px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .midi-table .setting-input { flex: 1; min-width: 0; height: 28px; }
