@@ -30,9 +30,12 @@
     const control = row.querySelector(':scope > .setting-control, :scope > .st-control');
     if (!control) return false;
     const parts = Array.from(control.querySelectorAll('select, input, textarea, button, [contenteditable]')).filter((x) => !x.closest('.cs-select-wrapper'));
-    if (parts.length !== 1) return false;
-    const f = parts[0];
-    return (f.matches('select') || (f.matches('input') && /^(text|number|date|search|url|password|)$/.test(f.type))) && !f.matches('.field-wide, [type="hidden"]');
+    const short = (f) => (f.matches('select') || (f.matches('input') && /^(text|number|date|search|url|password|)$/.test(f.type))) && !f.matches('.field-wide, [type="hidden"]');
+    // A line of status text with no field (a state, not a setting to change) is as short as a field.
+    if (!parts.length) return !!control.querySelector(':scope > .setting-status') && !control.querySelector('details');
+    if (parts.length === 1) return short(parts[0]);
+    // Two buttons (Copy setup / Copy command) or two small fields (a from and to date) sit as one unit.
+    return parts.length === 2 && (parts.every((x) => x.matches('button')) || parts.every(short));
   }
   function pair(root) {
     root.querySelectorAll('.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section, .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .st-card-body').forEach((box) => {
@@ -65,7 +68,10 @@
     pair(document);
     document.addEventListener('click', (e) => { if (e.target.closest('.settings-nav-item, #settings-btn')) setTimeout(() => pair(document), 0); });
     const panes = document.querySelector('.settings-panes') || document.body;
-    new MutationObserver(soon).observe(panes, { childList: true, subtree: true });
+    // A row shown or hidden later (MCP's Status and Set up appear once it is on) changes who shares a line.
+    new MutationObserver((list) => {
+      if (list.some((m) => m.type === 'childList' || m.target.matches(ROW))) soon();
+    }).observe(panes, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
