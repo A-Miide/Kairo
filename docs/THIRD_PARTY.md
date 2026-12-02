@@ -110,3 +110,4 @@ languages; none of its interface, artwork or names are used. Its licence and NOT
 |---|---|
 | `src-tauri/crates/kairo-detect/src/guide_calls.rs` | `Sources/CueScreens/Sync/GuideCalls.swift` (section calls, timing, the live tracker) |
 | `src/section_cues.js` | `GuideCalls.swift` (matching a call to a song's sections) and `SectionCues.swift` |
+| `src-tauri/crates/kairo-server/src/midi_rules.rs` | `Sources/CueScreens/Sync/MIDISections.swift` (section markers, the clock's tempo) |

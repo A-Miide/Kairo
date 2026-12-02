@@ -1,6 +1,7 @@
 # Band sync
 
-How Kairo follows a band playing to tracks. Each source says only which section starts; the
+How Kairo follows a band playing to tracks: the guide track's spoken calls, or MIDI from the
+tracks app. Each source says only which section starts; the
 operator window puts that section of the current song up.
 
 ## Guide track
@@ -50,6 +51,37 @@ case gave the same result. Two things the original does that Kairo keeps on purp
 guide is heard on its own channel: a count heard well after "Verse 1" is still taken as its count,
 and spoken words such as "turn to chapter two, verse four" read as calls.
 
-Tests: `cargo test -p kairo-detect guide_calls`, `node --test src/section_cues.test.js`.
+## MIDI
 
-The section logic is ported under the Apache License 2.0; see `docs/THIRD_PARTY.md`.
+A track app (or a keyboard, a controller) sends MIDI to this computer. `midi.rs` listens to every
+MIDI input, or the one chosen, and finds inputs plugged in later; it sends nothing back.
+`midi_rules.rs` says what each message means, with no ports, so it is tested alone.
+
+- **Section markers.** A note on (velocity above 0) or a program change on the markers' channel
+  (16 by default) names a section by its number: 0 Intro, 1-4 Verse 1-4, 5 Pre-Chorus, 6 Chorus ...
+  20 Next (the song's next section). The operator can rename any number. A marker becomes the same
+  `section-call` the guide track sends (`source: "midi"`), so the same slide picking and the same
+  Auto-Deploy rule apply.
+- **Clock.** MIDI clock's tempo (24 ticks a beat, the mean over two beats, gone half a second after
+  it stops) is the guide track's tempo for "bars after the call". Start and Stop reset it.
+- **Note map.** On its own channel (2 by default), each action has a note, which the operator can
+  move or turn off. The numbers are the published layout show controllers use, as in the original:
+  clear all 100, slide 101, media 102, overlays off 104, stop audio 106, choose playlist 117, choose
+  item 118, put up slide 119, run macro 127. The layout's functions Kairo has no part for are left
+  unused (announcements 103, messages 105, logo 107, timers 108-110, media 121, audio playlists
+  122-123, overlay and macro collections 124-126); Kairo's own sit on notes the layout leaves free:
+  Clear Bible 111, next slide 112, previous 113, clear timer 114. For the numbered ones the velocity
+  is the number (1-based). Choose notes only choose: choose playlist 2, choose item 4, then put up
+  slide 1 puts up that item's first slide; with no item chosen it acts on the item open. The clears
+  arrive as the same `remote` actions OSC sends; the numbered ones as `midi-map`, run by `onMidiMap`
+  (`service_live.js`) as the operator's own click. `midi_rules.rs` carries the original's own
+  note-map checks as a test.
+- **Settings:** `midiSource` (empty for all), `midiSectionsEnabled`, `midiSectionChannel` (0 for
+  any), `midiSectionNames`, `midiMapEnabled`, `midiMapChannel`, `midiMapNotes` (`{action: note|null}`).
+  Read every 2 s. **Status:** `GET /api/midi/status`, `GET /api/midi/inputs`; each marker is logged as
+  `server:midi-section`, each note as `server:midi-map`.
+
+Tests: `cargo test -p kairo-detect guide_calls`, `cargo test -p kairo-server midi_rules`,
+`node --test src/section_cues.test.js`.
+
+The section and MIDI marker logic is ported under the Apache License 2.0; see `docs/THIRD_PARTY.md`.

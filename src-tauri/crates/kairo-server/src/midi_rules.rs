@@ -40,6 +40,8 @@ pub const DEFAULT_SECTIONS: &[&str] = &[
     "Instrumental", "Turnaround", "Tag", "Vamp", "Refrain", "Breakdown", "Outro", "Ending", "Next",
 ];
 pub const DEFAULT_SECTION_CHANNEL: u8 = 16;
+/// The note map's channel unless the operator changes it, as in the original.
+pub const DEFAULT_MAP_CHANNEL: u8 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Marker {
@@ -152,22 +154,26 @@ impl MapFn {
         }
     }
 
-    /// The note it is on unless the operator moves it: the clears and select/trigger notes in the
-    /// layout show controllers commonly use (100 up), so a controller set up for it works unchanged.
+    /// The note it is on unless the operator moves it: the published layout show controllers use
+    /// (100 up), the same numbers as the original, so a controller set up for it works unchanged.
+    /// That layout's functions Kairo has no part for (announcements 103, messages 105, logo 107,
+    /// timers 108-110, media 121, audio playlists 122-123, overlay and macro collections 124-126)
+    /// are left unused; Kairo's own (Clear Bible, Clear timer, Next and Previous slide) sit on notes
+    /// the layout leaves free.
     pub fn default_note(self) -> u8 {
         match self {
             MapFn::ClearAll => 100,
             MapFn::ClearSlide => 101,
             MapFn::ClearMedia => 102,
-            MapFn::ClearBible => 103,
             MapFn::ClearOverlays => 104,
-            MapFn::ClearTimer => 105,
             MapFn::StopAudio => 106,
+            MapFn::ClearBible => 111,
+            MapFn::NextSlide => 112,
+            MapFn::PreviousSlide => 113,
+            MapFn::ClearTimer => 114,
             MapFn::SelectPlaylist => 117,
             MapFn::SelectItem => 118,
             MapFn::TriggerSlide => 119,
-            MapFn::NextSlide => 112,
-            MapFn::PreviousSlide => 113,
             MapFn::TriggerMacro => 127,
         }
     }
@@ -231,13 +237,35 @@ mod tests {
         assert_eq!(few.bpm(0.0), None);
     }
 
+    /// The original's own checks of its note map (its self-test `compat.midi*`), on Kairo's.
     #[test]
-    fn the_note_map_runs_its_function_with_the_velocity_as_the_number() {
+    fn the_note_map_passes_the_originals_checks() {
         let note_for = |f: MapFn| Some(f.default_note());
-        assert_eq!(map_fn(parse(&[0x90, 119, 3]), 1, note_for), Some((MapFn::TriggerSlide, 3)));
-        assert_eq!(map_fn(parse(&[0x90, 100, 127]), 1, note_for), Some((MapFn::ClearAll, 127)));
-        assert_eq!(map_fn(parse(&[0x91, 100, 127]), 1, note_for), None, "another channel");
-        assert_eq!(map_fn(parse(&[0x90, 50, 1]), 1, note_for), None, "not mapped");
+        let ch = DEFAULT_MAP_CHANNEL;
+        // compat.midiWrongChannel, compat.midiNoteOffIgnored
+        assert_eq!(map_fn(parse(&[0x90, 100, 127]), ch, note_for), None, "channel 1 when the map is on 2");
+        assert_eq!(map_fn(parse(&[0x91, 100, 0]), ch, note_for), None, "a note off");
+        // compat.midiTriggersSlide: select playlist, item 2, slide 3
+        assert_eq!(map_fn(parse(&[0x91, 117, 1]), ch, note_for), Some((MapFn::SelectPlaylist, 1)));
+        assert_eq!(map_fn(parse(&[0x91, 118, 2]), ch, note_for), Some((MapFn::SelectItem, 2)));
+        assert_eq!(map_fn(parse(&[0x91, 119, 3]), ch, note_for), Some((MapFn::TriggerSlide, 3)));
+        // compat.midiClearSlide, compat.midiMissingHandled (a macro that isn't there is still the map's)
+        assert_eq!(map_fn(parse(&[0x91, 101, 127]), ch, note_for), Some((MapFn::ClearSlide, 127)));
+        assert_eq!(map_fn(parse(&[0x91, 127, 50]), ch, note_for), Some((MapFn::TriggerMacro, 50)));
+        // compat.midiRemapped: channel 5, Clear all moved to 60
+        let moved = |f: MapFn| if f == MapFn::ClearAll { Some(60) } else { Some(f.default_note()) };
+        assert_eq!(map_fn(parse(&[0x94, 60, 127]), 5, moved), Some((MapFn::ClearAll, 127)));
+        assert_eq!(map_fn(parse(&[0x94, 100, 127]), 5, moved), None);
+        // The published layout's numbers.
+        for (f, n) in [(MapFn::ClearAll, 100), (MapFn::ClearSlide, 101), (MapFn::ClearMedia, 102), (MapFn::ClearOverlays, 104), (MapFn::StopAudio, 106),
+            (MapFn::SelectPlaylist, 117), (MapFn::SelectItem, 118), (MapFn::TriggerSlide, 119), (MapFn::TriggerMacro, 127)] {
+            assert_eq!(f.default_note(), n, "{f:?}");
+        }
+        let mut notes: Vec<u8> = MapFn::ALL.iter().map(|f| f.default_note()).collect();
+        notes.sort();
+        notes.dedup();
+        assert_eq!(notes.len(), MapFn::ALL.len(), "two functions on one note");
+        assert_eq!(map_fn(parse(&[0x91, 50, 1]), ch, note_for), None, "not mapped");
         // A function moved to another note, and one turned off.
         let moved = |f: MapFn| match f {
             MapFn::ClearAll => Some(60),

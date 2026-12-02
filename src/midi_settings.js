@@ -11,8 +11,8 @@
     'Bridge 2', 'Interlude', 'Instrumental', 'Turnaround', 'Tag', 'Vamp', 'Refrain', 'Breakdown', 'Outro', 'Ending', 'Next'];
   const MAP = [
     ['clear-all', 'Clear all', 100], ['clear-slide', 'Clear slide', 101], ['clear-media', 'Clear media', 102],
-    ['clear-bible', 'Clear Bible', 103], ['overlays-off', 'Overlays off', 104], ['clear-timer', 'Clear timer', 105],
-    ['audio-stop', 'Stop audio', 106], ['slide-next', 'Next slide', 112], ['slide-prev', 'Previous slide', 113],
+    ['overlays-off', 'Overlays off', 104], ['audio-stop', 'Stop audio', 106], ['clear-bible', 'Clear Bible', 111],
+    ['slide-next', 'Next slide', 112], ['slide-prev', 'Previous slide', 113], ['clear-timer', 'Clear timer', 114],
     ['select-playlist', 'Choose playlist (number)', 117], ['select-item', 'Choose item (number)', 118],
     ['trigger-slide', 'Put up slide (number)', 119], ['trigger-macro', 'Run macro (number)', 127],
   ];
@@ -106,7 +106,7 @@
     $('midi-sections-enabled').checked = !!settings.midiSectionsEnabled;
     $('midi-map-enabled').checked = !!settings.midiMapEnabled;
     channels($('midi-section-channel'), settings.midiSectionChannel ?? 16, true);
-    channels($('midi-map-channel'), settings.midiMapChannel ?? 1, true);
+    channels($('midi-map-channel'), settings.midiMapChannel ?? 2, true);
     $('midi-section-channel').disabled = !settings.midiSectionsEnabled;
     $('midi-map-channel').disabled = !settings.midiMapEnabled;
     renderTables();

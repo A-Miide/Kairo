@@ -56,7 +56,7 @@ async fn config(app: &Shared) -> Config {
         section_channel: channel(s.get("midiSectionChannel").await, midi_rules::DEFAULT_SECTION_CHANNEL),
         section_names: names.unwrap_or_else(|| midi_rules::DEFAULT_SECTIONS.iter().map(|n| n.to_string()).collect()),
         map: s.bool("midiMapEnabled").await.unwrap_or(false),
-        map_channel: channel(s.get("midiMapChannel").await, 1),
+        map_channel: channel(s.get("midiMapChannel").await, midi_rules::DEFAULT_MAP_CHANNEL),
         map_notes: notes,
         source: s.str("midiSource").await.unwrap_or_default(),
     }
@@ -94,10 +94,45 @@ pub fn status() -> Value {
     with_state(|s| json!({ "inputs": s.inputs, "last": s.last, "error": s.error, "bpm": s.clock.bpm(now) }))
 }
 
+/// On macOS the list of MIDI devices only changes for this program on the run loop where its first
+/// MIDI client was made. Without one, a device plugged in after launch is never seen; so the first
+/// client is made on a thread kept for it, which runs that loop for the life of the program.
+fn watch_devices() {
+    #[cfg(target_os = "macos")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            #[link(name = "CoreFoundation", kind = "framework")]
+            extern "C" {
+                fn CFRunLoopRun();
+            }
+            let (made, wait) = std::sync::mpsc::channel();
+            let spawned = std::thread::Builder::new().name("kairo-midi-devices".into()).spawn(move || {
+                let client = midir::MidiInput::new("Kairo");
+                let _ = made.send(());
+                if client.is_ok() {
+                    // SAFETY: runs this thread's own run loop; it returns only if the loop has nothing to watch.
+                    unsafe { CFRunLoopRun() };
+                }
+                drop(client);
+            });
+            if spawned.is_ok() {
+                let _ = wait.recv_timeout(Duration::from_secs(5));
+            }
+        });
+    }
+}
+
+/// Every input port: its id (a device that goes and comes back gets a new one) and its name.
+fn ports() -> Vec<(String, String)> {
+    watch_devices();
+    let Ok(m) = midir::MidiInput::new("Kairo") else { return Vec::new() };
+    m.ports().iter().filter_map(|p| Some((p.id(), m.port_name(p).ok()?))).collect()
+}
+
 /// Every input port's name.
 pub fn input_names() -> Vec<String> {
-    let Ok(m) = midir::MidiInput::new("Kairo") else { return Vec::new() };
-    m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect()
+    ports().into_iter().map(|(_, name)| name).collect()
 }
 
 /// One message from `input`, as the settings say.
@@ -141,22 +176,23 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
 /// Runs for the life of the server, following the settings and the inputs plugged in.
 pub async fn run(app: Shared) {
     let cfg: Arc<Mutex<Config>> = Arc::default();
-    let mut open: HashMap<String, midir::MidiInputConnection<()>> = HashMap::new();
+    // Open connections by port id, with the input's name.
+    let mut open: HashMap<String, (String, midir::MidiInputConnection<()>)> = HashMap::new();
     loop {
         let want = config(&app).await;
         *crate::util::lock(&cfg) = want.clone();
         let on = want.sections || want.map;
-        let ports = if on { tokio::task::spawn_blocking(input_names).await.unwrap_or_default() } else { Vec::new() };
-        let wanted: Vec<String> = ports.into_iter().filter(|p| want.source.is_empty() || *p == want.source).collect();
+        let found = if on { tokio::task::spawn_blocking(ports).await.unwrap_or_default() } else { Vec::new() };
+        let wanted: Vec<(String, String)> = found.into_iter().filter(|(_, name)| want.source.is_empty() || *name == want.source).collect();
         // Inputs gone, or no longer wanted.
-        open.retain(|name, _| wanted.contains(name));
+        open.retain(|id, _| wanted.iter().any(|(w, _)| w == id));
         // New ones.
-        let new: Vec<String> = wanted.iter().filter(|n| !open.contains_key(*n)).cloned().collect();
-        for name in &new {
-            match connect(&app, name, cfg.clone()) {
+        let new: Vec<(String, String)> = wanted.iter().filter(|(id, _)| !open.contains_key(id)).cloned().collect();
+        for (id, name) in &new {
+            match connect(&app, id, name, cfg.clone()) {
                 Ok(c) => {
                     eprintln!("[MIDI] listening to {name}");
-                    open.insert(name.clone(), c);
+                    open.insert(id.clone(), (name.clone(), c));
                     with_state(|s| s.error = None);
                 }
                 Err(e) => {
@@ -165,18 +201,18 @@ pub async fn run(app: Shared) {
                 }
             }
         }
-        let mut names: Vec<String> = open.keys().cloned().collect();
+        let mut names: Vec<String> = open.values().map(|(name, _)| name.clone()).collect();
         names.sort();
         with_state(|s| s.inputs = names);
         tokio::time::sleep(SETTINGS_EVERY).await;
     }
 }
 
-fn connect(app: &Shared, name: &str, cfg: Arc<Mutex<Config>>) -> Result<midir::MidiInputConnection<()>, String> {
+fn connect(app: &Shared, id: &str, name: &str, cfg: Arc<Mutex<Config>>) -> Result<midir::MidiInputConnection<()>, String> {
     let mut m = midir::MidiInput::new("Kairo").map_err(|e| e.to_string())?;
     // Clock arrives 48 times a second at 120 bpm: kept, not ignored.
     m.ignore(midir::Ignore::Sysex | midir::Ignore::ActiveSense);
-    let port = m.ports().into_iter().find(|p| m.port_name(p).is_ok_and(|n| n == name)).ok_or("the input went away")?;
+    let port = m.find_port_by_id(id.to_string()).ok_or("the input went away")?;
     let (app, input) = (app.clone(), name.to_string());
     m.connect(
         &port,

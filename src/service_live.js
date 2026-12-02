@@ -294,8 +294,11 @@ function advanceLiveSlide(delta, { direct = false } = {}) {
 
 // ── MIDI note map ──────────────────────────────────────────────────────────
 // A note of the MIDI note map (kairo-server midi.rs) with its velocity as the number, 1-based, as the
-// operator's own click: choose a playlist (as the switcher lists them), choose an item of the open
-// playlist, put up a slide of the chosen item, run a macro. The clears arrive as remote actions.
+// operator's own click. As in the original (docs/BAND_SYNC.md): the choose notes only choose what the
+// put-up note acts on (choose playlist 2, choose item 4, put up slide 1), numbered as the playlist
+// switcher and the playlist list them; with no item chosen, put up acts on the item open. The clears
+// arrive as remote actions.
+let midiChosenItemId = null;
 function onMidiMap(msg) {
   const n = Math.round(Number(msg && msg.n)) || 0;
   const miss = (what) => debugLog('midi-map-miss', { action: msg && msg.action, n, what });
@@ -303,17 +306,20 @@ function onMidiMap(msg) {
     case 'select-playlist': {
       const p = playlists[n - 1];
       if (!p) return miss('playlist');
+      midiChosenItemId = null;
       switchPlaylist(p.id);
       return;
     }
     case 'select-item': {
       const item = ((service && service.items) || [])[n - 1];
       if (!item) return miss('item');
+      midiChosenItemId = item.id;
       focusInStack(item.id);
       return;
     }
     case 'trigger-slide': {
-      const item = allItems().find(i => i.id === activeItemId);
+      const items = allItems();
+      const item = items.find(i => i.id === midiChosenItemId) || items.find(i => i.id === activeItemId);
       if (!item) return miss('chosen item');
       if (!slidesFor(item)[n - 1]) return miss('slide');
       sendSlide(item, n - 1, { direct: true });
