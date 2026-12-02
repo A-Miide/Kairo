@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kairo_detect::guide_calls::{Timing, TimingSettings, Tracker, WordClock};
+use kairo_detect::guide_calls::{Timing, TimingSettings, Tracker, WordClock, GUESS_LAG};
 use serde_json::{json, Value};
 
 use crate::offline::{FromWorker, Heard};
@@ -29,8 +29,6 @@ const SETTINGS_EVERY: Duration = Duration::from_secs(1);
 const SOUND_PEAK: f32 = 0.02;
 /// Fed on after the last sound, so the engine hears the pause that ends a sentence.
 const TAIL: Duration = Duration::from_millis(2500);
-/// How long after a word is said Kairo's engine first shows it (measured on a guide recording).
-const ENGINE_LAG: f64 = 0.5;
 /// Engine restarts allowed in a minute before the guide stops and says so.
 const RESTARTS_PER_MINUTE: usize = 3;
 /// Calls kept for the settings panel.
@@ -199,7 +197,7 @@ fn listen(app: &Shared, device: &str, channel: usize, timing: &Mutex<TimingSetti
     let clock0 = Instant::now();
     let secs = || clock0.elapsed().as_secs_f64();
     let mut tracker = Tracker::new(crate::util::lock(timing).clone());
-    let mut words = WordClock::new(ENGINE_LAG);
+    let mut words = WordClock::new(GUESS_LAG);
     let mut lowpass = crate::native_audio::Biquad::lowpass(input.rate as f32, 7000.0);
     let mut resample = crate::native_audio::Resampler::new(input.rate, RATE);
     let mut level = crate::native_audio::LevelControl::new(true);
@@ -276,7 +274,7 @@ fn listen(app: &Shared, device: &str, channel: usize, timing: &Mutex<TimingSetti
                     }
                     eprintln!("[Guide] the speech engine stopped: starting it again");
                     (child, from) = engine(app, stop)?;
-                    words = WordClock::new(ENGINE_LAG);
+                    words = WordClock::new(GUESS_LAG);
                     break;
                 }
                 Ok(_) => {}

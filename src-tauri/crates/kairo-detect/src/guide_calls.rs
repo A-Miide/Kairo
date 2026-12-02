@@ -4,10 +4,10 @@
 //!
 //! Ported logic (`Sources/CueScreens/Sync/GuideCalls.swift`), Apache License 2.0: the credit, licence
 //! and NOTICE are in docs/THIRD_PARTY.md and licenses/ported-apache-2.0. Changed for
-//! Kairo: words come from Kairo's own speech engine, which gives every word the moment it was first
-//! heard, so a guessed word keeps that time instead of a fixed lag; and a count heard to the bar's
-//! end fires on its next beat when the beat is known, not at once. Matching a call to a song's
-//! sections lives with the songs, in `src/section_cues.js`.
+//! Kairo: words come from Kairo's own speech engine, whose settled words carry no times, so
+//! `WordClock` gives them the moment they were first heard. Matching a call to a song's sections
+//! lives with the songs, in `src/section_cues.js`. The rules are otherwise the original's, checked
+//! case by case against it (docs/BAND_SYNC.md, "Checked against the original").
 
 /// A heard word, with when it started and ended (seconds, the listener's clock).
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +110,10 @@ pub fn number(t: &str, strict: bool) -> Option<u32> {
 /// Seconds between two count words beyond which the count has stopped.
 const COUNT_GAP: f64 = 2.5;
 
+/// How long after a word is said a guess shows it: the original's measured value. Kairo's engine is
+/// not measured yet.
+pub const GUESS_LAG: f64 = 1.5;
+
 struct Tok {
     t: String,
     start: f64,
@@ -163,12 +167,11 @@ pub fn calls(words: &[Word]) -> Vec<Call> {
                     // "Verse, two, three, four": the two is the count.
                     (counts, last, j) = count_run(&toks, j, Some(n));
                 } else {
-                    // "Verse two", then maybe its own count, straight after it (a count a while
-                    // later is a call of its own).
+                    // "Verse two", then maybe its own count.
                     name = format!("{name} {n}");
                     j += 1;
                     let (t, l, k) = count_run(&toks, j, None);
-                    if t.len() >= 2 && t[0] - toks[j - 1].start < COUNT_GAP {
+                    if t.len() >= 2 {
                         (counts, last, j) = (t, l, k);
                     }
                 }
@@ -277,7 +280,7 @@ fn beat(c: &Call) -> Option<f64> {
     }
     let mut gaps: Vec<f64> = c.counts.windows(2).map(|w| w[1] - w[0]).collect();
     gaps.sort_by(f64::total_cmp);
-    Some(gaps[gaps.len() / 2]).filter(|b| *b > 0.05)
+    Some(gaps[gaps.len() / 2])
 }
 
 pub fn fire_time(c: &Call, s: &TimingSettings) -> f64 {
@@ -327,6 +330,8 @@ pub fn key(s: &str) -> (String, Option<u32>) {
 /// counting guide the section fires when the count reaches the bar's last beat. A call fires once.
 pub struct Tracker {
     pub settings: TimingSettings,
+    /// How long after a word is said the engine first guesses it.
+    pub guess_lag: f64,
     pending: Vec<Pending>,
     /// Whether this guide counts its bars in (learned from settled words).
     counting: Option<bool>,
@@ -356,7 +361,7 @@ fn same(a: &Call, b: &Call, within: f64) -> bool {
 
 impl Tracker {
     pub fn new(settings: TimingSettings) -> Tracker {
-        Tracker { settings, pending: Vec::new(), counting: None, finals: Vec::new() }
+        Tracker { settings, guess_lag: GUESS_LAG, pending: Vec::new(), counting: None, finals: Vec::new() }
     }
 
     fn count_target(&self) -> u32 {
@@ -370,11 +375,6 @@ impl Tracker {
             return c.time + 6.0;
         }
         fire_time(&Call { name: c.name.clone(), time: c.time, counts: Vec::new(), last_count: None }, &self.settings)
-    }
-
-    /// A count that reached the bar's last beat: the next beat, when the count says it, else now.
-    fn counted_out(&self, c: &Call, now: f64) -> f64 {
-        if beat(c).is_some() { fire_time(c, &self.settings).max(now) } else { now }
     }
 
     /// Words heard. `settled`: the engine won't revise them.
@@ -408,7 +408,10 @@ impl Tracker {
                 }
             }
         } else {
-            let found = calls(words);
+            // A guess: its words have no times of their own, so each is put the engine's lag before now.
+            let t = now - self.guess_lag;
+            let words: Vec<Word> = words.iter().map(|w| Word::new(t, &w.text)).collect();
+            let found = calls(&words);
             let counting_by = self.settings.timing == Timing::Count;
             let target = self.count_target();
             // The count guessed on its own ("three, four" after "Turnaround two"): it carries on the
@@ -432,16 +435,14 @@ impl Tracker {
                         continue;
                     }
                     // The newest guess names it best ("Chorus 2" becomes "Chorus" once "three" follows).
-                    let out = counted.then(|| self.counted_out(&c, now));
                     let p = &mut self.pending[k];
                     p.call.name = c.name.clone();
                     p.call.last_count = c.last_count;
-                    p.call.counts = c.counts.clone();
-                    if let Some(t) = out {
-                        p.fire_at = p.fire_at.min(t);
+                    if counted {
+                        p.fire_at = p.fire_at.min(now);
                     }
                 } else {
-                    let fire_at = if counted { self.counted_out(&c, now) } else { self.provisional(&c) };
+                    let fire_at = if counted { now } else { self.provisional(&c) };
                     self.pending.push(Pending { call: c, fire_at, exact: false, fired: false, heard_at: now });
                 }
             }
@@ -571,9 +572,13 @@ mod tests {
     #[test]
     fn a_bare_count_after_a_call_is_an_unnamed_call_and_a_first_count_in_is_not() {
         assert!(calls(&said(0.0, 0.5, "one two three four")).is_empty());
-        let mut w = said(0.0, 0.5, "Verse 1");
+        let mut w = said(0.0, 0.5, "Bridge go");
         w.extend(said(20.0, 0.5, "one two three four"));
-        assert_eq!(names(&calls(&w)), vec![Some("Verse 1"), None]);
+        assert_eq!(names(&calls(&w)), vec![Some("Bridge"), None]);
+        // As in the original: a count straight after a section's name and number is its count, however late.
+        let mut w = said(0.0, 0.5, "Verse 1");
+        w.extend(said(20.0, 0.5, "two three four"));
+        assert_eq!(names(&calls(&w)), vec![Some("Verse 1")]);
     }
 
     #[test]
@@ -614,19 +619,22 @@ mod tests {
     }
 
     #[test]
-    fn the_tracker_fires_once_on_the_beat_after_the_count() {
+    fn the_tracker_fires_once_when_the_count_reaches_four() {
         let mut t = Tracker::new(TimingSettings::default());
-        let mut clock = WordClock::new(0.4);
-        // The engine shows the words as they are said, 0.4 s late.
+        let mut clock = WordClock::new(GUESS_LAG);
+        // A guide that has counted before, so a call waits for its count.
+        t.heard(&said(0.0, 0.5, "Verse two three four"), true, 3.0);
+        assert_eq!(names(&t.due(3.0)), vec![Some("Verse")]);
         let words = ["Chorus", "two", "three", "four"];
         for (i, _) in words.iter().enumerate() {
-            let now = 10.4 + i as f64 * 0.5;
+            let now = 20.0 + i as f64 * 0.5;
             let guess = clock.interim(&words[..=i].join(" "), now);
             t.heard(&guess, false, now);
-            assert!(t.due(now).is_empty(), "nothing before the section");
+            if i < 3 {
+                assert!(t.due(now).is_empty(), "nothing before the count is out");
+            }
         }
-        assert!(t.due(11.9).is_empty());
-        let fired = t.due(12.0);
+        let fired = t.due(21.5);
         assert_eq!(names(&fired), vec![Some("Chorus")]);
         // Settled afterwards: no second firing.
         let settled = clock.sentence_end("Chorus two three four", 13.0);
@@ -637,10 +645,11 @@ mod tests {
     #[test]
     fn a_guide_that_only_names_fires_after_the_set_seconds() {
         let mut t = Tracker::new(TimingSettings::default());
-        let mut clock = WordClock::new(0.4);
-        t.heard(&clock.interim("Bridge", 5.4), false, 5.4);
-        assert!(t.due(6.9).is_empty());
-        assert_eq!(names(&t.due(7.0)), vec![Some("Bridge")]);
+        let mut clock = WordClock::new(GUESS_LAG);
+        // Guessed at 5.5, so said at 4.0: two seconds on.
+        t.heard(&clock.interim("Bridge", 5.5), false, 5.5);
+        assert!(t.due(5.9).is_empty());
+        assert_eq!(names(&t.due(6.0)), vec![Some("Bridge")]);
     }
 
     #[test]

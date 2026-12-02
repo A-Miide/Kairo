@@ -27,8 +27,9 @@ church routes the guide output into the computer on its own channel.
   sound and 2.5 s after (so it hears the pause that ends a sentence). Memory: about 100 MB more
   with Core ML (Apple Silicon); with the ONNX engine the model's pages are shared on macOS, while
   on Windows the model is loaded again (about 700 MB) for as long as the guide is on.
-- **Word times.** The engine's words carry no times. `WordClock` gives each word the moment it first
-  appeared, less the engine's lag (`ENGINE_LAG`), and keeps it while the engine revises the sentence.
+- **Word times.** The engine's words carry no times. A guess is put the engine's lag before now
+  (`GUESS_LAG`, 1.5 s, the original's measured value; Kairo's engine is not measured yet), and
+  `WordClock` gives settled words the moment they first appeared, less the same lag.
 - **Timing.** `After the count` fires on the beat after the count's last number, the beat measured
   from the count itself. A guide that only names the section fires after the set seconds, or bars
   once the tempo is known.
@@ -38,6 +39,16 @@ church routes the guide output into the computer on its own channel.
   master Auto-Deploy rules it.
 - **Status.** `GET /api/guide/status`, `guide-state` and `guide-level` messages; the panel lists
   the last calls and what each did. Each call is logged as `server:guide-call`.
+
+### Checked against the original
+
+The section rules are ported from an open-source app (see `docs/THIRD_PARTY.md`), which its authors
+tested in use. To keep Kairo's port the same, the original Swift file was compiled on its own and run
+side by side with `guide_calls.rs` and `section_cues.js` on one set of cases (calls, name keys, fire
+times, section matching, and the live tracker fed guesses and settled words). On 2 Dec 2026 every
+case gave the same result. Two things the original does that Kairo keeps on purpose, because the
+guide is heard on its own channel: a count heard well after "Verse 1" is still taken as its count,
+and spoken words such as "turn to chapter two, verse four" read as calls.
 
 Tests: `cargo test -p kairo-detect guide_calls`, `node --test src/section_cues.test.js`.
 
