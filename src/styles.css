@@ -8663,6 +8663,34 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 /* The hint sits right under the control it explains, quiet and short. */
 .setting-control > .setting-hint { margin: -2px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-3, #8b8b96); }
 
+/* ── Settings, shared field widths, pairs, flat panels ──────────────────
+   One rule for every Settings page, so a new panel gets it without its own CSS.
+   1. A short field (dropdown, number, name) stops at a sensible width instead of stretching across the
+      pane. Long free text opts out with .field-wide. Rules with their own width (the input row, bp-version)
+      are more specific and still win.
+   2. settings_layout.js marks runs of single-field rows .is-half, and their container .has-pairs. On a pane
+      wide enough, two such rows sit side by side with the name above its field; narrower, they stack as before.
+   3. A section is the one titled panel: the boxes that used to sit inside it become plain dividers. */
+:where(.settings-pane) :is(select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])).setting-input { max-width: var(--field-max, 360px); }
+:where(.settings-pane) .setting-input.field-wide { max-width: none; }
+/* Dropdowns are swapped for .cs-select-wrapper (app_settings.js), so it carries the same cap. */
+:where(.settings-pane) .cs-select-wrapper { max-width: var(--field-max, 360px); }
+.au-input-row .cs-select-wrapper { flex: 1; min-width: 0; max-width: 520px; }
+.setting-switch-row > :is(select.setting-input, .cs-select-wrapper) { flex: none; width: min(100%, 280px); }
+@container (min-width: 560px) {
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > * { grid-column: 1 / -1; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > :is(.setting-group, .st-row).is-half { grid-column: auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > .setting-copy .setting-label,
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > .st-text .st-name { padding-top: 0; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > :is(.setting-control, .st-control) { width: auto; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half :is(.setting-input, .cs-select-wrapper) { max-width: none; }
+}
+.settings-section .bi-api-card, .settings-section .bi-file-card { border: 0; border-top: 1px solid var(--border); border-radius: 0; padding-left: 0; padding-right: 0; }
+.settings-section .set-rows { border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.settings-section .outputs-list, .settings-section .outputs-detail-col { border: 0; }
+.settings-section .outputs-detail-col { padding: 0 0 0 14px; border-left: 1px solid var(--border); border-radius: 0; }
+
 #audio-out-host .setting-group { padding: 14px 0; border-top: 1px solid var(--border); }
 #audio-out-host > .setting-group:first-child { border-top: none; }
 
