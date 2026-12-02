@@ -188,6 +188,37 @@ function syncFollowerToPlaylists() {
   }
 }
 
+// ── Section cues ───────────────────────────────────────────────────────────
+// The band's guide track named the section starting now (kairo-server guide.rs): its first slide goes
+// up in the song open here, else the song on screen (src/section_cues.js picks which slide). The
+// Bible tab's master Auto-Deploy rules it, as it rules everything Kairo puts up by itself. What it did
+// goes to Settings → Audio → Guide track.
+function songForCue() {
+  const items = allItems();
+  const open = items.find(i => i.id === activeItemId);
+  if (open && open.type === 'song') return open;
+  const liveId = liveSlideKey ? liveSlideKey.slice(0, liveSlideKey.lastIndexOf(':')) : null;
+  const live = liveId && items.find(i => i.id === liveId);
+  return live && live.type === 'song' ? live : null;
+}
+function onSectionCall(msg) {
+  const said = msg && msg.name ? msg.name : 'Next section';
+  const report = (what) => {
+    debugLog('section-cue', { name: msg && msg.name, source: msg && msg.source, what });
+    window.dispatchEvent(new CustomEvent('kairo-section-cue', { detail: { name: said, what, source: msg && msg.source } }));
+  };
+  if (!autoDeployMasterOn()) return report('Auto-Deploy is off');
+  const item = songForCue();
+  if (!item) return report('No song open or on screen');
+  const slides = slidesFor(item);
+  const live = liveSlideKey && liveSlideKey.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : -1;
+  const labels = (item.blocks || []).map(b => b.label || '');
+  const t = window.KairoSectionCues.target(msg && msg.name, slides, labels, live);
+  if (t.index == null) return report(`${item.title || 'This song'} has ${t.why}`);
+  report(`${item.title || 'Song'}: ${t.section}`);
+  if (t.index !== live) sendSlide(item, t.index, { auto: true, source: 'cue' });
+}
+
 // ── Slide follow and the Bible layer ──────────────────────────────────────
 // Bible is the top layer: a verse covers the live slide. What's up there
 // now (app.js tells us), and whether Kairo put it up itself.

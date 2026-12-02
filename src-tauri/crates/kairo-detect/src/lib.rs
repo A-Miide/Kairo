@@ -9,3 +9,4 @@ pub mod facts;
 pub mod music;
 pub mod slides;
 pub mod songs;
+pub mod guide_calls;

@@ -440,7 +440,7 @@ pub fn prepare_at_launch(app: Shared) {
 }
 
 /// A started speech engine and what it says.
-type Worker = (std::process::Child, std::sync::mpsc::Receiver<FromWorker>);
+pub(crate) type Worker = (std::process::Child, std::sync::mpsc::Receiver<FromWorker>);
 
 /// The Core ML engine's model on this Mac: "preparing" while it loads (after a macOS or Kairo update,
 /// macOS rebuilds it for the Neural Engine: minutes), "ready", "failed", or "" when not used. Shown in
@@ -475,7 +475,7 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 
 
 /// Waits for a started engine's model to load: the engine, or why it didn't.
-fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker, String> {
+pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker, String> {
     let deadline = Instant::now() + START_WAIT;
     loop {
         match from.recv_timeout(Duration::from_millis(100)) {
@@ -1342,7 +1342,7 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
     }
 }
 
-enum FromWorker {
+pub(crate) enum FromWorker {
     Ready,
     Heard(Heard),
     /// Recognition had fallen behind: this much waiting audio was dropped to stay live (and
@@ -1353,7 +1353,7 @@ enum FromWorker {
 
 /// One engine process, and a thread reading what it says.
 /// `coreml`: the Core ML engine's program (coreml_worker), else this program's own ONNX engine.
-fn spawn_worker(dir: &std::path::Path, language: &Option<String>, coreml: Option<&std::path::Path>) -> Result<(std::process::Child, std::sync::mpsc::Receiver<FromWorker>), String> {
+pub(crate) fn spawn_worker(dir: &std::path::Path, language: &Option<String>, coreml: Option<&std::path::Path>) -> Result<(std::process::Child, std::sync::mpsc::Receiver<FromWorker>), String> {
     use std::io::BufRead;
     let mut cmd = match coreml {
         Some(exe) => std::process::Command::new(exe),

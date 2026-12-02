@@ -98,3 +98,15 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   as 8-bit integers (onnxruntime dynamic quantisation, 16.1 → 5.0 MB; shipped file SHA-256
   `c0ff18ff08a7c90a657832c0c868b31c75c1608d504c5c5ba2b68b3a34af312f`). On eight service recordings
   it switched singing on and off at the same moments as the original, give or take a few short spans.
+
+## Churchfront Screens (ported logic)
+
+Parts of Kairo's band sync are ported from [Churchfront Screens](https://github.com/Churchfront/churchfront-screens)
+(Copyright 2026 Churchfront LLC, Apache License 2.0). Only logic is ported, rewritten in Kairo's
+languages; none of its interface, artwork or names are used. Its licence and NOTICE are kept in
+`licenses/ported-apache-2.0/`. Each ported file says so at its top and says what Kairo changed.
+
+| Kairo file | Ported from |
+|---|---|
+| `src-tauri/crates/kairo-detect/src/guide_calls.rs` | `Sources/CueScreens/Sync/GuideCalls.swift` (section calls, timing, the live tracker) |
+| `src/section_cues.js` | `GuideCalls.swift` (matching a call to a song's sections) and `SectionCues.swift` |

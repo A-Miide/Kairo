@@ -442,6 +442,15 @@ function handleServerMessage(msg) {
       window.KairoService?.onEngineSlideFollow?.(msg);
       break;
 
+    case 'section-call':
+      window.KairoService?.onSectionCall?.(msg);
+      break;
+
+    case 'guide-state':
+    case 'guide-level':
+      window.KairoGuideTrack?.onMessage?.(msg);
+      break;
+
     case 'slide-heard':
       window.KairoService?.onSlideHeard?.(msg);
       break;

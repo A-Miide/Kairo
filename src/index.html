@@ -1431,6 +1431,47 @@
                     <div id="audio-out-host"></div>
                 </div>
 
+                <!-- Guide track (kairo-server guide.rs, guide_track.js): the band's tracks speak each
+                     section before it ("Chorus, two, three, four"); Kairo hears that channel with its own
+                     speech engine and puts the section of the current song up as it starts
+                     (section_cues.js). Off by default. -->
+                <div class="settings-section" id="guide-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Guide track</div>
+                        <label class="output-toggle" title="Follow the guide track"><input type="checkbox" id="guide-enabled" aria-label="Follow the guide track"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <p class="setting-hint">When your tracks call a section (&ldquo;Chorus, two, three, four&rdquo;), that section of the current song goes up as it starts. Bring the guide into this computer on its own channel.</p>
+                    <div class="guide-fields">
+                        <div class="setting-group">
+                            <label class="setting-label" for="guide-device">Input</label>
+                            <select id="guide-device" class="setting-input"></select>
+                        </div>
+                        <div class="setting-group guide-narrow">
+                            <label class="setting-label" for="guide-channel">Channel</label>
+                            <select id="guide-channel" class="setting-input"></select>
+                        </div>
+                        <div class="setting-group">
+                            <label class="setting-label" for="guide-timing">Section starts</label>
+                            <select id="guide-timing" class="setting-input">
+                                <option value="count">After the count</option>
+                                <option value="bars">Bars after the call</option>
+                                <option value="seconds">Seconds after the call</option>
+                                <option value="call">On the call</option>
+                            </select>
+                        </div>
+                        <div class="setting-group guide-narrow" id="guide-amount-group">
+                            <label class="setting-label" for="guide-amount" id="guide-amount-label">Seconds</label>
+                            <input type="number" id="guide-amount" class="setting-input" min="0" max="16" step="0.25">
+                        </div>
+                    </div>
+                    <div class="input-level" id="guide-level" data-state="idle">
+                        <span class="input-level-label">Guide level</span>
+                        <span class="input-level-meter" title="Guide level"><i></i></span>
+                        <span class="input-level-status" id="guide-status">Off</span>
+                    </div>
+                    <div class="dl-list guide-calls" id="guide-calls"></div>
+                </div>
+
             </section>
 
             <section class="settings-pane" data-pane="bible">
@@ -1921,6 +1962,19 @@
                             <div class="help-body">
                                 <p><strong>Background music</strong> (<strong>Settings → Audio → Sound output</strong>) plays on its own while slides, scripture and video change. Add sound files with <strong>+ Add music</strong>, then play them there or from the small player that appears under the Monitor. Choose what happens after a track (stop, repeat all, repeat one), a fade length, whether the music lowers under a video with sound, and whether it starts when Kairo opens. <em>Play on</em> picks the sound device. Remote controls (OSC) can play, pause, stop, skip and fade it out.</p>
                                 <p><strong>Overlays</strong> (<strong>Settings → Overlays</strong>) are pictures and videos that sit on top of everything on the screens, like a logo, a "Live" badge or a lower-third. Add any number with <strong>+ Add overlay</strong> (png, jpg, gif, webp, svg, mp4, webm, mov). Switch each on or off, drag it in the preview or use the sliders for size, position and opacity, and choose whether it shows when Kairo opens. <strong>Sets</strong> group overlays, for example one for a special service: switch a whole set on together without touching the others. Which outputs show overlays is set under Output Control.</p>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Following the band's tracks</summary>
+                            <div class="help-body">
+                                <p>If your band plays to backing tracks with a <strong>guide</strong> (the voice that calls &ldquo;Chorus, two, three, four&rdquo; before each section), Kairo can hear it and put that section of the song up as the band gets there.</p>
+                                <ol>
+                                    <li>Send the guide output from your tracks computer or mixer into this computer, on its own channel of an audio interface.</li>
+                                    <li>In <strong>Settings → Audio → Guide track</strong>, switch it on and pick the <strong>Input</strong> and <strong>Channel</strong>. The <em>Guide level</em> bar moves when the guide speaks.</li>
+                                    <li>Choose when a section starts: <strong>After the count</strong> (right for guides that count the bar in), a number of <strong>bars</strong> or <strong>seconds</strong> after the call, or <strong>On the call</strong>.</li>
+                                </ol>
+                                <p>The song is the one open in your playlist, else the one on screen. A call puts up that section's first slide; &ldquo;Chorus&rdquo; goes to the next chorus after the slide on screen. The last calls and what each did are listed under the switch. It works with or without Start Listening, uses the offline speech model, and follows the Bible tab's Auto-Deploy switch: off, nothing moves.</p>
                             </div>
                         </details>
 
@@ -2819,6 +2873,8 @@
     <script src="service_state.js"></script>
     <script src="service_playlists.js"></script>
     <script src="service_slides_model.js"></script>
+    <script src="section_cues.js"></script>
+    <script src="guide_track.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>

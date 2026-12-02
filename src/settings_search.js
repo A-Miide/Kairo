@@ -27,6 +27,7 @@
     ['model models download offline engine speech recognition transcription transcribe whisper nemotron deepgram'],
     ['bible translation version kjv niv esv nkjv nlt verse scripture passage'],
     ['song songs lyrics hymn worship library playlist'],
+    ['guide track tracks multitrack stems click cue count band section chorus verse bridge'],
     ['slide slides deck presentation powerpoint import'],
     ['shortcut shortcuts keyboard hotkey key keys binding'],
     ['update updates upgrade version release latest new newer'],
