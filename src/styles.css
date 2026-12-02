@@ -7623,11 +7623,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .input-level-label {
   flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text);   /* same as every other setting name */
   white-space: nowrap;
 }
 .input-level-meter {
@@ -8617,6 +8617,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
    its control on the right, grouped in a card under a section title. Narrow
    panes stack the same pieces. Help keeps its own look. */
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) { container-type: inline-size; --setting-label-w: 156px; --setting-label-gap: 16px; }
+/* Audio's names are short ("Input", "Output device"): a narrow name column keeps each name beside its field. */
+.settings-pane[data-pane="audio"]:not([data-pane="help"]):not([data-pane="outputs"]) { --setting-label-w: 104px; }
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section {
   border: 1px solid var(--border);
   border-radius: 12px;
