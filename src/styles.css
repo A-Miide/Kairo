@@ -8992,8 +8992,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 #api-bible .bi-row.bi-one-line { flex-wrap: nowrap; align-items: center; }
 /* Settings → Audio */
 .au-input-row { display: flex; gap: 8px; align-items: center; }
-/* Settings → Audio → Guide track: the short fields stay short. */
-.guide-fields .guide-narrow select, .guide-fields .guide-narrow input { max-width: 160px; }
 .guide-calls:empty { display: none; }
 .guide-calls .dl-row { gap: 10px; }
 .guide-calls .guide-call-time { color: var(--text-3); font-variant-numeric: tabular-nums; }
