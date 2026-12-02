@@ -8619,6 +8619,14 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) { container-type: inline-size; --setting-label-w: 156px; --setting-label-gap: 16px; }
 /* Audio's names are short ("Input", "Output device"): a narrow name column keeps each name beside its field. */
 .settings-pane[data-pane="audio"]:not([data-pane="help"]):not([data-pane="outputs"]) { --setting-label-w: 104px; }
+/* The level meter's name sits in the same column as "Input", and its bar starts where the dropdown starts. */
+@container (min-width: 600px) {
+  .settings-pane[data-pane="audio"] .setting-group[data-arranged] .input-level-label {
+    width: var(--setting-label-w);
+    margin-left: calc(-1 * (var(--setting-label-w) + var(--setting-label-gap)));
+    margin-right: calc(var(--setting-label-gap) - 10px);
+  }
+}
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section {
   border: 1px solid var(--border);
   border-radius: 12px;
