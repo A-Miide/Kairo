@@ -54,6 +54,8 @@ pub fn router() -> Router<Shared> {
         .route("/api/vocabulary/forget", post(forget_term))
         .route("/api/osc/status", get(|| async { Json(crate::osc::status()) }))
         .route("/api/guide/status", get(|| async { Json(crate::guide::status()) }))
+        .route("/api/midi/status", get(|| async { Json(crate::midi::status()) }))
+        .route("/api/midi/inputs", get(|| async { Json(serde_json::json!({ "inputs": tokio::task::spawn_blocking(crate::midi::input_names).await.unwrap_or_default() })) }))
         .route("/api/guide/inputs", get(|| async { Json(tokio::task::spawn_blocking(crate::guide::inputs).await.unwrap_or_default()) }))
         .route("/api/ndi/runtime", get(crate::ndi_runtime::status_route))
         .route("/api/ndi/runtime/install", post(crate::ndi_runtime::install_route))

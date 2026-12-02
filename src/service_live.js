@@ -291,3 +291,36 @@ function advanceLiveSlide(delta, { direct = false } = {}) {
   // A live song steps live; so does a remote command.
   sendSlide(item, next, { source: 'next', direct: direct || (item.type === 'song' && !staged && liveSlideKey.startsWith(item.id + ':')) }); // also refreshes Flow's "live" highlight if it's open
 }
+
+// ── MIDI note map ──────────────────────────────────────────────────────────
+// A note of the MIDI note map (kairo-server midi.rs) with its velocity as the number, 1-based, as the
+// operator's own click: choose a playlist (as the switcher lists them), choose an item of the open
+// playlist, put up a slide of the chosen item, run a macro. The clears arrive as remote actions.
+function onMidiMap(msg) {
+  const n = Math.round(Number(msg && msg.n)) || 0;
+  const miss = (what) => debugLog('midi-map-miss', { action: msg && msg.action, n, what });
+  switch (msg && msg.action) {
+    case 'select-playlist': {
+      const p = playlists[n - 1];
+      if (!p) return miss('playlist');
+      switchPlaylist(p.id);
+      return;
+    }
+    case 'select-item': {
+      const item = ((service && service.items) || [])[n - 1];
+      if (!item) return miss('item');
+      focusInStack(item.id);
+      return;
+    }
+    case 'trigger-slide': {
+      const item = allItems().find(i => i.id === activeItemId);
+      if (!item) return miss('chosen item');
+      if (!slidesFor(item)[n - 1]) return miss('slide');
+      sendSlide(item, n - 1, { direct: true });
+      return;
+    }
+    case 'trigger-macro':
+      window.KairoMacros?.runIndex?.(n);
+      return;
+  }
+}

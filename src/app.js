@@ -446,6 +446,10 @@ function handleServerMessage(msg) {
       window.KairoService?.onSectionCall?.(msg);
       break;
 
+    case 'midi-map':
+      window.KairoService?.onMidiMap?.(msg);
+      break;
+
     case 'guide-state':
     case 'guide-level':
       window.KairoGuideTrack?.onMessage?.(msg);

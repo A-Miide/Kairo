@@ -67,6 +67,8 @@ mod video;
 mod ndi_runtime;
 mod osc;
 mod guide;
+mod midi;
+mod midi_rules;
 mod overlays;
 mod playlists;
 pub mod mcp;
@@ -247,6 +249,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     app.refresh_presentation().await;
     tokio::spawn(osc::run(app.clone()));
     tokio::spawn(guide::run(app.clone()));
+    tokio::spawn(midi::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
     offline::prepare_at_launch(app.clone());
     // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).

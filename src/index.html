@@ -1780,6 +1780,42 @@
                         </details>
                     </div>
                 </div>
+
+                <!-- MIDI in (kairo-server midi.rs, midi_settings.js): a track app's section markers move the
+                     current song (section_cues.js), its clock gives the tempo, and the note map runs
+                     Kairo's actions. Input only; off by default. -->
+                <div class="settings-section" id="midi-section">
+                    <div class="settings-section-label">MIDI</div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-source">Listen to</label>
+                        <select id="midi-source" class="setting-input"></select>
+                        <span class="setting-hint" id="midi-status"></span>
+                    </div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="midi-sections-enabled">Section markers</label>
+                            <p class="setting-hint">Your tracks send a note or program change at each section; that section of the current song goes up. MIDI clock sets the tempo for the guide track.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="midi-sections-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group midi-inline">
+                        <label class="setting-label" for="midi-section-channel">Channel</label>
+                        <select id="midi-section-channel" class="setting-input"></select>
+                        <details class="int-advanced"><summary>Marker numbers</summary><div id="midi-section-names" class="dl-list midi-table"></div></details>
+                    </div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="midi-map-enabled">Note map</label>
+                            <p class="setting-hint">Notes clear layers, choose a playlist or item, put up a slide and run macros. For the numbered ones, the note&rsquo;s velocity is the number.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="midi-map-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group midi-inline">
+                        <label class="setting-label" for="midi-map-channel">Channel</label>
+                        <select id="midi-map-channel" class="setting-input"></select>
+                        <details class="int-advanced"><summary>Notes</summary><div id="midi-map-notes" class="dl-list midi-table"></div></details>
+                    </div>
+                </div>
             </section>
 
             <section class="settings-pane" data-pane="macros">
@@ -2873,6 +2909,7 @@
     <script src="service_slides_model.js"></script>
     <script src="section_cues.js"></script>
     <script src="guide_track.js"></script>
+    <script src="midi_settings.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>

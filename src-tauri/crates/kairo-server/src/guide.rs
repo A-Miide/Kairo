@@ -86,7 +86,7 @@ async fn config(app: &Shared) -> Option<Config> {
         timing: Timing::parse(&app.settings.str("guideTiming").await.unwrap_or_default()),
         bars: num(app.settings.get("guideBars").await, 1.0).max(0.25),
         seconds: num(app.settings.get("guideSeconds").await, 2.0).max(0.0),
-        bpm: None,
+        bpm: crate::midi::bpm(),
         beats_per_bar: 4,
     };
     Some(Config {
