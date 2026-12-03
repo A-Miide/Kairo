@@ -431,6 +431,7 @@ pub(crate) mod test_util {
             translator: Default::default(),
             meaning: RwLock::new(None),
             log: Default::default(),
+            link: crate::link::Link::open(dir, 0),
             hub,
             bible: OnceLock::new(),
             detector: OnceLock::new(),
