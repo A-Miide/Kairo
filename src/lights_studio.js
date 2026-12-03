@@ -628,9 +628,10 @@
     wrap.setAttribute('aria-label', 'Add lights');
     wrap.addEventListener('click', (e) => { if (e.target === wrap) closeAdd(); });
     const card = el('div', 'ls-modal-card');
-    const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Add lights'), button('Done', 'modal-btn secondary', closeAdd));
-    card.append(head, window.KairoLightsSetup.addView(render));
+    const form = window.KairoLightsSetup.addView(render);
+    const foot = el('div', 'ls-modal-foot');
+    foot.appendChild(button('Done', 'modal-btn ' + (form.dataset.primary === 'done' ? 'primary' : 'secondary'), closeAdd));
+    card.append(el('div', 'ls-title', 'Add lights'), form, foot);
     wrap.appendChild(card);
     return wrap;
   }
@@ -717,6 +718,7 @@
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
     .ls-modal { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
     .ls-modal-card { width: min(680px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-md); border-radius: 12px; padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .ls-modal-foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border); }
     .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto; text-align: center; }
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
     .ls-center > .ls-modebar { position: absolute; top: 12px; left: 12px; padding: 0; border: 0; z-index: 2; }

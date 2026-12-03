@@ -153,17 +153,21 @@
     const wrap = el('div', 'lsu-rows');
     wrap.appendChild(heading('Add from the library'));
     wrap.appendChild(hint(Logic.libraryWords(library ? library.count : 0, library ? library.makers : 0)));
-    const pick = el('input', 'setting-input');
-    pick.type = 'file'; pick.multiple = true; pick.accept = '.zip,.json'; pick.setAttribute('aria-label', 'Choose the library zip or light files');
+    const pick = el('input'); pick.type = 'file'; pick.multiple = true; pick.accept = '.zip,.json'; pick.hidden = true;
+    pick.setAttribute('aria-label', 'Choose the library zip or light files');
     pick.addEventListener('change', () => { if (pick.files.length) importFiles(pick.files); pick.value = ''; });
-    const folder = el('input', 'setting-input');
-    folder.type = 'file'; folder.setAttribute('webkitdirectory', ''); folder.setAttribute('aria-label', 'Choose a folder of light files');
+    const folder = el('input'); folder.type = 'file'; folder.setAttribute('webkitdirectory', ''); folder.hidden = true;
+    folder.setAttribute('aria-label', 'Choose a folder of light files');
     folder.addEventListener('change', () => { if (folder.files.length) importFiles(folder.files); folder.value = ''; });
-    const row = el('div', 'lsu-row');
-    row.append(el('span', 'lsu-meta', libBusy || 'Zip or files'), pick);
-    const row2 = el('div', 'lsu-row');
-    row2.append(el('span', 'lsu-meta', 'Or a folder'), folder);
-    wrap.append(row, row2);
+    const drop = el('div', 'lsu-drop');
+    drop.appendChild(el('span', 'lsu-drop-text', libBusy || 'Drop the library zip or light files here'));
+    const btns = el('span', 'lsu-drop-btns');
+    btns.append(button('Choose files', 'secondary', () => pick.click()), button('Choose folder', 'secondary', () => folder.click()));
+    drop.append(btns, pick, folder);
+    ['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(n => drop.addEventListener(n, () => drop.classList.remove('over')));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) importFiles(e.dataTransfer.files); });
+    wrap.appendChild(drop);
     if (libNote) wrap.appendChild(hint(libNote, 'lsu-ok'));
     if (library && library.count) {
       const q = el('input', 'setting-input');
@@ -266,7 +270,7 @@
     });
     if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
 
-    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', addAll ? 'secondary' : 'primary', find);
+    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', addAll || cfg().fixtures.length ? 'secondary' : 'primary', find);
     const blinkNote = hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.');
     const parts = [status, found, ...(addAll && addable.length > 1 ? [addAll] : []), heading('Not on the list? Pick the kind'), picker, ...(withLibrary ? [libraryBlock()] : []), heading(`My lights (${cfg().fixtures.length})`), mine, blinkNote];
     return { action, parts, status, found, addAll, picker, mine, blinkNote, found_n: addable.length };
@@ -292,6 +296,7 @@
     if (!scan) find();
     const f = findStep(false);
     const root = el('div', 'lsu-add');
+    root.dataset.primary = f.addAll ? 'add' : cfg().fixtures.length ? 'done' : 'scan';
     const top = el('div', 'lsu-scanrow');
     top.append(f.status, f.action);
     root.append(top, f.found);
@@ -883,6 +888,13 @@
     .lsu-addr .setting-input { width: 100%; min-width: 0; }
     .lsu-addr.lsu-cols { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
     .lsu-add { display: flex; flex-direction: column; gap: 12px; }
+    .lsu-drop { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px; border: 1.5px dashed var(--border-md); border-radius: 10px; text-align: center; }
+    .lsu-drop.over { border-color: var(--brand); background: var(--bg-hover); }
+    .lsu-drop-text { font-size: 13px; color: var(--text-2); }
+    .lsu-drop-btns { display: flex; gap: 8px; }
+    .lsu-drop-btns .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
+    .lsu-add .lsu-sub, .lsu-add .lsu-adv summary { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); }
+    .lsu-add .lsu-adv summary { margin-bottom: 10px; }
     .lsu-scanrow { display: flex; align-items: center; gap: 12px; }
     .lsu-scanrow > p { flex: 1; margin: 0; }
     .lsu-scanrow .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
