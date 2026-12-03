@@ -203,11 +203,11 @@
     return section('Fixtures', add, ...body);
   }
 
-  // The way in for someone who has never set up lights: the guided setup in the Lights view.
+  // The way in for someone who has never set up lights: the Add lights scan in the Lights view.
   function guidedCard() {
-    const open = button('Set up my lights', 'primary', () => window.KairoLightsStudio?.open('guide'));
-    return section('Guided setup', open,
-      el('p', 'setting-hint', 'Find your lights, put them on a stage picture, and pick moods for the service. Nothing is sent to the lights until you go live. The sections below are for people who already know their way around.'));
+    const open = button('Find my lights', 'primary', () => window.KairoLightsStudio?.open('add'));
+    return section('Find my lights', open,
+      el('p', 'setting-hint', 'Kairo scans the network for lighting boxes and the lights behind them, and adds what it finds. Nothing is sent to the lights until you turn on Send lighting. The sections below are for people who already know their way around.'));
   }
 
   // Looks are made in the Lights workspace; Settings only points there.

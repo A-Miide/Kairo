@@ -265,9 +265,23 @@
     });
     if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
 
-    return card('Find my lights', button(scan && scan.running ? 'Looking…' : 'Find my lights', 'primary', find),
-      found, heading('Not on the list? Pick the kind'), picker, libraryBlock(), heading(`My lights (${cfg().fixtures.length})`), mine,
-      hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.'));
+    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', 'primary', find);
+    const parts = [found, heading('Not on the list? Pick the kind'), picker, libraryBlock(), heading(`My lights (${cfg().fixtures.length})`), mine,
+      hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.')];
+    return { action, parts };
+  }
+  const findCard = () => { const f = findStep(); return card('Find my lights', f.action, ...f.parts); };
+
+  // The Add lights panel of the workspace: scans the network the first time it opens, then lists what answered.
+  function addView(again) {
+    redraw = again;
+    if (!types.length) loadTypes();
+    if (!scan) find();
+    const f = findStep();
+    const root = el('div', 'lsu-add');
+    root.append(f.action, ...f.parts);
+    if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
+    return root;
   }
 
   // ── Place ──
@@ -757,7 +771,7 @@
     // A mood that is already up counts as tried (coming back to the page).
     if (Logic.MOOD_IDS.includes(L().status().scene)) tried = true;
     if (!step) step = Logic.firstOpen(cfg(), tried);
-    const body = { find: findStep, place: placeStep, moods: moodsStep, practice: practiceStep, live: liveStep }[step]();
+    const body = { find: findCard, place: placeStep, moods: moodsStep, practice: practiceStep, live: liveStep }[step]();
     const root = el('div', 'lsu');
     root.append(banner(), stepper(), body);
     return root;
@@ -847,6 +861,7 @@
     .lsu-addr { display: grid; grid-template-columns: minmax(100px, 1fr) 90px 110px 70px; gap: 8px; align-items: center; padding: 4px 0; }
     .lsu-addr .setting-input { width: 100%; min-width: 0; }
     .lsu-addr.lsu-cols { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
+    .lsu-add { display: flex; flex-direction: column; gap: 12px; }
     .lsu-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
     .lsu-foot .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
     @media (max-width: 760px) { .lsu-place { grid-template-columns: minmax(0, 1fr); } }
@@ -854,5 +869,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLightsSetup = { view, go: (id) => { step = id; } };
+  window.KairoLightsSetup = { view, addView, rescan: () => { scan = null; }, go: (id) => { step = id; } };
 })();

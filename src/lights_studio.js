@@ -20,7 +20,7 @@
   const EFFECTS = [['still', 'Still'], ['drift', 'Slow fade'], ['pulse', 'Pulse']];
   const NO_GROUP = 'Lights';
 
-  let mode = null; // 'guide' (the guided setup) or 'workspace'; chosen when it opens
+  let addOpen = false; // the Add lights panel (scan the network) is showing over the workspace
   let lookId = null;
   let picked = new Set();
   let overlay = null;
@@ -105,9 +105,9 @@
   function lightsList() {
     const box = el('div', 'ls-lights');
     const head = el('div', 'ls-head ls-sub');
-    head.append(el('div', 'ls-title', `Lights (${cfg().fixtures.length})`), button('Add lights', 'modal-btn secondary', () => setMode('guide'), 'Find or add lights in the guided setup'));
+    head.append(el('div', 'ls-title', `Lights (${cfg().fixtures.length})`), button('Add lights', 'modal-btn secondary', openAdd, 'Scan the network for lights and add them'));
     box.appendChild(head);
-    if (!cfg().fixtures.length) { box.appendChild(el('p', 'setting-hint', 'No lights yet. Add them in the guided setup.')); return box; }
+    if (!cfg().fixtures.length) { box.appendChild(el('p', 'setting-hint', 'No lights yet. Choose Add lights to scan the network.')); return box; }
     const s = look();
     groups().forEach(g => {
       const st = s ? groupState(s, g) : { on: false, color: '#ffffff', level: 0 };
@@ -455,6 +455,30 @@
   function controls(s) {
     const box = el('div', 'ls-controls');
     const gs = groups().filter(g => picked.has(g.name));
+    // Effect first: Slow fade needs a second colour, so it is chosen before the colours.
+    const eff = s.effect || { kind: 'still', period: 8 };
+    const seg = el('div', 'ls-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Effect');
+    EFFECTS.forEach(([k, label]) => {
+      const b = button(label, 'ls-seg-btn' + (eff.kind === k ? ' on' : ''), () => { s.effect = Object.assign({ period: 8 }, s.effect, { kind: k }); save(); render(); });
+      b.setAttribute('aria-pressed', eff.kind === k ? 'true' : 'false');
+      seg.appendChild(b);
+    });
+    const effRow = el('div', 'ls-row');
+    effRow.append(el('span', 'ls-label', 'Effect'), seg);
+    box.appendChild(effRow);
+    if (eff.kind !== 'still') {
+      const sp = el('div', 'ls-row');
+      const r = el('input'); r.type = 'range'; r.min = '0.5'; r.max = '30'; r.step = '0.5'; r.value = eff.period;
+      r.setAttribute('aria-label', 'Speed in seconds');
+      const v = el('span', 'ls-pct', `${eff.period}s`);
+      r.addEventListener('input', () => { v.textContent = `${r.value}s`; });
+      r.addEventListener('change', () => { s.effect = Object.assign({}, eff, { period: Number(r.value) }); save(); });
+      sp.append(el('span', 'ls-label', eff.kind === 'pulse' ? 'Beat' : 'Speed'), r, v);
+      box.appendChild(sp);
+      if (eff.kind === 'pulse') box.appendChild(el('p', 'setting-hint', 'Follows the tempo from MIDI clock when your tracks send it; otherwise one pulse every this many seconds.'));
+    }
     if (!gs.length) {
       box.appendChild(el('p', 'setting-hint', 'Click a group on the stage to set its colour and brightness. Shift-click picks more than one.'));
     } else {
@@ -507,31 +531,8 @@
       }
     }
 
-    // The look's own settings.
-    const eff = s.effect || { kind: 'still', period: 8 };
-    const seg = el('div', 'ls-seg');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', 'Effect');
-    EFFECTS.forEach(([k, label]) => {
-      const b = button(label, 'ls-seg-btn' + (eff.kind === k ? ' on' : ''), () => { s.effect = Object.assign({ period: 8 }, s.effect, { kind: k }); save(); render(); });
-      b.setAttribute('aria-pressed', eff.kind === k ? 'true' : 'false');
-      seg.appendChild(b);
-    });
+    // Optional program cue, under its own heading.
     box.appendChild(el('div', 'ls-title ls-props-head', 'Look'));
-    const effRow = el('div', 'ls-row');
-    effRow.append(el('span', 'ls-label', 'Effect'), seg);
-    box.appendChild(effRow);
-    if (eff.kind !== 'still') {
-      const sp = el('div', 'ls-row');
-      const r = el('input'); r.type = 'range'; r.min = '0.5'; r.max = '30'; r.step = '0.5'; r.value = eff.period;
-      r.setAttribute('aria-label', 'Speed in seconds');
-      const v = el('span', 'ls-pct', `${eff.period}s`);
-      r.addEventListener('input', () => { v.textContent = `${r.value}s`; });
-      r.addEventListener('change', () => { s.effect = Object.assign({}, eff, { period: Number(r.value) }); save(); });
-      sp.append(el('span', 'ls-label', eff.kind === 'pulse' ? 'Beat' : 'Speed'), r, v);
-      box.appendChild(sp);
-      if (eff.kind === 'pulse') box.appendChild(el('p', 'setting-hint', 'Follows the tempo from MIDI clock when your tracks send it; otherwise one pulse every this many seconds.'));
-    }
     // Optional: a cue in a lighting program that takes OSC, fired with the look (Settings → Lighting → Lighting program).
     const cue = Object.assign({ page: '', name: '' }, s.cue);
     const set = () => { s.cue = cue.page.trim() && cue.name.trim() ? { page: cue.page.trim(), name: cue.name.trim() } : null; save(); };
@@ -613,23 +614,29 @@
     return bar;
   }
 
-  // Guided setup (for someone new to lights) or the workspace (for someone who knows them).
+  // The row over the stage: + New look.
   function modeBar() {
-    const bar = el('div', 'ls-modebar');
-    const seg = el('div', 'ls-seg');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', 'View');
-    [['guide', 'Guided setup'], ['workspace', 'Workspace']].forEach(([k, label]) => {
-      const b = button(label, 'ls-seg-btn' + (mode === k ? ' on' : ''), () => setMode(k));
-      b.setAttribute('aria-pressed', mode === k ? 'true' : 'false');
-      seg.appendChild(b);
-    });
-    bar.appendChild(seg);
-    return bar;
+    return el('div', 'ls-modebar');
   }
-  function setMode(m) {
-    mode = m;
-    try { localStorage.setItem('kairo.lights.view', m); } catch (e) { /* private mode: it just opens the default next time */ }
+  function openAdd() { window.KairoLightsSetup.rescan(); addOpen = true; render(); }
+  function closeAdd() { addOpen = false; render(); }
+
+  // The Add lights panel: scans the network when it opens and lists what answers.
+  function addPanel() {
+    const wrap = el('div', 'ls-modal');
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-label', 'Add lights');
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) closeAdd(); });
+    const card = el('div', 'ls-modal-card');
+    const head = el('div', 'ls-head');
+    head.append(el('div', 'ls-title', 'Add lights'), button('Done', 'modal-btn primary', closeAdd));
+    card.append(head, window.KairoLightsSetup.addView(render));
+    wrap.appendChild(card);
+    return wrap;
+  }
+  async function starterLooks() {
+    const r = await window.KairoLighting.api('/moods', {});
+    if (r.ok && r.data.config) window.KairoLighting.adopt(r.data);
     render();
   }
 
@@ -640,16 +647,9 @@
     if (!lookId && cfg().scenes.length) lookId = cfg().scenes[0].id;
     const s = look();
     const panel = overlay.querySelector('.ls-panel');
-    const kept = panel.querySelector('.ls-guide');
+    const kept = panel.querySelector('.ls-modal-card');
     const scrolled = kept ? kept.scrollTop : 0;
     panel.innerHTML = '';
-    if (mode === 'guide') {
-      const wrap = el('div', 'ls-guide');
-      wrap.appendChild(window.KairoLightsSetup.view(render));
-      panel.append(modeBar(), wrap);
-      wrap.scrollTop = scrolled; // a redraw keeps the place on the page
-      return;
-    }
     // Three columns, like Theme Studio: looks on the left, the stage in the middle, the picked lights' and
     // the look's settings on the right.
     const body = el('div', 'ls-body');
@@ -657,7 +657,12 @@
     const props = el('div', 'ls-props');
     const inner = el('div', 'ls-center-in');
     if (s) { inner.append(stage(s), cueTab === 'list' ? cueListPanel() : cueTab === 'triggers' ? triggersPanel() : buttonGrid()); props.append(header(s), controls(s)); }
-    else inner.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
+    else {
+      const none = el('div', 'ls-empty');
+      none.appendChild(el('p', 'setting-hint', cfg().fixtures.length ? 'Make a look with + New look, or start from the usual ones.' : 'No lights yet. Scan the network to find them.'));
+      none.appendChild(cfg().fixtures.length ? button('Make starter looks', 'modal-btn primary', starterLooks, 'Welcome, Worship, Prayer, Preaching and Off, from your lights') : button('Add lights', 'modal-btn primary', openAdd));
+      inner.appendChild(none);
+    }
     // The stage fills the middle; the live dock (GO, quick looks, Blackout, Master) floats over its bottom, like Theme Studio's tools.
     const mb = modeBar();
     mb.appendChild(button('+ New look', 'modal-btn primary', newLook));
@@ -666,6 +671,7 @@
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
     panel.appendChild(body);
+    if (addOpen) { panel.appendChild(addPanel()); const m = panel.querySelector('.ls-modal-card'); if (m) m.scrollTop = scrolled; }
   }
 
   // Live dots and the Go live button follow the lights without redrawing a field being typed in.
@@ -675,10 +681,11 @@
   }
 
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
-  // `view` picks the guided setup or the workspace; left out, the guide opens until the lights are on for real, then the workspace.
+  // `view` 'add' opens the Add lights panel; it also opens by itself when there are no lights yet.
   function open(view) {
-    if (overlay) { if (view) setMode(view); return; }
-    mode = view || localStorage.getItem('kairo.lights.view') || (cfg().fixtures.length ? 'workspace' : 'guide');
+    if (overlay) { if (view === 'add') openAdd(); return; }
+    addOpen = false;
+    if (view === 'add' || !cfg().fixtures.length) window.KairoLightsSetup.rescan(), addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -708,9 +715,11 @@
   style.textContent = `
     .ls-overlay { position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); display: flex; }
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .ls-modal { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .ls-modal-card { width: min(680px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-md); border-radius: 12px; padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto; text-align: center; }
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
     .ls-center > .ls-modebar { position: absolute; top: 12px; left: 12px; padding: 0; border: 0; z-index: 2; }
-    .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
     .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 40px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
     .ls-dock-side { display: flex; align-items: center; gap: 10px; flex: none; }
     .ls-livebar .modal-btn { width: 140px; white-space: nowrap; text-align: center; padding-left: 8px; padding-right: 8px; }
@@ -851,5 +860,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLightsStudio = { open, close: close$, render, onStatus, setMode };
+  window.KairoLightsStudio = { open, close: close$, render, onStatus };
 })();
