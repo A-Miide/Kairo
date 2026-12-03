@@ -363,7 +363,6 @@
     dd.addEventListener('change', () => { lookId = dd.value; render(); });
     dd.title = 'The look GO puts on the lights';
     pick.append(dd);
-    bar.append(pick, go);
     const dark = button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => L().blackout(!st.blackout));
     const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100;
     range.className = 'ls-master';
@@ -374,7 +373,9 @@
     const sun = el('span', 'ls-master-icon');
     sun.title = 'Master level';
     sun.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>';
-    bar.append(dark, sun, range, pct);
+    const left = el('div', 'ls-dock-side'); left.append(pick, dark);
+    const right = el('div', 'ls-dock-side'); right.append(sun, range, pct);
+    bar.append(left, go, right);
     return bar;
   }
 
@@ -499,13 +500,16 @@
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
     .ls-center > .ls-modebar { position: absolute; top: 12px; left: 12px; padding: 0; border: 0; z-index: 2; }
     .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
-    .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-radius: 16px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
-    .ls-go { flex: none; min-width: 92px; padding: 12px 22px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; }
+    .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 40px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
+    .ls-dock-side { display: flex; align-items: center; gap: 10px; flex: none; }
+    .ls-livebar .modal-btn { min-width: 112px; white-space: nowrap; text-align: center; }
+    .ls-livebar .ls-pct { width: 38px; text-align: right; white-space: nowrap; flex: none; }
+    .ls-go { flex: none; width: 56px; height: 56px; padding: 0; border-radius: 50%; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
     .ls-go.on { background: transparent; box-shadow: inset 0 0 0 2px var(--green); color: var(--green); }
     .ls-master-icon { display: inline-flex; color: var(--text-2); }
     .ls-pick { display: flex; align-items: center; gap: 8px; }
-    .ls-pick .setting-input { min-width: 150px; max-width: 220px; }
+    .ls-pick .setting-input { width: 150px; }
     .ls-master { width: 110px; }
     .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
     .ls-name { flex: 1 1 100%; min-width: 0; }
@@ -588,9 +592,10 @@
     @media (max-width: 1100px) {
       .ls-body { grid-template-columns: 200px minmax(0, 1fr) 280px; }
       .ls-master { width: 80px; }
-      .ls-pick .setting-input { min-width: 110px; }
-      .ls-livebar { padding: 8px 10px; gap: 6px 8px; justify-content: center; }
-      .ls-go { min-width: 64px; padding: 10px 14px; }
+      .ls-pick .setting-input { width: 110px; }
+      .ls-livebar { padding: 8px 12px; gap: 8px; }
+      .ls-dock-side { gap: 6px; }
+      .ls-livebar .modal-btn { min-width: 96px; padding-left: 8px; padding-right: 8px; }
     }
   `;
   document.head.appendChild(style);
