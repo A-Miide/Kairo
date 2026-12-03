@@ -13,6 +13,10 @@ use crate::CHANNELS;
 pub const MAX_FIXTURES: usize = 128;
 pub const MAX_SCENES: usize = 100;
 pub const MAX_FADE: f32 = 60.0;
+/// An effect's cycle, in seconds.
+pub const MIN_PERIOD: f32 = 0.25;
+pub const MAX_PERIOD: f32 = 120.0;
+pub const MAX_SWATCHES: usize = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -33,15 +37,73 @@ pub enum FixtureKind {
     Rgb,
     /// Four channels: red, green, blue, white.
     Rgbw,
+    /// A moving head: its channels are its profile's, in order.
+    Moving,
 }
 
 impl FixtureKind {
+    /// Channels of the fixed kinds; a moving head's come from its profile.
     pub fn channels(self) -> usize {
         match self {
             FixtureKind::Dimmer => 1,
             FixtureKind::Rgb => 3,
             FixtureKind::Rgbw => 4,
+            FixtureKind::Moving => 0,
         }
+    }
+}
+
+/// What one channel of a moving head does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Pan,
+    PanFine,
+    Tilt,
+    TiltFine,
+    Dimmer,
+    Red,
+    Green,
+    Blue,
+    White,
+    /// Open (255) while the light is on, closed (0) when it is off.
+    Shutter,
+    /// Held at 0 (speed "fastest", colour wheel "open", gobo "none" on most fixtures).
+    None,
+}
+
+/// Where the head points for one spot on the stage, set once by the operator: pan and tilt from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AimPoint {
+    pub x: f32,
+    pub y: f32,
+    pub pan: f32,
+    pub tilt: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub channels: Vec<Role>,
+    /// Two spots on the stage and where the head pointed for each. With both, any spot is reached by
+    /// going between them (pan with the stage's width, tilt with its depth); without, the head stays home.
+    #[serde(default)]
+    pub aim: Vec<AimPoint>,
+}
+
+pub const MAX_PROFILE_CHANNELS: usize = 40;
+
+impl Profile {
+    /// Pan and tilt (0 to 1) that point at a spot on the stage, from the two set spots; home (the middle) until both are set.
+    pub fn pan_tilt(&self, x: f32, y: f32) -> (f32, f32) {
+        let [a, b] = match self.aim.as_slice() {
+            [a, b, ..] => [*a, *b],
+            _ => return (0.5, 0.5),
+        };
+        let between = |v: f32, va: f32, vb: f32, oa: f32, ob: f32| {
+            if (vb - va).abs() < 1e-3 { return (oa + ob) / 2.0; }
+            (oa + (v - va) / (vb - va) * (ob - oa)).clamp(0.0, 1.0)
+        };
+        (between(x, a.x, b.x, a.pan, b.pan), between(y, a.y, b.y, a.tilt, b.tilt))
     }
 }
 
@@ -54,6 +116,31 @@ pub struct Fixture {
     pub universe: u16,
     /// First channel, 1..=512.
     pub address: u16,
+    /// The group a look sets it with ("Front wash", "Stage"); empty for "Lights".
+    #[serde(default)]
+    pub group: String,
+    /// Where it hangs on the stage picture, 0 to 1 across (left to right) and down (back to front).
+    #[serde(default = "middle")]
+    pub x: f32,
+    #[serde(default = "middle")]
+    pub y: f32,
+    /// A moving head's channels and aim.
+    #[serde(default)]
+    pub profile: Option<Profile>,
+}
+
+fn middle() -> f32 {
+    0.5
+}
+
+impl Fixture {
+    pub fn channel_count(&self) -> usize {
+        match (&self.kind, &self.profile) {
+            (FixtureKind::Moving, Some(p)) => p.channels.len(),
+            (FixtureKind::Moving, None) => 0,
+            (k, _) => k.channels(),
+        }
+    }
 }
 
 /// How one fixture looks in a scene: a level from 0 to 100 and, for colour fixtures, a colour.
@@ -63,6 +150,12 @@ pub struct SceneLevel {
     pub level: u8,
     #[serde(default = "white")]
     pub color: String,
+    /// The colour a slow fade drifts to and back from (the look's effect is `Drift`).
+    #[serde(default)]
+    pub color2: Option<String>,
+    /// For a moving head: the spot on the stage it points at (x, y from 0 to 1); home when none.
+    #[serde(default)]
+    pub aim: Option<[f32; 2]>,
 }
 
 fn white() -> String {
@@ -76,6 +169,59 @@ pub struct LightCue {
     pub name: String,
 }
 
+/// What a look does once it is up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum EffectKind {
+    /// Holds still.
+    #[default]
+    Still,
+    /// Drifts to each light's second colour and back, once a period.
+    Drift,
+    /// Flashes up on each beat and falls back: the tempo from MIDI clock, else once a period.
+    Pulse,
+    /// Brightness sweeps across the stage in the effect's direction.
+    Wave,
+    /// One light after another in the effect's direction (one a beat when MIDI clock arrives).
+    Chase,
+    /// Every light swells and dims together.
+    Breathe,
+    /// Lights twinkle at random over a dimmed look.
+    Sparkle,
+}
+
+/// The way a Wave or a Chase moves across the stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Direction {
+    #[default]
+    LeftRight,
+    RightLeft,
+    CenterOut,
+    BackFront,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
+    #[serde(default)]
+    pub kind: EffectKind,
+    /// Seconds for one cycle.
+    #[serde(default = "default_period")]
+    pub period: f32,
+    #[serde(default)]
+    pub direction: Direction,
+}
+
+fn default_period() -> f32 {
+    8.0
+}
+
+impl Default for Effect {
+    fn default() -> Self {
+        Effect { kind: EffectKind::Still, period: default_period(), direction: Direction::LeftRight }
+    }
+}
+
 /// A look: every fixture not named here goes dark. `fade` is the seconds to get there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
@@ -87,6 +233,8 @@ pub struct Scene {
     pub levels: Vec<SceneLevel>,
     #[serde(default)]
     pub cue: Option<LightCue>,
+    #[serde(default)]
+    pub effect: Effect,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,6 +257,12 @@ pub struct Config {
     pub fixtures: Vec<Fixture>,
     #[serde(default)]
     pub scenes: Vec<Scene>,
+    /// The look each song section calls ("Verse" → a scene id), whatever the song.
+    #[serde(default)]
+    pub sections: BTreeMap<String, String>,
+    /// The church's own colours, offered first when a look is made.
+    #[serde(default)]
+    pub swatches: Vec<String>,
 }
 
 fn broadcast() -> String {
@@ -123,7 +277,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![] }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![] }
     }
 }
 
@@ -168,8 +322,25 @@ impl Config {
         for f in &self.fixtures {
             if !valid_id(&f.id) || !ids.insert(f.id.as_str()) { return Err("A fixture has a missing or repeated id.".into()); }
             if f.name.trim().is_empty() || f.name.chars().count() > 40 { return Err("Every fixture needs a name of up to 40 characters.".into()); }
+            if f.group.chars().count() > 40 { return Err(format!("{}: a group name is at most 40 characters.", f.name)); }
             if f.universe < 1 || f.universe > max_universe { return Err(format!("{}: the universe must be 1 to {max_universe}.", f.name)); }
-            let last = f.address as usize + f.kind.channels() - 1;
+            if !(f.x.is_finite() && f.y.is_finite() && (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y)) {
+                return Err(format!("{}: its place on the stage is off the picture.", f.name));
+            }
+            match (&f.kind, &f.profile) {
+                (FixtureKind::Moving, None) => return Err(format!("{}: a moving head needs its channels.", f.name)),
+                (FixtureKind::Moving, Some(p)) => {
+                    if p.channels.is_empty() || p.channels.len() > MAX_PROFILE_CHANNELS {
+                        return Err(format!("{}: a moving head has 1 to {MAX_PROFILE_CHANNELS} channels.", f.name));
+                    }
+                    let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
+                    if p.aim.len() > 2 || p.aim.iter().any(|a| !(ok(a.x) && ok(a.y) && ok(a.pan) && ok(a.tilt))) {
+                        return Err(format!("{}: its aim setup is out of range.", f.name));
+                    }
+                }
+                _ => {}
+            }
+            let last = f.address as usize + f.channel_count() - 1;
             if f.address < 1 || last > CHANNELS { return Err(format!("{}: its channels must fit in 1 to 512.", f.name)); }
             let (a, b) = (f.address, last as u16);
             if let Some((_, _, other)) = used.entry(f.universe).or_default().iter().find(|(x, y, _)| a <= *y && *x <= b) {
@@ -187,7 +358,15 @@ impl Config {
                 if !ids.contains(l.fixture.as_str()) { return Err(format!("{}: a level names a fixture that is no longer patched.", s.name)); }
                 if !seen.insert(l.fixture.as_str()) { return Err(format!("{}: a fixture appears twice.", s.name)); }
                 if l.level > 100 { return Err(format!("{}: a level is over 100.", s.name)); }
-                if parse_color(&l.color).is_none() { return Err(format!("{}: a colour isn't in the form #rrggbb.", s.name)); }
+                if l.aim.is_some_and(|[x, y]| !(x.is_finite() && y.is_finite() && (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y))) {
+                    return Err(format!("{}: a light points off the stage.", s.name));
+                }
+                if parse_color(&l.color).is_none() || l.color2.as_deref().is_some_and(|c| parse_color(c).is_none()) {
+                    return Err(format!("{}: a colour isn't in the form #rrggbb.", s.name));
+                }
+            }
+            if !s.effect.period.is_finite() || !(MIN_PERIOD..=MAX_PERIOD).contains(&s.effect.period) {
+                return Err(format!("{}: the effect's speed must be {MIN_PERIOD} to {MAX_PERIOD} seconds.", s.name));
             }
             if let Some(c) = &s.cue {
                 if crate::osc::lightkey_address(&c.page, &c.name).is_none() {
@@ -195,6 +374,12 @@ impl Config {
                 }
             }
         }
+        for (section, scene) in &self.sections {
+            if section.trim().is_empty() || section.chars().count() > 40 { return Err("A song section's name is empty or too long.".into()); }
+            if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
+        }
+        if self.swatches.len() > MAX_SWATCHES { return Err(format!("At most {MAX_SWATCHES} colours.")); }
+        if self.swatches.iter().any(|c| parse_color(c).is_none()) { return Err("A colour isn't in the form #rrggbb.".into()); }
         Ok(())
     }
 }
@@ -212,7 +397,51 @@ pub fn channel_values(kind: FixtureKind, level: u8, color: &str) -> Vec<f32> {
             let w = r.min(g).min(b);
             vec![(r - w) * k, (g - w) * k, (b - w) * k, w * k]
         }
+        FixtureKind::Moving => vec![],
     }
+}
+
+/// Every channel value (0.0 to 255.0) of one fixture for a level, a colour and, for a moving head, a spot
+/// on the stage to point at (home when `None`).
+pub fn fixture_values(f: &Fixture, level: u8, color: &str, aim: Option<[f32; 2]>) -> Vec<f32> {
+    match f.profile.as_ref().filter(|_| f.kind == FixtureKind::Moving) {
+        Some(p) => {
+            let (pan, tilt) = aim.map_or((0.5, 0.5), |[x, y]| p.pan_tilt(x, y));
+            head_values(p, level, color, pan, tilt)
+        }
+        None => channel_values(f.kind, level, color),
+    }
+}
+
+/// A moving head's channels with pan and tilt given directly (0.0 to 1.0 of their travel). Its colour is
+/// full and its dimmer carries the level; one with no dimmer channel has its colour scaled instead.
+pub fn head_values(p: &Profile, level: u8, color: &str, pan: f32, tilt: f32) -> Vec<f32> {
+    let k = f32::from(level.min(100)) / 100.0;
+    let [r, g, b] = parse_color(color).unwrap_or([255, 255, 255]).map(f32::from);
+    let w = if p.channels.contains(&Role::White) { r.min(g).min(b) } else { 0.0 };
+    let c = if p.channels.contains(&Role::Dimmer) { 1.0 } else { k };
+    let wide = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
+    p.channels.iter().map(|role| match role {
+        Role::Pan => (wide(pan) >> 8) as f32,
+        Role::PanFine => (wide(pan) & 0xFF) as f32,
+        Role::Tilt => (wide(tilt) >> 8) as f32,
+        Role::TiltFine => (wide(tilt) & 0xFF) as f32,
+        Role::Dimmer => k * 255.0,
+        Role::Red => (r - w) * c,
+        Role::Green => (g - w) * c,
+        Role::Blue => (b - w) * c,
+        Role::White => w * c,
+        Role::Shutter => if level > 0 { 255.0 } else { 0.0 },
+        Role::None => 0.0,
+    }).collect()
+}
+
+/// The channels (offsets from the fixture's first) an effect leaves be: where a head points, and its
+/// shutter (half-open is a strobe on most heads).
+pub fn steady_channels(f: &Fixture) -> Vec<usize> {
+    f.profile.as_ref().filter(|_| f.kind == FixtureKind::Moving).map_or_else(Vec::new, |p| {
+        p.channels.iter().enumerate().filter(|(_, r)| matches!(r, Role::Pan | Role::PanFine | Role::Tilt | Role::TiltFine | Role::Shutter)).map(|(i, _)| i).collect()
+    })
 }
 
 #[cfg(test)]
@@ -223,15 +452,16 @@ mod tests {
         Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1 },
-                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4 },
+                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None },
+                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4, group: String::new(), x: 0.5, y: 0.5, profile: None },
             ],
             scenes: vec![Scene {
                 id: "worship".into(),
                 name: "Worship".into(),
                 fade: 2.0,
-                levels: vec![SceneLevel { fixture: "wash".into(), level: 50, color: "#ff0000".into() }],
+                levels: vec![SceneLevel { fixture: "wash".into(), level: 50, color: "#ff0000".into(), color2: None, aim: None }],
                 cue: None,
+                effect: Effect::default(),
             }],
             ..Config::default()
         }
@@ -334,4 +564,55 @@ mod tests {
         assert_eq!(channel_values(FixtureKind::Rgbw, 100, "#ffffff"), vec![0.0, 0.0, 0.0, 255.0]);
         assert_eq!(channel_values(FixtureKind::Rgbw, 100, "#ff8080"), vec![127.0, 0.0, 0.0, 128.0]);
     }
+
+    fn head() -> Fixture {
+        Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2,
+            profile: Some(Profile { channels: vec![Role::Pan, Role::PanFine, Role::Tilt, Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Shutter, Role::None],
+                aim: vec![AimPoint { x: 0.0, y: 0.0, pan: 0.2, tilt: 0.3 }, AimPoint { x: 1.0, y: 1.0, pan: 0.8, tilt: 0.7 }] }) }
+    }
+
+    #[test]
+    fn a_moving_head_points_between_its_two_set_spots() {
+        let h = head();
+        let p = h.profile.as_ref().unwrap();
+        assert_eq!(p.pan_tilt(0.5, 0.5), (0.5, 0.5));
+        let (pan, tilt) = p.pan_tilt(0.25, 1.0);
+        assert!((pan - 0.35).abs() < 1e-4 && (tilt - 0.7).abs() < 1e-4);
+        assert_eq!(p.pan_tilt(-5.0, 9.0), (0.0, 1.0), "never past the ends of pan and tilt");
+        let unset = Profile { channels: vec![Role::Pan], aim: vec![] };
+        assert_eq!(unset.pan_tilt(0.1, 0.9), (0.5, 0.5), "home until both spots are set");
+    }
+
+    #[test]
+    fn a_moving_heads_channels_follow_its_profile() {
+        let h = head();
+        assert_eq!(h.channel_count(), 10);
+        let v = fixture_values(&h, 50, "#ff8000", Some([1.0, 0.0]));
+        let pan = (0.8f32 * 65535.0).round() as u32;
+        assert_eq!(v[0], (pan >> 8) as f32);
+        assert_eq!(v[1], (pan & 0xFF) as f32);
+        assert_eq!(v[2], (((0.3f32 * 65535.0).round() as u32) >> 8) as f32);
+        assert_eq!(&v[3..], &[127.5, 255.0, 128.0, 0.0, 0.0, 255.0, 0.0], "the dimmer carries the level; the colour is full; the shutter opens");
+        assert_eq!(fixture_values(&h, 0, "#ffffff", None)[8], 0.0, "off closes the shutter");
+        assert_eq!(steady_channels(&h), vec![0, 1, 2, 8]);
+    }
+
+    #[test]
+    fn moving_heads_and_places_are_checked() {
+        let mut c = config();
+        c.fixtures.push(head());
+        assert!(c.validate().is_ok());
+        c.fixtures[2].profile = None;
+        assert!(c.validate().unwrap_err().contains("needs its channels"));
+        c.fixtures[2] = head();
+        c.fixtures[2].address = 505;
+        assert!(c.validate().unwrap_err().contains("fit in 1 to 512"), "its profile's channels count");
+        c.fixtures[2] = head();
+        c.fixtures[2].x = 1.5;
+        assert!(c.validate().unwrap_err().contains("off the picture"));
+        c.fixtures[2] = head();
+        c.scenes[0].levels.push(SceneLevel { fixture: "head".into(), level: 100, color: "#ffffff".into(), color2: None, aim: Some([0.5, 2.0]) });
+        assert!(c.validate().unwrap_err().contains("points off the stage"));
+    }
+
 }

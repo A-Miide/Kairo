@@ -156,7 +156,9 @@ pub async fn run(app: Shared) {
         tokio::time::sleep(FADE_STEP).await;
         let dt = last_step.elapsed().as_secs_f32();
         last_step = Instant::now();
+        let bpm = crate::midi::bpm().map(|b| b as f32);
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
+            e.set_bpm(bpm);
             let was = e.fading();
             let moved = e.tick(dt);
             (e.config().clone(), e.frames(), moved, was)
@@ -201,6 +203,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/go", post(go))
         .route("/api/lighting/blackout", post(blackout))
         .route("/api/lighting/master", post(master))
+        .route("/api/lighting/aim-test", post(aim_test))
 }
 
 async fn set_config(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
@@ -227,16 +230,19 @@ async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::respons
     use axum::response::IntoResponse;
     let Some(id) = body.get("scene").and_then(Value::as_str) else { return bad_request("Say which scene.") };
     let fade = body.get("fade").and_then(Value::as_f64).map(|f| f as f32);
-    let (cue, cfg, on) = match with_engine(|e| e.go(id, fade).map(|c| (c, e.config().clone()))) {
-        Ok((c, cfg)) => {
-            let on = cfg.enabled;
-            (c, cfg, on)
-        }
-        Err(e) => return not_found(e),
-    };
+    match call(&app, id, fade).await {
+        Ok(()) => Json(snapshot()).into_response(),
+        Err(e) => not_found(e),
+    }
+}
+
+/// Calls a look and sends its cue to the lighting program: from the page, or from an order-of-service
+/// segment starting. The error is a look that isn't there.
+pub async fn call(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
+    let (cue, cfg) = with_engine(|e| e.go(id, fade).map(|c| (c, e.config().clone())))?;
     mark_dirty();
     with_status(|s| s.cue_error = None);
-    if let (true, Some(c)) = (on, cue) {
+    if let (true, Some(c)) = (cfg.enabled, cue) {
         match Sender::new(artnet::PORT, sacn::PORT).await {
             Ok(s) => {
                 if let Err(e) = s.cue(&cfg, &c.page, &c.name).await {
@@ -246,6 +252,24 @@ async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::respons
             Err(e) => with_status(|st| st.cue_error = Some(format!("The cue didn't reach the lighting program: {e}"))),
         }
     }
+    announce(app);
+    Ok(())
+}
+
+/// Setup: points one moving head by hand, lit white, to find where it aims. `{fixture, pan, tilt}` (0 to 1
+/// of its travel), or `{off: true}` to hand it back to the look.
+async fn aim_test(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let unit = |k: &str| body.get(k).and_then(Value::as_f64).map_or(0.5, |v| v as f32);
+    let test = match (body.get("off").and_then(Value::as_bool), body.get("fixture").and_then(Value::as_str)) {
+        (Some(true), _) => None,
+        (_, Some(id)) => Some((id, unit("pan"), unit("tilt"))),
+        _ => return bad_request("Say which light."),
+    };
+    if let Err(e) = with_engine(|e| e.set_aim_test(test)) {
+        return bad_request(e);
+    }
+    mark_dirty();
     announce(&app);
     Json(snapshot()).into_response()
 }
@@ -269,7 +293,7 @@ async fn master(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kairo_lighting::{Fixture, FixtureKind, Scene, SceneLevel};
+    use kairo_lighting::{Effect, Fixture, FixtureKind, Scene, SceneLevel};
 
     fn cfg(protocol: Protocol, address: &str) -> Config {
         Config {
@@ -277,8 +301,8 @@ mod tests {
             protocol,
             address: address.into(),
             cue_port: 21600,
-            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1 }],
-            scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into() }], cue: None }],
+            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None }],
+            scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }],
             ..Config::default()
         }
     }

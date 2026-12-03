@@ -28,7 +28,7 @@
     ['bible translation version kjv niv esv nkjv nlt verse scripture passage'],
     ['song songs lyrics hymn worship library playlist'],
     ['guide track tracks multitrack stems click cue count band section chorus verse bridge'],
-    ['midi marker markers note notes keyboard controller pad clock tempo bpm'],
+    ['midi marker markers note notes keyboard controller pad clock tempo bpm out send cue start tracks program change'],
     ['slide slides deck presentation powerpoint import'],
     ['shortcut shortcuts keyboard hotkey key keys binding'],
     ['update updates upgrade version release latest new newer'],

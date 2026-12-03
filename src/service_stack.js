@@ -511,6 +511,7 @@ function slideCard(item, s, i, prev) {
     ]);
     if (s.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
+    if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     // Real gap: a song's section label (Verse/Chorus/Bridge/etc) was only
     // ever settable via the operator's own live-preview badge — cycling
     // through SECTION_CYCLE one click at a time, and only once THIS exact

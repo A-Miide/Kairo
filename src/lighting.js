@@ -2,8 +2,11 @@
 // look, and what calls them. The server (kairo-server lighting.rs) holds the state and sends Art-Net or
 // sACN; this page edits the setup and calls scenes.
 //
-// A scene is called from here (Settings → Lighting → Scenes), from a slide or an item going live
-// (right-click → Lights), from a macro step or OSC (/kairo/light-1 … light-9, blackout-on, blackout-off).
+// Settings → Lighting holds the setup only (where to send, the lights and their groups). Looks are made
+// in the Lights workspace (lights_studio.js), opened from the top bar's Lights tab. A look is called
+// from that button, from a song section going live (Verse, Chorus …, in the workspace's Song sections),
+// from a slide or an item going live (right-click → Lights), from a macro step or OSC
+// (/kairo/light-1 … light-9, blackout-on, blackout-off).
 //
 // Saved by the server in settings.lighting. On a service item: item.light (a scene id, called when
 // the item goes live) and item.slideLights ({ [slideIndex]: scene id }, called when that slide goes live).
@@ -12,10 +15,9 @@
   const { el, toggle } = window.KairoUI;
   const KINDS = [['dimmer', 'Dimmer (1 channel)'], ['rgb', 'RGB (3 channels)'], ['rgbw', 'RGBW (4 channels)']];
   const CHANNELS = { dimmer: 1, rgb: 3, rgbw: 4 };
-  let cfg = { enabled: false, protocol: 'artnet', address: '255.255.255.255', cueHost: '127.0.0.1', cuePort: 21600, fixtures: [], scenes: [] };
+  let cfg = { enabled: false, protocol: 'artnet', address: '255.255.255.255', cueHost: '127.0.0.1', cuePort: 21600, fixtures: [], scenes: [], sections: {}, swatches: [] };
   let status = {};
   let error = '';
-  let openScene = null;
   let saveTimer = null;
 
   const uid = (p) => p + '-' + Math.random().toString(36).slice(2, 8);
@@ -60,11 +62,22 @@
   // ── From a slide or an item going live (service_live.js sendSlide) ──
   // A slide's own scene is called each time it goes live; the item's scene once, when the item
   // comes up (not on every slide of it).
+  // Then a song's section: the look set for Verse, Chorus … in the workspace, whatever the song, called
+  // only when it isn't already up (the slides of one chorus don't call it again).
+  const SECTION_NAMES = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-Chorus', chorus: 'Chorus', refrain: 'Chorus', bridge: 'Bridge', tag: 'Tag', solo: 'Solo', outro: 'Outro' };
+  function sectionOf(item, index) {
+    if (item.type !== 'song') return null;
+    const slide = (typeof slidesFor === 'function' ? slidesFor(item) : [])[index];
+    const cls = slide && typeof sectionTypeClass === 'function' ? sectionTypeClass(slide.label) : null;
+    return cls ? SECTION_NAMES[cls.replace('sec-', '')] || null : null;
+  }
   function onSlide(item, index, previousKey) {
     if (!cfg.enabled) return;
     const own = item.slideLights && item.slideLights[index];
     const cameUp = String(previousKey || '').split(':')[0] !== item.id;
-    const id = own || (cameUp ? item.light : null);
+    const section = sectionOf(item, index);
+    const bySection = section && cfg.sections ? cfg.sections[section] : null;
+    const id = own || (cameUp && item.light) || (bySection && bySection !== status.scene ? bySection : null);
     if (id && cfg.scenes.some(s => s.id === id)) go(id);
   }
 
@@ -92,6 +105,7 @@
       const r = await api('/config', cfg);
       if (r.ok) { error = ''; take(r.data); } else { error = r.data.message || 'The lighting setup was not saved.'; }
       renderStatus();
+      renderTab();
     };
     if (now) run(); else saveTimer = setTimeout(run, 500);
   }
@@ -121,25 +135,6 @@
     return card;
   };
 
-  function liveCard() {
-    const names = cfg.scenes.map(s => {
-      const b = button(s.name, status.scene === s.id ? 'primary lt-live' : 'secondary', () => go(s.id));
-      b.setAttribute('aria-pressed', status.scene === s.id ? 'true' : 'false');
-      return b;
-    });
-    const row = el('div', 'lt-scenes');
-    if (names.length) row.append(...names); else row.appendChild(el('p', 'setting-hint', 'No scenes yet. Add fixtures, then a scene below.'));
-    const master = el('input', 'lt-master'); master.type = 'range'; master.min = '0'; master.max = '100'; master.value = status.master ?? 100;
-    master.setAttribute('aria-label', 'Master level');
-    const pct = el('span', 'setting-hint', `${master.value}%`);
-    master.addEventListener('input', () => { pct.textContent = `${master.value}%`; clearTimeout(master._t); master._t = setTimeout(() => master$(Number(master.value)), 40); });
-    const dark = button(status.blackout ? 'Lights back on' : 'Blackout', status.blackout ? 'primary' : 'secondary', () => blackout(!status.blackout));
-    const tools = el('div', 'lt-tools'); tools.append(dark, el('span', 'setting-label', 'Master'), master, pct);
-    const note = el('p', 'setting-hint lt-state');
-    note.id = 'lt-state';
-    return section('Lights now', null, row, tools, note);
-  }
-  const master$ = master;
 
   function outputCard() {
     const proto = select([['artnet', 'Art-Net'], ['sacn', 'sACN (E1.31)']], cfg.protocol, v => { cfg.protocol = v; if (v === 'artnet' && cfg.address === 'multicast') cfg.address = '255.255.255.255'; render(); save(); });
@@ -154,79 +149,55 @@
     return section('Output', null,
       enable, field('Protocol', proto), field('Send to', addr, el('span', 'setting-hint', hint)),
       field('Lighting program', cueHost, cuePort),
-      el('p', 'setting-hint', 'The lighting program is only for scenes that name a cue (page and name); its address is usually this computer, port 21600.'));
+      el('p', 'setting-hint', 'The lighting program is only for looks that name a cue (page and name); its address is usually this computer, port 21600.'),
+      Object.assign(el('p', 'setting-hint lt-state'), { id: 'lt-state' }));
   }
 
   function fixturesCard() {
     const add = button('+ Add fixture', 'primary', () => {
       const universe = cfg.fixtures.length ? cfg.fixtures[cfg.fixtures.length - 1].universe : 1;
       const last = cfg.fixtures.filter(f => f.universe === universe).reduce((m, f) => Math.max(m, f.address + CHANNELS[f.kind] - 1), 0);
-      cfg.fixtures.push({ id: uid('fx'), name: `Light ${cfg.fixtures.length + 1}`, kind: 'rgb', universe, address: Math.min(last + 1, 510) });
+      const group = cfg.fixtures.length ? cfg.fixtures[cfg.fixtures.length - 1].group || '' : '';
+      cfg.fixtures.push({ id: uid('fx'), name: `Light ${cfg.fixtures.length + 1}`, kind: 'rgb', universe, address: Math.min(last + 1, 510), group });
       render(); save(true);
     });
     const rows = cfg.fixtures.map((f, i) => {
-      const r = el('div', 'lt-row lt-fixture');
+      const r = el('div', 'lt-fixture');
+      const group = input(f.group || '', v => { f.group = v.trim(); save(); }, { maxLength: 40, placeholder: 'Front wash' });
+      group.setAttribute('list', 'lt-groups');
+      group.setAttribute('aria-label', 'Group');
+      const kind = select(KINDS, f.kind, v => { f.kind = v; render(); save(); });
+      kind.setAttribute('aria-label', 'Type');
       r.append(
         input(f.name, v => { f.name = v; save(); }, { maxLength: 40, ariaLabel: 'Name' }),
-        select(KINDS, f.kind, v => { f.kind = v; render(); save(); }),
-        field('Universe', input(f.universe, v => { f.universe = Number(v) || 0; save(); }, { type: 'number', min: 1 })),
-        field('Channel', input(f.address, v => { f.address = Number(v) || 0; save(); }, { type: 'number', min: 1, max: 512 })),
+        group,
+        kind,
+        input(f.universe, v => { f.universe = Number(v) || 0; save(); }, { type: 'number', min: 1, ariaLabel: 'Universe' }),
+        input(f.address, v => { f.address = Number(v) || 0; save(); }, { type: 'number', min: 1, max: 512, ariaLabel: 'First channel' }),
         button('Remove', 'secondary', () => { cfg.fixtures.splice(i, 1); cfg.scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); render(); save(true); }));
       return r;
     });
+    if (rows.length) {
+      const cols = el('div', 'lt-fixture lt-cols');
+      cols.setAttribute('aria-hidden', 'true');
+      ['Name', 'Group', 'Type', 'Universe', 'Channel', ''].forEach(t => cols.appendChild(el('span', '', t)));
+      rows.unshift(cols);
+    }
     const body = rows.length ? rows : [el('p', 'setting-hint', 'Add each light you want to control, with the universe and first channel set on the light itself.')];
+    // Groups already named, offered as you type one.
+    const groups = el('datalist'); groups.id = 'lt-groups';
+    [...new Set(cfg.fixtures.map(f => f.group).filter(Boolean))].forEach(g => groups.appendChild(Object.assign(document.createElement('option'), { value: g })));
+    body.push(groups, el('p', 'setting-hint', 'Lights in the same group are set together when you make a look: name groups by place, such as Front wash, Stage, Audience.'));
     return section('Fixtures', add, ...body);
   }
 
-  function scenesCard() {
-    const add = button('+ New scene', 'primary', () => {
-      const s = { id: uid('scene'), name: `Scene ${cfg.scenes.length + 1}`, fade: 2, levels: cfg.fixtures.map(f => ({ fixture: f.id, level: 100, color: '#ffffff' })), cue: null };
-      cfg.scenes.push(s); openScene = s.id; render(); save(true);
-    });
-    const rows = [];
-    cfg.scenes.forEach((s, i) => {
-      const r = el('div', 'lt-row lt-scene');
-      const fade = input(s.fade, v => { s.fade = Math.max(0, Math.min(60, Number(v) || 0)); save(); }, { type: 'number', min: 0, max: 60, step: 0.5, ariaLabel: 'Fade in seconds' });
-      r.append(input(s.name, v => { s.name = v; save(); }, { maxLength: 40, ariaLabel: 'Name' }),
-        field('Fade (s)', fade),
-        button('Go', 'primary', () => go(s.id)),
-        button(openScene === s.id ? 'Done' : 'Edit', 'secondary', () => { openScene = openScene === s.id ? null : s.id; render(); }),
-        button('Remove', 'secondary', () => { cfg.scenes.splice(i, 1); render(); save(true); }));
-      rows.push(r);
-      if (openScene === s.id) rows.push(sceneEditor(s));
-      if (i < 9) r.appendChild(el('code', 'lt-key', `light-${i + 1}`));
-    });
-    if (!rows.length) rows.push(el('p', 'setting-hint', 'A scene is a look for every fixture, with the seconds it takes to fade there. A fixture left out of a scene goes dark.'));
-    rows.push(el('p', 'setting-hint', 'OSC and macros call the first nine as /kairo/light-1 to /kairo/light-9, in this order. Right-click a slide or an item in the service and choose Lights to call a scene when it goes live.'));
-    return section('Scenes', add, ...rows);
-  }
-
-  function sceneEditor(s) {
-    const box = el('div', 'lt-editor');
-    if (!cfg.fixtures.length) box.appendChild(el('p', 'setting-hint', 'Add a fixture first.'));
-    cfg.fixtures.forEach(f => {
-      const l = s.levels.find(x => x.fixture === f.id);
-      const row = el('div', 'lt-level');
-      const inc = document.createElement('input'); inc.type = 'checkbox'; inc.checked = !!l; inc.setAttribute('aria-label', `${f.name} in this scene`);
-      inc.addEventListener('change', () => { if (inc.checked) s.levels.push({ fixture: f.id, level: 100, color: '#ffffff' }); else s.levels = s.levels.filter(x => x.fixture !== f.id); render(); save(); });
-      row.append(inc, el('span', 'lt-level-name', f.name));
-      if (l) {
-        const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = l.level; range.setAttribute('aria-label', `${f.name} level`);
-        const pct = el('span', 'setting-hint lt-pct', `${l.level}%`);
-        range.addEventListener('input', () => { l.level = Number(range.value); pct.textContent = `${l.level}%`; save(); });
-        row.append(range, pct);
-        if (f.kind !== 'dimmer') {
-          const c = el('input', 'lt-color'); c.type = 'color'; c.value = l.color; c.setAttribute('aria-label', `${f.name} colour`);
-          c.addEventListener('input', () => { l.color = c.value; save(); });
-          row.appendChild(c);
-        }
-      }
-      box.appendChild(row);
-    });
-    const cue = s.cue || { page: '', name: '' };
-    const upd = () => { s.cue = cue.page.trim() && cue.name.trim() ? { page: cue.page.trim(), name: cue.name.trim() } : null; save(); };
-    box.appendChild(field('Lighting program cue', input(cue.page, v => { cue.page = v; upd(); }, { placeholder: 'Page', maxLength: 64 }), input(cue.name, v => { cue.name = v; upd(); }, { placeholder: 'Cue', maxLength: 64 })));
-    return box;
+  // Looks are made in the Lights workspace; Settings only points there.
+  function looksCard() {
+    const open = button('Open Lights', 'primary', () => window.KairoLightsStudio?.open());
+    const n = cfg.scenes.length;
+    return section('Looks', open,
+      el('p', 'setting-hint', n ? `${n} look${n === 1 ? '' : 's'}. Make and change them in the Lights workspace (the Lights tab in the top bar).` : 'Make your first look in the Lights workspace (the Lights tab in the top bar).'),
+      el('p', 'setting-hint', 'OSC and macros call the first nine looks as /kairo/light-1 to /kairo/light-9, in the order listed there.'));
   }
 
   function renderStatus() {
@@ -240,41 +211,39 @@
   }
 
   function render() {
+    renderTab();
     const h = host();
     if (!h) return;
     // A page being typed in keeps its place: only redraw from the structure, never while a field is focused for a status refresh.
     h.innerHTML = '';
-    h.append(liveCard(), outputCard(), fixturesCard(), scenesCard());
+    h.append(outputCard(), fixturesCard(), looksCard());
     renderStatus();
+  }
+
+  // The top bar's Lights tab shows once lighting is on (its workspace is lights_studio.js).
+  function renderTab() {
+    const btn = document.getElementById('lights-btn');
+    if (!btn) return;
+    btn.hidden = !cfg.enabled;
+    if (!cfg.enabled && btn.classList.contains('active')) window.KairoLightsStudio?.close();
   }
 
   const style = document.createElement('style');
   style.textContent = `
     #lighting-panel { display: flex; flex-direction: column; gap: 10px; }
-    .lt-scenes, .lt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-    .modal-btn.lt-live { background: var(--green); border-color: var(--green); color: #fff; }
-    .lt-master { width: 180px; }
     .lt-field { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
     .lt-field > .setting-label { width: 140px; margin: 0; flex: none; }
     .lt-field .setting-input { flex: 0 1 220px; min-width: 0; }
     .lt-field .setting-hint { flex: 1 1 100%; margin: 0 0 0 150px; }
-    .lt-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
-    .lt-row > .setting-input { flex: 1 1 160px; min-width: 0; max-width: 240px; }
-    .lt-row .lt-field { margin: 0; }
-    .lt-row .lt-field > .setting-label { width: auto; }
-    .lt-row .lt-field .setting-input { width: 80px; flex: none; }
-    .lt-key { font-size: 11px; color: var(--text-3, #8b8b96); margin-left: auto; }
-    .lt-editor { padding: 6px 0 12px 12px; border-bottom: 1px solid var(--border); }
-    .lt-level { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
-    .lt-level-name { width: 150px; flex: none; font-size: 13px; }
-    .lt-level input[type=range] { flex: 0 1 220px; }
-    .lt-pct { width: 40px; margin: 0; }
-    .lt-color { width: 36px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; }
+    .lt-fixture { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(90px, 1fr) 150px 76px 76px 80px; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .lt-fixture .setting-input { width: 100%; min-width: 0; }
+    .lt-fixture .modal-btn { width: 100%; padding-left: 0; padding-right: 0; }
+    .lt-fixture.lt-cols { border: none; padding: 4px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
     .lt-state.lt-bad { color: var(--brand); }
   `;
   document.head.appendChild(style);
 
-  window.KairoLighting = { go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onStatus: (s) => { status = Object.assign(status, s); const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) renderStatus(); else render(); } };
+  window.KairoLighting = { master, config: () => cfg, status: () => status, save: (now) => { save(now); render(); window.KairoLightsStudio?.render(); }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onStatus: (s) => { status = Object.assign(status, s); const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); renderTab(); } else render(); window.KairoLightsStudio?.onStatus(); } };
   const start = () => load();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-pane="lighting"]')) load(); });

@@ -171,10 +171,9 @@
   window.__TAURI__.event.listen('menu-clear-timer',      () => clickDirect('clear-timer-layer-btn'));
   window.__TAURI__.event.listen('menu-clear-all',        () => clickDirect('clear-all-layers-btn'));
 
-  // File — a new playlist, and the service's exports (the toolbar's Export
-  // menu, whose items do the work).
+  // File — a new playlist, and the service's downloads (as in Settings → Downloads).
   window.__TAURI__.event.listen('menu-new-playlist', () => clickDirect('svc-add-menu-btn'));
-  const exportItem = (kind) => document.querySelector(`#download-menu [data-download="${kind}"]`)?.click();
+  const exportItem = (kind) => downloadSession(kind);
   window.__TAURI__.event.listen('menu-export-notes',      () => exportItem('notes'));
   window.__TAURI__.event.listen('menu-export-transcript', () => exportItem('transcript'));
   window.__TAURI__.event.listen('menu-export-verses',     () => exportItem('verses'));

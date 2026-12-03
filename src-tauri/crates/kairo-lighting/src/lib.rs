@@ -11,7 +11,7 @@ pub mod osc;
 pub mod sacn;
 
 pub use engine::Engine;
-pub use model::{Config, Fixture, FixtureKind, LightCue, Protocol, Scene, SceneLevel};
+pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, Role, Scene, SceneLevel};
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

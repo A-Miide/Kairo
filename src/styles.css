@@ -7483,84 +7483,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   font-family: var(--mono);
   margin-bottom: 10px;
 }
-
-/* ══════════════════════════════════════
-   TOP-BAR DOWNLOAD DROPDOWN
-══════════════════════════════════════ */
-.tb-download-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  -webkit-app-region: no-drag;
-}
-
-.tb-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  min-width: 220px;
-  background: var(--bg);
-  border: 1px solid var(--border-md);
-  border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgba(0,0,0,0.55);
-  padding: 6px;
-  z-index: 50;
-  animation: tb-menu-in 120ms ease-out;
-}
-
-@keyframes tb-menu-in {
-  from { opacity: 0; transform: translateY(-4px); }
-  to   { opacity: 1; transform: none; }
-}
-
-.tb-menu.hidden { display: none; }
-
-.tb-menu-label {
-  padding: 6px 10px 4px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-.tb-menu-item {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--trans);
-  font-family: var(--font);
-}
-.tb-menu-item:hover { background: var(--bg-hover); }
-
-.tb-menu-item-name { color: var(--text); }
-.tb-menu-item-fmt {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  color: var(--text-3);
-  background: var(--bg-hover);
-  border-radius: 3px;
-  padding: 2px 6px;
-}
-
-.tb-menu-divider {
-  height: 1px;
-  background: var(--border);
-  margin: 6px 0;
-}
-
-
 /* ── Live Queue: the one verse on screen now ─────────────────────────────── */
 /* The only accent in the queue: an orange outline all the way round (the same
    as the selected Monitor tile), a slight lift and a small outlined LIVE tag on
@@ -8533,6 +8455,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .rcv-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* The import step and a confirm opened from Settings or Received show over it, not behind. */
 #received-modal { z-index: 1001; }
+/* Opened from Settings → Downloads, so it sits over Settings. */
+#sermon-notes-modal { z-index: 1001; }
 #add-confirm-modal, #import-modal, #generic-confirm-modal, #protheme-size-modal { z-index: 1002; }
 
 /* Settings → Integrations → Remote control (OSC). */
@@ -9366,6 +9290,9 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .svp-field { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .svp-help { margin: 8px 0 12px; font-size: 12px; color: var(--text-3); }
 .svp-cols, .svp-erow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 100px 110px 118px 28px 28px 58px; gap: 8px; align-items: center; }
+.svp-editor.with-lights { width: min(880px, 94vw); }
+.svp-editor.with-lights .svp-cols, .svp-editor.with-lights .svp-erow { grid-template-columns: 40px minmax(0, 1fr) 90px 104px 128px 112px 28px 28px 58px; }
+.svp-erow select.svp-light { font: 13px var(--font); padding: 5px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; width: 100%; }
 .svp-cols { padding: 0 0 6px; font-size: 11px; color: var(--text-3); text-transform: none; border-bottom: 1px solid var(--border-md); }
 .svp-rows { flex: 1; min-height: 0; overflow: auto; }
 .svp-erow { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 13px; }

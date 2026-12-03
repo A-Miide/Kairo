@@ -285,6 +285,14 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
+    // A segment with a lighting look calls it as it starts, whatever started it.
+    if r.get("error").is_none() {
+        if let Some(look) = app.segments.get(&id).and_then(|s| s["light"].as_str().map(str::to_string)).filter(|l| !l.is_empty()) {
+            if let Err(e) = crate::lighting::call(&app, &look, None).await {
+                eprintln!("[Lighting] The segment's look wasn't called: {e}");
+            }
+        }
+    }
     answer(r, bad_request)
 }
 async fn stop_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {

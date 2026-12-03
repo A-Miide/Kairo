@@ -1,52 +1,19 @@
 'use strict';
 
-// ── Top-bar download menu ──────────────────────────────────────────────────
-// One canonical place for all downloadable content: AI-generated sermon
-// note/points (PDF, opens print-window flow) and live-session transcript +
-// verse list (.txt). Each handler decides whether the requested artifact is
-// available right now and falls back to opening Content Studio if not.
-(function wireDownloadMenu() {
-  const menu = document.getElementById('download-menu');
-  if (!exportBtn || !menu) return;
-
-  function openMenu() {
-    menu.classList.remove('hidden');
-    exportBtn.setAttribute('aria-expanded', 'true');
-    // Defer outside-click binding by a tick so this same click doesn't close it.
-    setTimeout(() => document.addEventListener('click', outsideClickClose, { once: true }), 0);
+// ── This service's downloads (Settings → Downloads, and the File menu) ─────────────────────
+// Sermon notes (PDF, through its dialog), the live transcript and the verse list (.txt).
+async function downloadSession(kind) {
+  try {
+    if (kind === 'notes') openSermonNotesDialog();
+    else if (kind === 'verses' || kind === 'transcript') await exportSession(kind);
+  } catch (err) {
+    toast('Download failed: ' + (err.message || err), 'error');
   }
-  function closeMenu() {
-    menu.classList.add('hidden');
-    exportBtn.setAttribute('aria-expanded', 'false');
-  }
-  function outsideClickClose(e) {
-    if (e.target.closest('#download-menu') || e.target.closest('#export-btn')) {
-      // Click was inside — re-arm the listener for the next outside click.
-      setTimeout(() => document.addEventListener('click', outsideClickClose, { once: true }), 0);
-      return;
-    }
-    closeMenu();
-  }
-
-  exportBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (menu.classList.contains('hidden')) openMenu();
-    else closeMenu();
-  });
-
-  menu.addEventListener('click', async (e) => {
-    const item = e.target.closest('.tb-menu-item');
-    if (!item) return;
-    closeMenu();
-    const kind = item.dataset.download;
-    try {
-      if (kind === 'notes') openSermonNotesDialog();
-      else if (kind === 'verses' || kind === 'transcript') await exportSession(kind);
-    } catch (err) {
-      toast('Download failed: ' + (err.message || err), 'error');
-    }
-  });
-})();
+}
+document.getElementById('dl-service')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-download]');
+  if (b) downloadSession(b.dataset.download);
+});
 
 // Exports are written to Downloads by the server and opened there — the app's
 // webview can't save a page-side download (see /api/export).
@@ -60,7 +27,7 @@ async function exportSession(kind, name = '') {
   return out;
 }
 
-// Export → Sermon notes: ask for the sermon's name, then build the PDF.
+// Sermon notes (Settings → Downloads): ask for the sermon's name, then build the PDF.
 let sermonNotesWritten = false;   // this Mac writes the notes (Apple Intelligence) rather than outlining them
 function openSermonNotesDialog() {
   const modal = document.getElementById('sermon-notes-modal');

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::{channel_values, Config, LightCue};
+use crate::model::{fixture_values, head_values, steady_channels, Config, Direction, EffectKind, FixtureKind, LightCue};
 use crate::CHANNELS;
 
 type Universe = [f32; CHANNELS];
@@ -14,6 +14,21 @@ pub struct Engine {
     now: BTreeMap<u16, Universe>,
     from: BTreeMap<u16, Universe>,
     to: BTreeMap<u16, Universe>,
+    /// Where the look's effect moves the lights: each light's second colour (Drift), or dark (Pulse).
+    alt: BTreeMap<u16, Universe>,
+    effect: crate::model::Effect,
+    /// Which light (an index into `lights`) each channel belongs to, for effects that move across the
+    /// stage; -1 where an effect leaves the channel be.
+    owner: BTreeMap<u16, [i16; CHANNELS]>,
+    /// Each light in the live look: where along the effect's direction it sits (0.0 to 1.0) and its
+    /// step in a chase.
+    lights: Vec<(f32, usize)>,
+    steps: usize,
+    /// A moving head being pointed by hand in setup: its id and raw pan and tilt (0.0 to 1.0).
+    aim_test: Option<(String, f32, f32)>,
+    /// Seconds the effect has run, and the tempo from MIDI clock.
+    clock: f32,
+    bpm: Option<f32>,
     elapsed: f32,
     duration: f32,
     scene: Option<String>,
@@ -23,7 +38,7 @@ pub struct Engine {
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0 }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0 }
     }
 }
 
@@ -45,6 +60,11 @@ impl Engine {
         }
         self.to = self.now.clone();
         self.from = self.now.clone();
+        self.alt.clear();
+        self.owner.clear();
+        self.lights.clear();
+        self.aim_test = None;
+        self.effect = Default::default();
         self.elapsed = 0.0;
         self.duration = 0.0;
         if let Some(id) = live {
@@ -68,6 +88,33 @@ impl Engine {
     pub fn set_blackout(&mut self, on: bool) {
         self.blackout = on;
     }
+    /// The tempo a pulse follows (MIDI clock), or `None` for the look's own speed.
+    pub fn set_bpm(&mut self, bpm: Option<f32>) {
+        self.bpm = bpm.filter(|b| b.is_finite() && (20.0..=300.0).contains(b));
+    }
+
+    /// True while the live look has an effect running.
+    pub fn animating(&self) -> bool {
+        self.effect.kind != EffectKind::Still && !self.alt.is_empty()
+    }
+
+    /// Points one moving head by hand, lit white at full, over whatever look is on; `None` hands it back.
+    /// Pan and tilt are 0.0 to 1.0 of the head's travel. The error is a light that isn't a moving head.
+    pub fn set_aim_test(&mut self, test: Option<(&str, f32, f32)>) -> Result<(), String> {
+        self.aim_test = match test {
+            None => None,
+            Some((id, pan, tilt)) => {
+                let f = self.cfg.fixtures.iter().find(|f| f.id == id).ok_or("That light isn't there any more.")?;
+                if f.kind != FixtureKind::Moving || f.profile.is_none() {
+                    return Err(format!("{} isn't a moving head.", f.name));
+                }
+                let unit = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
+                Some((id.to_string(), unit(pan), unit(tilt)))
+            }
+        };
+        Ok(())
+    }
+
     pub fn master(&self) -> f32 {
         self.master
     }
@@ -82,14 +129,50 @@ impl Engine {
     pub fn go(&mut self, scene_id: &str, fade: Option<f32>) -> Result<Option<LightCue>, String> {
         let scene = self.cfg.scenes.iter().find(|s| s.id == scene_id).ok_or_else(|| "That scene isn't there any more.".to_string())?.clone();
         let mut target: BTreeMap<u16, Universe> = self.now.keys().map(|u| (*u, [0.0; CHANNELS])).collect();
+        let mut alt = target.clone();
+        let mut owner: BTreeMap<u16, [i16; CHANNELS]> = self.now.keys().map(|u| (*u, [-1; CHANNELS])).collect();
+        let mut lights = Vec::new();
+        let dark = scene.effect.kind != EffectKind::Drift;
         for level in &scene.levels {
             let Some(f) = self.cfg.fixtures.iter().find(|f| f.id == level.fixture) else { continue };
-            let values = channel_values(f.kind, level.level, &level.color);
+            let values = fixture_values(f, level.level, &level.color, level.aim);
+            // Where the effect takes the light: its second colour, or dark when it has none (a drift
+            // with no second colour stays put).
+            let second = match (&level.color2, dark) {
+                (Some(c2), _) => fixture_values(f, level.level, c2, level.aim),
+                (None, true) => fixture_values(f, 0, &level.color, level.aim),
+                (None, false) => values.clone(),
+            };
+            let a = f.address as usize - 1;
             let u = target.entry(f.universe).or_insert([0.0; CHANNELS]);
-            for (i, v) in values.iter().enumerate() {
-                u[f.address as usize - 1 + i] = *v;
+            u[a..a + values.len()].copy_from_slice(&values);
+            alt.entry(f.universe).or_insert([0.0; CHANNELS])[a..a + second.len()].copy_from_slice(&second);
+            let steady = steady_channels(f);
+            let o = owner.entry(f.universe).or_insert([-1; CHANNELS]);
+            for i in 0..values.len() {
+                o[a + i] = if steady.contains(&i) { -1 } else { lights.len() as i16 };
             }
+            let along = match scene.effect.direction {
+                Direction::LeftRight => f.x,
+                Direction::RightLeft => 1.0 - f.x,
+                Direction::CenterOut => (f.x - 0.5).abs() * 2.0,
+                Direction::BackFront => f.y,
+            };
+            lights.push((along.clamp(0.0, 1.0), 0));
         }
+        // A chase steps through the places in order; lights level with each other go together.
+        let mut places: Vec<i32> = lights.iter().map(|(d, _)| (d * 100.0).round() as i32).collect();
+        places.sort_unstable();
+        places.dedup();
+        for l in &mut lights {
+            l.1 = places.binary_search(&((l.0 * 100.0).round() as i32)).unwrap_or(0);
+        }
+        self.steps = places.len();
+        self.lights = lights;
+        self.owner = owner;
+        self.effect = scene.effect;
+        self.alt = if scene.effect.kind == EffectKind::Still { BTreeMap::new() } else { alt };
+        self.clock = 0.0;
         self.from = self.now.clone();
         self.to = target;
         self.elapsed = 0.0;
@@ -103,7 +186,10 @@ impl Engine {
 
     /// Moves the fade on by `dt` seconds. True when the levels changed.
     pub fn tick(&mut self, dt: f32) -> bool {
-        if !self.fading() { return false; }
+        if self.animating() {
+            self.clock += dt.max(0.0);
+        }
+        if !self.fading() { return self.animating(); }
         self.elapsed = (self.elapsed + dt.max(0.0)).min(self.duration);
         let t = if self.duration > 0.0 { self.elapsed / self.duration } else { 1.0 };
         for (u, to) in &self.to {
@@ -116,16 +202,69 @@ impl Engine {
         true
     }
 
+    /// How far the effect has moved each light of the look (in `lights` order) toward where it goes,
+    /// 0.0 to 1.0, now. An effect grows in with the fade.
+    fn effect_amounts(&self) -> Vec<f32> {
+        use std::f32::consts::TAU;
+        let arrived = if self.duration > 0.0 { (self.elapsed / self.duration).clamp(0.0, 1.0) } else { 1.0 };
+        let (c, p) = (self.clock, self.effect.period);
+        let beat = self.bpm.map(|b| 60.0 / b);
+        let swell = |phase: f32| (1.0 - (TAU * phase).cos()) / 2.0;
+        self.lights.iter().enumerate().map(|(n, &(along, step))| {
+            let amount = match self.effect.kind {
+                EffectKind::Still => 0.0,
+                // Out and back once a period, easing at each end.
+                EffectKind::Drift => swell(c / p),
+                // Full on the beat, falling to 30% before the next.
+                EffectKind::Pulse => 0.7 * (1.0 - (-5.0 * (c / beat.unwrap_or(p)).fract()).exp()),
+                // The drift's swell, reaching each light later the further along it sits.
+                EffectKind::Wave => 0.85 * swell(c / p - along),
+                // One place lit at a time, a step a beat (or the period shared out).
+                EffectKind::Chase => {
+                    let each = beat.unwrap_or(p / self.steps.max(1) as f32);
+                    if (c / each) as usize % self.steps.max(1) == step { 0.0 } else { 1.0 }
+                }
+                // Every light dims and comes back together.
+                EffectKind::Breathe => 0.9 * swell(c / p),
+                // Held at 60%, with lights flashing to full at random, about eight times a second.
+                EffectKind::Sparkle => {
+                    let slot = (c * 8.0) as u64;
+                    let h = (n as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ slot.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    let h = (h ^ (h >> 31)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                    if (h >> 40) % 100 < 12 { 0.0 } else { 0.4 }
+                }
+            };
+            amount * arrived
+        }).collect()
+    }
+
     /// What goes out now: for every patched universe, 512 channel values with the
-    /// master and blackout applied. Only the channels of the highest patched
+    /// look's effect, the master and blackout applied. Only the channels of the highest patched
     /// fixture are trimmed to an even count by the packet encoders.
     pub fn frames(&self) -> Vec<(u16, Vec<u8>)> {
         let k = if self.blackout { 0.0 } else { self.master };
+        let amounts = if self.animating() { self.effect_amounts() } else { Vec::new() };
+        let test = self.aim_test.as_ref().and_then(|(id, pan, tilt)| {
+            let f = self.cfg.fixtures.iter().find(|f| &f.id == id)?;
+            Some((f.universe, f.address as usize - 1, head_values(f.profile.as_ref()?, 100, "#ffffff", *pan, *tilt)))
+        });
         self.now
             .iter()
             .map(|(u, ch)| {
-                let top = self.cfg.fixtures.iter().filter(|f| f.universe == *u).map(|f| f.address as usize - 1 + f.kind.channels()).max().unwrap_or(CHANNELS);
-                (*u, ch[..top].iter().map(|v| (v * k).round().clamp(0.0, 255.0) as u8).collect())
+                let top = self.cfg.fixtures.iter().filter(|f| f.universe == *u).map(|f| f.address as usize - 1 + f.channel_count()).max().unwrap_or(CHANNELS);
+                let (alt, owner) = (self.alt.get(u), self.owner.get(u));
+                let mut out: Vec<u8> = ch[..top].iter().enumerate().map(|(i, v)| {
+                    let e = owner.and_then(|o| usize::try_from(o[i]).ok()).and_then(|n| amounts.get(n)).copied().unwrap_or(0.0);
+                    let v = alt.map_or(*v, |a| v + (a[i] - v) * e);
+                    (v * k).round().clamp(0.0, 255.0) as u8
+                }).collect();
+                if let Some((tu, a, values)) = test.as_ref().filter(|t| t.0 == *u && !self.blackout) {
+                    let _ = tu;
+                    for (i, v) in values.iter().enumerate() {
+                        out[a + i] = v.round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+                (*u, out)
             })
             .collect()
     }
@@ -134,19 +273,19 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Fixture, FixtureKind, Scene, SceneLevel};
+    use crate::model::{AimPoint, Effect, EffectKind, Fixture, FixtureKind, Profile, Role, Scene, SceneLevel};
 
     fn engine() -> Engine {
         let mut e = Engine::default();
         e.set_config(Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1 },
-                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10 },
+                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None },
+                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, profile: None },
             ],
             scenes: vec![
-                Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into() }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into() }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }) },
-                Scene { id: "dark".into(), name: "Dark".into(), fade: 0.0, levels: vec![], cue: None },
+                Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into(), color2: None, aim: None }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }), effect: Effect::default() },
+                Scene { id: "dark".into(), name: "Dark".into(), fade: 0.0, levels: vec![], cue: None, effect: Effect::default() },
             ],
             ..Config::default()
         });
@@ -225,6 +364,56 @@ mod tests {
         assert_eq!(e.master(), 1.0);
         e.set_master(7.0);
         assert_eq!(e.master(), 1.0);
+    }
+
+    fn with_effect(kind: EffectKind, period: f32) -> Engine {
+        let mut e = engine();
+        let mut cfg = e.config().clone();
+        cfg.scenes[0].effect = Effect { kind, period, direction: Direction::LeftRight };
+        cfg.scenes[0].levels[0].color2 = Some("#0000ff".into());
+        e.set_config(cfg);
+        e
+    }
+
+    #[test]
+    fn a_drift_goes_to_the_second_colour_and_back() {
+        let mut e = with_effect(EffectKind::Drift, 4.0);
+        e.go("red", Some(0.0)).unwrap();
+        assert_eq!(frame(&e, 1), vec![255, 0, 0], "starts on the look");
+        assert!(e.tick(2.0), "an effect keeps the lights moving");
+        assert_eq!(frame(&e, 1), vec![0, 0, 255], "half a period: the second colour");
+        e.tick(1.0);
+        assert_eq!(frame(&e, 1), vec![128, 0, 128], "three quarters: halfway back");
+        e.tick(1.0);
+        assert_eq!(frame(&e, 1), vec![255, 0, 0], "a whole period: the look again");
+        assert_eq!(frame(&e, 2)[9], 128, "a light with no second colour stays put");
+    }
+
+    #[test]
+    fn a_pulse_follows_the_tempo_when_there_is_one() {
+        let mut e = with_effect(EffectKind::Pulse, 2.0);
+        e.go("red", Some(0.0)).unwrap();
+        assert_eq!(frame(&e, 1)[0], 255, "full on the beat");
+        e.tick(1.0);
+        let low = frame(&e, 1)[0];
+        assert!(low < 100, "falls back between beats, got {low}");
+        e.set_bpm(Some(120.0));
+        e.tick(0.5); // 1.5 s: on a 0.5 s beat
+        assert_eq!(frame(&e, 1)[0], 255);
+        e.set_bpm(Some(f32::NAN));
+        e.tick(0.5); // own 2 s period again: 2.0 s is on the beat
+        assert_eq!(frame(&e, 1)[0], 255);
+    }
+
+    #[test]
+    fn an_effect_waits_for_the_fade_and_still_looks_hold() {
+        let mut e = with_effect(EffectKind::Drift, 4.0);
+        e.go("red", Some(4.0)).unwrap();
+        e.tick(2.0);
+        assert_eq!(frame(&e, 1), vec![64, 0, 128], "halfway in, the drift is only half applied");
+        e.go("dark", None).unwrap();
+        assert!(!e.animating());
+        assert!(!e.tick(1.0));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //!
 //! Off until the operator turns markers or the note map on (Settings → Integrations → MIDI). Kairo
 //! then listens to every MIDI input on this computer, or the one chosen, and finds inputs plugged
-//! in later. Only input: Kairo sends nothing to a MIDI device. What each message means is in
+//! in later. This is input only; cues Kairo sends are `midi_out.rs`. What each message means is in
 //! `midi_rules.rs`; markers become the guide track's `section-call`, the note map a
 //! `midi-map` message the operator window runs (app_startup.js).
 

@@ -106,7 +106,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
   if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
   liveSlideKey = `${item.id}:${index}`;
-  if (sentAs !== 'refresh') window.KairoLighting?.onSlide(item, index, wasLive);
+  if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
   // Keep the follower in step with what's actually on screen.
   if (item.type === 'song') {
     const blockIdx = slide.blockIndex ?? 0;

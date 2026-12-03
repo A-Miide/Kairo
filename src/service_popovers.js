@@ -184,6 +184,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Quick edit', onClick: () => openFullEdit(item.id) },
       ...(window.KairoLighting?.available() ? [{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, null) }] : []),
+      ...(window.KairoMidiOut?.available() ? [{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, null) }] : []),
       ...(canExportPptx(item) ? [{ label: 'Export…', onClick: () => openExportDialog(item) }] : []),
       // Auto-advance (src/lyrics_follow.js for songs, src/slide_follow.js for decks)
       // — opt-in per item, unlike a song (which always auto-follows once

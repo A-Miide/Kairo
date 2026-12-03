@@ -54,7 +54,7 @@ and spoken words such as "turn to chapter two, verse four" read as calls.
 ## MIDI
 
 A track app (or a keyboard, a controller) sends MIDI to this computer. `midi.rs` listens to every
-MIDI input, or the one chosen, and finds inputs plugged in later; it sends nothing back.
+MIDI input, or the one chosen, and finds inputs plugged in later. (Sending is MIDI out, below.)
 `midi_rules.rs` says what each message means, with no ports, so it is tested alone.
 
 - **Section markers.** A note on (velocity above 0) or a program change on the markers' channel
@@ -85,3 +85,19 @@ Tests: `cargo test -p kairo-detect guide_calls`, `cargo test -p kairo-server mid
 `node --test src/section_cues.test.js`.
 
 The section and MIDI marker logic is ported under the Apache License 2.0; see `docs/THIRD_PARTY.md`.
+
+## MIDI out
+
+Kairo can also send MIDI: named cues (a note, a program change or a control change on a channel) go
+to one output when a slide or an item goes live. An item's cue goes once, when the item goes live,
+which starts that song's tracks in a tracks app; a slide's cue goes each time that slide goes live,
+for a keyboard's sound on the bridge or a lighting desk's cue. `midi_out.rs` keeps the output open
+(and opens it again if the device was unplugged); a note is held 80 ms, then its note off.
+
+- **Settings:** `midiOutput` (the port's name, empty for off), `midiCues`
+  (`[{ id, name, kind: note|program|control, channel 1-16, number, value }]`).
+- **On a service item:** `item.midiCue` and `item.slideMidi` (`{ slideIndex: cueId }`), set from the
+  right-click menu's MIDI submenu.
+- **API:** `GET /api/midi/outputs`, `POST /api/midi/send` (a cue; checked, 400 if out of range, 409 if
+  the output isn't there). Each cue sent is logged as `server:midi-out`.
+- To reach an app on the same Mac, turn on the IAC Driver in Audio MIDI Setup.

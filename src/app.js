@@ -201,7 +201,6 @@ const verseCountEl       = document.getElementById('verse-count');
 const wordCountEl        = document.getElementById('word-count');
 const avgConfidenceEl    = document.getElementById('avg-confidence');
 const elapsedMetricEl    = document.getElementById('elapsed-time-metric');
-const exportBtn          = document.getElementById('export-btn');
 const clearLockedBtn     = document.getElementById('clear-locked-btn');
 const clearSuggestionsBtn = document.getElementById('clear-suggestions-btn');
 const clearTranscriptBtn = document.getElementById('clear-transcript');

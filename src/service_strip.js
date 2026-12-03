@@ -187,16 +187,21 @@
     wrap.className = 'svp-editor-back';
     const minutes = (s) => { const l = SP.lengthSec(s); return l == null ? '' : String(Math.round(l / 6) / 10); };
     const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
+    // With lighting set up, each segment can call a look as it starts.
+    const lightCfg = window.KairoLighting?.config?.();
+    const looks = lightCfg && lightCfg.enabled ? (lightCfg.scenes || []) : null;
+    const lookSelect = (s) => !looks ? '' : `<select class="svp-light" aria-label="Lights when it starts"><option value="">None</option>${looks.map((l) => `<option value="${escapeHtml(l.id)}"${s && s.light === l.id ? ' selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}${s && s.light && !looks.some((l) => l.id === s.light) ? `<option value="${escapeHtml(s.light)}" selected>(deleted look)</option>` : ''}</select>`;
     const rowHtml = (s) => `<div class="svp-erow${s && s.included === false ? ' out' : ''}" ${s ? `data-id="${escapeHtml(s.id)}"` : 'data-new="1"'}>
         <label class="svp-inc" title="In the service. Switch off to leave it out of the plan and Next (it stays in the Timer tab)."><input type="checkbox" class="svp-include" aria-label="In the service" ${!s || s.included !== false ? 'checked' : ''}></label>
         ${s ? `<span class="svp-ename">${escapeHtml(s.name)}</span>` : '<input type="text" class="svp-newname" aria-label="Segment name" placeholder="Segment name" maxlength="60">'}
         <input type="number" min="0" step="0.5" class="svp-len" aria-label="Length in minutes" value="${s ? escapeHtml(minutes(s)) : ''}" placeholder="min">
         <input type="time" class="svp-fixed" aria-label="Fixed start time" value="${s ? escapeHtml(hhmm(s.fixedAt)) : ''}">
+        ${lookSelect(s)}
         <span class="svp-ewhen"></span>
         <button type="button" class="svp-up" aria-label="Move up">&uarr;</button>
         <button type="button" class="svp-down" aria-label="Move down">&darr;</button>
         <button type="button" class="svp-del" aria-label="Delete segment" title="Delete this segment">Delete</button></div>`;
-    wrap.innerHTML = `<div class="svp-editor" role="dialog" aria-label="Order of service">
+    wrap.innerHTML = `<div class="svp-editor${looks ? ' with-lights' : ''}" role="dialog" aria-label="Order of service">
       <div class="svp-etop"><h3>Order of service</h3><button type="button" id="svp-add" class="svp-addbtn">+ Add segment</button></div>
       <div class="svp-field">
         <label>Starts at <input type="time" id="svp-start" value="${escapeHtml(hhmm(serviceStart))}"></label>
@@ -205,7 +210,7 @@
         <span class="svp-devtime">Now <b id="svp-now"></b></span>
       </div>
       <label class="svp-opt" title="The service starts itself at its start time, and each fixed segment at its time, by the device's clock."><input type="checkbox" id="svp-clock" ${runByClock ? 'checked' : ''}> Auto-Start</label>
-      <div class="svp-cols"><span>In</span><span>Segment</span><span>Length (min)</span><span title="Starts at this time, whatever came before">Fixed at</span><span>Planned</span><span></span><span></span><span></span></div>
+      <div class="svp-cols"><span>In</span><span>Segment</span><span>Length (min)</span><span title="Starts at this time, whatever came before">Fixed at</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Planned</span><span></span><span></span><span></span></div>
       <div class="svp-rows" id="svp-rows">${sorted.map(rowHtml).join('')}</div>
       <div class="svp-ebtns"><button type="button" id="svp-cancel">Cancel</button><button type="button" id="svp-save" class="primary">Save order of service</button></div></div>`;
     document.body.appendChild(wrap);
@@ -214,7 +219,8 @@
     const allRows = () => [...rowsEl().querySelectorAll('.svp-erow')];
     const live = (r) => !r.classList.contains('gone');
     const read = (r) => ({ el: r, id: r.dataset.id || null, isNew: !r.dataset.id, name: (r.querySelector('.svp-newname') || {}).value || '',
-      include: r.querySelector('.svp-include').checked, len: parseFloat(r.querySelector('.svp-len').value), fixed: r.querySelector('.svp-fixed').value });
+      include: r.querySelector('.svp-include').checked, len: parseFloat(r.querySelector('.svp-len').value), fixed: r.querySelector('.svp-fixed').value,
+      light: r.querySelector('.svp-light')?.value ?? null });
     const tidy = () => {
       const rows = allRows();
       rows.forEach((r, i) => { r.querySelector('.svp-up').disabled = i === 0; r.querySelector('.svp-down').disabled = i === rows.length - 1; });
@@ -319,6 +325,7 @@
         await fetch(`${SERVER}/api/segments/reorder`, { method: 'POST', headers: json, body: JSON.stringify({ orderedIds: kept.map((r) => r.id).filter(Boolean) }) });
         for (const r of kept.filter((x) => x.id)) {
           const body = { fixedAt: r.fixed || null, included: r.include };
+          if (r.light !== null) body.light = r.light || null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: Math.round(r.len * 60) };
           await fetch(`${SERVER}/api/segments/${r.id}`, { method: 'PUT', headers: json, body: JSON.stringify(body) });
         }

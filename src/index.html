@@ -156,6 +156,11 @@
                     </svg>
                     <span>Theme Studio</span>
                 </button>
+                <!-- Lights (lights_studio.js): the looks, the stage and the live controls; shown once lighting is on. -->
+                <button id="lights-btn" class="tb-studio-btn" title="Lights — looks, your stage, blackout" hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
+                    <span>Lights</span>
+                </button>
             </div>
         </div>
 
@@ -170,26 +175,6 @@
                 <span class="listen-text">Start Listening</span>
             </button>
             <div class="tb-divider"></div>
-            <div class="tb-download-wrap">
-                <button id="export-btn" class="tb-studio-btn tb-icon-only" title="Export" aria-label="Export" aria-haspopup="menu" aria-expanded="false">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                </button>
-                <div id="download-menu" class="tb-menu hidden" role="menu">
-                    <div class="tb-menu-label">Live session</div>
-                    <button class="tb-menu-item" data-download="notes" role="menuitem">
-                        <span class="tb-menu-item-name">Sermon notes</span>
-                        <span class="tb-menu-item-fmt">PDF</span>
-                    </button>
-                    <button class="tb-menu-item" data-download="transcript" role="menuitem">
-                        <span class="tb-menu-item-name">Transcript</span>
-                        <span class="tb-menu-item-fmt">TXT</span>
-                    </button>
-                    <button class="tb-menu-item" data-download="verses"     role="menuitem">
-                        <span class="tb-menu-item-name">Verses</span>
-                        <span class="tb-menu-item-fmt">TXT</span>
-                    </button>
-                </div>
-            </div>
             <!-- Always-reachable toggle, independent of the bin's own
                  collapsed state and of which of Bible/Slides/Timer is
                  active — the one place to bring it back once hidden. -->
@@ -1787,7 +1772,7 @@
 
                 <!-- MIDI in (kairo-server midi.rs, midi_settings.js): a track app's section markers move the
                      current song (section_cues.js), its clock gives the tempo, and the note map runs
-                     Kairo's actions. Input only; off by default. -->
+                     Kairo's actions. Off by default. -->
                 <div class="settings-section" id="midi-section">
                     <div class="settings-section-label">MIDI</div>
                     <div class="setting-group">
@@ -1819,6 +1804,21 @@
                         <select id="midi-map-channel" class="setting-input"></select>
                         <details class="int-advanced"><summary>Notes</summary><div id="midi-map-notes" class="dl-list midi-table"></div></details>
                     </div>
+                </div>
+                <!-- MIDI out (midi_out.js, kairo-server midi_out.rs): named cues sent when a slide or an
+                     item goes live, to start tracks, change a keyboard's sound or move a lighting desk. -->
+                <div class="settings-section" id="midi-out-section">
+                    <div class="midi-out-head">
+                        <div class="settings-section-label">MIDI out</div>
+                        <button type="button" class="modal-btn primary" id="midi-out-add">+ Add cue</button>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-output">Send to</label>
+                        <select id="midi-output" class="setting-input"></select>
+                        <span class="setting-hint" id="midi-out-status"></span>
+                    </div>
+                    <div id="midi-out-cues"></div>
+                    <p class="setting-hint">Right-click a slide or an item in the service and choose MIDI. An item&rsquo;s cue is sent once when it goes live (start its tracks); a slide&rsquo;s cue each time that slide goes live.</p>
                 </div>
             </section>
 
@@ -2251,6 +2251,17 @@
             <!-- ── DOWNLOADS ── everything Kairo can download, per language, in one list
                  (owner, 2026-11-05). Each is also offered where it's needed. settings_language.js. -->
             <div class="dl-top"><p class="setting-hint">Everything Kairo can download. Each works offline once it&rsquo;s here.</p><span class="setting-hint" id="dl-space"></span></div>
+            <div class="settings-section" id="dl-service">
+                <div class="settings-section-label">This service <span class="lang-step-hint">Saved to your Downloads folder.</span></div>
+                <div class="setting-group"><div class="set-rows">
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Sermon notes</span><span class="set-row-sub">Each part of the sermon with its scriptures, then the prayer points.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">PDF</span><button type="button" class="modal-btn primary set-btn" data-download="notes">Download</button></div></div>
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Transcript</span><span class="set-row-sub">Everything heard so far.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="transcript">Download</button></div></div>
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Verses</span><span class="set-row-sub">Every verse shown so far.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="verses">Download</button></div></div>
+                </div></div>
+            </div>
             <div class="settings-section">
                 <div class="settings-section-label">Listening <span class="lang-step-hint">Hears the preacher without internet. Not needed with Deepgram.</span></div>
                 <div class="setting-group"><div class="set-rows" id="dl-listening"></div></div>
@@ -2884,6 +2895,7 @@
     <script src="media_transition.js"></script>
     <script src="macros.js"></script>
     <script src="lighting.js"></script>
+    <script src="lights_studio.js"></script>
     <script src="settings_layout.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
@@ -2920,6 +2932,7 @@
     <script src="section_cues.js"></script>
     <script src="guide_track.js"></script>
     <script src="midi_settings.js"></script>
+    <script src="midi_out.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>
