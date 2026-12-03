@@ -241,6 +241,10 @@ const REMOTE_ACTIONS = [
   { id: 'auto-send-off',          label: 'Auto-send verses: off',                run: () => setAutoSend(false) },
   ...Array.from({ length: 9 }, (_, i) => ({ id: `director-layout-${i + 1}`, label: `Director: Layout ${i + 1} to Preview`, run: () => directorDo('loadLayout', i + 1) })),
   ...Array.from({ length: 9 }, (_, i) => ({ id: `director-input-${i + 1}`,  label: `Director: Input ${i + 1} to the screen`, run: () => directorDo('sendInput', i + 1) })),
+  // Lighting (lighting.js): scene N in Settings → Lighting, in the order listed there.
+  ...Array.from({ length: 9 }, (_, i) => ({ id: `light-${i + 1}`, get label() { const n = window.KairoLighting?.sceneNameAt?.(i + 1); return n ? `Lights: ${n}` : `Lights: scene ${i + 1}`; }, run: () => window.KairoLighting?.callNumber(i + 1) })),
+  { id: 'blackout-on',  label: 'Lights: blackout',      run: () => window.KairoLighting?.blackout(true) },
+  { id: 'blackout-off', label: 'Lights: back on',       run: () => window.KairoLighting?.blackout(false) },
   ...Array.from({ length: 9 }, (_, i) => ({ id: `macro-${i + 1}`,           label: `Run macro ${i + 1}`,                    run: () => window.KairoMacros?.runIndex(i + 1) })),
 ];
 function directorDo(fn, ...args) {

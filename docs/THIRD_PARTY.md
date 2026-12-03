@@ -98,3 +98,9 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   as 8-bit integers (onnxruntime dynamic quantisation, 16.1 → 5.0 MB; shipped file SHA-256
   `c0ff18ff08a7c90a657832c0c868b31c75c1608d504c5c5ba2b68b3a34af312f`). On eight service recordings
   it switched singing on and off at the same moments as the original, give or take a few short spans.
+
+## Lighting design (`kairo-lighting`, `src/lighting.js`)
+
+- **Lightkey** (a lighting program): its published OSC cue address (`/live/<Page>/cue/<Cue>/activate`,
+  UDP 21600) is how a scene triggers a cue there. No code is taken from it. Kairo's Art-Net, sACN,
+  patch and scene code is its own, written from the Art-Net 4 and ANSI E1.31 specifications.
