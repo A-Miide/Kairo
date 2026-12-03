@@ -355,7 +355,8 @@
     dd.value = sel ? sel.id : '';
     dd.disabled = !cfg().scenes.length;
     dd.addEventListener('change', () => { lookId = dd.value; render(); });
-    pick.append(el('span', 'ls-label', 'Look'), dd);
+    dd.title = 'The look GO puts on the lights';
+    pick.append(dd);
     bar.append(pick, go);
     const dark = button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => L().blackout(!st.blackout));
     const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100;
@@ -363,7 +364,8 @@
     range.setAttribute('aria-label', 'Master level');
     const pct = el('span', 'ls-pct', `${range.value}%`);
     range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => L().master(Number(range.value)), 40); });
-    bar.append(dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct);
+    range.title = 'Master level';
+    bar.append(dark, range, pct);
     return bar;
   }
 
@@ -495,7 +497,6 @@
     .ls-pick { display: flex; align-items: center; gap: 8px; }
     .ls-pick .setting-input { min-width: 150px; max-width: 220px; }
     .ls-master { width: 110px; }
-    .ls-master-label { min-width: 0; }
     .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
     .ls-name { flex: 1 1 100%; min-width: 0; }
     .ls-fade { width: 68px; padding-left: 8px; padding-right: 4px; }
@@ -577,7 +578,6 @@
     @media (max-width: 1100px) {
       .ls-body { grid-template-columns: 200px minmax(0, 1fr) 280px; }
       .ls-master { width: 80px; }
-      .ls-master-label { display: none; }
       .ls-pick .setting-input { min-width: 110px; }
       .ls-livebar { padding: 8px 10px; gap: 6px 8px; justify-content: center; }
       .ls-go { min-width: 64px; padding: 10px 14px; }
