@@ -37,6 +37,7 @@ Each item id must match `[A-Za-z0-9._-]{1,64}`. Content is at most 200 KB.
 - Director, per worker, per area: **Accept**. Off means the change is refused with a plain reason.
 - Worker, per area: **Send**. Off means nothing leaves.
 - Director, per worker: **Show what is live**. Off means the worker gets no status.
+- Director, per worker, per area: **Send my copy** (see below). Off by default.
 
 The director's guard enforces Accept. A worker's Send switch is only a convenience.
 
@@ -66,7 +67,7 @@ A worker's edit that is not applied is kept as a newer version (the worker's sec
 - a **Newer versions** panel in Settings, Linked PCs, with a Compare view of the director's copy and the new one (only the fields that differ),
 - **Use newer** (asks twice; it goes in as the next version, from the worker's name, undoable) or **Keep mine** (nothing changes; the worker is told).
 
-The pick is the director's own act, so it is allowed for a segment that is live or over; it never starts or stops anything. Undo is refused while the item is live. The worker sees "Waiting for the director" for items sent as newer versions, and learns the new version number when the director uses one.
+The pick is the director's own act. It is allowed for an upcoming or a finished segment, and **refused while the segment is live** (nothing on screen changes mid-service); the version stays and can be picked after. It never starts or stops anything. Undo is also refused while the item is live. The worker sees "Waiting for the director" for items sent as newer versions, and learns the new version number when the director uses one.
 
 ### Ready
 
@@ -85,7 +86,7 @@ Once a second the director sends workers a snapshot (segment, screen, message, l
 - Transport: WebSocket on the director's link port, path `/link/ws`. Frames are `{"b": body, "m": mac}`, body `{"q": seq, "t": type, "d": data}`.
 - Session key is HMAC(secret, "kairo-link-session-v1|" + dialer nonce). The MAC covers a direction byte plus the body. Sequence numbers strictly increase (replays refused). Max frame 320 KiB.
 - A worker's `change` is answered `ack` (state `applied`, optionally `ready: true`, or `staged`) or `nack` (`conflict` for an item the director removed, `invalid`, `off`, `paused`, `unsupported`, `declined` when the director kept its own).
-- Message types. Worker to director: `hello`, `ping`, `unlink`, `change`. Director to worker: `hello`, `ping`, `unlink`, `policy`, `ack`, `nack`, `status`. Anything else is refused. A live-looking type from a worker is logged as "a live action ... Workers can't go live."
+- Message types. Worker to director: `hello`, `ping`, `unlink`, `change`. Director to worker: `hello`, `ping`, `unlink`, `policy`, `ack`, `nack`, `status`, `copy`. Anything else is refused. A live-looking type from a worker is logged as "a live action ... Workers can't go live."
 - 15 s app ping, 50 s idle timeout.
 
 ## Security model
@@ -118,22 +119,40 @@ The director advertises `_kairo._tcp` over mDNS. A standalone PC scans on reques
 
 An area is a list of items with plain JSON content: list, get, put, remove, reach, empty. The sync layer knows nothing about what is inside. Lights carry whole looks (scenes) as content, so a new output protocol (USB DMX, console cues over MIDI or OSC, next to Art-Net and sACN) changes only how the director's lighting engine plays a look, never what a worker sends. The lighting protocols are not started here.
 
-## Defaults picked (owner can change)
+## The director's copy (worker pull, read-only)
 
-- **Worker pull of the director's copy: not built.** Data flows worker to director only. A worker starts with its own items.
-- **Deletions and reordering: do not sync.** A worker can never delete or reorder the director's items. The director's removal wins.
-- **Director handover: unlink every worker, then make the other PC the director.** Explicit, confirmed on both sides.
-- **Traffic: signed, not encrypted.** Fine on a church network the team controls; encryption would be a separate step.
-- **First sync: baseline plus "Send everything".** What a worker has when sending is first switched on is not sent. "Send everything" sends every item: new ones arrive ready, existing ones arrive as newer versions, none replaces anything.
+Staging needs the worker to edit from the current version, so the director can send its items to a worker.
+
+- **Switch:** on the director, per worker and per area, "Send my copy". Off by default. Slides and themes have the switch but are stubs.
+- **What flows:** every item of the area, with its version and place in the list, as read-only `copy` frames, once and again whenever the item changes. Only the director can send one; a worker's `copy` is refused, and a PC that is not a worker ignores one. Nothing goes live and nothing is sent back by it.
+- **What the worker does with it** (into its own items):
+  - Never seen here: the item is made, with the director's id and version. The worker's next edit starts from that version.
+  - Seen, and not edited here since: brought up to the director's version.
+  - Edited here, waiting for the director's pick, or kept-over by the director: left alone. It shows as differing, and an edit sent from the old version arrives as a newer version.
+  - Deleted here: not brought back.
+- **Deletions and reordering do not sync.** The director's copy wins. A deletion, a move or an edit on a worker stays on that worker and is shown as **Differs from the director** (Settings, Linked PCs, and a flag on the segment card): changed here, moved here, deleted here. Moves are found by keeping the longest run still in the director's order and counting the rest as moved.
+- Worker pull is not a request: the director decides what is sent, by switch.
+
+## Sync layer is protocol-agnostic
+
+An area is a list of items with plain JSON content: list, get, put, remove, reach, empty. The sync layer knows nothing about what is inside. Lights carry whole looks (scenes) as content, so a new output protocol (USB DMX, console cues over MIDI or OSC, next to Art-Net and sACN) changes only how the director's lighting engine plays a look, never what a worker sends. No lighting protocol work has started; it waits on the owner naming hardware.
+
+## Decisions (owner: make the best decisions)
+
+- Picking a newer version: refused while live; allowed for upcoming and finished segments.
+- Empty slot: nothing set in it (no look, theme, scenes or template; no setlist items; no light levels or effect).
+- Worker pull: yes, read-only, behind the director's per-worker, per-area "Send my copy" switch, off by default.
+- Deletions and reordering: do not sync; shown as differing on the worker.
+- Director handover: unlink every worker, then make the other PC the director.
+- Traffic: signed, not encrypted.
+- First sync: baseline plus "Send everything" (new items arrive ready, existing ones arrive as newer versions, none replaces anything). With the director's copy on, a worker also gets the director's items.
 
 ## Not built
 
-- Deletions and reordering are not synced.
 - Slides and decks, themes and setup: stubs. Versions and staging are in the sync layer, so they apply the day those areas are wired.
-- A worker cannot pull the director's copy.
 - The director role cannot be handed over without unlinking every worker.
 - No encryption.
-- The "Newer version" and "Ready" flags are drawn on segment cards only; lights and setlists show them in Settings.
+- The "Newer version", "Ready" and "Differs from director" flags are drawn on segment cards only; lights and setlists show them in Settings.
 
 ## Run two instances on one machine
 

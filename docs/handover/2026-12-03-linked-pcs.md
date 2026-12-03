@@ -27,9 +27,14 @@ Round 2 rule (owner): workers stage; nothing replaces the director's items silen
 
 - Slides and decks, themes and setup: switch exists, "Not built yet".
 
-## Defaults picked (owner can change)
+## Round 3: owner said "make the best decisions"
 
-Worker pull of the director's copy: not built. Deletions and reordering: do not sync. Director handover: unlink all workers, then make the other PC director. Traffic: signed, not encrypted. First sync: baseline plus "Send everything" (existing items arrive as newer versions, never replacing). Lights protocols (Art-Net and sACN exist; USB DMX, MIDI/OSC console cues later) are not started; the sync layer carries looks as plain content and does not care.
+- Director picking a newer version is refused while the segment is live; allowed for upcoming and finished segments.
+- Empty slot stays "nothing set in it".
+- Worker pull of the director's copy: yes, read-only, behind a per-worker, per-area "Send my copy" switch on the director (off by default). A worker gets the director's items (with versions) to edit from. Its own edits, items waiting for a pick and deletions are never overwritten.
+- Deletions and reordering do not sync. A worker's deletion, move or edit stays local and shows as "Differs from the director" (Settings and a card flag).
+- Director handover: unlink all workers, then make the other PC director. Traffic: signed, not encrypted. First sync: baseline plus "Send everything".
+- Lights protocols: not started; the sync layer is protocol-agnostic. Waiting on the owner naming hardware.
 
 ## Other findings
 
@@ -43,8 +48,5 @@ Worker pull of the director's copy: not built. Deletions and reordering: do not 
 
 ## Owner questions
 
-1. Should a worker be able to pull the director's current copy?
-2. Should deletions and reordering sync?
-3. May the director pick a newer version for a segment that is live or over (today yes, undo refused while live)?
-4. Is "empty slot" right as "nothing set in it" (no look, theme, scenes or template; no setlist items; no lights levels or effect)?
-5. Which hardware for lights, so the protocol order can start?
+1. Which lighting hardware, so the protocol order (Art-Net and sACN exist, then USB DMX, then MIDI/OSC console cues) can start?
+2. Should the first sync with the director's copy on ask the worker before adding the director's items to it? Today they are added without asking.
