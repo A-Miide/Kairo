@@ -9,6 +9,10 @@ use crate::CHANNELS;
 
 type Universe = [f32; CHANNELS];
 
+/// How long a blink lasts, and how many flashes a second.
+pub const BLINK_SECS: f32 = 6.0;
+const BLINK_HZ: f32 = 2.0;
+
 pub struct Engine {
     cfg: Config,
     now: BTreeMap<u16, Universe>,
@@ -26,6 +30,8 @@ pub struct Engine {
     steps: usize,
     /// A moving head being pointed by hand in setup: its id and raw pan and tilt (0.0 to 1.0).
     aim_test: Option<(String, f32, f32)>,
+    /// A light being found by eye in setup: its id and seconds so far. It flashes full white, then ends by itself.
+    blink: Option<(String, f32)>,
     /// Seconds the effect has run, and the tempo from MIDI clock.
     clock: f32,
     bpm: Option<f32>,
@@ -38,7 +44,7 @@ pub struct Engine {
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0 }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0 }
     }
 }
 
@@ -64,6 +70,7 @@ impl Engine {
         self.owner.clear();
         self.lights.clear();
         self.aim_test = None;
+        self.blink = None;
         self.effect = Default::default();
         self.elapsed = 0.0;
         self.duration = 0.0;
@@ -117,6 +124,43 @@ impl Engine {
 
     pub fn master(&self) -> f32 {
         self.master
+    }
+
+    /// Makes one light flash full white for `BLINK_SECS` so someone can see which it is; `None` stops it.
+    /// The error is a light that isn't there.
+    pub fn set_blink(&mut self, id: Option<&str>) -> Result<(), String> {
+        self.blink = match id {
+            None => None,
+            Some(id) => {
+                if !self.cfg.fixtures.iter().any(|f| f.id == id) { return Err("That light isn't there any more.".into()); }
+                Some((id.to_string(), 0.0))
+            }
+        };
+        Ok(())
+    }
+
+    /// The light flashing now, if any.
+    pub fn blinking(&self) -> Option<&str> {
+        self.blink.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// What the blinking light takes now: full white on the flash, dark between (a head's shutter closes).
+    fn blink_values(&self) -> Option<(u16, usize, Vec<u8>)> {
+        let (id, t) = self.blink.as_ref()?;
+        let f = self.cfg.fixtures.iter().find(|f| &f.id == id)?;
+        let on = ((t * BLINK_HZ * 2.0) as u32) % 2 == 0;
+        let values = fixture_values(f, if on { 100 } else { 0 }, "#ffffff", None);
+        Some((f.universe, f.address as usize - 1, values.iter().map(|v| v.round().clamp(0.0, 255.0) as u8).collect()))
+    }
+
+    /// Only the blinking light, on its own universe and nothing else: what goes out in Practice, when
+    /// the looks themselves are not sent. Empty when nothing blinks.
+    pub fn blink_frames(&self) -> Vec<(u16, Vec<u8>)> {
+        self.blink_values().map_or_else(Vec::new, |(u, a, v)| {
+            let mut out = vec![0u8; a + v.len()];
+            out[a..].copy_from_slice(&v);
+            vec![(u, out)]
+        })
     }
     /// 0.0 to 1.0.
     pub fn set_master(&mut self, level: f32) {
@@ -186,10 +230,15 @@ impl Engine {
 
     /// Moves the fade on by `dt` seconds. True when the levels changed.
     pub fn tick(&mut self, dt: f32) -> bool {
+        if let Some((_, t)) = &mut self.blink {
+            *t += dt.max(0.0);
+            if *t >= BLINK_SECS { self.blink = None; }
+        }
+        let blinking = self.blink.is_some();
         if self.animating() {
             self.clock += dt.max(0.0);
         }
-        if !self.fading() { return self.animating(); }
+        if !self.fading() { return self.animating() || blinking; }
         self.elapsed = (self.elapsed + dt.max(0.0)).min(self.duration);
         let t = if self.duration > 0.0 { self.elapsed / self.duration } else { 1.0 };
         for (u, to) in &self.to {
@@ -258,6 +307,10 @@ impl Engine {
                     let v = alt.map_or(*v, |a| v + (a[i] - v) * e);
                     (v * k).round().clamp(0.0, 255.0) as u8
                 }).collect();
+                if let Some((_, a, values)) = self.blink_values().as_ref().filter(|b| b.0 == *u && !self.blackout) {
+                    out.resize(out.len().max(a + values.len()), 0);
+                    out[*a..*a + values.len()].copy_from_slice(values);
+                }
                 if let Some((tu, a, values)) = test.as_ref().filter(|t| t.0 == *u && !self.blackout) {
                     let _ = tu;
                     for (i, v) in values.iter().enumerate() {
@@ -273,15 +326,15 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AimPoint, Effect, EffectKind, Fixture, FixtureKind, Profile, Role, Scene, SceneLevel};
+    use crate::model::{Effect, EffectKind, Fixture, FixtureKind, Scene, SceneLevel};
 
     fn engine() -> Engine {
         let mut e = Engine::default();
         e.set_config(Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None },
-                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, profile: None },
+                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
             ],
             scenes: vec![
                 Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into(), color2: None, aim: None }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }), effect: Effect::default() },
@@ -438,5 +491,36 @@ mod tests {
         e.set_config(cfg);
         assert_eq!(frame(&e, 1), vec![0, 0, 0]);
         assert_eq!(e.live_scene(), None);
+    }
+
+    #[test]
+    fn a_blinking_light_flashes_then_stops_by_itself() {
+        let mut e = engine();
+        e.go("red", Some(0.0)).unwrap();
+        assert!(e.set_blink(Some("gone")).is_err());
+        e.set_blink(Some("wash")).unwrap();
+        assert_eq!(frame(&e, 1), vec![255, 255, 255], "on the flash it is full white");
+        assert_eq!(e.blink_frames(), vec![(1, vec![255, 255, 255])]);
+        assert!(e.tick(0.3), "a blink keeps the output moving");
+        assert_eq!(frame(&e, 1), vec![0, 0, 0], "dark between flashes");
+        assert_eq!(frame(&e, 2)[9], 128, "other lights are left as the look has them");
+        e.tick(0.3);
+        assert_eq!(frame(&e, 1), vec![255, 255, 255]);
+        e.tick(BLINK_SECS);
+        assert_eq!(e.blinking(), None);
+        assert_eq!(frame(&e, 1), vec![255, 0, 0], "back to the look");
+        assert!(e.blink_frames().is_empty());
+    }
+
+    #[test]
+    fn a_blink_on_a_head_closes_its_shutter_between_flashes() {
+        let mut e = Engine::default();
+        let mut c = Config { enabled: true, ..Config::default() };
+        crate::setup::add_light(&mut c, "head-8", "h", None, None).unwrap();
+        e.set_config(c);
+        e.set_blink(Some("h")).unwrap();
+        assert_eq!(e.blink_frames()[0].1[7], 255, "shutter open");
+        e.tick(0.3);
+        assert_eq!(e.blink_frames()[0].1[7], 0, "shutter closed");
     }
 }

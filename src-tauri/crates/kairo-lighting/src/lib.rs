@@ -5,13 +5,17 @@
 //! and every fade is tested here without a network.
 
 pub mod artnet;
+pub mod catalog;
+pub mod discovery;
 pub mod engine;
 pub mod model;
 pub mod osc;
+pub mod rdm;
 pub mod sacn;
+pub mod setup;
 
 pub use engine::Engine;
-pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, Role, Scene, SceneLevel};
+pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel};
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

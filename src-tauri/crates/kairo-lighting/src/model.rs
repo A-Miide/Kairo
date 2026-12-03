@@ -127,6 +127,28 @@ pub struct Fixture {
     /// A moving head's channels and aim.
     #[serde(default)]
     pub profile: Option<Profile>,
+    /// The kind of light it is, by its id in `catalog` ("rgb-wash"); empty for one set up by hand.
+    #[serde(default)]
+    pub model: String,
+    /// True once the light has been put on the stage picture (`x` and `y` mean something).
+    #[serde(default)]
+    pub placed: bool,
+    /// Where RDM found it: the box it hangs off and its id, so it can be made to blink.
+    #[serde(default)]
+    pub rdm: Option<RdmRef>,
+}
+
+/// A light found through RDM: the Art-Net box it is behind and its RDM id (`mmmm:dddddddd`, hex).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdmRef {
+    pub node: String,
+    pub uid: String,
+}
+
+/// `mmmm:dddddddd` in hex: a manufacturer id and a device id.
+pub fn valid_rdm_uid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 13 && b[4] == b':' && b.iter().enumerate().all(|(i, c)| i == 4 || c.is_ascii_hexdigit())
 }
 
 fn middle() -> f32 {
@@ -323,6 +345,10 @@ impl Config {
             if !valid_id(&f.id) || !ids.insert(f.id.as_str()) { return Err("A fixture has a missing or repeated id.".into()); }
             if f.name.trim().is_empty() || f.name.chars().count() > 40 { return Err("Every fixture needs a name of up to 40 characters.".into()); }
             if f.group.chars().count() > 40 { return Err(format!("{}: a group name is at most 40 characters.", f.name)); }
+            if !f.model.is_empty() && crate::catalog::by_id(&f.model).is_none() { return Err(format!("{}: Kairo doesn't know that kind of light.", f.name)); }
+            if let Some(r) = &f.rdm {
+                if r.node.parse::<Ipv4Addr>().is_err() || !valid_rdm_uid(&r.uid) { return Err(format!("{}: its remote-management details are not valid.", f.name)); }
+            }
             if f.universe < 1 || f.universe > max_universe { return Err(format!("{}: the universe must be 1 to {max_universe}.", f.name)); }
             if !(f.x.is_finite() && f.y.is_finite() && (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y)) {
                 return Err(format!("{}: its place on the stage is off the picture.", f.name));
@@ -452,8 +478,8 @@ mod tests {
         Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None },
-                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4, group: String::new(), x: 0.5, y: 0.5, profile: None },
+                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
             ],
             scenes: vec![Scene {
                 id: "worship".into(),
@@ -566,7 +592,7 @@ mod tests {
     }
 
     fn head() -> Fixture {
-        Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2,
+        Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2, model: String::new(), placed: false, rdm: None,
             profile: Some(Profile { channels: vec![Role::Pan, Role::PanFine, Role::Tilt, Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Shutter, Role::None],
                 aim: vec![AimPoint { x: 0.0, y: 0.0, pan: 0.2, tilt: 0.3 }, AimPoint { x: 1.0, y: 1.0, pan: 0.8, tilt: 0.7 }] }) }
     }
