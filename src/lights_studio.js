@@ -408,6 +408,7 @@
   }
   function setMode(m) {
     mode = m;
+    try { localStorage.setItem('kairo.lights.view', m); } catch (e) { /* private mode: it just opens the default next time */ }
     render();
   }
 
@@ -454,7 +455,7 @@
   // `view` picks the guided setup or the workspace; left out, the guide opens until the lights are on for real, then the workspace.
   function open(view) {
     if (overlay) { if (view) setMode(view); return; }
-    mode = view || (cfg().enabled ? 'workspace' : 'guide');
+    mode = view || localStorage.getItem('kairo.lights.view') || (cfg().fixtures.length ? 'workspace' : 'guide');
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -571,8 +572,16 @@
     .ls-seg-btn { padding: 7px 12px; background: none; border: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
     .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
     .ls-seg-btn.on { background: var(--brand); color: #fff; }
-    .ls-off { position: absolute; top: 14px; right: 12px; margin: 0; padding: 5px 10px; border-radius: 8px; background: rgba(20,20,22,0.9); border: 1px solid var(--border-md); font-size: 12px; color: var(--brand); z-index: 2; }
+    .ls-off { position: absolute; top: 52px; left: 12px; max-width: calc(100% - 24px); margin: 0; padding: 5px 10px; border-radius: 8px; background: rgba(20,20,22,0.9); border: 1px solid var(--border-md); font-size: 12px; color: var(--brand); z-index: 2; }
     .ls-empty { margin: 40px auto; }
+    @media (max-width: 1100px) {
+      .ls-body { grid-template-columns: 200px minmax(0, 1fr) 280px; }
+      .ls-master { width: 80px; }
+      .ls-master-label { display: none; }
+      .ls-pick .setting-input { min-width: 110px; }
+      .ls-livebar { padding: 8px 10px; gap: 6px 8px; justify-content: center; }
+      .ls-go { min-width: 64px; padding: 10px 14px; }
+    }
   `;
   document.head.appendChild(style);
 
