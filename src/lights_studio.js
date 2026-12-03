@@ -22,7 +22,9 @@
 
   let addOpen = false; // the Add lights panel (scan the network) is showing over the workspace
   let lookId = null;
-  let picked = new Set();
+  let sel = new Set();     // ids of the picked lights
+  let arrange = false;     // Arrange: dragging a light on the stage moves it
+  let busy = false;        // a drag is under way: no redraw until it ends
   let overlay = null;
   let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
   let cueTab = 'buttons'; // under the stage: 'buttons' (the grid) or 'list' (the cue list)
@@ -47,19 +49,29 @@
     const lv = s.levels.find(l => g.fixtures.some(f => f.id === l.fixture));
     return lv ? { on: true, level: lv.level, color: lv.color, color2: lv.color2 || null } : { on: false, level: 0, color: '#ffffff', color2: null };
   }
-  // Sets the picked groups' lights; `patch` has any of level, color, color2, or off: true.
+  // One light's state in the look.
+  function fxState(s, f) {
+    const lv = s.levels.find(l => l.fixture === f.id);
+    return lv ? { on: true, level: lv.level, color: lv.color, color2: lv.color2 || null } : { on: false, level: 0, color: '#ffffff', color2: null };
+  }
+  // Picks every light of a group; `add` (Shift) adds to or takes from the picked lights instead of replacing them.
+  function pickGroup(g, add) {
+    const ids = g.fixtures.map(f => f.id);
+    const all = ids.every(i => sel.has(i));
+    if (add) ids.forEach(i => (all ? sel.delete(i) : sel.add(i)));
+    else sel = all && sel.size === ids.length ? new Set() : new Set(ids);
+  }
+  // Sets the picked lights; `patch` has any of level, color, color2, or off: true.
   function setPicked(patch) {
     const s = look();
-    if (!s || !picked.size) return;
-    groups().filter(g => picked.has(g.name)).forEach(g => {
-      g.fixtures.forEach(f => {
-        const i = s.levels.findIndex(l => l.fixture === f.id);
-        if (patch.off) { if (i >= 0) s.levels.splice(i, 1); return; }
-        const cur = i >= 0 ? s.levels[i] : { fixture: f.id, level: 100, color: '#ffffff' };
-        const next = Object.assign({}, cur, patch);
-        if (!next.color2) delete next.color2;
-        if (i >= 0) s.levels[i] = next; else s.levels.push(next);
-      });
+    if (!s || !sel.size) return;
+    cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => {
+      const i = s.levels.findIndex(l => l.fixture === f.id);
+      if (patch.off) { if (i >= 0) s.levels.splice(i, 1); return; }
+      const cur = i >= 0 ? s.levels[i] : { fixture: f.id, level: 100, color: '#ffffff' };
+      const next = Object.assign({}, cur, patch);
+      if (!next.color2) delete next.color2;
+      if (i >= 0) s.levels[i] = next; else s.levels.push(next);
     });
     save();
     render();
@@ -70,7 +82,7 @@
     const s = { id: uid(), name: `Look ${n}`, fade: 2, levels: cfg().fixtures.map(f => ({ fixture: f.id, level: 100, color: '#fff4e0' })), cue: null, effect: { kind: 'still', period: 8 } };
     cfg().scenes.push(s);
     lookId = s.id;
-    picked = new Set(groups().map(g => g.name));
+    sel = new Set(cfg().fixtures.map(f => f.id));
     save();
     render();
     overlay?.querySelector('.ls-name')?.select();
@@ -111,16 +123,13 @@
     const s = look();
     groups().forEach(g => {
       const st = s ? groupState(s, g) : { on: false, color: '#ffffff', level: 0 };
-      const row = button('', 'ls-light-group' + (picked.has(g.name) ? ' picked' : ''), (e) => {
-        if (!(e.shiftKey || e.metaKey || e.ctrlKey)) picked = picked.has(g.name) && picked.size === 1 ? new Set() : new Set([g.name]);
-        else if (picked.has(g.name)) picked.delete(g.name); else picked.add(g.name);
-        render();
-      }, 'Pick this group on the stage');
-      row.setAttribute('aria-pressed', picked.has(g.name) ? 'true' : 'false');
+      const allIn = g.fixtures.every(f => sel.has(f.id));
+      const row = button('', 'ls-light-group' + (allIn ? ' picked' : ''), (e) => { pickGroup(g, e.shiftKey || e.metaKey || e.ctrlKey); render(); }, 'Pick this group on the stage');
+      row.setAttribute('aria-pressed', allIn ? 'true' : 'false');
       const dot = el('i', 'ls-light-dot'); if (st.on) { dot.style.background = st.color; dot.style.opacity = Math.max(0.3, st.level / 100); } else dot.classList.add('off');
       row.append(dot, el('span', 'ls-light-name', g.name), el('span', 'ls-light-count', String(g.fixtures.length)));
       box.appendChild(row);
-      if (picked.has(g.name)) g.fixtures.forEach(f => box.appendChild(el('div', 'ls-light-fx', `${f.name}  ·  ${f.universe}/${f.address}`)));
+      if (g.fixtures.some(f => sel.has(f.id))) g.fixtures.forEach(f => box.appendChild(el('div', 'ls-light-fx', `${f.name}  ·  ${f.universe}/${f.address}`)));
     });
     return box;
   }
@@ -349,33 +358,160 @@
     return box;
   }
 
+  // The stage seen from above: back of stage at the top, the audience at the bottom. Each placed light is a dot
+  // where it hangs, lit as the open look has it. Click picks one, Shift adds, a dragged box picks several.
+  // Arrange turns dragging on: a picked light and the others picked with it move together. Lights not yet
+  // placed wait in the tray under the stage.
   function stage(s) {
-    const box = el('div', 'ls-stage');
-    const gs = groups();
-    if (!gs.length) {
-      box.appendChild(el('p', 'setting-hint', 'Add your lights in Settings → Lighting first, each in a group such as Front wash or Stage.'));
-      return box;
-    }
-    gs.forEach(g => {
-      const st = groupState(s, g);
-      const tile = button('', 'ls-group' + (picked.has(g.name) ? ' picked' : '') + (st.on ? '' : ' off'), (e) => {
-        if (!(e.shiftKey || e.metaKey || e.ctrlKey)) picked = picked.has(g.name) && picked.size === 1 ? new Set() : new Set([g.name]);
-        else if (picked.has(g.name)) picked.delete(g.name); else picked.add(g.name);
-        render();
-      });
-      tile.setAttribute('aria-pressed', picked.has(g.name) ? 'true' : 'false');
-      const glow = el('span', 'ls-glow');
-      if (st.on) {
-        glow.style.background = s.effect?.kind === 'drift' && st.color2 ? `linear-gradient(135deg, ${st.color}, ${st.color2})` : st.color;
-        glow.style.opacity = Math.max(0.15, st.level / 100);
-        glow.style.boxShadow = `0 0 28px ${st.color}`;
-      }
-      tile.append(glow, el('span', 'ls-group-name', g.name), el('span', 'ls-group-sub', st.on ? `${st.level}% · ${g.fixtures.length} light${g.fixtures.length === 1 ? '' : 's'}` : `Off · ${g.fixtures.length} light${g.fixtures.length === 1 ? '' : 's'}`));
-      box.appendChild(tile);
-    });
-    const all = button(picked.size === gs.length ? 'Pick none' : 'Pick all', 'modal-btn secondary ls-all', () => { picked = picked.size === gs.length ? new Set() : new Set(gs.map(g => g.name)); render(); });
+    const fx = cfg().fixtures;
     const wrap = el('div', 'ls-stage-wrap');
-    wrap.append(box, all);
+    const box = el('div', 'ls-stage' + (arrange ? ' arranging' : '') + (fx.length > 16 ? ' dense' : ''));
+    box.tabIndex = 0;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Stage, seen from above. Click a light to pick it; drag a box to pick several.' + (arrange ? ' Arrow keys move the picked lights.' : ''));
+    box.append(el('span', 'ls-edge back', 'Back of stage'), el('span', 'ls-edge front', 'Audience'));
+    const Setup = window.KairoLightsSetupLogic;
+    const spots = new Map();
+    const rect = () => box.getBoundingClientRect();
+    const additive = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
+
+    fx.filter(f => f.placed).forEach(f => {
+      const st = s ? fxState(s, f) : { on: false };
+      const spot = button('', 'ls-fx' + (sel.has(f.id) ? ' sel' : '') + (st.on ? '' : ' off'), () => {}, `${f.name}  ·  ${f.universe}/${f.address}`);
+      spot.style.left = `${f.x * 100}%`;
+      spot.style.top = `${f.y * 100}%`;
+      const dot = el('span', 'ls-fx-dot');
+      if (st.on) { dot.style.background = s.effect?.kind === 'drift' && st.color2 ? `linear-gradient(135deg, ${st.color}, ${st.color2})` : st.color; dot.style.opacity = Math.max(0.2, st.level / 100); dot.style.boxShadow = `0 0 14px ${st.color}`; }
+      spot.append(dot, el('span', 'ls-fx-name', f.name));
+      spot.setAttribute('aria-pressed', sel.has(f.id) ? 'true' : 'false');
+      spot.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        const add = additive(e);
+        const start = { x: e.clientX, y: e.clientY };
+        if (arrange && !sel.has(f.id) && !add) sel = new Set([f.id]);
+        const moving = arrange ? fx.filter(g => g.placed && (sel.has(g.id) || g.id === f.id)) : [];
+        const from = new Map(moving.map(g => [g.id, { x: g.x, y: g.y }]));
+        let moved = false;
+        busy = true;
+        spot.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          if (!arrange) return;
+          const r = rect();
+          const dx = (ev.clientX - start.x) / r.width, dy = (ev.clientY - start.y) / r.height;
+          if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true;
+          if (!moved) return;
+          moving.forEach(g => {
+            const o = from.get(g.id);
+            const x = Math.max(0, Math.min(1, o.x + dx)), y = Math.max(0, Math.min(1, o.y + dy));
+            const n = spots.get(g.id);
+            n.style.left = `${x * 100}%`; n.style.top = `${y * 100}%`;
+            g._x = x; g._y = y;
+          });
+        };
+        const end = () => {
+          spot.removeEventListener('pointermove', move);
+          spot.removeEventListener('pointerup', end);
+          spot.removeEventListener('pointercancel', end);
+          busy = false;
+          if (moved) { moving.forEach(g => { if (g._x != null) { g.x = g._x; g.y = g._y; } delete g._x; delete g._y; }); save(); render(); return; }
+          if (add) { if (sel.has(f.id)) sel.delete(f.id); else sel.add(f.id); } else sel = new Set([f.id]);
+          render();
+        };
+        spot.addEventListener('pointermove', move);
+        spot.addEventListener('pointerup', end);
+        spot.addEventListener('pointercancel', end);
+      });
+      spots.set(f.id, spot);
+      box.appendChild(spot);
+    });
+
+    // A box dragged over empty stage picks every light it touches.
+    box.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.ls-fx')) return;
+      const r = rect();
+      const base = additive(e) ? new Set(sel) : new Set();
+      const x0 = e.clientX, y0 = e.clientY;
+      const band = el('div', 'ls-marquee');
+      box.appendChild(band);
+      busy = true;
+      box.setPointerCapture(e.pointerId);
+      const hit = (ev) => {
+        const l = Math.min(x0, ev.clientX), t2 = Math.min(y0, ev.clientY), rr = Math.max(x0, ev.clientX), b2 = Math.max(y0, ev.clientY);
+        band.style.left = `${l - r.left}px`; band.style.top = `${t2 - r.top}px`; band.style.width = `${rr - l}px`; band.style.height = `${b2 - t2}px`;
+        const ids = new Set(base);
+        spots.forEach((n, id) => { const c = n.getBoundingClientRect(); const cx = c.left + c.width / 2, cy = c.top + c.height / 2; if (cx >= l && cx <= rr && cy >= t2 && cy <= b2) ids.add(id); n.classList.toggle('sel', ids.has(id)); });
+        return ids;
+      };
+      let last = base;
+      const move = (ev) => { last = hit(ev); };
+      const end = (ev) => {
+        box.removeEventListener('pointermove', move);
+        box.removeEventListener('pointerup', end);
+        box.removeEventListener('pointercancel', end);
+        busy = false;
+        band.remove();
+        sel = ev.type === 'pointercancel' ? sel : last;
+        render();
+      };
+      box.addEventListener('pointermove', move);
+      box.addEventListener('pointerup', end);
+      box.addEventListener('pointercancel', end);
+    });
+    box.addEventListener('keydown', (e) => {
+      if (!arrange || !Setup) return;
+      const moved = fx.filter(f => f.placed && sel.has(f.id));
+      if (!moved.length || !Setup.nudge(moved[0], e.key)) return;
+      e.preventDefault();
+      moved.forEach(f => Object.assign(f, Setup.nudge(f, e.key)));
+      save();
+      requestAnimationFrame(() => overlay && overlay.querySelector('.ls-stage')?.focus());
+    });
+
+    const tools = el('div', 'ls-stage-tools');
+    const allOn = fx.length > 0 && fx.every(f => sel.has(f.id));
+    tools.append(
+      button(allOn ? 'Pick none' : 'Pick all', 'modal-btn secondary', () => { sel = allOn ? new Set() : new Set(fx.map(f => f.id)); render(); }),
+      button('Arrange', 'modal-btn ' + (arrange ? 'primary' : 'secondary'), () => { arrange = !arrange; render(); }, 'Drag lights to where they hang on the stage'));
+    tools.lastChild.setAttribute('aria-pressed', arrange ? 'true' : 'false');
+    wrap.append(box, tools);
+
+    const waiting = fx.filter(f => !f.placed);
+    if (waiting.length) {
+      const tray = el('div', 'ls-tray');
+      tray.appendChild(el('span', 'ls-tray-label', `Not on the stage (${waiting.length})`));
+      waiting.forEach(f => {
+        const chip = button(f.name, 'ls-chip' + (sel.has(f.id) ? ' sel' : ''), () => {}, 'Drag onto the stage, or click to pick it');
+        chip.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          const start = { x: e.clientX, y: e.clientY };
+          let moved = false;
+          const ghost = el('div', 'ls-ghost', f.name);
+          document.body.appendChild(ghost);
+          const at = (ev) => { ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`; };
+          at(e);
+          busy = true;
+          const move = (ev) => { if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true; at(ev); box.classList.toggle('over', !!Setup.placeFromPoint(rect(), ev.clientX, ev.clientY)); };
+          const end = (ev) => {
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', end);
+            document.removeEventListener('pointercancel', end);
+            ghost.remove(); box.classList.remove('over'); busy = false;
+            const p = ev.type === 'pointercancel' ? null : Setup.placeFromPoint(rect(), ev.clientX, ev.clientY);
+            if (moved && p) { Object.assign(f, { x: p.x, y: p.y, placed: true }); sel = new Set([f.id]); save(); }
+            else if (!moved) { if (additive(ev)) { if (sel.has(f.id)) sel.delete(f.id); else sel.add(f.id); } else sel = new Set([f.id]); }
+            render();
+          };
+          document.addEventListener('pointermove', move);
+          document.addEventListener('pointerup', end);
+          document.addEventListener('pointercancel', end);
+        });
+        tray.appendChild(chip);
+      });
+      tray.appendChild(button('Line them up', 'modal-btn secondary', () => { Setup.lineUp(cfg()).forEach(p => { const f = fx.find(x => x.id === p.id); if (f) Object.assign(f, { x: p.x, y: p.y, placed: true }); }); save(); render(); }, 'Put them in a row near the back of the stage'));
+      wrap.appendChild(tray);
+    }
     return wrap;
   }
 
@@ -454,7 +590,7 @@
 
   function controls(s) {
     const box = el('div', 'ls-controls');
-    const gs = groups().filter(g => picked.has(g.name));
+    const sf = cfg().fixtures.filter(f => sel.has(f.id));
     // Effect first: Slow fade needs a second colour, so it is chosen before the colours.
     const eff = s.effect || { kind: 'still', period: 8 };
     const seg = el('div', 'ls-seg');
@@ -479,11 +615,13 @@
       box.appendChild(sp);
       if (eff.kind === 'pulse') box.appendChild(el('p', 'setting-hint', 'Follows the tempo from MIDI clock when your tracks send it; otherwise one pulse every this many seconds.'));
     }
-    if (!gs.length) {
-      box.appendChild(el('p', 'setting-hint', 'Click a group on the stage to set its colour and brightness. Shift-click picks more than one.'));
+    if (!sf.length) {
+      box.appendChild(el('p', 'setting-hint', 'Click a light on the stage to set its colour and brightness. Drag a box to pick several; Shift adds to them.'));
     } else {
-      const st = groupState(s, gs[0]);
-      box.appendChild(el('div', 'ls-title', gs.length === 1 ? gs[0].name : `${gs.length} groups`));
+      const st = fxState(s, sf[0]);
+      const names = [...new Set(sf.map(groupOf))];
+      const whole = names.length === 1 && sf.length === cfg().fixtures.filter(f => groupOf(f) === names[0]).length;
+      box.appendChild(el('div', 'ls-title', sf.length === 1 ? sf[0].name : whole ? names[0] : `${sf.length} lights`));
       const pad = el('div', 'ls-pad');
       // Dimmer: a tall fader with Off and Full under it.
       const dim = el('div', 'ls-dimmer');
@@ -642,7 +780,7 @@
   }
 
   function render() {
-    if (!overlay) return;
+    if (!overlay || busy) return;
     if (overlay.contains(document.activeElement) && document.activeElement.matches('input[type=text], input:not([type]), input[type=number]')) return; // typing: keep the field
     if (lookId && !look()) lookId = null;
     if (!lookId && cfg().scenes.length) lookId = cfg().scenes[0].id;
@@ -677,7 +815,7 @@
 
   // Live dots and the Go live button follow the lights without redrawing a field being typed in.
   function onStatus() {
-    if (!overlay || (overlay.contains(document.activeElement) && document.activeElement.type === 'range')) return; // mid-drag
+    if (!overlay || busy || (overlay.contains(document.activeElement) && document.activeElement.type === 'range')) return; // mid-drag
     render();
   }
 
@@ -696,7 +834,7 @@
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('lights-btn')?.classList.add('active');
-    if (!lookId) picked = new Set(groups().map(g => g.name));
+    if (!lookId) sel = new Set(cfg().fixtures.map(f => f.id));
     render();
   }
   function close$() {
@@ -770,15 +908,29 @@
     .ls-props .ls-seg { width: 100%; }
     .ls-props .ls-seg-btn { flex: 1; padding-left: 4px; padding-right: 4px; }
     .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
-    .ls-stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-content: center; padding: 48px 24px; border-radius: 10px; background: #08080a; border: 1px solid var(--border); min-height: 220px; width: 100%; }
-    .ls-all { position: absolute; top: 10px; right: 10px; }
-    .ls-group { width: 136px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 10px; border-radius: 10px; border: 1.5px solid transparent; background: rgba(255,255,255,0.03); color: var(--text); font: inherit; cursor: pointer; }
-    .ls-group:hover { background: rgba(255,255,255,0.06); }
-    .ls-group.picked { border-color: var(--brand); background: rgba(255,255,255,0.06); }
-    .ls-glow { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.12); }
-    .ls-group.off .ls-glow { background: transparent; border-style: dashed; }
-    .ls-group-name { font-size: 13px; font-weight: 600; text-align: center; }
-    .ls-group-sub { font-size: 11px; color: var(--text-3); }
+    .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: 10px; background-color: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; overflow: hidden; touch-action: none; user-select: none; outline: none; }
+    .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--brand); }
+    .ls-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
+    .ls-edge.back { top: 6px; }
+    .ls-edge.front { bottom: 6px; }
+    .ls-stage-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; z-index: 2; }
+    .ls-stage-tools .modal-btn { padding: 6px 12px; font-size: var(--fs-xs); }
+    .ls-fx { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; touch-action: none; }
+    .ls-stage.arranging .ls-fx { cursor: grab; }
+    .ls-fx:hover { background: rgba(255,255,255,0.05); }
+    .ls-fx.sel { border-color: var(--brand); background: rgba(255,255,255,0.06); }
+    .ls-fx-dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15); }
+    .ls-fx.off .ls-fx-dot { background: transparent; border-style: dashed; }
+    .ls-fx-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -2px; font-size: 10px; color: var(--text-2); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+    .ls-stage.dense .ls-fx-name { display: none; }
+    .ls-stage.dense .ls-fx:hover .ls-fx-name, .ls-stage.dense .ls-fx.sel .ls-fx-name { display: block; z-index: 3; background: rgba(0,0,0,0.8); padding: 1px 5px; border-radius: 4px; }
+    .ls-marquee { position: absolute; border: 1px solid var(--brand); background: rgba(228,87,48,0.12); pointer-events: none; }
+    .ls-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+    .ls-tray-label { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
+    .ls-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 12px; cursor: grab; touch-action: none; }
+    .ls-chip.sel { border-color: var(--brand); }
+    .ls-tray .modal-btn { padding: 5px 12px; font-size: var(--fs-xs); margin-left: auto; }
+    .ls-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; padding: 5px 10px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12px; }
     .ls-pad { display: flex; gap: 18px; align-items: flex-start; }
     .ls-dimmer { display: flex; flex-direction: column; align-items: center; gap: 6px; }
     .ls-vtrack { position: relative; width: 40px; height: 150px; border-radius: 10px; background: var(--bg-hover); border: 1px solid var(--border-md); cursor: pointer; touch-action: none; overflow: visible; }
