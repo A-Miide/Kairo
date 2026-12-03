@@ -212,7 +212,7 @@
     redraw();
   }
 
-  function findStep(withLibrary = true) {
+  function findStep(forCard = true) {
     const found = el('div', 'lsu-rows');
     const boxes = (scan && scan.boxes) || [];
     let status;
@@ -233,7 +233,7 @@
         });
       });
     } else status = hint('Kairo can look for lighting boxes on this network and add the lights it finds.');
-    if (usb) {
+    if (usb && forCard) {
       const w = Logic.usbWords(usb.adapters, usb.current);
       if (w.text) found.appendChild(hint(w.text, w.tone === 'found' ? 'lsu-ok' : ''));
       usb.adapters.forEach(a => {
@@ -263,16 +263,19 @@
       const name = el('input', 'setting-input lsu-rename');
       name.value = f.name; name.maxLength = 40; name.setAttribute('aria-label', 'Light name');
       name.addEventListener('change', () => { f.name = name.value.trim() || f.name; keep(); });
-      row.append(lightPicture(f), name, el('span', 'lsu-meta', kindName(f)),
+      const ch = el('input', 'setting-input lsu-ch'); ch.type = 'number'; ch.min = '1'; ch.max = '512'; ch.value = f.address;
+      ch.setAttribute('aria-label', `${f.name} first channel`); ch.title = 'First DMX channel: match what is set on the light';
+      ch.addEventListener('change', () => { f.address = Number(ch.value) || f.address; keep(); });
+      row.append(lightPicture(f), name, el('span', 'lsu-meta', kindName(f)), ch,
         button(blinkId === f.id ? 'Blinking…' : 'Blink', 'secondary', () => blink(f), 'Makes this light flash so you can see which it is'),
         button('Remove', 'secondary', async () => { cfg().fixtures = cfg().fixtures.filter(x => x.id !== f.id); cfg().scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); await keep(); }));
       mine.appendChild(row);
     });
     if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
 
-    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', addAll || cfg().fixtures.length ? 'secondary' : 'primary', find);
+    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', 'primary', find);
     const blinkNote = hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.');
-    const parts = [status, found, ...(addAll && addable.length > 1 ? [addAll] : []), heading('Not on the list? Pick the kind'), picker, ...(withLibrary ? [libraryBlock()] : []), heading(`My lights (${cfg().fixtures.length})`), mine, blinkNote];
+    const parts = [status, found, ...(addAll && addable.length > 1 ? [addAll] : []), heading('Not on the list? Pick the kind'), picker, ...(forCard ? [libraryBlock()] : []), heading(`My lights (${cfg().fixtures.length})`), mine, blinkNote];
     return { action, parts, status, found, addAll, picker, mine, blinkNote, found_n: addable.length };
   }
   const findCard = () => { const f = findStep(); return card('Find my lights', f.action, ...f.parts); };
@@ -295,17 +298,39 @@
     if (!types.length) loadTypes();
     if (!scan) find();
     const f = findStep(false);
+    const adapter = usb && usb.adapters.length ? usb.adapters[0] : null;
+    const usbOn = !!adapter && !!usb.current && usb.adapters.some(a => a.port === usb.current.port);
+    const usbPending = !!adapter && !usbOn;
     const root = el('div', 'lsu-add');
-    root.dataset.primary = f.addAll ? 'add' : cfg().fixtures.length ? 'done' : 'scan';
+    root.dataset.primary = f.addAll ? 'add' : usbPending ? 'usb' : cfg().fixtures.length ? 'done' : 'scan';
+    const found = !!scan && !scan.running && (f.found_n || (scan.boxes || []).some(b => b.lights.length));
     const top = el('div', 'lsu-scanrow');
-    top.append(f.status, f.action);
+    const netText = adapter && scan && !scan.running && !found ? 'No lighting boxes on the network.' : null;
+    top.append(netText ? hint(netText) : f.status);
+    const rescan = f.action; rescan.className = 'modal-btn ' + (root.dataset.primary === 'scan' ? 'primary' : 'secondary');
+    top.appendChild(rescan);
     root.append(top, f.found);
     if (f.addAll) root.appendChild(f.addAll);
-    const nothing = !!scan && !scan.running && !f.found_n && !(scan.boxes || []).some(b => b.lights.length);
+    if (adapter) {
+      const box = el('div', 'lsu-usb' + (usbPending ? ' ready' : ''));
+      const head = el('div', 'lsu-usb-head');
+      const txt = el('div');
+      txt.append(el('div', 'lsu-usb-name', usbOn ? `Sending through ${adapter.name}` : `USB DMX cable found: ${adapter.name}`),
+        el('div', 'lsu-meta', usbOn ? 'Lights are sent down this cable, one universe.' : 'Use it to send lighting down this cable instead of the network.'));
+      head.appendChild(txt);
+      if (usbPending) head.appendChild(button('Use this cable', 'primary', () => useUsb(adapter)));
+      else head.appendChild(el('span', 'lsu-done', 'In use'));
+      box.appendChild(head);
+      if (usbOn) box.appendChild(hint(cfg().fixtures.length
+        ? 'A cable can’t list its lights. Check each light’s first channel under Added lights, then use Blink to find which is which.'
+        : 'A cable can’t list its lights. Add each one below: pick its kind, then set its first channel to match the light.'));
+      root.appendChild(box);
+    }
+    const nothing = !!scan && !scan.running && !found;
     f.picker.classList.add('compact');
     root.appendChild(fold('Add by hand', handOpen === null ? nothing : handOpen, (o) => { handOpen = o; },
       el('div', 'lsu-sub', 'Pick the kind of light'), f.picker, libraryBlock()));
-    root.appendChild(fold(`Added lights (${cfg().fixtures.length})`, mineOpen, (o) => { mineOpen = o; }, f.mine, f.blinkNote));
+    root.appendChild(fold(`Added lights (${cfg().fixtures.length})`, mineOpen || (usbOn && cfg().fixtures.length > 0), (o) => { mineOpen = o; }, f.mine, f.blinkNote));
     if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
     return root;
   }
@@ -901,6 +926,13 @@
     .lsu-scanrow { display: flex; align-items: center; gap: 12px; }
     .lsu-scanrow > p { flex: 1; margin: 0; }
     .lsu-scanrow .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
+    .lsu-ch { width: 78px; flex: none; }
+    .lsu-add .lsu-row .lsu-meta { flex: 1 1 auto; }
+    .lsu-usb { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-md); border-radius: 10px; }
+    .lsu-usb.ready { border-color: var(--brand); }
+    .lsu-usb-head { display: flex; align-items: center; gap: 12px; }
+    .lsu-usb-head > div { flex: 1; min-width: 0; }
+    .lsu-usb-name { font-size: 13px; font-weight: 600; }
     .lsu-add .lsu-addall { align-self: flex-end; }
     .lsu-add .lsu-adv { margin-top: 0; }
     .lsu-kinds.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
