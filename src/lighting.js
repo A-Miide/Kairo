@@ -99,6 +99,7 @@
   const available = () => cfg.enabled && cfg.scenes.length > 0;
 
   // ── Saving the setup ──
+  // Resolves to true once the server has kept the setup (it checks every change), false with `error` set when it refused.
   function save(now) {
     clearTimeout(saveTimer);
     const run = async () => {
@@ -106,8 +107,19 @@
       if (r.ok) { error = ''; take(r.data); } else { error = r.data.message || 'The lighting setup was not saved.'; }
       renderStatus();
       renderTab();
+      return r.ok;
     };
-    if (now) run(); else saveTimer = setTimeout(run, 500);
+    if (now) return run();
+    saveTimer = setTimeout(run, 500);
+    return Promise.resolve(true);
+  }
+
+  // The guided setup asks the server to change the setup (add a light, make the moods); the answer carries the new one.
+  function adopt(data) {
+    if (data && data.config) cfg = data.config;
+    take(data || {});
+    render();
+    window.KairoLightsStudio?.render();
   }
 
   // ── Settings → Lighting ──
@@ -126,12 +138,12 @@
   };
   const button = (label, cls, fn, title) => { const b = el('button', 'modal-btn ' + cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
   const section = (title, action, ...body) => {
-    const card = el('div', 'st-card settings-section');
-    const head = el('div', 'st-card-head');
-    head.appendChild(el('div', 'st-card-title settings-section-label', title));
+    const card = el('div', 'settings-section');
+    const head = el('div', 'settings-section-head');
+    head.appendChild(el('div', 'settings-section-label', title));
     if (action) head.appendChild(action);
     card.appendChild(head);
-    const b = el('div', 'st-card-body'); b.append(...body); card.appendChild(b);
+    card.append(...body);
     return card;
   };
 
@@ -191,6 +203,13 @@
     return section('Fixtures', add, ...body);
   }
 
+  // The way in for someone who has never set up lights: the guided setup in the Lights view.
+  function guidedCard() {
+    const open = button('Set up my lights', 'primary', () => window.KairoLightsStudio?.open('guide'));
+    return section('Guided setup', open,
+      el('p', 'setting-hint', 'Find your lights, put them on a stage picture, and pick moods for the service. Nothing is sent to the lights until you go live. The sections below are for people who already know their way around.'));
+  }
+
   // Looks are made in the Lights workspace; Settings only points there.
   function looksCard() {
     const open = button('Open Lights', 'primary', () => window.KairoLightsStudio?.open());
@@ -216,15 +235,15 @@
     if (!h) return;
     // A page being typed in keeps its place: only redraw from the structure, never while a field is focused for a status refresh.
     h.innerHTML = '';
-    h.append(outputCard(), fixturesCard(), looksCard());
+    h.append(guidedCard(), outputCard(), fixturesCard(), looksCard());
     renderStatus();
   }
 
-  // The top bar's Lights tab shows once lighting is on (its workspace is lights_studio.js).
+  // The top bar's Lights tab shows once there are lights or lighting is on (its workspace is lights_studio.js).
   function renderTab() {
     const btn = document.getElementById('lights-btn');
     if (!btn) return;
-    btn.hidden = !cfg.enabled;
+    btn.hidden = !(cfg.enabled || cfg.fixtures.length);
     if (!cfg.enabled && btn.classList.contains('active')) window.KairoLightsStudio?.close();
   }
 
@@ -243,7 +262,7 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLighting = { master, config: () => cfg, status: () => status, save: (now) => { save(now); render(); window.KairoLightsStudio?.render(); }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onStatus: (s) => { status = Object.assign(status, s); const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); renderTab(); } else render(); window.KairoLightsStudio?.onStatus(); } };
+  window.KairoLighting = { adopt, api, reload: load, lastError: () => error, master, config: () => cfg, status: () => status, save: (now) => { const p = save(now); render(); window.KairoLightsStudio?.render(); return p; }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onStatus: (s) => { status = Object.assign(status, s); const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); renderTab(); } else render(); window.KairoLightsStudio?.onStatus(); } };
   const start = () => load();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-pane="lighting"]')) load(); });

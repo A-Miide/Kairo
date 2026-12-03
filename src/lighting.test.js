@@ -64,3 +64,12 @@ test('a deck has no sections; the workspace lists the section names', async () =
   assert.deepEqual(calls, []);
   assert.deepEqual([...L.sectionNames()], ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Tag', 'Solo', 'Outro']);
 });
+
+test('the guided setup takes the setup the server hands back, and save says whether it was kept', async () => {
+  const { L } = await load();
+  L.adopt({ config: { ...CONFIG, fixtures: [] }, status: { scene: 'chorus' } });
+  assert.equal(L.config().fixtures.length, 0);
+  assert.equal(L.status().scene, 'chorus');
+  assert.equal(await L.save(true), true, 'the stand-in server keeps it');
+  assert.equal(L.lastError(), '');
+});

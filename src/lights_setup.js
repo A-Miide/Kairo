@@ -1,0 +1,537 @@
+// KAIRO — guided lighting setup: Find, Place, Pick moods, Try in practice, Go live.
+//
+// For someone who has never set up stage lights. Plain words (no universe, channel or DMX outside
+// Advanced), one titled panel per step, every step reachable from the row at the top. Drawn inside the
+// Lights view (lights_studio.js, "Guided setup"); the workspace there stays for people who know lights.
+//
+// Practice is simply "not sending": the setup's `enabled` is off, so the server tracks the look and the
+// page draws it on the stage picture, and nothing goes to the network. Only a scan (Find) and a blink
+// reach the network, and only when the button is pressed. Going live turns `enabled` on.
+//
+// The server does the work that must be right (a free address for each light, the moods, checking every
+// change); this page asks and shows. The rules that need no page are in lights_setup_logic.js.
+'use strict';
+
+(function () {
+  const { el } = window.KairoUI;
+  const Logic = window.KairoLightsSetupLogic;
+  const L = () => window.KairoLighting;
+  const cfg = () => L().config();
+
+  let step = null;            // the open step; chosen from the setup on first draw
+  let tried = false;          // a mood has been tried in practice this visit
+  let scan = null;            // null | { running } | { boxes } | { error }
+  let types = [];             // the kinds of light the server knows
+  let outputs = [];
+  let blinkId = null;         // the light being blinked (its icon flashes)
+  let blinkTimer = null;
+  let message = '';           // something the volunteer has to act on
+  let redraw = () => {};
+
+  const ICONS = {
+    spot: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle class="lsu-lens" cx="16" cy="16" r="7"/><path d="M16 3v4M16 25v4M3 16h4M25 16h4M7 7l3 3M22 22l3 3M25 7l-3 3M10 22l-3 3" class="lsu-ray"/></svg>',
+    wash: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="9" width="24" height="14" rx="5" class="lsu-body"/><ellipse class="lsu-lens" cx="16" cy="16" rx="7" ry="4"/></svg>',
+    head: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 5v13a4 4 0 004 4h12a4 4 0 004-4V5" class="lsu-ray"/><rect x="10" y="9" width="12" height="13" rx="3" class="lsu-body"/><circle class="lsu-lens" cx="16" cy="25" r="3.5"/></svg>',
+  };
+  const KIND_ICON = { dimmer: 'spot', rgb: 'wash', rgbw: 'wash', moving: 'head' };
+  const KIND_NAME = { dimmer: 'Single-colour light', rgb: 'Colour wash', rgbw: 'Colour wash with white', moving: 'Moving head' };
+
+  const typeOf = (f) => types.find(t => t.id === f.model);
+  const iconOf = (f) => (typeOf(f) || {}).icon || KIND_ICON[f.kind] || 'wash';
+  const kindName = (f) => (typeOf(f) || {}).name || KIND_NAME[f.kind] || 'Light';
+  const button = (label, cls, fn, title) => { const b = el('button', 'modal-btn ' + cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
+  const hint = (text, cls) => el('p', 'setting-hint' + (cls ? ' ' + cls : ''), text);
+  const heading = (text) => el('div', 'lsu-sub', text);
+
+  function pictureOf(kind) {
+    const s = el('span', 'lsu-ic');
+    s.innerHTML = ICONS[kind] || ICONS.wash; // fixed drawings above, never user text
+    return s;
+  }
+
+  // One light's picture: its drawing, tinted and glowing when a look has it on.
+  function lightPicture(f, look) {
+    const wrap = el('span', 'lsu-pic' + (look && look.on ? ' on' : '') + (blinkId === f.id ? ' blinking' : ''));
+    if (look && look.on) {
+      wrap.style.setProperty('--tint', look.color);
+      wrap.style.setProperty('--lvl', String(Math.max(0.2, look.level / 100)));
+    }
+    wrap.appendChild(pictureOf(iconOf(f)));
+    return wrap;
+  }
+
+  // ── Talking to the server ──
+  async function ask(path, body) {
+    const r = await L().api(path, body === undefined ? {} : body);
+    if (r.ok) { message = ''; if (r.data.config) L().adopt(r.data); }
+    else message = r.data.message || 'That didn’t work.';
+    redraw();
+    return r;
+  }
+
+  // Keeps the page's own edit if the server accepts it; otherwise tells the volunteer and goes back to the server's.
+  async function keep() {
+    const ok = await L().save(true);
+    if (!ok) { message = L().lastError() || 'That change wasn’t kept.'; await L().reload(); }
+    else message = '';
+    redraw();
+    return ok;
+  }
+
+  async function loadTypes() {
+    const r = await L().api('/types');
+    if (r.ok) { types = r.data.types || []; outputs = r.data.outputs || []; redraw(); }
+  }
+
+  // ── Find ──
+  async function find() {
+    scan = { running: true };
+    message = '';
+    redraw();
+    const r = await L().api('/discover', {});
+    scan = r.ok ? { boxes: r.data.boxes || [] } : { error: r.data.message || 'Couldn’t look on the network.' };
+    redraw();
+  }
+
+  const universeHint = () => (scan && scan.boxes ? Logic.boxUniverse(scan.boxes) : null);
+  const addKind = (id) => ask('/add-light', Object.assign({ type: id }, universeHint() ? { universe: universeHint() } : {}));
+  const addFound = (light) => ask('/add-light', { type: light.kinds[0], name: Logic.foundName(light), universe: light.universe, address: light.address, rdm: { node: light.node, uid: light.uid } });
+
+  async function addAllFound() {
+    for (const b of (scan && scan.boxes) || []) {
+      for (const light of b.lights) {
+        if (light.kinds.length && !Logic.isAdded(cfg(), light) && !(await addFound(light)).ok) return;
+      }
+    }
+  }
+
+  function blink(f) {
+    clearTimeout(blinkTimer);
+    blinkId = f.id;
+    blinkTimer = setTimeout(() => { blinkId = null; redraw(); }, 6000);
+    L().api('/blink', { fixture: f.id, on: true }).then(r => { if (!r.ok) { message = r.data.message || 'The light didn’t answer.'; } redraw(); });
+    redraw();
+  }
+
+  function findStep() {
+    const found = el('div', 'lsu-rows');
+    const boxes = (scan && scan.boxes) || [];
+    if (scan && scan.running) found.appendChild(hint('Looking for lighting boxes…'));
+    else if (scan && scan.error) found.appendChild(hint(scan.error, 'lsu-warn'));
+    else if (scan && scan.boxes) {
+      const w = Logic.scanWords(boxes);
+      found.appendChild(hint(w.text, w.tone === 'found' ? 'lsu-ok' : ''));
+      boxes.forEach(b => {
+        found.appendChild(el('div', 'lsu-box', `${b.name || 'Lighting box'} · ${b.ip}`));
+        b.lights.forEach(light => {
+          const row = el('div', 'lsu-row');
+          const added = Logic.isAdded(cfg(), light);
+          row.append(el('span', 'lsu-name', Logic.foundName(light)), el('span', 'lsu-meta', light.kinds.length ? 'Ready to add' : 'Not supported yet'));
+          if (added) row.appendChild(el('span', 'lsu-done', 'Added'));
+          else if (light.kinds.length) row.appendChild(button('Add', 'secondary', () => addFound(light)));
+          found.appendChild(row);
+        });
+      });
+    } else found.appendChild(hint('Kairo can look for lighting boxes on this network and add the lights it finds.'));
+    const addable = boxes.flatMap(b => b.lights).filter(l => l.kinds.length && !Logic.isAdded(cfg(), l));
+    if (addable.length > 1) found.appendChild(button(`Add all ${addable.length}`, 'secondary lsu-addall', addAllFound));
+
+    const picker = el('div', 'lsu-kinds');
+    types.forEach(t => {
+      const b = el('button', 'lsu-kind');
+      b.type = 'button';
+      b.append(pictureOf(t.icon), el('span', 'lsu-kind-name', t.name), el('span', 'lsu-kind-blurb', t.blurb));
+      b.addEventListener('click', () => addKind(t.id));
+      picker.appendChild(b);
+    });
+
+    const mine = el('div', 'lsu-rows');
+    cfg().fixtures.forEach(f => {
+      const row = el('div', 'lsu-row');
+      const name = el('input', 'setting-input lsu-rename');
+      name.value = f.name; name.maxLength = 40; name.setAttribute('aria-label', 'Light name');
+      name.addEventListener('change', () => { f.name = name.value.trim() || f.name; keep(); });
+      row.append(lightPicture(f), name, el('span', 'lsu-meta', kindName(f)),
+        button(blinkId === f.id ? 'Blinking…' : 'Blink', 'secondary', () => blink(f), 'Makes this light flash so you can see which it is'),
+        button('Remove', 'secondary', async () => { cfg().fixtures = cfg().fixtures.filter(x => x.id !== f.id); cfg().scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); await keep(); }));
+      mine.appendChild(row);
+    });
+    if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
+
+    return card('Find my lights', button(scan && scan.running ? 'Looking…' : 'Find my lights', 'primary', find),
+      found, heading('Not on the list? Pick the kind'), picker, heading(`My lights (${cfg().fixtures.length})`), mine,
+      hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.'));
+  }
+
+  // ── Place ──
+  let stageEl = null;
+  const stageRect = () => (stageEl ? stageEl.getBoundingClientRect() : null);
+
+  async function putOn(f, p) {
+    f.x = p.x; f.y = p.y; f.placed = true;
+    await keep();
+  }
+  async function takeOff(f) {
+    f.placed = false;
+    await keep();
+  }
+
+  // A drag that starts on a light in the tray or on one already on the stage. Dropped on the stage it is
+  // put there; a light already on the stage dropped anywhere else comes off. Moving less than a few
+  // pixels is a click: a light in the tray goes to the middle, one on the stage stays.
+  function startDrag(e, f, source, onStage) {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    const ghost = el('div', 'lsu-ghost');
+    ghost.appendChild(lightPicture(f));
+    document.body.appendChild(ghost);
+    const at = (ev) => { ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`; };
+    at(e);
+    if (onStage) source.classList.add('lifted');
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true;
+      at(ev);
+      stageEl?.classList.toggle('over', !!Logic.placeFromPoint(stageRect(), ev.clientX, ev.clientY));
+    };
+    const end = (ev) => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', end);
+      ghost.remove();
+      stageEl?.classList.remove('over');
+      source.classList.remove('lifted');
+      if (ev.type === 'pointercancel') return;
+      const p = Logic.placeFromPoint(stageRect(), ev.clientX, ev.clientY);
+      if (!moved) { if (!onStage) putOn(f, { x: 0.5, y: 0.5 }); return; }
+      if (p) putOn(f, p); else if (onStage) takeOff(f);
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+  }
+
+  // The stage, seen from above: back of stage at the top, the audience at the bottom. Lights placed on it
+  // are drawn where they hang; `look` (optional) tints each for the look that is up.
+  function stage(interactive, look) {
+    const box = el('div', 'lsu-stage' + (interactive ? ' interactive' : ''));
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Stage, seen from above');
+    box.append(el('span', 'lsu-edge back', 'Back of stage'), el('span', 'lsu-edge front', 'Audience'));
+    Logic.placed(cfg()).forEach(f => {
+      const spot = el(interactive ? 'button' : 'div', 'lsu-spot');
+      if (interactive) spot.type = 'button';
+      spot.style.left = `${f.x * 100}%`;
+      spot.style.top = `${f.y * 100}%`;
+      spot.append(lightPicture(f, look ? look(f) : null), el('span', 'lsu-spot-name', f.name));
+      if (interactive) {
+        spot.setAttribute('aria-label', `${f.name}. Arrow keys move it.`);
+        spot.addEventListener('pointerdown', (e) => startDrag(e, f, spot, true));
+        spot.addEventListener('keydown', (e) => {
+          const p = Logic.nudge(f, e.key);
+          if (!p) return;
+          e.preventDefault();
+          Object.assign(f, p);
+          spot.style.left = `${f.x * 100}%`; spot.style.top = `${f.y * 100}%`;
+          L().save();
+        });
+      }
+      box.appendChild(spot);
+    });
+    if (interactive) stageEl = box;
+    return box;
+  }
+
+  function placeStep() {
+    const waiting = Logic.unplaced(cfg());
+    const tray = el('div', 'lsu-tray');
+    tray.appendChild(heading('Lights to place'));
+    if (!cfg().fixtures.length) tray.appendChild(hint('Add your lights in Find first.'));
+    else if (!waiting.length) tray.appendChild(el('p', 'lsu-ok', 'All your lights are on the stage.'));
+    waiting.forEach(f => {
+      const chip = el('button', 'lsu-chip');
+      chip.type = 'button';
+      chip.append(lightPicture(f), el('span', 'lsu-chip-name', f.name));
+      chip.setAttribute('aria-label', `${f.name}. Press Enter to put it in the middle of the stage.`);
+      chip.addEventListener('pointerdown', (e) => startDrag(e, f, chip, false));
+      chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); putOn(f, { x: 0.5, y: 0.5 }); } });
+      tray.appendChild(chip);
+    });
+    tray.appendChild(hint('Drag a light onto the stage where it hangs. Drag it again to move it, or off the stage to take it down.'));
+    const line = button('Line them up', 'primary', async () => { Logic.lineUp(cfg()).forEach(p => { const f = cfg().fixtures.find(x => x.id === p.id); if (f) Object.assign(f, { x: p.x, y: p.y, placed: true }); }); await keep(); });
+    if (!waiting.length) line.setAttribute('disabled', '');
+    const wrap = el('div', 'lsu-place');
+    wrap.append(tray, stage(true));
+    return card('Place your lights', line, wrap);
+  }
+
+  // ── Pick moods ──
+  const MOOD_NOTES = {
+    'mood-welcome': 'Warm and bright as people arrive.',
+    'mood-worship': 'Deep blue, drifting slowly to purple.',
+    'mood-prayer': 'Low and warm. Moving heads stay dark.',
+    'mood-preaching': 'Bright and clear on the speaker.',
+    'mood-off': 'Everything fades out.',
+  };
+
+  function moodsStep() {
+    const made = Logic.hasMoods(cfg());
+    const make = button(made ? 'Remake my moods' : 'Make my moods', 'primary', () => ask('/moods', {}));
+    if (!Logic.placed(cfg()).length) make.setAttribute('disabled', '');
+    const body = el('div', 'lsu-rows');
+    body.appendChild(hint(Logic.placed(cfg()).length
+      ? 'A mood is one click for a moment in the service. Kairo builds each one from the lights you placed: washes get the colour, moving heads aim at the stage.'
+      : 'Put at least one light on the stage first, in Place.'));
+    if (made) {
+      Logic.MOOD_IDS.forEach(id => {
+        const s = cfg().scenes.find(x => x.id === id);
+        const row = el('div', 'lsu-row');
+        const dots = el('span', 'lsu-dots');
+        Logic.placed(cfg()).forEach(f => {
+          const p = Logic.preview(cfg(), id, f.id, false);
+          const d = el('i'); d.style.background = p.on ? p.color : 'transparent'; d.style.opacity = p.on ? String(Math.max(0.3, p.level / 100)) : '1';
+          if (!p.on) d.className = 'off';
+          dots.appendChild(d);
+        });
+        row.append(el('span', 'lsu-name', s.name), dots, el('span', 'lsu-meta', MOOD_NOTES[id] || ''));
+        body.appendChild(row);
+      });
+      body.appendChild(hint('Moods are ordinary looks, so the order of service and slides can call them. Fine-tune any of them in the workspace.'));
+      body.appendChild(button('Open the workspace', 'secondary lsu-link', () => window.KairoLightsStudio?.setMode('workspace')));
+    }
+    return card('Pick your moods', make, body);
+  }
+
+  // ── Try in practice ──
+  function practiceStep() {
+    const st = L().status();
+    const body = el('div', 'lsu-rows');
+    if (!Logic.hasMoods(cfg())) {
+      body.append(hint('Make your moods first.'), button('Go to moods', 'secondary lsu-link', () => go('moods')));
+      return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
+    }
+    body.appendChild(hint(cfg().enabled ? 'Lights are on, so these change the real lights.' : 'Click a mood to see it on the stage. Nothing is sent to your lights.'));
+    const row = el('div', 'lsu-moodbar');
+    Logic.MOOD_IDS.forEach(id => {
+      const s = cfg().scenes.find(x => x.id === id);
+      const on = !st.blackout && st.scene === id;
+      const b = el('button', 'lsu-mood' + (on ? ' on' : ''), s.name);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.addEventListener('click', async () => { tried = true; await L().go(id); redraw(); });
+      row.appendChild(b);
+    });
+    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout)));
+    return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
+  }
+
+  // ── Go live ──
+  const checks = () => {
+    const d = Logic.done(cfg(), tried);
+    return [['Lights added', d.find], ['Lights placed', d.place], ['Moods made', d.moods], ['Tried in practice', d.practice]];
+  };
+
+  async function setLive(on) {
+    cfg().enabled = on;
+    if (!(await keep())) cfg().enabled = !on;
+    redraw();
+  }
+
+  function advanced() {
+    const d = el('details', 'lsu-adv');
+    d.appendChild(el('summary', '', 'Advanced'));
+    const f = (label, ...nodes) => { const g = el('div', 'lsu-field'); g.append(el('label', 'setting-label', label), ...nodes); return g; };
+    const proto = el('select', 'setting-input');
+    (outputs.length ? outputs : [{ id: 'artnet', name: 'Network box' }, { id: 'sacn', name: 'Network box, sACN' }]).filter(o => o.available !== false).forEach(o => proto.appendChild(Object.assign(document.createElement('option'), { value: o.id, textContent: o.name, selected: o.id === cfg().protocol })));
+    proto.addEventListener('change', () => { cfg().protocol = proto.value; if (proto.value === 'artnet' && cfg().address === 'multicast') cfg().address = '255.255.255.255'; keep(); });
+    const addr = el('input', 'setting-input'); addr.value = cfg().address; addr.spellcheck = false; addr.placeholder = '192.168.1.50';
+    addr.addEventListener('change', () => { cfg().address = addr.value.trim(); keep(); });
+    d.append(f('Output', proto), f('Send to', addr), hint('An address such as 192.168.1.50, or 255.255.255.255 to reach every box on this network.'));
+    if (cfg().fixtures.length) {
+      d.appendChild(heading('Addresses'));
+      const head = el('div', 'lsu-addr lsu-cols');
+      ['Light', 'Universe', 'First channel', 'Channels'].forEach(t => head.appendChild(el('span', '', t)));
+      d.appendChild(head);
+      cfg().fixtures.forEach(x => {
+        const r = el('div', 'lsu-addr');
+        const num = (key, max) => { const i = el('input', 'setting-input'); i.type = 'number'; i.min = '1'; i.max = String(max); i.value = x[key]; i.setAttribute('aria-label', `${x.name} ${key === 'universe' ? 'universe' : 'first channel'}`); i.addEventListener('change', () => { x[key] = Number(i.value) || 0; keep(); }); return i; };
+        const size = (typeOf(x) || {}).footprint || ({ dimmer: 1, rgb: 3, rgbw: 4 }[x.kind]) || (x.profile ? x.profile.channels.length : '');
+        r.append(el('span', 'lsu-name', x.name), num('universe', 63999), num('address', 512), el('span', 'lsu-meta', String(size)));
+        d.appendChild(r);
+      });
+      d.appendChild(hint('Two lights can’t share a channel; Kairo picks free ones when you add a light. Change these only to match what is set on the light itself.'));
+    }
+    return d;
+  }
+
+  function liveStep() {
+    const body = el('div', 'lsu-rows');
+    const ready = Logic.placed(cfg()).length > 0;
+    checks().forEach(([label, ok]) => {
+      const r = el('div', 'lsu-check' + (ok ? ' ok' : ''));
+      r.append(el('span', 'lsu-tick', ok ? '✓' : '○'), el('span', '', label));
+      body.appendChild(r);
+    });
+    const boxes = (scan && scan.boxes) || [];
+    if (boxes.length > 1 || (boxes.length === 1 && cfg().address !== boxes[0].ip)) {
+      const sel = el('select', 'setting-input');
+      sel.setAttribute('aria-label', 'Send to');
+      sel.appendChild(Object.assign(document.createElement('option'), { value: '255.255.255.255', textContent: 'Every box on this network', selected: cfg().address === '255.255.255.255' }));
+      boxes.forEach(b => sel.appendChild(Object.assign(document.createElement('option'), { value: b.ip, textContent: b.name || b.ip, selected: cfg().address === b.ip })));
+      sel.addEventListener('change', () => { cfg().address = sel.value; keep(); });
+      const g = el('div', 'lsu-field');
+      g.append(el('label', 'setting-label', 'Send lights to'), sel);
+      body.appendChild(g);
+    }
+    body.appendChild(cfg().enabled
+      ? hint('The lights are on. Moods you click here, or that the order of service calls, change the real lights.', 'lsu-ok')
+      : hint(ready ? 'Going live sends your moods to the lights. You can go back to practice any time.' : 'Place at least one light before going live.'));
+    body.appendChild(advanced());
+    const act = cfg().enabled ? button('Back to practice', 'secondary', () => setLive(false)) : button('Turn lights on', 'primary', () => setLive(true));
+    if (!cfg().enabled && !ready) act.setAttribute('disabled', '');
+    return card('Go live', act, body);
+  }
+
+  // ── The frame ──
+  function card(title, action, ...body) {
+    const c = el('div', 'settings-section lsu-card');
+    const head = el('div', 'settings-section-head');
+    head.appendChild(el('div', 'settings-section-label', title));
+    if (action) head.appendChild(action);
+    c.appendChild(head);
+    c.append(...body);
+    if (message) c.appendChild(el('p', 'setting-hint lsu-warn', message));
+    const foot = el('div', 'lsu-foot');
+    if (step !== Logic.STEPS[0].id) foot.appendChild(button('Back', 'secondary', () => go(Logic.stepBefore(step))));
+    if (step !== Logic.STEPS[Logic.STEPS.length - 1].id) foot.appendChild(button('Next', 'secondary', () => go(Logic.stepAfter(step))));
+    c.appendChild(foot);
+    return c;
+  }
+
+  function go(id) { step = id; message = ''; redraw(); }
+
+  function banner() {
+    const live = cfg().enabled;
+    const b = el('div', 'lsu-banner' + (live ? ' live' : ''));
+    b.setAttribute('role', 'status');
+    b.appendChild(el('span', '', live ? 'Live: the lights are on' : 'Practice: nothing is sent to the lights'));
+    b.appendChild(live ? button('Back to practice', 'secondary', () => setLive(false)) : button('Go live…', 'secondary', () => go('live')));
+    return b;
+  }
+
+  function stepper() {
+    const d = Logic.done(cfg(), tried);
+    const nav = el('nav', 'lsu-steps');
+    nav.setAttribute('aria-label', 'Setup steps');
+    Logic.STEPS.forEach((s, i) => {
+      const b = el('button', 'lsu-step' + (s.id === step ? ' current' : '') + (d[s.id] ? ' done' : ''));
+      b.type = 'button';
+      if (s.id === step) b.setAttribute('aria-current', 'step');
+      b.append(el('span', 'lsu-num', d[s.id] ? '✓' : String(i + 1)), el('span', '', s.name));
+      b.addEventListener('click', () => go(s.id));
+      nav.appendChild(b);
+    });
+    return nav;
+  }
+
+  // The whole guided view; the Lights view calls this on every draw.
+  function view(again) {
+    redraw = again;
+    if (!types.length) loadTypes();
+    if (!step) step = Logic.firstOpen(cfg(), tried);
+    const body = { find: findStep, place: placeStep, moods: moodsStep, practice: practiceStep, live: liveStep }[step]();
+    const root = el('div', 'lsu');
+    root.append(banner(), stepper(), body);
+    return root;
+  }
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .lsu { max-width: 880px; width: 100%; margin: 0 auto; padding: 20px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+    .lsu-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border-md); border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .lsu-banner > span { flex: 1; }
+    .lsu-banner.live { border-color: var(--green); color: var(--green); }
+    .lsu-banner .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
+    .lsu-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+    .lsu-step { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 1px solid var(--border-md); background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+    .lsu-step:hover { background: var(--bg-hover); }
+    .lsu-step.current { border-color: var(--brand); color: var(--text); font-weight: 600; }
+    .lsu-num { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--bg-hover); }
+    .lsu-step.current .lsu-num { background: var(--brand); color: #fff; }
+    .lsu-step.done .lsu-num { background: var(--green); color: #fff; }
+    .lsu-card { gap: 12px; }
+    .lsu-sub { margin-top: 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
+    .lsu-rows { display: flex; flex-direction: column; gap: 8px; }
+    .lsu-row { display: flex; align-items: center; gap: 10px; }
+    .lsu-row .lsu-name { flex: 0 1 200px; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lsu-row .lsu-rename { flex: 0 1 200px; min-width: 0; }
+    .lsu-meta { font-size: 12px; color: var(--text-3); }
+    .lsu-row .lsu-meta { flex: 1; min-width: 0; }
+    .lsu-row .modal-btn { padding: 6px 12px; font-size: var(--fs-xs); }
+    .lsu-box { font-size: 12px; font-weight: 700; color: var(--text-2); margin-top: 4px; }
+    .lsu-done, .lsu-ok { color: var(--green); font-size: 12px; font-weight: 600; margin: 0; }
+    .lsu-warn { color: var(--brand); }
+    .lsu-addall { align-self: flex-start; }
+    .lsu-link { align-self: flex-start; }
+    .lsu-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+    .lsu-kind { display: grid; grid-template-columns: 36px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; padding: 10px; border: 1px solid var(--border-md); border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+    .lsu-kind:hover { background: var(--bg-hover); border-color: var(--brand); }
+    .lsu-kind .lsu-ic { grid-row: 1 / 3; }
+    .lsu-kind-name { font-size: 13px; font-weight: 600; }
+    .lsu-kind-blurb { font-size: 11px; color: var(--text-3); }
+    .lsu-ic { display: inline-flex; width: 32px; height: 32px; flex: none; }
+    .lsu-ic svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--text-2); }
+    .lsu-body { fill: rgba(255,255,255,0.06); }
+    .lsu-lens { fill: var(--tint, transparent); fill-opacity: var(--lvl, 0); stroke: currentColor; }
+    .lsu-pic.on .lsu-lens { stroke: var(--tint); }
+    .lsu-pic { display: inline-flex; border-radius: 50%; }
+    .lsu-pic.on { filter: drop-shadow(0 0 7px var(--tint)); }
+    .lsu-pic.blinking { animation: lsu-blink 0.5s steps(1) infinite; }
+    @keyframes lsu-blink { 50% { opacity: 0.2; } }
+    .lsu-place { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .lsu-tray { display: flex; flex-direction: column; gap: 6px; }
+    .lsu-tray .lsu-sub { margin-top: 0; }
+    .lsu-chip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-md); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: grab; text-align: left; touch-action: none; }
+    .lsu-chip:hover { background: var(--bg-hover); border-color: var(--brand); }
+    .lsu-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lsu-stage { position: relative; aspect-ratio: 16 / 10; width: 100%; border-radius: 10px; background: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px); background-size: 10% 10%; overflow: hidden; }
+    .lsu-stage.over { border-color: var(--brand); }
+    .lsu-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
+    .lsu-edge.back { top: 6px; }
+    .lsu-edge.front { bottom: 6px; padding-top: 4px; border-top: 1px dashed var(--border-md); bottom: 0; padding-bottom: 6px; }
+    .lsu-spot { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; touch-action: none; }
+    .lsu-stage.interactive .lsu-spot { cursor: grab; }
+    .lsu-stage.interactive .lsu-spot:hover, .lsu-spot:focus-visible { border-color: var(--brand); outline: none; }
+    .lsu-spot.lifted { opacity: 0.3; }
+    .lsu-spot-name { font-size: 10px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+    .lsu-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.85; }
+    .lsu-dots { display: flex; gap: 4px; flex: none; }
+    .lsu-dots i { width: 12px; height: 12px; border-radius: 50%; }
+    .lsu-dots i.off { border: 1px solid var(--border-md); }
+    .lsu-row .lsu-dots + .lsu-meta { flex: 1; }
+    .lsu-moodbar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .lsu-mood { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .lsu-mood:hover { background: var(--bg-hover); }
+    .lsu-mood.on { border-color: var(--brand); background: var(--brand); color: #fff; }
+    .lsu-check { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
+    .lsu-check.ok { color: var(--text); }
+    .lsu-tick { width: 18px; text-align: center; color: var(--text-3); }
+    .lsu-check.ok .lsu-tick { color: var(--green); font-weight: 700; }
+    .lsu-field { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+    .lsu-field > .setting-label { width: 120px; margin: 0; flex: none; }
+    .lsu-field .setting-input { flex: 0 1 240px; min-width: 0; }
+    .lsu-adv { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .lsu-adv summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 8px; }
+    .lsu-addr { display: grid; grid-template-columns: minmax(100px, 1fr) 90px 110px 70px; gap: 8px; align-items: center; padding: 4px 0; }
+    .lsu-addr .setting-input { width: 100%; min-width: 0; }
+    .lsu-addr.lsu-cols { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
+    .lsu-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .lsu-foot .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
+    @media (max-width: 760px) { .lsu-place { grid-template-columns: minmax(0, 1fr); } }
+    @media (prefers-reduced-motion: reduce) { .lsu-pic.blinking { animation: none; opacity: 0.5; } }
+  `;
+  document.head.appendChild(style);
+
+  window.KairoLightsSetup = { view, go: (id) => { step = id; } };
+})();

@@ -1,0 +1,98 @@
+// Tests for src/lights_setup_logic.js — the guided lighting setup's rules.
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('./lights_setup_logic.js');
+
+const fx = (id, extra = {}) => ({ id, name: id, kind: 'rgb', universe: 1, address: 1, placed: false, x: 0.5, y: 0.5, ...extra });
+const cfg = (fixtures = [], scenes = [], extra = {}) => ({ enabled: false, fixtures, scenes, ...extra });
+const moods = () => L.MOOD_IDS.map(id => ({ id, name: id, levels: [] }));
+
+test('the five steps run Find, Place, Pick moods, Try in practice, Go live', () => {
+  assert.deepEqual(L.STEPS.map(s => s.name), ['Find', 'Place', 'Pick moods', 'Try in practice', 'Go live']);
+  assert.equal(L.stepAfter('find'), 'place');
+  assert.equal(L.stepAfter('live'), 'live');
+  assert.equal(L.stepBefore('place'), 'find');
+  assert.equal(L.stepBefore('find'), 'find');
+});
+
+test('a step is done when its work is', () => {
+  assert.deepEqual(L.done(cfg(), false), { find: false, place: false, moods: false, practice: false, live: false });
+  const some = cfg([fx('a'), fx('b', { placed: true })]);
+  assert.deepEqual(L.done(some, false), { find: true, place: false, moods: false, practice: false, live: false });
+  const all = cfg([fx('a', { placed: true })], moods(), { enabled: true });
+  assert.deepEqual(L.done(all, true), { find: true, place: true, moods: true, practice: true, live: true });
+  assert.equal(L.done(cfg([fx('a', { placed: true })], moods().slice(1)), false).moods, false, 'a missing mood means they are not made');
+});
+
+test('coming back opens the first step that is not done', () => {
+  assert.equal(L.firstOpen(cfg(), false), 'find');
+  assert.equal(L.firstOpen(cfg([fx('a')]), false), 'place');
+  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })]), false), 'moods');
+  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })], moods()), false), 'practice');
+  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })], moods(), { enabled: true }), true), 'live');
+});
+
+test('the preview shows the look’s colour and level, and nothing when a light is out', () => {
+  const c = cfg([fx('w'), fx('x')], [{ id: 's', levels: [{ fixture: 'w', level: 60, color: '#5b5bff' }, { fixture: 'x', level: 0, color: '#ffffff' }] }]);
+  assert.deepEqual(L.preview(c, 's', 'w', false), { on: true, color: '#5b5bff', level: 60 });
+  assert.equal(L.preview(c, 's', 'x', false).on, false, 'level 0 is out');
+  assert.equal(L.preview(c, 's', 'nobody', false).on, false, 'not in the look is out');
+  assert.equal(L.preview(c, 's', 'w', true).on, false, 'blackout puts everything out');
+  assert.equal(L.preview(c, null, 'w', false).on, false, 'no look up yet');
+  assert.equal(L.preview(c, 'gone', 'w', false).on, false);
+});
+
+test('a pointer over the stage becomes a place from 0 to 1; outside it is nothing', () => {
+  const rect = { left: 100, top: 50, width: 400, height: 200 };
+  assert.deepEqual(L.placeFromPoint(rect, 300, 150), { x: 0.5, y: 0.5 });
+  assert.deepEqual(L.placeFromPoint(rect, 100, 50), { x: 0, y: 0 });
+  assert.deepEqual(L.placeFromPoint(rect, 500, 250), { x: 1, y: 1 });
+  assert.equal(L.placeFromPoint(rect, 99, 150), null);
+  assert.equal(L.placeFromPoint(rect, 300, 251), null);
+  assert.equal(L.placeFromPoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), null);
+  assert.equal(L.placeFromPoint(null, 1, 1), null);
+});
+
+test('"Line them up" spreads the lights not on the stage evenly in one row', () => {
+  const c = cfg([fx('a'), fx('b', { placed: true }), fx('c'), fx('d')]);
+  const row = L.lineUp(c);
+  assert.deepEqual(row.map(r => r.id), ['a', 'c', 'd']);
+  assert.deepEqual(row.map(r => Math.round(r.x * 100)), [25, 50, 75]);
+  assert.ok(row.every(r => r.y === row[0].y));
+  assert.deepEqual(L.lineUp(cfg([fx('a', { placed: true })])), []);
+});
+
+test('arrow keys move a light a little and stay on the stage', () => {
+  assert.deepEqual(L.nudge({ x: 0.5, y: 0.5 }, 'ArrowRight'), { x: 0.53, y: 0.5 });
+  assert.deepEqual(L.nudge({ x: 0.01, y: 0.99 }, 'ArrowLeft'), { x: 0, y: 0.99 });
+  assert.deepEqual(L.nudge({ x: 0.5, y: 0.99 }, 'ArrowDown'), { x: 0.5, y: 1 });
+  assert.equal(L.nudge({ x: 0.5, y: 0.5 }, 'Enter'), null);
+});
+
+test('a scan’s answer is put in plain words', () => {
+  assert.equal(L.scanWords([]).tone, 'none');
+  assert.match(L.scanWords([]).text, /add your lights by hand/i);
+  const silent = [{ name: 'Stage box', ip: '10.0.0.2', lists_lights: false, lights: [], universes: [1] }];
+  assert.match(L.scanWords(silent).text, /Stage box.*can.t list its lights/);
+  const listing = [{ name: 'Stage box', ip: '10.0.0.2', lists_lights: true, lights: [{}, {}], universes: [1] }];
+  assert.deepEqual(L.scanWords(listing), { tone: 'found', text: 'Found Stage box. 2 lights listed.' });
+  assert.match(L.scanWords([...silent, ...listing]).text, /Found 2 boxes/);
+  for (const b of [[], silent, listing]) assert.doesNotMatch(L.scanWords(b).text, /universe|channel|dmx|rdm/i);
+});
+
+test('hand-picked lights go where the one box listens, when there is only one place', () => {
+  assert.equal(L.boxUniverse([{ universes: [3] }, { universes: [3] }]), 3);
+  assert.equal(L.boxUniverse([{ universes: [1, 2] }]), null);
+  assert.equal(L.boxUniverse([]), null);
+});
+
+test('a found light is named by its label, else its model, and known once added', () => {
+  assert.equal(L.foundName({ label: 'Left wash', model: 'Par' }), 'Left wash');
+  assert.equal(L.foundName({ label: '', model: 'Par 3ch' }), 'Par 3ch');
+  assert.equal(L.foundName({ label: '', model: '' }), 'Light');
+  assert.equal(L.foundName({ label: 'x'.repeat(60) }).length, 40);
+  const light = { uid: '4a50:00000001', node: '10.0.0.2' };
+  assert.equal(L.isAdded(cfg([fx('a', { rdm: { uid: '4a50:00000001', node: '10.0.0.2' } })]), light), true);
+  assert.equal(L.isAdded(cfg([fx('a')]), light), false);
+});

@@ -1,0 +1,106 @@
+// KAIRO — the guided lighting setup's rules, with no page in them so they can be tested in Node.
+//
+// The steps and when each counts as done, where a light is drawn for a look (the Practice preview,
+// which sends nothing), how a drag on the stage becomes a place, and how a scan's answer is put in
+// words. lights_setup.js draws with these.
+
+(function (root) {
+  'use strict';
+
+  const STEPS = [
+    { id: 'find', name: 'Find' },
+    { id: 'place', name: 'Place' },
+    { id: 'moods', name: 'Pick moods' },
+    { id: 'practice', name: 'Try in practice' },
+    { id: 'live', name: 'Go live' },
+  ];
+  // The moods the server makes (kairo-lighting setup.rs), in the order they are listed.
+  const MOOD_IDS = ['mood-welcome', 'mood-worship', 'mood-prayer', 'mood-preaching', 'mood-off'];
+
+  const placed = (cfg) => cfg.fixtures.filter(f => f.placed);
+  const unplaced = (cfg) => cfg.fixtures.filter(f => !f.placed);
+  const hasMoods = (cfg) => MOOD_IDS.every(id => cfg.scenes.some(s => s.id === id));
+
+  // Which steps are done. Practice is done once a mood has been tried; Go live once sending is on.
+  function done(cfg, tried) {
+    const n = cfg.fixtures.length;
+    return {
+      find: n > 0,
+      place: n > 0 && unplaced(cfg).length === 0,
+      moods: hasMoods(cfg),
+      practice: !!tried,
+      live: !!cfg.enabled,
+    };
+  }
+
+  // The step to open on: the first that isn't done, so a volunteer coming back carries on.
+  function firstOpen(cfg, tried) {
+    const d = done(cfg, tried);
+    return (STEPS.find(s => !d[s.id]) || STEPS[STEPS.length - 1]).id;
+  }
+
+  const stepAfter = (id) => (STEPS[STEPS.findIndex(s => s.id === id) + 1] || STEPS[STEPS.length - 1]).id;
+  const stepBefore = (id) => (STEPS[STEPS.findIndex(s => s.id === id) - 1] || STEPS[0]).id;
+
+  // What a light shows for the look that is up: its colour and how bright, or nothing when it is out
+  // (not in the look, blackout, or no look yet). A slow fade shows its first colour.
+  function preview(cfg, sceneId, fixtureId, blackout) {
+    const out = { on: false, color: '#ffffff', level: 0 };
+    if (blackout || !sceneId) return out;
+    const scene = cfg.scenes.find(s => s.id === sceneId);
+    const lv = scene && scene.levels.find(l => l.fixture === fixtureId);
+    if (!lv || !(lv.level > 0)) return out;
+    return { on: true, color: lv.color || '#ffffff', level: Math.max(0, Math.min(100, lv.level)) };
+  }
+
+  const unit = (v) => Math.max(0, Math.min(1, v));
+
+  // A pointer at (clientX, clientY) over a stage box `rect` → a place from 0 to 1, or null outside it.
+  function placeFromPoint(rect, clientX, clientY) {
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+    if (clientX < rect.left || clientX > rect.left + rect.width || clientY < rect.top || clientY > rect.top + rect.height) return null;
+    return { x: unit((clientX - rect.left) / rect.width), y: unit((clientY - rect.top) / rect.height) };
+  }
+
+  // Where unplaced lights go when "Line them up" is pressed: one row, evenly spread, near the back.
+  function lineUp(cfg) {
+    const list = unplaced(cfg);
+    return list.map((f, i) => ({ id: f.id, x: (i + 1) / (list.length + 1), y: 0.22 }));
+  }
+
+  // One step of an arrow key, as a fraction of the stage.
+  const NUDGE = 0.03;
+  function nudge(place, key) {
+    const d = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[key];
+    return d ? { x: unit(place.x + d[0]), y: unit(place.y + d[1]) } : null;
+  }
+
+  // What a scan found, in a line or two. `boxes` is the server's answer.
+  function scanWords(boxes) {
+    if (!boxes.length) return { tone: 'none', text: 'No lighting boxes answered. Add your lights by hand below.' };
+    const names = boxes.map(b => b.name || b.ip);
+    const lights = boxes.reduce((n, b) => n + b.lights.length, 0);
+    const listing = boxes.some(b => b.lists_lights);
+    const head = `Found ${boxes.length === 1 ? names[0] : `${boxes.length} boxes`}.`;
+    if (lights) return { tone: 'found', text: `${head} ${lights} light${lights === 1 ? '' : 's'} listed.` };
+    return { tone: 'boxes', text: listing ? `${head} No lights are listed yet. Add them by hand below.` : `${head} It can’t list its lights, so add them by hand below.` };
+  }
+
+  // The first universe the found boxes send out on, to put hand-picked lights where the box listens.
+  function boxUniverse(boxes) {
+    const all = [...new Set(boxes.flatMap(b => b.universes || []))];
+    return all.length === 1 ? all[0] : null;
+  }
+
+  // A found light's name for the list: its own label, else its model, else its kind.
+  function foundName(light) {
+    return (light.label || light.model || 'Light').trim().slice(0, 40);
+  }
+
+  // Is a found light already in the setup?
+  const isAdded = (cfg, light) => cfg.fixtures.some(f => f.rdm && f.rdm.uid === light.uid && f.rdm.node === light.node);
+
+  const api = { STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.KairoLightsSetupLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);

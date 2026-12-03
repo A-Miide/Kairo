@@ -20,6 +20,7 @@
   const EFFECTS = [['still', 'Still'], ['drift', 'Slow fade'], ['pulse', 'Pulse']];
   const NO_GROUP = 'Lights';
 
+  let mode = null; // 'guide' (the guided setup) or 'workspace'; chosen when it opens
   let lookId = null;
   let picked = new Set();
   let overlay = null;
@@ -305,6 +306,25 @@
     return bar;
   }
 
+  // Guided setup (for someone new to lights) or the workspace (for someone who knows them).
+  function modeBar() {
+    const bar = el('div', 'ls-modebar');
+    const seg = el('div', 'ls-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'View');
+    [['guide', 'Guided setup'], ['workspace', 'Workspace']].forEach(([k, label]) => {
+      const b = button(label, 'ls-seg-btn' + (mode === k ? ' on' : ''), () => setMode(k));
+      b.setAttribute('aria-pressed', mode === k ? 'true' : 'false');
+      seg.appendChild(b);
+    });
+    bar.appendChild(seg);
+    return bar;
+  }
+  function setMode(m) {
+    mode = m;
+    render();
+  }
+
   function render() {
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && document.activeElement.matches('input[type=text], input:not([type]), input[type=number]')) return; // typing: keep the field
@@ -313,6 +333,12 @@
     const s = look();
     const panel = overlay.querySelector('.ls-panel');
     panel.innerHTML = '';
+    if (mode === 'guide') {
+      const wrap = el('div', 'ls-guide');
+      wrap.appendChild(window.KairoLightsSetup.view(render));
+      panel.append(modeBar(), wrap);
+      return;
+    }
     // Three columns, like Theme Studio: looks on the left, the stage in the middle, the picked lights' and
     // the look's settings on the right.
     const body = el('div', 'ls-body');
@@ -321,7 +347,7 @@
     if (s) { center.appendChild(stage(s)); props.appendChild(controls(s)); }
     else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     body.append(looksColumn(), center, props);
-    panel.append(liveStrip(), header(s), body);
+    panel.append(modeBar(), liveStrip(), header(s), body);
     if (!cfg().enabled) panel.appendChild(el('p', 'ls-off', 'Lighting is off, so nothing reaches the lights. Turn on Send lighting in Settings → Lighting.'));
   }
 
@@ -332,8 +358,10 @@
   }
 
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
-  function open() {
-    if (overlay) return;
+  // `view` picks the guided setup or the workspace; left out, someone with no lights yet gets the guide.
+  function open(view) {
+    if (overlay) { if (view) setMode(view); return; }
+    mode = view || (cfg().fixtures.length ? 'workspace' : 'guide');
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -363,6 +391,8 @@
   style.textContent = `
     .ls-overlay { position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); display: flex; }
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
+    .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
     .ls-livebar { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
     .ls-live-looks { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; }
     .ls-live-look { flex: none; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -434,5 +464,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLightsStudio = { open, close: close$, render, onStatus };
+  window.KairoLightsStudio = { open, close: close$, render, onStatus, setMode };
 })();
