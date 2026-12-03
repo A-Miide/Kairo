@@ -176,6 +176,22 @@ first good frame, label 5), `kairo_lighting::capture::look_from_levels` (turns 5
 - Debug builds have a stand-in desk: set the output to a USB adapter on the port `kairo-test-desk` and Capture
   answers with a canned frame (blue, orange, one single-colour light at 200).
 
+### Chases (looks one after another)
+
+Audit of what was there: the effects (Still, Slow fade, Pulse, Wave, Chase, Breathe, Sparkle) all run inside one look.
+The existing "Chase" effect steps through the lights of a look, it never moves from one look to the next. So a chase
+of looks is new.
+
+- A chase is an ordered list of steps; each step is a look, how long to fade in to it, and how long to stay on it.
+  "Start again at the end" loops it; without that it stops on the last look.
+- Start, Stop and Next (tap to step now) are in the Lights step of setup and in the workspace. A chase works in
+  practice too: the stage preview follows it and nothing is sent.
+- Any other call of a look (a slide, a segment, a button, MIDI) stops a running chase, so a chase never fights
+  the rest of Kairo. The chase does not survive a restart; it starts only when asked.
+- Limits (checked by `Config::validate`): 20 chases, 32 steps each, stay up to 600 s, fade up to 60 s, every step
+  naming a look that exists. Deleting a look removes its steps.
+- The pure logic is `kairo-lighting/src/chase.rs` (`Player`: start, stop, tap, tick); the server ticks it in `run()`.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.
@@ -189,9 +205,10 @@ All checked by `Config::validate` before anything is kept.
 | `POST /api/lighting/blink` | `{fixture, on?}`. |
 | `GET /api/lighting/usb` | `{adapters: [{port, name, family}], current}`: USB adapters seen. |
 | `POST /api/lighting/capture` | `{name}` saves what the desk shows, as a look. Returns `{..., scene}`. |
+| `POST /api/lighting/chase` | `{id, action: start\|stop\|tap}` runs a chase from `config.chases`. |
 | `POST /api/lighting/usb/use` | `{port, family?, universe?}` sends the lights through that adapter. |
 
-### What is not tested on real hardware
+### Untested on real hardware
 
 There is no lighting hardware in the test setup. Discovery is tested against a stand-in box written in the tests
 (`lighting_discovery.rs`) that answers a poll, and optionally RDM, as the specifications describe; packet layouts
@@ -204,6 +221,12 @@ are held by byte-level tests. Not tried on a real box or light:
 - The moving-head kinds. Their channel orders are common layouts, not any one product's, and their starting aim
   (pan 0.25 to 0.75, tilt 0.30 to 0.70 across the stage) is a guess; a head may point somewhere else until its
   aim is set in the workspace's data. Treat head moods as unverified.
+- USB adapters, both families (open and Enttec-compatible pro): the break timing (especially on Windows), driver
+  names in the Find step, the refresh rates, and receiving on a pro adapter. Only byte-level tests and a fake port.
+- Imported fixture definitions from real Open Fixture Library files and zips of the whole library.
+- MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
+- Learn from my desk with a real desk and adapter.
+- Chases timing over a long run on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).
 
 ## The workspace and the patch
@@ -248,7 +271,7 @@ Saved: `settings.lighting` (the setup, looks, `sections` and `swatches`), `item.
 ### Not done
 
 - A slide's scene is keyed by its position, so reordering a deck's slides doesn't move it.
-- A look is a full look (no tracking); effects are the two above, not a chase engine.
+- A look is a full look (no tracking); effects are the ones above, and chases of looks are in "Chases".
 - Section looks are the same for every song; a song's own slides can still call their own look.
 - Tested with a packet listener, a stand-in box and byte-exact unit tests, not with real lighting hardware (see "What is not tested on real hardware").
 - Console cues (MIDI, OSC) as an output kind are not built.

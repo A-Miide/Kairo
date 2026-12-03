@@ -22,6 +22,7 @@ use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use kairo_lighting::rdm::Uid;
+use kairo_lighting::chase::Player;
 use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Engine, Fader, FaderTarget, Protocol, RdmRef};
 use serde_json::{json, Map, Value};
 use tokio::net::UdpSocket;
@@ -40,6 +41,8 @@ static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 static STATUS: Mutex<Status> = Mutex::new(Status { sent: 0, error: None, cue_error: None, dirty: true, announce: false });
 /// The control being waited for, and when it started waiting: set by `Learn`, cleared by the next fader move.
 static LEARN: Mutex<Option<(FaderTarget, Instant)>> = Mutex::new(None);
+/// The chase being run, if any.
+static CHASE: Mutex<Option<(String, Player)>> = Mutex::new(None);
 static HANDLE: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
 /// How long a Learn waits for a fader to be moved.
 const LEARN_FOR: Duration = Duration::from_secs(20);
@@ -89,6 +92,7 @@ fn snapshot() -> Value {
                 "faders": e.config().faders,
                 "gains": { "lights": lights, "scenes": scenes },
                 "learning": learning,
+                "chase": chase_status(),
             }
         })
     })
@@ -182,6 +186,7 @@ pub async fn run(app: Shared) {
         if with_status(|s| std::mem::take(&mut s.announce)) {
             announce(&app);
         }
+        step_chase(&app, dt).await;
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
             let was = e.fading();
@@ -266,6 +271,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/fader/learn", post(fader_learn))
         .route("/api/lighting/fader/clear", post(fader_clear))
         .route("/api/lighting/capture", post(capture))
+        .route("/api/lighting/chase", post(chase))
         .route("/api/lighting/usb", get(usb_list))
         .route("/api/lighting/usb/use", post(usb_use));
     // A stand-in for a fader controller, for trying Learn without one. Debug builds only.
@@ -301,6 +307,14 @@ async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::respons
 /// Calls a look and sends its cue to the lighting program: from the page, or from an order-of-service
 /// segment starting. The error is a look that isn't there.
 pub async fn call(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
+    // Anyone else calling a look takes over from a running chase.
+    if with_chase(|c| c.take().is_some_and(|(_, p)| p.running())) {
+        announce(app);
+    }
+    call_look(app, id, fade).await
+}
+
+async fn call_look(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
     let (cue, cfg) = with_engine(|e| e.go(id, fade).map(|c| (c, e.config().clone())))?;
     mark_dirty();
     with_status(|s| s.cue_error = None);
@@ -567,6 +581,80 @@ async fn fader_clear(State(app): State<Shared>, Json(body): Json<Value>) -> axum
     let mut cfg = with_engine(|e| e.config().clone());
     cfg.faders.retain(|f| f.target != target);
     keep(&app, cfg).await
+}
+
+// ── Chases ───────────────────────────────────────────────────────────────
+
+fn with_chase<T>(f: impl FnOnce(&mut Option<(String, Player)>) -> T) -> T {
+    f(&mut crate::util::lock(&CHASE))
+}
+
+fn chase_status() -> Value {
+    with_chase(|c| match c {
+        Some((id, p)) => json!({ "id": id, "index": p.index(), "running": p.running() }),
+        None => Value::Null,
+    })
+}
+
+/// Moves the running chase on by `dt` seconds and calls the look when a step comes up.
+async fn step_chase(app: &Shared, dt: f32) {
+    let due = with_chase(|c| {
+        let (id, player) = c.as_mut()?;
+        if !player.running() { return None; }
+        let chase = with_engine(|e| e.config().chases.iter().find(|x| &x.id == id).cloned())?;
+        let was = player.running();
+        let step = player.tick(dt, &chase).and_then(|i| chase.steps.get(i).cloned());
+        // A chase that ran out (not looping) has stopped: tell the page.
+        Some((step, was && !player.running()))
+    });
+    let Some((step, ended)) = due else { return };
+    if let Some(s) = step {
+        let _ = call_look(app, &s.scene, Some(s.fade)).await;
+    }
+    if ended {
+        announce(app);
+    }
+}
+
+/// `{id, action}`: `start` a chase from its first look, `stop` it where it is, or `tap` to step to the next
+/// look (a tap starts a stopped chase). The chase's looks are called like any other, so Practice sends nothing.
+async fn chase(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let (Some(id), Some(action)) = (body.get("id").and_then(Value::as_str), body.get("action").and_then(Value::as_str)) else { return bad_request("Say which chase and what to do.") };
+    let Some(chase) = with_engine(|e| e.config().chases.iter().find(|c| c.id == id).cloned()) else { return not_found("That chase isn't there any more.") };
+    let step = match action {
+        "start" => with_chase(|c| {
+            let mut p = Player::default();
+            let s = p.start(&chase);
+            *c = Some((chase.id.clone(), p));
+            s
+        }),
+        "tap" => with_chase(|c| {
+            let mut p = match c.take() {
+                Some((cid, p)) if cid == chase.id => p,
+                _ => Player::default(),
+            };
+            let s = p.tap(&chase);
+            *c = Some((chase.id.clone(), p));
+            s
+        }),
+        "stop" => {
+            with_chase(|c| {
+                if let Some((cid, p)) = c.as_mut() {
+                    if *cid == chase.id { p.stop(); }
+                }
+            });
+            None
+        }
+        _ => return bad_request("A chase can be started, stopped or tapped."),
+    };
+    if let Some(s) = step.and_then(|i| chase.steps.get(i)) {
+        if let Err(e) = call_look(&app, &s.scene, Some(s.fade)).await {
+            return not_found(e);
+        }
+    }
+    announce(&app);
+    Json(snapshot()).into_response()
 }
 
 // ── Learn from my desk ───────────────────────────────────────────────────

@@ -411,6 +411,59 @@
     return card('Pick your moods', make, body);
   }
 
+  // ── Chases ──
+  const chaseCall = (id, action) => L().api('/chase', { id, action }).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
+  const newChaseId = () => `chase-${Math.random().toString(16).slice(2, 10)}`;
+  const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0));
+
+  function chasesBlock() {
+    const st = L().status();
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Chases'));
+    wrap.appendChild(hint('A chase goes through your moods one after another. Choose each mood, how long to stay on it and how long to fade in. It works in practice too.'));
+    (cfg().chases || []).forEach(ch => {
+      const box = el('div', 'lsu-rows lsu-chase');
+      const head = el('div', 'lsu-row');
+      const name = el('input', 'setting-input lsu-rename');
+      name.value = ch.name; name.maxLength = 40; name.setAttribute('aria-label', 'Chase name');
+      name.addEventListener('change', () => { ch.name = name.value.trim() || ch.name; keep(); });
+      const running = st.chase && st.chase.id === ch.id && st.chase.running;
+      head.append(name, el('span', 'lsu-meta', Logic.chaseWords(ch, st)),
+        running ? button('Stop', 'secondary', () => chaseCall(ch.id, 'stop')) : button('Start', 'primary', () => chaseCall(ch.id, 'start')),
+        button('Next', 'secondary', () => chaseCall(ch.id, 'tap'), 'Goes to the next mood now'));
+      box.appendChild(head);
+      ch.steps.forEach((step, i) => {
+        const row = el('div', 'lsu-row');
+        const sel = el('select', 'setting-input');
+        sel.setAttribute('aria-label', `Step ${i + 1} mood`);
+        cfg().scenes.forEach(s => sel.appendChild(Object.assign(document.createElement('option'), { value: s.id, textContent: s.name, selected: s.id === step.scene })));
+        sel.addEventListener('change', () => { step.scene = sel.value; keep(); });
+        const field = (key, label, max) => {
+          const i2 = el('input', 'setting-input lsu-secs'); i2.type = 'number'; i2.min = '0'; i2.max = String(max); i2.step = '0.5'; i2.value = step[key];
+          i2.setAttribute('aria-label', `Step ${i + 1} ${label}, seconds`);
+          i2.addEventListener('change', () => { step[key] = num(i2.value, max); keep(); });
+          return [el('span', 'lsu-meta lsu-unit', label), i2];
+        };
+        row.append(sel, ...field('hold', 'Stay', 600), ...field('fade', 'Fade', 60), button('Remove', 'secondary', () => { ch.steps.splice(i, 1); keep(); }));
+        box.appendChild(row);
+      });
+      const foot = el('div', 'lsu-row');
+      const add = button('Add a mood', 'secondary', () => { ch.steps.push({ scene: cfg().scenes[0].id, hold: 8, fade: 3 }); keep(); });
+      if (!cfg().scenes.length || ch.steps.length >= 32) add.setAttribute('disabled', '');
+      const loop = el('label', 'lsu-loop');
+      const box2 = el('input'); box2.type = 'checkbox'; box2.checked = !!ch.loop;
+      box2.addEventListener('change', () => { ch.loop = box2.checked; keep(); });
+      loop.append(box2, document.createTextNode(' Start again at the end'));
+      foot.append(add, loop, button('Delete chase', 'secondary', () => { cfg().chases = cfg().chases.filter(x => x.id !== ch.id); keep(); }));
+      box.appendChild(foot);
+      wrap.appendChild(box);
+    });
+    const make = button('New chase', 'secondary', () => { (cfg().chases = cfg().chases || []).push(Logic.newChase(cfg(), newChaseId())); keep(); });
+    if (!cfg().scenes.length || (cfg().chases || []).length >= 20) make.setAttribute('disabled', '');
+    wrap.appendChild(make);
+    return wrap;
+  }
+
   // ── Physical sliders ──
   const learn = (target) => L().api('/fader/learn', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
   const clearFader = (target) => L().api('/fader/clear', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
@@ -495,7 +548,7 @@
       b.addEventListener('click', async () => { tried = true; await L().go(id); redraw(); });
       row.appendChild(b);
     });
-    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains)), slidersBlock());
+    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains)), chasesBlock(), slidersBlock());
     return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
   }
 
@@ -693,6 +746,10 @@
     .lsu-spot.lifted { opacity: 0.3; }
     .lsu-spot-name { font-size: 10px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
     .lsu-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.85; }
+    .lsu-chase { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+    .lsu-secs { width: 70px; flex: none; }
+    .lsu-unit { flex: none !important; }
+    .lsu-loop { font-size: 12px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; flex: 1; }
     .lsu-dots { display: flex; gap: 4px; flex: none; }
     .lsu-dots i { width: 12px; height: 12px; border-radius: 50%; }
     .lsu-dots i.off { border: 1px solid var(--border-md); }

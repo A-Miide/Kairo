@@ -299,6 +299,9 @@
           const m = Object.assign({}, cfg().sections);
           Object.keys(m).forEach(k => { if (m[k] === s.id) delete m[k]; });
           cfg().sections = m;
+          // Chase steps and sliders that used this look go with it.
+          (cfg().chases || []).forEach(c => { c.steps = c.steps.filter(x => x.scene !== s.id); });
+          cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === s.id));
           lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
           save(); render();
         }));

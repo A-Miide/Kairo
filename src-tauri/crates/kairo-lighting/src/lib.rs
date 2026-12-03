@@ -7,6 +7,7 @@
 pub mod artnet;
 pub mod capture;
 pub mod catalog;
+pub mod chase;
 pub mod discovery;
 pub mod engine;
 pub mod model;
@@ -20,6 +21,7 @@ pub mod usb;
 pub use engine::Engine;
 pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel, UsbOutput};
 pub use model::{Fader, FaderTarget};
+pub use chase::Chase;
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

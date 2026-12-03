@@ -152,7 +152,25 @@
     return '';
   }
 
-  const api = { deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  // A new chase over the looks there are: the moods in order when they exist, else the first looks.
+  function newChase(cfg, id) {
+    const n = (cfg.chases || []).length + 1;
+    const ids = hasMoods(cfg) ? MOOD_IDS.filter(m => m !== 'mood-off') : cfg.scenes.map(s => s.id);
+    return { id, name: `Chase ${n}`, loop: true, steps: ids.slice(0, 4).map(scene => ({ scene, hold: 8, fade: 3 })) };
+  }
+
+  // The chase's state in a few words: "Step 2 of 4", "Stopped", "Finished".
+  function chaseWords(chase, status) {
+    const s = status && status.chase;
+    if (!s || s.id !== chase.id) return 'Stopped';
+    if (s.running) return `Step ${s.index + 1} of ${chase.steps.length}`;
+    return 'Stopped';
+  }
+
+  // How long one trip round a chase takes, in seconds.
+  const chaseLength = (chase) => chase.steps.reduce((t, x) => t + (Number(x.hold) || 0) + (Number(x.fade) || 0), 0);
+
+  const api = { newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

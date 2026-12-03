@@ -164,8 +164,8 @@ impl Profile {
             [a, b, ..] => [*a, *b],
             _ => return None,
         };
-        let between = |v: f32, va: f32, vb: f32, oa: f32, ob: f32| (vb - va).abs() >= 1e-3 && (ob - oa).abs() >= 1e-3;
-        if !between(pan, a.pan, b.pan, a.x, b.x) || !between(tilt, a.tilt, b.tilt, a.y, b.y) { return None; }
+        let apart = |va: f32, vb: f32, oa: f32, ob: f32| (vb - va).abs() >= 1e-3 && (ob - oa).abs() >= 1e-3;
+        if !apart(a.pan, b.pan, a.x, b.x) || !apart(a.tilt, b.tilt, a.y, b.y) { return None; }
         let x = a.x + (pan - a.pan) / (b.pan - a.pan) * (b.x - a.x);
         let y = a.y + (tilt - a.tilt) / (b.tilt - a.tilt) * (b.y - a.y);
         Some([x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)])
@@ -355,6 +355,9 @@ pub struct Config {
     /// MIDI faders assigned to lights and looks.
     #[serde(default)]
     pub faders: Vec<Fader>,
+    /// Chases: ordered lists of looks.
+    #[serde(default)]
+    pub chases: Vec<crate::chase::Chase>,
 }
 
 fn broadcast() -> String {
@@ -369,7 +372,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![] }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], chases: vec![] }
     }
 }
 
@@ -488,6 +491,12 @@ impl Config {
         for (section, scene) in &self.sections {
             if section.trim().is_empty() || section.chars().count() > 40 { return Err("A song section's name is empty or too long.".into()); }
             if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
+        }
+        if self.chases.len() > crate::chase::MAX_CHASES { return Err(format!("At most {} chases.", crate::chase::MAX_CHASES)); }
+        let mut chase_ids = HashSet::new();
+        for c in &self.chases {
+            if !chase_ids.insert(c.id.as_str()) { return Err("A chase has a repeated id.".into()); }
+            crate::chase::validate(c, |id| scene_ids.contains(id))?;
         }
         if self.faders.len() > MAX_FADERS { return Err(format!("At most {MAX_FADERS} faders.")); }
         let mut sources = HashSet::new();

@@ -150,3 +150,24 @@ test('learning from the desk says in one line why it can not be done', () => {
   assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'open' } }), 'This adapter can only send, not listen. A Pro-type adapter can.');
   assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'pro' } }), '');
 });
+
+test('a new chase runs through the moods, leaving Off out', () => {
+  const c = cfg([], moods());
+  const ch = L.newChase(c, 'chase-1');
+  assert.deepEqual(ch.steps.map(x => x.scene), ['mood-welcome', 'mood-worship', 'mood-prayer', 'mood-preaching']);
+  assert.equal(ch.name, 'Chase 1');
+  assert.equal(ch.loop, true);
+  const two = L.newChase(cfg([], [{ id: 'a', name: 'A', levels: [] }, { id: 'b', name: 'B', levels: [] }], { chases: [{}] }), 'x');
+  assert.deepEqual(two.steps.map(x => x.scene), ['a', 'b']);
+  assert.equal(two.name, 'Chase 2');
+  assert.deepEqual(L.newChase(cfg(), 'y').steps, []);
+});
+
+test('a chase says where it is and how long it takes', () => {
+  const ch = { id: 'c', steps: [{ hold: 8, fade: 3 }, { hold: 2, fade: 0 }, { hold: 'x', fade: 1 }] };
+  assert.equal(L.chaseWords(ch, { chase: { id: 'c', index: 1, running: true } }), 'Step 2 of 3');
+  assert.equal(L.chaseWords(ch, { chase: { id: 'c', index: 2, running: false } }), 'Stopped');
+  assert.equal(L.chaseWords(ch, { chase: { id: 'other', index: 0, running: true } }), 'Stopped');
+  assert.equal(L.chaseWords(ch, {}), 'Stopped');
+  assert.equal(L.chaseLength(ch), 14);
+});
