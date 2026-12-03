@@ -354,6 +354,8 @@ function handleServerMessage(msg) {
       window.KairoOverlayPanel?.setItems(msg.items);
       break;
 
+    case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
+
     case 'remote': // OSC remote control (server osc.rs)
       window.runRemoteAction?.(msg.action);
       break;
