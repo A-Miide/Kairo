@@ -1319,6 +1319,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
                     <span>Integrations</span>
                 </button>
+                <button class="settings-nav-item" data-pane="linked">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="8" height="6" rx="1"/><rect x="14" y="14" width="8" height="6" rx="1"/><path d="M6 10v3a2 2 0 0 0 2 2h6"/></svg>
+                    <span>Linked PCs</span>
+                </button>
                 <button class="settings-nav-item" data-pane="macros">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h7M4 18h10"/><path d="M17 9l4 3-4 3z"/></svg>
                     <span>Macros</span>
@@ -1820,6 +1824,13 @@
                     <div id="midi-out-cues"></div>
                     <p class="setting-hint">Right-click a slide or an item in the service and choose MIDI. An item&rsquo;s cue is sent once when it goes live (start its tracks); a slide&rsquo;s cue each time that slide goes live.</p>
                 </div>
+            </section>
+
+            <section class="settings-pane" data-pane="linked">
+                <!-- ── LINKED PCs ── (link.js, kairo-server link/, docs/LINKED_PCS.md)
+                     One PC is the director and goes live. Workers prepare things for it and never put
+                     anything on screen. Drawn by link.js from /api/link/status. -->
+                <div id="link-root"></div>
             </section>
 
             <section class="settings-pane" data-pane="macros">
@@ -2933,6 +2944,7 @@
     <script src="guide_track.js"></script>
     <script src="midi_settings.js"></script>
     <script src="midi_out.js"></script>
+    <script src="link.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>
