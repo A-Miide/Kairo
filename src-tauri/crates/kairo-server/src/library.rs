@@ -507,6 +507,12 @@ impl Segments {
         items.iter().map(|s| self.with_trigger(s)).collect()
     }
 
+    /// One segment, with its timer. (`start_segment` reads its look from it.)
+    pub fn get(&self, id: &str) -> Option<Value> {
+        let seg = crate::util::lock(&self.items).iter().find(|s| s["id"] == id).cloned()?;
+        Some(self.with_trigger(&seg))
+    }
+
     pub fn update(&self, id: &str, r: &Value) -> Option<Value> {
         let mut items = crate::util::lock(&self.items);
         let s = items.iter_mut().find(|s| s["id"] == id)?;
