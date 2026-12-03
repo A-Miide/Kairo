@@ -518,8 +518,8 @@
     .ls-props .ls-bar .ls-label { flex: none; }
     .ls-bar .modal-btn { padding-left: 12px; padding-right: 12px; }
     .modal-btn.ls-is-live { background: var(--green); border-color: var(--green); color: #fff; }
-    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; }
-    .ls-body-empty { grid-template-columns: 260px minmax(0, 1fr); }
+    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; }
+    .ls-body-empty { grid-template-columns: 300px minmax(0, 1fr); }
     .ls-col { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
     .ls-head { display: flex; align-items: center; justify-content: space-between; }
     .ls-title { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); }
@@ -590,7 +590,7 @@
     .ls-off { position: absolute; top: 52px; left: 12px; max-width: calc(100% - 24px); margin: 0; padding: 5px 10px; border-radius: 8px; background: rgba(20,20,22,0.9); border: 1px solid var(--border-md); font-size: 12px; color: var(--brand); z-index: 2; }
     .ls-empty { margin: 40px auto; }
     @media (max-width: 1100px) {
-      .ls-body { grid-template-columns: 200px minmax(0, 1fr) 290px; }
+      .ls-body { grid-template-columns: 220px minmax(0, 1fr) 290px; }
       .ls-master { width: 80px; }
       .ls-pick .setting-input { width: 110px; }
       .ls-livebar { padding: 8px 12px; gap: 8px; }
