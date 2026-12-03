@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::{fixture_values, head_values, steady_channels, Config, Direction, EffectKind, FixtureKind, LightCue};
+use crate::model::{fixture_values, head_values, level_channels, steady_channels, Config, Direction, EffectKind, FixtureKind, LightCue};
 use crate::CHANNELS;
 
 type Universe = [f32; CHANNELS];
@@ -40,11 +40,15 @@ pub struct Engine {
     scene: Option<String>,
     blackout: bool,
     master: f32,
+    /// Levels set by physical faders, 0.0 to 1.0, by light id and by look id. Not saved; a light or look
+    /// with none is at 1.0. A look's gain applies while that look is the one up.
+    light_gain: BTreeMap<String, f32>,
+    scene_gain: BTreeMap<String, f32>,
 }
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0 }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new() }
     }
 }
 
@@ -74,6 +78,11 @@ impl Engine {
         self.effect = Default::default();
         self.elapsed = 0.0;
         self.duration = 0.0;
+        // Faders keep their levels across an edit, for lights and looks that still have a fader. One whose
+        // fader was taken off goes back to full (nothing could bring it up again).
+        let faders = &self.cfg.faders;
+        self.light_gain.retain(|id, _| faders.iter().any(|f| matches!(&f.target, crate::model::FaderTarget::Light { id: t } if t == id)));
+        self.scene_gain.retain(|id, _| faders.iter().any(|f| matches!(&f.target, crate::model::FaderTarget::Scene { id: t } if t == id)));
         if let Some(id) = live {
             let _ = self.go(&id, Some(0.0));
         }
@@ -120,6 +129,41 @@ impl Engine {
             }
         };
         Ok(())
+    }
+
+    /// A fader moved: sets one light's level (0.0 to 1.0). The error is a light that isn't there.
+    pub fn set_light_gain(&mut self, id: &str, gain: f32) -> Result<(), String> {
+        if !self.cfg.fixtures.iter().any(|f| f.id == id) { return Err("That light isn't there any more.".into()); }
+        self.light_gain.insert(id.to_string(), unit(gain));
+        Ok(())
+    }
+
+    /// A fader moved: sets a look's master level (0.0 to 1.0), applied while that look is up.
+    pub fn set_scene_gain(&mut self, id: &str, gain: f32) -> Result<(), String> {
+        if !self.cfg.scenes.iter().any(|s| s.id == id) { return Err("That look isn't there any more.".into()); }
+        self.scene_gain.insert(id.to_string(), unit(gain));
+        Ok(())
+    }
+
+    /// The levels faders have set: by light id and by look id, as percentages.
+    pub fn gains(&self) -> (BTreeMap<String, u8>, BTreeMap<String, u8>) {
+        let pct = |m: &BTreeMap<String, f32>| m.iter().map(|(k, v)| (k.clone(), (v * 100.0).round() as u8)).collect();
+        (pct(&self.light_gain), pct(&self.scene_gain))
+    }
+
+    /// What multiplies each channel of universe `u` (up to `top`): a light's fader and the live look's.
+    fn channel_gains(&self, u: u16, top: usize) -> Vec<f32> {
+        let mut g = vec![1.0f32; top];
+        let scene = self.scene.as_ref().and_then(|s| self.scene_gain.get(s)).copied().unwrap_or(1.0);
+        if scene >= 1.0 && self.light_gain.is_empty() { return g; }
+        for f in self.cfg.fixtures.iter().filter(|f| f.universe == u) {
+            let k = self.light_gain.get(&f.id).copied().unwrap_or(1.0) * scene;
+            if k >= 1.0 { continue; }
+            for c in level_channels(f) {
+                if let Some(slot) = g.get_mut(f.address as usize - 1 + c) { *slot = k; }
+            }
+        }
+        g
     }
 
     pub fn master(&self) -> f32 {
@@ -302,10 +346,11 @@ impl Engine {
             .map(|(u, ch)| {
                 let top = self.cfg.fixtures.iter().filter(|f| f.universe == *u).map(|f| f.address as usize - 1 + f.channel_count()).max().unwrap_or(CHANNELS);
                 let (alt, owner) = (self.alt.get(u), self.owner.get(u));
+                let gains = self.channel_gains(*u, top);
                 let mut out: Vec<u8> = ch[..top].iter().enumerate().map(|(i, v)| {
                     let e = owner.and_then(|o| usize::try_from(o[i]).ok()).and_then(|n| amounts.get(n)).copied().unwrap_or(0.0);
                     let v = alt.map_or(*v, |a| v + (a[i] - v) * e);
-                    (v * k).round().clamp(0.0, 255.0) as u8
+                    (v * k * gains[i]).round().clamp(0.0, 255.0) as u8
                 }).collect();
                 if let Some((_, a, values)) = self.blink_values().as_ref().filter(|b| b.0 == *u && !self.blackout) {
                     out.resize(out.len().max(a + values.len()), 0);
@@ -321,6 +366,10 @@ impl Engine {
             })
             .collect()
     }
+}
+
+fn unit(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 }
 }
 
 #[cfg(test)]
@@ -417,6 +466,57 @@ mod tests {
         assert_eq!(e.master(), 1.0);
         e.set_master(7.0);
         assert_eq!(e.master(), 1.0);
+    }
+
+    #[test]
+    fn a_light_fader_scales_only_that_light_and_a_look_fader_the_look_that_is_up() {
+        let mut e = engine();
+        e.go("red", Some(0.0)).unwrap();
+        e.set_light_gain("wash", 0.5).unwrap();
+        assert_eq!(frame(&e, 1), vec![128, 0, 0], "the wash is at half");
+        assert_eq!(frame(&e, 2)[9], 128, "the spot (50%) is untouched");
+        e.set_scene_gain("red", 0.5).unwrap();
+        assert_eq!(frame(&e, 1)[0], 64, "the look's fader multiplies the light's");
+        assert_eq!(frame(&e, 2)[9], 64);
+        e.go("dark", Some(0.0)).unwrap();
+        e.go("red", Some(0.0)).unwrap();
+        assert_eq!(frame(&e, 1)[0], 64, "faders stay where they were when the look is called again");
+        assert_eq!(e.gains().0.get("wash"), Some(&50));
+        assert!(e.set_light_gain("nobody", 1.0).is_err());
+        e.set_light_gain("wash", f32::NAN).unwrap();
+        assert_eq!(e.gains().0.get("wash"), Some(&100), "nonsense counts as full");
+    }
+
+    #[test]
+    fn a_fader_on_a_head_scales_its_dimmer_not_its_aim_or_held_values() {
+        use crate::model::{Profile, Role};
+        let mut e = Engine::default();
+        let head = Fixture { id: "h".into(), name: "H".into(), kind: FixtureKind::Moving, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, model: String::new(), placed: false, rdm: None,
+            profile: Some(Profile { channels: vec![Role::Pan, Role::Dimmer, Role::Red, Role::None], aim: vec![], hold: vec![0, 0, 0, 40] }) };
+        e.set_config(Config { fixtures: vec![head], scenes: vec![Scene { id: "s".into(), name: "S".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "h".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }], ..Config::default() });
+        e.go("s", Some(0.0)).unwrap();
+        e.set_light_gain("h", 0.5).unwrap();
+        assert_eq!(frame(&e, 1), vec![128, 128, 255, 40], "pan stays, dimmer halves, colour stays with a dimmer, the held value stays");
+    }
+
+    #[test]
+    fn editing_the_setup_keeps_fader_levels_and_taking_a_fader_off_puts_its_level_back_to_full() {
+        use crate::model::{Fader, FaderTarget};
+        let mut e = engine();
+        let mut c = e.config().clone();
+        c.faders = vec![Fader { channel: 1, controller: 1, target: FaderTarget::Light { id: "wash".into() } }, Fader { channel: 1, controller: 2, target: FaderTarget::Scene { id: "red".into() } }];
+        e.set_config(c);
+        e.set_light_gain("wash", 0.3).unwrap();
+        e.set_scene_gain("red", 0.4).unwrap();
+        let mut c = e.config().clone();
+        c.fixtures.retain(|f| f.id != "spot");
+        e.set_config(c);
+        assert_eq!(e.gains().0.len() + e.gains().1.len(), 2, "an edit elsewhere keeps both");
+        let mut c = e.config().clone();
+        c.faders.remove(0);
+        e.set_config(c);
+        assert_eq!(e.gains().0.len(), 0, "the light lost its fader: back to full");
+        assert_eq!(e.gains().1.len(), 1);
     }
 
     fn with_effect(kind: EffectKind, period: f32) -> Engine {

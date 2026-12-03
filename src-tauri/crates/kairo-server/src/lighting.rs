@@ -22,7 +22,7 @@ use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use kairo_lighting::rdm::Uid;
-use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Engine, Protocol, RdmRef};
+use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Engine, Fader, FaderTarget, Protocol, RdmRef};
 use serde_json::{json, Map, Value};
 use tokio::net::UdpSocket;
 
@@ -37,7 +37,12 @@ const KEEP_ALIVE: Duration = Duration::from_secs(1);
 const SOURCE_NAME: &str = "Kairo";
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
-static STATUS: Mutex<Status> = Mutex::new(Status { sent: 0, error: None, cue_error: None, dirty: true });
+static STATUS: Mutex<Status> = Mutex::new(Status { sent: 0, error: None, cue_error: None, dirty: true, announce: false });
+/// The control being waited for, and when it started waiting: set by `Learn`, cleared by the next fader move.
+static LEARN: Mutex<Option<(FaderTarget, Instant)>> = Mutex::new(None);
+static HANDLE: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
+/// How long a Learn waits for a fader to be moved.
+const LEARN_FOR: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug)]
 struct Status {
@@ -46,6 +51,8 @@ struct Status {
     cue_error: Option<String>,
     /// Set when something changed, so the next step sends at once.
     dirty: bool,
+    /// Set when a fader moved: the page is told at the next step (so a fast fader doesn't flood it).
+    announce: bool,
 }
 
 fn with_engine<T>(f: impl FnOnce(&mut Engine) -> T) -> T {
@@ -64,7 +71,9 @@ fn mark_dirty() {
 /// What the page shows: the setup and what is happening now.
 fn snapshot() -> Value {
     let s = with_status(|s| s.clone());
+    let learning = learning();
     with_engine(|e| {
+        let (lights, scenes) = e.gains();
         json!({
             "config": e.config(),
             "status": {
@@ -77,6 +86,9 @@ fn snapshot() -> Value {
                 "sent": s.sent,
                 "error": s.error,
                 "cueError": s.cue_error,
+                "faders": e.config().faders,
+                "gains": { "lights": lights, "scenes": scenes },
+                "learning": learning,
             }
         })
     })
@@ -157,6 +169,7 @@ impl Sender {
 
 /// Runs for the life of the server: steps the fades and sends.
 pub async fn run(app: Shared) {
+    let _ = HANDLE.set(tokio::runtime::Handle::current());
     let mut sender: Option<Sender> = None;
     let mut had_usb = false;
     let mut last_send = Instant::now() - KEEP_ALIVE;
@@ -166,6 +179,9 @@ pub async fn run(app: Shared) {
         let dt = last_step.elapsed().as_secs_f32();
         last_step = Instant::now();
         let bpm = crate::midi::bpm().map(|b| b as f32);
+        if with_status(|s| std::mem::take(&mut s.announce)) {
+            announce(&app);
+        }
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
             let was = e.fading();
@@ -235,7 +251,7 @@ fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
 // ── Routes ───────────────────────────────────────────────────────────────
 
 pub fn router() -> Router<Shared> {
-    Router::new()
+    let r = Router::new()
         .route("/api/lighting", get(|| async { Json(snapshot()) }))
         .route("/api/lighting/config", post(set_config))
         .route("/api/lighting/go", post(go))
@@ -247,8 +263,21 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/moods", post(moods))
         .route("/api/lighting/discover", post(discover))
         .route("/api/lighting/blink", post(blink))
+        .route("/api/lighting/fader/learn", post(fader_learn))
+        .route("/api/lighting/fader/clear", post(fader_clear))
         .route("/api/lighting/usb", get(usb_list))
-        .route("/api/lighting/usb/use", post(usb_use))
+        .route("/api/lighting/usb/use", post(usb_use));
+    // A stand-in for a fader controller, for trying Learn without one. Debug builds only.
+    #[cfg(debug_assertions)]
+    let r = r.route("/api/lighting/fader/test-input", post(fader_test_input));
+    r
+}
+
+#[cfg(debug_assertions)]
+async fn fader_test_input(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
+    let n = |k: &str| body.get(k).and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()).unwrap_or(0);
+    on_control(&app, n("channel"), n("controller"), n("value"));
+    Json(json!({ "ok": true }))
 }
 
 async fn set_config(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
@@ -446,6 +475,99 @@ async fn blink(State(app): State<Shared>, Json(body): Json<Value>) -> axum::resp
     Json(snapshot()).into_response()
 }
 
+// ── MIDI faders ──────────────────────────────────────────────────────────
+
+/// The control being learned, while there is one and it has not timed out.
+fn learning() -> Option<FaderTarget> {
+    let mut g = crate::util::lock(&LEARN);
+    if g.as_ref().is_some_and(|(_, t)| t.elapsed() > LEARN_FOR) {
+        *g = None;
+    }
+    g.as_ref().map(|(t, _)| t.clone())
+}
+
+/// True when the MIDI input should be open for faders: some are mapped, or one is being learned.
+pub fn wants_midi() -> bool {
+    learning().is_some() || with_engine(|e| !e.config().faders.is_empty())
+}
+
+/// What a control change does. A control being learned is given to the light or look waiting for it;
+/// otherwise a mapped fader moves its target. Faders work the same in Practice and live: they set levels,
+/// and whether anything is sent is still `enabled`'s decision (`outgoing`).
+pub fn on_control(app: &Shared, channel: u8, controller: u8, value: u8) {
+    if let Some(target) = learning() {
+        *crate::util::lock(&LEARN) = None;
+        let mut cfg = with_engine(|e| e.config().clone());
+        if learn_into(&mut cfg, target, channel, controller).is_err() {
+            return announce(app);
+        }
+        if let Some(h) = HANDLE.get() {
+            let app = app.clone();
+            h.spawn(async move {
+                keep(&app, cfg).await;
+            });
+        }
+        return;
+    }
+    if with_engine(|e| move_fader(e, channel, controller, value)) {
+        with_status(|s| {
+            s.dirty = true;
+            s.announce = true;
+        });
+    }
+}
+
+/// Gives the control that was moved to `target`, if the setup stays valid.
+fn learn_into(cfg: &mut Config, target: FaderTarget, channel: u8, controller: u8) -> Result<(), String> {
+    let mut next = cfg.clone();
+    next.assign_fader(Fader { channel, controller, target })?;
+    next.validate()?;
+    *cfg = next;
+    Ok(())
+}
+
+/// Moves what a control is mapped to. True when it was mapped.
+fn move_fader(e: &mut Engine, channel: u8, controller: u8, value: u8) -> bool {
+    let Some(target) = e.config().faders.iter().find(|f| f.channel == channel && f.controller == controller).map(|f| f.target.clone()) else { return false };
+    let gain = f32::from(value.min(127)) / 127.0;
+    match &target {
+        FaderTarget::Light { id } => e.set_light_gain(id, gain),
+        FaderTarget::Scene { id } => e.set_scene_gain(id, gain),
+    }
+    .is_ok()
+}
+
+/// `{kind, id}`: waits for the next fader move and gives it to that light or look. Asking again for
+/// another target changes what is waited for; `{cancel: true}` stops waiting.
+async fn fader_learn(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if body.get("cancel").and_then(Value::as_bool) == Some(true) {
+        *crate::util::lock(&LEARN) = None;
+        announce(&app);
+        return Json(snapshot()).into_response();
+    }
+    let Ok(target) = serde_json::from_value::<FaderTarget>(body) else { return bad_request("Say which light or look.") };
+    let there = with_engine(|e| match &target {
+        FaderTarget::Light { id } => e.config().fixtures.iter().any(|f| &f.id == id),
+        FaderTarget::Scene { id } => e.config().scenes.iter().any(|s| &s.id == id),
+    });
+    if !there {
+        return not_found("That light or look isn't there any more.");
+    }
+    *crate::util::lock(&LEARN) = Some((target, Instant::now()));
+    crate::midi::wake();
+    announce(&app);
+    Json(snapshot()).into_response()
+}
+
+/// `{kind, id}`: takes the fader off that light or look.
+async fn fader_clear(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    let Ok(target) = serde_json::from_value::<FaderTarget>(body) else { return bad_request("Say which light or look.") };
+    let mut cfg = with_engine(|e| e.config().clone());
+    cfg.faders.retain(|f| f.target != target);
+    keep(&app, cfg).await
+}
+
 /// The USB adapters on this computer and the one in use now.
 async fn usb_list() -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -637,6 +759,41 @@ mod tests {
             let mut t = c.clone();
             assert!(apply_add(&mut t, &bad, "fx-a").is_err(), "{bad} should be refused");
         }
+    }
+
+    #[test]
+    fn a_learned_control_is_kept_and_a_moved_one_sets_its_target() {
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        learn_into(&mut c, FaderTarget::Light { id: "wash".into() }, 1, 21).unwrap();
+        learn_into(&mut c, FaderTarget::Scene { id: "a".into() }, 1, 22).unwrap();
+        assert_eq!(c.faders.len(), 2);
+        assert!(learn_into(&mut c, FaderTarget::Light { id: "gone".into() }, 1, 23).is_err(), "a light that isn't there is refused");
+        assert_eq!(c.faders.len(), 2, "and nothing changed");
+        learn_into(&mut c, FaderTarget::Scene { id: "a".into() }, 1, 30).unwrap();
+        assert_eq!(c.faders.iter().filter(|f| matches!(f.target, FaderTarget::Scene { .. })).count(), 1, "a look has one fader: moving it to another control replaces the first");
+        let mut e = Engine::default();
+        e.set_config(c);
+        e.go("a", Some(0.0)).unwrap();
+        assert!(move_fader(&mut e, 1, 21, 127));
+        assert_eq!(e.frames()[0].1[..3], [0, 128, 255]);
+        assert!(move_fader(&mut e, 1, 21, 0));
+        assert_eq!(e.frames()[0].1[..3], [0, 0, 0], "the light's fader at the bottom puts it out");
+        assert!(!move_fader(&mut e, 2, 21, 64), "another MIDI channel is a different control");
+        assert!(move_fader(&mut e, 1, 30, 64));
+        assert_eq!(e.gains().1.get("a"), Some(&50));
+    }
+
+    #[test]
+    fn faders_move_levels_in_practice_but_nothing_is_sent() {
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        c.enabled = false;
+        learn_into(&mut c, FaderTarget::Light { id: "wash".into() }, 1, 21).unwrap();
+        let mut e = Engine::default();
+        e.set_config(c);
+        e.go("a", Some(0.0)).unwrap();
+        assert!(move_fader(&mut e, 1, 21, 64));
+        assert_eq!(e.gains().0.get("wash"), Some(&50), "the stage picture can show it");
+        assert!(outgoing(&e).is_empty(), "a fader doesn't turn sending on");
     }
 
     #[test]

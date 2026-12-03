@@ -44,14 +44,23 @@
 
   // What a light shows for the look that is up: its colour and how bright, or nothing when it is out
   // (not in the look, blackout, or no look yet). A slow fade shows its first colour.
-  function preview(cfg, sceneId, fixtureId, blackout) {
+  // `gains` (optional) is what physical faders have set: { lights: {id: percent}, scenes: {id: percent} }.
+  function preview(cfg, sceneId, fixtureId, blackout, gains) {
     const out = { on: false, color: '#ffffff', level: 0 };
     if (blackout || !sceneId) return out;
     const scene = cfg.scenes.find(s => s.id === sceneId);
     const lv = scene && scene.levels.find(l => l.fixture === fixtureId);
     if (!lv || !(lv.level > 0)) return out;
-    return { on: true, color: lv.color || '#ffffff', level: Math.max(0, Math.min(100, lv.level)) };
+    const g = gains || {};
+    const part = (m, id) => (m && Number.isFinite(m[id]) ? m[id] / 100 : 1);
+    const level = Math.max(0, Math.min(100, lv.level)) * part(g.lights, fixtureId) * part(g.scenes, sceneId);
+    return { on: level > 0, color: lv.color || '#ffffff', level };
   }
+
+  // The fader (a control change) set to a light or look, if there is one.
+  const faderFor = (cfg, kind, id) => (cfg.faders || []).find(f => f.target.kind === kind && f.target.id === id) || null;
+  // "Slider 7"; the controller's number, which is how it is printed on most controllers.
+  const faderLabel = (f) => `Slider ${f.controller}`;
 
   const unit = (v) => Math.max(0, Math.min(1, v));
 
@@ -136,7 +145,7 @@
   // A mode's label in the picker: its name, as the library wrote it.
   const modeLabel = (m) => m.name;
 
-  const api = { libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  const api = { faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

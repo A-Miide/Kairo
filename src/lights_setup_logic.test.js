@@ -126,3 +126,20 @@ test('a chosen set of files is sorted into zips, light files and the rest', () =
   assert.deepEqual(L.batches([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(L.batches([], 2), []);
 });
+
+test('the preview follows what physical faders have set', () => {
+  const c = cfg([fx('w')], [{ id: 's', levels: [{ fixture: 'w', level: 80, color: '#ff0000' }] }]);
+  assert.equal(L.preview(c, 's', 'w', false, { lights: { w: 50 } }).level, 40);
+  assert.equal(L.preview(c, 's', 'w', false, { lights: { w: 50 }, scenes: { s: 50 } }).level, 20, 'the light’s and the look’s faders multiply');
+  assert.equal(L.preview(c, 's', 'w', false, { lights: { w: 0 } }).on, false, 'a fader at the bottom puts the light out');
+  assert.equal(L.preview(c, 's', 'w', false, { lights: { other: 10 } }).level, 80, 'a fader on another light changes nothing');
+  assert.equal(L.preview(c, 's', 'w', false).level, 80);
+});
+
+test('a light or look knows which fader it has', () => {
+  const c = cfg([], [], { faders: [{ channel: 1, controller: 7, target: { kind: 'light', id: 'a' } }, { channel: 1, controller: 8, target: { kind: 'scene', id: 'a' } }] });
+  assert.equal(L.faderLabel(L.faderFor(c, 'light', 'a')), 'Slider 7');
+  assert.equal(L.faderFor(c, 'scene', 'a').controller, 8);
+  assert.equal(L.faderFor(c, 'light', 'b'), null);
+  assert.equal(L.faderFor(cfg(), 'light', 'a'), null);
+});

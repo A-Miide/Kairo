@@ -58,6 +58,8 @@ pub enum Msg {
     /// A note on. Velocity 0 still parses as this (it means note off to many devices); callers decide.
     NoteOn { channel: u8, note: u8, velocity: u8 },
     Program { channel: u8, number: u8 },
+    /// A control change: a fader or knob (`controller` 0 to 127, `value` 0 to 127).
+    Control { channel: u8, controller: u8, value: u8 },
     Clock,
     Start,
     Continue,
@@ -72,6 +74,10 @@ pub fn parse(bytes: &[u8]) -> Msg {
     match status {
         0x90..=0x9F => match (data(1), data(2)) {
             (Some(note), Some(velocity)) => Msg::NoteOn { channel, note, velocity },
+            _ => Msg::Other,
+        },
+        0xB0..=0xBF => match (data(1), data(2)) {
+            (Some(controller), Some(value)) => Msg::Control { channel, controller, value },
             _ => Msg::Other,
         },
         0xC0..=0xCF => data(1).map_or(Msg::Other, |number| Msg::Program { channel, number }),
@@ -266,7 +272,9 @@ mod tests {
         assert_eq!(parse(&[0x90, 60]), Msg::Other);
         assert_eq!(parse(&[0xC0]), Msg::Other);
         assert_eq!(parse(&[0x80, 60, 0]), Msg::Other);
-        assert_eq!(parse(&[0xB0, 7, 100]), Msg::Other);
+        assert_eq!(parse(&[0xB2, 7, 100]), Msg::Control { channel: 3, controller: 7, value: 100 });
+        assert_eq!(parse(&[0xB0, 7]), Msg::Other);
+        assert_eq!(parse(&[0xB0, 0xFF, 0xFF]), Msg::Control { channel: 1, controller: 127, value: 127 }, "data bytes are 7 bits");
         assert_eq!(parse(&[0xFE]), Msg::Other);
     }
 

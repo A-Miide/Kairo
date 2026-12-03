@@ -332,11 +332,14 @@
     if (!lookId && cfg().scenes.length) lookId = cfg().scenes[0].id;
     const s = look();
     const panel = overlay.querySelector('.ls-panel');
+    const kept = panel.querySelector('.ls-guide');
+    const scrolled = kept ? kept.scrollTop : 0;
     panel.innerHTML = '';
     if (mode === 'guide') {
       const wrap = el('div', 'ls-guide');
       wrap.appendChild(window.KairoLightsSetup.view(render));
       panel.append(modeBar(), wrap);
+      wrap.scrollTop = scrolled; // a redraw keeps the place on the page
       return;
     }
     // Three columns, like Theme Studio: looks on the left, the stage in the middle, the picked lights' and

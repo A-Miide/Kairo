@@ -134,6 +134,27 @@ the definitions: the library's zip, a folder of its `.json` files, or single fil
   `.json` members are unpacked), `POST /api/lighting/add-light {library, mode, name?, universe?}`.
 - **Limits.** Files over 1 MB are skipped; bodies up to 64 MB.
 
+### Physical sliders (MIDI faders)
+
+*Try in practice*, *Physical sliders*. A MIDI controller with sliders (control changes) sets the level of a light or
+the master level of a mood (any look). Click **Learn** on a mood or a light, move a slider, and that slider is
+assigned (`POST /api/lighting/fader/learn {kind, id}`; it waits 20 s, `{cancel: true}` stops; `.../fader/clear {kind, id}`).
+The mapping is saved in the setup (`faders`: MIDI channel, controller number, target) and checked by `Config::validate`
+(a light or look that exists, no control or target twice). Code: `Config::assign_fader`, `Engine::set_light_gain`
+and `set_scene_gain`, `lighting::on_control` (fed by `midi.rs`, which now also parses control changes).
+
+- A slider scales only the level channels (a head's dimmer, or its colours if it has no dimmer; never pan, tilt,
+  shutter or held values). A look's slider applies while that look is up and multiplies the light's own.
+- Levels set by sliders are not saved; they start at full. Taking a slider off puts its light or look back to full.
+  Levels are sent to the page (`status.gains`), so the stage picture in Practice follows the sliders.
+- **Does not fight Practice or live.** A slider only changes levels. Whether anything is sent is still the one
+  setting (`enabled`); with Practice on a moved slider sends nothing (a test holds this). Sliders do not
+  turn lights on, change the look, or touch blackout or the master.
+- The MIDI input is opened while any slider is mapped or one is being learned (Settings → Integrations → MIDI's
+  "listen to" choice still picks the input). A slider's first move jumps the level to where the slider is.
+- Trying Learn with no controller: debug builds have `POST /api/lighting/fader/test-input {channel, controller, value}`,
+  a stand-in controller.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.

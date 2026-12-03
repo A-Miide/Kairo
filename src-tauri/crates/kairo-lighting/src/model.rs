@@ -30,6 +30,26 @@ pub enum Protocol {
     Usb,
 }
 
+/// What a physical fader sets: one light's level, or the master level of a look (a mood).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum FaderTarget {
+    Light { id: String },
+    Scene { id: String },
+}
+
+/// A fader on a MIDI controller (a control change on `channel`, number `controller`) and what it sets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fader {
+    /// 1 to 16.
+    pub channel: u8,
+    /// 0 to 127.
+    pub controller: u8,
+    pub target: FaderTarget,
+}
+
+pub const MAX_FADERS: usize = 64;
+
 /// The USB DMX adapter lights are sent to when the protocol is `Usb`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsbOutput {
@@ -316,6 +336,9 @@ pub struct Config {
     pub swatches: Vec<String>,
     #[serde(default)]
     pub usb: UsbOutput,
+    /// MIDI faders assigned to lights and looks.
+    #[serde(default)]
+    pub faders: Vec<Fader>,
 }
 
 fn broadcast() -> String {
@@ -330,7 +353,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default() }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![] }
     }
 }
 
@@ -347,6 +370,15 @@ pub fn parse_color(s: &str) -> Option<[u8; 3]> {
 }
 
 impl Config {
+    /// Gives a fader a job. Any fader on the same control, or already on the same light or look, is replaced.
+    /// Returns an error when there is no room.
+    pub fn assign_fader(&mut self, fader: Fader) -> Result<(), String> {
+        self.faders.retain(|f| (f.channel, f.controller) != (fader.channel, fader.controller) && f.target != fader.target);
+        if self.faders.len() >= MAX_FADERS { return Err(format!("At most {MAX_FADERS} faders.")); }
+        self.faders.push(fader);
+        Ok(())
+    }
+
     /// The destination for a unicast or broadcast send, or `None` for multicast.
     pub fn destination(&self) -> Option<Ipv4Addr> {
         self.address.trim().parse().ok()
@@ -441,6 +473,18 @@ impl Config {
             if section.trim().is_empty() || section.chars().count() > 40 { return Err("A song section's name is empty or too long.".into()); }
             if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
         }
+        if self.faders.len() > MAX_FADERS { return Err(format!("At most {MAX_FADERS} faders.")); }
+        let mut sources = HashSet::new();
+        let mut targets = HashSet::new();
+        for fd in &self.faders {
+            if !(1..=16).contains(&fd.channel) || fd.controller > 127 { return Err("A fader's number isn't valid.".into()); }
+            let ok = match &fd.target {
+                FaderTarget::Light { id } => ids.contains(id.as_str()),
+                FaderTarget::Scene { id } => scene_ids.contains(id.as_str()),
+            };
+            if !ok { return Err("A fader is set to a light or look that isn't there any more.".into()); }
+            if !sources.insert((fd.channel, fd.controller)) || !targets.insert(fd.target.clone()) { return Err("A fader or what it sets appears twice.".into()); }
+        }
         if self.swatches.len() > MAX_SWATCHES { return Err(format!("At most {MAX_SWATCHES} colours.")); }
         if self.swatches.iter().any(|c| parse_color(c).is_none()) { return Err("A colour isn't in the form #rrggbb.".into()); }
         Ok(())
@@ -499,6 +543,22 @@ pub fn head_values(p: &Profile, level: u8, color: &str, pan: f32, tilt: f32) -> 
     }).collect()
 }
 
+/// The channels (offsets from the fixture's first) a fader's level scales: all of a fixed kind's; for a
+/// profile, its dimmer (or, with no dimmer, its colours). Never pan, tilt, a shutter or a held value.
+pub fn level_channels(f: &Fixture) -> Vec<usize> {
+    match f.profile.as_ref().filter(|_| f.kind == FixtureKind::Moving) {
+        None => (0..f.channel_count()).collect(),
+        Some(p) => {
+            let has_dimmer = p.channels.contains(&Role::Dimmer);
+            p.channels.iter().enumerate().filter(|(_, r)| match r {
+                Role::Dimmer => true,
+                Role::Red | Role::Green | Role::Blue | Role::White => !has_dimmer,
+                _ => false,
+            }).map(|(i, _)| i).collect()
+        }
+    }
+}
+
 /// The channels (offsets from the fixture's first) an effect leaves be: where a head points, and its
 /// shutter (half-open is a strobe on most heads).
 pub fn steady_channels(f: &Fixture) -> Vec<usize> {
@@ -550,6 +610,40 @@ mod tests {
         assert_eq!(back.protocol, Protocol::Usb);
         let old: Config = serde_json::from_str("{\"protocol\":\"artnet\"}").unwrap();
         assert_eq!(old.usb, UsbOutput::default(), "a setup saved before adapters existed still loads");
+    }
+
+    #[test]
+    fn assigning_a_fader_replaces_one_on_the_same_control_or_the_same_target() {
+        let mut c = config();
+        let light = |id: &str| FaderTarget::Light { id: id.into() };
+        c.assign_fader(Fader { channel: 1, controller: 7, target: light("wash") }).unwrap();
+        c.assign_fader(Fader { channel: 1, controller: 8, target: light("spot") }).unwrap();
+        c.assign_fader(Fader { channel: 1, controller: 7, target: light("spot") }).unwrap();
+        assert_eq!(c.faders, vec![Fader { channel: 1, controller: 7, target: light("spot") }], "the control and the light each had one; both are replaced");
+        assert_eq!(c.validate(), Ok(()));
+    }
+
+    #[test]
+    fn faders_must_point_at_something_and_not_repeat() {
+        let mut c = config();
+        let fader = |channel, controller, target| Fader { channel, controller, target };
+        let light = |id: &str| FaderTarget::Light { id: id.into() };
+        c.faders = vec![fader(1, 7, light("wash")), fader(1, 8, FaderTarget::Scene { id: "worship".into() })];
+        assert_eq!(c.validate(), Ok(()));
+        for (bad, why) in [
+            (vec![fader(0, 7, light("wash"))], "channel 0"),
+            (vec![fader(17, 7, light("wash"))], "channel 17"),
+            (vec![fader(1, 128, light("wash"))], "controller 128"),
+            (vec![fader(1, 7, light("gone"))], "no such light"),
+            (vec![fader(1, 7, FaderTarget::Scene { id: "gone".into() })], "no such look"),
+            (vec![fader(1, 7, light("wash")), fader(1, 7, light("spot"))], "one fader twice"),
+            (vec![fader(1, 7, light("wash")), fader(1, 8, light("wash"))], "one light on two faders"),
+        ] {
+            c.faders = bad;
+            assert!(c.validate().is_err(), "{why} should be refused");
+        }
+        let json = serde_json::to_string(&Fader { channel: 2, controller: 3, target: light("wash") }).unwrap();
+        assert_eq!(json, r#"{"channel":2,"controller":3,"target":{"kind":"light","id":"wash"}}"#);
     }
 
     #[test]

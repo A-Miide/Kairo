@@ -99,8 +99,12 @@
   async function loadLibrary(q) {
     libQuery = q === undefined ? libQuery : q;
     const r = await L().api(`/library?q=${encodeURIComponent(libQuery)}`);
-    if (r.ok) { library = r.data; redraw(); }
+    if (!r.ok) return;
+    library = r.data;
+    // While the search box is being typed in, only the list changes (a redraw would take the field away).
+    if (libResults && libResults.isConnected) fillResults(libResults); else redraw();
   }
+  let libResults = null;
 
   const readText = (f) => f.text();
   async function importFiles(files) {
@@ -130,6 +134,20 @@
   let libNote = '';
   let libMode = {};           // library id -> chosen setting index
 
+  function fillResults(box) {
+    box.innerHTML = '';
+    (library.results || []).forEach(d => {
+      const r = el('div', 'lsu-row');
+      const sel = el('select', 'setting-input');
+      sel.setAttribute('aria-label', `${d.name} setting`);
+      d.modes.forEach((m, i) => sel.appendChild(Object.assign(document.createElement('option'), { value: String(i), textContent: Logic.modeLabel(m), selected: String(libMode[d.id] || 0) === String(i) })));
+      sel.addEventListener('change', () => { libMode[d.id] = Number(sel.value); });
+      r.append(el('span', 'lsu-name', `${d.maker ? d.maker + ' ' : ''}${d.name}`), sel, button('Add', 'secondary', () => ask('/add-light', Object.assign({ library: d.id, mode: libMode[d.id] || 0 }, universeHint() ? { universe: universeHint() } : {}))));
+      box.appendChild(r);
+    });
+    if (!(library.results || []).length) box.appendChild(hint('No light matches that.'));
+  }
+
   function libraryBlock() {
     if (!library) loadLibrary('');
     const wrap = el('div', 'lsu-rows');
@@ -149,20 +167,13 @@
     if (libNote) wrap.appendChild(hint(libNote, 'lsu-ok'));
     if (library && library.count) {
       const q = el('input', 'setting-input');
-      q.type = 'search'; q.value = libQuery; q.placeholder = 'Search by maker or model'; q.setAttribute('aria-label', 'Search the library');
+      q.type = 'text'; q.setAttribute('role', 'searchbox'); q.value = libQuery; q.placeholder = 'Search by maker or model'; q.setAttribute('aria-label', 'Search the library');
       let t = null;
       q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => loadLibrary(q.value), 250); });
       wrap.appendChild(q);
-      (library.results || []).forEach(d => {
-        const r = el('div', 'lsu-row');
-        const sel = el('select', 'setting-input');
-        sel.setAttribute('aria-label', `${d.name} setting`);
-        d.modes.forEach((m, i) => sel.appendChild(Object.assign(document.createElement('option'), { value: String(i), textContent: Logic.modeLabel(m), selected: String(libMode[d.id] || 0) === String(i) })));
-        sel.addEventListener('change', () => { libMode[d.id] = Number(sel.value); });
-        r.append(el('span', 'lsu-name', `${d.maker ? d.maker + ' ' : ''}${d.name}`), sel, button('Add', 'secondary', () => ask('/add-light', Object.assign({ library: d.id, mode: libMode[d.id] || 0 }, universeHint() ? { universe: universeHint() } : {}))));
-        wrap.appendChild(r);
-      });
-      if (!(library.results || []).length) wrap.appendChild(hint('No light matches that.'));
+      libResults = el('div', 'lsu-rows');
+      fillResults(libResults);
+      wrap.appendChild(libResults);
     }
     return wrap;
   }
@@ -399,6 +410,31 @@
     return card('Pick your moods', make, body);
   }
 
+  // ── Physical sliders ──
+  const learn = (target) => L().api('/fader/learn', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
+  const clearFader = (target) => L().api('/fader/clear', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
+
+  function slidersBlock() {
+    const st = L().status();
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Physical sliders'));
+    wrap.appendChild(hint(st.learning ? 'Move a slider on your controller now.' : 'Plug in a controller with sliders. Click Learn on a mood or a light, then move a slider. It then sets that mood’s or light’s level.'));
+    const rowFor = (kind, id, name) => {
+      const target = { kind, id };
+      const f = Logic.faderFor(cfg(), kind, id);
+      const waiting = !!st.learning && st.learning.kind === kind && st.learning.id === id;
+      const row = el('div', 'lsu-row');
+      row.append(el('span', 'lsu-name', name), el('span', 'lsu-meta', waiting ? 'Waiting for a slider…' : (f ? Logic.faderLabel(f) : 'No slider')));
+      row.appendChild(waiting ? button('Cancel', 'secondary', () => learn({ cancel: true })) : button('Learn', 'secondary', () => learn(target)));
+      if (f && !waiting) row.appendChild(button('Clear', 'secondary', () => clearFader(target)));
+      return row;
+    };
+    Logic.MOOD_IDS.forEach(id => { const s = cfg().scenes.find(x => x.id === id); if (s) wrap.appendChild(rowFor('scene', id, s.name)); });
+    Logic.placed(cfg()).forEach(f => wrap.appendChild(rowFor('light', f.id, f.name)));
+    wrap.appendChild(hint('A slider’s first move may jump the level to where the slider is. It works in practice too, but nothing is sent until the lights are on.'));
+    return wrap;
+  }
+
   // ── Try in practice ──
   function practiceStep() {
     const st = L().status();
@@ -418,7 +454,7 @@
       b.addEventListener('click', async () => { tried = true; await L().go(id); redraw(); });
       row.appendChild(b);
     });
-    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout)));
+    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains)), slidersBlock());
     return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
   }
 

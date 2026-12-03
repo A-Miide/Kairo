@@ -30,6 +30,8 @@ struct Config {
     map_notes: HashMap<String, Option<u8>>,
     /// The input heard ("" for all).
     source: String,
+    /// Lighting faders are mapped, or one is being learned.
+    faders: bool,
 }
 
 impl Config {
@@ -59,6 +61,7 @@ async fn config(app: &Shared) -> Config {
         map_channel: channel(s.get("midiMapChannel").await, midi_rules::DEFAULT_MAP_CHANNEL),
         map_notes: notes,
         source: s.str("midiSource").await.unwrap_or_default(),
+        faders: crate::lighting::wants_midi(),
     }
 }
 
@@ -138,6 +141,10 @@ pub fn input_names() -> Vec<String> {
 /// One message from `input`, as the settings say.
 fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
     let m = midi_rules::parse(bytes);
+    if let Msg::Control { channel, controller, value } = m {
+        crate::lighting::on_control(app, channel, controller, value);
+        return;
+    }
     match m {
         Msg::Clock => return with_state(|s| s.clock.tick(secs())),
         Msg::Start | Msg::Stop => return with_state(|s| s.clock.reset()),
@@ -181,7 +188,7 @@ pub async fn run(app: Shared) {
     loop {
         let want = config(&app).await;
         *crate::util::lock(&cfg) = want.clone();
-        let on = want.sections || want.map;
+        let on = want.sections || want.map || want.faders;
         let found = if on { tokio::task::spawn_blocking(ports).await.unwrap_or_default() } else { Vec::new() };
         let wanted: Vec<(String, String)> = found.into_iter().filter(|(_, name)| want.source.is_empty() || *name == want.source).collect();
         // Inputs gone, or no longer wanted.
@@ -204,8 +211,18 @@ pub async fn run(app: Shared) {
         let mut names: Vec<String> = open.values().map(|(name, _)| name.clone()).collect();
         names.sort();
         with_state(|s| s.inputs = names);
-        tokio::time::sleep(SETTINGS_EVERY).await;
+        tokio::select! {
+            _ = tokio::time::sleep(SETTINGS_EVERY) => {}
+            _ = WAKE.notified() => {}
+        }
     }
+}
+
+/// Wakes the input loop now instead of at its next look at the settings (a fader is about to be learned).
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+pub fn wake() {
+    WAKE.notify_one();
 }
 
 fn connect(app: &Shared, id: &str, name: &str, cfg: Arc<Mutex<Config>>) -> Result<midir::MidiInputConnection<()>, String> {
