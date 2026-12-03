@@ -502,7 +502,7 @@
     .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
     .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 40px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
     .ls-dock-side { display: flex; align-items: center; gap: 10px; flex: none; }
-    .ls-livebar .modal-btn { min-width: 112px; white-space: nowrap; text-align: center; }
+    .ls-livebar .modal-btn { width: 140px; white-space: nowrap; text-align: center; padding-left: 8px; padding-right: 8px; }
     .ls-livebar .ls-pct { width: 38px; text-align: right; white-space: nowrap; flex: none; }
     .ls-go { flex: none; width: 56px; height: 56px; padding: 0; border-radius: 50%; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
@@ -595,7 +595,7 @@
       .ls-pick .setting-input { width: 110px; }
       .ls-livebar { padding: 8px 12px; gap: 8px; }
       .ls-dock-side { gap: 6px; }
-      .ls-livebar .modal-btn { min-width: 96px; padding-left: 8px; padding-right: 8px; }
+      .ls-livebar .modal-btn { width: 128px; }
     }
   `;
   document.head.appendChild(style);
