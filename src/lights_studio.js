@@ -193,6 +193,58 @@
     return row;
   }
 
+  // A hue / saturation wheel: drag to choose; the colour is applied when the pointer lifts, so a drag never redraws the wheel.
+  function hsvToHex(h, s, v) {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  }
+  function hexToHsv(hex) {
+    const n = parseInt((hex || '#ffffff').slice(1), 16);
+    const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    let h = 0;
+    if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, s: mx ? d / mx : 0 };
+  }
+  function colourWheel(current, onPick) {
+    const size = 168, c = size / 2;
+    const cv = el('canvas', 'ls-wheel');
+    cv.width = cv.height = size;
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', 'Colour wheel');
+    const g = cv.getContext('2d');
+    const img = g.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dx = x - c + 0.5, dy = y - c + 0.5, d = Math.hypot(dx, dy);
+      if (d > c) continue;
+      const hex = hsvToHex((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, d / c, 1);
+      const o = (y * size + x) * 4, n = parseInt(hex.slice(1), 16);
+      img.data[o] = n >> 16 & 255; img.data[o + 1] = n >> 8 & 255; img.data[o + 2] = n & 255; img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const wrap = el('div', 'ls-wheel-wrap');
+    const dot = el('i', 'ls-wheel-dot');
+    const place = (h, s) => { const a = h * Math.PI / 180; dot.style.left = `${c + Math.cos(a) * s * c}px`; dot.style.top = `${c + Math.sin(a) * s * c}px`; };
+    const hs = hexToHsv(current);
+    place(hs.h, hs.s);
+    dot.style.display = current ? '' : 'none';
+    wrap.append(cv, dot);
+    let last = null;
+    const at = (e) => {
+      const r = cv.getBoundingClientRect();
+      let dx = (e.clientX - r.left) * size / r.width - c, dy = (e.clientY - r.top) * size / r.height - c;
+      const d = Math.min(Math.hypot(dx, dy), c);
+      const h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+      dot.style.display = '';
+      place(h, d / c);
+      last = hsvToHex(h, d / c, 1);
+    };
+    cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); at(e); });
+    cv.addEventListener('pointermove', (e) => { if (cv.hasPointerCapture(e.pointerId)) at(e); });
+    cv.addEventListener('pointerup', (e) => { at(e); onPick(last); });
+    return wrap;
+  }
+
   function controls(s) {
     const box = el('div', 'ls-controls');
     const gs = groups().filter(g => picked.has(g.name));
@@ -201,15 +253,43 @@
     } else {
       const st = groupState(s, gs[0]);
       box.appendChild(el('div', 'ls-title', gs.length === 1 ? gs[0].name : `${gs.length} groups`));
+      const pad = el('div', 'ls-pad');
+      // Dimmer: a tall fader with Off and Full under it.
+      const dim = el('div', 'ls-dimmer');
+      const start = st.on ? st.level : 0;
+      const track = el('div', 'ls-vtrack');
+      track.tabIndex = 0;
+      track.setAttribute('role', 'slider');
+      track.setAttribute('aria-label', 'Brightness');
+      track.setAttribute('aria-orientation', 'vertical');
+      track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100'); track.setAttribute('aria-valuenow', String(start));
+      const fill = el('div', 'ls-vfill'); const knob = el('i', 'ls-vknob');
+      track.append(fill, knob);
+      const pct = el('span', 'ls-pct ls-dim-pct', `${start}%`);
+      let val = start;
+      const draw = (v) => { val = v; fill.style.height = `${v}%`; knob.style.bottom = `calc(${v}% - 7px)`; pct.textContent = `${v}%`; track.setAttribute('aria-valuenow', String(v)); };
+      draw(start);
+      const apply = () => setPicked({ level: val, color: st.on ? st.color : '#fff4e0' });
+      const from = (e) => { const r = track.getBoundingClientRect(); draw(Math.round(Math.max(0, Math.min(100, (r.bottom - e.clientY) / r.height * 100)))); };
+      track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); from(e); });
+      track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) from(e); });
+      track.addEventListener('pointerup', (e) => { from(e); apply(); });
+      track.addEventListener('keydown', (e) => {
+        const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 5 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -5 : 0;
+        if (!d) return;
+        e.preventDefault();
+        draw(Math.max(0, Math.min(100, val + d)));
+        clearTimeout(track._t); track._t = setTimeout(apply, 300);
+      });
+      const both = el('div', 'ls-dim-btns');
+      both.append(button('Off', 'modal-btn secondary', () => setPicked({ off: true })), button('Full', 'modal-btn secondary', () => setPicked({ level: 100, color: st.on ? st.color : '#fff4e0' })));
+      dim.append(el('span', 'ls-label', 'Dimmer'), track, pct, both);
+      const col = el('div', 'ls-colour');
+      col.append(el('span', 'ls-label', 'Colour'), colourWheel(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 })));
+      pad.append(dim, col);
+      box.appendChild(pad);
+      box.appendChild(el('span', 'ls-label', 'Quick colours'));
       box.appendChild(swatchRow(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 }), 'Colour'));
-      const lvl = el('div', 'ls-row');
-      const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.on ? st.level : 0;
-      range.setAttribute('aria-label', 'Brightness');
-      const pct = el('span', 'ls-pct', `${range.value}%`);
-      range.addEventListener('input', () => { pct.textContent = `${range.value}%`; });
-      range.addEventListener('change', () => setPicked({ level: Number(range.value), color: st.on ? st.color : '#fff4e0' }));
-      lvl.append(el('span', 'ls-label', 'Brightness'), range, pct, button('Turn off', 'modal-btn secondary', () => setPicked({ off: true })));
-      box.appendChild(lvl);
       const own = cfg().swatches || [];
       if (st.on && !own.includes(st.color.toLowerCase()) && !BASE_SWATCHES.includes(st.color.toLowerCase())) {
         box.appendChild(button('Save this colour', 'modal-btn secondary ls-save-color', () => { cfg().swatches = [st.color.toLowerCase(), ...own].slice(0, 24); save(); render(); }));
@@ -262,7 +342,11 @@
   function liveStrip() {
     const st = L().status();
     const bar = el('div', 'ls-livebar');
-    bar.appendChild(el('span', 'ls-title', 'Live'));
+    const sel = look();
+    const isLive = !!sel && !st.blackout && st.scene === sel.id;
+    const go = button(isLive ? 'LIVE' : 'GO', 'ls-go' + (isLive ? ' on' : ''), () => { if (sel) L().go(sel.id); }, sel ? `Put “${sel.name}” on the lights` : 'Make a look first');
+    go.disabled = !sel;
+    bar.append(go, el('span', 'ls-go-name', sel ? sel.name : 'No look yet'));
     const looks = el('div', 'ls-live-looks');
     cfg().scenes.forEach(s => {
       const on = !st.blackout && st.scene === s.id;
@@ -270,7 +354,7 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       looks.appendChild(b);
     });
-    if (!cfg().scenes.length) looks.appendChild(el('span', 'setting-hint', 'Your looks appear here.'));
+    if (!cfg().scenes.length) looks.appendChild(el('span', 'setting-hint', 'Your looks appear here as buttons.'));
     const dark = button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => L().blackout(!st.blackout));
     const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100;
     range.className = 'ls-master';
@@ -289,9 +373,7 @@
       const fade = el('input', 'setting-input ls-fade'); fade.type = 'number'; fade.min = '0'; fade.max = '60'; fade.step = '0.5'; fade.value = s.fade;
       fade.setAttribute('aria-label', 'Fade in, seconds');
       fade.addEventListener('change', () => { s.fade = Math.max(0, Math.min(60, Number(fade.value) || 0)); fade.value = s.fade; save(); });
-      const live = !L().status().blackout && L().status().scene === s.id;
       bar.append(name, el('span', 'ls-label', 'Fade in'), fade, el('span', 'ls-label', 's'),
-        button(live ? 'Live' : 'Go live', 'modal-btn ' + (live ? 'ls-is-live' : 'primary'), () => L().go(s.id)),
         button('Delete', 'modal-btn secondary', () => {
           const i = cfg().scenes.findIndex(x => x.id === s.id);
           cfg().scenes.splice(i, 1);
@@ -353,8 +435,8 @@
     else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
-    panel.append(liveStrip());
     panel.appendChild(body);
+    panel.appendChild(liveStrip());
     if (!cfg().enabled) panel.appendChild(el('p', 'ls-off', 'Lighting is off, so nothing reaches the lights. Turn on Send lighting in Settings → Lighting.'));
   }
 
@@ -401,7 +483,11 @@
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
     .ls-livebar .ls-modebar { padding: 0; border: 0; margin-left: 8px; flex: none; }
     .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
-    .ls-livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
+    .ls-livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 18px; border-top: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
+    .ls-go { flex: none; min-width: 92px; padding: 12px 22px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; }
+    .ls-go:disabled { opacity: 0.4; cursor: default; }
+    .ls-go.on { background: var(--green); }
+    .ls-go-name { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; margin-right: 8px; }
     .ls-live-looks { flex: 1; min-width: 160px; white-space: nowrap; align-items: center; display: flex; gap: 6px; overflow-x: auto; }
     .ls-live-look { flex: none; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
     .ls-live-look:hover { background: var(--bg-hover); }
@@ -410,12 +496,12 @@
     .ls-master-label { min-width: 0; }
     .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
     .ls-name { flex: 1 1 100%; min-width: 0; }
-    .ls-fade { width: 52px; }
+    .ls-fade { width: 68px; padding-left: 8px; padding-right: 4px; }
     .ls-bar .modal-btn:first-of-type { margin-left: auto; }
     .ls-props .ls-bar .ls-label { flex: none; }
     .ls-bar .modal-btn { padding-left: 12px; padding-right: 12px; }
     .modal-btn.ls-is-live { background: var(--green); border-color: var(--green); color: #fff; }
-    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(260px, 300px); }
+    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(340px, 380px); }
     .ls-body-empty { grid-template-columns: 260px minmax(0, 1fr); }
     .ls-col { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
     .ls-head { display: flex; align-items: center; justify-content: space-between; }
@@ -443,8 +529,8 @@
     .ls-props .ls-cue { flex: 1 1 0; min-width: 0; width: auto; }
     .ls-props .ls-seg { width: 100%; }
     .ls-props .ls-seg-btn { flex: 1; padding-left: 4px; padding-right: 4px; }
-    .ls-stage-wrap { position: relative; width: 100%; max-width: 960px; }
-    .ls-stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-content: center; padding: 48px 24px; border-radius: 10px; background: #08080a; border: 1px solid var(--border); min-height: 360px; }
+    .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
+    .ls-stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-content: center; padding: 48px 24px; border-radius: 10px; background: #08080a; border: 1px solid var(--border); min-height: 360px; width: 100%; }
     .ls-all { position: absolute; top: 10px; right: 10px; }
     .ls-group { width: 136px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 10px; border-radius: 10px; border: 1.5px solid transparent; background: rgba(255,255,255,0.03); color: var(--text); font: inherit; cursor: pointer; }
     .ls-group:hover { background: rgba(255,255,255,0.06); }
@@ -453,6 +539,20 @@
     .ls-group.off .ls-glow { background: transparent; border-style: dashed; }
     .ls-group-name { font-size: 13px; font-weight: 600; text-align: center; }
     .ls-group-sub { font-size: 11px; color: var(--text-3); }
+    .ls-pad { display: flex; gap: 18px; align-items: flex-start; }
+    .ls-dimmer { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .ls-vtrack { position: relative; width: 40px; height: 150px; border-radius: 10px; background: var(--bg-hover); border: 1px solid var(--border-md); cursor: pointer; touch-action: none; overflow: visible; }
+    .ls-vfill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 9px 9px; background: var(--brand); opacity: 0.85; pointer-events: none; }
+    .ls-vknob { position: absolute; left: -3px; right: -3px; height: 14px; border-radius: 7px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); pointer-events: none; }
+    .ls-vtrack:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    .ls-dim-pct { width: auto; font-size: 14px; color: var(--text); font-weight: 600; }
+    .ls-dim-btns { display: flex; gap: 4px; }
+    .ls-dim-btns .modal-btn { padding: 4px 8px; }
+    .ls-colour { display: flex; flex-direction: column; gap: 6px; }
+    .ls-wheel-wrap { position: relative; width: 168px; height: 168px; }
+    .ls-wheel { width: 168px; height: 168px; border-radius: 50%; cursor: crosshair; touch-action: none; }
+    .ls-wheel-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+    .ls-swatch { width: 26px; height: 26px; }
     .ls-controls { display: flex; flex-direction: column; gap: 10px; }
     .ls-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }
