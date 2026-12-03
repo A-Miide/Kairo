@@ -14,6 +14,8 @@
   let draftAddr = '';
   let draftCode = '';
   let timer = null;
+  let comparing = null;   // the newer version being compared: { id, ...both sides }
+  let wantItem = null;    // an item the person opened from a card: its newer version is shown once the list is in
 
   async function call(method, path, body) {
     try {
@@ -228,21 +230,75 @@
   function conflicts() {
     if (!(state.conflicts || []).length) return null;
     const d = directorName();
-    return section('Not applied', null, [], rows(state.conflicts.map((c) => row(c.name, `${c.areaLabel}: ${d} changed it meanwhile. Nothing was changed there.`,
+    return section('Not applied', null, [], rows(state.conflicts.map((c) => row(c.name, `${c.areaLabel}: ${d} removed it. Nothing was changed there.`,
       button('Send mine again', 'secondary', async () => { await call('POST', '/conflicts', { area: c.area, item: c.item, choice: 'mine' }); refresh(true); }),
-      button('Keep theirs', 'secondary', async () => { await call('POST', '/conflicts', { area: c.area, item: c.item, choice: 'dismiss' }); refresh(true); })))));
+      button('Leave it removed', 'secondary', async () => { await call('POST', '/conflicts', { area: c.area, item: c.item, choice: 'dismiss' }); refresh(true); })))));
+  }
+
+  const WHY = { edited: 'You edited it meanwhile.', live: 'It is live now.', passed: 'Its segment is over.' };
+
+  async function compare(id) {
+    const r = await call('GET', `/staged/${id}`);
+    comparing = r.ok ? r.data : null;
+    render(true);
+    $('link-root')?.querySelector('[data-compare]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  const show = (v) => {
+    if (v === undefined || v === null || v === '') return 'Nothing';
+    const t = typeof v === 'string' ? v : JSON.stringify(v);
+    return t.length > 90 ? `${t.slice(0, 90)}…` : t;
+  };
+
+  // The director's copy and the newer one, only what differs.
+  function comparePanel() {
+    const c = comparing;
+    if (!c || !(state.staged || []).some((s) => s.id === c.id)) return null;
+    const cur = c.current || {};
+    const keys = [...new Set([...Object.keys(cur), ...Object.keys(c.newer || {})])].filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(c.newer[k]));
+    const pick = (choice) => async () => { await call('POST', `/staged/${c.id}`, { choice }); comparing = null; refresh(true); };
+    const body = keys.length ? keys.map((k) => {
+      const r = row(k, null);
+      const d = el('div', 'link-diff');
+      d.append(el('div', 'link-diff-side', `Now: ${show(cur[k])}`), el('div', 'link-diff-side newer', `Newer: ${show(c.newer[k])}`));
+      r.appendChild(d);
+      return r;
+    }) : [row('Nothing differs', 'The two versions have the same content.')];
+    const panel = section(`Compare: ${c.name}`, null,
+      [confirmButton('Use newer', 'primary', 'Click again to use it', pick('use')), button('Keep mine', 'secondary', pick('keep')), button('Close', 'secondary', () => { comparing = null; render(true); })],
+      hint(`${c.areaLabel}. A newer version from ${c.from}. ${WHY[c.why] || ''} Nothing changes until you pick.`),
+      rows(body));
+    panel.dataset.compare = '1';
+    return panel;
+  }
+
+  function newer() {
+    if (state.self.role !== 'director' || !(state.staged || []).length) return null;
+    return section('Newer versions', String(state.staged.length), [], rows(state.staged.map((s) => row(s.name,
+      `${s.areaLabel} · from ${s.from} · ${when(s.at)} · ${WHY[s.why] || ''}`,
+      button('Compare', 'secondary', () => compare(s.id))))));
+  }
+
+  function ready() {
+    if (state.self.role !== 'director' || !(state.ready || []).length) return null;
+    return section('Ready', String(state.ready.length), [], rows(state.ready.map((r) => row(r.name,
+      `${r.areaLabel} · filled in by ${r.by} · ${when(r.at)}`,
+      button('Seen', 'secondary', async () => { await call('POST', '/ready', { area: r.area, item: r.item }); refresh(true); })))));
+  }
+
+  function waiting() {
+    if (state.self.role !== 'worker' || !(state.waiting || []).length) return null;
+    const d = directorName();
+    return section('Waiting for the director', null, [], rows(state.waiting.map((w) => row(w.name, `${w.areaLabel}. Sent as a newer version. ${d} picks which to keep.`))));
   }
 
   function changes() {
     if (state.self.role !== 'director') return null;
-    const held = (state.held || []).map((h) => row(h.name, `${h.areaLabel} from ${h.from}. It is live now; it goes in when it isn’t.`,
-      button('Apply now', 'secondary', async () => { await call('POST', `/held/${h.id}`, { accept: true }); refresh(true); }),
-      button('Decline', 'secondary', async () => { await call('POST', `/held/${h.id}`, { accept: false }); refresh(true); })));
-    const done = (state.changes || []).filter((c) => c.state !== 'held').slice(0, 15).map((c) => row(`${c.areaLabel}: ${c.name}`,
-      `${{ applied: 'Applied', rejected: 'Not applied', reverted: 'Undone' }[c.state] || c.state} · ${c.by} · ${when(c.at)}${c.note ? ` · ${c.note}` : ''}`,
+    const done = (state.changes || []).filter((c) => c.state !== 'staged').slice(0, 15).map((c) => row(`${c.areaLabel}: ${c.name}`,
+      `${{ applied: 'Applied', rejected: 'Not applied', reverted: 'Undone' }[c.state] || c.state} · ${c.by} · ${when(c.at)}${c.note && c.note !== 'ready' ? ` · ${c.note}` : ''}`,
       c.revertable ? button('Undo', 'secondary', async () => { await call('POST', `/changes/${c.id}/revert`); refresh(true); }) : null));
-    if (!held.length && !done.length) return null;
-    return section('Changes from workers', null, [], rows([...held, ...done]));
+    if (!done.length) return null;
+    return section('Changes from workers', null, [], rows(done));
   }
 
   function recent() {
@@ -257,10 +313,16 @@
     const typing = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
     // A field being typed in, or a button waiting for its second click, keeps its place.
     if ((typing || root.querySelector('[data-sure]')) && !force) return;
-    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), workers(), director(), live(), conflicts(), changes(), recent()].filter(Boolean));
+    if (wantItem && state.staged) {
+      const s = state.staged.find((x) => x.item === wantItem);
+      wantItem = null;
+      if (s) { compare(s.id); return; }
+    }
+    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), comparePanel(), newer(), ready(), waiting(), workers(), director(), live(), conflicts(), changes(), recent()].filter(Boolean));
   }
 
-  function open() {
+  function open(item) {
+    wantItem = typeof item === 'string' ? item : null;
     call('POST', '/scan');
     refresh(true);
     if (timer) return;
@@ -271,6 +333,6 @@
     }, 2000);
   }
 
-  document.querySelector('.settings-nav-item[data-pane="linked"]')?.addEventListener('click', open);
-  window.KairoLink = { refresh };
+  document.querySelector('.settings-nav-item[data-pane="linked"]')?.addEventListener('click', () => open());
+  window.KairoLink = { refresh, open };
 })();

@@ -9436,3 +9436,10 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .link-codein { width: 110px; letter-spacing: 3px; }
 .link-peer-head .set-row-title { font-weight: 600; }
 #link-root .settings-section + .settings-section { margin-top: 18px; }
+
+/* Linked PCs: a card's flag when a worker has a newer version of it, or filled an empty slot. White for "look at this", green for ready. */
+.timer-card-link { position: absolute; z-index: 2; top: 7px; left: 8px; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 6px; border-radius: 3px; border: 0; cursor: pointer; background: #fff; color: #111; }
+.timer-card-link.is-ready { background: rgba(0, 0, 0, 0.5); color: var(--green); }
+.link-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.link-diff-side { font-size: 12px; line-height: 1.4; word-break: break-word; color: var(--text-2); }
+.link-diff-side.newer { color: var(--text); }
