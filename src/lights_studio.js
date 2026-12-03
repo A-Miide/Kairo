@@ -25,6 +25,7 @@
   let sel = new Set();     // ids of the picked lights
   let altHeld = false;     // Option/Alt is down: dragging a light on the stage moves it
   const arranging = () => altHeld;
+  let closedGroups = new Set(); // groups folded shut in the lights list
   let busy = false;        // a drag is under way: no redraw until it ends
   let overlay = null;
   let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
@@ -125,12 +126,30 @@
     groups().forEach(g => {
       const st = s ? groupState(s, g) : { on: false, color: '#ffffff', level: 0 };
       const allIn = g.fixtures.every(f => sel.has(f.id));
-      const row = button('', 'ls-light-group' + (allIn ? ' picked' : ''), (e) => { pickGroup(g, e.shiftKey || e.metaKey || e.ctrlKey); render(); }, 'Pick this group on the stage');
+      const row = button('', 'ls-light-group' + (allIn ? ' picked' : ''), (e) => { pickGroup(g, e.shiftKey || e.metaKey || e.ctrlKey); render(); }, 'Pick every light in this group');
       row.setAttribute('aria-pressed', allIn ? 'true' : 'false');
       const dot = el('i', 'ls-light-dot'); if (st.on) { dot.style.background = st.color; dot.style.opacity = Math.max(0.3, st.level / 100); } else dot.classList.add('off');
       row.append(dot, el('span', 'ls-light-name', g.name), el('span', 'ls-light-count', String(g.fixtures.length)));
-      box.appendChild(row);
-      if (g.fixtures.some(f => sel.has(f.id))) g.fixtures.forEach(f => box.appendChild(el('div', 'ls-light-fx', `${f.name}  ·  ${f.universe}/${f.address}`)));
+      const shut = closedGroups.has(g.name);
+      const chev = button(shut ? '▸' : '▾', 'ls-chev', () => { if (shut) closedGroups.delete(g.name); else closedGroups.add(g.name); render(); }, shut ? 'Show the lights in this group' : 'Hide the lights in this group');
+      chev.setAttribute('aria-expanded', shut ? 'false' : 'true');
+      const line = el('div', 'ls-light-line');
+      line.append(chev, row);
+      box.appendChild(line);
+      if (!shut) g.fixtures.forEach(f => {
+        const on = sel.has(f.id);
+        const fs = s ? fxState(s, f) : { on: false };
+        const r = button('', 'ls-light-fx' + (on ? ' picked' : ''), (e) => {
+          if (e.shiftKey || e.metaKey || e.ctrlKey) { if (on) sel.delete(f.id); else sel.add(f.id); }
+          else sel = on && sel.size === 1 ? new Set() : new Set([f.id]);
+          render();
+        }, 'Pick this light');
+        r.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const d = el('i', 'ls-light-dot small');
+        if (fs.on) { d.style.background = fs.color; d.style.opacity = Math.max(0.3, fs.level / 100); } else d.classList.add('off');
+        r.append(d, el('span', 'ls-light-name', f.name), el('span', 'ls-light-count', `${f.universe}/${f.address}`));
+        box.appendChild(r);
+      });
     });
     return box;
   }
@@ -962,7 +981,14 @@
     .ls-light-dot.off { border: 1px solid var(--border-md); }
     .ls-light-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ls-light-count { font-size: 11px; color: var(--text-3); }
-    .ls-light-fx { padding: 2px 10px 2px 28px; font-size: 11px; color: var(--text-3); }
+    .ls-light-line { display: flex; align-items: center; gap: 2px; }
+    .ls-light-line .ls-light-group { flex: 1; min-width: 0; }
+    .ls-chev { flex: none; width: 22px; height: 28px; background: none; border: none; color: var(--text-3); font-size: 11px; cursor: pointer; border-radius: 6px; }
+    .ls-chev:hover { color: var(--text); background: var(--bg-hover); }
+    .ls-light-fx { display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); margin-left: 24px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+    .ls-light-fx:hover { background: var(--bg-hover); color: var(--text); }
+    .ls-light-fx.picked { color: var(--text); outline: 1.5px solid var(--brand); outline-offset: -1px; }
+    .ls-light-dot.small { width: 8px; height: 8px; }
     .ls-grid-wrap { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 8px; }
     .ls-grid { display: grid; gap: 8px; }
     .ls-cue-btn { position: relative; height: 54px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border-md); background: color-mix(in srgb, var(--tint, #888) 16%, var(--bg-hover)); color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; touch-action: none; user-select: none; }
