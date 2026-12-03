@@ -4,7 +4,15 @@ Branch `feat/linked-pcs` (local only, not pushed), based on `e15979a` (`feat/sho
 
 ## What it is
 
-One director goes live. Workers prepare changes (order of service, lights, setlists) that land in the director's data only, never on screen. Director sets Accept per worker per area (default off). Worker sets Send per area. Version numbers detect conflicts; the director's edit wins and the worker is told. Live items are held until not live. The director can read a changes log and undo the last change per item.
+One director goes live. Workers prepare changes (order of service, lights, setlists) that land in the director's data only, never on screen. Director sets Accept per worker per area (default off). Worker sets Send per area.
+
+Round 2 rule (owner): workers stage; nothing replaces the director's items silently.
+
+- New item or empty slot: applies at once, marked Ready with who made it.
+- Segment not yet reached and the worker started from the director's version: updated directly (last-minute notes).
+- Director edited it meanwhile, or the segment is live or over: kept as a newer version. The director sees a "Newer version" flag, compares old and new, picks one.
+- A segment that has started or passed is frozen for workers. The director's own pick is still allowed.
+- Round 1's "held until not live" is gone; staging replaces it.
 
 ## Done and wired
 
@@ -12,11 +20,16 @@ One director goes live. Workers prepare changes (order of service, lights, setli
 - Pairing (SPAKE2 with a 6-digit code), mDNS discovery plus typed address, one central guard.
 - Areas: order of service, lights, setlists. Live status (read-only) to workers.
 - Settings, Linked PCs pane (`src/link.js`).
-- Tests: 37 link tests, full server suite 236 passed, JS suite 324 passed.
+- Segment cards (Timer) carry the Newer version and Ready flags (`link` field on `GET /api/segments`, director only).
+- Tests: see the report; the link tests cover staging, frozen segments and ready slots.
 
 ## Stubbed
 
 - Slides and decks, themes and setup: switch exists, "Not built yet".
+
+## Defaults picked (owner can change)
+
+Worker pull of the director's copy: not built. Deletions and reordering: do not sync. Director handover: unlink all workers, then make the other PC director. Traffic: signed, not encrypted. First sync: baseline plus "Send everything" (existing items arrive as newer versions, never replacing). Lights protocols (Art-Net and sACN exist; USB DMX, MIDI/OSC console cues later) are not started; the sync layer carries looks as plain content and does not care.
 
 ## Other findings
 
@@ -32,7 +45,6 @@ One director goes live. Workers prepare changes (order of service, lights, setli
 
 1. Should a worker be able to pull the director's current copy?
 2. Should deletions and reordering sync?
-3. Is hold-until-not-live right for live items?
-4. How should the director role be handed over (today: unlink all workers first)?
-5. Is signed-but-not-encrypted enough on the LAN, or add encryption?
-6. Is "Send everything" an acceptable first-sync story?
+3. May the director pick a newer version for a segment that is live or over (today yes, undo refused while live)?
+4. Is "empty slot" right as "nothing set in it" (no look, theme, scenes or template; no setlist items; no lights levels or effect)?
+5. Which hardware for lights, so the protocol order can start?

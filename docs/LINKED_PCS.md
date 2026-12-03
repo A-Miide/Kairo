@@ -40,21 +40,41 @@ Each item id must match `[A-Za-z0-9._-]{1,64}`. Content is at most 200 KB.
 
 The director's guard enforces Accept. A worker's Send switch is only a convenience.
 
-## Changes, versions, conflicts
+## Changes, versions, staging
 
-- The director keeps a version per `area/item` (`v`, content fingerprint, origin PC, time). If the director edits an item itself, the next look sees the fingerprint differ and bumps the version. No edit route needs hooking.
-- A worker change carries `base`, the version it last saw. It applies only if `base` equals the director's current version (for a new item: the item is absent and base is 0). Otherwise the director answers `nack: conflict`. The director's edit wins. The worker is told and chooses "Use mine" (rebase) or "Keep theirs".
-- Same content again is a no-op ack.
-- A worker's first scan of an area only records a baseline; existing items are not sent. Use "Send everything" for a first sync.
-- Changes touch only the director's stored data, never what is on screen.
+Rule: **workers stage; nothing replaces the director's items silently.**
 
-### Live items
+The director keeps a version per `area/item` (`v`, content fingerprint, origin PC, time). If the director edits an item itself, the next look sees the fingerprint differ and bumps the version, so no edit route needs hooking. A worker's change carries `base`, the version it last saw. What happens to a change:
 
-A change to the live item (live segment, live scene) is **held**. It applies as soon as the item is not live. The director can also choose "Apply now" or "Decline". Held changes are checked every 2 s.
+| The item on the director | What happens |
+|---|---|
+| Not there (a new item) | Goes in at once, marked **ready** with who made it. |
+| An empty slot (nothing set in it yet: no songs in a worship section, no items in a setlist) and its segment not reached | Goes in at once, marked **ready** with who made it. No approval. |
+| Exists, its segment not reached, and `base` is the director's current version | The worker updates it directly (a last-minute note to a segment still to come). Logged with the origin PC, undoable. |
+| Exists, and the director edited it meanwhile (`base` is old) | Kept as a **newer version** beside the director's. |
+| Exists, and its segment is live or already over | Kept as a **newer version**. |
+| Same content as now | Nothing happens. |
+| Removed on the director, worker's `base` above 0 | Not brought back; the worker is told, and can send it again. |
+
+A segment is **reached** when it has started (status live) or passed (done). It is frozen for workers: no worker change touches it directly, whatever its version. Segments not yet reached stay editable. Nobody edits the past. Only the order of service has a timeline; a look is reached while it is the one lit; setlists have no time, so they are never reached.
+
+### Newer versions
+
+A worker's edit that is not applied is kept as a newer version (the worker's second edit replaces its first; at most 5 per item, 200 in all). The director sees:
+
+- a **Newer version** flag on the item (on a segment's card in Timer; other lists can read `link.newer` from the item flags),
+- a **Newer versions** panel in Settings, Linked PCs, with a Compare view of the director's copy and the new one (only the fields that differ),
+- **Use newer** (asks twice; it goes in as the next version, from the worker's name, undoable) or **Keep mine** (nothing changes; the worker is told).
+
+The pick is the director's own act, so it is allowed for a segment that is live or over; it never starts or stops anything. Undo is refused while the item is live. The worker sees "Waiting for the director" for items sent as newer versions, and learns the new version number when the director uses one.
+
+### Ready
+
+An item a worker made, or an empty slot it filled, shows **Ready** with the worker's name (card flag and Settings panel) until the director taps Seen or edits the item itself.
 
 ### Review and undo
 
-The director sees a recent-changes log (300 kept) with the origin PC name, and can undo the last applied change per item. Undo is refused while the item is live.
+The director sees a recent-changes log (300 kept) with the origin PC name, and can undo the last applied change per item.
 
 ## Live status (read-only)
 
@@ -64,6 +84,7 @@ Once a second the director sends workers a snapshot (segment, screen, message, l
 
 - Transport: WebSocket on the director's link port, path `/link/ws`. Frames are `{"b": body, "m": mac}`, body `{"q": seq, "t": type, "d": data}`.
 - Session key is HMAC(secret, "kairo-link-session-v1|" + dialer nonce). The MAC covers a direction byte plus the body. Sequence numbers strictly increase (replays refused). Max frame 320 KiB.
+- A worker's `change` is answered `ack` (state `applied`, optionally `ready: true`, or `staged`) or `nack` (`conflict` for an item the director removed, `invalid`, `off`, `paused`, `unsupported`, `declined` when the director kept its own).
 - Message types. Worker to director: `hello`, `ping`, `unlink`, `change`. Director to worker: `hello`, `ping`, `unlink`, `policy`, `ack`, `nack`, `status`. Anything else is refused. A live-looking type from a worker is logged as "a live action ... Workers can't go live."
 - 15 s app ping, 50 s idle timeout.
 
@@ -93,13 +114,26 @@ The director advertises `_kairo._tcp` over mDNS. A standalone PC scans on reques
 - Unlink tells the other PC if it is online. If it is offline, unlink it there too.
 - The link listener accepts loopback connections (needed for tests and one-machine use).
 
+## Sync layer is protocol-agnostic
+
+An area is a list of items with plain JSON content: list, get, put, remove, reach, empty. The sync layer knows nothing about what is inside. Lights carry whole looks (scenes) as content, so a new output protocol (USB DMX, console cues over MIDI or OSC, next to Art-Net and sACN) changes only how the director's lighting engine plays a look, never what a worker sends. The lighting protocols are not started here.
+
+## Defaults picked (owner can change)
+
+- **Worker pull of the director's copy: not built.** Data flows worker to director only. A worker starts with its own items.
+- **Deletions and reordering: do not sync.** A worker can never delete or reorder the director's items. The director's removal wins.
+- **Director handover: unlink every worker, then make the other PC the director.** Explicit, confirmed on both sides.
+- **Traffic: signed, not encrypted.** Fine on a church network the team controls; encryption would be a separate step.
+- **First sync: baseline plus "Send everything".** What a worker has when sending is first switched on is not sent. "Send everything" sends every item: new ones arrive ready, existing ones arrive as newer versions, none replaces anything.
+
 ## Not built
 
 - Deletions and reordering are not synced.
-- Slides and decks, themes and setup: stubs.
-- A worker cannot pull the director's copy. "Send everything" is the first-sync path.
+- Slides and decks, themes and setup: stubs. Versions and staging are in the sync layer, so they apply the day those areas are wired.
+- A worker cannot pull the director's copy.
 - The director role cannot be handed over without unlinking every worker.
 - No encryption.
+- The "Newer version" and "Ready" flags are drawn on segment cards only; lights and setlists show them in Settings.
 
 ## Run two instances on one machine
 
@@ -114,4 +148,4 @@ Then Settings, Linked PCs on A: make it the director, show a code. On B: scan or
 
 ## Tests
 
-`cargo test -p kairo-server --lib link::` covers the guard, roles, two-directors rule, default-off switches, Accept enforcement, bad changes, version conflicts, held live items, undo, workers refused live actions, and an integration test with two servers in one process (pair, wrong and reused code, connect, switches, create/edit/conflict/held/undo, live rejection, status, drop and reconnect, role mismatch, unlink on both sides).
+`cargo test -p kairo-server --lib link::` covers the guard, roles, two-directors rule, default-off switches, Accept enforcement, bad changes, staging, frozen segments, ready slots, undo, workers refused live actions, and an integration test with two servers in one process (pair, wrong and reused code, connect, switches, create/edit/newer version/use/keep/undo, live rejection, status, drop and reconnect, role mismatch, unlink on both sides).
