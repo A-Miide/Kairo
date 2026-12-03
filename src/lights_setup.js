@@ -484,6 +484,40 @@
     return wrap;
   }
 
+  // ── Pulse with the music ──
+  function pulseBlock() {
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Pulse with the music'));
+    wrap.appendChild(hint('Lights you tick get a little brighter and dimmer with the sound coming in. They never go fully dark. Off until you tick it. In practice it shows on the stage only.'));
+    const groups = Logic.groupsOf(cfg());
+    if (!groups.length) { wrap.appendChild(hint('Add lights first.')); return wrap; }
+    const pulse = () => (cfg().pulse = Logic.pulseOf(cfg()));
+    const row = el('div', 'lsu-row');
+    groups.forEach(g => {
+      const label = el('label', 'lsu-loop');
+      const box = el('input'); box.type = 'checkbox'; box.checked = Logic.pulsesGroup(cfg(), g.id);
+      box.setAttribute('aria-label', `${g.label} pulses with the music`);
+      box.addEventListener('change', () => { const p = pulse(); p.groups = Logic.toggleGroup(p.groups, g.id, box.checked); keep(); });
+      label.append(box, document.createTextNode(' ' + g.label));
+      row.appendChild(label);
+    });
+    wrap.appendChild(row);
+    const range = el('div', 'lsu-row');
+    const field = (key, label) => {
+      const i = el('input', 'setting-input lsu-secs'); i.type = 'number'; i.min = '10'; i.max = '100'; i.step = '5'; i.value = Logic.pulseOf(cfg())[key];
+      i.setAttribute('aria-label', `${label} brightness, percent`);
+      i.addEventListener('change', () => { pulse()[key] = Logic.percent(i.value); keep(); });
+      return [el('span', 'lsu-meta lsu-unit', label), i, el('span', 'lsu-meta lsu-unit', '%')];
+    };
+    const songs = el('label', 'lsu-loop');
+    const sb = el('input'); sb.type = 'checkbox'; sb.checked = Logic.pulseOf(cfg()).songsOnly;
+    sb.addEventListener('change', () => { pulse().songsOnly = sb.checked; keep(); });
+    songs.append(sb, document.createTextNode(' Only while there is singing'));
+    range.append(...field('floor', 'Dimmest'), ...field('ceiling', 'Brightest'), songs);
+    wrap.appendChild(range);
+    return wrap;
+  }
+
   // ── Physical sliders ──
   const learn = (target) => L().api('/fader/learn', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
   const clearFader = (target) => L().api('/fader/clear', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
@@ -568,7 +602,7 @@
       b.addEventListener('click', async () => { tried = true; await L().go(id); redraw(); });
       row.appendChild(b);
     });
-    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains, st)), chasesBlock(), followBlock(), slidersBlock());
+    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains, st)), chasesBlock(), followBlock(), pulseBlock(), slidersBlock());
     return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
   }
 
@@ -767,7 +801,7 @@
     .lsu-spot-name { font-size: 10px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
     .lsu-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.85; }
     .lsu-chase { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
-    .lsu-secs { width: 70px; flex: none; }
+    .lsu-secs { width: 84px; flex: none; }
     .lsu-unit { flex: none !important; }
     .lsu-loop { font-size: 12px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; flex: 1; }
     .lsu-dots { display: flex; gap: 4px; flex: none; }

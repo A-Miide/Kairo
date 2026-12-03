@@ -192,3 +192,17 @@ test('groups are listed once, the unnamed one as Lights, and switched on and off
   assert.equal(L.followsGroup({ follow: { groups: [''] } }, undefined), true);
   assert.equal(L.followsGroup({}, 'Front'), false);
 });
+
+test('the stage dims the lights that pulse by the music, and a pulse is never typed below 10', () => {
+  const c = cfg([{ id: 'a', group: 'Front', kind: 'rgb' }, { id: 'b', group: '', kind: 'rgb' }], [{ id: 's', name: 'S', levels: [{ fixture: 'a', level: 80, color: '#ff0000' }, { fixture: 'b', level: 80, color: '#ff0000' }] }]);
+  c.pulse = { groups: ['Front'], floor: 40, ceiling: 100, songsOnly: true };
+  assert.equal(L.preview(c, 's', 'a', false, null, { pulse: 50 }).level, 40);
+  assert.equal(L.preview(c, 's', 'b', false, null, { pulse: 50 }).level, 80);
+  assert.equal(L.preview(c, 's', 'a', false, null, {}).level, 80);
+  assert.equal(L.preview(c, 's', 'a', false, null, { pulse: null }).level, 80);
+  assert.deepEqual(L.pulseOf(cfg()), { groups: [], floor: 40, ceiling: 100, songsOnly: true });
+  assert.equal(L.percent(3), 10);
+  assert.equal(L.percent('x'), 10);
+  assert.equal(L.percent(250), 100);
+  assert.equal(L.percent('55.4'), 55);
+});

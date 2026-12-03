@@ -1103,6 +1103,7 @@ async fn debug_log(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Valu
 
 /// A song (or other non-scripture) slide going up or coming down: an interpreter is not expected while it plays.
 fn song_live(app: &Shared, live: bool) {
+    crate::lighting::song_up(live);
     if let Some(change) = crate::interpretation::with(|i| i.set_song_live(live)) {
         crate::detect::announce_interpretation(&app.hub, change);
     }

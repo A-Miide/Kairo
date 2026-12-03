@@ -361,6 +361,9 @@ pub struct Config {
     /// Light groups that take the colour of what is on the screen.
     #[serde(default)]
     pub follow: crate::live::Follow,
+    /// Light groups that pulse with the music.
+    #[serde(default)]
+    pub pulse: crate::live::Pulse,
 }
 
 fn broadcast() -> String {
@@ -375,7 +378,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], chases: vec![], follow: Default::default() }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], chases: vec![], follow: Default::default(), pulse: Default::default() }
     }
 }
 
@@ -496,6 +499,7 @@ impl Config {
             if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
         }
         crate::live::validate_groups("Follow the screen", &self.follow.groups)?;
+        self.pulse.validate()?;
         if self.chases.len() > crate::chase::MAX_CHASES { return Err(format!("At most {} chases.", crate::chase::MAX_CHASES)); }
         let mut chase_ids = HashSet::new();
         for c in &self.chases {

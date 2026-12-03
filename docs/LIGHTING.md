@@ -208,6 +208,22 @@ Off for every group until ticked (`config.follow.groups`; the unnamed group is `
   moves, `lighting-live`) and nothing is sent.
 - Checked by `Config::validate`: at most 64 groups, names up to 40 characters, no control characters.
 
+### Pulse with the music
+
+Lights in the groups you tick (Moods step, "Pulse with the music") get brighter and dimmer with the sound coming in.
+Off for every group until ticked (`config.pulse`: `groups`, `floor`, `ceiling`, `songsOnly`).
+
+- The level is the peak of each audio frame Kairo already reads (`audio_stats::note_frame`, which both the page's audio
+  and the server's own capture pass through, after its level control). The lighting loop takes the loudest since it last looked.
+- The brightness is a share of the look's own level, between the dimmest (`floor`, default 40%) and the brightest
+  (`ceiling`, default 100%). Quiet is the floor, never dark: the floor can't be set below 10%. Checked by
+  `Config::validate` (10 to 100, dimmest not above brightest).
+- It rises in about a tenth of a second and falls over about a second, so it moves with the music without flicker.
+- "Only while there is singing" (on by default): the pulse moves only while the sound classifier hears singing
+  (`music::SINGING`) or a song slide is up; speaking leaves the lights at the floor. Untick it to pulse to anything heard.
+- A fader still scales a pulsing light; a light outside the ticked groups is untouched.
+- In Practice the stage picture shows it and nothing is sent.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.
@@ -243,6 +259,7 @@ are held by byte-level tests. Not tried on a real box or light:
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
 - Learn from my desk with a real desk and adapter.
 - Chases timing over a long run on a real rig.
+- Pulse with the music on real audio and lights: the feel of the rise and fall, and how the singing gate behaves in a real service.
 - Follow the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).
 

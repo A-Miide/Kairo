@@ -58,6 +58,24 @@ struct Status {
     announce: bool,
 }
 
+/// The loudest the input has been since the lighting last looked, in millionths (0 to 1_000_000).
+static AUDIO_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The audio input's level for a frame (0.0 to 1.0), from either way audio arrives. Cheap: it only notes the peak.
+pub fn note_level(peak: f32) {
+    if peak.is_finite() {
+        AUDIO_PEAK.fetch_max((peak.clamp(0.0, 1.0) * 1_000_000.0) as u32, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A song slide is on the screen: for a pulse that is only for singing.
+static SONG_SLIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A song slide has gone up, or something else has (a verse, say).
+pub fn song_up(up: bool) {
+    SONG_SLIDE.store(up, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn with_engine<T>(f: impl FnOnce(&mut Engine) -> T) -> T {
     let mut g = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     f(g.get_or_insert_with(Engine::default))
@@ -94,6 +112,7 @@ fn snapshot() -> Value {
                 "learning": learning,
                 "chase": chase_status(),
                 "follow": e.follow_color(),
+                "pulse": e.pulse_percent(),
             }
         })
     })
@@ -201,6 +220,8 @@ pub async fn run(app: Shared) {
         }
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
+            e.set_song_up(SONG_SLIDE.load(std::sync::atomic::Ordering::Relaxed) || crate::music::SINGING.load(std::sync::atomic::Ordering::Relaxed));
+            e.set_pulse_level(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed) as f32 / 1_000_000.0);
             let was = e.fading();
             let moved = e.tick(dt);
             (e.config().clone(), outgoing(e), moved, was)
@@ -261,7 +282,7 @@ pub async fn run(app: Shared) {
 
 /// What the page's stage picture needs between status messages: the colour the followed lights are at now.
 fn live_state() -> Value {
-    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color() }))
+    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color(), "pulse": e.pulse_percent() }))
 }
 
 /// A slide has gone up on the output with this look: the lights that follow the screen ease to its colour.
@@ -994,6 +1015,41 @@ mod tests {
         e.tick(10.0);
         e.tick(10.0);
         assert_eq!(outgoing(&e), vec![(3, vec![0, 255, 0])], "with sending on the light goes green");
+    }
+
+    #[test]
+    fn the_input_level_keeps_its_peak_until_it_is_read_and_ignores_nonsense() {
+        AUDIO_PEAK.store(0, std::sync::atomic::Ordering::Relaxed);
+        note_level(0.2);
+        note_level(0.7);
+        note_level(0.4);
+        note_level(f32::NAN);
+        note_level(9.0);
+        assert_eq!(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed), 1_000_000, "clamped to 1");
+        note_level(0.25);
+        assert_eq!(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed), 250_000);
+    }
+
+    #[test]
+    fn pulsing_with_the_music_in_practice_shows_on_the_stage_and_sends_nothing() {
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        c.enabled = false;
+        c.pulse = kairo_lighting::Pulse { groups: vec![String::new()], floor: 40, ceiling: 100, songs_only: false };
+        let mut e = Engine::default();
+        e.set_config(c.clone());
+        e.go("a", Some(0.0)).unwrap();
+        e.set_pulse_level(1.0);
+        e.tick(1.0);
+        assert_eq!(e.pulse_percent(), Some(100), "the stage picture can show it");
+        e.set_pulse_level(0.0);
+        e.tick(20.0);
+        assert_eq!(e.pulse_percent(), Some(40));
+        assert!(outgoing(&e).is_empty(), "practice sends nothing");
+        c.enabled = true;
+        e.set_config(c);
+        e.go("a", Some(0.0)).unwrap();
+        e.tick(20.0);
+        assert_eq!(outgoing(&e), vec![(3, vec![0, 51, 102])], "the quiet floor, not dark: 40% of 0, 128, 255");
     }
 
     #[test]
