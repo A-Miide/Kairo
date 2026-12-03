@@ -8,7 +8,7 @@
 //!
 //! - `proto`: signed frames. `guard`: the one guard, and what a worker may say.
 //! - `pairing`: the six-digit code. `store`: what is kept on disk.
-//! - `areas`: the data each area prepares. `sync`: versions, conflicts, held changes, undo.
+//! - `areas`: the data each area prepares. `sync`: versions, staged newer versions, undo.
 //! - `net`: the listener, the worker's connection and its reconnecting. `discovery`: mDNS.
 //! - `api`: what Kairo's own pages call.
 
@@ -44,7 +44,7 @@ const LOG_MAX: usize = 60;
 
 pub(crate) struct LogEntry {
     pub at: u64,
-    /// info, applied, held, ignored or rejected.
+    /// info, applied, staged, ignored or rejected.
     pub kind: &'static str,
     pub text: String,
 }
@@ -134,6 +134,12 @@ impl Link {
     }
 
     /// The port a director listens on: `KAIRO_LINK_PORT`, else 7788.
+    /// What a list of this area's items should flag on the director: `newer` (how many newer versions wait, and who from)
+    /// and `ready` (who filled an empty slot). Empty on any other PC.
+    pub fn item_flags(&self, area: &str) -> std::collections::BTreeMap<String, Value> {
+        if self.role() == Role::Director { sync::flags(self, area) } else { Default::default() }
+    }
+
     pub fn default_port() -> u16 {
         std::env::var("KAIRO_LINK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7788)
     }
@@ -249,7 +255,7 @@ impl Link {
             *lock(&self.inner.policy) = None;
             *lock(&self.inner.live) = Value::Null;
         }
-        lock(&self.inner.data).held.retain(|h| h.from_id != id);
+        lock(&self.inner.data).staged.retain(|h| h.from_id != id);
         self.save_data();
         self.log("info", format!("Unlinked from {name}."));
         Some(name)

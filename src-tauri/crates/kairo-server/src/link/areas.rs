@@ -24,6 +24,14 @@ pub(crate) const AREAS: [Area; 5] = [Area::Service, Area::Lights, Area::Slides, 
 /// A change this big is not sent (it would be a deck with its pictures).
 pub(crate) const MAX_CONTENT: usize = 200 * 1024;
 
+/// How far the show has got with an item. A segment that has started or is over is frozen for workers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reach {
+    NotYet,
+    Live,
+    Passed,
+}
+
 pub(crate) struct Item {
     pub id: String,
     pub name: String,
@@ -195,6 +203,39 @@ impl Area {
         }
     }
 
+    /// Whether the show has reached the item. Only the order of service has a timeline (a segment is pending, live or done);
+    /// a look is reached while it is the one lit. Everything else has no "time", so it is never reached.
+    pub(crate) async fn reach(self, app: &Shared, id: &str) -> Reach {
+        match self {
+            Area::Service => match app.segments.get(id).as_ref().and_then(|s| s["status"].as_str()) {
+                Some("live") => Reach::Live,
+                Some("done") => Reach::Passed,
+                _ => Reach::NotYet,
+            },
+            _ if self.is_live(app, id).await => Reach::Live,
+            _ => Reach::NotYet,
+        }
+    }
+
+    /// An empty slot: the item is there but nothing is set in it yet (no songs in a worship section, no items in a setlist).
+    /// Filling it takes nothing from anyone.
+    pub(crate) fn is_empty(self, content: &Value) -> bool {
+        let blank = |v: &Value| match v {
+            Value::Null => true,
+            Value::String(s) => s.trim().is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        };
+        let all_blank = |keys: &[&str]| keys.iter().all(|k| content.get(*k).map_or(true, blank));
+        match self {
+            Area::Service => all_blank(&["themeId", "slideStyles", "scenes", "included", "templateId", "light"]),
+            Area::Setlists => all_blank(&["items"]),
+            Area::Lights => all_blank(&["levels", "effect"]),
+            Area::Slides | Area::Themes => false,
+        }
+    }
+
     /// Whether the item is on screen or lit right now. Only the director's own data answers.
     pub(crate) async fn is_live(self, app: &Shared, id: &str) -> bool {
         match self {
@@ -247,6 +288,20 @@ mod tests {
         Area::Setlists.remove(&app, "b").await.unwrap();
         assert_eq!(Area::Setlists.items(&app).await.len(), 1);
         assert!(Area::Setlists.token(&app).is_some());
+    }
+
+    #[tokio::test]
+    async fn reach_follows_the_segments_status_and_empty_slots_are_told_apart() {
+        let app = app();
+        Area::Service.put(&app, "seg-r", "Worship", &json!({ "params": { "mode": "duration", "durationSec": 60 } })).await.unwrap();
+        assert_eq!(Area::Service.reach(&app, "seg-r").await, Reach::NotYet);
+        app.segments.stop("seg-r", true);
+        assert_eq!(Area::Service.reach(&app, "seg-r").await, Reach::Passed);
+        assert!(Area::Service.is_empty(&json!({ "name": "Worship", "light": "", "scenes": [] })));
+        assert!(!Area::Service.is_empty(&json!({ "name": "Worship", "light": "warm" })));
+        assert!(Area::Setlists.is_empty(&json!({ "name": "Sunday", "items": [] })));
+        assert!(!Area::Setlists.is_empty(&json!({ "items": [1] })));
+        assert!(!Area::Slides.is_empty(&json!({})));
     }
 
     #[tokio::test]

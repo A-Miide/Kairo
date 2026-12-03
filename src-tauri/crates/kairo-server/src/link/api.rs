@@ -27,7 +27,8 @@ pub(crate) fn router() -> Router<Shared> {
         .route("/api/link/peers/{id}", put(set_switch).delete(unlink))
         .route("/api/link/push", post(push))
         .route("/api/link/changes/{id}/revert", post(revert))
-        .route("/api/link/held/{id}", post(decide_held))
+        .route("/api/link/staged/{id}", get(compare_staged).post(decide_staged))
+        .route("/api/link/ready", post(clear_ready))
         .route("/api/link/conflicts", post(resolve))
 }
 
@@ -50,7 +51,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
             json!({ "id": p.id, "name": p.name, "role": p.role.word(), "connected": l.connected(&p.id), "areas": switches, "status": p.status, "addr": p.addr })
         })
         .collect();
-    let (changes, held, conflicts) = {
+    let (changes, staged, ready, waiting, conflicts) = {
         let d = lock(&l.inner.data);
         let changes: Vec<Value> = d
             .history
@@ -63,7 +64,26 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
                     "revertable": c.state == "applied" && latest == Some(c.id) && (c.created || c.before.is_some()) })
             })
             .collect();
-        let held: Vec<Value> = d.held.iter().map(|h| json!({ "id": h.id, "area": h.area, "areaLabel": Area::from_id(&h.area).map_or("", |a| a.label()), "name": h.name, "from": h.from_name, "at": h.at })).collect();
+        let label = |a: &str| Area::from_id(a).map_or("", |x| x.label());
+        let staged: Vec<Value> = d.staged.iter().map(|h| json!({ "id": h.id, "area": h.area, "areaLabel": label(&h.area), "item": h.item, "name": h.name, "from": h.from_name, "at": h.at, "why": h.why })).collect();
+        let ready: Vec<Value> = d
+            .versions
+            .iter()
+            .filter(|(_, v)| v.ready)
+            .filter_map(|(k, v)| {
+                let (area, item) = k.split_once('/')?;
+                Some(json!({ "area": area, "areaLabel": label(area), "item": item, "name": v.name, "by": v.by, "at": v.at }))
+            })
+            .collect();
+        let waiting: Vec<Value> = d
+            .known
+            .iter()
+            .filter(|(_, v)| v.pending)
+            .filter_map(|(k, v)| {
+                let (area, item) = k.split_once('/')?;
+                Some(json!({ "area": area, "areaLabel": label(area), "item": item, "name": v.name }))
+            })
+            .collect();
         let conflicts: Vec<Value> = d
             .known
             .iter()
@@ -72,7 +92,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
                 v.conflict.map(|cur| json!({ "area": area, "areaLabel": Area::from_id(area).map_or("", |a| a.label()), "item": item, "name": v.name, "current": cur }))
             })
             .collect();
-        (changes, held, conflicts)
+        (changes, staged, ready, waiting, conflicts)
     };
     let log: Vec<Value> = lock(&l.inner.log).iter().rev().take(30).map(|e| json!({ "at": e.at, "kind": e.kind, "text": e.text })).collect();
     let code = lock(&l.inner.pairing).showing(std::time::Instant::now()).map(|(c, s)| json!({ "code": c, "expiresIn": s }));
@@ -88,7 +108,9 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         "policy": lock(&l.inner.policy).clone(),
         "live": lock(&l.inner.live).clone(),
         "changes": changes,
-        "held": held,
+        "staged": staged,
+        "ready": ready,
+        "waiting": waiting,
         "conflicts": conflicts,
         "log": log,
     }))
@@ -230,14 +252,27 @@ async fn revert(State(app): State<Shared>, Path(id): Path<u64>) -> Response {
     }
 }
 
-async fn decide_held(State(app): State<Shared>, Path(id): Path<u64>, Json(b): Json<Value>) -> Response {
+async fn decide_staged(State(app): State<Shared>, Path(id): Path<u64>, Json(b): Json<Value>) -> Response {
     if app.link.role() != Role::Director {
-        return bad_request("Only the director decides.");
+        return bad_request("Only the director picks.");
     }
-    match sync::decide_held(&app, id, b["accept"].as_bool().unwrap_or(false)).await {
+    match sync::decide_staged(&app, id, b["choice"].as_str().unwrap_or("")).await {
         Ok(()) => ok(),
-        Err(e) => not_found(e),
+        Err(e) => error(axum::http::StatusCode::CONFLICT, "cannot_pick", &e),
     }
+}
+
+/// The director's copy and the newer one, side by side.
+async fn compare_staged(State(app): State<Shared>, Path(id): Path<u64>) -> Response {
+    match sync::compare(&app, id).await {
+        Some(v) => Json(v).into_response(),
+        None => not_found("That version isn't waiting any more."),
+    }
+}
+
+async fn clear_ready(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
+    sync::clear_ready(&app.link, b["area"].as_str().unwrap_or(""), b["item"].as_str().unwrap_or(""));
+    ok()
 }
 
 async fn resolve(State(app): State<Shared>, Json(b): Json<Value>) -> Response {

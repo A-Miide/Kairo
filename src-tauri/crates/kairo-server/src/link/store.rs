@@ -2,7 +2,7 @@
 //!
 //! `peers.json` holds this PC's identity, its role and the shared secrets. It is not in settings
 //! (settings are exported and synced) and the folder is private to the user where the system allows.
-//! `data.json` holds the version of each prepared item, the changes made and what is held.
+//! `data.json` holds the version of each prepared item, the changes made and the newer versions waiting for a pick.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -130,6 +130,12 @@ pub(crate) struct Version {
     pub hash: String,
     pub by: String,
     pub at: u64,
+    /// The item's name when this version was taken (for showing it).
+    #[serde(default)]
+    pub name: String,
+    /// A worker filled an empty slot or made a new item: shown as "ready", with who, until the director looks or edits it.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 /// One change to the director's data, kept so it can be read and undone.
@@ -157,19 +163,23 @@ pub(crate) struct Change {
     pub after: Option<Value>,
 }
 
-/// A change waiting because what it changes is live.
+/// A worker's newer version of an item, kept beside the director's own until the director picks one.
+/// Nothing in it has touched the director's data.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Held {
+pub(crate) struct Staged {
     pub id: u64,
     pub area: String,
     pub item: String,
     pub name: String,
     pub from_id: String,
     pub from_name: String,
+    /// The director's version the worker started from.
     pub base: u64,
     pub hash: String,
     pub content: Value,
     pub at: u64,
+    /// Why it was not applied: "edited" (the director changed it meanwhile), "live" (on now), "started" or "passed" (its segment has begun or is over).
+    pub why: String,
 }
 
 /// A worker's record of one item it sent: what the director has, and what is in the way.
@@ -186,6 +196,9 @@ pub(crate) struct Known {
     /// A fingerprint the director refused for a reason other than a conflict; not sent again until the item changes.
     #[serde(default)]
     pub refused: Option<String>,
+    /// Sent as a newer version: waiting for the director to pick.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -195,7 +208,7 @@ pub(crate) struct Data {
     #[serde(default)]
     pub history: Vec<Change>,
     #[serde(default)]
-    pub held: Vec<Held>,
+    pub staged: Vec<Staged>,
     #[serde(default)]
     pub known: BTreeMap<String, Known>,
     /// Areas whose starting point a worker has noted: what existed then is not sent.

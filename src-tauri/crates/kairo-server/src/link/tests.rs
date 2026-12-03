@@ -202,63 +202,119 @@ async fn a_bad_change_is_refused_not_applied() {
     assert_eq!(sync::on_change(&d, "unknown-peer", &change("a", "a", 0, json!({}))).await.0, "nack", "not a paired worker");
 }
 
-// ── Versions: conflicts are detected, never guessed ────────────────────────
+// ── Versions: a worker stages, nothing replaces the director's item silently ─
 
 #[tokio::test]
-async fn a_change_on_an_old_version_is_not_applied_and_the_director_keeps_its_edit() {
+async fn a_worker_edit_on_a_changed_item_becomes_a_newer_version_the_director_picks() {
     let (d, _) = director_with_worker(W);
     d.link.set_area(W, "service", true).unwrap();
     let (_, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 0, json!({ "light": "warm" }))).await;
-    assert_eq!(r["version"], 1);
+    assert_eq!((r["version"].as_u64(), r["state"].as_str()), (Some(1), Some("applied")));
+    // Not reached yet and started from the director's version: the worker updates it directly.
     let (_, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 1, json!({ "light": "blue" }))).await;
     assert_eq!(r["version"], 2);
-    // The director edits it meanwhile.
+    // The director edits it meanwhile. The worker's next edit is kept beside it, not applied.
     d.segments.update("seg-1", &json!({ "light": "red" })).unwrap();
     let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 2, json!({ "light": "green" }))).await;
-    assert_eq!((t, r["code"].as_str(), r["current"].as_u64()), ("nack", Some("conflict"), Some(3)));
-    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "red", "the director's edit wins");
-    // A worker that never saw the item can't create over it either.
-    let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 0, json!({ "light": "green" }))).await;
-    assert_eq!((t, r["code"].as_str()), ("nack", Some("conflict")));
-    // Starting again from the director's version is the worker's choice, and then it applies.
-    let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 3, json!({ "light": "green" }))).await;
-    assert_eq!((t, r["version"].as_u64()), ("ack", Some(4)));
-    // The same change twice changes nothing.
-    let (t, _) = sync::on_change(&d, W, &change("seg-1", "Worship", 4, json!({ "light": "green" }))).await;
-    assert_eq!(t, "ack");
+    assert_eq!((t, r["state"].as_str(), r["why"].as_str()), ("ack", Some("staged"), Some("edited")));
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "red", "the director's edit stands");
+    // Another edit from the same worker replaces its first newer version; it is still one waiting.
+    sync::on_change(&d, W, &change("seg-1", "Worship", 2, json!({ "light": "purple" }))).await;
     let (_, s) = api_call(&d, "GET", "/api/link/status", Value::Null).await;
-    let states: Vec<&str> = s["changes"].as_array().unwrap().iter().map(|c| c["state"].as_str().unwrap()).collect();
-    assert!(states.contains(&"rejected") && states.contains(&"applied"));
+    assert_eq!(s["staged"].as_array().unwrap().len(), 1);
+    assert_eq!(d.link.item_flags("service")["seg-1"]["newer"], 1, "the item shows a newer-version badge");
+    // Selecting it shows old and new.
+    let sid = s["staged"][0]["id"].as_u64().unwrap();
+    let (_, cmp) = api_call(&d, "GET", &format!("/api/link/staged/{sid}"), Value::Null).await;
+    assert_eq!((cmp["current"]["light"].as_str(), cmp["newer"]["light"].as_str(), cmp["from"].as_str()), (Some("red"), Some("purple"), Some("Booth PC")));
+    // Keep mine: nothing changes, the version is gone.
+    assert_eq!(api_call(&d, "POST", &format!("/api/link/staged/{sid}"), json!({ "choice": "keep" })).await.0, StatusCode::OK);
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "red");
+    assert!(lock(&d.link.inner.data).staged.is_empty() && d.link.item_flags("service").is_empty());
+    // Use the newer one: it goes in as the next version, and the director can undo it.
+    sync::on_change(&d, W, &change("seg-1", "Worship", 2, json!({ "light": "green" }))).await;
+    let sid = lock(&d.link.inner.data).staged[0].id;
+    assert_eq!(api_call(&d, "POST", &format!("/api/link/staged/{sid}"), json!({ "choice": "use" })).await.0, StatusCode::OK);
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "green");
+    let (_, s) = api_call(&d, "GET", "/api/link/status", Value::Null).await;
+    let last = s["changes"].as_array().unwrap().iter().find(|c| c["state"] == "applied").unwrap().clone();
+    assert_eq!((last["by"].as_str(), last["revertable"].as_bool()), (Some("Booth PC"), Some(true)));
+    sync::revert(&d, last["id"].as_u64().unwrap()).await.unwrap();
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "red");
+    // A worker that never saw the item can't write over it either; the same content twice changes nothing.
+    let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 0, json!({ "light": "teal" }))).await;
+    assert_eq!((t, r["state"].as_str()), ("ack", Some("staged")));
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "red");
+    let cur = d.segments.get("seg-1").unwrap()["light"].clone();
+    assert_eq!(sync::on_change(&d, W, &change("seg-1", "Worship", 9, json!({ "light": cur }))).await.0, "ack");
+    // An item the director removed is not brought back by an old edit.
+    d.segments.remove("seg-1");
+    let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 3, json!({ "light": "green" }))).await;
+    assert_eq!((t, r["code"].as_str()), ("nack", Some("conflict")));
+    assert!(d.segments.get("seg-1").is_none());
 }
 
 #[tokio::test]
-async fn a_change_to_something_live_is_held_and_goes_in_when_it_is_not_live() {
+async fn a_segment_that_has_started_or_passed_is_frozen_for_workers_and_later_ones_stay_editable() {
     let (d, _) = director_with_worker(W);
     d.link.set_area(W, "service", true).unwrap();
-    sync::on_change(&d, W, &change("seg-1", "Worship", 0, json!({ "light": "warm" }))).await;
+    for id in ["seg-1", "seg-2"] {
+        sync::on_change(&d, W, &change(id, id, 0, json!({ "light": "warm" }))).await;
+    }
     d.segments.start("seg-1", None);
-    assert_eq!(d.segments.get("seg-1").unwrap()["status"], "live");
-    let (t, r) = sync::on_change(&d, W, &change("seg-1", "Worship", 1, json!({ "light": "blue" }))).await;
-    assert_eq!((t, r["state"].as_str()), ("ack", Some("held")));
+    let (t, r) = sync::on_change(&d, W, &change("seg-1", "seg-1", 1, json!({ "light": "blue" }))).await;
+    assert_eq!((t, r["state"].as_str(), r["why"].as_str()), ("ack", Some("staged"), Some("live")));
     assert_eq!(d.segments.get("seg-1").unwrap()["light"], "warm", "what is live isn't touched");
-    sync::release_held(&d).await;
-    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "warm", "still live: still held");
     d.segments.stop("seg-1", true);
-    sync::release_held(&d).await;
-    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "blue");
-    assert!(lock(&d.link.inner.data).held.is_empty());
-    // The director can also say "apply it now" while it is live, or decline it.
-    d.segments.start("seg-1", None);
-    sync::on_change(&d, W, &change("seg-1", "Worship", 2, json!({ "light": "green" }))).await;
-    let id = lock(&d.link.inner.data).held[0].id;
-    sync::decide_held(&d, id, false).await.unwrap();
-    assert!(lock(&d.link.inner.data).held.is_empty());
-    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "blue");
-    sync::on_change(&d, W, &change("seg-1", "Worship", 2, json!({ "light": "green" }))).await;
-    let id = lock(&d.link.inner.data).held[0].id;
-    sync::decide_held(&d, id, true).await.unwrap();
-    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "green");
-    assert_eq!(d.segments.get("seg-1").unwrap()["status"], "live", "applying a change never stops what is live");
+    let (_, r) = sync::on_change(&d, W, &change("seg-1", "seg-1", 1, json!({ "light": "green" }))).await;
+    assert_eq!((r["state"].as_str(), r["why"].as_str()), (Some("staged"), Some("passed")));
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "warm", "nobody edits the past");
+    // The segment still to come takes a last-minute note directly.
+    let (_, r) = sync::on_change(&d, W, &change("seg-2", "seg-2", 1, json!({ "light": "blue" }))).await;
+    assert_eq!(r["state"], "applied");
+    assert_eq!(d.segments.get("seg-2").unwrap()["light"], "blue");
+    // The director may still pick the newer version of a started segment; that never starts or stops anything.
+    let sid = lock(&d.link.inner.data).staged[0].id;
+    sync::decide_staged(&d, sid, "use").await.unwrap();
+    assert_eq!((d.segments.get("seg-1").unwrap()["light"].as_str(), d.segments.get("seg-1").unwrap()["status"].as_str()), (Some("green"), Some("done")));
+    assert!(sync::decide_staged(&d, sid, "use").await.is_err(), "already picked");
+}
+
+#[tokio::test]
+async fn a_worker_fills_an_empty_slot_at_once_and_it_shows_who_made_it_ready() {
+    let (d, _) = director_with_worker(W);
+    d.link.set_area(W, "service", true).unwrap();
+    let seg = d.segments.add("Worship", &json!({}));
+    let id = seg["id"].as_str().unwrap().to_string();
+    d.segments.update(&id, &json!({ "params": { "mode": "duration", "durationSec": 600 } })).unwrap();
+    let (_, r) = sync::on_change(&d, W, &change(&id, "Worship", 0, json!({ "light": "warm", "scenes": ["a"] }))).await;
+    assert_eq!((r["state"].as_str(), r["ready"].as_bool()), (Some("applied"), Some(true)), "no approval for an empty slot");
+    assert_eq!(d.segments.get(&id).unwrap()["light"], "warm");
+    assert_eq!(d.link.item_flags("service")[&id]["ready"], "Booth PC");
+    let (_, s) = api_call(&d, "GET", "/api/link/status", Value::Null).await;
+    assert_eq!((s["ready"][0]["by"].as_str(), s["ready"][0]["name"].as_str()), (Some("Booth PC"), Some("Worship")));
+    // The director looks: the marker goes. Filled in, the slot is no longer empty: the next edit is a normal one.
+    api_call(&d, "POST", "/api/link/ready", json!({ "area": "service", "item": id })).await;
+    assert!(d.link.item_flags("service").is_empty());
+    d.segments.update(&id, &json!({ "light": "red" })).unwrap();
+    let (_, r) = sync::on_change(&d, W, &change(&id, "Worship", 1, json!({ "light": "green", "scenes": ["a"] }))).await;
+    assert_eq!(r["state"], "staged");
+    // A started segment is frozen even when it is empty.
+    let empty = d.segments.add("Offering", &json!({}));
+    let eid = empty["id"].as_str().unwrap().to_string();
+    d.segments.update(&eid, &json!({ "params": { "mode": "duration", "durationSec": 60 } })).unwrap();
+    d.segments.start(&eid, None);
+    let (_, r) = sync::on_change(&d, W, &change(&eid, "Offering", 0, json!({ "light": "warm" }))).await;
+    assert_eq!(r["state"], "staged");
+    // The director's own edit clears "ready".
+    let third = d.segments.add("Prayer", &json!({}));
+    let tid = third["id"].as_str().unwrap().to_string();
+    d.segments.update(&tid, &json!({ "params": { "mode": "duration", "durationSec": 60 } })).unwrap();
+    sync::on_change(&d, W, &change(&tid, "Prayer", 0, json!({ "light": "warm" }))).await;
+    assert!(d.link.item_flags("service").contains_key(&tid));
+    d.segments.update(&tid, &json!({ "light": "red" })).unwrap();
+    sync::observe(&d, super::areas::Area::Service, &tid).await;
+    assert!(!d.link.item_flags("service").contains_key(&tid));
 }
 
 #[tokio::test]
@@ -334,7 +390,7 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     sync::scan_and_send(&w).await; // the starting point
     let seg = w.segments.add("Worship", &json!({}));
     let id = seg["id"].as_str().unwrap().to_string();
-    w.segments.update(&id, &json!({ "params": { "mode": "duration", "durationSec": 600 } })).unwrap();
+    w.segments.update(&id, &json!({ "light": "warm", "params": { "mode": "duration", "durationSec": 600 } })).unwrap();
     sync::scan_and_send(&w).await;
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     assert!(d.segments.get(&id).is_none(), "the director hasn't accepted this area");
@@ -352,7 +408,7 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     assert_eq!(d.segments.get(&id).unwrap()["status"], "pending", "arriving is not going live");
     wait("the worker to hear it was taken", || lock(&w.link.inner.data).known.get(&format!("service/{id}")).is_some_and(|k| k.v == 1)).await;
 
-    // An edit follows; then the director edits too, and the worker's next edit is not applied.
+    // An edit follows; then the director edits too, and the worker's next edit is kept as a newer version.
     w.segments.update(&id, &json!({ "name": "Worship set" })).unwrap();
     sync::scan_and_send(&w).await;
     wait("the rename", || d.segments.get(&id).unwrap()["name"] == "Worship set").await;
@@ -360,20 +416,30 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     d.segments.update(&id, &json!({ "name": "Worship (director)" })).unwrap();
     w.segments.update(&id, &json!({ "name": "Worship W2" })).unwrap();
     sync::scan_and_send(&w).await;
-    wait("the conflict to reach the worker", || lock(&w.link.inner.data).known.get(&format!("service/{id}")).is_some_and(|k| k.conflict.is_some())).await;
+    wait("the worker to hear it was kept as a newer version", || lock(&w.link.inner.data).known.get(&format!("service/{id}")).is_some_and(|k| k.pending)).await;
     assert_eq!(d.segments.get(&id).unwrap()["name"], "Worship (director)", "the director's edit stands");
     let (_, s) = api_call(&w, "GET", "/api/link/status", Value::Null).await;
-    assert_eq!(s["conflicts"].as_array().unwrap().len(), 1, "the worker is told");
+    assert_eq!(s["waiting"].as_array().unwrap().len(), 1, "the worker sees it is waiting for a pick");
+    let (_, ds) = api_call(&d, "GET", "/api/link/status", Value::Null).await;
+    assert_eq!(ds["staged"].as_array().unwrap().len(), 1);
 
-    // The worker chooses to send its version again; the segment is live, so it is held, then goes in.
-    api_call(&w, "POST", "/api/link/conflicts", json!({ "area": "service", "item": id, "choice": "mine" })).await;
-    d.segments.start(&id, None);
-    sync::scan_and_send(&w).await;
-    wait("the held change", || !lock(&d.link.inner.data).held.is_empty()).await;
-    assert_eq!(d.segments.get(&id).unwrap()["name"], "Worship (director)");
-    d.segments.stop(&id, true);
-    sync::release_held(&d).await;
+    // The director picks the newer version; the worker learns the new version number.
+    let sid = ds["staged"][0]["id"].as_u64().unwrap();
+    assert_eq!(api_call(&d, "POST", &format!("/api/link/staged/{sid}"), json!({ "choice": "use" })).await.0, StatusCode::OK);
     assert_eq!(d.segments.get(&id).unwrap()["name"], "Worship W2");
+    wait("the worker to learn the pick", || lock(&w.link.inner.data).known.get(&format!("service/{id}")).is_some_and(|k| !k.pending && k.v == 4)).await;
+
+    // The segment goes live: the worker's next edit is kept as a newer version, the live one is not touched.
+    d.segments.start(&id, None);
+    w.segments.update(&id, &json!({ "name": "Worship W3" })).unwrap();
+    sync::scan_and_send(&w).await;
+    wait("the live segment's newer version", || !lock(&d.link.inner.data).staged.is_empty()).await;
+    assert_eq!(d.segments.get(&id).unwrap()["name"], "Worship W2");
+    d.segments.stop(&id, true);
+    let sid = lock(&d.link.inner.data).staged[0].id;
+    assert_eq!(api_call(&d, "POST", &format!("/api/link/staged/{sid}"), json!({ "choice": "keep" })).await.0, StatusCode::OK);
+    assert_eq!(d.segments.get(&id).unwrap()["name"], "Worship W2");
+    wait("the worker to be told", || log_has(&w, "kept its own version")).await;
 
     // The director can read who changed what, and undo the last change.
     let (_, s) = api_call(&d, "GET", "/api/link/status", Value::Null).await;

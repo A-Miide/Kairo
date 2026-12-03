@@ -1,33 +1,43 @@
 //! Changes from a worker, and what the director does with them.
 //!
-//! The director keeps a version number per item. A worker's change says which version it started
-//! from. It is applied only when that is still the director's version, which also means the director
-//! has not edited the item since (an edit shows as content that no longer matches the version's
-//! fingerprint, and counts as a new version). Otherwise it is not applied, and the worker is told.
-//! Nothing is guessed and nothing is overwritten silently.
+//! Workers stage; nothing replaces the director's items silently. The director keeps a version number
+//! per item, and a worker's change says which version it started from. What happens to it:
 //!
-//! A change to something live right now (the segment on screen, the look up) is held, and applied
-//! when it stops being live, or when the director says apply it now.
+//! - The item is not there (a new item) or is an empty slot (nothing set in it yet): it goes in at once
+//!   and is marked "ready", with who made it.
+//! - The item exists, its segment has not been reached, and the worker started from the director's
+//!   current version: the worker updates it directly (a last-minute note to a segment still to come).
+//! - Anything else (the director edited it meanwhile, or its segment is live or over): the worker's
+//!   edit becomes a newer version kept beside the director's. The director sees a "newer version"
+//!   badge, compares old and new, and picks one. Nothing of the director's is touched until then.
+//!
+//! A segment that has started or passed takes no direct change from any worker. The director's own pick
+//! is the director's act.
 //!
 //! Every applied change keeps what was there before, so the director can undo the last one per item.
 
 use serde_json::{json, Value};
 
-use super::areas::{valid_item_id, Area, AREAS, MAX_CONTENT};
+use super::areas::{valid_item_id, Area, Reach, AREAS, MAX_CONTENT};
 use super::proto::{canonical, fingerprint};
-use super::store::{item_key, Change, Held, Known, Role, Version};
+use super::store::{item_key, Change, Known, Role, Staged, Version};
 use super::Link;
 use crate::util::{epoch_ms, lock};
 use crate::Shared;
 
 /// A change's old and new content are kept for undo up to this size.
 const MAX_KEPT: usize = 512 * 1024;
+/// Newer versions waiting for a pick, in all and for one item.
+const MAX_STAGED: usize = 200;
+const MAX_STAGED_PER_ITEM: usize = 5;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {
-    Applied { version: u64 },
-    Held,
-    /// Edited on the director meanwhile, or no longer there. `current` is the director's version.
+    /// Taken into the director's data. `ready`: it filled an empty slot or made a new item.
+    Applied { version: u64, ready: bool },
+    /// Kept as a newer version beside the director's, for the director to pick.
+    Staged { why: &'static str },
+    /// The item was removed on the director. `current` is 0.
     Conflict { current: u64, why: &'static str },
     Invalid(String),
 }
@@ -51,12 +61,13 @@ pub(crate) async fn observe(app: &Shared, area: Area, item: &str) -> (Option<sup
                 let mut changed = false;
                 match d.versions.get_mut(&key) {
                     Some(v) if v.hash != h => {
-                        *v = Version { v: v.v + 1, hash: h, by: me, at: now };
+                        // The director's own edit: a new version, and no longer "ready".
+                        *v = Version { v: v.v + 1, hash: h, by: me, at: now, name: c.name.clone(), ready: false };
                         changed = true;
                     }
                     Some(_) => {}
                     None => {
-                        d.versions.insert(key.clone(), Version { v: 1, hash: h, by: me, at: now });
+                        d.versions.insert(key.clone(), Version { v: 1, hash: h, by: me, at: now, name: c.name.clone(), ready: false });
                         changed = true;
                     }
                 }
@@ -74,34 +85,39 @@ pub(crate) async fn observe(app: &Shared, area: Area, item: &str) -> (Option<sup
     (cur, ver)
 }
 
-/// Applies one change to the director's data, or says why not.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn apply(app: &Shared, area: Area, item: &str, name: &str, content: &Value, base: u64, from: (&str, &str), force: bool) -> Outcome {
+/// Applies one change to the director's data, or keeps it as a newer version, or says why not.
+pub(crate) async fn apply(app: &Shared, area: Area, item: &str, name: &str, content: &Value, base: u64, from: (&str, &str)) -> Outcome {
     let (cur, ver) = observe(app, area, item).await;
     let current = ver.as_ref().map_or(0, |v| v.v);
-    let fits = match (&cur, &ver) {
-        (None, _) => base == 0,
-        (Some(_), Some(v)) => v.v == base,
-        (Some(_), None) => false,
+    let Some(c) = &cur else {
+        if base != 0 {
+            record(app, area, item, name, from.1, 0, "rejected", "it was removed on the director", false, None, None);
+            return Outcome::Conflict { current: 0, why: "it was removed on the director" };
+        }
+        return put_direct(app, area, item, name, content, current, from, cur, true).await;
     };
-    if !fits {
-        if cur.as_ref().is_some_and(|c| fingerprint(&c.content) == fingerprint(content)) {
-            return Outcome::Applied { version: current };
-        }
-        let why = if cur.is_none() { "it was removed on the director" } else { "it was edited on the director" };
-        record(app, area, item, name, from.1, current, "rejected", why, false, None, None);
-        return Outcome::Conflict { current, why };
+    if fingerprint(&c.content) == fingerprint(content) {
+        return Outcome::Applied { version: current, ready: false };
     }
-    if !force && area.is_live(app, item).await {
-        {
-            let mut d = lock(&app.link.inner.data);
-            d.held.retain(|h| !(h.area == area.id() && h.item == item && h.from_id == from.0));
-            let id = d.next();
-            d.held.push(Held { id, area: area.id().into(), item: item.into(), name: name.into(), from_id: from.0.into(), from_name: from.1.into(), base, hash: fingerprint(content), content: content.clone(), at: epoch_ms() });
+    let reach = area.reach(app, item).await;
+    if reach == Reach::NotYet {
+        let empty = area.is_empty(&c.content);
+        if empty || base == current {
+            return put_direct(app, area, item, name, content, current, from, cur, empty).await;
         }
-        record(app, area, item, name, from.1, current, "held", "it is live now", false, None, None);
-        return Outcome::Held;
     }
+    let why = match reach {
+        Reach::Live => "live",
+        Reach::Passed => "passed",
+        Reach::NotYet => "edited",
+    };
+    stage(app, area, item, name, content, base, from, why);
+    Outcome::Staged { why }
+}
+
+/// Writes the change into the director's item and records it as the item's next version.
+#[allow(clippy::too_many_arguments)]
+async fn put_direct(app: &Shared, area: Area, item: &str, name: &str, content: &Value, current: u64, from: (&str, &str), before: Option<super::areas::Item>, ready: bool) -> Outcome {
     if let Err(e) = area.put(app, item, name, content).await {
         return Outcome::Invalid(e);
     }
@@ -111,15 +127,37 @@ pub(crate) async fn apply(app: &Shared, area: Area, item: &str, name: &str, cont
         let mut d = lock(&app.link.inner.data);
         match &after {
             Some(a) => {
-                d.versions.insert(item_key(area.id(), item), Version { v: version, hash: fingerprint(&a.content), by: from.1.to_string(), at: epoch_ms() });
+                d.versions.insert(item_key(area.id(), item), Version { v: version, hash: fingerprint(&a.content), by: from.1.to_string(), at: epoch_ms(), name: a.name.clone(), ready });
             }
             None => {
                 d.versions.remove(&item_key(area.id(), item));
             }
         }
     }
-    record(app, area, item, name, from.1, version, "applied", "", cur.is_none(), keep(cur.map(|c| c.content)), keep(after.map(|a| a.content)));
-    Outcome::Applied { version }
+    let created = before.is_none();
+    record(app, area, item, name, from.1, version, "applied", if ready { "ready" } else { "" }, created, keep(before.map(|c| c.content)), keep(after.map(|a| a.content)));
+    Outcome::Applied { version, ready }
+}
+
+/// Keeps a worker's edit as a newer version of the item. A worker's second edit replaces its first.
+#[allow(clippy::too_many_arguments)]
+fn stage(app: &Shared, area: Area, item: &str, name: &str, content: &Value, base: u64, from: (&str, &str), why: &str) {
+    {
+        let mut d = lock(&app.link.inner.data);
+        d.staged.retain(|s| !(s.area == area.id() && s.item == item && s.from_id == from.0));
+        while d.staged.iter().filter(|s| s.area == area.id() && s.item == item).count() >= MAX_STAGED_PER_ITEM || d.staged.len() >= MAX_STAGED {
+            let Some(oldest) = d.staged.iter().enumerate().min_by_key(|(_, s)| s.at).map(|(i, _)| i) else { break };
+            d.staged.remove(oldest);
+        }
+        let id = d.next();
+        d.staged.push(Staged { id, area: area.id().into(), item: item.into(), name: name.into(), from_id: from.0.into(), from_name: from.1.into(), base, hash: fingerprint(content), content: content.clone(), at: epoch_ms(), why: why.into() });
+    }
+    let note = match why {
+        "live" => "it is live now",
+        "passed" => "its segment is over",
+        _ => "it was edited on the director",
+    };
+    record(app, area, item, name, from.1, 0, "staged", note, false, None, None);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,9 +168,10 @@ fn record(app: &Shared, area: Area, item: &str, name: &str, by: &str, version: u
         d.push_change(Change { id, area: area.id().into(), item: item.into(), name: name.into(), by: by.into(), at: epoch_ms(), version, state: state.into(), note: note.into(), created, before, after });
     }
     app.link.save_data();
-    let (kind, text) = match state {
-        "applied" => ("applied", format!("{}: {name} from {by}", area.label())),
-        "held" => ("held", format!("held: {name} from {by} (live now)")),
+    let (kind, text) = match (state, note) {
+        ("applied", "ready") => ("applied", format!("{}: {name} is ready, from {by}", area.label())),
+        ("applied", _) => ("applied", format!("{}: {name} from {by}", area.label())),
+        ("staged", _) => ("staged", format!("newer version of {name} from {by} ({note}). Pick one.")),
         _ => ("rejected", format!("not applied: {name} from {by} ({note})")),
     };
     app.link.log(kind, text);
@@ -141,8 +180,8 @@ fn record(app: &Shared, area: Area, item: &str, name: &str, by: &str, version: u
 fn reply_for(area: &str, item: &str, name: &str, hash: &str, o: &Outcome) -> (&'static str, Value) {
     let nack = |code: &str, reason: &str, current: u64| ("nack", json!({ "area": area, "item": item, "name": name, "hash": hash, "code": code, "reason": reason, "current": current }));
     match o {
-        Outcome::Applied { version } => ("ack", json!({ "area": area, "item": item, "name": name, "hash": hash, "version": version, "state": "applied" })),
-        Outcome::Held => ("ack", json!({ "area": area, "item": item, "name": name, "hash": hash, "version": 0, "state": "held" })),
+        Outcome::Applied { version, ready } => ("ack", json!({ "area": area, "item": item, "name": name, "hash": hash, "version": version, "state": "applied", "ready": ready })),
+        Outcome::Staged { why } => ("ack", json!({ "area": area, "item": item, "name": name, "hash": hash, "version": 0, "state": "staged", "why": why })),
         Outcome::Conflict { current, why } => nack("conflict", why, *current),
         Outcome::Invalid(e) => nack("invalid", e, 0),
     }
@@ -177,49 +216,73 @@ pub(crate) async fn on_change(app: &Shared, peer_id: &str, d: &Value) -> (&'stat
         return refuse("unsupported", "not built yet");
     }
     let base = d["base"].as_u64().unwrap_or(0);
-    let outcome = apply(app, area, &item, &name, &d["content"], base, (peer_id, &peer_name), false).await;
+    let outcome = apply(app, area, &item, &name, &d["content"], base, (peer_id, &peer_name)).await;
     reply_for(&area_id, &item, &name, &hash, &outcome)
 }
 
-/// Held changes whose item has stopped being live are applied now. The worker hears the result if it is connected.
-pub(crate) async fn release_held(app: &Shared) {
-    let held: Vec<Held> = lock(&app.link.inner.data).held.clone();
-    for h in held {
-        let Some(area) = Area::from_id(&h.area) else { continue };
-        if area.is_live(app, &h.item).await {
-            continue;
+/// The director picks: "use" puts the newer version in (the director's own act, undoable), "keep" keeps the director's
+/// version and tells the worker.
+pub(crate) async fn decide_staged(app: &Shared, id: u64, choice: &str) -> Result<(), String> {
+    let s = lock(&app.link.inner.data).staged.iter().find(|s| s.id == id).cloned().ok_or("That version isn't waiting any more.")?;
+    let area = Area::from_id(&s.area).ok_or("No such area.")?;
+    match choice {
+        "use" => {
+            let (cur, ver) = observe(app, area, &s.item).await;
+            let current = ver.as_ref().map_or(0, |v| v.v);
+            match put_direct(app, area, &s.item, &s.name, &s.content, current, (&s.from_id, &s.from_name), cur, false).await {
+                Outcome::Applied { version, .. } => {
+                    lock(&app.link.inner.data).staged.retain(|x| x.id != id);
+                    app.link.save_data();
+                    app.link.send(&s.from_id, "ack", json!({ "area": s.area, "item": s.item, "name": s.name, "hash": s.hash, "version": version, "state": "applied" }));
+                    Ok(())
+                }
+                Outcome::Invalid(e) => Err(e),
+                _ => Err("That couldn't be applied.".into()),
+            }
         }
-        finish_held(app, h, false).await;
+        "keep" => {
+            lock(&app.link.inner.data).staged.retain(|x| x.id != id);
+            app.link.save_data();
+            app.link.log("info", format!("Kept the director's {} over the newer version from {}.", s.name, s.from_name));
+            app.link.send(&s.from_id, "nack", json!({ "area": s.area, "item": s.item, "name": s.name, "hash": s.hash, "code": "declined", "reason": "the director kept its own version", "current": 0 }));
+            Ok(())
+        }
+        _ => Err("Choose use or keep.".into()),
     }
 }
 
-async fn finish_held(app: &Shared, h: Held, force: bool) {
-    lock(&app.link.inner.data).held.retain(|x| x.id != h.id);
-    let Some(area) = Area::from_id(&h.area) else { return };
-    let still_on = lock(&app.link.inner.store).peer(&h.from_id).is_some_and(|p| p.areas.get(&h.area).copied().unwrap_or(false));
-    if !still_on || app.link.paused() {
-        app.link.log("ignored", format!("dropped: held {} from {} (no longer accepted)", h.name, h.from_name));
-        app.link.save_data();
-        return;
-    }
-    let o = apply(app, area, &h.item, &h.name, &h.content, h.base, (&h.from_id, &h.from_name), force).await;
-    let (t, d) = reply_for(&h.area, &h.item, &h.name, &h.hash, &o);
-    app.link.send(&h.from_id, t, d);
-    app.link.save_data();
+/// What the director sees when it selects an item that has a newer version: its own and the newer one.
+pub(crate) async fn compare(app: &Shared, id: u64) -> Option<Value> {
+    let s = lock(&app.link.inner.data).staged.iter().find(|s| s.id == id).cloned()?;
+    let area = Area::from_id(&s.area)?;
+    let cur = area.get(app, &s.item).await;
+    Some(json!({ "id": s.id, "area": s.area, "areaLabel": area.label(), "item": s.item, "name": s.name, "from": s.from_name, "at": s.at, "why": s.why,
+        "current": cur.map(|c| c.content), "newer": s.content }))
 }
 
-/// The director says apply a held change now (even though it is live) or throw it away.
-pub(crate) async fn decide_held(app: &Shared, id: u64, accept: bool) -> Result<(), &'static str> {
-    let h = lock(&app.link.inner.data).held.iter().find(|h| h.id == id).cloned().ok_or("That change isn't waiting any more.")?;
-    if accept {
-        finish_held(app, h, true).await;
-    } else {
-        lock(&app.link.inner.data).held.retain(|x| x.id != id);
-        app.link.save_data();
-        app.link.log("ignored", format!("dropped: held {} from {}", h.name, h.from_name));
-        app.link.send(&h.from_id, "nack", json!({ "area": h.area, "item": h.item, "name": h.name, "hash": h.hash, "code": "declined", "reason": "the director declined it", "current": 0 }));
+/// The director has seen a "ready" item: the marker goes.
+pub(crate) fn clear_ready(link: &Link, area: &str, item: &str) {
+    if let Some(v) = lock(&link.inner.data).versions.get_mut(&item_key(area, item)) {
+        v.ready = false;
     }
-    Ok(())
+    link.save_data();
+}
+
+/// Per item, what the lists should flag: how many newer versions wait, and who made it ready.
+pub(crate) fn flags(link: &Link, area: &str) -> std::collections::BTreeMap<String, Value> {
+    let d = lock(&link.inner.data);
+    let mut out = std::collections::BTreeMap::new();
+    for s in d.staged.iter().filter(|s| s.area == area) {
+        let e = out.entry(s.item.clone()).or_insert_with(|| json!({ "newer": 0 }));
+        e["newer"] = json!(e["newer"].as_u64().unwrap_or(0) + 1);
+        e["from"] = json!(s.from_name);
+    }
+    for (k, v) in d.versions.iter().filter(|(k, v)| v.ready && k.starts_with(&format!("{area}/"))) {
+        let item = &k[area.len() + 1..];
+        let e = out.entry(item.to_string()).or_insert_with(|| json!({ "newer": 0 }));
+        e["ready"] = json!(v.by);
+    }
+    out
 }
 
 /// Undoes the last applied change to an item. Refused while the item is live or when a later change has been made.
@@ -326,12 +389,12 @@ fn director_name(link: &Link) -> String {
     s.peers.iter().find(|p| p.role == Role::Director).map_or("the director".into(), |p| p.name.clone())
 }
 
-/// The director took the change (or is holding it).
+/// The director took the change, or kept it as a newer version for its person to pick.
 pub(crate) fn on_ack(link: &Link, d: &Value) {
     let (area, item) = (d["area"].as_str().unwrap_or(""), d["item"].as_str().unwrap_or(""));
     let key = item_key(area, item);
     let (name, hash) = (d["name"].as_str().unwrap_or(item).to_string(), d["hash"].as_str().unwrap_or("").to_string());
-    let held = d["state"] == "held";
+    let staged = d["state"] == "staged";
     {
         let mut data = lock(&link.inner.data);
         let k = data.known.entry(key.clone()).or_default();
@@ -339,7 +402,8 @@ pub(crate) fn on_ack(link: &Link, d: &Value) {
         k.hash = hash;
         k.conflict = None;
         k.refused = None;
-        if !held {
+        k.pending = staged;
+        if !staged {
             k.v = d["version"].as_u64().unwrap_or(k.v);
         }
     }
@@ -347,8 +411,10 @@ pub(crate) fn on_ack(link: &Link, d: &Value) {
     link.save_data();
     let who = director_name(link);
     let label = Area::from_id(area).map_or(area, |a| a.label());
-    if held {
-        link.log("held", format!("held: {name} ({label}) is live on {who}; it goes in when it isn't"));
+    if staged {
+        link.log("staged", format!("sent as a newer version: {name} ({label}). {who} picks which to keep"));
+    } else if d["ready"] == true {
+        link.log("applied", format!("{who} has {name} ({label}), marked ready"));
     } else {
         link.log("applied", format!("{who} took {name} ({label})"));
     }
@@ -364,6 +430,7 @@ pub(crate) fn on_nack(link: &Link, d: &Value) {
         let mut data = lock(&link.inner.data);
         let k = data.known.entry(key.clone()).or_default();
         k.name = name.clone();
+        k.pending = false;
         if code == "conflict" {
             k.conflict = Some(d["current"].as_u64().unwrap_or(0));
         } else {
@@ -376,12 +443,14 @@ pub(crate) fn on_nack(link: &Link, d: &Value) {
     let label = Area::from_id(area).map_or(area, |a| a.label());
     if code == "conflict" {
         link.log("rejected", format!("not applied: {name} ({label}), {reason} on {who}. Nothing was changed there."));
+    } else if code == "declined" {
+        link.log("info", format!("{who} kept its own version of {name} ({label})"));
     } else {
         link.log("ignored", format!("not sent: {name} ({label}), {reason}"));
     }
 }
 
-/// The director's answer to a conflict: "mine" sends this PC's version again on top of the director's;
+/// The director's answer to an item it removed: "mine" sends this PC's version again on top of the director's;
 /// "dismiss" keeps the director's and stops asking.
 pub(crate) async fn resolve_conflict(app: &Shared, area: &str, item: &str, choice: &str) -> Result<(), &'static str> {
     let key = item_key(area, item);
@@ -483,7 +552,7 @@ pub(crate) async fn send_live(app: &Shared) {
     }
 }
 
-/// Once a second: the director shows workers what is live and lets held changes in; a worker sends what it prepared.
+/// Once a second: the director shows workers what is live; a worker sends what it prepared.
 pub(crate) async fn tick_loop(app: Shared) {
     let mut n: u64 = 0;
     loop {
@@ -492,9 +561,6 @@ pub(crate) async fn tick_loop(app: Shared) {
         match app.link.role() {
             Role::Director => {
                 send_live(&app).await;
-                if n % 2 == 0 && !app.link.paused() {
-                    release_held(&app).await;
-                }
             }
             Role::Worker if n % 3 == 0 => scan_and_send(&app).await,
             _ => {}

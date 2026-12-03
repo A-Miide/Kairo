@@ -261,7 +261,19 @@ async fn stop_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Json
 // ── Segments ────────────────────────────────────────────────────────────────
 
 async fn segments(State(app): State<Shared>) -> Json<Value> {
-    Json(json!({ "ok": true, "segments": app.segments.list() }))
+    let flags = app.link.item_flags("service");
+    let list: Vec<Value> = app
+        .segments
+        .list()
+        .into_iter()
+        .map(|mut s| {
+            if let Some(f) = s["id"].as_str().and_then(|id| flags.get(id)) {
+                s["link"] = f.clone();
+            }
+            s
+        })
+        .collect();
+    Json(json!({ "ok": true, "segments": list }))
 }
 async fn add_segment(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     let b = body_or_empty(b);
