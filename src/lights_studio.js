@@ -361,7 +361,7 @@
     range.setAttribute('aria-label', 'Master level');
     const pct = el('span', 'ls-pct', `${range.value}%`);
     range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => L().master(Number(range.value)), 40); });
-    bar.append(looks, dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct, modeBar());
+    bar.append(looks, dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct);
     return bar;
   }
 
@@ -431,13 +431,15 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const props = el('div', 'ls-props');
-    if (s) { center.appendChild(stage(s)); props.append(header(s), controls(s)); }
-    else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
+    const inner = el('div', 'ls-center-in');
+    if (s) { inner.appendChild(stage(s)); props.append(header(s), controls(s)); }
+    else inner.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
+    // The stage fills the middle; the live dock (GO, quick looks, Blackout, Master) floats over its bottom, like Theme Studio's tools.
+    center.append(inner, modeBar(), liveStrip());
+    if (!cfg().enabled) center.appendChild(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
     panel.appendChild(body);
-    panel.appendChild(liveStrip());
-    if (!cfg().enabled) panel.appendChild(el('p', 'ls-off', 'Lighting is off, so nothing reaches the lights. Turn on Send lighting in Settings → Lighting.'));
   }
 
   // Live dots and the Go live button follow the lights without redrawing a field being typed in.
@@ -481,9 +483,9 @@
     .ls-overlay { position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); display: flex; }
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
-    .ls-livebar .ls-modebar { padding: 0; border: 0; margin-left: 8px; flex: none; }
+    .ls-center > .ls-modebar { position: absolute; top: 12px; left: 12px; padding: 0; border: 0; z-index: 2; }
     .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
-    .ls-livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 18px; border-top: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
+    .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-radius: 16px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
     .ls-go { flex: none; min-width: 92px; padding: 12px 22px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
     .ls-go.on { background: var(--green); }
@@ -520,7 +522,8 @@
     .ls-section { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
     .ls-section .setting-input { width: 100%; min-width: 0; }
     .ls-seg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ls-center { min-width: 0; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; background: var(--bg-hover); border-right: 1px solid var(--border); }
+    .ls-center { position: relative; min-width: 0; overflow: hidden; background: var(--bg-hover); border-right: 1px solid var(--border); }
+    .ls-center-in { height: 100%; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 56px 24px 130px; }
     .ls-props { min-width: 0; padding: 14px 16px; overflow-y: auto; }
     .ls-props-head { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
     .ls-props .ls-row { flex-wrap: wrap; gap: 8px 10px; }
@@ -569,7 +572,7 @@
     .ls-seg-btn { padding: 7px 12px; background: none; border: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
     .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
     .ls-seg-btn.on { background: var(--brand); color: #fff; }
-    .ls-off { margin: 0; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 12px; color: var(--brand); }
+    .ls-off { position: absolute; top: 14px; right: 12px; margin: 0; padding: 5px 10px; border-radius: 8px; background: rgba(20,20,22,0.9); border: 1px solid var(--border-md); font-size: 12px; color: var(--brand); z-index: 2; }
     .ls-empty { margin: 40px auto; }
   `;
   document.head.appendChild(style);
