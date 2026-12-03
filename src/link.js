@@ -15,6 +15,7 @@
   let draftCode = '';
   let timer = null;
   let comparing = null;   // the newer version being compared: { id, ...both sides }
+  let pickNote = '';      // why a pick was refused (a live segment), shown in the compare panel
   let wantItem = null;    // an item the person opened from a card: its newer version is shown once the list is in
 
   async function call(method, path, body) {
@@ -184,6 +185,10 @@
       if (mode === 'send' && a.wired && peer.areas[a.id] && policy && policy[a.id]) {
         side.push(button('Send everything', 'secondary', async () => { await call('POST', '/push', { area: a.id }); refresh(true); }));
       }
+      if (mode === 'accept' && a.wired) {
+        side.push(el('span', 'set-row-sub', 'Send my copy'), toggle(peer.share && peer.share[a.id], `Send my copy of ${a.label} to ${peer.name}`, async (on) => { await call('PUT', `/peers/${peer.id}`, { area: a.id, share: true, on }); refresh(true); }));
+      }
+      if (mode === 'accept' && a.wired) side.push(el('span', 'set-row-sub', 'Accept'));
       side.push(toggle(peer.areas[a.id], `${mode === 'accept' ? 'Accept' : 'Send'} ${a.label}`, async (on) => { await call('PUT', `/peers/${peer.id}`, { area: a.id, on }); refresh(true); }));
       return row(a.label, sub, ...side);
     });
@@ -213,8 +218,10 @@
     if (state.self.role !== 'worker') return null;
     const d = state.peers.find((p) => p.role === 'director');
     if (!d) return null;
+    const shared = state.areas.filter((a) => state.policy && state.policy.share && state.policy.share[a.id]).map((a) => a.label);
     return section('Your director', null, [],
       hint(`These changes go to ${d.name}. Nothing you do here goes on screen.`),
+      shared.length ? hint(`${d.name} sends its copy of: ${shared.join(', ')}. You edit from it; it never changes ${d.name} by itself.`) : null,
       rows([peerHeader(d), ...areaRows(d, 'send')]));
   }
 
@@ -256,7 +263,12 @@
     if (!c || !(state.staged || []).some((s) => s.id === c.id)) return null;
     const cur = c.current || {};
     const keys = [...new Set([...Object.keys(cur), ...Object.keys(c.newer || {})])].filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(c.newer[k]));
-    const pick = (choice) => async () => { await call('POST', `/staged/${c.id}`, { choice }); comparing = null; refresh(true); };
+    const pick = (choice) => async () => {
+      const r = await call('POST', `/staged/${c.id}`, { choice });
+      pickNote = r.ok ? '' : (r.data.message || 'That didn’t work.');
+      if (r.ok) comparing = null;
+      refresh(true);
+    };
     const body = keys.length ? keys.map((k) => {
       const r = row(k, null);
       const d = el('div', 'link-diff');
@@ -265,8 +277,9 @@
       return r;
     }) : [row('Nothing differs', 'The two versions have the same content.')];
     const panel = section(`Compare: ${c.name}`, null,
-      [confirmButton('Use newer', 'primary', 'Click again to use it', pick('use')), button('Keep mine', 'secondary', pick('keep')), button('Close', 'secondary', () => { comparing = null; render(true); })],
+      [confirmButton('Use newer', 'primary', 'Click again to use it', pick('use')), button('Keep mine', 'secondary', pick('keep')), button('Close', 'secondary', () => { comparing = null; pickNote = ''; render(true); })],
       hint(`${c.areaLabel}. A newer version from ${c.from}. ${WHY[c.why] || ''} Nothing changes until you pick.`),
+      pickNote ? hint(pickNote) : null,
       rows(body));
     panel.dataset.compare = '1';
     return panel;
@@ -284,6 +297,16 @@
     return section('Ready', String(state.ready.length), [], rows(state.ready.map((r) => row(r.name,
       `${r.areaLabel} · filled in by ${r.by} · ${when(r.at)}`,
       button('Seen', 'secondary', async () => { await call('POST', '/ready', { area: r.area, item: r.item }); refresh(true); })))));
+  }
+
+  const DIFF = { changed: 'Changed here', moved: 'Moved here', deleted: 'Deleted here' };
+
+  // Edits, moves and deletions made here stay here. The director's copy wins; this shows where this PC differs from it.
+  function differs() {
+    if (state.self.role !== 'worker' || !(state.differs || []).length) return null;
+    const d = directorName();
+    return section('Differs from the director', String(state.differs.length), [], hint(`${d}’s copy wins. Deleting or moving things here doesn’t change ${d}.`),
+      rows(state.differs.map((x) => row(x.name, `${x.areaLabel} · ${DIFF[x.state] || x.state}`))));
   }
 
   function waiting() {
@@ -318,7 +341,7 @@
       wantItem = null;
       if (s) { compare(s.id); return; }
     }
-    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), comparePanel(), newer(), ready(), waiting(), workers(), director(), live(), conflicts(), changes(), recent()].filter(Boolean));
+    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), comparePanel(), newer(), ready(), waiting(), differs(), workers(), director(), live(), conflicts(), changes(), recent()].filter(Boolean));
   }
 
   function open(item) {
