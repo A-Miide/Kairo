@@ -629,7 +629,7 @@
     wrap.addEventListener('click', (e) => { if (e.target === wrap) closeAdd(); });
     const card = el('div', 'ls-modal-card');
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Add lights'), button('Done', 'modal-btn primary', closeAdd));
+    head.append(el('div', 'ls-title', 'Add lights'), button('Done', 'modal-btn secondary', closeAdd));
     card.append(head, window.KairoLightsSetup.addView(render));
     wrap.appendChild(card);
     return wrap;

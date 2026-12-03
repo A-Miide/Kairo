@@ -208,14 +208,15 @@
     redraw();
   }
 
-  function findStep() {
+  function findStep(withLibrary = true) {
     const found = el('div', 'lsu-rows');
     const boxes = (scan && scan.boxes) || [];
-    if (scan && scan.running) found.appendChild(hint('Looking for lighting boxes…'));
-    else if (scan && scan.error) found.appendChild(hint(scan.error, 'lsu-warn'));
+    let status;
+    if (scan && scan.running) status = hint('Looking for lighting boxes…');
+    else if (scan && scan.error) status = hint(scan.error, 'lsu-warn');
     else if (scan && scan.boxes) {
       const w = Logic.scanWords(boxes);
-      found.appendChild(hint(w.text, w.tone === 'found' ? 'lsu-ok' : ''));
+      status = hint(w.text, w.tone === 'found' ? 'lsu-ok' : '');
       boxes.forEach(b => {
         found.appendChild(el('div', 'lsu-box', `${b.name || 'Lighting box'} · ${b.ip}`));
         b.lights.forEach(light => {
@@ -227,7 +228,7 @@
           found.appendChild(row);
         });
       });
-    } else found.appendChild(hint('Kairo can look for lighting boxes on this network and add the lights it finds.'));
+    } else status = hint('Kairo can look for lighting boxes on this network and add the lights it finds.');
     if (usb) {
       const w = Logic.usbWords(usb.adapters, usb.current);
       if (w.text) found.appendChild(hint(w.text, w.tone === 'found' ? 'lsu-ok' : ''));
@@ -241,7 +242,7 @@
       if (usb.adapters.length) found.appendChild(hint('Its lights can’t be listed. Add them from the kinds below, then use Blink to tell them apart.'));
     }
     const addable = boxes.flatMap(b => b.lights).filter(l => l.kinds.length && !Logic.isAdded(cfg(), l));
-    if (addable.length > 1) found.appendChild(button(`Add all ${addable.length}`, 'secondary lsu-addall', addAllFound));
+    const addAll = addable.length ? button(addable.length === 1 ? 'Add this light' : `Add all ${addable.length}`, 'primary lsu-addall', addAllFound) : null;
 
     const picker = el('div', 'lsu-kinds');
     types.forEach(t => {
@@ -265,21 +266,41 @@
     });
     if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
 
-    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', 'primary', find);
-    const parts = [found, heading('Not on the list? Pick the kind'), picker, libraryBlock(), heading(`My lights (${cfg().fixtures.length})`), mine,
-      hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.')];
-    return { action, parts };
+    const action = button(scan && scan.running ? 'Looking…' : scan ? 'Scan again' : 'Find my lights', addAll ? 'secondary' : 'primary', find);
+    const blinkNote = hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.');
+    const parts = [status, found, ...(addAll && addable.length > 1 ? [addAll] : []), heading('Not on the list? Pick the kind'), picker, ...(withLibrary ? [libraryBlock()] : []), heading(`My lights (${cfg().fixtures.length})`), mine, blinkNote];
+    return { action, parts, status, found, addAll, picker, mine, blinkNote, found_n: addable.length };
   }
   const findCard = () => { const f = findStep(); return card('Find my lights', f.action, ...f.parts); };
 
-  // The Add lights panel of the workspace: scans the network the first time it opens, then lists what answered.
+  let handOpen = null;        // the "Add by hand" part of the Add lights panel; null = open only when the scan found nothing
+  let mineOpen = false;
+  function fold(title, open, onToggle, ...body) {
+    const d = el('details', 'lsu-adv');
+    d.open = open;
+    d.appendChild(el('summary', '', title));
+    d.append(...body);
+    d.addEventListener('toggle', () => onToggle(d.open));
+    return d;
+  }
+
+  // The Add lights panel of the workspace. One flow: the network scan runs when it opens; what it finds is added
+  // with one primary button; lights it can't find are added by hand from the fold below.
   function addView(again) {
     redraw = again;
     if (!types.length) loadTypes();
     if (!scan) find();
-    const f = findStep();
+    const f = findStep(false);
     const root = el('div', 'lsu-add');
-    root.append(f.action, ...f.parts);
+    const top = el('div', 'lsu-scanrow');
+    top.append(f.status, f.action);
+    root.append(top, f.found);
+    if (f.addAll) root.appendChild(f.addAll);
+    const nothing = !!scan && !scan.running && !f.found_n && !(scan.boxes || []).some(b => b.lights.length);
+    f.picker.classList.add('compact');
+    root.appendChild(fold('Add by hand', handOpen === null ? nothing : handOpen, (o) => { handOpen = o; },
+      el('div', 'lsu-sub lsu-sub-first', 'Pick the kind of light'), f.picker, libraryBlock()));
+    root.appendChild(fold(`Added lights (${cfg().fixtures.length})`, mineOpen, (o) => { mineOpen = o; }, f.mine, f.blinkNote));
     if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
     return root;
   }
@@ -862,6 +883,16 @@
     .lsu-addr .setting-input { width: 100%; min-width: 0; }
     .lsu-addr.lsu-cols { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
     .lsu-add { display: flex; flex-direction: column; gap: 12px; }
+    .lsu-scanrow { display: flex; align-items: center; gap: 12px; }
+    .lsu-scanrow > p { flex: 1; margin: 0; }
+    .lsu-scanrow .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
+    .lsu-add .lsu-addall { align-self: flex-end; }
+    .lsu-add .lsu-adv { margin-top: 0; }
+    .lsu-sub-first { margin-top: 0; }
+    .lsu-kinds.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .lsu-kinds.compact .lsu-kind { grid-template-columns: 28px 1fr; padding: 8px; }
+    .lsu-kinds.compact .lsu-kind-blurb { display: none; }
+    .lsu-kinds.compact .lsu-ic { width: 26px; height: 26px; }
     .lsu-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
     .lsu-foot .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
     @media (max-width: 760px) { .lsu-place { grid-template-columns: minmax(0, 1fr); } }
