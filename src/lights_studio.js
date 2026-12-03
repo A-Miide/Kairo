@@ -24,7 +24,6 @@
   let lookId = null;
   let picked = new Set();
   let overlay = null;
-  let wheelOpen = false;
 
   const cfg = () => L().config();
   const look = () => cfg().scenes.find(s => s.id === lookId) || null;
@@ -246,76 +245,61 @@
     return wrap;
   }
 
-  // The floating tool dock over the bottom of the stage (like Theme Studio's tools): brightness, quick colours
-  // and the colour wheel for whatever is picked on the stage.
-  function floatDock(s) {
-    const dock = el('div', 'ls-fdock');
-    dock.setAttribute('role', 'group');
-    dock.setAttribute('aria-label', 'Light controls');
-    const gs = groups().filter(g => picked.has(g.name));
-    if (!gs.length) {
-      dock.appendChild(el('span', 'ls-fdock-hint', 'Click a group on the stage to set its colour and brightness. Shift-click picks more than one.'));
-      return dock;
-    }
-    const st = groupState(s, gs[0]);
-    const base = st.on ? st.color : '#fff4e0';
-    const row1 = el('div', 'ls-fdock-row');
-    row1.appendChild(el('span', 'ls-fdock-name', gs.length === 1 ? gs[0].name : `${gs.length} groups`));
-
-    // Brightness: a horizontal fader; the level is applied when the pointer lifts.
-    const start = st.on ? st.level : 0;
-    const track = el('div', 'ls-htrack');
-    track.tabIndex = 0;
-    track.setAttribute('role', 'slider');
-    track.setAttribute('aria-label', 'Brightness');
-    track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100'); track.setAttribute('aria-valuenow', String(start));
-    const fill = el('div', 'ls-hfill'); const knob = el('i', 'ls-hknob');
-    track.append(fill, knob);
-    const pct = el('span', 'ls-pct ls-dim-pct', `${start}%`);
-    let val = start;
-    const draw = (v) => { val = v; fill.style.width = `${v}%`; knob.style.left = `calc(${v}% - 7px)`; pct.textContent = `${v}%`; track.setAttribute('aria-valuenow', String(v)); };
-    draw(start);
-    const apply = () => setPicked({ level: val, color: base });
-    const from = (e) => { const r = track.getBoundingClientRect(); draw(Math.round(Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)))); };
-    track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); from(e); });
-    track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) from(e); });
-    track.addEventListener('pointerup', (e) => { from(e); apply(); });
-    track.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -5 : 0;
-      if (!d) return;
-      e.preventDefault();
-      draw(Math.max(0, Math.min(100, val + d)));
-      clearTimeout(track._t); track._t = setTimeout(apply, 300);
-    });
-    row1.append(el('span', 'ls-label', 'Dimmer'), track, pct,
-      button('Off', 'modal-btn secondary', () => setPicked({ off: true })),
-      button('Full', 'modal-btn secondary', () => setPicked({ level: 100, color: base })));
-
-    const row2 = el('div', 'ls-fdock-row');
-    row2.appendChild(swatchRow(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 }), 'Colour'));
-    const wheelBtn = button('Colour wheel', 'modal-btn ' + (wheelOpen ? 'primary' : 'secondary'), () => { wheelOpen = !wheelOpen; render(); });
-    wheelBtn.setAttribute('aria-expanded', wheelOpen ? 'true' : 'false');
-    row2.appendChild(wheelBtn);
-    const own = cfg().swatches || [];
-    if (st.on && !own.includes(st.color.toLowerCase()) && !BASE_SWATCHES.includes(st.color.toLowerCase())) {
-      row2.appendChild(button('Save this colour', 'modal-btn secondary', () => { cfg().swatches = [st.color.toLowerCase(), ...own].slice(0, 24); save(); render(); }));
-    }
-    dock.append(row1, row2);
-    if (s.effect?.kind === 'drift') {
-      const row3 = el('div', 'ls-fdock-row');
-      row3.append(el('span', 'ls-label', 'Fades to'), swatchRow(st.color2, c => setPicked({ color2: c, color: base, level: st.on ? st.level : 100 }), 'Fades to'));
-      dock.appendChild(row3);
-    }
-    if (wheelOpen) {
-      const pop = el('div', 'ls-wheel-pop');
-      pop.append(colourWheel(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 })));
-      dock.appendChild(pop);
-    }
-    return dock;
-  }
-
   function controls(s) {
     const box = el('div', 'ls-controls');
+    const gs = groups().filter(g => picked.has(g.name));
+    if (!gs.length) {
+      box.appendChild(el('p', 'setting-hint', 'Click a group on the stage to set its colour and brightness. Shift-click picks more than one.'));
+    } else {
+      const st = groupState(s, gs[0]);
+      box.appendChild(el('div', 'ls-title', gs.length === 1 ? gs[0].name : `${gs.length} groups`));
+      const pad = el('div', 'ls-pad');
+      // Dimmer: a tall fader with Off and Full under it.
+      const dim = el('div', 'ls-dimmer');
+      const start = st.on ? st.level : 0;
+      const track = el('div', 'ls-vtrack');
+      track.tabIndex = 0;
+      track.setAttribute('role', 'slider');
+      track.setAttribute('aria-label', 'Brightness');
+      track.setAttribute('aria-orientation', 'vertical');
+      track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100'); track.setAttribute('aria-valuenow', String(start));
+      const fill = el('div', 'ls-vfill'); const knob = el('i', 'ls-vknob');
+      track.append(fill, knob);
+      const pct = el('span', 'ls-pct ls-dim-pct', `${start}%`);
+      let val = start;
+      const draw = (v) => { val = v; fill.style.height = `${v}%`; knob.style.bottom = `calc(${v}% - 7px)`; pct.textContent = `${v}%`; track.setAttribute('aria-valuenow', String(v)); };
+      draw(start);
+      const apply = () => setPicked({ level: val, color: st.on ? st.color : '#fff4e0' });
+      const from = (e) => { const r = track.getBoundingClientRect(); draw(Math.round(Math.max(0, Math.min(100, (r.bottom - e.clientY) / r.height * 100)))); };
+      track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); from(e); });
+      track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) from(e); });
+      track.addEventListener('pointerup', (e) => { from(e); apply(); });
+      track.addEventListener('keydown', (e) => {
+        const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 5 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -5 : 0;
+        if (!d) return;
+        e.preventDefault();
+        draw(Math.max(0, Math.min(100, val + d)));
+        clearTimeout(track._t); track._t = setTimeout(apply, 300);
+      });
+      const both = el('div', 'ls-dim-btns');
+      both.append(button('Off', 'modal-btn secondary', () => setPicked({ off: true })), button('Full', 'modal-btn secondary', () => setPicked({ level: 100, color: st.on ? st.color : '#fff4e0' })));
+      dim.append(el('span', 'ls-label', 'Dimmer'), track, pct, both);
+      const col = el('div', 'ls-colour');
+      col.append(el('span', 'ls-label', 'Colour'), colourWheel(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 })));
+      pad.append(dim, col);
+      box.appendChild(pad);
+      box.appendChild(el('span', 'ls-label', 'Quick colours'));
+      box.appendChild(swatchRow(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 }), 'Colour'));
+      const own = cfg().swatches || [];
+      if (st.on && !own.includes(st.color.toLowerCase()) && !BASE_SWATCHES.includes(st.color.toLowerCase())) {
+        box.appendChild(button('Save this colour', 'modal-btn secondary ls-save-color', () => { cfg().swatches = [st.color.toLowerCase(), ...own].slice(0, 24); save(); render(); }));
+      }
+      if (s.effect?.kind === 'drift') {
+        box.appendChild(el('div', 'ls-label ls-gap', 'Fades to'));
+        box.appendChild(swatchRow(st.color2, c => setPicked({ color2: c, color: st.on ? st.color : '#fff4e0', level: st.on ? st.level : 100 }), 'Fades to'));
+      }
+    }
+
     // The look's own settings.
     const eff = s.effect || { kind: 'still', period: 8 };
     const seg = el('div', 'ls-seg');
@@ -447,7 +431,7 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const props = el('div', 'ls-props');
-    if (s) { const inner = el('div', 'ls-center-in'); inner.appendChild(stage(s)); center.append(inner, floatDock(s)); props.append(header(s), controls(s)); }
+    if (s) { center.appendChild(stage(s)); props.append(header(s), controls(s)); }
     else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
@@ -536,6 +520,7 @@
     .ls-section { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
     .ls-section .setting-input { width: 100%; min-width: 0; }
     .ls-seg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ls-center { min-width: 0; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; background: var(--bg-hover); border-right: 1px solid var(--border); }
     .ls-props { min-width: 0; padding: 14px 16px; overflow-y: auto; }
     .ls-props-head { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
     .ls-props .ls-row { flex-wrap: wrap; gap: 8px 10px; }
@@ -554,23 +539,20 @@
     .ls-group.off .ls-glow { background: transparent; border-style: dashed; }
     .ls-group-name { font-size: 13px; font-weight: 600; text-align: center; }
     .ls-group-sub { font-size: 11px; color: var(--text-3); }
+    .ls-pad { display: flex; gap: 18px; align-items: flex-start; }
+    .ls-dimmer { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .ls-vtrack { position: relative; width: 40px; height: 150px; border-radius: 10px; background: var(--bg-hover); border: 1px solid var(--border-md); cursor: pointer; touch-action: none; overflow: visible; }
+    .ls-vfill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 9px 9px; background: var(--brand); opacity: 0.85; pointer-events: none; }
+    .ls-vknob { position: absolute; left: -3px; right: -3px; height: 14px; border-radius: 7px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); pointer-events: none; }
+    .ls-vtrack:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    .ls-dim-pct { width: auto; font-size: 14px; color: var(--text); font-weight: 600; }
+    .ls-dim-btns { display: flex; gap: 4px; }
+    .ls-dim-btns .modal-btn { padding: 4px 8px; }
+    .ls-colour { display: flex; flex-direction: column; gap: 6px; }
     .ls-wheel-wrap { position: relative; width: 168px; height: 168px; }
     .ls-wheel { width: 168px; height: 168px; border-radius: 50%; cursor: crosshair; touch-action: none; }
     .ls-wheel-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
-    .ls-center { position: relative; min-width: 0; padding: 0; overflow: hidden; background: var(--bg-hover); border-right: 1px solid var(--border); }
-    .ls-center-in { height: 100%; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 24px 24px 190px; }
-    .ls-fdock { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; border-radius: 14px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); }
-    .ls-fdock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-    .ls-fdock-name { font-size: 12px; font-weight: 700; min-width: 70px; }
-    .ls-fdock-hint { font-size: 12px; color: var(--text-2); }
-    .ls-fdock .modal-btn { padding: 5px 12px; }
     .ls-swatch { width: 26px; height: 26px; }
-    .ls-htrack { position: relative; width: 220px; height: 12px; border-radius: 6px; background: var(--bg-hover); border: 1px solid var(--border-md); cursor: pointer; touch-action: none; }
-    .ls-hfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px 0 0 6px; background: var(--brand); opacity: 0.85; pointer-events: none; }
-    .ls-hknob { position: absolute; top: -4px; width: 14px; height: 18px; border-radius: 7px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); pointer-events: none; }
-    .ls-htrack:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
-    .ls-dim-pct { width: 44px; font-size: 13px; color: var(--text); font-weight: 600; }
-    .ls-wheel-pop { position: absolute; right: 0; bottom: calc(100% + 10px); padding: 12px; border-radius: 14px; background: rgba(20,20,22,0.97); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); }
     .ls-controls { display: flex; flex-direction: column; gap: 10px; }
     .ls-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }
@@ -588,7 +570,7 @@
     .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
     .ls-seg-btn.on { background: var(--brand); color: #fff; }
     .ls-off { margin: 0; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 12px; color: var(--brand); }
-    .ls-empty { margin: 40px auto; text-align: center; }
+    .ls-empty { margin: 40px auto; }
   `;
   document.head.appendChild(style);
 
