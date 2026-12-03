@@ -283,8 +283,7 @@
 
   function header(s) {
     const bar = el('div', 'ls-bar');
-    bar.appendChild(el('div', 'ls-heading', 'Edit look'));
-    if (s) {
+        if (s) {
       const name = el('input', 'setting-input ls-name'); name.value = s.name; name.maxLength = 40; name.setAttribute('aria-label', 'Look name');
       name.addEventListener('input', () => { s.name = name.value.trim() || s.name; save(); const row = overlay?.querySelector('.ls-look.active .ls-look-name'); if (row) row.textContent = s.name; });
       const fade = el('input', 'setting-input ls-fade'); fade.type = 'number'; fade.min = '0'; fade.max = '60'; fade.step = '0.5'; fade.value = s.fade;
@@ -350,12 +349,11 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const props = el('div', 'ls-props');
-    if (s) { center.appendChild(stage(s)); props.appendChild(controls(s)); }
+    if (s) { center.appendChild(stage(s)); props.append(header(s), controls(s)); }
     else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
     panel.append(liveStrip());
-    if (s) panel.appendChild(header(s));
     panel.appendChild(body);
     if (!cfg().enabled) panel.appendChild(el('p', 'ls-off', 'Lighting is off, so nothing reaches the lights. Turn on Send lighting in Settings → Lighting.'));
   }
@@ -410,11 +408,12 @@
     .ls-live-look.on { background: var(--green); border-color: var(--green); color: #fff; }
     .ls-master { width: 110px; }
     .ls-master-label { min-width: 0; }
-    .ls-bar { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
-    .ls-heading { font-size: 15px; font-weight: 700; margin-right: 8px; }
-    .ls-name { flex: 0 1 240px; }
-    .ls-fade { width: 70px; }
+    .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .ls-name { flex: 1 1 100%; min-width: 0; }
+    .ls-fade { width: 52px; }
     .ls-bar .modal-btn:first-of-type { margin-left: auto; }
+    .ls-props .ls-bar .ls-label { flex: none; }
+    .ls-bar .modal-btn { padding-left: 12px; padding-right: 12px; }
     .modal-btn.ls-is-live { background: var(--green); border-color: var(--green); color: #fff; }
     .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(260px, 300px); }
     .ls-body-empty { grid-template-columns: 260px minmax(0, 1fr); }
