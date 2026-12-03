@@ -346,22 +346,24 @@
     const isLive = !!sel && !st.blackout && st.scene === sel.id;
     const go = button(isLive ? 'LIVE' : 'GO', 'ls-go' + (isLive ? ' on' : ''), () => { if (sel) L().go(sel.id); }, sel ? `Put “${sel.name}” on the lights` : 'Make a look first');
     go.disabled = !sel;
-    bar.append(go, el('span', 'ls-go-name', sel ? sel.name : 'No look yet'));
-    const looks = el('div', 'ls-live-looks');
-    cfg().scenes.forEach(s => {
-      const on = !st.blackout && st.scene === s.id;
-      const b = button(s.name, 'ls-live-look' + (on ? ' on' : ''), () => L().go(s.id), on ? 'Live now' : 'Put this look up');
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      looks.appendChild(b);
-    });
-    if (!cfg().scenes.length) looks.appendChild(el('span', 'setting-hint', 'Your looks appear here as buttons.'));
+    // The look GO will put up: pick it here (it is also the one open for editing).
+    const pick = el('label', 'ls-pick');
+    const dd = el('select', 'setting-input');
+    dd.setAttribute('aria-label', 'Look');
+    cfg().scenes.forEach(s => { const o = new Option(s.name + (!st.blackout && st.scene === s.id ? '  ·  live' : ''), s.id); dd.appendChild(o); });
+    if (!cfg().scenes.length) dd.appendChild(new Option('No look yet', ''));
+    dd.value = sel ? sel.id : '';
+    dd.disabled = !cfg().scenes.length;
+    dd.addEventListener('change', () => { lookId = dd.value; render(); });
+    pick.append(el('span', 'ls-label', 'Look'), dd);
+    bar.append(pick, go);
     const dark = button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => L().blackout(!st.blackout));
     const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100;
     range.className = 'ls-master';
     range.setAttribute('aria-label', 'Master level');
     const pct = el('span', 'ls-pct', `${range.value}%`);
     range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => L().master(Number(range.value)), 40); });
-    bar.append(looks, dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct);
+    bar.append(dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct);
     return bar;
   }
 
@@ -489,11 +491,8 @@
     .ls-go { flex: none; min-width: 92px; padding: 12px 22px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
     .ls-go.on { background: var(--green); }
-    .ls-go-name { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; margin-right: 8px; }
-    .ls-live-looks { flex: 1; min-width: 160px; white-space: nowrap; align-items: center; display: flex; gap: 6px; overflow-x: auto; }
-    .ls-live-look { flex: none; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .ls-live-look:hover { background: var(--bg-hover); }
-    .ls-live-look.on { background: var(--green); border-color: var(--green); color: #fff; }
+    .ls-pick { display: flex; align-items: center; gap: 8px; }
+    .ls-pick .setting-input { min-width: 150px; max-width: 220px; }
     .ls-master { width: 110px; }
     .ls-master-label { min-width: 0; }
     .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
