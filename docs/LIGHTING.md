@@ -155,6 +155,27 @@ and `set_scene_gain`, `lighting::on_control` (fed by `midi.rs`, which now also p
 - Trying Learn with no controller: debug builds have `POST /api/lighting/fader/test-input {channel, controller, value}`,
   a stand-in controller.
 
+### Learn from my desk
+
+*Pick moods*, *Learn from my desk*. With a **Pro-type USB adapter** in use, **Capture** listens to the
+hardware desk for up to 3 seconds and saves what its lights are showing as a look with the name typed. Code:
+`Output::capture` (`lighting_usb.rs`: asks the adapter to report what arrives on its input, label 8, and reads the
+first good frame, label 5), `kairo_lighting::capture::look_from_levels` (turns 512 levels into a look) and
+`POST /api/lighting/capture {name}`.
+
+- Each placed or unplaced light reads its own channels, by its address in the adapter's universe: a single-colour
+  light gives a level; a colour light a colour (scaled up to full) and a level (its brightest part; RGBW adds its white back);
+  a moving head the same, with its dimmer as the level when it has one, and where it points (worked back from pan and
+  tilt through its two set aim spots; none until those are set). Lights that are out are left out, so they go dark
+  when the look is called, like any look. Lights in other universes are not in it.
+- The look fades in 2 s, has the typed name (up to 40 characters) and appears with the other looks; the page shows it on the stage.
+- Capture sends **no levels to the lights**. It sends the adapter one command, to report what it hears.
+- If the adapter in use is an Open type (or none is chosen) the line under the heading says so in plain words:
+  "This adapter can only send, not listen. A Pro-type adapter can."
+- Connect the desk's DMX out to the adapter's **input** socket. The adapter should not also be the thing sending to the same lights.
+- Debug builds have a stand-in desk: set the output to a USB adapter on the port `kairo-test-desk` and Capture
+  answers with a canned frame (blue, orange, one single-colour light at 200).
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.
@@ -167,6 +188,7 @@ All checked by `Config::validate` before anything is kept.
 | `POST /api/lighting/discover` | Scans (one at a time). Returns `{boxes: [{name, ip, universes, lists_lights, lights}]}`. |
 | `POST /api/lighting/blink` | `{fixture, on?}`. |
 | `GET /api/lighting/usb` | `{adapters: [{port, name, family}], current}`: USB adapters seen. |
+| `POST /api/lighting/capture` | `{name}` saves what the desk shows, as a look. Returns `{..., scene}`. |
 | `POST /api/lighting/usb/use` | `{port, family?, universe?}` sends the lights through that adapter. |
 
 ### What is not tested on real hardware

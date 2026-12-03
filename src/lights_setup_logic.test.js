@@ -143,3 +143,10 @@ test('a light or look knows which fader it has', () => {
   assert.equal(L.faderFor(c, 'light', 'b'), null);
   assert.equal(L.faderFor(cfg(), 'light', 'a'), null);
 });
+
+test('learning from the desk says in one line why it can not be done', () => {
+  assert.match(L.deskLine({ protocol: 'artnet' }), /needs a USB adapter that can listen/);
+  assert.match(L.deskLine({ protocol: 'usb', usb: { port: '' } }), /needs a USB adapter/);
+  assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'open' } }), 'This adapter can only send, not listen. A Pro-type adapter can.');
+  assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'pro' } }), '');
+});

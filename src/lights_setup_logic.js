@@ -145,7 +145,14 @@
   // A mode's label in the picker: its name, as the library wrote it.
   const modeLabel = (m) => m.name;
 
-  const api = { faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  // The one line that says whether the desk can be learned from, or '' when it can.
+  function deskLine(cfg) {
+    if (cfg.protocol !== 'usb' || !cfg.usb || !cfg.usb.port) return 'Learning from your desk needs a USB adapter that can listen. Choose one under Find.';
+    if (cfg.usb.family !== 'pro') return 'This adapter can only send, not listen. A Pro-type adapter can.';
+    return '';
+  }
+
+  const api = { deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

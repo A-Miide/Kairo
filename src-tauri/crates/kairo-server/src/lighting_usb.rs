@@ -140,7 +140,44 @@ pub fn is_listed(port: &str) -> bool {
     serialport::available_ports().map(|l| l.iter().any(|p| p.port_name == port)).unwrap_or(false)
 }
 
+/// A stand-in desk for trying Learn from my desk with no adapter: in debug builds the port named
+/// `kairo-test-desk` answers a listen request with one canned frame (blue, orange and a dimmer at 200 on
+/// the first channels). Release builds have no such port.
+#[cfg(debug_assertions)]
+pub const TEST_DESK: &str = "kairo-test-desk";
+
+#[cfg(debug_assertions)]
+#[derive(Default)]
+struct TestDesk {
+    pending: Vec<u8>,
+}
+
+#[cfg(debug_assertions)]
+impl Link for TestDesk {
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if bytes.get(1) == Some(&usb::LABEL_RECEIVE_MODE) {
+            let mut frame = vec![0u8, 0, 0, 0, 255, 255, 100, 0, 200];
+            frame.resize(2 + 512, 0);
+            self.pending = usb::pro_message(usb::LABEL_RECEIVED, &frame);
+        }
+        Ok(())
+    }
+    fn set_break(&mut self, _: bool) -> io::Result<()> {
+        Ok(())
+    }
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.pending.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(n)
+    }
+}
+
 fn open(port: &str, family: Family) -> Result<Output, String> {
+    #[cfg(debug_assertions)]
+    if port == TEST_DESK {
+        return Ok(Output::new(Box::new(TestDesk::default()), family));
+    }
     use serialport::{DataBits, Parity, StopBits};
     let (baud, stop) = match family {
         Family::Open => (usb::DMX_BAUD, StopBits::Two),
@@ -270,6 +307,19 @@ mod tests {
         let levels = o.capture(Duration::from_secs(1)).unwrap();
         assert_eq!((levels.len(), &levels[..4]), (512, &[10u8, 20, 30, 0][..]));
         assert_eq!(f.events.lock().unwrap()[0], Ev::Write(usb::pro_listen(false)));
+    }
+
+    #[test]
+    fn what_the_fake_desk_sends_becomes_a_look_for_the_lights_at_those_addresses() {
+        use kairo_lighting::{capture, Config, Fixture, FixtureKind};
+        let f = Fake::default();
+        let mut frame = vec![0u8, 0, 255, 128, 0];
+        frame.resize(2 + 512, 0);
+        *f.incoming.lock().unwrap() = usb::pro_message(usb::LABEL_RECEIVED, &frame);
+        let levels = Output::new(Box::new(f), Family::Pro).capture(Duration::from_secs(1)).unwrap();
+        let cfg = Config { fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: true, rdm: None }], ..Config::default() };
+        let look = capture::look_from_levels(&cfg, 1, &levels, "look-1", "From the desk").unwrap();
+        assert_eq!((look.levels[0].level, look.levels[0].color.as_str()), (100, "#ff8000"));
     }
 
     #[test]

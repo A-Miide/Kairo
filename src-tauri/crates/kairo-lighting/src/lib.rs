@@ -5,6 +5,7 @@
 //! and every fade is tested here without a network.
 
 pub mod artnet;
+pub mod capture;
 pub mod catalog;
 pub mod discovery;
 pub mod engine;

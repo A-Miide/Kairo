@@ -156,6 +156,22 @@ impl Profile {
     }
 }
 
+impl Profile {
+    /// The spot on the stage a head points at for a pan and tilt (0 to 1), the other way round from `pan_tilt`;
+    /// `None` until two spots are set, or when they don't tell the two directions apart.
+    pub fn spot(&self, pan: f32, tilt: f32) -> Option<[f32; 2]> {
+        let [a, b] = match self.aim.as_slice() {
+            [a, b, ..] => [*a, *b],
+            _ => return None,
+        };
+        let between = |v: f32, va: f32, vb: f32, oa: f32, ob: f32| (vb - va).abs() >= 1e-3 && (ob - oa).abs() >= 1e-3;
+        if !between(pan, a.pan, b.pan, a.x, b.x) || !between(tilt, a.tilt, b.tilt, a.y, b.y) { return None; }
+        let x = a.x + (pan - a.pan) / (b.pan - a.pan) * (b.x - a.x);
+        let y = a.y + (tilt - a.tilt) / (b.tilt - a.tilt) * (b.y - a.y);
+        Some([x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)])
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fixture {
     pub id: String,

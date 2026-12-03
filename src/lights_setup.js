@@ -407,6 +407,7 @@
       body.appendChild(hint('Moods are ordinary looks, so the order of service and slides can call them. Fine-tune any of them in the workspace.'));
       body.appendChild(button('Open the workspace', 'secondary lsu-link', () => window.KairoLightsStudio?.setMode('workspace')));
     }
+    body.appendChild(deskBlock());
     return card('Pick your moods', make, body);
   }
 
@@ -432,6 +433,46 @@
     Logic.MOOD_IDS.forEach(id => { const s = cfg().scenes.find(x => x.id === id); if (s) wrap.appendChild(rowFor('scene', id, s.name)); });
     Logic.placed(cfg()).forEach(f => wrap.appendChild(rowFor('light', f.id, f.name)));
     wrap.appendChild(hint('A slider’s first move may jump the level to where the slider is. It works in practice too, but nothing is sent until the lights are on.'));
+    return wrap;
+  }
+
+  // ── Learn from my desk ──
+  let deskName = '';
+  let captured = null;        // { id, name }: the look just saved from the desk, drawn on the stage below
+  let capturing = false;
+
+  async function capture() {
+    capturing = true; message = ''; redraw();
+    const r = await L().api('/capture', { name: deskName });
+    capturing = false;
+    if (r.ok) {
+      L().adopt(r.data);
+      captured = { id: r.data.scene.id, name: r.data.scene.name };
+      deskName = '';
+      tried = true;
+      await L().go(captured.id, { fade: 0 });
+    } else message = r.data.message || 'Nothing was saved.';
+    redraw();
+  }
+
+  function deskBlock() {
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Learn from my desk'));
+    const why = Logic.deskLine(cfg());
+    if (why) { wrap.appendChild(hint(why)); return wrap; }
+    wrap.appendChild(hint('Set your desk to the look you want, name it here, and press Capture. Kairo listens through the adapter and saves what your lights are showing.'));
+    const name = el('input', 'setting-input');
+    name.type = 'text'; name.maxLength = 40; name.placeholder = 'Name of the look'; name.value = deskName; name.setAttribute('aria-label', 'Name of the look');
+    name.addEventListener('input', () => { deskName = name.value; go.disabled = !deskName.trim() || capturing; });
+    const go = button(capturing ? 'Listening…' : 'Capture', 'secondary', capture);
+    go.disabled = !deskName.trim() || capturing;
+    const row = el('div', 'lsu-row');
+    row.append(name, go);
+    wrap.appendChild(row);
+    if (captured && cfg().scenes.some(s => s.id === captured.id)) {
+      wrap.appendChild(hint(`Saved “${captured.name}”. This is how it looks on your stage:`, 'lsu-ok'));
+      wrap.appendChild(stage(false, (f) => Logic.preview(cfg(), captured.id, f.id, false, L().status().gains)));
+    }
     return wrap;
   }
 

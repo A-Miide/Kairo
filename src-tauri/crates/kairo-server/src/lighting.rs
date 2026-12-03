@@ -265,6 +265,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/blink", post(blink))
         .route("/api/lighting/fader/learn", post(fader_learn))
         .route("/api/lighting/fader/clear", post(fader_clear))
+        .route("/api/lighting/capture", post(capture))
         .route("/api/lighting/usb", get(usb_list))
         .route("/api/lighting/usb/use", post(usb_use));
     // A stand-in for a fader controller, for trying Learn without one. Debug builds only.
@@ -568,6 +569,56 @@ async fn fader_clear(State(app): State<Shared>, Json(body): Json<Value>) -> axum
     keep(&app, cfg).await
 }
 
+// ── Learn from my desk ───────────────────────────────────────────────────
+
+/// What a capture needs from the setup: the adapter's port and family and the universe it listens to. The
+/// error says, in one plain line, why it can't be done.
+fn capture_source(cfg: &Config) -> Result<(String, kairo_lighting::usb::Family, u16), String> {
+    if cfg.protocol != Protocol::Usb || cfg.usb.port.is_empty() {
+        return Err("Learning from your desk needs a USB adapter that can listen. Choose it under Find.".into());
+    }
+    if !cfg.usb.family.can_receive() {
+        return Err("This adapter can only send, not listen. A Pro-type adapter can.".into());
+    }
+    Ok((cfg.usb.port.clone(), cfg.usb.family, cfg.usb.universe))
+}
+
+/// `{name}`: listens to the desk through the adapter for a moment, and saves what its lights are showing as a
+/// new look of that name. The look is returned as `scene`. It sends no levels to the lights.
+async fn capture(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(name) = body.get("name").and_then(Value::as_str).map(str::to_string) else { return bad_request("Give the look a name.") };
+    let cfg = with_engine(|e| e.config().clone());
+    let (port, family, universe) = match capture_source(&cfg) {
+        Ok(s) => s,
+        Err(e) => return bad_request(e),
+    };
+    let levels = match crate::util::blocking(move || usb::with_output(&port, family, |o| o.capture(usb::LISTEN_FOR))).await {
+        Ok(Ok(l)) => l,
+        Ok(Err(e)) | Err(e) => return bad_request(e),
+    };
+    let id = new_scene_id();
+    let scene = match kairo_lighting::capture::look_from_levels(&cfg, universe, &levels, &id, &name) {
+        Ok(s) => s,
+        Err(e) => return bad_request(e),
+    };
+    let mut next = cfg;
+    next.scenes.push(scene.clone());
+    let kept = keep(&app, next).await;
+    if !kept.status().is_success() {
+        return kept;
+    }
+    let mut v = serde_json::to_value(snapshot()).unwrap_or(Value::Null);
+    v["scene"] = serde_json::to_value(&scene).unwrap_or(Value::Null);
+    Json(v).into_response()
+}
+
+fn new_scene_id() -> String {
+    let mut b = [0u8; 4];
+    let _ = getrandom::fill(&mut b);
+    format!("look-{:08x}", u32::from_be_bytes(b))
+}
+
 /// The USB adapters on this computer and the one in use now.
 async fn usb_list() -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -781,6 +832,19 @@ mod tests {
         assert!(!move_fader(&mut e, 2, 21, 64), "another MIDI channel is a different control");
         assert!(move_fader(&mut e, 1, 30, 64));
         assert_eq!(e.gains().1.get("a"), Some(&50));
+    }
+
+    #[test]
+    fn learning_from_the_desk_needs_a_usb_adapter_that_can_listen_and_says_so_plainly() {
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        assert!(capture_source(&c).unwrap_err().contains("needs a USB adapter"));
+        c.protocol = Protocol::Usb;
+        assert!(capture_source(&c).is_err(), "no adapter chosen");
+        c.usb.port = "COM3".into();
+        assert_eq!(capture_source(&c).unwrap_err(), "This adapter can only send, not listen. A Pro-type adapter can.");
+        c.usb.family = kairo_lighting::usb::Family::Pro;
+        c.usb.universe = 2;
+        assert_eq!(capture_source(&c), Ok(("COM3".into(), kairo_lighting::usb::Family::Pro, 2)));
     }
 
     #[test]
