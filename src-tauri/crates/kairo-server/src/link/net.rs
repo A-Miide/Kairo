@@ -113,7 +113,7 @@ async fn pair_finish(State(app): State<Shared>, Json(b): Json<Value>) -> Respons
             {
                 let mut s = lock(&link.inner.store);
                 s.peers.retain(|p| p.id != f.worker_id);
-                s.peers.push(Peer { id: f.worker_id.clone(), name: f.worker_name.clone(), secret: hex(&f.secret), addr: None, role: Role::Worker, areas: Default::default(), status: false, paired_at: epoch_ms() });
+                s.peers.push(Peer { id: f.worker_id.clone(), name: f.worker_name.clone(), secret: hex(&f.secret), addr: None, role: Role::Worker, areas: Default::default(), status: false, share: Default::default(), paired_at: epoch_ms() });
                 s.save(&link.inner.dir);
             }
             link.log("info", format!("{} is now a worker of this PC. Everything is off until you switch it on.", f.worker_name));
@@ -259,6 +259,7 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
             link.send(peer, rt, rd);
         }
         "policy" => super::sync::on_policy(link, d),
+        "copy" => super::sync::on_copy(app, d).await,
         "ack" => super::sync::on_ack(link, d),
         "nack" => super::sync::on_nack(link, d),
         "status" => {

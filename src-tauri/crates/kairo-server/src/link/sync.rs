@@ -12,7 +12,11 @@
 //!   badge, compares old and new, and picks one. Nothing of the director's is touched until then.
 //!
 //! A segment that has started or passed takes no direct change from any worker. The director's own pick
-//! is the director's act.
+//! is the director's act: allowed for an upcoming or finished segment, refused while it is live.
+//!
+//! The other way, director to worker, is a read-only copy: with "Send my copy to workers" on for an area,
+//! the director sends each item of it (with its version) so a worker has the current version to edit from.
+//! A worker's deletions and reordering stay on that worker and are shown as differing from the director.
 //!
 //! Every applied change keeps what was there before, so the director can undo the last one per item.
 
@@ -20,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::areas::{valid_item_id, Area, Reach, AREAS, MAX_CONTENT};
 use super::proto::{canonical, fingerprint};
-use super::store::{item_key, Change, Known, Role, Staged, Version};
+use super::store::{item_key, Change, DirItem, Known, Role, Staged, Version};
 use super::Link;
 use crate::util::{epoch_ms, lock};
 use crate::Shared;
@@ -227,6 +231,10 @@ pub(crate) async fn decide_staged(app: &Shared, id: u64, choice: &str) -> Result
     let area = Area::from_id(&s.area).ok_or("No such area.")?;
     match choice {
         "use" => {
+            // Nothing on screen changes mid-service: an upcoming or finished segment can take it, a live one can't.
+            if area.reach(app, &s.item).await == Reach::Live {
+                return Err("It’s live now. Pick when it isn’t.".into());
+            }
             let (cur, ver) = observe(app, area, &s.item).await;
             let current = ver.as_ref().map_or(0, |v| v.v);
             match put_direct(app, area, &s.item, &s.name, &s.content, current, (&s.from_id, &s.from_name), cur, false).await {
@@ -346,7 +354,8 @@ pub(crate) async fn scan_and_send(app: &Shared) {
             {
                 let mut d = lock(&link.inner.data);
                 for it in &items {
-                    d.known.insert(item_key(area.id(), &it.id), Known { name: it.name.clone(), v: 0, hash: fingerprint(&it.content), ..Default::default() });
+                    // What the director's copy already put here keeps its version.
+                    d.known.entry(item_key(area.id(), &it.id)).or_insert_with(|| Known { name: it.name.clone(), v: 0, hash: fingerprint(&it.content), ..Default::default() });
                 }
                 d.baselined.push(area.id().into());
             }
@@ -552,6 +561,159 @@ pub(crate) async fn send_live(app: &Shared) {
     }
 }
 
+// ── The director's read-only copy, for workers to edit from ────────────────
+
+/// The copies due to one worker: every item of every area shared with it that it has not been sent in its current version.
+/// Each is the frame to send and the mark to keep once it has gone.
+pub(crate) async fn copies_due(app: &Shared, peer_id: &str) -> Vec<(String, Value)> {
+    let (shared, paused) = {
+        let s = lock(&app.link.inner.store);
+        if s.role != Role::Director {
+            return Vec::new();
+        }
+        (s.peer(peer_id).map(|p| p.share.clone()).unwrap_or_default(), s.paused)
+    };
+    if paused {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for area in AREAS.into_iter().filter(|a| a.wired() && shared.get(a.id()).copied().unwrap_or(false)) {
+        for (pos, it) in area.items(app).await.into_iter().enumerate() {
+            if !valid_item_id(&it.id) || canonical(&it.content).len() > MAX_CONTENT {
+                continue;
+            }
+            let (_, ver) = observe(app, area, &it.id).await;
+            let v = ver.map_or(0, |v| v.v);
+            let mark = format!("{v}:{}", fingerprint(&it.content));
+            let key = format!("{peer_id}|{}", item_key(area.id(), &it.id));
+            if lock(&app.link.inner.sent_copy).get(&key) == Some(&mark) {
+                continue;
+            }
+            out.push((format!("{key}={mark}"), json!({ "area": area.id(), "item": it.id, "name": it.name, "v": v, "pos": pos, "content": it.content })));
+        }
+    }
+    out
+}
+
+pub(crate) async fn send_copies(app: &Shared) {
+    let peers: Vec<String> = {
+        let s = lock(&app.link.inner.store);
+        s.peers.iter().filter(|p| p.share.values().any(|on| *on)).map(|p| p.id.clone()).collect()
+    };
+    for p in peers.into_iter().filter(|p| app.link.connected(p)) {
+        for (mark, frame) in copies_due(app, &p).await {
+            if app.link.send(&p, "copy", frame) {
+                if let Some((k, m)) = mark.split_once('=') {
+                    lock(&app.link.inner.sent_copy).insert(k.to_string(), m.to_string());
+                }
+            }
+        }
+    }
+}
+
+/// A copy of one of the director's items arrives on a worker. It goes into this PC's own item only when that is safe:
+/// - never seen here: the item is made;
+/// - seen, and not edited here since: it is brought up to the director's version (and the next edit starts from it);
+/// - edited here, or deleted here: left alone. It shows as differing, and an edit here goes to the director as a newer version.
+/// Nothing goes live and nothing is sent back.
+pub(crate) async fn on_copy(app: &Shared, d: &Value) {
+    let link = &app.link;
+    if link.paused() || link.role() != Role::Worker {
+        return;
+    }
+    let (area_id, item) = (d["area"].as_str().unwrap_or(""), d["item"].as_str().unwrap_or(""));
+    let Some(area) = Area::from_id(area_id).filter(|a| a.wired()) else { return };
+    if !valid_item_id(item) || !d["content"].is_object() || canonical(&d["content"]).len() > MAX_CONTENT {
+        return;
+    }
+    let name = super::store::clean_name(d["name"].as_str().unwrap_or(item));
+    let (v, pos) = (d["v"].as_u64().unwrap_or(0), d["pos"].as_u64().unwrap_or(0) as usize);
+    let key = item_key(area_id, item);
+    let theirs = fingerprint(&d["content"]);
+    let local = area.get(app, item).await;
+    let (seen, known_hash) = {
+        let data = lock(&link.inner.data);
+        // An edit still waiting on the director's pick, or that it kept its own over, is this PC's work: never overwritten.
+        (data.dir_copy.contains_key(&key), data.known.get(&key).filter(|k| !k.pending && k.refused.is_none() && k.conflict.is_none()).map(|k| k.hash.clone()))
+    };
+    let take = match &local {
+        None => !seen,
+        Some(l) => {
+            let mine = fingerprint(&l.content);
+            mine == theirs || known_hash.as_deref() == Some(mine.as_str())
+        }
+    };
+    let mut hash = theirs;
+    if take {
+        if local.as_ref().is_some_and(|l| fingerprint(&l.content) == hash) {
+            // Already the same.
+        } else if area.put(app, item, &name, &d["content"]).await.is_err() {
+            return;
+        }
+        if let Some(now) = area.get(app, item).await {
+            hash = fingerprint(&now.content);
+        }
+        let mut data = lock(&link.inner.data);
+        let k = data.known.entry(key.clone()).or_default();
+        *k = Known { name: name.clone(), v, hash: hash.clone(), ..Default::default() };
+        data.dir_copy.insert(key, DirItem { name: name.clone(), v, hash, pos });
+        drop(data);
+        lock(&link.inner.scanned).remove(area_id);
+        if local.is_none() {
+            link.log("info", format!("Got {name} from {}'s copy ({}).", director_name(link), area.label()));
+        }
+    } else {
+        lock(&link.inner.data).dir_copy.insert(key, DirItem { name, v, hash, pos });
+    }
+    link.save_data();
+}
+
+/// The indices of a longest increasing run in `v` (the first one found).
+fn longest_in_order(v: &[usize]) -> Vec<usize> {
+    let n = v.len();
+    let (mut len, mut prev) = (vec![1usize; n], vec![usize::MAX; n]);
+    for i in 0..n {
+        for j in 0..i {
+            if v[j] < v[i] && len[j] + 1 > len[i] {
+                len[i] = len[j] + 1;
+                prev[i] = j;
+            }
+        }
+    }
+    let Some(mut at) = (0..n).max_by_key(|i| (len[*i], std::cmp::Reverse(*i))) else { return Vec::new() };
+    let mut out = vec![at];
+    while prev[at] != usize::MAX {
+        at = prev[at];
+        out.push(at);
+    }
+    out
+}
+
+/// On a worker: what differs from the director's copy. An item edited here, moved here or deleted here stays as it is here.
+pub(crate) async fn differs(app: &Shared) -> Vec<Value> {
+    let copy = lock(&app.link.inner.data).dir_copy.clone();
+    let mut out = Vec::new();
+    for area in AREAS.into_iter().filter(|a| a.wired()) {
+        let prefix = format!("{}/", area.id());
+        let mine: Vec<super::areas::Item> = area.items(app).await;
+        // Order among the items both sides have: the longest run that is still in the director's order stays, the rest count as moved.
+        let seq: Vec<(&str, usize)> = mine.iter().filter_map(|m| copy.get(&format!("{prefix}{}", m.id)).map(|c| (m.id.as_str(), c.pos))).collect();
+        let kept = longest_in_order(&seq.iter().map(|(_, p)| *p).collect::<Vec<_>>());
+        let moved: Vec<&str> = seq.iter().enumerate().filter(|(i, _)| !kept.contains(i)).map(|(_, (id, _))| *id).collect();
+        for (k, c) in copy.iter().filter(|(k, _)| k.starts_with(&prefix)) {
+            let id = &k[prefix.len()..];
+            let state = match mine.iter().find(|m| m.id == id) {
+                None => "deleted",
+                Some(m) if fingerprint(&m.content) != c.hash => "changed",
+                Some(_) if moved.contains(&id) => "moved",
+                Some(_) => continue,
+            };
+            out.push(json!({ "area": area.id(), "areaLabel": area.label(), "item": id, "name": c.name, "state": state }));
+        }
+    }
+    out
+}
+
 /// Once a second: the director shows workers what is live; a worker sends what it prepared.
 pub(crate) async fn tick_loop(app: Shared) {
     let mut n: u64 = 0;
@@ -561,6 +723,9 @@ pub(crate) async fn tick_loop(app: Shared) {
         match app.link.role() {
             Role::Director => {
                 send_live(&app).await;
+                if n % 3 == 0 {
+                    send_copies(&app).await;
+                }
             }
             Role::Worker if n % 3 == 0 => scan_and_send(&app).await,
             _ => {}

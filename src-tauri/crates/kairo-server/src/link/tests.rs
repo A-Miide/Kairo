@@ -28,7 +28,7 @@ fn director_with_worker(worker_id: &str) -> (Shared, Vec<u8>) {
     let d = pc("Sanctuary PC");
     d.link.make_director().unwrap();
     let secret = vec![7u8; 32];
-    lock(&d.link.inner.store).peers.push(Peer { id: worker_id.into(), name: "Booth PC".into(), secret: super::proto::hex(&secret), addr: None, role: Role::Worker, areas: Default::default(), status: false, paired_at: 1 });
+    lock(&d.link.inner.store).peers.push(Peer { id: worker_id.into(), name: "Booth PC".into(), secret: super::proto::hex(&secret), addr: None, role: Role::Worker, areas: Default::default(), status: false, share: Default::default(), paired_at: 1 });
     (d, secret)
 }
 
@@ -128,7 +128,7 @@ async fn no_pc_can_end_up_with_two_directors() {
     {
         let mut s = lock(&worker.link.inner.store);
         s.role = Role::Worker;
-        s.peers.push(Peer { id: "dddddddddddddddddddddddddddddddd".into(), name: "Sanctuary PC".into(), secret: "00".into(), addr: None, role: Role::Director, areas: Default::default(), status: false, paired_at: 1 });
+        s.peers.push(Peer { id: "dddddddddddddddddddddddddddddddd".into(), name: "Sanctuary PC".into(), secret: "00".into(), addr: None, role: Role::Director, areas: Default::default(), status: false, share: Default::default(), paired_at: 1 });
     }
     assert!(worker.link.make_director().is_err());
     assert_eq!(api_call(&worker, "POST", "/api/link/director", json!({ "confirm": true })).await.0, StatusCode::CONFLICT);
@@ -160,7 +160,7 @@ async fn a_new_worker_starts_with_everything_off_and_switches_are_independent() 
     let p = &s["peers"][0];
     assert!(p["areas"].as_object().unwrap().values().all(|v| *v == false), "every area off");
     assert_eq!(p["status"], false);
-    lock(&d.link.inner.store).peers.push(Peer { id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(), name: "Lights PC".into(), secret: "00".into(), addr: None, role: Role::Worker, areas: Default::default(), status: false, paired_at: 1 });
+    lock(&d.link.inner.store).peers.push(Peer { id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(), name: "Lights PC".into(), secret: "00".into(), addr: None, role: Role::Worker, areas: Default::default(), status: false, share: Default::default(), paired_at: 1 });
     assert_eq!(api_call(&d, "PUT", &format!("/api/link/peers/{W}"), json!({ "area": "lights", "on": true })).await.0, StatusCode::OK);
     let (_, s) = api_call(&d, "GET", "/api/link/status", Value::Null).await;
     let on = |i: usize, a: &str| s["peers"][i]["areas"][a].as_bool().unwrap();
@@ -315,6 +315,140 @@ async fn a_worker_fills_an_empty_slot_at_once_and_it_shows_who_made_it_ready() {
     d.segments.update(&tid, &json!({ "light": "red" })).unwrap();
     sync::observe(&d, super::areas::Area::Service, &tid).await;
     assert!(!d.link.item_flags("service").contains_key(&tid));
+}
+
+#[tokio::test]
+async fn the_director_cannot_pick_a_newer_version_while_its_segment_is_live() {
+    let (d, _) = director_with_worker(W);
+    d.link.set_area(W, "service", true).unwrap();
+    sync::on_change(&d, W, &change("seg-1", "seg-1", 0, json!({ "light": "warm" }))).await;
+    sync::on_change(&d, W, &change("seg-2", "seg-2", 0, json!({ "light": "warm" }))).await;
+    d.segments.start("seg-1", None);
+    sync::on_change(&d, W, &change("seg-1", "seg-1", 1, json!({ "light": "blue" }))).await;
+    let live_version = lock(&d.link.inner.data).staged.iter().find(|s| s.item == "seg-1").unwrap().id;
+    let err = sync::decide_staged(&d, live_version, "use").await.unwrap_err();
+    assert!(err.contains("live"), "{err}");
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "warm", "nothing changes on screen mid-service");
+    assert!(lock(&d.link.inner.data).staged.iter().any(|s| s.id == live_version), "it stays, to pick later");
+    // A finished segment takes it.
+    d.segments.stop("seg-1", true);
+    sync::decide_staged(&d, live_version, "use").await.unwrap();
+    assert_eq!(d.segments.get("seg-1").unwrap()["light"], "blue");
+    // So does an upcoming one.
+    d.segments.update("seg-2", &json!({ "light": "red" })).unwrap();
+    sync::on_change(&d, W, &change("seg-2", "seg-2", 1, json!({ "light": "green" }))).await;
+    let upcoming = lock(&d.link.inner.data).staged.iter().find(|s| s.item == "seg-2").unwrap().id;
+    sync::decide_staged(&d, upcoming, "use").await.unwrap();
+    assert_eq!(d.segments.get("seg-2").unwrap()["light"], "green");
+    // Through the page's route the refusal is a plain message.
+    d.segments.start("seg-2", None);
+    sync::on_change(&d, W, &change("seg-2", "seg-2", 3, json!({ "light": "teal" }))).await;
+    let sid = lock(&d.link.inner.data).staged.iter().find(|s| s.item == "seg-2").unwrap().id;
+    let (st, body) = api_call(&d, "POST", &format!("/api/link/staged/{sid}"), json!({ "choice": "use" })).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(body["message"].as_str().unwrap().contains("live"));
+}
+
+const DIR: &str = "dddddddddddddddddddddddddddddddd";
+
+/// A PC that is a worker of a director whose id is `DIR`.
+fn worker_pc() -> Shared {
+    let w = pc("Booth PC");
+    {
+        let mut s = lock(&w.link.inner.store);
+        s.role = Role::Worker;
+        s.peers.push(Peer { id: DIR.into(), name: "Sanctuary PC".into(), secret: "00".into(), addr: None, role: Role::Director, areas: Default::default(), status: false, share: Default::default(), paired_at: 1 });
+    }
+    w
+}
+
+async fn deliver(d: &Shared, w: &Shared) -> usize {
+    let frames = sync::copies_due(d, W).await;
+    for (_, f) in &frames {
+        sync::on_copy(w, f).await;
+    }
+    frames.len()
+}
+
+#[tokio::test]
+async fn the_directors_copy_is_off_by_default_and_read_only_for_the_worker() {
+    let (d, _) = director_with_worker(W);
+    let w = worker_pc();
+    d.link.set_area(W, "service", true).unwrap();
+    let seg = d.segments.add("Opening", &json!({}));
+    let id = seg["id"].as_str().unwrap().to_string();
+    d.segments.update(&id, &json!({ "light": "warm", "params": { "mode": "duration", "durationSec": 600 } })).unwrap();
+    // Off until the director switches it on, per area.
+    assert!(sync::copies_due(&d, W).await.is_empty());
+    d.link.set_share(W, "lights", true).unwrap();
+    assert!(!sync::copies_due(&d, W).await.iter().any(|(_, f)| f["area"] == "service"), "another area's switch doesn't share this one");
+    d.link.set_share(W, "service", true).unwrap();
+    assert!(deliver(&d, &w).await > 0);
+    let there = w.segments.get(&id).expect("the worker has the director's item to edit from");
+    assert_eq!(there["light"], "warm");
+    assert_eq!(there["status"], "pending", "a copy never goes live");
+    let k = lock(&w.link.inner.data).known.get(&format!("service/{id}")).cloned().unwrap();
+    assert_eq!(k.v, 1, "the worker's next edit starts from the director's version");
+    assert!(sync::differs(&w).await.is_empty());
+    // Nothing to send twice.
+    d.link.inner.sent_copy.lock().unwrap().insert(format!("{W}|service/{id}"), format!("1:{}", super::proto::fingerprint(&super::areas::Area::Service.get(&d, &id).await.unwrap().content)));
+    assert!(!sync::copies_due(&d, W).await.iter().any(|(_, f)| f["item"] == id.as_str()));
+
+    // The director changes it; the worker had not touched it, so it follows.
+    d.segments.update(&id, &json!({ "light": "red" })).unwrap();
+    deliver(&d, &w).await;
+    assert_eq!(w.segments.get(&id).unwrap()["light"], "red");
+    assert_eq!(lock(&w.link.inner.data).known.get(&format!("service/{id}")).unwrap().v, 2);
+
+    // The worker edits; the director changes it again. The worker's edit is kept and shows as differing.
+    w.segments.update(&id, &json!({ "light": "blue" })).unwrap();
+    d.segments.update(&id, &json!({ "light": "purple" })).unwrap();
+    deliver(&d, &w).await;
+    assert_eq!(w.segments.get(&id).unwrap()["light"], "blue", "the worker's own edit is never overwritten");
+    let diff = sync::differs(&w).await;
+    assert_eq!((diff[0]["item"].as_str(), diff[0]["state"].as_str()), (Some(id.as_str()), Some("changed")));
+    assert_eq!(super::Link::differing(&w, "service").await, vec![id.clone()]);
+    // Sent from its old version, it becomes a newer version on the director, not a replacement.
+    let base = lock(&w.link.inner.data).known.get(&format!("service/{id}")).unwrap().v;
+    let (_, r) = sync::on_change(&d, W, &change(&id, "Opening", base, json!({ "light": "blue" }))).await;
+    assert_eq!(r["state"], "staged");
+    assert_eq!(d.segments.get(&id).unwrap()["light"], "purple");
+
+    // A deletion on the worker stays on the worker, and shows as differing.
+    w.segments.remove(&id);
+    d.segments.update(&id, &json!({ "light": "gold" })).unwrap();
+    deliver(&d, &w).await;
+    assert!(w.segments.get(&id).is_none(), "the copy doesn't bring back what was deleted here");
+    assert_eq!(sync::differs(&w).await.iter().find(|x| x["item"] == id.as_str()).unwrap()["state"], "deleted");
+    assert!(d.segments.get(&id).is_some(), "and the director keeps it");
+}
+
+#[tokio::test]
+async fn reordering_on_a_worker_stays_there_and_shows_as_differing() {
+    let w = worker_pc();
+    for id in ["a-1", "b-1", "c-1"] {
+        super::areas::Area::Service.put(&w, id, id, &json!({ "light": "warm", "params": { "mode": "duration", "durationSec": 60 } })).await.unwrap();
+    }
+    for (id, pos) in [("a-1", 1usize), ("b-1", 2), ("c-1", 0)] {
+        let content = super::areas::Area::Service.get(&w, id).await.unwrap().content;
+        lock(&w.link.inner.data).dir_copy.insert(format!("service/{id}"), super::store::DirItem { name: id.into(), v: 1, hash: super::proto::fingerprint(&content), pos });
+    }
+    let moved: Vec<String> = sync::differs(&w).await.iter().filter(|d| d["state"] == "moved").map(|d| d["item"].as_str().unwrap().to_string()).collect();
+    assert_eq!(moved, vec!["c-1".to_string()], "only the one out of the director's order shows as moved");
+}
+
+#[tokio::test]
+async fn only_the_director_sends_a_copy() {
+    let (d, _) = director_with_worker(W);
+    d.link.set_share(W, "service", true).unwrap();
+    assert!(matches!(guard::admit(Role::Worker, "copy"), guard::Admit::Ok));
+    assert!(!matches!(guard::admit(Role::Director, "copy"), guard::Admit::Ok), "a worker can't send one");
+    net::handle(&d, W, "copy", &json!({ "area": "service", "item": "x-1", "name": "x", "v": 1, "content": { "light": "red" } })).await;
+    assert!(d.segments.get("x-1").is_none());
+    assert!(log_has(&d, "unexpected message"));
+    // A PC that isn't a worker ignores one too.
+    sync::on_copy(&d, &json!({ "area": "service", "item": "x-1", "name": "x", "v": 1, "content": { "light": "red" } })).await;
+    assert!(d.segments.get("x-1").is_none());
 }
 
 #[tokio::test]
@@ -484,6 +618,24 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     sync::scan_and_send(&w).await;
     wait("the offering to arrive after the link came back", || d.segments.get(&second_id).is_some()).await;
     assert_eq!(d.segments.get(&second_id).unwrap()["name"], "Offering and tithes");
+
+    // The director shares its copy of the order of service: the worker gets it, read-only, over the real connection.
+    let own = d.segments.add("From the director", &json!({}));
+    let own_id = own["id"].as_str().unwrap().to_string();
+    d.segments.update(&own_id, &json!({ "light": "warm", "params": { "mode": "duration", "durationSec": 300 } })).unwrap();
+    sync::send_copies(&d).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(w.segments.get(&own_id).is_none(), "off by default: nothing is shared");
+    api_call(&d, "PUT", &format!("/api/link/peers/{w_id}"), json!({ "area": "service", "share": true, "on": true })).await;
+    for _ in 0..50 {
+        sync::send_copies(&d).await;
+        if w.segments.get(&own_id).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(w.segments.get(&own_id).is_some(), "the director's copy reaches the worker");
+    assert_eq!(w.segments.get(&own_id).unwrap()["status"], "pending");
 
     // A PC that claims a role it can't have is cut off: two directors can't be linked.
     w.link.send(&dir_id, "hello", json!({ "role": "director", "name": "Booth PC" }));

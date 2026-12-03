@@ -51,6 +51,9 @@ pub(crate) struct Peer {
     /// On a director, for a worker: whether it is shown what is live.
     #[serde(default)]
     pub status: bool,
+    /// On a director, for a worker: the areas whose current items are sent to it as a read-only copy. Missing means off.
+    #[serde(default)]
+    pub share: BTreeMap<String, bool>,
     #[serde(default)]
     pub paired_at: u64,
 }
@@ -201,6 +204,17 @@ pub(crate) struct Known {
     pub pending: bool,
 }
 
+/// On a worker: what the director's copy of an item last said (not its content: that went into this PC's own item).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct DirItem {
+    pub name: String,
+    pub v: u64,
+    pub hash: String,
+    /// Its place in the director's list.
+    #[serde(default)]
+    pub pos: usize,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Data {
     #[serde(default)]
@@ -214,6 +228,9 @@ pub(crate) struct Data {
     /// Areas whose starting point a worker has noted: what existed then is not sent.
     #[serde(default)]
     pub baselined: Vec<String>,
+    /// On a worker: the director's copies seen, by `area/item`. An item that differs from this here is shown as differing.
+    #[serde(default)]
+    pub dir_copy: BTreeMap<String, DirItem>,
     #[serde(default)]
     pub next_id: u64,
 }
@@ -264,7 +281,7 @@ mod tests {
         assert_eq!(s.id.len(), 32);
         assert_eq!(s.role, Role::Standalone);
         s.role = Role::Director;
-        s.peers.push(Peer { id: "p".into(), name: "Booth".into(), secret: "010203".into(), addr: None, role: Role::Worker, areas: BTreeMap::new(), status: false, paired_at: 1 });
+        s.peers.push(Peer { id: "p".into(), name: "Booth".into(), secret: "010203".into(), addr: None, role: Role::Worker, areas: BTreeMap::new(), status: false, share: Default::default(), paired_at: 1 });
         s.save(&dir);
         let back = Store::load(&dir);
         assert_eq!((back.id.as_str(), back.role, back.peers.len()), (s.id.as_str(), Role::Director, 1));

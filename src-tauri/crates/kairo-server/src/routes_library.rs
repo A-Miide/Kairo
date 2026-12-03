@@ -261,7 +261,10 @@ async fn stop_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Json
 // ── Segments ────────────────────────────────────────────────────────────────
 
 async fn segments(State(app): State<Shared>) -> Json<Value> {
-    let flags = app.link.item_flags("service");
+    let mut flags = app.link.item_flags("service");
+    for id in crate::link::Link::differing(&app, "service").await {
+        flags.insert(id, json!({ "newer": 0, "differs": true }));
+    }
     let list: Vec<Value> = app
         .segments
         .list()

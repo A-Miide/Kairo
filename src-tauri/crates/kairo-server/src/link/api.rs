@@ -48,9 +48,11 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         .iter()
         .map(|p| {
             let switches: Map<String, Value> = AREAS.iter().map(|a| (a.id().to_string(), json!(p.areas.get(a.id()).copied().unwrap_or(false)))).collect();
-            json!({ "id": p.id, "name": p.name, "role": p.role.word(), "connected": l.connected(&p.id), "areas": switches, "status": p.status, "addr": p.addr })
+            let shares: Map<String, Value> = AREAS.iter().map(|a| (a.id().to_string(), json!(p.share.get(a.id()).copied().unwrap_or(false)))).collect();
+            json!({ "id": p.id, "name": p.name, "role": p.role.word(), "connected": l.connected(&p.id), "areas": switches, "share": shares, "status": p.status, "addr": p.addr })
         })
         .collect();
+    let differs = if role == Role::Worker { sync::differs(&app).await } else { Vec::new() };
     let (changes, staged, ready, waiting, conflicts) = {
         let d = lock(&l.inner.data);
         let changes: Vec<Value> = d
@@ -111,6 +113,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         "staged": staged,
         "ready": ready,
         "waiting": waiting,
+        "differs": differs,
         "conflicts": conflicts,
         "log": log,
     }))
@@ -206,7 +209,7 @@ async fn join(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
             return error(axum::http::StatusCode::CONFLICT, "already_linked", "This PC is already linked. Unlink it first.");
         }
         s.role = Role::Worker;
-        s.peers = vec![Peer { id: joined.director_id, name: joined.director_name.clone(), secret: super::proto::hex(&joined.secret), addr: Some(addr.to_string()), role: Role::Director, areas: Default::default(), status: false, paired_at: epoch_ms() }];
+        s.peers = vec![Peer { id: joined.director_id, name: joined.director_name.clone(), secret: super::proto::hex(&joined.secret), addr: Some(addr.to_string()), role: Role::Director, areas: Default::default(), status: false, share: Default::default(), paired_at: epoch_ms() }];
         s.save(&l.inner.dir);
     }
     l.log("info", format!("Joined {} as a worker. Nothing is sent until you switch an area on.", joined.director_name));
@@ -216,6 +219,7 @@ async fn join(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
 /// An area's switch (`{area, on}`) or, on a director, the live-status switch (`{status}`).
 async fn set_switch(State(app): State<Shared>, Path(id): Path<String>, Json(b): Json<Value>) -> Response {
     let r = match (b["area"].as_str(), b["status"].as_bool()) {
+        (Some(area), _) if b["share"] == true && app.link.role() == Role::Director => app.link.set_share(&id, area, b["on"].as_bool().unwrap_or(false)),
         (Some(area), _) => app.link.set_area(&id, area, b["on"].as_bool().unwrap_or(false)),
         (None, Some(on)) if app.link.role() == Role::Director => app.link.set_status_switch(&id, on),
         _ => Err("Say which switch."),

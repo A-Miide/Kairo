@@ -152,8 +152,8 @@ pub(crate) fn admit(local: Role, t: &str) -> Admit {
     let allowed: &[&str] = match local {
         // From a worker: preparation and housekeeping only.
         Role::Director => &["hello", "ping", "unlink", "change"],
-        // From the director: housekeeping, answers to changes, and read-only live status.
-        Role::Worker => &["hello", "ping", "unlink", "policy", "ack", "nack", "status"],
+        // From the director: housekeeping, answers to changes, and read-only live status and a read-only copy of its items.
+        Role::Worker => &["hello", "ping", "unlink", "policy", "ack", "nack", "status", "copy"],
         Role::Standalone => &[],
     };
     if allowed.contains(&t) {

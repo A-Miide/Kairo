@@ -89,6 +89,8 @@ pub(crate) struct Inner {
     pub live: Mutex<Value>,
     /// On a director: the last live status sent to each worker.
     pub sent_live: Mutex<HashMap<String, String>>,
+    /// On a director: the copies already sent to each worker ("peer|area/item" to "version:fingerprint").
+    pub sent_copy: Mutex<HashMap<String, String>>,
     /// On a worker: changes sent and not yet answered ("area/item/hash").
     pub inflight: Mutex<HashSet<String>>,
     /// On a worker: the token each area had at its last read.
@@ -126,6 +128,7 @@ impl Link {
                 policy: Default::default(),
                 live: Mutex::new(Value::Null),
                 sent_live: Default::default(),
+                sent_copy: Default::default(),
                 inflight: Default::default(),
                 scanned: Default::default(),
                 gen: AtomicU64::new(1),
@@ -134,6 +137,14 @@ impl Link {
     }
 
     /// The port a director listens on: `KAIRO_LINK_PORT`, else 7788.
+    /// On a worker: the ids of this area's items that differ from the director's copy (edited, moved or deleted here).
+    pub async fn differing(app: &crate::Shared, area: &str) -> Vec<String> {
+        if app.link.role() != Role::Worker {
+            return Vec::new();
+        }
+        sync::differs(app).await.into_iter().filter(|d| d["area"] == area).filter_map(|d| d["item"].as_str().map(str::to_string)).collect()
+    }
+
     /// What a list of this area's items should flag on the director: `newer` (how many newer versions wait, and who from)
     /// and `ready` (who filled an empty slot). Empty on any other PC.
     pub fn item_flags(&self, area: &str) -> std::collections::BTreeMap<String, Value> {
@@ -196,6 +207,7 @@ impl Link {
     /// Ends the connection to a peer (the frames already queued still go).
     pub(crate) fn drop_conn(&self, peer: &str) {
         lock(&self.inner.conns).remove(peer);
+        self.forget_copies(peer);
     }
 
     /// The one PC this worker takes its changes to, if it is a worker.
@@ -251,6 +263,7 @@ impl Link {
         };
         self.drop_conn(id);
         lock(&self.inner.sent_live).remove(id);
+        self.forget_copies(id);
         if self.role() != Role::Worker {
             *lock(&self.inner.policy) = None;
             *lock(&self.inner.live) = Value::Null;
@@ -295,6 +308,26 @@ impl Link {
         Ok(())
     }
 
+    /// "Send my copy to workers", for one area and one worker. Off by default.
+    pub(crate) fn set_share(&self, peer: &str, area: &str, on: bool) -> Result<(), &'static str> {
+        areas::Area::from_id(area).ok_or("No such area.")?;
+        {
+            let mut s = lock(&self.inner.store);
+            let p = s.peer_mut(peer).ok_or("No such PC.")?;
+            p.share.insert(area.to_string(), on);
+            s.save(&self.inner.dir);
+        }
+        self.forget_copies(peer);
+        self.send_policy(peer);
+        Ok(())
+    }
+
+    /// The copies sent to a worker are sent again the next time it is due.
+    pub(crate) fn forget_copies(&self, peer: &str) {
+        let prefix = format!("{peer}|");
+        lock(&self.inner.sent_copy).retain(|k, _| !k.starts_with(&prefix));
+    }
+
     pub(crate) fn set_status_switch(&self, peer: &str, on: bool) -> Result<(), &'static str> {
         {
             let mut s = lock(&self.inner.store);
@@ -315,7 +348,7 @@ impl Link {
                 return;
             }
             let Some(p) = s.peer(peer) else { return };
-            serde_json::json!({ "areas": p.areas, "status": p.status })
+            serde_json::json!({ "areas": p.areas, "status": p.status, "share": p.share })
         };
         self.send(peer, "policy", d);
     }
@@ -358,7 +391,7 @@ mod normalize_tests {
     use store::Peer;
 
     fn peer(role: Role) -> Peer {
-        Peer { id: "p".into(), name: "x".into(), secret: "00".into(), addr: None, role, areas: Default::default(), status: false, paired_at: 0 }
+        Peer { id: "p".into(), name: "x".into(), secret: "00".into(), addr: None, role, areas: Default::default(), status: false, share: Default::default(), paired_at: 0 }
     }
 
     #[test]
