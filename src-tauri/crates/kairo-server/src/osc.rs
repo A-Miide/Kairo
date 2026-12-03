@@ -76,6 +76,17 @@ pub const ACTIONS: &[&str] = &[
     "macro-7",
     "macro-8",
     "macro-9",
+    "light-1",
+    "light-2",
+    "light-3",
+    "light-4",
+    "light-5",
+    "light-6",
+    "light-7",
+    "light-8",
+    "light-9",
+    "blackout-on",
+    "blackout-off",
 ];
 const PREFIX: &str = "/kairo/";
 const SETTINGS_EVERY: Duration = Duration::from_secs(2);

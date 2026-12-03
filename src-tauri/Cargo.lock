@@ -2778,6 +2778,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kairo-lighting"
+version = "4.8.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kairo-semantic"
 version = "4.8.0"
 dependencies = [
@@ -2807,6 +2815,7 @@ dependencies = [
  "image",
  "kairo-bible",
  "kairo-detect",
+ "kairo-lighting",
  "kairo-semantic",
  "libc",
  "memmap2",
