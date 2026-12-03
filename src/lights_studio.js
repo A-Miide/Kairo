@@ -25,6 +25,9 @@
   let picked = new Set();
   let overlay = null;
   let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
+  let cueTab = 'buttons'; // under the stage: 'buttons' (the grid) or 'list' (the cue list)
+  let cuePos = 0; // the cue GO will call next
+  let cueLast = -1; // the cue called last
   let popAt = null; // the grid square whose menu is open: { col, row }
 
   const cfg = () => L().config();
@@ -95,54 +98,6 @@
 
     col.appendChild(lightsList());
 
-    // Song sections: one look for each, for every song.
-    col.appendChild(el('div', 'ls-title ls-sub', 'Song sections'));
-    const secs = el('div', 'ls-sections');
-    L().sectionNames().forEach(name => {
-      const sel = el('select', 'setting-input');
-      sel.setAttribute('aria-label', `Look for ${name}`);
-      sel.appendChild(new Option('No change', ''));
-      cfg().scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
-      sel.value = (cfg().sections || {})[name] || '';
-      sel.addEventListener('change', () => {
-        const m = Object.assign({}, cfg().sections);
-        if (sel.value) m[name] = sel.value; else delete m[name];
-        cfg().sections = m;
-        save();
-      });
-      const r = el('label', 'ls-section');
-      r.append(el('span', '', name), sel);
-      secs.appendChild(r);
-    });
-    col.append(secs, el('p', 'setting-hint', 'When a song’s Verse, Chorus … goes live, its look comes up. A slide or an item can still call its own (right-click → Lights).'));
-
-    // Order of service: a look for each segment, called as it starts (the server does it, so Auto-Start and
-    // Next call it too). Kept on the segment; the order-of-service editor shows the same choice.
-    const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
-    if (segs.length) {
-      col.appendChild(el('div', 'ls-title ls-sub', 'Order of service'));
-      const box = el('div', 'ls-sections');
-      segs.forEach(seg => {
-        const sel = el('select', 'setting-input');
-        sel.setAttribute('aria-label', `Look when ${seg.name} starts`);
-        sel.appendChild(new Option('No change', ''));
-        cfg().scenes.forEach(x => sel.appendChild(new Option(x.name, x.id)));
-        sel.value = cfg().scenes.some(x => x.id === seg.light) ? seg.light : '';
-        sel.addEventListener('change', async () => {
-          seg.light = sel.value || null;
-          try {
-            const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light: seg.light }) });
-            if (!r.ok) throw new Error(String(r.status));
-          } catch (err) { kairoLogFailure('segment-light-save-failed')(err); window.kairoProblem?.('The segment’s look wasn’t saved.', 'lights-segment'); }
-        });
-        const r = el('label', 'ls-section');
-        const name = el('span', 'ls-seg-name', seg.name);
-        name.title = seg.name;
-        r.append(name, sel);
-        box.appendChild(r);
-      });
-      col.append(box, el('p', 'setting-hint', 'Each segment’s look comes up as it starts, by hand, Next or Auto-Start.'));
-    }
     return col;
   }
 
@@ -191,7 +146,7 @@
   function buttonGrid() {
     const box = el('div', 'ls-grid-wrap');
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Cue buttons'), button(gridEdit ? 'Done' : 'Edit buttons', 'modal-btn ' + (gridEdit ? 'primary' : 'secondary'), () => { gridEdit = !gridEdit; popAt = null; render(); }, gridEdit ? 'Back to pressing buttons' : 'Add, change or remove buttons'));
+    head.append(tabSwitch(), button(gridEdit ? 'Done' : 'Edit buttons', 'modal-btn ' + (gridEdit ? 'primary' : 'secondary'), () => { gridEdit = !gridEdit; popAt = null; render(); }, gridEdit ? 'Back to pressing buttons' : 'Add, change or remove buttons'));
     box.appendChild(head);
     const btns = cfg().buttons || (cfg().buttons = []);
     const rows = Math.min(BUTTON_GRID_ROWS, Math.max(2, ...btns.map(b => b.row + 2)));
@@ -264,6 +219,134 @@
     } else if (!cfg().scenes.length) menu.appendChild(el('p', 'setting-hint', 'Make a look first.'));
     menu.appendChild(button('Close', 'modal-btn secondary', () => { popAt = null; render(); }));
     return menu;
+  }
+
+  // Triggers: the looks that come up by themselves (a song's section, an order-of-service segment).
+  function triggersPanel() {
+    const box = el('div', 'ls-grid-wrap');
+    const head = el('div', 'ls-head');
+    head.appendChild(tabSwitch());
+    box.appendChild(head);
+    box.appendChild(el('div', 'ls-title ls-sub', 'Song sections'));
+    const secs = el('div', 'ls-sections');
+    L().sectionNames().forEach(name => {
+      const sel = el('select', 'setting-input');
+      sel.setAttribute('aria-label', `Look for ${name}`);
+      sel.appendChild(new Option('No change', ''));
+      cfg().scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
+      sel.value = (cfg().sections || {})[name] || '';
+      sel.addEventListener('change', () => {
+        const m = Object.assign({}, cfg().sections);
+        if (sel.value) m[name] = sel.value; else delete m[name];
+        cfg().sections = m;
+        save();
+      });
+      const r = el('label', 'ls-section');
+      r.append(el('span', '', name), sel);
+      secs.appendChild(r);
+    });
+    box.append(secs, el('p', 'setting-hint', 'When a song’s Verse, Chorus … goes live, its look comes up. A slide or an item can still call its own (right-click → Lights).'));
+
+    // Order of service: a look for each segment, called as it starts (the server does it, so Auto-Start and
+    // Next call it too). Kept on the segment; the order-of-service editor shows the same choice.
+    const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+    if (segs.length) {
+      box.appendChild(el('div', 'ls-title ls-sub', 'Order of service'));
+      const box = el('div', 'ls-sections');
+      segs.forEach(seg => {
+        const sel = el('select', 'setting-input');
+        sel.setAttribute('aria-label', `Look when ${seg.name} starts`);
+        sel.appendChild(new Option('No change', ''));
+        cfg().scenes.forEach(x => sel.appendChild(new Option(x.name, x.id)));
+        sel.value = cfg().scenes.some(x => x.id === seg.light) ? seg.light : '';
+        sel.addEventListener('change', async () => {
+          seg.light = sel.value || null;
+          try {
+            const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light: seg.light }) });
+            if (!r.ok) throw new Error(String(r.status));
+          } catch (err) { kairoLogFailure('segment-light-save-failed')(err); window.kairoProblem?.('The segment’s look wasn’t saved.', 'lights-segment'); }
+        });
+        const r = el('label', 'ls-section');
+        const name = el('span', 'ls-seg-name', seg.name);
+        name.title = seg.name;
+        r.append(name, sel);
+        box.appendChild(r);
+      });
+      box.append(box, el('p', 'setting-hint', 'Each segment’s look comes up as it starts, by hand, Next or Auto-Start.'));
+    }
+    return box;
+  }
+
+  function tabSwitch() {
+    const seg = el('div', 'ls-seg');
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Cue buttons, cue list or triggers');
+    [['buttons', 'Cue buttons'], ['list', 'Cue list'], ['triggers', 'Triggers']].forEach(([k, label]) => {
+      const b = button(label, 'ls-seg-btn' + (cueTab === k ? ' on' : ''), () => { cueTab = k; popAt = null; render(); });
+      b.setAttribute('aria-pressed', cueTab === k ? 'true' : 'false');
+      seg.appendChild(b);
+    });
+    return seg;
+  }
+
+  // The cue list: looks in the order GO calls them. The row marked Next is the one GO calls.
+  async function callCue(i) {
+    const c = (cfg().cue_list || cfg().cueList || [])[i];
+    if (!c) return;
+    const st = L().status();
+    if (st.blackout) await L().blackout(false);
+    cueLast = i;
+    cuePos = i + 1;
+    await L().go(c.scene, c.fade != null ? { fade: c.fade } : {});
+  }
+  const cueSteps = () => cfg().cueList || (cfg().cueList = []);
+
+  function cueListPanel() {
+    const box = el('div', 'ls-grid-wrap');
+    const head = el('div', 'ls-head');
+    head.append(tabSwitch(), button('+ Cue', 'modal-btn secondary', () => {
+      const s = look();
+      if (!s) return;
+      cueSteps().push({ id: 'cue-' + Math.random().toString(36).slice(2, 8), scene: s.id });
+      save(); render();
+    }, 'Add the open look to the end of the list'));
+    box.appendChild(head);
+    const steps = cueSteps();
+    if (cuePos > steps.length) cuePos = 0;
+    const live = L().status();
+    const ctl = el('div', 'ls-cue-ctl');
+    const go = button('GO', 'modal-btn primary', () => callCue(cuePos >= steps.length ? 0 : cuePos), 'Call the Next cue');
+    go.disabled = !steps.length;
+    const back = button('Back', 'modal-btn secondary', () => callCue(Math.max(0, cueLast - 1)), 'Call the cue before the last one');
+    back.disabled = cueLast <= 0;
+    const rel = button('Release', 'modal-btn secondary', async () => { await L().blackout(true); }, 'Turn the lights off; the list keeps its place');
+    rel.disabled = !steps.length;
+    ctl.append(go, back, rel);
+    box.appendChild(ctl);
+    if (!steps.length) { box.appendChild(el('p', 'setting-hint', 'No cues yet. Open a look, then choose + Cue to add it. GO calls them in order.')); return box; }
+    const list = el('div', 'ls-cuelist');
+    steps.forEach((c, i) => {
+      const sc = cfg().scenes.find(s => s.id === c.scene);
+      const isLive = !live.blackout && i === cueLast && live.scene === c.scene;
+      const row = el('div', 'ls-cuerow' + (isLive ? ' live' : '') + (i === cuePos ? ' next' : ''));
+      const num = button(String(i + 1), 'ls-cuenum', () => { cuePos = i; render(); }, 'Make this the Next cue');
+      const name = el('span', 'ls-cuename', sc ? sc.name : 'Missing look');
+      const fade = el('input', 'setting-input ls-cuefade'); fade.type = 'number'; fade.min = '0'; fade.max = '60'; fade.step = '0.5';
+      fade.placeholder = sc ? String(sc.fade) : '';
+      fade.value = c.fade != null ? c.fade : '';
+      fade.title = 'Fade in, seconds (empty: the look’s own)';
+      fade.setAttribute('aria-label', `Fade in for cue ${i + 1}, seconds`);
+      fade.addEventListener('change', () => { c.fade = fade.value === '' ? undefined : Math.max(0, Math.min(60, Number(fade.value) || 0)); if (c.fade === undefined) delete c.fade; save(); });
+      const up = button('↑', 'ls-icon-mini', () => { if (i > 0) { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; save(); render(); } }, 'Move up');
+      const dn = button('↓', 'ls-icon-mini', () => { if (i < steps.length - 1) { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; save(); render(); } }, 'Move down');
+      const del = button('×', 'ls-icon-mini', () => { steps.splice(i, 1); if (cuePos > i) cuePos--; if (cueLast >= i) cueLast--; save(); render(); }, 'Remove this cue');
+      up.disabled = i === 0; dn.disabled = i === steps.length - 1;
+      row.append(num, name);
+      if (i === cuePos) row.appendChild(el('span', 'ls-cuetag', 'Next'));
+      row.append(fade, el('span', 'ls-cuesec', 's'), up, dn, del);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    return box;
   }
 
   function stage(s) {
@@ -522,6 +605,7 @@
           (cfg().chases || []).forEach(c => { c.steps = c.steps.filter(x => x.scene !== s.id); });
           cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === s.id));
           cfg().buttons = (cfg().buttons || []).filter(b => b.scene !== s.id);
+          cfg().cueList = (cfg().cueList || []).filter(c => c.scene !== s.id);
           lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
           save(); render();
         }));
@@ -572,7 +656,7 @@
     const center = el('div', 'ls-center');
     const props = el('div', 'ls-props');
     const inner = el('div', 'ls-center-in');
-    if (s) { inner.append(stage(s), buttonGrid()); props.append(header(s), controls(s)); }
+    if (s) { inner.append(stage(s), cueTab === 'list' ? cueListPanel() : cueTab === 'triggers' ? triggersPanel() : buttonGrid()); props.append(header(s), controls(s)); }
     else inner.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     // The stage fills the middle; the live dock (GO, quick looks, Blackout, Master) floats over its bottom, like Theme Studio's tools.
     const mb = modeBar();
@@ -723,6 +807,21 @@
     .ls-bmenu .setting-hint { flex: 1 1 100%; margin: 0; }
     .ls-center-in > :first-child { margin-top: auto; }
     .ls-center-in > :last-child { margin-bottom: auto; }
+    .ls-grid-wrap .ls-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+    .ls-cue-ctl { display: flex; gap: 8px; }
+    .ls-cue-ctl .modal-btn { min-width: 80px; }
+    .ls-cuelist { display: flex; flex-direction: column; gap: 4px; }
+    .ls-cuerow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-hover); }
+    .ls-cuerow.next { border-color: var(--brand); }
+    .ls-cuerow.live { box-shadow: inset 0 0 0 2px var(--green); }
+    .ls-cuenum { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .ls-cuename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+    .ls-cuetag { flex: none; font-size: 10px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: 0.5px; }
+    .ls-cuefade { width: 62px; padding-left: 8px; padding-right: 4px; }
+    .ls-cuesec { font-size: 12px; color: var(--text-3); }
+    .ls-icon-mini { flex: none; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border-md); background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+    .ls-icon-mini:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+    .ls-icon-mini:disabled { opacity: 0.3; cursor: default; }
     .ls-controls { display: flex; flex-direction: column; gap: 10px; }
     .ls-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }

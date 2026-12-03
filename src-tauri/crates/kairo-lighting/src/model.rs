@@ -50,6 +50,7 @@ pub struct Fader {
 
 pub const MAX_FADERS: usize = 64;
 pub const MAX_BUTTONS: usize = 96;
+pub const MAX_CUE_STEPS: usize = 200;
 /// The button grid is this many squares each way.
 pub const BUTTON_GRID: u16 = 12;
 
@@ -336,6 +337,17 @@ pub enum ButtonMode {
     Flash,
 }
 
+/// One step of the cue list: GO calls the next step's look, with its own fade when it has one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueStep {
+    pub id: String,
+    pub scene: String,
+    /// Seconds to fade in; the look's own fade when left out.
+    #[serde(default)]
+    pub fade: Option<f32>,
+}
+
 /// A square on the cue-button grid that calls a look.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -382,6 +394,9 @@ pub struct Config {
     /// The cue-button grid: squares that each call a look.
     #[serde(default)]
     pub buttons: Vec<CueButton>,
+    /// The cue list: looks in the order GO calls them.
+    #[serde(default)]
+    pub cue_list: Vec<CueStep>,
     /// Chases: ordered lists of looks.
     #[serde(default)]
     pub chases: Vec<crate::chase::Chase>,
@@ -408,7 +423,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], chases: vec![], follow: Default::default(), pulse: Default::default(), slide_text: Default::default() }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], cue_list: vec![], chases: vec![], follow: Default::default(), pulse: Default::default(), slide_text: Default::default() }
     }
 }
 
@@ -545,6 +560,13 @@ impl Config {
             if !scene_ids.contains(b.scene.as_str()) { return Err("A cue button's look isn't there any more.".into()); }
             if b.col >= BUTTON_GRID || b.row >= BUTTON_GRID { return Err("A cue button is off the grid.".into()); }
             if !squares.insert((b.col, b.row)) { return Err("Two cue buttons share a square.".into()); }
+        }
+        if self.cue_list.len() > MAX_CUE_STEPS { return Err(format!("At most {MAX_CUE_STEPS} cues in the list.")); }
+        let mut step_ids = HashSet::new();
+        for c in &self.cue_list {
+            if !valid_id(&c.id) || !step_ids.insert(c.id.as_str()) { return Err("A cue in the list has a missing or repeated id.".into()); }
+            if !scene_ids.contains(c.scene.as_str()) { return Err("A cue in the list names a look that isn't there any more.".into()); }
+            if c.fade.is_some_and(|f| !f.is_finite() || !(0.0..=MAX_FADE).contains(&f)) { return Err(format!("A cue's fade must be 0 to {MAX_FADE} seconds.")); }
         }
         if self.faders.len() > MAX_FADERS { return Err(format!("At most {MAX_FADERS} faders.")); }
         let mut sources = HashSet::new();
@@ -704,6 +726,26 @@ mod tests {
         assert!(old.buttons.is_empty());
         let flash: CueButton = serde_json::from_str("{\"id\":\"a\",\"scene\":\"worship\",\"col\":0,\"row\":0,\"mode\":\"flash\"}").unwrap();
         assert_eq!(flash.mode, ButtonMode::Flash);
+    }
+
+    #[test]
+    fn the_cue_list_is_checked_and_an_old_setup_has_none() {
+        let mut c = config();
+        let step = |id: &str, fade: Option<f32>| CueStep { id: id.into(), scene: "worship".into(), fade };
+        c.cue_list = vec![step("a", None), step("b", Some(3.0))];
+        assert_eq!(c.validate(), Ok(()));
+        c.cue_list = vec![step("a", None), step("a", None)];
+        assert!(c.validate().is_err(), "a repeated id");
+        c.cue_list = vec![CueStep { scene: "gone".into(), ..step("a", None) }];
+        assert!(c.validate().unwrap_err().contains("isn't there"));
+        c.cue_list = vec![step("a", Some(-1.0))];
+        assert!(c.validate().is_err(), "a negative fade");
+        c.cue_list = vec![step("a", Some(f32::NAN))];
+        assert!(c.validate().is_err(), "a fade that is not a number");
+        c.cue_list = (0..=MAX_CUE_STEPS).map(|i| step(&format!("c{i}"), None)).collect();
+        assert!(c.validate().is_err(), "too many");
+        let old: Config = serde_json::from_str("{\"protocol\":\"artnet\"}").unwrap();
+        assert!(old.cue_list.is_empty());
     }
 
     #[test]
