@@ -224,6 +224,19 @@ Off for every group until ticked (`config.pulse`: `groups`, `floor`, `ceiling`, 
 - A fader still scales a pulsing light; a light outside the ticked groups is untouched.
 - In Practice the stage picture shows it and nothing is sent.
 
+### Slide words out (UDP text)
+
+When a slide goes up on the output, its words can be sent as plain text to a screen or app on the network.
+Go live step, "Send slide words". Off by default (`config.slideText`: `enabled`, `address`, `port`; default `127.0.0.1:9000`).
+
+- One UDP datagram of UTF-8 text per slide: the slide's own text with tags removed, lines kept, blank runs
+  and trailing spaces trimmed, cut on a letter boundary at 1400 bytes so it never splits. A slide with no words sends nothing.
+- It uses the same "sending on" setting as the lights: with the lights off (Practice) nothing is sent.
+- The address must be an IPv4 address (255.255.255.255 reaches the whole network) and the port 1 to 65535;
+  `Config::validate` refuses anything else before it is kept.
+- It goes out from `send_service_slide`, so every slide put up (by hand, by Next, by the follower) sends it. Verses the
+  Bible detector puts up do not go through this path and send nothing.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.
@@ -259,6 +272,7 @@ are held by byte-level tests. Not tried on a real box or light:
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
 - Learn from my desk with a real desk and adapter.
 - Chases timing over a long run on a real rig.
+- Slide words out: a real receiving screen or app on the network (tested with a loopback listener only).
 - Pulse with the music on real audio and lights: the feel of the rise and fall, and how the singing gate behaves in a real service.
 - Follow the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).

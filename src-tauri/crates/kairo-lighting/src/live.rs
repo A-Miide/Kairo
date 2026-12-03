@@ -70,6 +70,81 @@ pub fn smooth(now: f32, to: f32, dt: f32) -> f32 {
     now + (to - now) * (1.0 - (-dt.max(0.0) / tau).exp())
 }
 
+/// Where a slide's words go when it is put up: one UDP datagram of plain text, for a screen or an app that
+/// shows them. Off by default, and only while sending is on (never in Practice).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideText {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "local")]
+    pub address: String,
+    #[serde(default = "text_port")]
+    pub port: u16,
+}
+
+fn local() -> String { "127.0.0.1".into() }
+fn text_port() -> u16 { 9000 }
+
+impl Default for SlideText {
+    fn default() -> Self {
+        SlideText { enabled: false, address: local(), port: text_port() }
+    }
+}
+
+/// The most bytes of text sent: one datagram that fits a network packet without being split.
+pub const MAX_TEXT_BYTES: usize = 1400;
+
+impl SlideText {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.address.trim().parse::<std::net::Ipv4Addr>().is_err() {
+            return Err("Slide text: the address must be an IP address such as 192.168.1.50.".into());
+        }
+        if self.port == 0 {
+            return Err("Slide text: the port must be 1 to 65535.".into());
+        }
+        Ok(())
+    }
+
+    /// Where it goes, once checked.
+    pub fn destination(&self) -> Option<std::net::SocketAddrV4> {
+        let ip = self.address.trim().parse().ok()?;
+        (self.port != 0).then(|| std::net::SocketAddrV4::new(ip, self.port))
+    }
+}
+
+/// The plain text of a slide as it goes out: tags and entities removed, lines kept, blank runs and trailing
+/// spaces trimmed, cut at a letter boundary to fit one datagram. `None` for a slide with no words.
+pub fn slide_text(slide: &Value) -> Option<Vec<u8>> {
+    let raw = slide.get("text")?.as_str()?;
+    let mut plain = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for c in raw.replace("<br>", "\n").replace("<br/>", "\n").replace("</p>", "\n").chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if in_tag => {}
+            '\r' => {}
+            c if c.is_control() && c != '\n' && c != '\t' => {}
+            c => plain.push(c),
+        }
+    }
+    let plain = plain.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&quot;", "\"");
+    let mut lines: Vec<&str> = Vec::new();
+    for l in plain.split('\n') {
+        let l = l.trim_end();
+        if l.is_empty() && lines.last().is_none_or(|p| p.is_empty()) { continue; }
+        lines.push(l);
+    }
+    let mut text = lines.join("\n");
+    text.truncate(text.trim_end().len());
+    let text = text.trim_start_matches('\n');
+    if text.is_empty() { return None; }
+    let mut end = text.len().min(MAX_TEXT_BYTES);
+    while !text.is_char_boundary(end) { end -= 1; }
+    Some(text.as_bytes()[..end].to_vec())
+}
+
 /// Checks a list of group names: how many, how long, no control characters.
 pub fn validate_groups(what: &str, groups: &[String]) -> Result<(), String> {
     if groups.len() > MAX_GROUPS {
@@ -158,6 +233,36 @@ mod tests {
         assert!(up > 0.6, "{up}");
         assert!(down > 0.85, "{down}");
         assert_eq!(smooth(0.5, 0.5, 0.1), 0.5);
+    }
+
+    #[test]
+    fn a_slide_goes_out_as_plain_text_in_one_datagram() {
+        let t = |s: &str| slide_text(&json!({ "text": s })).map(|b| String::from_utf8(b).unwrap());
+        assert_eq!(t("Amazing grace\nhow sweet"), Some("Amazing grace\nhow sweet".into()));
+        assert_eq!(t("<b>Holy</b> &amp; true<br>Lord\r\n\n\n\nGod  "), Some("Holy & true\nLord\n\nGod".into()));
+        assert_eq!(t("Grâce • 恩典 ✝"), Some("Grâce • 恩典 ✝".into()), "UTF-8 is kept");
+        assert_eq!(t("   \n  "), None);
+        assert_eq!(t(""), None);
+        assert_eq!(slide_text(&json!({})), None);
+        assert_eq!(slide_text(&json!({ "text": 5 })), None);
+        let long = "恩".repeat(1000);
+        let cut = slide_text(&json!({ "text": long })).unwrap();
+        assert!(cut.len() <= MAX_TEXT_BYTES && cut.len() > MAX_TEXT_BYTES - 3);
+        assert!(String::from_utf8(cut).is_ok(), "cut on a letter, not in the middle of one");
+    }
+
+    #[test]
+    fn slide_text_is_off_by_default_and_the_address_and_port_are_checked() {
+        let d = SlideText::default();
+        assert!(!d.enabled);
+        assert_eq!(d.validate(), Ok(()));
+        assert_eq!(d.destination().unwrap().to_string(), "127.0.0.1:9000");
+        for bad in ["", "localhost", "192.168.1", "999.1.1.1", "1.2.3.4:5", "::1", "a b"] {
+            assert!(SlideText { address: bad.into(), ..d.clone() }.validate().is_err(), "{bad}");
+        }
+        let zero = SlideText { port: 0, ..d.clone() };
+        assert!(zero.validate().is_err() && zero.destination().is_none());
+        assert_eq!(SlideText { address: " 10.0.0.5 ".into(), port: 65535, ..d }.validate(), Ok(()));
     }
 
     #[test]

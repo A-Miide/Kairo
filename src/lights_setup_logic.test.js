@@ -206,3 +206,12 @@ test('the stage dims the lights that pulse by the music, and a pulse is never ty
   assert.equal(L.percent(250), 100);
   assert.equal(L.percent('55.4'), 55);
 });
+
+test('the slide words settings have defaults and a port stays in range', () => {
+  assert.deepEqual(L.slideTextOf(cfg()), { enabled: false, address: '127.0.0.1', port: 9000 });
+  assert.deepEqual(L.slideTextOf(cfg([], [], { slideText: { enabled: true, address: '10.0.0.4', port: 7 } })), { enabled: true, address: '10.0.0.4', port: 7 });
+  assert.equal(L.port(0), 1);
+  assert.equal(L.port('abc'), 1);
+  assert.equal(L.port(99999), 65535);
+  assert.equal(L.port('8000'), 8000);
+});

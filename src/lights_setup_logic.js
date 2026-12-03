@@ -76,6 +76,10 @@
   const pulseOf = (cfg) => Object.assign({ groups: [], floor: 40, ceiling: 100, songsOnly: true }, cfg.pulse || {});
   // A brightness typed in the page, kept to 10 to 100 (the lights never go fully dark).
   const percent = (v) => Math.max(10, Math.min(100, Math.round(Number(v) || 0)));
+  // The slide-words settings as saved, with the defaults for a setup that has none.
+  const slideTextOf = (cfg) => Object.assign({ enabled: false, address: '127.0.0.1', port: 9000 }, cfg.slideText || {});
+  // A port typed in the page, kept to 1 to 65535 (the server checks it again).
+  const port = (v) => Math.max(1, Math.min(65535, Math.round(Number(v) || 0)));
   // Turns one group's "follow the screen" on or off, returning the new list (the others untouched).
   function toggleGroup(list, group, on) {
     const rest = (list || []).filter(g => g !== group);
@@ -195,7 +199,7 @@
   // How long one trip round a chase takes, in seconds.
   const chaseLength = (chase) => chase.steps.reduce((t, x) => t + (Number(x.hold) || 0) + (Number(x.fade) || 0), 0);
 
-  const api = { pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -23,7 +23,7 @@ pub use engine::Engine;
 pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel, UsbOutput};
 pub use model::{Fader, FaderTarget};
 pub use chase::Chase;
-pub use live::{Follow, Pulse};
+pub use live::{Follow, Pulse, SlideText};
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

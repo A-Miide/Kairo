@@ -656,6 +656,28 @@
     return d;
   }
 
+  // The words of each slide, sent out as plain text when it goes up (only while the lights are on).
+  function slideTextBlock() {
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Send slide words'));
+    wrap.appendChild(hint('Each time a slide goes up, its words are sent as plain text to an address you choose, for a screen or app that shows them. Only while the lights are on; nothing is sent in practice.'));
+    const t = () => (cfg().slideText = Logic.slideTextOf(cfg()));
+    const on = el('label', 'lsu-loop');
+    const box = el('input'); box.type = 'checkbox'; box.checked = Logic.slideTextOf(cfg()).enabled;
+    box.addEventListener('change', () => { t().enabled = box.checked; keep(); });
+    on.append(box, document.createTextNode(' Send the words of each slide'));
+    const row = el('div', 'lsu-row');
+    const addr = el('input', 'setting-input'); addr.value = Logic.slideTextOf(cfg()).address; addr.spellcheck = false; addr.placeholder = '192.168.1.60';
+    addr.setAttribute('aria-label', 'Send slide words to this address');
+    addr.addEventListener('change', () => { t().address = addr.value.trim(); keep(); });
+    const port = el('input', 'setting-input lsu-secs'); port.type = 'number'; port.min = '1'; port.max = '65535'; port.value = Logic.slideTextOf(cfg()).port;
+    port.setAttribute('aria-label', 'Send slide words to this port');
+    port.addEventListener('change', () => { t().port = Logic.port(port.value); keep(); });
+    row.append(el('span', 'lsu-meta lsu-unit', 'Address'), addr, el('span', 'lsu-meta lsu-unit', 'Port'), port);
+    wrap.append(on, row);
+    return wrap;
+  }
+
   function liveStep() {
     const body = el('div', 'lsu-rows');
     const ready = Logic.placed(cfg()).length > 0;
@@ -678,6 +700,7 @@
     body.appendChild(cfg().enabled
       ? hint('The lights are on. Moods you click here, or that the order of service calls, change the real lights.', 'lsu-ok')
       : hint(ready ? 'Going live sends your moods to the lights. You can go back to practice any time.' : 'Place at least one light before going live.'));
+    body.appendChild(slideTextBlock());
     body.appendChild(advanced());
     const act = cfg().enabled ? button('Back to practice', 'secondary', () => setLive(false)) : button('Turn lights on', 'primary', () => setLive(true));
     if (!cfg().enabled && !ready) act.setAttribute('disabled', '');

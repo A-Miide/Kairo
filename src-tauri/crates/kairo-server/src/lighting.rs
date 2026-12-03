@@ -293,6 +293,37 @@ pub fn screen_live(look: &Value) {
     }
 }
 
+/// Where a slide's words go and what is sent, or nothing: not in Practice (sending off), not with the
+/// option off, not for a slide with no words.
+fn text_to_send(cfg: &Config, slide: &Value) -> Option<(std::net::SocketAddrV4, Vec<u8>)> {
+    if !cfg.enabled || !cfg.slide_text.enabled {
+        return None;
+    }
+    Some((cfg.slide_text.destination()?, kairo_lighting::live::slide_text(slide)?))
+}
+
+static TEXT_SOCKET: tokio::sync::OnceCell<Option<UdpSocket>> = tokio::sync::OnceCell::const_new();
+
+/// A slide has gone up: its words go out as one UDP datagram when the setup says so.
+pub async fn slide_text(slide: &Value) {
+    let Some((to, bytes)) = with_engine(|e| text_to_send(e.config(), slide)) else { return };
+    let socket = TEXT_SOCKET
+        .get_or_init(|| async {
+            let s = UdpSocket::bind("0.0.0.0:0").await.ok()?;
+            let _ = s.set_broadcast(true);
+            Some(s)
+        })
+        .await;
+    match socket {
+        Some(s) => {
+            if let Err(e) = s.send_to(&bytes, to).await {
+                eprintln!("[Lighting] The slide text didn't go out: {e}");
+            }
+        }
+        None => eprintln!("[Lighting] The slide text didn't go out: no network socket"),
+    }
+}
+
 /// What goes out now. With sending on, every light's levels. With it off (Practice), nothing, except a
 /// light being blinked by hand, alone on its own universe.
 fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
@@ -1050,6 +1081,33 @@ mod tests {
         e.go("a", Some(0.0)).unwrap();
         e.tick(20.0);
         assert_eq!(outgoing(&e), vec![(3, vec![0, 51, 102])], "the quiet floor, not dark: 40% of 0, 128, 255");
+    }
+
+    #[test]
+    fn slide_text_goes_only_with_sending_on_the_option_on_and_words_to_send() {
+        let slide = json!({ "text": "Amazing grace" });
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        assert_eq!(text_to_send(&c, &slide), None, "off by default");
+        c.slide_text.enabled = true;
+        c.slide_text.port = 9100;
+        c.enabled = false;
+        assert_eq!(text_to_send(&c, &slide), None, "nothing is sent in practice");
+        c.enabled = true;
+        let (to, bytes) = text_to_send(&c, &slide).unwrap();
+        assert_eq!((to.to_string(), bytes), ("127.0.0.1:9100".into(), b"Amazing grace".to_vec()));
+        assert_eq!(text_to_send(&c, &json!({ "text": "  " })), None, "no words, nothing to send");
+    }
+
+    #[tokio::test]
+    async fn slide_text_arrives_as_one_utf8_datagram() {
+        let (l, port) = listener().await;
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        c.slide_text.enabled = true;
+        c.slide_text.port = port;
+        let (to, bytes) = text_to_send(&c, &json!({ "text": "Grâce\n恩典" })).unwrap();
+        let s = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+        s.send_to(&bytes, to).await.unwrap();
+        assert_eq!(String::from_utf8(recv(&l).await).unwrap(), "Grâce\n恩典");
     }
 
     #[test]
