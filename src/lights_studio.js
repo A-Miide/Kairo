@@ -24,6 +24,8 @@
   let lookId = null;
   let sel = new Set();     // ids of the picked lights
   let arrange = false;     // Arrange: dragging a light on the stage moves it
+  let altHeld = false;     // Option/Alt is down: dragging moves lights, same as Arrange
+  const arranging = () => arrange || altHeld;
   let busy = false;        // a drag is under way: no redraw until it ends
   let overlay = null;
   let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
@@ -365,10 +367,10 @@
   function stage(s) {
     const fx = cfg().fixtures;
     const wrap = el('div', 'ls-stage-wrap');
-    const box = el('div', 'ls-stage' + (arrange ? ' arranging' : '') + (fx.length > 16 ? ' dense' : ''));
+    const box = el('div', 'ls-stage' + (arranging() ? ' arranging' : '') + (fx.length > 16 ? ' dense' : ''));
     box.tabIndex = 0;
     box.setAttribute('role', 'group');
-    box.setAttribute('aria-label', 'Stage, seen from above. Click a light to pick it; drag a box to pick several.' + (arrange ? ' Arrow keys move the picked lights.' : ''));
+    box.setAttribute('aria-label', 'Stage, seen from above. Click a light to pick it; drag a box to pick several.' + ' Hold Option (Alt) and drag to move lights.' + (arranging() ? ' Arrow keys move the picked lights.' : ''));
     box.append(el('span', 'ls-edge back', 'Back of stage'), el('span', 'ls-edge front', 'Audience'));
     const Setup = window.KairoLightsSetupLogic;
     const spots = new Map();
@@ -389,14 +391,15 @@
         e.preventDefault(); e.stopPropagation();
         const add = additive(e);
         const start = { x: e.clientX, y: e.clientY };
-        if (arrange && !sel.has(f.id) && !add) sel = new Set([f.id]);
-        const moving = arrange ? fx.filter(g => g.placed && (sel.has(g.id) || g.id === f.id)) : [];
+        const arr = arranging();
+        if (arr && !sel.has(f.id) && !add) sel = new Set([f.id]);
+        const moving = arr ? fx.filter(g => g.placed && (sel.has(g.id) || g.id === f.id)) : [];
         const from = new Map(moving.map(g => [g.id, { x: g.x, y: g.y }]));
         let moved = false;
         busy = true;
         spot.setPointerCapture(e.pointerId);
         const move = (ev) => {
-          if (!arrange) return;
+          if (!arr) return;
           const r = rect();
           const dx = (ev.clientX - start.x) / r.width, dy = (ev.clientY - start.y) / r.height;
           if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true;
@@ -459,7 +462,7 @@
       box.addEventListener('pointercancel', end);
     });
     box.addEventListener('keydown', (e) => {
-      if (!arrange || !Setup) return;
+      if (!arranging() || !Setup) return;
       const moved = fx.filter(f => f.placed && sel.has(f.id));
       if (!moved.length || !Setup.nudge(moved[0], e.key)) return;
       e.preventDefault();
@@ -472,9 +475,10 @@
     const allOn = fx.length > 0 && fx.every(f => sel.has(f.id));
     tools.append(
       button(allOn ? 'Pick none' : 'Pick all', 'modal-btn secondary', () => { sel = allOn ? new Set() : new Set(fx.map(f => f.id)); render(); }),
-      button('Arrange', 'modal-btn ' + (arrange ? 'primary' : 'secondary'), () => { arrange = !arrange; render(); }, 'Drag lights to where they hang on the stage'));
+      button('Arrange', 'modal-btn ' + (arrange ? 'primary' : 'secondary'), () => { arrange = !arrange; render(); }, 'Keep Arrange on. Or just hold Option (Alt) and drag.'));
     tools.lastChild.setAttribute('aria-pressed', arrange ? 'true' : 'false');
     wrap.append(box, tools);
+    box.appendChild(el('span', 'ls-hint', 'Hold Option (Alt) and drag to move lights'));
 
     const waiting = fx.filter(f => !f.placed);
     if (waiting.length) {
@@ -821,6 +825,12 @@
 
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
   // `view` 'add' opens the Add lights panel; it also opens by itself when there are no lights yet.
+  function trackAlt(e) {
+    const h = e.type === 'blur' ? false : e.altKey;
+    if (h === altHeld) return;
+    altHeld = h;
+    overlay?.querySelector('.ls-stage')?.classList.toggle('arranging', arranging());
+  }
   function open(view) {
     if (overlay) { if (view === 'add') openAdd(); return; }
     addOpen = false;
@@ -831,6 +841,7 @@
     overlay.setAttribute('role', 'region');
     overlay.setAttribute('aria-label', 'Lights');
     overlay.appendChild(el('div', 'ls-panel'));
+    ['keydown', 'keyup', 'blur'].forEach(n => window.addEventListener(n, trackAlt));
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('lights-btn')?.classList.add('active');
@@ -839,6 +850,8 @@
   }
   function close$() {
     if (!overlay) return;
+    ['keydown', 'keyup', 'blur'].forEach(n => window.removeEventListener(n, trackAlt));
+    altHeld = false;
     overlay.remove();
     overlay = null;
     document.getElementById('lights-btn')?.classList.remove('active');
@@ -911,6 +924,8 @@
     .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: 10px; background-color: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; overflow: hidden; touch-action: none; user-select: none; outline: none; }
     .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--brand); }
     .ls-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
+    .ls-hint { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--text-3); pointer-events: none; }
+    .ls-stage.arranging .ls-hint { display: none; }
     .ls-edge.back { top: 6px; }
     .ls-edge.front { bottom: 6px; }
     .ls-stage-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; z-index: 2; }
