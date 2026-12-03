@@ -111,3 +111,12 @@ languages; none of its interface, artwork or names are used. Its licence and NOT
 | `src-tauri/crates/kairo-detect/src/guide_calls.rs` | `Sources/CueScreens/Sync/GuideCalls.swift` (section calls, timing, the live tracker) |
 | `src/section_cues.js` | `GuideCalls.swift` (matching a call to a song's sections) and `SectionCues.swift` |
 | `src-tauri/crates/kairo-server/src/midi_rules.rs` | `Sources/CueScreens/Sync/MIDISections.swift` (section markers, the clock's tempo) |
+
+## Lighting design (`kairo-lighting`, `src/lighting.js`)
+
+- **Churchfront Screens** (Apache License 2.0, Copyright 2026 Churchfront LLC,
+  <https://github.com/Churchfront/churchfront-screens>): the lighting-cue approach is modelled on its
+  Lightkey support (`Control/Lightkey.swift`): a cue is put live by an OSC message to UDP 21600 at
+  `/live/<Page>/cue/<Cue>/activate` with no arguments, fired from a slide or a macro. No source code was
+  copied; the OSC address format and the idea of a cue on a slide are the parts taken. Kairo's Art-Net,
+  sACN, patch and scene code is its own, written from the Art-Net 4 and ANSI E1.31 specifications.

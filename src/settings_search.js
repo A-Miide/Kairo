@@ -58,6 +58,7 @@
     streaming: 'stream streaming obs live',
     integrations: 'integration connect cloud folder mcp',
     macros: 'macro macros automation',
+    lighting: 'lighting lights dmx art-net sacn scene fixture',
     overlays: 'overlay overlays lower third',
     shortcuts: 'shortcut keyboard hotkey',
     downloads: 'download downloads model models',

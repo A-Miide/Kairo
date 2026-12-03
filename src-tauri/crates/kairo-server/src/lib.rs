@@ -65,6 +65,7 @@ pub mod settings;
 mod spoken;
 mod video;
 mod ndi_runtime;
+mod lighting;
 mod osc;
 mod guide;
 mod midi;
@@ -250,6 +251,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     tokio::spawn(osc::run(app.clone()));
     tokio::spawn(guide::run(app.clone()));
     tokio::spawn(midi::run(app.clone()));
+    lighting::load(&app).await;
+    tokio::spawn(lighting::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
     offline::prepare_at_launch(app.clone());
     // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
@@ -314,7 +317,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
+    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())
