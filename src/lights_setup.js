@@ -304,7 +304,7 @@
     const nothing = !!scan && !scan.running && !f.found_n && !(scan.boxes || []).some(b => b.lights.length);
     f.picker.classList.add('compact');
     root.appendChild(fold('Add by hand', handOpen === null ? nothing : handOpen, (o) => { handOpen = o; },
-      el('div', 'lsu-sub lsu-sub-first', 'Pick the kind of light'), f.picker, libraryBlock()));
+      el('div', 'lsu-sub', 'Pick the kind of light'), f.picker, libraryBlock()));
     root.appendChild(fold(`Added lights (${cfg().fixtures.length})`, mineOpen, (o) => { mineOpen = o; }, f.mine, f.blinkNote));
     if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
     return root;
@@ -893,15 +893,17 @@
     .lsu-drop-text { font-size: 13px; color: var(--text-2); }
     .lsu-drop-btns { display: flex; gap: 8px; }
     .lsu-drop-btns .modal-btn { padding: 6px 14px; font-size: var(--fs-xs); }
-    .lsu-add .lsu-sub, .lsu-add .lsu-adv summary { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); }
-    .lsu-add .lsu-adv summary { margin-bottom: 10px; }
+    .lsu-add .lsu-adv summary { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); margin-bottom: 12px; }
+    .lsu-add .lsu-adv > :not(summary) + :not(summary) { margin-top: 12px; }
+    .lsu-add .lsu-sub { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+    .lsu-add .lsu-rows { gap: 8px; }
+    .lsu-add .setting-hint { margin: 0; }
     .lsu-scanrow { display: flex; align-items: center; gap: 12px; }
     .lsu-scanrow > p { flex: 1; margin: 0; }
     .lsu-scanrow .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
     .lsu-add .lsu-addall { align-self: flex-end; }
     .lsu-add .lsu-adv { margin-top: 0; }
-    .lsu-sub-first { margin-top: 0; }
-    .lsu-kinds.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .lsu-kinds.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .lsu-kinds.compact .lsu-kind { grid-template-columns: 28px 1fr; padding: 8px; }
     .lsu-kinds.compact .lsu-kind-blurb { display: none; }
     .lsu-kinds.compact .lsu-ic { width: 26px; height: 26px; }
