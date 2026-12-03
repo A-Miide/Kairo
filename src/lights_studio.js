@@ -277,7 +277,7 @@
     range.setAttribute('aria-label', 'Master level');
     const pct = el('span', 'ls-pct', `${range.value}%`);
     range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => L().master(Number(range.value)), 40); });
-    bar.append(looks, dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct);
+    bar.append(looks, dark, el('span', 'ls-label ls-master-label', 'Master'), range, pct, modeBar());
     return bar;
   }
 
@@ -352,8 +352,11 @@
     const props = el('div', 'ls-props');
     if (s) { center.appendChild(stage(s)); props.appendChild(controls(s)); }
     else center.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
-    body.append(looksColumn(), center, props);
-    panel.append(modeBar(), liveStrip(), header(s), body);
+    if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
+    else body.append(looksColumn(), center, props);
+    panel.append(liveStrip());
+    if (s) panel.appendChild(header(s));
+    panel.appendChild(body);
     if (!cfg().enabled) panel.appendChild(el('p', 'ls-off', 'Lighting is off, so nothing reaches the lights. Turn on Send lighting in Settings → Lighting.'));
   }
 
@@ -398,13 +401,14 @@
     .ls-overlay { position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); display: flex; }
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
     .ls-modebar { display: flex; justify-content: flex-end; padding: 8px 18px; border-bottom: 1px solid var(--border); }
+    .ls-livebar .ls-modebar { padding: 0; border: 0; margin-left: 8px; flex: none; }
     .ls-guide { flex: 1; min-height: 0; overflow-y: auto; }
-    .ls-livebar { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
-    .ls-live-looks { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; }
+    .ls-livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--bg-2, var(--bg)); }
+    .ls-live-looks { flex: 1; min-width: 160px; white-space: nowrap; align-items: center; display: flex; gap: 6px; overflow-x: auto; }
     .ls-live-look { flex: none; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
     .ls-live-look:hover { background: var(--bg-hover); }
     .ls-live-look.on { background: var(--green); border-color: var(--green); color: #fff; }
-    .ls-master { width: 140px; }
+    .ls-master { width: 110px; }
     .ls-master-label { min-width: 0; }
     .ls-bar { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
     .ls-heading { font-size: 15px; font-weight: 700; margin-right: 8px; }
@@ -412,7 +416,8 @@
     .ls-fade { width: 70px; }
     .ls-bar .modal-btn:first-of-type { margin-left: auto; }
     .modal-btn.ls-is-live { background: var(--green); border-color: var(--green); color: #fff; }
-    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; }
+    .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(260px, 300px); }
+    .ls-body-empty { grid-template-columns: 260px minmax(0, 1fr); }
     .ls-col { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
     .ls-head { display: flex; align-items: center; justify-content: space-between; }
     .ls-title { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); }
