@@ -358,10 +358,10 @@
   }
 
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
-  // `view` picks the guided setup or the workspace; left out, someone with no lights yet gets the guide.
+  // `view` picks the guided setup or the workspace; left out, the guide opens until the lights are on for real, then the workspace.
   function open(view) {
     if (overlay) { if (view) setMode(view); return; }
-    mode = view || (cfg().fixtures.length ? 'workspace' : 'guide');
+    mode = view || (cfg().enabled ? 'workspace' : 'guide');
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');

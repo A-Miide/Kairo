@@ -25,6 +25,7 @@
   let outputs = [];
   let blinkId = null;         // the light being blinked (its icon flashes)
   let blinkTimer = null;
+  let advancedOpen = false;   // the Advanced section stays open across redraws
   let message = '';           // something the volunteer has to act on
   let redraw = () => {};
 
@@ -340,6 +341,8 @@
 
   function advanced() {
     const d = el('details', 'lsu-adv');
+    d.open = advancedOpen;
+    d.addEventListener('toggle', () => { advancedOpen = d.open; });
     d.appendChild(el('summary', '', 'Advanced'));
     const f = (label, ...nodes) => { const g = el('div', 'lsu-field'); g.append(el('label', 'setting-label', label), ...nodes); return g; };
     const proto = el('select', 'setting-input');
@@ -439,6 +442,8 @@
   function view(again) {
     redraw = again;
     if (!types.length) loadTypes();
+    // A mood that is already up counts as tried (coming back to the page).
+    if (Logic.MOOD_IDS.includes(L().status().scene)) tried = true;
     if (!step) step = Logic.firstOpen(cfg(), tried);
     const body = { find: findStep, place: placeStep, moods: moodsStep, practice: practiceStep, live: liveStep }[step]();
     const root = el('div', 'lsu');
@@ -467,7 +472,7 @@
     .lsu-row .lsu-name { flex: 0 1 200px; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lsu-row .lsu-rename { flex: 0 1 200px; min-width: 0; }
     .lsu-meta { font-size: 12px; color: var(--text-3); }
-    .lsu-row .lsu-meta { flex: 1; min-width: 0; }
+    .lsu-row .lsu-meta { flex: 0 1 190px; min-width: 0; }
     .lsu-row .modal-btn { padding: 6px 12px; font-size: var(--fs-xs); }
     .lsu-box { font-size: 12px; font-weight: 700; color: var(--text-2); margin-top: 4px; }
     .lsu-done, .lsu-ok { color: var(--green); font-size: 12px; font-weight: 600; margin: 0; }
@@ -495,7 +500,7 @@
     .lsu-chip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-md); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: grab; text-align: left; touch-action: none; }
     .lsu-chip:hover { background: var(--bg-hover); border-color: var(--brand); }
     .lsu-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .lsu-stage { position: relative; aspect-ratio: 16 / 10; width: 100%; border-radius: 10px; background: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px); background-size: 10% 10%; overflow: hidden; }
+    .lsu-stage { position: relative; aspect-ratio: 16 / 10; width: min(100%, max(420px, calc((100vh - 340px) * 1.6))); margin: 0 auto; border-radius: 10px; background: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px); background-size: 10% 10%; overflow: hidden; }
     .lsu-stage.over { border-color: var(--brand); }
     .lsu-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
     .lsu-edge.back { top: 6px; }
@@ -509,7 +514,7 @@
     .lsu-dots { display: flex; gap: 4px; flex: none; }
     .lsu-dots i { width: 12px; height: 12px; border-radius: 50%; }
     .lsu-dots i.off { border: 1px solid var(--border-md); }
-    .lsu-row .lsu-dots + .lsu-meta { flex: 1; }
+    .lsu-row .lsu-dots + .lsu-meta { flex: 1 1 auto; }
     .lsu-moodbar { display: flex; flex-wrap: wrap; gap: 8px; }
     .lsu-mood { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
     .lsu-mood:hover { background: var(--bg-hover); }

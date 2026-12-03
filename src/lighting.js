@@ -244,7 +244,6 @@
     const btn = document.getElementById('lights-btn');
     if (!btn) return;
     btn.hidden = !(cfg.enabled || cfg.fixtures.length);
-    if (!cfg.enabled && btn.classList.contains('active')) window.KairoLightsStudio?.close();
   }
 
   const style = document.createElement('style');
