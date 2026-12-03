@@ -3,7 +3,8 @@
 //! valid or returns the reason it could not; the server saves only what passes `Config::validate`.
 
 use crate::catalog::{self, Job};
-use crate::model::{Config, Effect, EffectKind, Fixture, FixtureKind, Protocol, Scene, SceneLevel, MAX_FIXTURES, MAX_SCENES};
+use crate::model::{AimPoint, Config, Effect, EffectKind, Fixture, FixtureKind, Profile, Protocol, Role, Scene, SceneLevel, MAX_FIXTURES, MAX_SCENES};
+use crate::ofl::Definition;
 use crate::CHANNELS;
 
 fn top_universe(cfg: &Config) -> u16 {
@@ -53,6 +54,37 @@ pub fn add_light(cfg: &mut Config, type_id: &str, id: &str, name: Option<&str>, 
     Ok(id.to_string())
 }
 
+/// Adds a light from an imported definition, in one of its modes. Same rules as `add_light`: the first free
+/// address, off the stage picture, never overlapping.
+pub fn add_from_definition(cfg: &mut Config, def: &Definition, mode: usize, id: &str, name: Option<&str>, universe: Option<u16>) -> Result<String, String> {
+    let m = def.modes.get(mode).ok_or("That light doesn't have that setting.")?;
+    if cfg.fixtures.len() >= MAX_FIXTURES { return Err(format!("At most {MAX_FIXTURES} lights.")); }
+    let (u, a) = next_free(cfg, m.footprint, universe).ok_or("There is no room left for another light of that kind.")?;
+    let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.chars().take(40).collect(),
+        None => {
+            let base: String = def.name.chars().take(34).collect();
+            next_name(cfg, &base)
+        }
+    };
+    let profile = (m.kind == FixtureKind::Moving).then(|| Profile {
+        channels: m.roles.clone(),
+        // A head starts aimed across the stage, as the built-in heads do; it is a guess, not a measurement.
+        aim: if m.roles.contains(&Role::Pan) || m.roles.contains(&Role::Tilt) {
+            vec![AimPoint { x: 0.0, y: 0.0, pan: 0.25, tilt: 0.30 }, AimPoint { x: 1.0, y: 1.0, pan: 0.75, tilt: 0.70 }]
+        } else {
+            vec![]
+        },
+        hold: m.hold.clone(),
+    });
+    cfg.fixtures.push(Fixture { id: id.into(), name, kind: m.kind, universe: u, address: a, group: String::new(), x: 0.5, y: 0.5, profile, model: String::new(), placed: false, rdm: None });
+    cfg.validate().map_err(|e| {
+        cfg.fixtures.pop();
+        e
+    })?;
+    Ok(id.to_string())
+}
+
 /// Takes a light away, and its place in every look.
 pub fn remove_light(cfg: &mut Config, id: &str) {
     cfg.fixtures.retain(|f| f.id != id);
@@ -66,7 +98,13 @@ pub fn job(f: &Fixture) -> Job {
     match f.kind {
         FixtureKind::Dimmer => Job::Spot,
         FixtureKind::Rgb | FixtureKind::Rgbw => Job::Wash,
-        FixtureKind::Moving => Job::Head,
+        // A profile with no pan or tilt (a par with a strobe channel, from a fixture library) is a wash or a spot.
+        FixtureKind::Moving => match &f.profile {
+            Some(p) if !p.channels.iter().any(|r| matches!(r, Role::Pan | Role::Tilt)) => {
+                if p.channels.iter().any(|r| matches!(r, Role::Red | Role::Green | Role::Blue | Role::White)) { Job::Wash } else { Job::Spot }
+            }
+            _ => Job::Head,
+        },
     }
 }
 
@@ -208,6 +246,39 @@ mod tests {
         remove_light(&mut c, "fx-1");
         assert!(c.scenes.iter().all(|s| s.levels.is_empty()));
         assert_eq!(c.validate(), Ok(()));
+    }
+
+    fn par_def() -> Definition {
+        crate::ofl::parse(r#"{"name":"Mega Par","availableChannels":{"Dimmer":{"capability":{"type":"Intensity"}},"Red":{"capability":{"type":"ColorIntensity","color":"Red"}},"Green":{"capability":{"type":"ColorIntensity","color":"Green"}},"Blue":{"capability":{"type":"ColorIntensity","color":"Blue"}},"Strobe":{"defaultValue":10,"capability":{"type":"ShutterStrobe","shutterEffect":"Open"}}},"modes":[{"name":"3","channels":["Red","Green","Blue"]},{"name":"5","channels":["Dimmer","Red","Green","Blue","Strobe"]}]}"#, "ADJ", "adj/mega-par").unwrap()
+    }
+
+    #[test]
+    fn an_imported_light_takes_the_next_free_channels_in_the_chosen_mode() {
+        let mut c = Config::default();
+        add(&mut c, "rgb-wash", 1);
+        add_from_definition(&mut c, &par_def(), 1, "fx-9", None, None).unwrap();
+        let f = &c.fixtures[1];
+        assert_eq!((f.universe, f.address, f.channel_count(), f.name.as_str()), (1, 4, 5, "Mega Par 1"));
+        assert_eq!(f.kind, FixtureKind::Moving);
+        add_from_definition(&mut c, &par_def(), 0, "fx-10", Some("Pulpit par"), None).unwrap();
+        assert_eq!((c.fixtures[2].kind, c.fixtures[2].address, c.fixtures[2].profile.is_none()), (FixtureKind::Rgb, 9, true), "a plain RGB mode is the built-in RGB kind");
+        assert_eq!(c.validate(), Ok(()));
+        assert!(add_from_definition(&mut c, &par_def(), 5, "fx-11", None, None).is_err(), "no such mode");
+    }
+
+    #[test]
+    fn an_imported_par_with_a_strobe_is_a_wash_and_keeps_its_shutter_open() {
+        let mut c = Config::default();
+        add_from_definition(&mut c, &par_def(), 1, "fx-1", None, None).unwrap();
+        let f = &c.fixtures[0];
+        assert_eq!(job(f), Job::Wash, "no pan or tilt, so it is not treated as a head");
+        let v = crate::model::fixture_values(f, 100, "#ff0000", None);
+        assert_eq!(v, vec![255.0, 255.0, 0.0, 0.0, 10.0], "the strobe channel is held where the library says it is off");
+        c.fixtures[0].placed = true;
+        apply_moods(&mut c).unwrap();
+        let prayer = c.scenes.iter().find(|s| s.id == "mood-prayer").unwrap();
+        assert_eq!(prayer.levels.len(), 1, "a par takes a colour in a mood, unlike a moving head");
+        assert!(prayer.levels[0].aim.is_none());
     }
 
     fn rig() -> Config {

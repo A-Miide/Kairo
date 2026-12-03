@@ -112,7 +112,31 @@
   // Can the adapter in use listen to a desk? Only the pro kind can.
   const canListen = (cfg) => cfg.protocol === 'usb' && !!cfg.usb && cfg.usb.family === 'pro';
 
-  const api = { usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  // What the library line says: how many lights are kept, or how to get some.
+  function libraryWords(count, makers) {
+    if (!count) return 'No library yet. Choose the library’s zip, a folder of light files, or one file.';
+    return `${count} light${count === 1 ? '' : 's'} in your library${makers ? ` from ${makers} maker${makers === 1 ? '' : 's'}` : ''}.`;
+  }
+
+  // Sorts what a volunteer chose into zips (sent as they are) and light files (sent as text, in batches).
+  // `files` are File-like: { name, size, webkitRelativePath? }. Anything else is left out and counted.
+  const MAX_LIGHT_FILE = 1 << 20;
+  function importPlan(files) {
+    const plan = { zips: [], jsons: [], left: 0 };
+    for (const f of files) {
+      const n = String(f.name || '').toLowerCase();
+      if (n.endsWith('.zip')) plan.zips.push(f);
+      else if (n.endsWith('.json') && f.size <= MAX_LIGHT_FILE) plan.jsons.push(f);
+      else plan.left++;
+    }
+    return plan;
+  }
+  const batches = (list, size) => { const out = []; for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out; };
+
+  // A mode's label in the picker: its name, as the library wrote it.
+  const modeLabel = (m) => m.name;
+
+  const api = { libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -112,3 +112,17 @@ test('only a pro adapter in use can listen to a desk', () => {
   assert.equal(L.canListen({ protocol: 'artnet', usb: { family: 'pro' } }), false);
   assert.equal(L.canListen({ protocol: 'usb' }), false);
 });
+
+test('the library line says how many lights are kept or how to get some', () => {
+  assert.match(L.libraryWords(0, 0), /^No library yet/);
+  assert.equal(L.libraryWords(1, 1), '1 light in your library from 1 maker.');
+  assert.equal(L.libraryWords(950, 120), '950 lights in your library from 120 makers.');
+});
+
+test('a chosen set of files is sorted into zips, light files and the rest', () => {
+  const f = (name, size = 10) => ({ name, size });
+  const plan = L.importPlan([f('lib.ZIP'), f('par.json'), f('big.json', 2 << 20), f('logo.png'), f('x.json')]);
+  assert.deepEqual([plan.zips.length, plan.jsons.length, plan.left], [1, 2, 2]);
+  assert.deepEqual(L.batches([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(L.batches([], 2), []);
+});

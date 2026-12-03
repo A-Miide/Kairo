@@ -111,3 +111,15 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   framing (`kairo-lighting/src/usb.rs`) is Kairo's own, written from the adapters' published serial
   interface descriptions (the "Enttec-compatible" Pro message framing, and the open type's plain
   serial break and 250000 baud DMX signal).
+- **Open Fixture Library** (<https://open-fixture-library.org>, source <https://github.com/OpenLightingProject/open-fixture-library>):
+  Kairo reads fixture definitions in its JSON format (`kairo-lighting/src/ofl.rs`). **None of it is bundled.**
+  What was found (3 Dec 2026): the repository's `LICENSE` is the MIT License (copyright Florian and Felix
+  Edelmann), and the site's About page says "the full code of the Open Fixture Library is open source (licensed
+  under the MIT License)". The fixture files under `fixtures/` carry no separate licence of their own, and
+  no statement anywhere in the repository or site says that the fixture *data* is released under MIT or any
+  other licence (the statements are about the code; the data comes from many contributors and from manufacturers'
+  manuals). That is not clear enough to redistribute the data, so Kairo ships none of it. The volunteer
+  downloads what they want from the library and gives Kairo a definition file, a folder of them, or the
+  library's zip (Lights, Find, Add from the library); the server keeps what it reads in the app's data folder,
+  on that computer only. If the library's maintainers later state a data licence that allows redistribution,
+  a starter set could be bundled with the notice that licence asks for.

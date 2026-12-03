@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod discovery;
 pub mod engine;
 pub mod model;
+pub mod ofl;
 pub mod osc;
 pub mod rdm;
 pub mod sacn;

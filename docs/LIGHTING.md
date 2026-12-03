@@ -112,6 +112,28 @@ serial port) and `kairo-server/src/lighting_usb.rs` (the port, the output logic,
 - **Linux.** Ports are listed without USB ids (the crate is built without `libudev`), so an adapter is not recognised
   on Linux until that is added.
 
+### The light library (imported fixture definitions)
+
+Find, *Add from the library*. For lights not in the short list of kinds. **Nothing is bundled**: the Open Fixture
+Library's data has no clear licence for redistribution (finding in `docs/THIRD_PARTY.md`), so the volunteer brings
+the definitions: the library's zip, a folder of its `.json` files, or single files. Code: `kairo-lighting/src/ofl.rs`
+(reads one definition) and `kairo-server/src/lighting_library.rs` (import, storage, search).
+
+- **Reading.** `fixtures/<maker>/<model>.json` is understood, with `manufacturers.json` giving makers' names (without
+  it the folder name is tidied: `american-dj` becomes "American Dj"). A single file has no maker. Each *mode* (a channel
+  layout the light can be set to) becomes a choice in the picker. Roles are read from the channel's capabilities:
+  pan, tilt (and the first fine channel of each), intensity (dimmer), red, green, blue, white. Every other channel
+  is held at a fixed value: the channel's own default, else where its shutter/strobe range is "open". A mode of
+  only one dimmer, RGB or RGBW is the built-in kind; any other is a profile. Pixel-matrix modes and lights with nothing
+  Kairo can set (smoke, fog) are passed over, with the reason shown.
+- **A par with a strobe channel** is treated as a colour wash in moods, not a moving head: a light with no pan or tilt is.
+- **Storing.** `lighting-fixtures.json` in the app's data folder (atomic save with a backup); at most 10000 lights;
+  importing a light again replaces it. `POST /api/lighting/library/clear` empties it.
+- **Routes.** `GET /api/lighting/library?q=` (up to 40 matches, each word in the maker or model; also the count),
+  `POST .../library/import {files: [{path, text}]}`, `POST .../library/import-zip` (the zip as the body; only its
+  `.json` members are unpacked), `POST /api/lighting/add-light {library, mode, name?, universe?}`.
+- **Limits.** Files over 1 MB are skipped; bodies up to 64 MB.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.

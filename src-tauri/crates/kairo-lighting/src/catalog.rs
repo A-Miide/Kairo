@@ -77,6 +77,7 @@ impl LightType {
                 AimPoint { x: 0.0, y: 0.0, pan: 0.25, tilt: 0.30 },
                 AimPoint { x: 1.0, y: 1.0, pan: 0.75, tilt: 0.70 },
             ],
+            hold: vec![],
         });
         Fixture { id: id.into(), name: name.into(), kind: self.kind, universe, address, group: String::new(), x, y, profile, model: self.id.into(), placed: false, rdm: None }
     }

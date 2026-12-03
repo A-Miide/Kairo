@@ -359,9 +359,26 @@ fn apply_add(cfg: &mut Config, body: &Value, id: &str) -> Result<(), String> {
     }
 }
 
+/// Adds a light from the library: `{library, mode, name?, universe?}`.
+fn apply_library(cfg: &mut Config, def: &kairo_lighting::ofl::Definition, body: &Value, id: &str) -> Result<(), String> {
+    let mode = body.get("mode").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).ok_or("Say which setting the light is on.")?;
+    let universe = match body.get("universe") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or("universe isn't a number Kairo can use.")?),
+    };
+    setup::add_from_definition(cfg, def, mode, id, body.get("name").and_then(Value::as_str), universe).map(|_| ())
+}
+
 async fn add_light(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
     let mut cfg = with_engine(|e| e.config().clone());
-    match apply_add(&mut cfg, &body, &new_id()) {
+    let added = match body.get("library").and_then(Value::as_str) {
+        Some(lib) => match crate::lighting_library::find(&app, lib) {
+            Some(def) => apply_library(&mut cfg, &def, &body, &new_id()),
+            None => Err("That light isn't in the library any more.".to_string()),
+        },
+        None => apply_add(&mut cfg, &body, &new_id()),
+    };
+    match added {
         Ok(()) => keep(&app, cfg).await,
         Err(e) => bad_request(e),
     }

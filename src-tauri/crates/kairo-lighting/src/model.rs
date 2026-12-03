@@ -113,6 +113,10 @@ pub struct Profile {
     /// going between them (pan with the stage's width, tilt with its depth); without, the head stays home.
     #[serde(default)]
     pub aim: Vec<AimPoint>,
+    /// The value each `None` channel is held at (an open shutter, a "no effect" range), in channel order;
+    /// a channel past the end of this list is held at 0. Set for lights imported from a fixture library.
+    #[serde(default)]
+    pub hold: Vec<u8>,
 }
 
 pub const MAX_PROFILE_CHANNELS: usize = 40;
@@ -391,6 +395,7 @@ impl Config {
                     if p.channels.is_empty() || p.channels.len() > MAX_PROFILE_CHANNELS {
                         return Err(format!("{}: a moving head has 1 to {MAX_PROFILE_CHANNELS} channels.", f.name));
                     }
+                    if p.hold.len() > p.channels.len() { return Err(format!("{}: its held values don't fit its channels.", f.name)); }
                     let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
                     if p.aim.len() > 2 || p.aim.iter().any(|a| !(ok(a.x) && ok(a.y) && ok(a.pan) && ok(a.tilt))) {
                         return Err(format!("{}: its aim setup is out of range.", f.name));
@@ -479,7 +484,7 @@ pub fn head_values(p: &Profile, level: u8, color: &str, pan: f32, tilt: f32) -> 
     let w = if p.channels.contains(&Role::White) { r.min(g).min(b) } else { 0.0 };
     let c = if p.channels.contains(&Role::Dimmer) { 1.0 } else { k };
     let wide = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
-    p.channels.iter().map(|role| match role {
+    p.channels.iter().enumerate().map(|(i, role)| match role {
         Role::Pan => (wide(pan) >> 8) as f32,
         Role::PanFine => (wide(pan) & 0xFF) as f32,
         Role::Tilt => (wide(tilt) >> 8) as f32,
@@ -490,7 +495,7 @@ pub fn head_values(p: &Profile, level: u8, color: &str, pan: f32, tilt: f32) -> 
         Role::Blue => (b - w) * c,
         Role::White => w * c,
         Role::Shutter => if level > 0 { 255.0 } else { 0.0 },
-        Role::None => 0.0,
+        Role::None => f32::from(p.hold.get(i).copied().unwrap_or(0)),
     }).collect()
 }
 
@@ -648,7 +653,7 @@ mod tests {
     fn head() -> Fixture {
         Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2, model: String::new(), placed: false, rdm: None,
             profile: Some(Profile { channels: vec![Role::Pan, Role::PanFine, Role::Tilt, Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Shutter, Role::None],
-                aim: vec![AimPoint { x: 0.0, y: 0.0, pan: 0.2, tilt: 0.3 }, AimPoint { x: 1.0, y: 1.0, pan: 0.8, tilt: 0.7 }] }) }
+                aim: vec![AimPoint { x: 0.0, y: 0.0, pan: 0.2, tilt: 0.3 }, AimPoint { x: 1.0, y: 1.0, pan: 0.8, tilt: 0.7 }], hold: vec![] }) }
     }
 
     #[test]
@@ -659,7 +664,7 @@ mod tests {
         let (pan, tilt) = p.pan_tilt(0.25, 1.0);
         assert!((pan - 0.35).abs() < 1e-4 && (tilt - 0.7).abs() < 1e-4);
         assert_eq!(p.pan_tilt(-5.0, 9.0), (0.0, 1.0), "never past the ends of pan and tilt");
-        let unset = Profile { channels: vec![Role::Pan], aim: vec![] };
+        let unset = Profile { channels: vec![Role::Pan], aim: vec![], hold: vec![] };
         assert_eq!(unset.pan_tilt(0.1, 0.9), (0.5, 0.5), "home until both spots are set");
     }
 

@@ -23,6 +23,9 @@
   let scan = null;            // null | { running } | { boxes } | { error }
   let types = [];             // the kinds of light the server knows
   let outputs = [];
+  let library = null;         // null | { count, makers, results }: the imported fixture library
+  let libQuery = '';
+  let libBusy = '';
   let usb = null;             // null | { adapters, current }: the USB adapters the server sees
   let blinkId = null;         // the light being blinked (its icon flashes)
   let blinkTimer = null;
@@ -39,7 +42,8 @@
   const KIND_NAME = { dimmer: 'Single-colour light', rgb: 'Colour wash', rgbw: 'Colour wash with white', moving: 'Moving head' };
 
   const typeOf = (f) => types.find(t => t.id === f.model);
-  const iconOf = (f) => (typeOf(f) || {}).icon || KIND_ICON[f.kind] || 'wash';
+  const aims = (f) => !f.profile || f.profile.channels.some(r => r === 'pan' || r === 'tilt');
+  const iconOf = (f) => (typeOf(f) || {}).icon || (f.kind === 'moving' && !aims(f) ? 'wash' : KIND_ICON[f.kind]) || 'wash';
   const kindName = (f) => (typeOf(f) || {}).name || KIND_NAME[f.kind] || 'Light';
   const button = (label, cls, fn, title) => { const b = el('button', 'modal-btn ' + cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
   const hint = (text, cls) => el('p', 'setting-hint' + (cls ? ' ' + cls : ''), text);
@@ -91,6 +95,77 @@
     if (r.ok) { usb = { adapters: r.data.adapters || [], current: r.data.current || null }; redraw(); }
   }
   const useUsb = (a) => ask('/usb/use', { port: a.port }).then(r => { if (r.ok) findUsb(); });
+
+  async function loadLibrary(q) {
+    libQuery = q === undefined ? libQuery : q;
+    const r = await L().api(`/library?q=${encodeURIComponent(libQuery)}`);
+    if (r.ok) { library = r.data; redraw(); }
+  }
+
+  const readText = (f) => f.text();
+  async function importFiles(files) {
+    const plan = Logic.importPlan([...files]);
+    if (!plan.zips.length && !plan.jsons.length) { message = 'Choose the library’s zip or light files (.json).'; redraw(); return; }
+    libBusy = 'Reading…'; message = ''; redraw();
+    let last = null;
+    for (const z of plan.zips) {
+      const r = await fetch(`${location.protocol}//${location.host}/api/lighting/library/import-zip`, { method: 'POST', body: z }).then(async x => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: {} }));
+      if (!r.ok) { message = r.data.message || 'That zip couldn’t be read.'; break; }
+      last = r.data;
+    }
+    for (const group of Logic.batches(plan.jsons, 200)) {
+      const list = await Promise.all(group.map(async f => ({ path: f.webkitRelativePath || f.name, text: await readText(f) })));
+      const r = await L().api('/library/import', { files: list });
+      if (!r.ok) { message = r.data.message || 'Those files couldn’t be read.'; break; }
+      last = r.data;
+    }
+    libBusy = '';
+    if (last && !message) {
+      const rep = last.report || {};
+      message = '';
+      libNote = `Added ${rep.added || 0}${rep.updated ? `, updated ${rep.updated}` : ''}${rep.skipped ? `. ${rep.skipped} couldn’t be used` : ''}.`;
+    }
+    await loadLibrary();
+  }
+  let libNote = '';
+  let libMode = {};           // library id -> chosen setting index
+
+  function libraryBlock() {
+    if (!library) loadLibrary('');
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Add from the library'));
+    wrap.appendChild(hint(Logic.libraryWords(library ? library.count : 0, library ? library.makers : 0)));
+    const pick = el('input', 'setting-input');
+    pick.type = 'file'; pick.multiple = true; pick.accept = '.zip,.json'; pick.setAttribute('aria-label', 'Choose the library zip or light files');
+    pick.addEventListener('change', () => { if (pick.files.length) importFiles(pick.files); pick.value = ''; });
+    const folder = el('input', 'setting-input');
+    folder.type = 'file'; folder.setAttribute('webkitdirectory', ''); folder.setAttribute('aria-label', 'Choose a folder of light files');
+    folder.addEventListener('change', () => { if (folder.files.length) importFiles(folder.files); folder.value = ''; });
+    const row = el('div', 'lsu-row');
+    row.append(el('span', 'lsu-meta', libBusy || 'Zip or files'), pick);
+    const row2 = el('div', 'lsu-row');
+    row2.append(el('span', 'lsu-meta', 'Or a folder'), folder);
+    wrap.append(row, row2);
+    if (libNote) wrap.appendChild(hint(libNote, 'lsu-ok'));
+    if (library && library.count) {
+      const q = el('input', 'setting-input');
+      q.type = 'search'; q.value = libQuery; q.placeholder = 'Search by maker or model'; q.setAttribute('aria-label', 'Search the library');
+      let t = null;
+      q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => loadLibrary(q.value), 250); });
+      wrap.appendChild(q);
+      (library.results || []).forEach(d => {
+        const r = el('div', 'lsu-row');
+        const sel = el('select', 'setting-input');
+        sel.setAttribute('aria-label', `${d.name} setting`);
+        d.modes.forEach((m, i) => sel.appendChild(Object.assign(document.createElement('option'), { value: String(i), textContent: Logic.modeLabel(m), selected: String(libMode[d.id] || 0) === String(i) })));
+        sel.addEventListener('change', () => { libMode[d.id] = Number(sel.value); });
+        r.append(el('span', 'lsu-name', `${d.maker ? d.maker + ' ' : ''}${d.name}`), sel, button('Add', 'secondary', () => ask('/add-light', Object.assign({ library: d.id, mode: libMode[d.id] || 0 }, universeHint() ? { universe: universeHint() } : {}))));
+        wrap.appendChild(r);
+      });
+      if (!(library.results || []).length) wrap.appendChild(hint('No light matches that.'));
+    }
+    return wrap;
+  }
 
   async function find() {
     scan = { running: true };
@@ -180,7 +255,7 @@
     if (!cfg().fixtures.length) mine.appendChild(hint('No lights yet. Find them above, or pick a kind.'));
 
     return card('Find my lights', button(scan && scan.running ? 'Looking…' : 'Find my lights', 'primary', find),
-      found, heading('Not on the list? Pick the kind'), picker, heading(`My lights (${cfg().fixtures.length})`), mine,
+      found, heading('Not on the list? Pick the kind'), picker, libraryBlock(), heading(`My lights (${cfg().fixtures.length})`), mine,
       hint('Blink makes a light flash so you can tell which one it is. It works while Practice is on.'));
   }
 
