@@ -24,6 +24,8 @@
   let lookId = null;
   let picked = new Set();
   let overlay = null;
+  let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
+  let popAt = null; // the grid square whose menu is open: { col, row }
 
   const cfg = () => L().config();
   const look = () => cfg().scenes.find(s => s.id === lookId) || null;
@@ -75,7 +77,7 @@
   function looksColumn() {
     const col = el('div', 'ls-col');
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Looks'), button('+ New look', 'modal-btn primary', newLook));
+    head.append(el('div', 'ls-title', 'Looks'));
     col.appendChild(head);
     const list = el('div', 'ls-looks');
     const live = L().status().blackout ? null : L().status().scene;
@@ -90,6 +92,8 @@
     });
     if (!cfg().scenes.length) list.appendChild(el('p', 'setting-hint', 'No looks yet. Make one for worship, one for preaching, one for the altar call.'));
     col.appendChild(list);
+
+    col.appendChild(lightsList());
 
     // Song sections: one look for each, for every song.
     col.appendChild(el('div', 'ls-title ls-sub', 'Song sections'));
@@ -140,6 +144,126 @@
       col.append(box, el('p', 'setting-hint', 'Each segment’s look comes up as it starts, by hand, Next or Auto-Start.'));
     }
     return col;
+  }
+
+  // Your lights, by group. A click picks the group on the stage; the dot shows what the open look gives it.
+  function lightsList() {
+    const box = el('div', 'ls-lights');
+    const head = el('div', 'ls-head ls-sub');
+    head.append(el('div', 'ls-title', `Lights (${cfg().fixtures.length})`), button('Add lights', 'modal-btn secondary', () => setMode('guide'), 'Find or add lights in the guided setup'));
+    box.appendChild(head);
+    if (!cfg().fixtures.length) { box.appendChild(el('p', 'setting-hint', 'No lights yet. Add them in the guided setup.')); return box; }
+    const s = look();
+    groups().forEach(g => {
+      const st = s ? groupState(s, g) : { on: false, color: '#ffffff', level: 0 };
+      const row = button('', 'ls-light-group' + (picked.has(g.name) ? ' picked' : ''), (e) => {
+        if (!(e.shiftKey || e.metaKey || e.ctrlKey)) picked = picked.has(g.name) && picked.size === 1 ? new Set() : new Set([g.name]);
+        else if (picked.has(g.name)) picked.delete(g.name); else picked.add(g.name);
+        render();
+      }, 'Pick this group on the stage');
+      row.setAttribute('aria-pressed', picked.has(g.name) ? 'true' : 'false');
+      const dot = el('i', 'ls-light-dot'); if (st.on) { dot.style.background = st.color; dot.style.opacity = Math.max(0.3, st.level / 100); } else dot.classList.add('off');
+      row.append(dot, el('span', 'ls-light-name', g.name), el('span', 'ls-light-count', String(g.fixtures.length)));
+      box.appendChild(row);
+      if (picked.has(g.name)) g.fixtures.forEach(f => box.appendChild(el('div', 'ls-light-fx', `${f.name}  ·  ${f.universe}/${f.address}`)));
+    });
+    return box;
+  }
+
+  // Pressing a cue button: Toggle puts its look up or takes it down; Flash holds it only while pressed.
+  async function fireButton(b, down) {
+    const st = L().status();
+    const live = !st.blackout && st.scene === b.scene;
+    if (b.mode === 'flash') {
+      if (down) { flashPrev = { scene: st.scene, blackout: st.blackout }; if (st.blackout) await L().blackout(false); await L().go(b.scene); return; }
+      const prev = flashPrev; flashPrev = null;
+      if (prev && prev.scene && !prev.blackout) await L().go(prev.scene); else await L().blackout(true);
+      return;
+    }
+    if (!down) return;
+    if (live) { await L().blackout(true); return; }
+    if (st.blackout) await L().blackout(false);
+    await L().go(b.scene);
+  }
+  let flashPrev = null;
+
+  const GRID_COLS = 6;
+  function buttonGrid() {
+    const box = el('div', 'ls-grid-wrap');
+    const head = el('div', 'ls-head');
+    head.append(el('div', 'ls-title', 'Cue buttons'), button(gridEdit ? 'Done' : 'Edit buttons', 'modal-btn ' + (gridEdit ? 'primary' : 'secondary'), () => { gridEdit = !gridEdit; popAt = null; render(); }, gridEdit ? 'Back to pressing buttons' : 'Add, change or remove buttons'));
+    box.appendChild(head);
+    const btns = cfg().buttons || (cfg().buttons = []);
+    const rows = Math.min(BUTTON_GRID_ROWS, Math.max(2, ...btns.map(b => b.row + 2)));
+    const grid = el('div', 'ls-grid');
+    grid.style.gridTemplateColumns = `repeat(${GRID_COLS}, minmax(0, 1fr))`;
+    const st = L().status();
+    for (let row = 0; row < rows; row++) for (let col = 0; col < GRID_COLS; col++) {
+      const b = btns.find(x => x.col === col && x.row === row);
+      let cell;
+      if (b) {
+        const sc = cfg().scenes.find(s => s.id === b.scene);
+        const on = !st.blackout && st.scene === b.scene;
+        cell = el('button', 'ls-cue-btn' + (on ? ' on' : '') + (popAt && popAt.col === col && popAt.row === row ? ' editing' : ''));
+        cell.type = 'button';
+        const first = sc && sc.levels[0];
+        if (first) cell.style.setProperty('--tint', first.color);
+        cell.append(el('span', 'ls-cue-name', sc ? sc.name : 'Missing look'), el('span', 'ls-cue-mode', b.mode === 'flash' ? 'Flash' : 'Toggle'));
+        cell.setAttribute('aria-pressed', on ? 'true' : 'false');
+        cell.title = gridEdit ? 'Change this button' : (b.mode === 'flash' ? 'Hold to flash this look' : 'Click to switch this look on or off');
+        if (gridEdit) cell.addEventListener('click', () => { popAt = { col, row }; render(); });
+        else {
+          cell.addEventListener('pointerdown', (e) => { cell.setPointerCapture(e.pointerId); fireButton(b, true); });
+          cell.addEventListener('pointerup', () => fireButton(b, false));
+        }
+      } else {
+        cell = el('button', 'ls-cue-btn empty', gridEdit ? '+' : '');
+        cell.type = 'button';
+        cell.disabled = !gridEdit;
+        cell.setAttribute('aria-label', 'Empty square');
+        if (gridEdit) cell.addEventListener('click', () => { popAt = { col, row }; render(); });
+      }
+      grid.appendChild(cell);
+    }
+    box.appendChild(grid);
+    if (gridEdit && popAt) box.appendChild(buttonMenu());
+    if (!gridEdit && !btns.length) box.appendChild(el('p', 'setting-hint', 'No buttons yet. Choose Edit buttons, then a square, to put a look on it.'));
+    return box;
+  }
+  const BUTTON_GRID_ROWS = 6;
+
+  // The menu for the open square: which look it calls, Toggle or Flash, or take it off the grid.
+  function buttonMenu() {
+    const btns = cfg().buttons;
+    const at = btns.findIndex(x => x.col === popAt.col && x.row === popAt.row);
+    const cur = at >= 0 ? btns[at] : null;
+    const menu = el('div', 'ls-bmenu');
+    menu.appendChild(el('div', 'ls-title', cur ? 'This button' : 'New button'));
+    const sel = el('select', 'setting-input');
+    sel.setAttribute('aria-label', 'Look this button calls');
+    if (!cur) sel.appendChild(new Option('Choose a look…', ''));
+    cfg().scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
+    sel.value = cur ? cur.scene : '';
+    sel.addEventListener('change', () => {
+      if (!sel.value) return;
+      if (cur) cur.scene = sel.value;
+      else btns.push({ id: 'btn-' + Math.random().toString(36).slice(2, 8), scene: sel.value, col: popAt.col, row: popAt.row, mode: 'toggle' });
+      save(); render();
+    });
+    menu.appendChild(sel);
+    if (cur) {
+      const seg = el('div', 'ls-seg');
+      seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'How the button acts');
+      [['toggle', 'Toggle'], ['flash', 'Flash']].forEach(([k, label]) => {
+        const b = button(label, 'ls-seg-btn' + (cur.mode === k ? ' on' : ''), () => { cur.mode = k; save(); render(); });
+        b.setAttribute('aria-pressed', cur.mode === k ? 'true' : 'false');
+        seg.appendChild(b);
+      });
+      menu.append(seg, el('p', 'setting-hint', 'Toggle: click to switch on or off. Flash: on only while held.'));
+      menu.appendChild(button('Remove button', 'modal-btn secondary', () => { btns.splice(at, 1); popAt = null; save(); render(); }));
+    } else if (!cfg().scenes.length) menu.appendChild(el('p', 'setting-hint', 'Make a look first.'));
+    menu.appendChild(button('Close', 'modal-btn secondary', () => { popAt = null; render(); }));
+    return menu;
   }
 
   function stage(s) {
@@ -397,6 +521,7 @@
           // Chase steps and sliders that used this look go with it.
           (cfg().chases || []).forEach(c => { c.steps = c.steps.filter(x => x.scene !== s.id); });
           cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === s.id));
+          cfg().buttons = (cfg().buttons || []).filter(b => b.scene !== s.id);
           lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
           save(); render();
         }));
@@ -447,10 +572,12 @@
     const center = el('div', 'ls-center');
     const props = el('div', 'ls-props');
     const inner = el('div', 'ls-center-in');
-    if (s) { inner.appendChild(stage(s)); props.append(header(s), controls(s)); }
+    if (s) { inner.append(stage(s), buttonGrid()); props.append(header(s), controls(s)); }
     else inner.appendChild(el('p', 'setting-hint ls-empty', cfg().fixtures.length ? 'Make a look: + New look.' : 'Add your lights in Settings → Lighting first.'));
     // The stage fills the middle; the live dock (GO, quick looks, Blackout, Master) floats over its bottom, like Theme Studio's tools.
-    center.append(inner, modeBar(), liveStrip());
+    const mb = modeBar();
+    mb.appendChild(button('+ New look', 'modal-btn primary', newLook));
+    center.append(inner, mb, liveStrip());
     if (!cfg().enabled) center.appendChild(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
@@ -538,7 +665,7 @@
     .ls-section .setting-input { width: 100%; min-width: 0; }
     .ls-seg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ls-center { position: relative; min-width: 0; overflow: hidden; background: var(--bg-hover); border-right: 1px solid var(--border); }
-    .ls-center-in { height: 100%; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 56px 24px 130px; }
+    .ls-center-in { height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 18px; padding: 56px 24px 130px; }
     .ls-props { min-width: 0; padding: 14px 16px; overflow-y: auto; }
     .ls-props-head { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
     .ls-props .ls-row { flex-wrap: wrap; gap: 8px 10px; }
@@ -548,7 +675,7 @@
     .ls-props .ls-seg { width: 100%; }
     .ls-props .ls-seg-btn { flex: 1; padding-left: 4px; padding-right: 4px; }
     .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
-    .ls-stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-content: center; padding: 48px 24px; border-radius: 10px; background: #08080a; border: 1px solid var(--border); min-height: 360px; width: 100%; }
+    .ls-stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-content: center; padding: 48px 24px; border-radius: 10px; background: #08080a; border: 1px solid var(--border); min-height: 220px; width: 100%; }
     .ls-all { position: absolute; top: 10px; right: 10px; }
     .ls-group { width: 136px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 10px; border-radius: 10px; border: 1.5px solid transparent; background: rgba(255,255,255,0.03); color: var(--text); font: inherit; cursor: pointer; }
     .ls-group:hover { background: rgba(255,255,255,0.06); }
@@ -571,6 +698,31 @@
     .ls-wheel { width: 168px; height: 168px; border-radius: 50%; cursor: crosshair; touch-action: none; }
     .ls-wheel-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
     .ls-swatch { width: 26px; height: 26px; }
+    .ls-center > .ls-modebar { display: flex; align-items: center; gap: 8px; }
+    .ls-lights { display: flex; flex-direction: column; gap: 2px; }
+    .ls-light-group { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+    .ls-light-group:hover { background: var(--bg-hover); }
+    .ls-light-group.picked { background: var(--bg-hover); border-color: var(--border-md); }
+    .ls-light-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .ls-light-dot.off { border: 1px solid var(--border-md); }
+    .ls-light-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ls-light-count { font-size: 11px; color: var(--text-3); }
+    .ls-light-fx { padding: 2px 10px 2px 28px; font-size: 11px; color: var(--text-3); }
+    .ls-grid-wrap { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 8px; }
+    .ls-grid { display: grid; gap: 8px; }
+    .ls-cue-btn { position: relative; height: 54px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border-md); background: color-mix(in srgb, var(--tint, #888) 16%, var(--bg-hover)); color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; touch-action: none; user-select: none; }
+    .ls-cue-btn:hover { border-color: var(--text-3); }
+    .ls-cue-btn.on { box-shadow: inset 0 0 0 2px var(--green); }
+    .ls-cue-btn.editing { box-shadow: inset 0 0 0 2px var(--brand); }
+    .ls-cue-btn.empty { background: none; border-style: dashed; color: var(--text-3); align-items: center; font-size: 18px; cursor: default; }
+    .ls-cue-btn.empty:disabled { opacity: 0.35; }
+    .ls-cue-name { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ls-cue-mode { font-size: 10px; color: var(--text-3); }
+    .ls-bmenu { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-md); background: var(--bg); }
+    .ls-bmenu .setting-input { flex: 1 1 140px; min-width: 0; }
+    .ls-bmenu .setting-hint { flex: 1 1 100%; margin: 0; }
+    .ls-center-in > :first-child { margin-top: auto; }
+    .ls-center-in > :last-child { margin-bottom: auto; }
     .ls-controls { display: flex; flex-direction: column; gap: 10px; }
     .ls-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }

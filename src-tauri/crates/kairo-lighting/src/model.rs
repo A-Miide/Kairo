@@ -49,6 +49,9 @@ pub struct Fader {
 }
 
 pub const MAX_FADERS: usize = 64;
+pub const MAX_BUTTONS: usize = 96;
+/// The button grid is this many squares each way.
+pub const BUTTON_GRID: u16 = 12;
 
 /// The USB DMX adapter lights are sent to when the protocol is `Usb`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +327,27 @@ pub struct Scene {
     pub effect: Effect,
 }
 
+/// How a cue button acts: a click switches its look on or off, or the look is up only while the button is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonMode {
+    #[default]
+    Toggle,
+    Flash,
+}
+
+/// A square on the cue-button grid that calls a look.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueButton {
+    pub id: String,
+    pub scene: String,
+    pub col: u16,
+    pub row: u16,
+    #[serde(default)]
+    pub mode: ButtonMode,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -355,6 +379,9 @@ pub struct Config {
     /// MIDI faders assigned to lights and looks.
     #[serde(default)]
     pub faders: Vec<Fader>,
+    /// The cue-button grid: squares that each call a look.
+    #[serde(default)]
+    pub buttons: Vec<CueButton>,
     /// Chases: ordered lists of looks.
     #[serde(default)]
     pub chases: Vec<crate::chase::Chase>,
@@ -381,7 +408,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], chases: vec![], follow: Default::default(), pulse: Default::default(), slide_text: Default::default() }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], chases: vec![], follow: Default::default(), pulse: Default::default(), slide_text: Default::default() }
     }
 }
 
@@ -509,6 +536,15 @@ impl Config {
         for c in &self.chases {
             if !chase_ids.insert(c.id.as_str()) { return Err("A chase has a repeated id.".into()); }
             crate::chase::validate(c, |id| scene_ids.contains(id))?;
+        }
+        if self.buttons.len() > MAX_BUTTONS { return Err(format!("At most {MAX_BUTTONS} cue buttons.")); }
+        let mut button_ids = HashSet::new();
+        let mut squares = HashSet::new();
+        for b in &self.buttons {
+            if !valid_id(&b.id) || !button_ids.insert(b.id.as_str()) { return Err("A cue button has a missing or repeated id.".into()); }
+            if !scene_ids.contains(b.scene.as_str()) { return Err("A cue button's look isn't there any more.".into()); }
+            if b.col >= BUTTON_GRID || b.row >= BUTTON_GRID { return Err("A cue button is off the grid.".into()); }
+            if !squares.insert((b.col, b.row)) { return Err("Two cue buttons share a square.".into()); }
         }
         if self.faders.len() > MAX_FADERS { return Err(format!("At most {MAX_FADERS} faders.")); }
         let mut sources = HashSet::new();
@@ -646,6 +682,28 @@ mod tests {
         assert!(old.follow.groups.is_empty() && old.pulse.groups.is_empty() && !old.slide_text.enabled, "all off");
         let json = serde_json::to_value(&old).unwrap();
         assert!(json["slideText"]["enabled"] == false && json["pulse"]["songsOnly"] == true);
+    }
+
+    #[test]
+    fn cue_buttons_are_checked_and_an_old_setup_has_none() {
+        let mut c = config();
+        let b = |id: &str, col: u16, row: u16| CueButton { id: id.into(), scene: "worship".into(), col, row, mode: ButtonMode::Toggle };
+        c.buttons = vec![b("a", 0, 0), b("b", 1, 0)];
+        assert_eq!(c.validate(), Ok(()));
+        c.buttons.push(b("c", 1, 0));
+        assert!(c.validate().unwrap_err().contains("share a square"));
+        c.buttons = vec![b("a", BUTTON_GRID, 0)];
+        assert!(c.validate().unwrap_err().contains("off the grid"));
+        c.buttons = vec![b("a", 0, 0), b("a", 1, 0)];
+        assert!(c.validate().is_err(), "a repeated id");
+        c.buttons = vec![CueButton { scene: "gone".into(), ..b("a", 0, 0) }];
+        assert!(c.validate().unwrap_err().contains("isn't there"));
+        c.buttons = (0..=MAX_BUTTONS as u16).map(|i| b(&format!("b{i}"), i % BUTTON_GRID, i / BUTTON_GRID)).collect();
+        assert!(c.validate().is_err(), "too many");
+        let old: Config = serde_json::from_str("{\"protocol\":\"artnet\"}").unwrap();
+        assert!(old.buttons.is_empty());
+        let flash: CueButton = serde_json::from_str("{\"id\":\"a\",\"scene\":\"worship\",\"col\":0,\"row\":0,\"mode\":\"flash\"}").unwrap();
+        assert_eq!(flash.mode, ButtonMode::Flash);
     }
 
     #[test]
