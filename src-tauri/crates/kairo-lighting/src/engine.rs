@@ -506,8 +506,8 @@ mod tests {
         e.set_config(Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
-                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None },
             ],
             scenes: vec![
                 Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into(), color2: None, aim: None }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }), effect: Effect::default() },
@@ -615,7 +615,7 @@ mod tests {
     fn a_fader_on_a_head_scales_its_dimmer_not_its_aim_or_held_values() {
         use crate::model::{Profile, Role};
         let mut e = Engine::default();
-        let head = Fixture { id: "h".into(), name: "H".into(), kind: FixtureKind::Moving, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, model: String::new(), placed: false, rdm: None,
+        let head = Fixture { id: "h".into(), name: "H".into(), kind: FixtureKind::Moving, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, model: String::new(), placed: false, rdm: None,
             profile: Some(Profile { channels: vec![Role::Pan, Role::Dimmer, Role::Red, Role::None], aim: vec![], hold: vec![0, 0, 0, 40] }) };
         e.set_config(Config { fixtures: vec![head], scenes: vec![Scene { id: "s".into(), name: "S".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "h".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }], ..Config::default() });
         e.go("s", Some(0.0)).unwrap();

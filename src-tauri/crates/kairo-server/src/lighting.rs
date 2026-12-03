@@ -863,7 +863,7 @@ mod tests {
             protocol,
             address: address.into(),
             cue_port: 21600,
-            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None }],
+            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None }],
             scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }],
             ..Config::default()
         }

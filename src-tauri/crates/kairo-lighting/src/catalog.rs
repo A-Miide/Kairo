@@ -79,7 +79,7 @@ impl LightType {
             ],
             hold: vec![],
         });
-        Fixture { id: id.into(), name: name.into(), kind: self.kind, universe, address, group: String::new(), x, y, profile, model: self.id.into(), placed: false, rdm: None }
+        Fixture { id: id.into(), name: name.into(), kind: self.kind, universe, address, group: String::new(), x, y, z: 0.7, profile, model: self.id.into(), placed: false, rdm: None }
     }
 }
 

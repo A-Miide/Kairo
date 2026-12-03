@@ -317,7 +317,7 @@ mod tests {
         frame.resize(2 + 512, 0);
         *f.incoming.lock().unwrap() = usb::pro_message(usb::LABEL_RECEIVED, &frame);
         let levels = Output::new(Box::new(f), Family::Pro).capture(Duration::from_secs(1)).unwrap();
-        let cfg = Config { fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: true, rdm: None }], ..Config::default() };
+        let cfg = Config { fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: true, rdm: None }], ..Config::default() };
         let look = capture::look_from_levels(&cfg, 1, &levels, "look-1", "From the desk").unwrap();
         assert_eq!((look.levels[0].level, look.levels[0].color.as_str()), (100, "#ff8000"));
     }

@@ -193,6 +193,9 @@ pub struct Fixture {
     pub x: f32,
     #[serde(default = "middle")]
     pub y: f32,
+    /// How high it hangs, 0 (floor) to 1 (the top of the rig). An older setup has none: it is taken as hung high.
+    #[serde(default = "hung")]
+    pub z: f32,
     /// A moving head's channels and aim.
     #[serde(default)]
     pub profile: Option<Profile>,
@@ -222,6 +225,10 @@ pub fn valid_rdm_uid(s: &str) -> bool {
 
 fn middle() -> f32 {
     0.5
+}
+
+fn hung() -> f32 {
+    0.7
 }
 
 impl Fixture {
@@ -488,7 +495,7 @@ impl Config {
                 if r.node.parse::<Ipv4Addr>().is_err() || !valid_rdm_uid(&r.uid) { return Err(format!("{}: its remote-management details are not valid.", f.name)); }
             }
             if f.universe < 1 || f.universe > max_universe { return Err(format!("{}: the universe must be 1 to {max_universe}.", f.name)); }
-            if !(f.x.is_finite() && f.y.is_finite() && (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y)) {
+            if !(f.x.is_finite() && f.y.is_finite() && f.z.is_finite() && (0.0..=1.0).contains(&f.x) && (0.0..=1.0).contains(&f.y) && (0.0..=1.0).contains(&f.z)) {
                 return Err(format!("{}: its place on the stage is off the picture.", f.name));
             }
             match (&f.kind, &f.profile) {
@@ -670,8 +677,8 @@ mod tests {
         Config {
             enabled: true,
             fixtures: vec![
-                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
-                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "wash".into(), name: "Stage wash".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None },
+                Fixture { id: "spot".into(), name: "Pulpit".into(), kind: FixtureKind::Dimmer, universe: 1, address: 4, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None },
             ],
             scenes: vec![Scene {
                 id: "worship".into(),
@@ -903,7 +910,7 @@ mod tests {
     }
 
     fn head() -> Fixture {
-        Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2, model: String::new(), placed: false, rdm: None,
+        Fixture { id: "head".into(), name: "Head".into(), kind: FixtureKind::Moving, universe: 1, address: 10, group: String::new(), x: 0.5, y: 0.2, z: 0.7, model: String::new(), placed: false, rdm: None,
             profile: Some(Profile { channels: vec![Role::Pan, Role::PanFine, Role::Tilt, Role::Dimmer, Role::Red, Role::Green, Role::Blue, Role::White, Role::Shutter, Role::None],
                 aim: vec![AimPoint { x: 0.0, y: 0.0, pan: 0.2, tilt: 0.3 }, AimPoint { x: 1.0, y: 1.0, pan: 0.8, tilt: 0.7 }], hold: vec![] }) }
     }
@@ -950,6 +957,19 @@ mod tests {
         c.fixtures[2] = head();
         c.scenes[0].levels.push(SceneLevel { fixture: "head".into(), level: 100, color: "#ffffff".into(), color2: None, aim: Some([0.5, 2.0]) });
         assert!(c.validate().unwrap_err().contains("points off the stage"));
+    }
+
+    #[test]
+    fn a_light_has_a_height_and_an_old_setup_gets_one() {
+        let mut c = Config::default();
+        c.fixtures.push(Fixture { id: "a".into(), name: "A".into(), kind: FixtureKind::Rgb, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: true, rdm: None });
+        assert!(c.validate().is_ok());
+        c.fixtures[0].z = 1.2;
+        assert!(c.validate().unwrap_err().contains("off the picture"));
+        c.fixtures[0].z = f32::NAN;
+        assert!(c.validate().is_err());
+        let old: Fixture = serde_json::from_str(r#"{"id":"a","name":"A","kind":"rgb","universe":1,"address":1}"#).unwrap();
+        assert_eq!(old.z, 0.7, "a light saved before heights existed hangs high");
     }
 
 }

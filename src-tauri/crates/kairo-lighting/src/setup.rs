@@ -77,7 +77,7 @@ pub fn add_from_definition(cfg: &mut Config, def: &Definition, mode: usize, id: 
         },
         hold: m.hold.clone(),
     });
-    cfg.fixtures.push(Fixture { id: id.into(), name, kind: m.kind, universe: u, address: a, group: String::new(), x: 0.5, y: 0.5, profile, model: String::new(), placed: false, rdm: None });
+    cfg.fixtures.push(Fixture { id: id.into(), name, kind: m.kind, universe: u, address: a, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile, model: String::new(), placed: false, rdm: None });
     cfg.validate().map_err(|e| {
         cfg.fixtures.pop();
         e

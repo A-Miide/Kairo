@@ -79,7 +79,7 @@ mod tests {
     use crate::model::{AimPoint, Fixture, Profile};
 
     fn fixture(id: &str, kind: FixtureKind, universe: u16, address: u16, profile: Option<Profile>) -> Fixture {
-        Fixture { id: id.into(), name: id.into(), kind, universe, address, group: String::new(), x: 0.5, y: 0.5, profile, model: String::new(), placed: true, rdm: None }
+        Fixture { id: id.into(), name: id.into(), kind, universe, address, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile, model: String::new(), placed: true, rdm: None }
     }
 
     fn cfg() -> Config {
