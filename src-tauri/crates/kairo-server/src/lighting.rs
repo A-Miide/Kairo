@@ -93,6 +93,7 @@ fn snapshot() -> Value {
                 "gains": { "lights": lights, "scenes": scenes },
                 "learning": learning,
                 "chase": chase_status(),
+                "follow": e.follow_color(),
             }
         })
     })
@@ -178,6 +179,8 @@ pub async fn run(app: Shared) {
     let mut had_usb = false;
     let mut last_send = Instant::now() - KEEP_ALIVE;
     let mut last_step = Instant::now();
+    let mut ticks = 0u32;
+    let mut told = String::new();
     loop {
         tokio::time::sleep(FADE_STEP).await;
         let dt = last_step.elapsed().as_secs_f32();
@@ -187,6 +190,15 @@ pub async fn run(app: Shared) {
             announce(&app);
         }
         step_chase(&app, dt).await;
+        // The page's stage picture follows the screen's colour too, about five times a second while it moves.
+        ticks = ticks.wrapping_add(1);
+        if ticks % 6 == 0 {
+            let live = live_state();
+            if live.to_string() != told {
+                told = live.to_string();
+                app.hub.broadcast(live);
+            }
+        }
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
             let was = e.fading();
@@ -244,6 +256,19 @@ pub async fn run(app: Shared) {
         if was_fading && !with_engine(|e| e.fading()) {
             announce(&app);
         }
+    }
+}
+
+/// What the page's stage picture needs between status messages: the colour the followed lights are at now.
+fn live_state() -> Value {
+    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color() }))
+}
+
+/// A slide has gone up on the output with this look: the lights that follow the screen ease to its colour.
+/// A look with no colour to read leaves them where they are.
+pub fn screen_live(look: &Value) {
+    if let Some(c) = kairo_lighting::live::screen_color(look) {
+        with_engine(|e| e.set_follow_color(Some(c)));
     }
 }
 
@@ -946,6 +971,29 @@ mod tests {
         assert!(move_fader(&mut e, 1, 21, 64));
         assert_eq!(e.gains().0.get("wash"), Some(&50), "the stage picture can show it");
         assert!(outgoing(&e).is_empty(), "a fader doesn't turn sending on");
+    }
+
+    #[test]
+    fn following_the_screen_in_practice_shows_on_the_stage_and_sends_nothing() {
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        c.enabled = false;
+        c.follow.groups = vec![String::new()];
+        let mut e = Engine::default();
+        e.set_config(c.clone());
+        e.go("a", Some(0.0)).unwrap();
+        let look = json!({ "layers": [{ "type": "background", "fill": "solid", "color": "#00ff00" }] });
+        e.set_follow_color(kairo_lighting::live::screen_color(&look));
+        e.tick(10.0);
+        e.tick(10.0);
+        assert_eq!(e.follow_color().as_deref(), Some("#00ff00"), "the stage picture can show it");
+        assert!(outgoing(&e).is_empty(), "practice sends nothing");
+        c.enabled = true;
+        e.set_config(c);
+        e.go("a", Some(0.0)).unwrap();
+        e.set_follow_color(Some([0, 255, 0]));
+        e.tick(10.0);
+        e.tick(10.0);
+        assert_eq!(outgoing(&e), vec![(3, vec![0, 255, 0])], "with sending on the light goes green");
     }
 
     #[test]

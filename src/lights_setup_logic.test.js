@@ -171,3 +171,24 @@ test('a chase says where it is and how long it takes', () => {
   assert.equal(L.chaseWords(ch, {}), 'Stopped');
   assert.equal(L.chaseLength(ch), 14);
 });
+
+test('the stage shows the screen colour on the lights that follow it, and only while they are lit', () => {
+  const c = cfg([{ id: 'a', group: 'Front', kind: 'rgb' }, { id: 'b', group: '', kind: 'rgb' }], [{ id: 's', name: 'S', levels: [{ fixture: 'a', level: 80, color: '#ff0000' }, { fixture: 'b', level: 80, color: '#ff0000' }] }]);
+  c.follow = { groups: ['Front'] };
+  const live = { follow: '#0000ff' };
+  assert.equal(L.preview(c, 's', 'a', false, null, live).color, '#0000ff');
+  assert.equal(L.preview(c, 's', 'b', false, null, live).color, '#ff0000');
+  assert.equal(L.preview(c, 's', 'a', false, null, {}).color, '#ff0000');
+  assert.equal(L.preview(c, null, 'a', false, null, live).on, false);
+  assert.equal(L.preview(c, 's', 'a', true, null, live).on, false);
+});
+
+test('groups are listed once, the unnamed one as Lights, and switched on and off without touching the rest', () => {
+  const c = cfg([{ id: 'a', group: 'Front' }, { id: 'b', group: '' }, { id: 'c', group: 'Front' }]);
+  assert.deepEqual(L.groupsOf(c), [{ id: 'Front', label: 'Front' }, { id: '', label: 'Lights' }]);
+  assert.deepEqual(L.toggleGroup(['x'], 'Front', true), ['x', 'Front']);
+  assert.deepEqual(L.toggleGroup(['x', 'Front'], 'Front', true), ['x', 'Front']);
+  assert.deepEqual(L.toggleGroup(['x', 'Front'], 'Front', false), ['x']);
+  assert.equal(L.followsGroup({ follow: { groups: [''] } }, undefined), true);
+  assert.equal(L.followsGroup({}, 'Front'), false);
+});

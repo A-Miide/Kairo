@@ -192,6 +192,22 @@ of looks is new.
   naming a look that exists. Deleting a look removes its steps.
 - The pure logic is `kairo-lighting/src/chase.rs` (`Player`: start, stop, tap, tick); the server ticks it in `run()`.
 
+### Follow the screen
+
+Lights in the groups you tick (Moods step, "Follow the screen") take the colour of what is up on the output.
+Off for every group until ticked (`config.follow.groups`; the unnamed group is `""`, shown as "Lights").
+
+- The colour is the background of the slide's look: a solid background's colour, or the middle of a gradient's two
+  colours (`kairo-lighting/src/live.rs`, `screen_color`). No pixels are read, so a picture background, a clear
+  background or a look with no background leaves the lights on the colour they had.
+- The server reads it when a slide goes up (`send_service_slide`). Followed lights ease to a new colour over about
+  two seconds, and in and out of following over about a second, so a change never snaps or flickers.
+- A light follows only while the live look has it lit; a light the look leaves dark stays dark. A head keeps its aim.
+  The look's effect does not run on a followed light.
+- In Practice the stage picture shows the colour (the server tells the page about five times a second while it
+  moves, `lighting-live`) and nothing is sent.
+- Checked by `Config::validate`: at most 64 groups, names up to 40 characters, no control characters.
+
 ### Routes the guided setup uses
 
 All checked by `Config::validate` before anything is kept.
@@ -227,6 +243,7 @@ are held by byte-level tests. Not tried on a real box or light:
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
 - Learn from my desk with a real desk and adapter.
 - Chases timing over a long run on a real rig.
+- Follow the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).
 
 ## The workspace and the patch

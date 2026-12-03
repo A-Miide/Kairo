@@ -820,6 +820,7 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
         }
     }
     app.hub.broadcast(slide_message(&verse, &look, &next, epoch_ms()));
+    crate::lighting::screen_live(&look);
     "sent"
 }
 

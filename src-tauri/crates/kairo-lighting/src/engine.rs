@@ -12,6 +12,9 @@ type Universe = [f32; CHANNELS];
 /// How long a blink lasts, and how many flashes a second.
 pub const BLINK_SECS: f32 = 6.0;
 const BLINK_HZ: f32 = 2.0;
+/// Seconds a followed colour takes to cover most of the way to a new one, and to come in or go out.
+const FOLLOW_EASE: f32 = 1.5;
+const FOLLOW_IN: f32 = 1.0;
 
 pub struct Engine {
     cfg: Config,
@@ -44,11 +47,18 @@ pub struct Engine {
     /// with none is at 1.0. A look's gain applies while that look is the one up.
     light_gain: BTreeMap<String, f32>,
     scene_gain: BTreeMap<String, f32>,
+    /// Follow the screen: the colour on the output (`follow_to`), the eased colour the lights are at
+    /// (`follow_now`) and how far the followed lights have moved from their look to it (`follow_mix`, 0.0 to 1.0).
+    follow_to: Option<[f32; 3]>,
+    follow_now: [f32; 3],
+    follow_mix: f32,
+    /// Each light in the live look: its level and the spot a head points at.
+    live: BTreeMap<String, (u8, Option<[f32; 2]>)>,
 }
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new() }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new(), follow_to: None, follow_now: [0.0; 3], follow_mix: 0.0, live: BTreeMap::new() }
     }
 }
 
@@ -76,6 +86,7 @@ impl Engine {
         self.aim_test = None;
         self.blink = None;
         self.effect = Default::default();
+        self.live.clear();
         self.elapsed = 0.0;
         self.duration = 0.0;
         // Faders keep their levels across an edit, for lights and looks that still have a fader. One whose
@@ -129,6 +140,47 @@ impl Engine {
             }
         };
         Ok(())
+    }
+
+    /// The colour now on the output, or `None` when it can't be told (the lights keep the last one). The first
+    /// colour is taken as it is; after that the lights ease to each new one.
+    pub fn set_follow_color(&mut self, color: Option<[u8; 3]>) {
+        let Some(c) = color else { return };
+        let c = c.map(f32::from);
+        if self.follow_to.is_none() && self.follow_mix < 0.002 { self.follow_now = c; }
+        self.follow_to = Some(c);
+    }
+
+    /// True when some light is set to follow the screen.
+    pub fn follows(&self) -> bool {
+        !self.cfg.follow.groups.is_empty()
+    }
+
+    /// The colour the followed lights are at now (`#rrggbb`), once there is one and they are following it.
+    pub fn follow_color(&self) -> Option<String> {
+        if !self.follows() || self.follow_mix < 0.002 { return None; }
+        let [r, g, b] = self.follow_now.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        Some(format!("#{r:02x}{g:02x}{b:02x}"))
+    }
+
+    /// What a followed light takes in place of its look, per channel of universe `u` up to `top`:
+    /// (weight 0.0 to 1.0, value). Weight 0 where nothing is followed. Empty when nothing is.
+    fn follow_layer(&self, u: u16, top: usize) -> Vec<(f32, f32)> {
+        let Some(hex) = self.follow_color() else { return Vec::new() };
+        let t = if self.duration > 0.0 { (self.elapsed / self.duration).clamp(0.0, 1.0) } else { 1.0 };
+        let w = self.follow_mix * t;
+        let mut out = vec![(0.0f32, 0.0f32); top];
+        for f in self.cfg.fixtures.iter().filter(|f| f.universe == u && self.cfg.follow.groups.iter().any(|g| g == &f.group)) {
+            let (level, aim) = self.live.get(&f.id).copied().unwrap_or((0, None));
+            let values = fixture_values(f, level, &hex, aim);
+            let steady = steady_channels(f);
+            for (i, v) in values.iter().enumerate() {
+                // A head's aim and shutter stay as the look has them.
+                if steady.contains(&i) { continue; }
+                if let Some(slot) = out.get_mut(f.address as usize - 1 + i) { *slot = (w, *v); }
+            }
+        }
+        out
     }
 
     /// A fader moved: sets one light's level (0.0 to 1.0). The error is a light that isn't there.
@@ -221,6 +273,7 @@ impl Engine {
         let mut owner: BTreeMap<u16, [i16; CHANNELS]> = self.now.keys().map(|u| (*u, [-1; CHANNELS])).collect();
         let mut lights = Vec::new();
         let dark = scene.effect.kind != EffectKind::Drift;
+        self.live = scene.levels.iter().map(|l| (l.fixture.clone(), (l.level, l.aim))).collect();
         for level in &scene.levels {
             let Some(f) = self.cfg.fixtures.iter().find(|f| f.id == level.fixture) else { continue };
             let values = fixture_values(f, level.level, &level.color, level.aim);
@@ -279,10 +332,11 @@ impl Engine {
             if *t >= BLINK_SECS { self.blink = None; }
         }
         let blinking = self.blink.is_some();
+        let following = self.ease_follow(dt);
         if self.animating() {
             self.clock += dt.max(0.0);
         }
-        if !self.fading() { return self.animating() || blinking; }
+        if !self.fading() { return self.animating() || blinking || following; }
         self.elapsed = (self.elapsed + dt.max(0.0)).min(self.duration);
         let t = if self.duration > 0.0 { self.elapsed / self.duration } else { 1.0 };
         for (u, to) in &self.to {
@@ -293,6 +347,31 @@ impl Engine {
             }
         }
         true
+    }
+
+    /// Eases the followed colour and its weight on by `dt`. True while either is still moving.
+    fn ease_follow(&mut self, dt: f32) -> bool {
+        let dt = dt.max(0.0);
+        let want = if self.follows() && self.follow_to.is_some() { 1.0 } else { 0.0 };
+        let mut moving = false;
+        if (want - self.follow_mix).abs() > 0.002 {
+            self.follow_mix += (want - self.follow_mix) * (1.0 - (-dt / FOLLOW_IN).exp());
+            moving = true;
+        } else {
+            self.follow_mix = want;
+        }
+        if let Some(to) = self.follow_to {
+            let a = 1.0 - (-dt / FOLLOW_EASE).exp();
+            for c in 0..3 {
+                if (to[c] - self.follow_now[c]).abs() > 0.4 {
+                    self.follow_now[c] += (to[c] - self.follow_now[c]) * a;
+                    moving = true;
+                } else {
+                    self.follow_now[c] = to[c];
+                }
+            }
+        }
+        moving
     }
 
     /// How far the effect has moved each light of the look (in `lights` order) toward where it goes,
@@ -347,9 +426,12 @@ impl Engine {
                 let top = self.cfg.fixtures.iter().filter(|f| f.universe == *u).map(|f| f.address as usize - 1 + f.channel_count()).max().unwrap_or(CHANNELS);
                 let (alt, owner) = (self.alt.get(u), self.owner.get(u));
                 let gains = self.channel_gains(*u, top);
+                let follow = self.follow_layer(*u, top);
                 let mut out: Vec<u8> = ch[..top].iter().enumerate().map(|(i, v)| {
-                    let e = owner.and_then(|o| usize::try_from(o[i]).ok()).and_then(|n| amounts.get(n)).copied().unwrap_or(0.0);
+                    let (w, fv) = follow.get(i).copied().unwrap_or((0.0, 0.0));
+                    let e = owner.and_then(|o| usize::try_from(o[i]).ok()).and_then(|n| amounts.get(n)).copied().unwrap_or(0.0) * (1.0 - w);
                     let v = alt.map_or(*v, |a| v + (a[i] - v) * e);
+                    let v = v + (fv - v) * w;
                     (v * k * gains[i]).round().clamp(0.0, 255.0) as u8
                 }).collect();
                 if let Some((_, a, values)) = self.blink_values().as_ref().filter(|b| b.0 == *u && !self.blackout) {
@@ -567,6 +649,85 @@ mod tests {
         e.go("dark", None).unwrap();
         assert!(!e.animating());
         assert!(!e.tick(1.0));
+    }
+
+    /// The engine above with the wash in the group "Front" and the named groups set to follow the screen.
+    fn following(groups: &[&str]) -> Engine {
+        let mut c = engine().config().clone();
+        c.fixtures[0].group = "Front".into();
+        c.follow.groups = groups.iter().map(|g| g.to_string()).collect();
+        let mut e = Engine::default();
+        e.set_config(c);
+        e.go("red", Some(0.0)).unwrap();
+        e
+    }
+
+    fn settle(e: &mut Engine, secs: f32) {
+        for _ in 0..(secs * 30.0) as usize { e.tick(1.0 / 30.0); }
+    }
+
+    #[test]
+    fn nothing_follows_unless_a_group_is_chosen() {
+        let mut e = following(&[]);
+        let before = e.frames();
+        e.set_follow_color(Some([0, 255, 0]));
+        settle(&mut e, 5.0);
+        assert_eq!(e.frames(), before);
+        assert_eq!(e.follow_color(), None);
+    }
+
+    #[test]
+    fn a_followed_group_eases_to_the_screens_colour_and_others_stay() {
+        let mut e = following(&["Front"]);
+        assert_eq!(frame(&e, 1)[..3], [255, 0, 0]);
+        e.set_follow_color(Some([0, 0, 255]));
+        e.tick(1.0 / 30.0);
+        let early = frame(&e, 1);
+        assert!(early[0] > 200 && early[2] < 100, "it eases rather than jumping: {early:?}");
+        settle(&mut e, 8.0);
+        assert_eq!(frame(&e, 1)[..3], [0, 0, 255]);
+        assert_eq!(e.follow_color().as_deref(), Some("#0000ff"));
+        // The unnamed group was not chosen: its light is as the look has it.
+        assert_eq!(frame(&e, 2)[9], 128);
+    }
+
+    #[test]
+    fn a_new_colour_is_reached_by_easing_and_an_unknown_one_changes_nothing() {
+        let mut e = following(&["Front"]);
+        e.set_follow_color(Some([255, 255, 0]));
+        settle(&mut e, 5.0);
+        e.set_follow_color(None);
+        settle(&mut e, 5.0);
+        assert_eq!(e.follow_color().as_deref(), Some("#ffff00"));
+        e.set_follow_color(Some([0, 0, 255]));
+        e.tick(0.1);
+        let mid = e.follow_color().unwrap();
+        assert!(mid != "#ffff00" && mid != "#0000ff", "{mid}");
+        settle(&mut e, 10.0);
+        assert_eq!(e.follow_color().as_deref(), Some("#0000ff"));
+    }
+
+    #[test]
+    fn a_light_the_look_leaves_dark_stays_dark_while_it_follows() {
+        let mut e = following(&["Front"]);
+        e.set_follow_color(Some([255, 255, 255]));
+        settle(&mut e, 8.0);
+        e.go("dark", Some(0.0)).unwrap();
+        settle(&mut e, 8.0);
+        assert_eq!(frame(&e, 1)[..3], [0, 0, 0]);
+    }
+
+    #[test]
+    fn turning_the_option_off_brings_the_look_back() {
+        let mut e = following(&["Front"]);
+        e.set_follow_color(Some([0, 0, 255]));
+        settle(&mut e, 8.0);
+        let mut c = e.config().clone();
+        c.follow.groups.clear();
+        e.set_config(c);
+        e.go("red", Some(0.0)).unwrap();
+        settle(&mut e, 4.0);
+        assert_eq!(frame(&e, 1)[..3], [255, 0, 0]);
     }
 
     #[test]

@@ -464,6 +464,26 @@
     return wrap;
   }
 
+  // ── Follow the screen ──
+  function followBlock() {
+    const wrap = el('div', 'lsu-rows');
+    wrap.appendChild(heading('Follow the screen'));
+    wrap.appendChild(hint('Lights you tick take the colour of the slide on the screen, and ease to each new one. Off for every group until you tick it. In practice it shows on the stage only.'));
+    const groups = Logic.groupsOf(cfg());
+    if (!groups.length) { wrap.appendChild(hint('Add lights first.')); return wrap; }
+    const row = el('div', 'lsu-row');
+    groups.forEach(g => {
+      const label = el('label', 'lsu-loop');
+      const box = el('input'); box.type = 'checkbox'; box.checked = Logic.followsGroup(cfg(), g.id);
+      box.setAttribute('aria-label', `${g.label} follows the screen`);
+      box.addEventListener('change', () => { cfg().follow = { groups: Logic.toggleGroup((cfg().follow || {}).groups, g.id, box.checked) }; keep(); });
+      label.append(box, document.createTextNode(' ' + g.label));
+      row.appendChild(label);
+    });
+    wrap.appendChild(row);
+    return wrap;
+  }
+
   // ── Physical sliders ──
   const learn = (target) => L().api('/fader/learn', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
   const clearFader = (target) => L().api('/fader/clear', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
@@ -548,7 +568,7 @@
       b.addEventListener('click', async () => { tried = true; await L().go(id); redraw(); });
       row.appendChild(b);
     });
-    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains)), chasesBlock(), slidersBlock());
+    body.append(row, stage(false, (f) => Logic.preview(cfg(), st.scene, f.id, st.blackout, st.gains, st)), chasesBlock(), followBlock(), slidersBlock());
     return card('Try it in practice', button('Ready to go live', 'primary', () => go('live')), body);
   }
 

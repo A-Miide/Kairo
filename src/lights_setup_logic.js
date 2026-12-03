@@ -45,7 +45,9 @@
   // What a light shows for the look that is up: its colour and how bright, or nothing when it is out
   // (not in the look, blackout, or no look yet). A slow fade shows its first colour.
   // `gains` (optional) is what physical faders have set: { lights: {id: percent}, scenes: {id: percent} }.
-  function preview(cfg, sceneId, fixtureId, blackout, gains) {
+  // `live` (optional) is what the room is doing now: { follow: '#rrggbb' } is the screen's colour, taken by
+  // the lights in the groups set to follow it.
+  function preview(cfg, sceneId, fixtureId, blackout, gains, live) {
     const out = { on: false, color: '#ffffff', level: 0 };
     if (blackout || !sceneId) return out;
     const scene = cfg.scenes.find(s => s.id === sceneId);
@@ -54,7 +56,23 @@
     const g = gains || {};
     const part = (m, id) => (m && Number.isFinite(m[id]) ? m[id] / 100 : 1);
     const level = Math.max(0, Math.min(100, lv.level)) * part(g.lights, fixtureId) * part(g.scenes, sceneId);
-    return { on: level > 0, color: lv.color || '#ffffff', level };
+    let color = lv.color || '#ffffff';
+    const fx = cfg.fixtures.find(f => f.id === fixtureId);
+    if (live && live.follow && fx && followsGroup(cfg, fx.group)) color = live.follow;
+    return { on: level > 0, color, level };
+  }
+
+  // The light groups there are, in the order they first appear; the unnamed one is '' and shows as "Lights".
+  function groupsOf(cfg) {
+    const seen = [];
+    for (const f of cfg.fixtures) if (!seen.includes(f.group || '')) seen.push(f.group || '');
+    return seen.map(g => ({ id: g, label: g || 'Lights' }));
+  }
+  const followsGroup = (cfg, group) => ((cfg.follow || {}).groups || []).includes(group || '');
+  // Turns one group's "follow the screen" on or off, returning the new list (the others untouched).
+  function toggleGroup(list, group, on) {
+    const rest = (list || []).filter(g => g !== group);
+    return on ? [...rest, group] : rest;
   }
 
   // The fader (a control change) set to a light or look, if there is one.
@@ -170,7 +188,7 @@
   // How long one trip round a chase takes, in seconds.
   const chaseLength = (chase) => chase.steps.reduce((t, x) => t + (Number(x.hold) || 0) + (Number(x.fade) || 0), 0);
 
-  const api = { newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  const api = { groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
