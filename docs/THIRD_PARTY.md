@@ -114,9 +114,7 @@ languages; none of its interface, artwork or names are used. Its licence and NOT
 
 ## Lighting design (`kairo-lighting`, `src/lighting.js`)
 
-- **Churchfront Screens** (Apache License 2.0, Copyright 2026 Churchfront LLC,
-  <https://github.com/Churchfront/churchfront-screens>): the lighting-cue approach is modelled on its
-  Lightkey support (`Control/Lightkey.swift`): a cue is put live by an OSC message to UDP 21600 at
-  `/live/<Page>/cue/<Cue>/activate` with no arguments, fired from a slide or a macro. No source code was
-  copied; the OSC address format and the idea of a cue on a slide are the parts taken. Kairo's Art-Net,
-  sACN, patch and scene code is its own, written from the Art-Net 4 and ANSI E1.31 specifications.
+- **Lightkey** (a lighting program Kairo can send cues to): its published OSC cue address,
+  `/live/<Page>/cue/<Cue>/activate` on UDP 21600 with no arguments, is the only thing used. No code was
+  taken. Kairo's Art-Net, sACN, RDM, patch and look code is its own, written from the Art-Net 4,
+  ANSI E1.31 and ANSI E1.20 specifications.
