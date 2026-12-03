@@ -256,6 +256,51 @@ pub async fn call(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), Strin
     Ok(())
 }
 
+/// The looks, for a linked PC's preparation (link/areas.rs).
+pub(crate) fn scenes() -> Vec<Value> {
+    with_engine(|e| e.config().scenes.iter().filter_map(|s| serde_json::to_value(s).ok()).collect())
+}
+
+/// The look up now, if one is.
+pub(crate) fn live_scene_id() -> Option<String> {
+    with_engine(|e| e.live_scene().map(str::to_string))
+}
+
+/// The name of the look up now.
+pub(crate) fn live_scene_name() -> Option<String> {
+    with_engine(|e| e.live_scene().and_then(|id| e.config().scenes.iter().find(|s| s.id == id).map(|s| s.name.clone())))
+}
+
+/// Adds a look or replaces the one with the same id, keeping the rest of the setup. Nothing is called.
+pub(crate) async fn put_scene(app: &Shared, scene: Value) -> Result<(), String> {
+    let scene: kairo_lighting::Scene = serde_json::from_value(scene).map_err(|_| "That look isn't in a form Kairo understands.".to_string())?;
+    let mut cfg = with_engine(|e| e.config().clone());
+    match cfg.scenes.iter_mut().find(|s| s.id == scene.id) {
+        Some(s) => *s = scene,
+        None => cfg.scenes.push(scene),
+    }
+    cfg.validate()?;
+    save_config(app, cfg).await
+}
+
+pub(crate) async fn remove_scene(app: &Shared, id: &str) -> Result<(), String> {
+    let mut cfg = with_engine(|e| e.config().clone());
+    cfg.scenes.retain(|s| s.id != id);
+    save_config(app, cfg).await
+}
+
+async fn save_config(app: &Shared, cfg: Config) -> Result<(), String> {
+    let value = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+    let (_, saved) = app.settings.merge(Map::from_iter([(SETTING.to_string(), value)])).await;
+    if let Some(e) = saved {
+        return Err(format!("The lighting setup couldn't be saved: {e}"));
+    }
+    with_engine(|e| e.set_config(cfg));
+    mark_dirty();
+    announce(app);
+    Ok(())
+}
+
 /// Setup: points one moving head by hand, lit white, to find where it aims. `{fixture, pan, tilt}` (0 to 1
 /// of its travel), or `{off: true}` to hand it back to the look.
 async fn aim_test(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
