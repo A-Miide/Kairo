@@ -23,9 +23,8 @@
   let addOpen = false; // the Add lights panel (scan the network) is showing over the workspace
   let lookId = null;
   let sel = new Set();     // ids of the picked lights
-  let arrange = false;     // Arrange: dragging a light on the stage moves it
-  let altHeld = false;     // Option/Alt is down: dragging moves lights, same as Arrange
-  const arranging = () => arrange || altHeld;
+  let altHeld = false;     // Option/Alt is down: dragging a light on the stage moves it
+  const arranging = () => altHeld;
   let busy = false;        // a drag is under way: no redraw until it ends
   let overlay = null;
   let gridEdit = false; // the cue-button grid: false = click fires a button, true = click edits it
@@ -370,7 +369,7 @@
     const box = el('div', 'ls-stage' + (arranging() ? ' arranging' : '') + (fx.length > 16 ? ' dense' : ''));
     box.tabIndex = 0;
     box.setAttribute('role', 'group');
-    box.setAttribute('aria-label', 'Stage, seen from above. Click a light to pick it; drag a box to pick several.' + ' Hold Option (Alt) and drag to move lights.' + (arranging() ? ' Arrow keys move the picked lights.' : ''));
+    box.setAttribute('aria-label', 'Stage, seen from above. Click a light to pick it; drag a box to pick several; Command or Control with A picks all.' + ' Hold Option (Alt) and drag to move lights.' + (arranging() ? ' Arrow keys move the picked lights.' : ''));
     box.append(el('span', 'ls-edge back', 'Back of stage'), el('span', 'ls-edge front', 'Audience'));
     const Setup = window.KairoLightsSetupLogic;
     const spots = new Map();
@@ -462,6 +461,7 @@
       box.addEventListener('pointercancel', end);
     });
     box.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); sel = new Set(fx.map(f => f.id)); render(); requestAnimationFrame(() => overlay && overlay.querySelector('.ls-stage')?.focus()); return; }
       if (!arranging() || !Setup) return;
       const moved = fx.filter(f => f.placed && sel.has(f.id));
       if (!moved.length || !Setup.nudge(moved[0], e.key)) return;
@@ -471,13 +471,7 @@
       requestAnimationFrame(() => overlay && overlay.querySelector('.ls-stage')?.focus());
     });
 
-    const tools = el('div', 'ls-stage-tools');
-    const allOn = fx.length > 0 && fx.every(f => sel.has(f.id));
-    tools.append(
-      button(allOn ? 'Pick none' : 'Pick all', 'modal-btn secondary', () => { sel = allOn ? new Set() : new Set(fx.map(f => f.id)); render(); }),
-      button('Arrange', 'modal-btn ' + (arrange ? 'primary' : 'secondary'), () => { arrange = !arrange; render(); }, 'Keep Arrange on. Or just hold Option (Alt) and drag.'));
-    tools.lastChild.setAttribute('aria-pressed', arrange ? 'true' : 'false');
-    wrap.append(box, tools);
+    wrap.appendChild(box);
     box.appendChild(el('span', 'ls-hint', 'Hold Option (Alt) and drag to move lights'));
 
     const waiting = fx.filter(f => !f.placed);
@@ -928,12 +922,11 @@
     .ls-stage.arranging .ls-hint { display: none; }
     .ls-edge.back { top: 6px; }
     .ls-edge.front { bottom: 6px; }
-    .ls-stage-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; z-index: 2; }
-    .ls-stage-tools .modal-btn { padding: 6px 12px; font-size: var(--fs-xs); }
     .ls-fx { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; touch-action: none; }
     .ls-stage.arranging .ls-fx { cursor: grab; }
-    .ls-fx:hover { background: rgba(255,255,255,0.05); }
-    .ls-fx.sel { border-color: var(--brand); background: rgba(255,255,255,0.06); }
+    .ls-fx:hover .ls-fx-dot { outline: 2px solid rgba(255,255,255,0.25); outline-offset: 3px; }
+    .ls-fx.sel:hover .ls-fx-dot { outline-color: var(--brand); }
+    .ls-fx.sel .ls-fx-dot { outline: 2px solid var(--brand); outline-offset: 3px; }
     .ls-fx-dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15); }
     .ls-fx.off .ls-fx-dot { background: transparent; border-style: dashed; }
     .ls-fx-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -2px; font-size: 10px; color: var(--text-2); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
@@ -943,7 +936,7 @@
     .ls-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
     .ls-tray-label { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
     .ls-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 12px; cursor: grab; touch-action: none; }
-    .ls-chip.sel { border-color: var(--brand); }
+    .ls-chip.sel { outline: 2px solid var(--brand); outline-offset: 2px; }
     .ls-tray .modal-btn { padding: 5px 12px; font-size: var(--fs-xs); margin-left: auto; }
     .ls-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; padding: 5px 10px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12px; }
     .ls-pad { display: flex; gap: 18px; align-items: flex-start; }
