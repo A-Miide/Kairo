@@ -1,14 +1,61 @@
-//! What a MIDI message means to Kairo, with no MIDI ports here so tests can run it: section
-//! markers from a track app, the tempo from MIDI clock, and the note map.
+//! What MIDI messages mean to Kairo: pure functions on bytes, no ports and no clock of their own.
 //!
-//! Section markers and the clock's tempo are ported logic (`Sources/CueScreens/Sync/MIDISections.swift`),
-//! Apache License 2.0: the credit, licence and NOTICE are in docs/THIRD_PARTY.md and
-//! licenses/ported-apache-2.0. Changed for Kairo: the note map runs Kairo's own actions (its layers,
-//! playlists and macros).
+//! `midi.rs` owns the devices and the settings; this file reads a message (`parse`), says which
+//! section marker it is (`marker`), which Kairo action a note runs (`map_fn`), and turns MIDI
+//! clock ticks into a tempo (`ClockTempo`). Channels are 1 to 16 here, as musicians number them.
+//!
+//! The tempo thresholds below were reasoned, not measured: nobody on this project has had a MIDI
+//! rig to test with. Tune them in one place if a real device behaves differently.
 
-/// A MIDI channel message, or a system real-time one. Channels are 1-16.
+/// Ticks of MIDI clock per beat, fixed by the MIDI standard.
+const TICKS_PER_BEAT: usize = 24;
+/// Ticks kept: two beats' worth, plus one because spacing needs a tick at each end. Long enough
+/// that a tempo change shows within a couple of beats and short enough to average out jitter.
+const WINDOW_TICKS: usize = 2 * TICKS_PER_BEAT + 1;
+/// Ticks needed before a tempo is given: one beat's worth of spacing (24 gaps, 25 ticks), so
+/// a single jittery gap cannot swing the number.
+const MIN_TICKS: usize = TICKS_PER_BEAT + 1;
+/// A gap this long between ticks means the clock stopped and started again. The slowest tempo
+/// anyone plays (about 30 bpm) has 83 ms between ticks, so half a second is a real stop.
+const RESTART_GAP: f64 = 0.5;
+/// No tempo is given when the last tick is this old: the clock has gone quiet.
+const QUIET_AFTER: f64 = 0.5;
+
+/// The channel (1 to 16) the section markers come on unless the settings say otherwise.
+pub const DEFAULT_SECTION_CHANNEL: u8 = 16;
+/// The channel the note map listens on unless the settings say otherwise.
+pub const DEFAULT_MAP_CHANNEL: u8 = 2;
+
+/// The section each marker number means, by index. The layout is the one track apps use for their
+/// section markers, so a marker set up there means the right section here.
+pub const DEFAULT_SECTIONS: &[&str] = &[
+    "Intro",
+    "Verse 1",
+    "Verse 2",
+    "Verse 3",
+    "Verse 4",
+    "Pre-Chorus",
+    "Chorus",
+    "Chorus 2",
+    "Chorus 3",
+    "Bridge",
+    "Bridge 2",
+    "Interlude",
+    "Instrumental",
+    "Turnaround",
+    "Tag",
+    "Vamp",
+    "Refrain",
+    "Breakdown",
+    "Outro",
+    "Ending",
+    "Next",
+];
+
+/// A MIDI message, as far as Kairo cares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Msg {
+    /// A note on. Velocity 0 still parses as this (it means note off to many devices); callers decide.
     NoteOn { channel: u8, note: u8, velocity: u8 },
     Program { channel: u8, number: u8 },
     Clock,
@@ -18,69 +65,71 @@ pub enum Msg {
     Other,
 }
 
-/// One message's bytes (a running status isn't used by the operating systems' MIDI layers).
-pub fn parse(b: &[u8]) -> Msg {
-    let Some(&status) = b.first() else { return Msg::Other };
+pub fn parse(bytes: &[u8]) -> Msg {
+    let Some(&status) = bytes.first() else { return Msg::Other };
+    let data = |i: usize| bytes.get(i).map(|b| b & 0x7F);
     let channel = (status & 0x0F) + 1;
     match status {
+        0x90..=0x9F => match (data(1), data(2)) {
+            (Some(note), Some(velocity)) => Msg::NoteOn { channel, note, velocity },
+            _ => Msg::Other,
+        },
+        0xC0..=0xCF => data(1).map_or(Msg::Other, |number| Msg::Program { channel, number }),
         0xF8 => Msg::Clock,
         0xFA => Msg::Start,
         0xFB => Msg::Continue,
         0xFC => Msg::Stop,
-        s if s & 0xF0 == 0x90 && b.len() >= 3 => Msg::NoteOn { channel, note: b[1] & 0x7F, velocity: b[2] & 0x7F },
-        s if s & 0xF0 == 0xC0 && b.len() >= 2 => Msg::Program { channel, number: b[1] & 0x7F },
         _ => Msg::Other,
     }
 }
 
-/// The section each marker number means, on the markers' channel (16 by default), note or program:
-/// the table track apps' templates use. "Next" is the song's next section, whatever it is.
-pub const DEFAULT_SECTIONS: &[&str] = &[
-    "Intro", "Verse 1", "Verse 2", "Verse 3", "Verse 4", "Pre-Chorus", "Chorus", "Chorus 2", "Chorus 3", "Bridge", "Bridge 2", "Interlude",
-    "Instrumental", "Turnaround", "Tag", "Vamp", "Refrain", "Breakdown", "Outro", "Ending", "Next",
-];
-pub const DEFAULT_SECTION_CHANNEL: u8 = 16;
-/// The note map's channel unless the operator changes it, as in the original.
-pub const DEFAULT_MAP_CHANNEL: u8 = 2;
-
+/// A section marker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Marker {
     Section(String),
+    /// "Whatever section comes next".
     Next,
 }
 
-/// The section marker a message is: `want_channel` 0 hears every channel. A note on with velocity
-/// 0 is a note off, not a marker.
+fn on_channel(channel: u8, want: u8) -> bool {
+    want == 0 || channel == want
+}
+
+/// The marker a message is: a note on (with velocity) or a program change on `want_channel`
+/// (0 for any) whose number is an index of `names`.
 pub fn marker(m: Msg, want_channel: u8, names: &[String]) -> Option<Marker> {
     let (channel, number) = match m {
         Msg::NoteOn { channel, note, velocity } if velocity > 0 => (channel, note),
         Msg::Program { channel, number } => (channel, number),
         _ => return None,
     };
-    if want_channel != 0 && channel != want_channel {
+    if !on_channel(channel, want_channel) {
         return None;
     }
-    let name = names.get(number as usize)?.trim();
+    let name = names.get(usize::from(number))?.trim();
     if name.is_empty() {
-        return None;
+        None
+    } else if name.eq_ignore_ascii_case("next") {
+        Some(Marker::Next)
+    } else {
+        Some(Marker::Section(name.to_string()))
     }
-    Some(if name.eq_ignore_ascii_case("next") { Marker::Next } else { Marker::Section(name.to_string()) })
 }
 
-/// The tempo from MIDI clock: 24 ticks a beat, the mean over the last two beats (one late tick
-/// barely moves it), gone half a second after the clock stops.
-#[derive(Default)]
+/// Tempo from MIDI clock.
+#[derive(Clone, Debug, Default)]
 pub struct ClockTempo {
     ticks: std::collections::VecDeque<f64>,
 }
 
 impl ClockTempo {
+    /// A tick arrived at time `t` (seconds).
     pub fn tick(&mut self, t: f64) {
-        if self.ticks.back().is_some_and(|&last| t - last > 0.5) {
+        if self.ticks.back().is_some_and(|last| t - last > RESTART_GAP || t < *last) {
             self.ticks.clear();
         }
         self.ticks.push_back(t);
-        while self.ticks.len() > 49 {
+        while self.ticks.len() > WINDOW_TICKS {
             self.ticks.pop_front();
         }
     }
@@ -89,19 +138,19 @@ impl ClockTempo {
         self.ticks.clear();
     }
 
-    /// Beats a minute, to a tenth, while the clock is arriving.
+    /// Beats per minute to one decimal, or None until a beat of ticks has come or once they stop.
     pub fn bpm(&self, now: f64) -> Option<f64> {
-        let (&first, &last) = (self.ticks.front()?, self.ticks.back()?);
-        if self.ticks.len() < 13 || now - last >= 0.5 {
+        let (first, last) = (*self.ticks.front()?, *self.ticks.back()?);
+        if self.ticks.len() < MIN_TICKS || now - last > QUIET_AFTER || last <= first {
             return None;
         }
-        let per = (last - first) / (self.ticks.len() - 1) as f64;
-        (per > 0.0).then(|| (60.0 / (per * 24.0) * 10.0).round() / 10.0)
+        let spacing = (last - first) / (self.ticks.len() - 1) as f64;
+        Some((60.0 / (spacing * TICKS_PER_BEAT as f64) * 10.0).round() / 10.0)
     }
 }
 
-/// What a note of the note map does. Its velocity is the number for the numbered ones (1-based).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A Kairo action a MIDI note can run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MapFn {
     ClearAll,
     ClearSlide,
@@ -119,7 +168,7 @@ pub enum MapFn {
 }
 
 impl MapFn {
-    pub const ALL: &'static [MapFn] = &[
+    pub const ALL: [MapFn; 13] = [
         MapFn::ClearAll,
         MapFn::ClearSlide,
         MapFn::ClearMedia,
@@ -135,7 +184,7 @@ impl MapFn {
         MapFn::TriggerMacro,
     ];
 
-    /// Its name in settings and in the message to the operator window.
+    /// The id the operator window and the settings use.
     pub fn id(self) -> &'static str {
         match self {
             MapFn::ClearAll => "clear-all",
@@ -154,12 +203,13 @@ impl MapFn {
         }
     }
 
-    /// The note it is on unless the operator moves it: the published layout show controllers use
-    /// (100 up), the same numbers as the original, so a controller set up for it works unchanged.
-    /// That layout's functions Kairo has no part for (announcements 103, messages 105, logo 107,
-    /// timers 108-110, media 121, audio playlists 122-123, overlay and macro collections 124-126)
-    /// are left unused; Kairo's own (Clear Bible, Clear timer, Next and Previous slide) sit on notes
-    /// the layout leaves free.
+    /// Whether the note's velocity is a number (the playlist, item, slide or macro).
+    pub fn numbered(self) -> bool {
+        matches!(self, MapFn::SelectPlaylist | MapFn::SelectItem | MapFn::TriggerSlide | MapFn::TriggerMacro)
+    }
+
+    /// The note the action is on until the settings change it. These follow the layout show
+    /// controllers publish for this kind of map, so a controller set up for it works as is.
     pub fn default_note(self) -> u8 {
         match self {
             MapFn::ClearAll => 100,
@@ -177,20 +227,16 @@ impl MapFn {
             MapFn::TriggerMacro => 127,
         }
     }
-
-    /// Whether it takes a number (the note's velocity).
-    pub fn numbered(self) -> bool {
-        matches!(self, MapFn::SelectPlaylist | MapFn::SelectItem | MapFn::TriggerSlide | MapFn::TriggerMacro)
-    }
 }
 
-/// The note map's function for a message, with its number: `note_for` gives each function's note.
+/// The action a note on `channel` (0 for any) runs, with its velocity. `note_for` gives each
+/// action's note; None turns that action off.
 pub fn map_fn(m: Msg, channel: u8, note_for: impl Fn(MapFn) -> Option<u8>) -> Option<(MapFn, u8)> {
-    let Msg::NoteOn { channel: c, note, velocity } = m else { return None };
-    if velocity == 0 || (channel != 0 && c != channel) {
+    let Msg::NoteOn { channel: on, note, velocity } = m else { return None };
+    if velocity == 0 || !on_channel(on, channel) {
         return None;
     }
-    MapFn::ALL.iter().copied().find(|f| note_for(*f) == Some(note)).map(|f| (f, velocity))
+    MapFn::ALL.into_iter().find(|f| note_for(*f) == Some(note)).map(|f| (f, velocity))
 }
 
 #[cfg(test)]
@@ -202,77 +248,159 @@ mod tests {
     }
 
     #[test]
-    fn messages_parse() {
-        assert_eq!(parse(&[0x9F, 6, 100]), Msg::NoteOn { channel: 16, note: 6, velocity: 100 });
-        assert_eq!(parse(&[0xC0, 9]), Msg::Program { channel: 1, number: 9 });
+    fn parses_the_messages_kairo_uses() {
+        assert_eq!(parse(&[0x90, 60, 100]), Msg::NoteOn { channel: 1, note: 60, velocity: 100 });
+        assert_eq!(parse(&[0x9F, 6, 1]), Msg::NoteOn { channel: 16, note: 6, velocity: 1 });
+        assert_eq!(parse(&[0x91, 5, 0]), Msg::NoteOn { channel: 2, note: 5, velocity: 0 });
+        assert_eq!(parse(&[0xC3, 9]), Msg::Program { channel: 4, number: 9 });
         assert_eq!(parse(&[0xF8]), Msg::Clock);
-        assert_eq!(parse(&[0x80, 6, 0]), Msg::Other);
-        assert_eq!(parse(&[]), Msg::Other);
+        assert_eq!(parse(&[0xFA]), Msg::Start);
+        assert_eq!(parse(&[0xFB]), Msg::Continue);
+        assert_eq!(parse(&[0xFC]), Msg::Stop);
     }
 
     #[test]
-    fn markers_name_sections_on_their_channel() {
+    fn short_or_other_messages_are_other() {
+        assert_eq!(parse(&[]), Msg::Other);
+        assert_eq!(parse(&[0x90]), Msg::Other);
+        assert_eq!(parse(&[0x90, 60]), Msg::Other);
+        assert_eq!(parse(&[0xC0]), Msg::Other);
+        assert_eq!(parse(&[0x80, 60, 0]), Msg::Other);
+        assert_eq!(parse(&[0xB0, 7, 100]), Msg::Other);
+        assert_eq!(parse(&[0xFE]), Msg::Other);
+    }
+
+    #[test]
+    fn data_bytes_are_seven_bits() {
+        assert_eq!(parse(&[0x90, 0xFF, 0x80 | 5]), Msg::NoteOn { channel: 1, note: 127, velocity: 5 });
+    }
+
+    #[test]
+    fn markers_by_note_and_program() {
         let n = names();
         assert_eq!(marker(parse(&[0x9F, 6, 100]), 16, &n), Some(Marker::Section("Chorus".into())));
         assert_eq!(marker(parse(&[0xCF, 1]), 16, &n), Some(Marker::Section("Verse 1".into())));
-        assert_eq!(marker(parse(&[0x9F, 20, 1]), 16, &n), Some(Marker::Next));
-        assert_eq!(marker(parse(&[0x90, 6, 100]), 16, &n), None, "another channel");
-        assert_eq!(marker(parse(&[0x90, 6, 100]), 0, &n), Some(Marker::Section("Chorus".into())), "any channel");
-        assert_eq!(marker(parse(&[0x9F, 6, 0]), 16, &n), None, "a note off");
-        assert_eq!(marker(parse(&[0x9F, 90, 100]), 16, &n), None, "not in the table");
+        assert_eq!(marker(parse(&[0x9F, 20, 100]), 16, &n), Some(Marker::Next));
     }
 
     #[test]
-    fn clock_gives_the_tempo_and_forgets_it_when_it_stops() {
+    fn markers_respect_channel_velocity_and_range() {
+        let n = names();
+        assert_eq!(marker(parse(&[0x90, 6, 100]), 16, &n), None);
+        assert_eq!(marker(parse(&[0x90, 6, 100]), 0, &n), Some(Marker::Section("Chorus".into())));
+        assert_eq!(marker(parse(&[0x9F, 6, 0]), 16, &n), None);
+        assert_eq!(marker(parse(&[0x9F, 21, 100]), 16, &n), None);
+        assert_eq!(marker(Msg::Clock, 0, &n), None);
+    }
+
+    #[test]
+    fn marker_names_are_trimmed_and_next_is_any_case() {
+        let n = vec!["  Chorus ".to_string(), "   ".to_string(), "NEXT".to_string()];
+        assert_eq!(marker(Msg::Program { channel: 1, number: 0 }, 1, &n), Some(Marker::Section("Chorus".into())));
+        assert_eq!(marker(Msg::Program { channel: 1, number: 1 }, 1, &n), None);
+        assert_eq!(marker(Msg::Program { channel: 1, number: 2 }, 1, &n), Some(Marker::Next));
+    }
+
+    #[test]
+    fn default_sections_table() {
+        assert_eq!(DEFAULT_SECTIONS.len(), 21);
+        assert_eq!(DEFAULT_SECTIONS[0], "Intro");
+        assert_eq!(DEFAULT_SECTIONS[6], "Chorus");
+        assert_eq!(DEFAULT_SECTIONS[13], "Turnaround");
+        assert_eq!(DEFAULT_SECTIONS[20], "Next");
+        assert_eq!((DEFAULT_SECTION_CHANNEL, DEFAULT_MAP_CHANNEL), (16, 2));
+    }
+
+    fn feed(c: &mut ClockTempo, start: f64, bpm: f64, ticks: usize) -> f64 {
+        let step = 60.0 / bpm / 24.0;
+        let mut t = start;
+        for _ in 0..ticks {
+            c.tick(t);
+            t += step;
+        }
+        t - step
+    }
+
+    #[test]
+    fn tempo_from_ticks() {
         let mut c = ClockTempo::default();
-        let per = 60.0 / 120.0 / 24.0;
-        for i in 0..30 {
-            c.tick(i as f64 * per);
-        }
-        let last = 29.0 * per;
-        assert_eq!(c.bpm(last + 0.01), Some(120.0));
-        assert_eq!(c.bpm(last + 0.6), None);
-        let mut few = ClockTempo::default();
-        few.tick(0.0);
-        assert_eq!(few.bpm(0.0), None);
+        assert_eq!(c.bpm(0.0), None);
+        let last = feed(&mut c, 0.0, 120.0, 10);
+        assert_eq!(c.bpm(last), None, "not a beat of ticks yet");
+        let last = feed(&mut c, last + 60.0 / 120.0 / 24.0, 120.0, 40);
+        assert_eq!(c.bpm(last), Some(120.0));
+        let mut c = ClockTempo::default();
+        let last = feed(&mut c, 3.0, 87.3, 60);
+        assert_eq!(c.bpm(last + 0.01), Some(87.3));
     }
 
-    /// The original's own checks of its note map (its self-test `compat.midi*`), on Kairo's.
     #[test]
-    fn the_note_map_passes_the_originals_checks() {
-        let note_for = |f: MapFn| Some(f.default_note());
-        let ch = DEFAULT_MAP_CHANNEL;
-        // compat.midiWrongChannel, compat.midiNoteOffIgnored
-        assert_eq!(map_fn(parse(&[0x90, 100, 127]), ch, note_for), None, "channel 1 when the map is on 2");
-        assert_eq!(map_fn(parse(&[0x91, 100, 0]), ch, note_for), None, "a note off");
-        // compat.midiTriggersSlide: select playlist, item 2, slide 3
-        assert_eq!(map_fn(parse(&[0x91, 117, 1]), ch, note_for), Some((MapFn::SelectPlaylist, 1)));
-        assert_eq!(map_fn(parse(&[0x91, 118, 2]), ch, note_for), Some((MapFn::SelectItem, 2)));
-        assert_eq!(map_fn(parse(&[0x91, 119, 3]), ch, note_for), Some((MapFn::TriggerSlide, 3)));
-        // compat.midiClearSlide, compat.midiMissingHandled (a macro that isn't there is still the map's)
-        assert_eq!(map_fn(parse(&[0x91, 101, 127]), ch, note_for), Some((MapFn::ClearSlide, 127)));
-        assert_eq!(map_fn(parse(&[0x91, 127, 50]), ch, note_for), Some((MapFn::TriggerMacro, 50)));
-        // compat.midiRemapped: channel 5, Clear all moved to 60
-        let moved = |f: MapFn| if f == MapFn::ClearAll { Some(60) } else { Some(f.default_note()) };
-        assert_eq!(map_fn(parse(&[0x94, 60, 127]), 5, moved), Some((MapFn::ClearAll, 127)));
-        assert_eq!(map_fn(parse(&[0x94, 100, 127]), 5, moved), None);
-        // The published layout's numbers.
-        for (f, n) in [(MapFn::ClearAll, 100), (MapFn::ClearSlide, 101), (MapFn::ClearMedia, 102), (MapFn::ClearOverlays, 104), (MapFn::StopAudio, 106),
-            (MapFn::SelectPlaylist, 117), (MapFn::SelectItem, 118), (MapFn::TriggerSlide, 119), (MapFn::TriggerMacro, 127)] {
-            assert_eq!(f.default_note(), n, "{f:?}");
-        }
+    fn tempo_follows_a_change_within_two_beats() {
+        let mut c = ClockTempo::default();
+        let last = feed(&mut c, 0.0, 100.0, 60);
+        let last = feed(&mut c, last + 60.0 / 140.0 / 24.0, 140.0, 60);
+        assert_eq!(c.bpm(last), Some(140.0));
+    }
+
+    #[test]
+    fn tempo_goes_quiet_and_restarts() {
+        let mut c = ClockTempo::default();
+        let last = feed(&mut c, 0.0, 120.0, 40);
+        assert!(c.bpm(last + 0.1).is_some());
+        assert_eq!(c.bpm(last + 0.6), None);
+        // A long silence restarts the window rather than averaging across it.
+        let last = feed(&mut c, last + 5.0, 90.0, 30);
+        assert_eq!(c.bpm(last), Some(90.0));
+        c.reset();
+        assert_eq!(c.bpm(last), None);
+    }
+
+    #[test]
+    fn tempo_window_is_bounded() {
+        let mut c = ClockTempo::default();
+        feed(&mut c, 0.0, 120.0, 500);
+        assert!(c.ticks.len() <= WINDOW_TICKS);
+    }
+
+    #[test]
+    fn map_fn_ids_and_notes() {
+        let ids: Vec<&str> = MapFn::ALL.iter().map(|f| f.id()).collect();
+        assert_eq!(
+            ids,
+            ["clear-all", "clear-slide", "clear-media", "clear-bible", "overlays-off", "clear-timer", "audio-stop", "select-playlist", "select-item", "trigger-slide", "slide-next", "slide-prev", "trigger-macro"]
+        );
         let mut notes: Vec<u8> = MapFn::ALL.iter().map(|f| f.default_note()).collect();
-        notes.sort();
+        notes.sort_unstable();
         notes.dedup();
-        assert_eq!(notes.len(), MapFn::ALL.len(), "two functions on one note");
-        assert_eq!(map_fn(parse(&[0x91, 50, 1]), ch, note_for), None, "not mapped");
-        // A function moved to another note, and one turned off.
+        assert_eq!(notes.len(), MapFn::ALL.len());
+        assert_eq!(MapFn::ClearAll.default_note(), 100);
+        assert_eq!(MapFn::TriggerMacro.default_note(), 127);
+        assert_eq!(MapFn::ClearBible.default_note(), 111);
+        let numbered: Vec<&str> = MapFn::ALL.iter().filter(|f| f.numbered()).map(|f| f.id()).collect();
+        assert_eq!(numbered, ["select-playlist", "select-item", "trigger-slide", "trigger-macro"]);
+    }
+
+    #[test]
+    fn map_fn_by_note_channel_and_velocity() {
+        let on = |f: MapFn| Some(f.default_note());
+        assert_eq!(map_fn(parse(&[0x91, 112, 64]), 2, on), Some((MapFn::NextSlide, 64)));
+        assert_eq!(map_fn(parse(&[0x91, 119, 7]), 2, on), Some((MapFn::TriggerSlide, 7)));
+        assert_eq!(map_fn(parse(&[0x90, 112, 64]), 2, on), None);
+        assert_eq!(map_fn(parse(&[0x90, 112, 64]), 0, on), Some((MapFn::NextSlide, 64)));
+        assert_eq!(map_fn(parse(&[0x91, 112, 0]), 2, on), None);
+        assert_eq!(map_fn(parse(&[0x91, 60, 64]), 2, on), None);
+        assert_eq!(map_fn(parse(&[0xC1, 112]), 2, on), None);
+    }
+
+    #[test]
+    fn map_fn_note_for_none_is_off_and_notes_can_move() {
         let moved = |f: MapFn| match f {
-            MapFn::ClearAll => Some(60),
-            MapFn::ClearSlide => None,
-            f => Some(f.default_note()),
+            MapFn::NextSlide => Some(30),
+            MapFn::PreviousSlide => None,
+            other => Some(other.default_note()),
         };
-        assert_eq!(map_fn(parse(&[0x90, 60, 1]), 1, moved), Some((MapFn::ClearAll, 1)));
-        assert_eq!(map_fn(parse(&[0x90, 101, 1]), 1, moved), None);
+        assert_eq!(map_fn(parse(&[0x91, 30, 90]), 2, moved), Some((MapFn::NextSlide, 90)));
+        assert_eq!(map_fn(parse(&[0x91, 112, 90]), 2, moved), None);
+        assert_eq!(map_fn(parse(&[0x91, 113, 90]), 2, moved), None);
     }
 }

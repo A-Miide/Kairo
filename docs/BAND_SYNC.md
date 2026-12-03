@@ -1,103 +1,84 @@
 # Band sync
 
-How Kairo follows a band playing to tracks: the guide track's spoken calls, or MIDI from the
-tracks app. Each source says only which section starts; the
-operator window puts that section of the current song up.
+Kairo can follow a band's track: a multitrack's spoken guide ("Chorus, two, three, four") and a
+track app's MIDI markers and clock put the right section of the open song on screen at the right
+moment.
 
-## Guide track
+| Part | File |
+| --- | --- |
+| Spoken calls to "section X starts at time T", live tracking, word times | `src-tauri/crates/kairo-detect/src/guide_calls.rs` |
+| Audio, speech engine and firing | `src-tauri/crates/kairo-server/src/guide.rs` |
+| MIDI message meanings, section marker table, note map, clock tempo | `src-tauri/crates/kairo-server/src/midi_rules.rs` |
+| MIDI ports and settings | `src-tauri/crates/kairo-server/src/midi.rs` |
+| Which slide a called section means | `src/section_cues.js` |
 
-The tracks' guide speaks each section a bar or so before it ("Chorus, two, three, four"). The
-church routes the guide output into the computer on its own channel.
+## Not tested on the real thing
 
-```
- input channel ─► guide.rs ─► speech engine (2nd process) ─► guide_calls.rs ─► "section-call"
- (cpal, one channel,          Kairo's English model,         calls, timing,        │ WebSocket
-  16 kHz, fed only while      the engine this computer       the live Tracker      ▼
-  the guide has sound)        uses (Core ML or ONNX)                       service_follower.js
-                                                                            onSectionCall
-                                                                              └ section_cues.js
-                                                                                picks the slide
-```
+None of the values below has been tested on real guide-track audio or on a real MIDI rig. Nobody
+on this project has either. They come from reasoning about tempo and about how a streaming speech
+engine behaves, and the tests use made-up words with made-up times. Expect to tune them with a
+real guide. Every one is a named constant at the top of its file, so tuning is a one-line change.
 
-- **Settings** (`settings.json`): `guideEnabled`, `guideDevice` (input name, empty for the default),
-  `guideChannel` (1-based, 0 mixes all), `guideTiming` (`count`, `bars`, `seconds`, `call`),
-  `guideBars`, `guideSeconds`. `guide.rs` looks at them every second and restarts only when the
-  input or channel changes.
-- **Engine.** A second copy of the speech engine, on the guide alone, so the guide works with or
-  without Start Listening and never mixes with the preacher. It is fed only while the guide has
-  sound and 2.5 s after (so it hears the pause that ends a sentence). Memory: about 100 MB more
-  with Core ML (Apple Silicon); with the ONNX engine the model's pages are shared on macOS, while
-  on Windows the model is loaded again (about 700 MB) for as long as the guide is on.
-- **Word times.** The engine's words carry no times. A guess is put the engine's lag before now
-  (`GUESS_LAG`, 1.5 s, the original's measured value; Kairo's engine is not measured yet), and
-  `WordClock` gives settled words the moment they first appeared, less the same lag.
-- **Timing.** `After the count` fires on the beat after the count's last number, the beat measured
-  from the count itself. A guide that only names the section fires after the set seconds, or bars
-  once the tempo is known.
-- **Which slide.** The song open in the playlist, else the song on screen. Same name and number
-  first, then the same name (the next one after the slide on screen), then a church's other name
-  for it (Refrain for Chorus). An unnamed call (a bare count) is the next section. The Bible tab's
-  master Auto-Deploy rules it.
-- **Status.** `GET /api/guide/status`, `guide-state` and `guide-level` messages; the panel lists
-  the last calls and what each did. Each call is logged as `server:guide-call`.
+## How a call becomes a slide
 
-### Checked against the original
+1. The guide says the next section, with or without a count-in. The speech engine's words (guesses
+   first, settled words later) go into `Tracker`.
+2. `calls` reads the words: a section name, its own number ("Verse two"), and a count-in
+   ("two, three, four") that may be split by stray words.
+3. `fire_time` says when the section starts, by the Timing setting: at the call, a number of
+   seconds after, a number of bars after (at the MIDI clock tempo), or from the count (the downbeat
+   after the bar's last beat; the default).
+4. `section_cues.js` finds that section in the open song. A name called twice means the next one
+   after the section on screen. A name the song lacks tries church wording (refrain for chorus,
+   channel for pre-chorus, interlude or instrumental for turnaround, ending or tag for outro, and so on).
+   A call with no name means the section after the one on screen.
 
-The section rules are ported from an open-source app (see `docs/THIRD_PARTY.md`), which its authors
-tested in use. To keep Kairo's port the same, the original Swift file was compiled on its own and run
-side by side with `guide_calls.rs` and `section_cues.js` on one set of cases (calls, name keys, fire
-times, section matching, and the live tracker fed guesses and settled words). On 2 Dec 2026 every
-case gave the same result. Two things the original does that Kairo keeps on purpose, because the
-guide is heard on its own channel: a count heard well after "Verse 1" is still taken as its count,
-and spoken words such as "turn to chapter two, verse four" read as calls.
+## Tunables: `guide_calls.rs`
 
-## MIDI
+| Constant | Value | Why |
+| --- | --- | --- |
+| `COUNT_GAP` | 2.2 s | Longest gap between count words. The slowest tempo played is about 40 bpm (1.5 s a beat), plus a few tenths for the engine's word-time wobble. |
+| `MERGE_WINDOW` | 4 s | Same name this close is one call heard twice, not two sections. |
+| `BARE_COUNT_AFTER` | 6 s | A count starting above 2 and not continuing a call is believed only this long after the previous call; closer, it is a fragment of that call. |
+| `FULL_COUNT_RUN` | 4 | A run counting up from one this long is a whole bar, not a section number plus a count. |
+| `MIN_BAR_BEATS` | 4 | A bar is never taken as shorter than four beats. |
+| `MIN_BPM` | 30 | Below this a clock tempo is not believed; Bars timing falls back to seconds. |
+| `MIN_BEAT` | 0.15 s | Counted words closer than this are not a count (guesses share one time). |
+| `GUESS_LAG` | 0.6 s | A streaming engine shows a word a little after it is said; guesses are stamped this far back. |
+| `WORD_WINDOW` | 30 s | Settled words kept for re-parsing: a call and the one before it. |
+| `RECENT_CALL` | 12 s | A settled call older than this is not added as new; stops a re-parse re-adding a dropped call. |
+| `MATCH_WINDOW` | 4 s | A guess or settled call matches a pending one within this. |
+| `REVISE_NEAR`, `REVISE_WITHIN` | 1.5 s, 1.5 s | A guess may rename a pending call only if it is this close in time and was heard this recently (the engine changing its mind). |
+| `NUMBERS_AFTER` | 4 s | A guess of only numbers counts for a pending call heard this recently. |
+| `LEARN_SETTLE` | 3 s | "This guide doesn't count" is learned only this long after a name settled with no count, so the count had time to arrive. |
+| `KEEP_AFTER` | 20 s | A pending call is kept this long past its fire time so a repeat does not fire it twice. |
+| `DEFAULT_BPM` | 90 | Tempo assumed for the safety wait when none is known. |
+| `SAFETY_BARS`, `SAFETY_MIN` | 1.5 bars, 3 s | In a guide known to count, a call without its count waits this long for it before firing anyway. |
 
-A track app (or a keyboard, a controller) sends MIDI to this computer. `midi.rs` listens to every
-MIDI input, or the one chosen, and finds inputs plugged in later. (Sending is MIDI out, below.)
-`midi_rules.rs` says what each message means, with no ports, so it is tested alone.
+## Tunables: `midi_rules.rs`
 
-- **Section markers.** A note on (velocity above 0) or a program change on the markers' channel
-  (16 by default) names a section by its number: 0 Intro, 1-4 Verse 1-4, 5 Pre-Chorus, 6 Chorus ...
-  20 Next (the song's next section). The operator can rename any number. A marker becomes the same
-  `section-call` the guide track sends (`source: "midi"`), so the same slide picking and the same
-  Auto-Deploy rule apply.
-- **Clock.** MIDI clock's tempo (24 ticks a beat, the mean over two beats, gone half a second after
-  it stops) is the guide track's tempo for "bars after the call". Start and Stop reset it.
-- **Note map.** On its own channel (2 by default), each action has a note, which the operator can
-  move or turn off. The numbers are the published layout show controllers use, as in the original:
-  clear all 100, slide 101, media 102, overlays off 104, stop audio 106, choose playlist 117, choose
-  item 118, put up slide 119, run macro 127. The layout's functions Kairo has no part for are left
-  unused (announcements 103, messages 105, logo 107, timers 108-110, media 121, audio playlists
-  122-123, overlay and macro collections 124-126); Kairo's own sit on notes the layout leaves free:
-  Clear Bible 111, next slide 112, previous 113, clear timer 114. For the numbered ones the velocity
-  is the number (1-based). Choose notes only choose: choose playlist 2, choose item 4, then put up
-  slide 1 puts up that item's first slide; with no item chosen it acts on the item open. The clears
-  arrive as the same `remote` actions OSC sends; the numbered ones as `midi-map`, run by `onMidiMap`
-  (`service_live.js`) as the operator's own click. `midi_rules.rs` carries the original's own
-  note-map checks as a test.
-- **Settings:** `midiSource` (empty for all), `midiSectionsEnabled`, `midiSectionChannel` (0 for
-  any), `midiSectionNames`, `midiMapEnabled`, `midiMapChannel`, `midiMapNotes` (`{action: note|null}`).
-  Read every 2 s. **Status:** `GET /api/midi/status`, `GET /api/midi/inputs`; each marker is logged as
-  `server:midi-section`, each note as `server:midi-map`.
+| Constant | Value | Why |
+| --- | --- | --- |
+| `TICKS_PER_BEAT` | 24 | Fixed by the MIDI standard. |
+| `WINDOW_TICKS` | 49 | Two beats of ticks plus one: follows a tempo change in about two beats, averages out jitter. |
+| `MIN_TICKS` | 25 | A beat of spacing before any tempo is given. |
+| `RESTART_GAP` | 0.5 s | A longer gap between ticks restarts the window. The slowest tempo (about 30 bpm) has 83 ms between ticks. |
+| `QUIET_AFTER` | 0.5 s | No tempo once the last tick is older than this. |
 
-Tests: `cargo test -p kairo-detect guide_calls`, `cargo test -p kairo-server midi_rules`,
-`node --test src/section_cues.test.js`.
+`DEFAULT_SECTIONS` follows the marker layout track apps use for sections, and `MapFn::default_note`
+follows the layout show controllers publish for a note map; both exist so a rig set up for them
+works unchanged. Section markers default to channel 16 and the note map to channel 2.
 
-The section and MIDI marker logic is ported under the Apache License 2.0; see `docs/THIRD_PARTY.md`.
+## Choices the rules left open
 
-## MIDI out
+- A run of numbers starting at one after a section name is that section's number unless it is a
+  whole bar long ("Chorus one two three four" is a count; "Verse one two three" is Verse 1 and a count of two, three).
+- A count that arrives after a plain name, with a stray word between them, belongs to that name.
+- When the same name is heard twice, or a "Breakdown" is dropped, a count on the dropped one is kept
+  if the surviving call has none.
+- In a guide known to count, a call that settles with no count yet waits for it (the safety time)
+  instead of firing at once.
 
-Kairo can also send MIDI: named cues (a note, a program change or a control change on a channel) go
-to one output when a slide or an item goes live. An item's cue goes once, when the item goes live,
-which starts that song's tracks in a tracks app; a slide's cue goes each time that slide goes live,
-for a keyboard's sound on the bridge or a lighting desk's cue. `midi_out.rs` keeps the output open
-(and opens it again if the device was unplugged); a note is held 80 ms, then its note off.
+## Tests
 
-- **Settings:** `midiOutput` (the port's name, empty for off), `midiCues`
-  (`[{ id, name, kind: note|program|control, channel 1-16, number, value }]`).
-- **On a service item:** `item.midiCue` and `item.slideMidi` (`{ slideIndex: cueId }`), set from the
-  right-click menu's MIDI submenu.
-- **API:** `GET /api/midi/outputs`, `POST /api/midi/send` (a cue; checked, 400 if out of range, 409 if
-  the output isn't there). Each cue sent is logged as `server:midi-out`.
-- To reach an app on the same Mac, turn on the IAC Driver in Audio MIDI Setup.
+`cargo test -p kairo-detect -p kairo-server` and `node --test src/*.test.js`.

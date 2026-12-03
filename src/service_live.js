@@ -106,7 +106,6 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
   if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
   liveSlideKey = `${item.id}:${index}`;
-  if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
   // Keep the follower in step with what's actually on screen.
   if (item.type === 'song') {
     const blockIdx = slide.blockIndex ?? 0;
@@ -295,7 +294,7 @@ function advanceLiveSlide(delta, { direct = false } = {}) {
 
 // ── MIDI note map ──────────────────────────────────────────────────────────
 // A note of the MIDI note map (kairo-server midi.rs) with its velocity as the number, 1-based, as the
-// operator's own click. As in the original (docs/BAND_SYNC.md): the choose notes only choose what the
+// operator's own click. The choose notes only choose what the
 // put-up note acts on (choose playlist 2, choose item 4, put up slide 1), numbered as the playlist
 // switcher and the playlist list them; with no item chosen, put up acts on the item open. The clears
 // arrive as remote actions.

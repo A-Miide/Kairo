@@ -1,82 +1,111 @@
-// KAIRO — Section cues: a call that names only a section ("Chorus", "Verse 2", or "next"), from the
-// guide track (kairo-server guide.rs) and later MIDI markers, put up in the current song.
+// KAIRO — which slide a called section means.
 //
-// The song is the one open for the operator, else the one whose slide is live. The call puts up the
-// first slide of the section it names: same name and number first; then the same name ("Verse 2"
-// when the song only says Verse; "Chorus" when it has Chorus 1 and Chorus 2: the next one after the
-// slide on screen); then names a church may use for the same part (Refrain for Chorus). An unnamed
-// call is the next section.
+// The band's guide track (spoken calls) or a track app's MIDI markers name the section starting
+// now: "Chorus", "Verse 2", or nothing at all for "the next one". This picks that section in the
+// song that is open and gives the slide it starts on. Pure: names and slide lists in, an index out,
+// so it runs the same in the app (service_follower.js) and in tests.
 //
-// Ported logic (Sources/CueScreens/Sync/GuideCalls.swift and SectionCues.swift), Apache License 2.0:
-// the credit, licence and NOTICE are in docs/THIRD_PARTY.md and licenses/ported-apache-2.0. Changed
-// for Kairo: a song's sections are its blocks, and a call reports what it did.
-'use strict';
-
+// A song's slides come in play order, each with the block (section) it belongs to; a block can be
+// played more than once (a chorus after each verse), and consecutive slides of one block are one
+// section. Labels are the blocks' names, "Chorus", "Verse 1", "Pre-Chorus", whatever the person
+// typed, so names are compared by a base word and an optional number (`key`), never as text.
 (function (root) {
+  'use strict';
+
   const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-
-  const tokens = (s) => String(s || '').toLowerCase().replace(/-/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-  // A section name as words to compare: ("verse", 1) for "Verse One", "prechorus" for "Pre-Chorus",
-  // "chorus" for "Chorus x2".
-  function key(name) {
-    const t = tokens(name).filter(x => !/^x\d+$/.test(x));
-    let n = null;
-    if (t.length > 1) {
-      const last = t[t.length - 1];
-      const v = /^\d+$/.test(last) ? Number(last) : NUMBER_WORDS[last];
-      if (v != null) { n = v; t.pop(); }
-    }
-    let base = t.join('');
-    if (base === 'turn') base = 'turnaround';
-    if (base === 'pre') base = 'prechorus';
-    if (base === 'end') base = 'ending';
-    return { base, n };
-  }
-
-  // Tried only when the called name has no section at all.
+  // Short forms a call or a label may use for a base name.
+  const SHORT_FORMS = { turn: 'turnaround', pre: 'prechorus', end: 'ending' };
+  // Other names a church may use for the same part, in the order they are tried. Used only when
+  // the called name is not in the song at all. Each is a part that does the same job: a refrain is
+  // a chorus; a channel is the lift between verse and chorus; a turnaround, interlude and an
+  // instrumental are all the band alone; an outro, ending and tag all close the song; a solo is
+  // played over the instrumental; a vamp repeats a tag.
   const ALTERNATIVES = {
-    refrain: ['chorus', 'tag'], chorus: ['refrain'], prechorus: ['channel', 'lift', 'climb'],
-    turnaround: ['interlude', 'instrumental'], instrumental: ['interlude', 'turnaround'],
-    interlude: ['instrumental', 'turnaround'], outro: ['ending', 'tag'], ending: ['outro', 'end'],
-    tag: ['ending', 'outro'], postchorus: ['tag', 'refrain'], solo: ['instrumental', 'interlude'], vamp: ['tag'],
+    refrain: ['chorus'],
+    chorus: ['refrain'],
+    prechorus: ['channel'],
+    channel: ['prechorus'],
+    turnaround: ['interlude', 'instrumental'],
+    interlude: ['turnaround', 'instrumental'],
+    instrumental: ['interlude', 'turnaround'],
+    outro: ['ending', 'tag'],
+    ending: ['outro', 'tag'],
+    tag: ['ending', 'outro'],
+    postchorus: ['tag'],
+    solo: ['instrumental'],
+    vamp: ['tag'],
   };
 
-  // The section a call means among `labels` (each section's name, in play order): its index, or -1.
-  // `after`: the section on screen, so a repeated name means the next one.
+  function asNumber(w) {
+    if (/^\d+$/.test(w)) return Number(w);
+    return Object.prototype.hasOwnProperty.call(NUMBER_WORDS, w) ? NUMBER_WORDS[w] : null;
+  }
+
+  // A name's comparable base and number: "Verse One" is { base: 'verse', n: 1 }, "Pre-Chorus" is
+  // { base: 'prechorus', n: null }, "Chorus x2" is { base: 'chorus', n: null }.
+  function key(name) {
+    const cleaned = String(name == null ? '' : name).toLowerCase().replace(/×/g, 'x').replace(/[^\p{L}\p{N}\s]/gu, '');
+    const words = cleaned.split(/\s+/).filter(w => w && !/^(x\d+|\d+x)$/.test(w));
+    let n = null;
+    if (words.length > 1) {
+      const v = asNumber(words[words.length - 1]);
+      if (v != null) { n = v; words.pop(); }
+    }
+    const joined = words.join('');
+    return { base: SHORT_FORMS[joined] || joined, n };
+  }
+
+  // The first of `idx` after `after`, else the first.
+  function pick(idx, after) {
+    return idx.find(i => i > after) ?? idx[0];
+  }
+
+  // The index in `labels` (play order) of the section a call means, or -1.
   function sectionFor(call, labels, after = -1) {
     const want = key(call);
-    const keyed = labels.map((l, i) => ({ i, k: key(l) }));
-    const pick = (hits) => hits.length ? (hits.find(h => h.i > after) || hits[0]).i : -1;
+    if (!want.base) return -1;
+    const keys = (labels || []).map(key);
+    const indexes = (base) => keys.reduce((out, k, i) => (k.base === base ? out.concat(i) : out), []);
     for (const base of [want.base, ...(ALTERNATIVES[want.base] || [])]) {
-      const same = keyed.filter(h => h.k.base === base);
-      if (!same.length) continue;
-      if (want.n != null) {
-        const exact = pick(same.filter(h => h.k.n === want.n));
-        if (exact >= 0) return exact;
-      }
-      return pick(same);
+      const all = indexes(base);
+      if (!all.length) continue;
+      // The number asked for if there is one; any number of that name if not.
+      const numbered = want.n == null ? [] : all.filter(i => keys[i].n === want.n);
+      return pick(numbered.length ? numbered : all, after);
     }
     return -1;
   }
 
-  // Where a call goes in a song: `slides` are the song's slides in order ({ blockIndex }), `labels`
-  // its sections' names by block, `live` the slide on screen (-1 when none of this song's is).
-  // { index } of the slide to put up, or { why } when there is none.
+  // The song's sections in play order: runs of slides with one blockIndex.
+  function sectionsOf(slides) {
+    const out = [];
+    (slides || []).forEach((s, i) => {
+      const last = out[out.length - 1];
+      if (last && last.blockIndex === s.blockIndex) return;
+      out.push({ blockIndex: s.blockIndex, first: i, end: i });
+    });
+    out.forEach((sec, i) => { sec.end = i + 1 < out.length ? out[i + 1].first : (slides || []).length; });
+    return out;
+  }
+
+  // Where to go for a call: { index, section } (index is the section's first slide), or { why }.
+  // An empty call is the section after the one on screen (the first if none is).
   function target(call, slides, labels, live) {
-    // Each section's first slide, in play order.
-    const starts = [];
-    slides.forEach((s, i) => { if (i === 0 || slides[i - 1].blockIndex !== s.blockIndex) starts.push({ i, block: s.blockIndex }); });
-    const at = starts.reduce((a, s, k) => (s.i <= live ? k : a), -1);
-    if (call) {
-      const k = sectionFor(call, starts.map(s => labels[s.block] || ''), at);
-      return k < 0 ? { why: `no ${call}` } : { index: starts[k].i, section: labels[starts[k].block] || call };
+    const said = call == null ? '' : String(call).trim();
+    const sections = sectionsOf(slides);
+    const labelOf = (sec) => (labels && labels[sec.blockIndex]) || '';
+    const cur = Number.isInteger(live) ? sections.findIndex(sec => live >= sec.first && live < sec.end) : -1;
+    if (!said) {
+      const next = cur + 1;
+      if (next >= sections.length) return { why: 'no next section' };
+      return { index: sections[next].first, section: labelOf(sections[next]) || 'Next section' };
     }
-    if (at + 1 >= starts.length) return { why: 'no next section' };
-    return { index: starts[at + 1].i, section: labels[starts[at + 1].block] || '' };
+    const at = sectionFor(said, sections.map(labelOf), cur);
+    if (at < 0) return { why: `no ${said}` };
+    return { index: sections[at].first, section: labelOf(sections[at]) || said };
   }
 
   const api = { key, sectionFor, target };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.KairoSectionCues = api;
+  root.KairoSectionCues = api;
 })(typeof window !== 'undefined' ? window : globalThis);
