@@ -66,6 +66,7 @@ mod spoken;
 mod video;
 mod ndi_runtime;
 mod lighting;
+mod lighting_discovery;
 mod osc;
 mod guide;
 mod midi;

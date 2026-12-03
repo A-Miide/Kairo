@@ -2852,6 +2852,7 @@ dependencies = [
  "serde_urlencoded",
  "sha2 0.10.9",
  "sherpa-onnx",
+ "socket2",
  "tokenizers",
  "tokio",
  "tokio-tungstenite 0.26.2",

@@ -5,6 +5,9 @@
 //! and once a second otherwise (nodes drop a universe they stop hearing). A scene's cue for a
 //! lighting program goes out once, as an OSC message, when the scene is called.
 //!
+//! While Practice is on (the setup is not sending), looks are tracked and shown on the page but nothing
+//! goes out; the only things that do are a scan for boxes and a blink, each started by pressing a button.
+//!
 //! Everything arrives through the routes below: the Settings page, a slide or item going live, a
 //! macro, or `/kairo/light-1` over OSC (the page turns those into the same calls). Off until the
 //! operator turns it on in Settings → Lighting; the setup is validated (`Config::validate`)
@@ -18,10 +21,12 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use kairo_lighting::{artnet, osc, sacn, Config, Engine, Protocol};
+use kairo_lighting::rdm::Uid;
+use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Engine, Protocol, RdmRef};
 use serde_json::{json, Map, Value};
 use tokio::net::UdpSocket;
 
+use crate::lighting_discovery as discovery;
 use crate::util::{bad_request, internal, not_found};
 use crate::Shared;
 
@@ -66,6 +71,7 @@ fn snapshot() -> Value {
                 "scene": e.live_scene(),
                 "fading": e.fading(),
                 "blackout": e.blackout(),
+                "blink": e.blinking(),
                 "master": (e.master() * 100.0).round(),
                 "sent": s.sent,
                 "error": s.error,
@@ -161,9 +167,9 @@ pub async fn run(app: Shared) {
             e.set_bpm(bpm);
             let was = e.fading();
             let moved = e.tick(dt);
-            (e.config().clone(), e.frames(), moved, was)
+            (e.config().clone(), outgoing(e), moved, was)
         });
-        if !cfg.enabled || cfg.fixtures.is_empty() {
+        if cfg.fixtures.is_empty() || frames.is_empty() {
             continue;
         }
         let due = with_status(|s| std::mem::replace(&mut s.dirty, false)) || moved || last_send.elapsed() >= KEEP_ALIVE;
@@ -194,6 +200,12 @@ pub async fn run(app: Shared) {
     }
 }
 
+/// What goes out now. With sending on, every light's levels. With it off (Practice), nothing, except a
+/// light being blinked by hand, alone on its own universe.
+fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
+    if e.config().enabled { e.frames() } else { e.blink_frames() }
+}
+
 // ── Routes ───────────────────────────────────────────────────────────────
 
 pub fn router() -> Router<Shared> {
@@ -204,26 +216,18 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/blackout", post(blackout))
         .route("/api/lighting/master", post(master))
         .route("/api/lighting/aim-test", post(aim_test))
+        .route("/api/lighting/types", get(|| async { Json(json!({ "types": catalog::types(), "outputs": catalog::outputs() })) }))
+        .route("/api/lighting/add-light", post(add_light))
+        .route("/api/lighting/moods", post(moods))
+        .route("/api/lighting/discover", post(discover))
+        .route("/api/lighting/blink", post(blink))
 }
 
 async fn set_config(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let cfg: Config = match serde_json::from_value(body) {
-        Ok(c) => c,
-        Err(_) => return bad_request("That lighting setup isn't in a form Kairo understands."),
-    };
-    if let Err(e) = cfg.validate() {
-        return bad_request(e);
+    match serde_json::from_value::<Config>(body) {
+        Ok(cfg) => keep(&app, cfg).await,
+        Err(_) => bad_request("That lighting setup isn't in a form Kairo understands."),
     }
-    let value = serde_json::to_value(&cfg).unwrap_or(Value::Null);
-    let (_, saved) = app.settings.merge(Map::from_iter([(SETTING.to_string(), value)])).await;
-    if let Some(e) = saved {
-        return internal(format!("The lighting setup couldn't be saved: {e}"));
-    }
-    with_engine(|e| e.set_config(cfg));
-    mark_dirty();
-    announce(&app);
-    Json(snapshot()).into_response()
 }
 
 async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
@@ -274,6 +278,129 @@ async fn aim_test(State(app): State<Shared>, Json(body): Json<Value>) -> axum::r
     Json(snapshot()).into_response()
 }
 
+// ── Guided setup ─────────────────────────────────────────────────────────
+
+/// Saves a changed setup the way `set_config` does: validated, kept, handed to the engine, announced.
+async fn keep(app: &Shared, cfg: Config) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Err(e) = cfg.validate() {
+        return bad_request(e);
+    }
+    let value = serde_json::to_value(&cfg).unwrap_or(Value::Null);
+    let (_, saved) = app.settings.merge(Map::from_iter([(SETTING.to_string(), value)])).await;
+    if let Some(e) = saved {
+        return internal(format!("The lighting setup couldn't be saved: {e}"));
+    }
+    with_engine(|e| e.set_config(cfg));
+    mark_dirty();
+    announce(app);
+    Json(snapshot()).into_response()
+}
+
+fn new_id() -> String {
+    let mut b = [0u8; 4];
+    let _ = getrandom::fill(&mut b);
+    format!("fx-{:08x}", u32::from_be_bytes(b))
+}
+
+/// Adds the light a request describes to `cfg`: `{type, name?, universe?}` for one picked by hand
+/// (the address is the first free one), or with `{address, rdm: {node, uid}}` as well for one a box
+/// listed (it keeps the address it is set to, and may not overlap another).
+fn apply_add(cfg: &mut Config, body: &Value, id: &str) -> Result<(), String> {
+    let kind = body.get("type").and_then(Value::as_str).ok_or("Say which kind of light.")?;
+    let name = body.get("name").and_then(Value::as_str);
+    let number = |k: &str| match body.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_u64().and_then(|n| u16::try_from(n).ok()).map(Some).ok_or_else(|| format!("{k} isn't a number Kairo can use.")),
+    };
+    let universe = number("universe")?;
+    match (number("address")?, body.get("rdm").filter(|v| !v.is_null())) {
+        (None, None) => setup::add_light(cfg, kind, id, name, universe).map(|_| ()),
+        (Some(address), rdm) => {
+            let t = catalog::by_id(kind).ok_or("Kairo doesn't know that kind of light.")?;
+            let mut f = t.fixture(id, "", universe.unwrap_or(1), address, 0.5, 0.5);
+            f.name = name.map(str::trim).filter(|n| !n.is_empty()).map_or_else(|| t.name.to_string(), |n| n.chars().take(40).collect());
+            f.rdm = rdm.map(|r| serde_json::from_value::<RdmRef>(r.clone()).map_err(|_| "That light's details aren't valid.".to_string())).transpose()?;
+            cfg.fixtures.push(f);
+            cfg.validate().map_err(|e| {
+                cfg.fixtures.pop();
+                format!("{e} Change that light's address, then look again.")
+            })
+        }
+        (None, Some(_)) => Err("A light that was found needs its address.".into()),
+    }
+}
+
+async fn add_light(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    let mut cfg = with_engine(|e| e.config().clone());
+    match apply_add(&mut cfg, &body, &new_id()) {
+        Ok(()) => keep(&app, cfg).await,
+        Err(e) => bad_request(e),
+    }
+}
+
+/// Makes the moods (Welcome, Worship, Prayer, Preaching, Off) from the lights on the stage.
+async fn moods(State(app): State<Shared>) -> axum::response::Response {
+    let mut cfg = with_engine(|e| e.config().clone());
+    match setup::apply_moods(&mut cfg) {
+        Ok(_) => keep(&app, cfg).await,
+        Err(e) => bad_request(e),
+    }
+}
+
+static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Looks for boxes and the lights behind them. One at a time.
+async fn discover() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    use std::sync::atomic::Ordering;
+    if SCANNING.swap(true, Ordering::SeqCst) {
+        return bad_request("Already looking. Give it a few seconds.");
+    }
+    let result = discovery::scan(&discovery::Options::default()).await;
+    SCANNING.store(false, Ordering::SeqCst);
+    match result {
+        Ok(s) => Json(s).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+/// How long a light found through RDM is left blinking.
+const IDENTIFY_SECS: u64 = 8;
+
+/// Makes one light blink so it can be told apart: through its box when it was found that way, otherwise
+/// by flashing its own channels. `{fixture, on?}`.
+async fn blink(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(id) = body.get("fixture").and_then(Value::as_str) else { return bad_request("Say which light.") };
+    let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
+    let Some(f) = with_engine(|e| e.config().fixtures.iter().find(|f| f.id == id).cloned()) else { return not_found("That light isn't there any more.") };
+    let box_light = f.rdm.as_ref().and_then(|r| Some((r.node.parse::<Ipv4Addr>().ok()?, Uid::parse(&r.uid)?)));
+    match box_light {
+        Some((node, uid)) => {
+            let to = SocketAddr::from((node, artnet::PORT));
+            let (o, universe) = (discovery::Options::default(), f.universe);
+            if let Err(e) = discovery::identify(&o, to, universe, uid, on).await {
+                return bad_request(e);
+            }
+            if on {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(IDENTIFY_SECS)).await;
+                    let _ = discovery::identify(&o, to, universe, uid, false).await;
+                });
+            }
+        }
+        None => {
+            if let Err(e) = with_engine(|e| e.set_blink(on.then_some(id))) {
+                return not_found(e);
+            }
+            mark_dirty();
+        }
+    }
+    announce(&app);
+    Json(snapshot()).into_response()
+}
+
 async fn blackout(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
     let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
     with_engine(|e| e.set_blackout(on));
@@ -301,7 +428,7 @@ mod tests {
             protocol,
             address: address.into(),
             cue_port: 21600,
-            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None }],
+            fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, profile: None, model: String::new(), placed: false, rdm: None }],
             scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }],
             ..Config::default()
         }
@@ -374,5 +501,62 @@ mod tests {
         let mut s = Sender::new(0, sacn::PORT).await.unwrap();
         let (to, _) = s.packet(&c, 258, &[0, 0]);
         assert_eq!(to, SocketAddr::from(([239, 255, 1, 2], sacn::PORT)));
+    }
+
+    #[test]
+    fn a_light_picked_by_hand_gets_a_free_address() {
+        let mut c = Config::default();
+        apply_add(&mut c, &json!({"type": "rgb-wash"}), "fx-a").unwrap();
+        apply_add(&mut c, &json!({"type": "dimmer", "name": "Pulpit"}), "fx-b").unwrap();
+        assert_eq!(c.fixtures.iter().map(|f| (f.name.as_str(), f.universe, f.address)).collect::<Vec<_>>(), vec![("Colour wash 1", 1, 1), ("Pulpit", 1, 4)]);
+    }
+
+    #[test]
+    fn a_light_a_box_listed_keeps_its_own_address_and_may_not_overlap() {
+        let mut c = Config::default();
+        let found = json!({"type": "rgb-wash", "universe": 2, "address": 10, "rdm": {"node": "192.168.1.50", "uid": "4a50:00000001"}});
+        apply_add(&mut c, &found, "fx-a").unwrap();
+        assert_eq!((c.fixtures[0].universe, c.fixtures[0].address), (2, 10));
+        assert_eq!(c.fixtures[0].rdm, Some(RdmRef { node: "192.168.1.50".into(), uid: "4a50:00000001".into() }));
+        let clash = json!({"type": "dimmer", "universe": 2, "address": 11});
+        let err = apply_add(&mut c, &clash, "fx-b").unwrap_err();
+        assert!(err.contains("share a channel") && err.contains("address"), "{err}");
+        assert_eq!(c.fixtures.len(), 1, "a light that doesn't fit is not added");
+    }
+
+    #[test]
+    fn nonsense_in_a_request_is_refused() {
+        let c = Config::default();
+        for bad in [
+            json!({}),
+            json!({"type": "toaster"}),
+            json!({"type": "dimmer", "universe": -1}),
+            json!({"type": "dimmer", "universe": 70000}),
+            json!({"type": "dimmer", "address": 600, "universe": 1}),
+            json!({"type": "dimmer", "universe": 1, "address": 1, "rdm": {"node": "not an ip", "uid": "4a50:00000001"}}),
+            json!({"type": "dimmer", "universe": 1, "address": 1, "rdm": {"node": "10.0.0.2", "uid": "nope"}}),
+            json!({"type": "dimmer", "rdm": {"node": "10.0.0.2", "uid": "4a50:00000001"}}),
+        ] {
+            let mut t = c.clone();
+            assert!(apply_add(&mut t, &bad, "fx-a").is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn in_practice_nothing_goes_out_but_a_blink() {
+        let mut e = Engine::default();
+        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+        c.enabled = false;
+        e.set_config(c.clone());
+        e.go("a", Some(0.0)).unwrap();
+        assert!(outgoing(&e).is_empty(), "a look is not sent in practice");
+        e.set_blink(Some("wash")).unwrap();
+        assert_eq!(outgoing(&e), vec![(3, vec![255, 255, 255])], "only the blinking light, alone");
+        e.tick(7.0);
+        assert!(outgoing(&e).is_empty(), "the blink ends by itself");
+        c.enabled = true;
+        e.set_config(c);
+        e.go("a", Some(0.0)).unwrap();
+        assert_eq!(outgoing(&e).len(), 1, "with sending on, the look goes out");
     }
 }
