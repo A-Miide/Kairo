@@ -13,9 +13,10 @@ pub mod osc;
 pub mod rdm;
 pub mod sacn;
 pub mod setup;
+pub mod usb;
 
 pub use engine::Engine;
-pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel};
+pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel, UsbOutput};
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

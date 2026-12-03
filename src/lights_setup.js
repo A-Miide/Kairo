@@ -23,6 +23,7 @@
   let scan = null;            // null | { running } | { boxes } | { error }
   let types = [];             // the kinds of light the server knows
   let outputs = [];
+  let usb = null;             // null | { adapters, current }: the USB adapters the server sees
   let blinkId = null;         // the light being blinked (its icon flashes)
   let blinkTimer = null;
   let advancedOpen = false;   // the Advanced section stays open across redraws
@@ -85,9 +86,16 @@
   }
 
   // ── Find ──
+  async function findUsb() {
+    const r = await L().api('/usb');
+    if (r.ok) { usb = { adapters: r.data.adapters || [], current: r.data.current || null }; redraw(); }
+  }
+  const useUsb = (a) => ask('/usb/use', { port: a.port }).then(r => { if (r.ok) findUsb(); });
+
   async function find() {
     scan = { running: true };
     message = '';
+    findUsb();
     redraw();
     const r = await L().api('/discover', {});
     scan = r.ok ? { boxes: r.data.boxes || [] } : { error: r.data.message || 'Couldn’t look on the network.' };
@@ -134,6 +142,18 @@
         });
       });
     } else found.appendChild(hint('Kairo can look for lighting boxes on this network and add the lights it finds.'));
+    if (usb) {
+      const w = Logic.usbWords(usb.adapters, usb.current);
+      if (w.text) found.appendChild(hint(w.text, w.tone === 'found' ? 'lsu-ok' : ''));
+      usb.adapters.forEach(a => {
+        const row = el('div', 'lsu-row');
+        row.appendChild(el('span', 'lsu-name', a.name));
+        if (usb.current && usb.current.port === a.port) row.appendChild(el('span', 'lsu-done', 'In use'));
+        else row.appendChild(button('Use it', 'secondary', () => useUsb(a)));
+        found.appendChild(row);
+      });
+      if (usb.adapters.length) found.appendChild(hint('Its lights can’t be listed. Add them from the kinds below, then use Blink to tell them apart.'));
+    }
     const addable = boxes.flatMap(b => b.lights).filter(l => l.kinds.length && !Logic.isAdded(cfg(), l));
     if (addable.length > 1) found.appendChild(button(`Add all ${addable.length}`, 'secondary lsu-addall', addAllFound));
 
@@ -347,10 +367,19 @@
     const f = (label, ...nodes) => { const g = el('div', 'lsu-field'); g.append(el('label', 'setting-label', label), ...nodes); return g; };
     const proto = el('select', 'setting-input');
     (outputs.length ? outputs : [{ id: 'artnet', name: 'Network box' }, { id: 'sacn', name: 'Network box, sACN' }]).filter(o => o.available !== false).forEach(o => proto.appendChild(Object.assign(document.createElement('option'), { value: o.id, textContent: o.name, selected: o.id === cfg().protocol })));
-    proto.addEventListener('change', () => { cfg().protocol = proto.value; if (proto.value === 'artnet' && cfg().address === 'multicast') cfg().address = '255.255.255.255'; keep(); });
+    proto.addEventListener('change', () => { cfg().protocol = proto.value; if (proto.value === 'usb') findUsb(); if (proto.value === 'artnet' && cfg().address === 'multicast') cfg().address = '255.255.255.255'; keep(); });
+    const usbOn = cfg().protocol === 'usb';
     const addr = el('input', 'setting-input'); addr.value = cfg().address; addr.spellcheck = false; addr.placeholder = '192.168.1.50';
     addr.addEventListener('change', () => { cfg().address = addr.value.trim(); keep(); });
-    d.append(f('Output', proto), f('Send to', addr), hint('An address such as 192.168.1.50, or 255.255.255.255 to reach every box on this network.'));
+    if (usbOn) {
+      const u = cfg().usb || (cfg().usb = { port: '', family: 'open', universe: 1 });
+      const fam = el('select', 'setting-input');
+      [['open', 'Open type (Kairo makes the signal)'], ['pro', 'Pro type (the adapter makes the signal)']].forEach(([v, t]) => fam.appendChild(Object.assign(document.createElement('option'), { value: v, textContent: t, selected: u.family === v })));
+      fam.addEventListener('change', () => { u.family = fam.value; keep(); });
+      const uni = el('input', 'setting-input'); uni.type = 'number'; uni.min = '1'; uni.max = '32768'; uni.value = u.universe; uni.setAttribute('aria-label', 'Universe sent to the adapter');
+      uni.addEventListener('change', () => { u.universe = Number(uni.value) || 1; keep(); });
+      d.append(f('Output', proto), f('Adapter', el('span', 'lsu-meta', u.port || 'none chosen')), f('Kind', fam), f('Universe', uni), hint('An adapter sends one universe. Lights set to another universe are not sent.'));
+    } else d.append(f('Output', proto), f('Send to', addr), hint('An address such as 192.168.1.50, or 255.255.255.255 to reach every box on this network.'));
     if (cfg().fixtures.length) {
       d.appendChild(heading('Addresses'));
       const head = el('div', 'lsu-addr lsu-cols');
@@ -442,6 +471,7 @@
   function view(again) {
     redraw = again;
     if (!types.length) loadTypes();
+    if (!usb) findUsb();
     // A mood that is already up counts as tried (coming back to the page).
     if (Logic.MOOD_IDS.includes(L().status().scene)) tried = true;
     if (!step) step = Logic.firstOpen(cfg(), tried);

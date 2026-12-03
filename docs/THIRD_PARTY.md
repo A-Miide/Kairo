@@ -105,3 +105,9 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   `/live/<Page>/cue/<Cue>/activate` on UDP 21600 with no arguments, is the only thing used. No code was
   taken. Kairo's Art-Net, sACN, RDM, patch and look code is its own, written from the Art-Net 4,
   ANSI E1.31 and ANSI E1.20 specifications.
+- **serialport** (the Rust crate, MPL-2.0; <https://github.com/serialport/serialport-rs>): opens the serial port a
+  USB DMX adapter appears as, and lists ports with their USB ids. Used unmodified, as a dependency of
+  `kairo-server` (without its `libudev` feature, so Linux needs no extra system library). The adapter
+  framing (`kairo-lighting/src/usb.rs`) is Kairo's own, written from the adapters' published serial
+  interface descriptions (the "Enttec-compatible" Pro message framing, and the open type's plain
+  serial break and 250000 baud DMX signal).

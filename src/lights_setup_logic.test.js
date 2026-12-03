@@ -96,3 +96,19 @@ test('a found light is named by its label, else its model, and known once added'
   assert.equal(L.isAdded(cfg([fx('a', { rdm: { uid: '4a50:00000001', node: '10.0.0.2' } })]), light), true);
   assert.equal(L.isAdded(cfg([fx('a')]), light), false);
 });
+
+test('the USB adapter line says what was found and whether it is in use', () => {
+  const a = { port: 'COM3', name: 'USB DMX adapter (Open type)', family: 'open' };
+  assert.deepEqual(L.usbWords([], null), { tone: 'none', text: '' });
+  assert.match(L.usbWords([], { port: 'COM3' }).text, /isn’t plugged in/);
+  assert.equal(L.usbWords([a], null).text, 'USB DMX adapter found.');
+  assert.equal(L.usbWords([a, { ...a, port: 'COM4' }], null).text, '2 USB DMX adapters found.');
+  assert.equal(L.usbWords([a], { port: 'COM3' }).text, 'USB DMX adapter found and in use.');
+});
+
+test('only a pro adapter in use can listen to a desk', () => {
+  assert.equal(L.canListen({ protocol: 'usb', usb: { family: 'pro' } }), true);
+  assert.equal(L.canListen({ protocol: 'usb', usb: { family: 'open' } }), false);
+  assert.equal(L.canListen({ protocol: 'artnet', usb: { family: 'pro' } }), false);
+  assert.equal(L.canListen({ protocol: 'usb' }), false);
+});

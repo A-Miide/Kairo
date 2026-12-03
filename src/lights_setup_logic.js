@@ -100,7 +100,19 @@
   // Is a found light already in the setup?
   const isAdded = (cfg, light) => cfg.fixtures.some(f => f.rdm && f.rdm.uid === light.uid && f.rdm.node === light.node);
 
-  const api = { STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  // The USB adapter line of the Find step. `adapters` is the server's list, `current` the output in use
+  // (`{port, family}` or null). One line, plain words; the kind of adapter is not shown here.
+  function usbWords(adapters, current) {
+    if (!adapters.length) return { tone: 'none', text: current ? 'The USB adapter in use isn’t plugged in right now.' : '' };
+    const inUse = current && adapters.some(a => a.port === current.port);
+    if (inUse) return { tone: 'found', text: 'USB DMX adapter found and in use.' };
+    return { tone: 'found', text: adapters.length === 1 ? 'USB DMX adapter found.' : `${adapters.length} USB DMX adapters found.` };
+  }
+
+  // Can the adapter in use listen to a desk? Only the pro kind can.
+  const canListen = (cfg) => cfg.protocol === 'usb' && !!cfg.usb && cfg.usb.family === 'pro';
+
+  const api = { usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

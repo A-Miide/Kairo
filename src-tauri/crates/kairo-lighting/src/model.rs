@@ -26,6 +26,31 @@ pub enum Protocol {
     Artnet,
     /// sACN (E1.31), UDP 5568.
     Sacn,
+    /// A USB DMX adapter on this computer: one universe, set in `Config::usb`.
+    Usb,
+}
+
+/// The USB DMX adapter lights are sent to when the protocol is `Usb`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbOutput {
+    /// The serial port's name ("COM3", "/dev/cu.usbserial-X").
+    #[serde(default)]
+    pub port: String,
+    #[serde(default)]
+    pub family: crate::usb::Family,
+    /// The one universe (from 1) the adapter sends.
+    #[serde(default = "first_universe")]
+    pub universe: u16,
+}
+
+fn first_universe() -> u16 {
+    1
+}
+
+impl Default for UsbOutput {
+    fn default() -> Self {
+        UsbOutput { port: String::new(), family: Default::default(), universe: 1 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +310,8 @@ pub struct Config {
     /// The church's own colours, offered first when a look is made.
     #[serde(default)]
     pub swatches: Vec<String>,
+    #[serde(default)]
+    pub usb: UsbOutput,
 }
 
 fn broadcast() -> String {
@@ -299,7 +326,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![] }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default() }
     }
 }
 
@@ -327,7 +354,12 @@ impl Config {
         if multicast && self.protocol != Protocol::Sacn {
             return Err("Multicast is for sACN only. Enter the address of the lighting node.".into());
         }
-        if !multicast && self.address.trim().parse::<Ipv4Addr>().is_err() {
+        if self.protocol == Protocol::Usb {
+            let port = &self.usb.port;
+            if port.chars().count() > 200 || port.chars().any(char::is_control) { return Err("The USB adapter's name isn't valid.".into()); }
+            if self.enabled && port.trim().is_empty() { return Err("Choose the USB adapter first.".into()); }
+            if !(1..=32768).contains(&self.usb.universe) { return Err("The adapter's universe must be 1 to 32768.".into()); }
+        } else if !multicast && self.address.trim().parse::<Ipv4Addr>().is_err() {
             return Err("The output address must be an IP address such as 192.168.1.50.".into());
         }
         if self.cue_host.trim().parse::<Ipv4Addr>().is_err() {
@@ -491,6 +523,28 @@ mod tests {
             }],
             ..Config::default()
         }
+    }
+
+    #[test]
+    fn a_usb_output_needs_an_adapter_only_when_sending_is_on() {
+        let mut c = config();
+        c.protocol = Protocol::Usb;
+        c.address = "not an ip".into();
+        c.enabled = false;
+        assert_eq!(c.validate(), Ok(()), "the address is not used with an adapter, and practice needs no adapter");
+        c.enabled = true;
+        assert!(c.validate().unwrap_err().contains("Choose the USB adapter"));
+        c.usb.port = "COM3".into();
+        assert_eq!(c.validate(), Ok(()));
+        c.usb.universe = 0;
+        assert!(c.validate().is_err());
+        c.usb.universe = 1;
+        c.usb.port = "bad\nname".into();
+        assert!(c.validate().is_err());
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.protocol, Protocol::Usb);
+        let old: Config = serde_json::from_str("{\"protocol\":\"artnet\"}").unwrap();
+        assert_eq!(old.usb, UsbOutput::default(), "a setup saved before adapters existed still loads");
     }
 
     #[test]

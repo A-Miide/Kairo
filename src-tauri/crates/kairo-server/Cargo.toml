@@ -36,6 +36,8 @@ regex = "1.13.1"
 sherpa-onnx = "=2.0.1"
 cpal = "0.15"
 midir = "0.10"
+# USB DMX adapters are serial ports (lighting_usb.rs). MPL-2.0. No libudev: port names come from the system without it.
+serialport = { version = "4.10", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 qrcode = { version = "0.14", default-features = false }
 

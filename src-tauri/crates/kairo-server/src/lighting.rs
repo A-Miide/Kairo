@@ -27,6 +27,7 @@ use serde_json::{json, Map, Value};
 use tokio::net::UdpSocket;
 
 use crate::lighting_discovery as discovery;
+use crate::lighting_usb as usb;
 use crate::util::{bad_request, internal, not_found};
 use crate::Shared;
 
@@ -121,13 +122,14 @@ impl Sender {
         let seq = self.seq.entry(universe).or_insert(0);
         *seq = match cfg.protocol {
             Protocol::Artnet => artnet::next_sequence(*seq),
-            Protocol::Sacn => seq.wrapping_add(1),
+            Protocol::Sacn | Protocol::Usb => seq.wrapping_add(1),
         };
         match cfg.protocol {
             Protocol::Artnet => {
                 let to = cfg.destination().unwrap_or(Ipv4Addr::BROADCAST);
                 (SocketAddr::from((to, self.artnet_port)), artnet::dmx_packet(*seq, universe - 1, data))
             }
+            Protocol::Usb => (SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Vec::new()),
             Protocol::Sacn => {
                 let to = cfg.destination().unwrap_or_else(|| Ipv4Addr::from(sacn::multicast_group(universe)));
                 (SocketAddr::from((to, self.sacn_port)), sacn::data_packet(&self.cid, SOURCE_NAME, sacn::DEFAULT_PRIORITY, *seq, universe, data))
@@ -156,6 +158,7 @@ impl Sender {
 /// Runs for the life of the server: steps the fades and sends.
 pub async fn run(app: Shared) {
     let mut sender: Option<Sender> = None;
+    let mut had_usb = false;
     let mut last_send = Instant::now() - KEEP_ALIVE;
     let mut last_step = Instant::now();
     loop {
@@ -169,30 +172,53 @@ pub async fn run(app: Shared) {
             let moved = e.tick(dt);
             (e.config().clone(), outgoing(e), moved, was)
         });
+        if cfg.protocol != Protocol::Usb && std::mem::take(&mut had_usb) {
+            usb::release();
+        }
         if cfg.fixtures.is_empty() || frames.is_empty() {
             continue;
         }
-        let due = with_status(|s| std::mem::replace(&mut s.dirty, false)) || moved || last_send.elapsed() >= KEEP_ALIVE;
+        let keep = if cfg.protocol == Protocol::Usb { usb::refresh(cfg.usb.family) } else { KEEP_ALIVE };
+        let due = with_status(|s| std::mem::replace(&mut s.dirty, false)) || moved || last_send.elapsed() >= keep;
         if !due {
             continue;
         }
-        if sender.is_none() {
-            match Sender::new(artnet::PORT, sacn::PORT).await {
-                Ok(s) => sender = Some(s),
+        last_send = Instant::now();
+        if cfg.protocol == Protocol::Usb {
+            had_usb = true;
+            let (port, family) = (cfg.usb.port.clone(), cfg.usb.family);
+            let levels = frames.into_iter().find(|(u, _)| *u == cfg.usb.universe).map(|(_, d)| d);
+            let Some(levels) = levels else { continue };
+            let sent = crate::util::blocking(move || usb::with_output(&port, family, |o| o.send(&levels))).await.unwrap_or_else(Err);
+            match sent {
+                Ok(()) => with_status(|s| {
+                    s.sent += 1;
+                    s.error = None;
+                }),
                 Err(e) => {
-                    with_status(|s| s.error = Some(format!("Couldn't open the network for lighting: {e}")));
+                    with_status(|s| s.error = Some(e));
+                    // An adapter that is not there is looked for again in a moment, not 30 times a second.
                     tokio::time::sleep(KEEP_ALIVE).await;
-                    continue;
                 }
             }
-        }
-        last_send = Instant::now();
-        match sender.as_mut().unwrap().send(&cfg, &frames).await {
-            Ok(n) => with_status(|s| {
-                s.sent += n as u64;
-                s.error = None;
-            }),
-            Err(e) => with_status(|s| s.error = Some(format!("Lights didn't get the levels: {e}"))),
+        } else {
+            if sender.is_none() {
+                match Sender::new(artnet::PORT, sacn::PORT).await {
+                    Ok(s) => sender = Some(s),
+                    Err(e) => {
+                        with_status(|s| s.error = Some(format!("Couldn't open the network for lighting: {e}")));
+                        tokio::time::sleep(KEEP_ALIVE).await;
+                        continue;
+                    }
+                }
+            }
+            match sender.as_mut().unwrap().send(&cfg, &frames).await {
+                Ok(n) => with_status(|s| {
+                    s.sent += n as u64;
+                    s.error = None;
+                }),
+                Err(e) => with_status(|s| s.error = Some(format!("Lights didn't get the levels: {e}"))),
+            }
         }
         if was_fading && !with_engine(|e| e.fading()) {
             announce(&app);
@@ -221,6 +247,8 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/moods", post(moods))
         .route("/api/lighting/discover", post(discover))
         .route("/api/lighting/blink", post(blink))
+        .route("/api/lighting/usb", get(usb_list))
+        .route("/api/lighting/usb/use", post(usb_use))
 }
 
 async fn set_config(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
@@ -399,6 +427,58 @@ async fn blink(State(app): State<Shared>, Json(body): Json<Value>) -> axum::resp
     }
     announce(&app);
     Json(snapshot()).into_response()
+}
+
+/// The USB adapters on this computer and the one in use now.
+async fn usb_list() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let adapters = crate::util::blocking(usb::find).await.unwrap_or_default();
+    let current = with_engine(|e| {
+        let c = e.config();
+        (c.protocol == Protocol::Usb).then(|| json!({ "port": c.usb.port, "family": c.usb.family, "universe": c.usb.universe }))
+    });
+    Json(json!({ "adapters": adapters, "current": current })).into_response()
+}
+
+/// Sends the lights through a USB adapter: `{port, family?, universe?}`. The port must be one the
+/// system lists; the family is the one recognised unless it is given (Advanced).
+async fn usb_use(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    let Some(port) = body.get("port").and_then(Value::as_str).map(str::to_string) else { return bad_request("Say which adapter.") };
+    let listed = {
+        let p = port.clone();
+        crate::util::blocking(move || usb::is_listed(&p)).await.unwrap_or(false)
+    };
+    if !listed {
+        return bad_request("That adapter isn't plugged in any more. Look again.");
+    }
+    let found = {
+        let p = port.clone();
+        crate::util::blocking(move || usb::find().into_iter().find(|a| a.port == p)).await.ok().flatten()
+    };
+    let family = match body.get("family").and_then(Value::as_str) {
+        Some("open") => kairo_lighting::usb::Family::Open,
+        Some("pro") => kairo_lighting::usb::Family::Pro,
+        Some(_) => return bad_request("Kairo knows two kinds of adapter: open and pro."),
+        None => match found {
+            Some(a) => a.family,
+            None => return bad_request("Kairo doesn't recognise that adapter. Choose its kind under Advanced."),
+        },
+    };
+    let universe = match body.get("universe") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_u64().and_then(|n| u16::try_from(n).ok()) {
+            Some(n) => Some(n),
+            None => return bad_request("The universe isn't a number Kairo can use."),
+        },
+    };
+    let mut cfg = with_engine(|e| e.config().clone());
+    cfg.protocol = Protocol::Usb;
+    cfg.usb.port = port;
+    cfg.usb.family = family;
+    if let Some(u) = universe {
+        cfg.usb.universe = u;
+    }
+    keep(&app, cfg).await
 }
 
 async fn blackout(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {

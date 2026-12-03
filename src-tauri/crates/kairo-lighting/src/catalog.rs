@@ -2,8 +2,8 @@
 //!
 //! A kind is a fixture kind plus, for a moving head, a channel profile. The page shows `name`,
 //! `blurb` and `icon`; nothing here needs the words "channel" or "DMX" to be understood.
-//! Output kinds are a list so another way to reach the lights (a USB dongle, console cues) can be
-//! added later without touching the setup flow; only network output exists today.
+//! Output kinds are a list so another way to reach the lights can be added without touching the setup flow:
+//! a network box (Art-Net, sACN) or a USB adapter.
 
 use serde::Serialize;
 
@@ -95,6 +95,7 @@ pub struct OutputKind {
 const OUTPUTS: &[OutputKind] = &[
     OutputKind { id: "artnet", name: "Network box", blurb: "A lighting box on your network (Art-Net).", available: true },
     OutputKind { id: "sacn", name: "Network box, sACN", blurb: "A lighting box that listens for sACN.", available: true },
+    OutputKind { id: "usb", name: "USB adapter", blurb: "A small box that plugs into this computer and into the lights' cable.", available: true },
 ];
 
 pub fn outputs() -> &'static [OutputKind] {
@@ -106,6 +107,7 @@ impl OutputKind {
         match id {
             "artnet" => Some(Protocol::Artnet),
             "sacn" => Some(Protocol::Sacn),
+            "usb" => Some(Protocol::Usb),
             _ => None,
         }
     }
@@ -149,7 +151,8 @@ mod tests {
     #[test]
     fn output_kinds_map_to_protocols() {
         assert_eq!(OutputKind::protocol("sacn"), Some(Protocol::Sacn));
-        assert_eq!(OutputKind::protocol("usb"), None);
+        assert_eq!(OutputKind::protocol("usb"), Some(Protocol::Usb));
+        assert_eq!(OutputKind::protocol("midi"), None);
         assert!(outputs().iter().all(|o| o.available && OutputKind::protocol(o.id).is_some()));
     }
 }

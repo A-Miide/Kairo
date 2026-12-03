@@ -75,8 +75,42 @@ one light's own channels alone, on its universe, for six seconds, and nothing el
 - **Blink.** A light found through RDM is blinked with RDM's identify (on, then off by itself after eight
   seconds). Any other light blinks by its own channels (full white; a head's shutter opens).
 - **sACN** has no discovery. It is only an output choice, under Advanced.
-- **Output kinds** are a short list (`catalog::outputs`) so USB DMX dongles and console cues (MIDI, OSC) can be added
-  later without changing the steps. Only network output exists now.
+- **Output kinds** are a short list (`catalog::outputs`): network boxes (Art-Net, sACN) and USB adapters (below).
+
+### USB DMX adapters
+
+For churches whose desk and lights are on a DMX cable only: a small USB adapter on this computer
+sends the lights. Output kind **USB adapter** (`protocol: "usb"`; `Config.usb` holds `port`, `family` and the one
+`universe` it sends). Code: `kairo-lighting/src/usb.rs` (recognising adapters, the bytes of each family; no
+serial port) and `kairo-server/src/lighting_usb.rs` (the port, the output logic, a `Link` trait the tests fake).
+
+- **Finding.** The Find step lists serial ports with their USB ids (`GET /api/lighting/usb`) and shows
+  "USB DMX adapter found" for a recognised one; *Use it* (`POST /api/lighting/usb/use`) makes it the output.
+  The port named must be one the system lists, and the family is the recognised one unless Advanced sets it.
+  An adapter can't list the lights behind it: lights are added from the picker and told apart with *Blink*
+  (Practice still sends a blink, alone, so it reaches an adapter too).
+- **Open type** (a plain serial chip): 250000 baud, 8 data bits, 2 stop bits. Kairo holds the line low for
+  120 microseconds (the break), releases it for 20, then writes the start code 0 and 512 levels. It has no
+  chip to repeat the frame, so Kairo sends all the time (every 33 ms) while this kind is in use.
+  It cannot receive.
+- **Pro type** (the adapter's own chip): framed messages, `0x7E`, label, length (low byte first), data,
+  `0xE7`. Label 6 sends a frame (start code 0, then the levels, at least 25 bytes of data). The adapter
+  repeats the last frame itself, so Kairo sends on a change and once a second. It can receive (step
+  "Learn from my desk" below: label 8 asks it to report, label 5 is the frame it reports).
+- **Recognising.** The common adapters share one chip maker's ids, so the product name decides: a name that says
+  Pro ("DMX USB PRO", "ultraDMX", "DMXking") is Pro; "OPEN DMX", or the bare FTDI serial chip's own name, is
+  Open; anything else is not offered. If an adapter is not recognised, nothing is offered and the output is not
+  chosen for it (the family can be set by hand under Advanced once a port is in use).
+- **One adapter, one universe.** Lights on another universe are not sent. A second port on a two-port model is
+  not used.
+- **Windows.** The adapter must show up as a COM port. Chip-maker drivers (the USB serial driver for the
+  adapter's chip) make it one; if it doesn't appear, install that driver and replug. The open type needs a
+  precise break; Windows timers are coarse, and the break is made by waiting in a tight loop, which has not
+  been tried there. If lights flicker with an open type on Windows, a pro type is the fix.
+- **macOS.** Both `/dev/tty.*` and `/dev/cu.*` names exist for one adapter; Kairo uses `cu`.
+  Recent macOS versions include the chip maker's driver.
+- **Linux.** Ports are listed without USB ids (the crate is built without `libudev`), so an adapter is not recognised
+  on Linux until that is added.
 
 ### Routes the guided setup uses
 
@@ -89,6 +123,8 @@ All checked by `Config::validate` before anything is kept.
 | `POST /api/lighting/moods` | Makes or remakes the five moods from the placed lights. Refused with no light placed. |
 | `POST /api/lighting/discover` | Scans (one at a time). Returns `{boxes: [{name, ip, universes, lists_lights, lights}]}`. |
 | `POST /api/lighting/blink` | `{fixture, on?}`. |
+| `GET /api/lighting/usb` | `{adapters: [{port, name, family}], current}`: USB adapters seen. |
+| `POST /api/lighting/usb/use` | `{port, family?, universe?}` sends the lights through that adapter. |
 
 ### What is not tested on real hardware
 
@@ -150,7 +186,7 @@ Saved: `settings.lighting` (the setup, looks, `sections` and `swatches`), `item.
 - A look is a full look (no tracking); effects are the two above, not a chase engine.
 - Section looks are the same for every song; a song's own slides can still call their own look.
 - Tested with a packet listener, a stand-in box and byte-exact unit tests, not with real lighting hardware (see "What is not tested on real hardware").
-- USB DMX dongles and console cues are not built; the output list is ready for them.
+- Console cues (MIDI, OSC) as an output kind are not built.
 - Moving heads have no aim-setting screen yet; the guided setup gives them a starting aim.
 
 The Lights tab (shown once Send lighting is on) opens the workspace; its top row is the live controls: each look as a button, Blackout and the master level.

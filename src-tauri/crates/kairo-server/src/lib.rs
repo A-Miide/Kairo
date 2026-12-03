@@ -67,6 +67,7 @@ mod video;
 mod ndi_runtime;
 mod lighting;
 mod lighting_discovery;
+mod lighting_usb;
 mod osc;
 mod guide;
 mod midi;
