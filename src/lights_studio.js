@@ -344,7 +344,13 @@
     const bar = el('div', 'ls-livebar');
     const sel = look();
     const isLive = !!sel && !st.blackout && st.scene === sel.id;
-    const go = button(isLive ? 'LIVE' : 'GO', 'ls-go' + (isLive ? ' on' : ''), () => { if (sel) L().go(sel.id); }, sel ? `Put “${sel.name}” on the lights` : 'Make a look first');
+    // GO puts the look up; while it is up the same button turns it off (Blackout under the hood).
+    const go = button(isLive ? 'OFF' : 'GO', 'ls-go' + (isLive ? ' on' : ''), async () => {
+      if (!sel) return;
+      if (isLive) { await L().blackout(true); return; }
+      if (st.blackout) await L().blackout(false);
+      L().go(sel.id);
+    }, !sel ? 'Make a look first' : isLive ? `Turn “${sel.name}” off` : `Put “${sel.name}” on the lights`);
     go.disabled = !sel;
     // The look GO will put up: pick it here (it is also the one open for editing).
     const pick = el('label', 'ls-pick');
@@ -365,7 +371,10 @@
     const pct = el('span', 'ls-pct', `${range.value}%`);
     range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => L().master(Number(range.value)), 40); });
     range.title = 'Master level';
-    bar.append(dark, range, pct);
+    const sun = el('span', 'ls-master-icon');
+    sun.title = 'Master level';
+    sun.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>';
+    bar.append(dark, sun, range, pct);
     return bar;
   }
 
@@ -493,7 +502,8 @@
     .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-radius: 16px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
     .ls-go { flex: none; min-width: 92px; padding: 12px 22px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
-    .ls-go.on { background: var(--green); }
+    .ls-go.on { background: transparent; box-shadow: inset 0 0 0 2px var(--green); color: var(--green); }
+    .ls-master-icon { display: inline-flex; color: var(--text-2); }
     .ls-pick { display: flex; align-items: center; gap: 8px; }
     .ls-pick .setting-input { min-width: 150px; max-width: 220px; }
     .ls-master { width: 110px; }
