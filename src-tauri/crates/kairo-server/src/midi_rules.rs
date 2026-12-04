@@ -170,11 +170,12 @@ pub enum MapFn {
     TriggerSlide,
     NextSlide,
     PreviousSlide,
+    NextSegment,
     TriggerMacro,
 }
 
 impl MapFn {
-    pub const ALL: [MapFn; 13] = [
+    pub const ALL: [MapFn; 14] = [
         MapFn::ClearAll,
         MapFn::ClearSlide,
         MapFn::ClearMedia,
@@ -187,6 +188,7 @@ impl MapFn {
         MapFn::TriggerSlide,
         MapFn::NextSlide,
         MapFn::PreviousSlide,
+        MapFn::NextSegment,
         MapFn::TriggerMacro,
     ];
 
@@ -205,6 +207,7 @@ impl MapFn {
             MapFn::TriggerSlide => "trigger-slide",
             MapFn::NextSlide => "slide-next",
             MapFn::PreviousSlide => "slide-prev",
+            MapFn::NextSegment => "segment-next",
             MapFn::TriggerMacro => "trigger-macro",
         }
     }
@@ -226,6 +229,7 @@ impl MapFn {
             MapFn::ClearBible => 111,
             MapFn::NextSlide => 112,
             MapFn::PreviousSlide => 113,
+            MapFn::NextSegment => 115,
             MapFn::ClearTimer => 114,
             MapFn::SelectPlaylist => 117,
             MapFn::SelectItem => 118,
@@ -411,7 +415,7 @@ mod tests {
         let ids: Vec<&str> = MapFn::ALL.iter().map(|f| f.id()).collect();
         assert_eq!(
             ids,
-            ["clear-all", "clear-slide", "clear-media", "clear-bible", "overlays-off", "clear-timer", "audio-stop", "select-playlist", "select-item", "trigger-slide", "slide-next", "slide-prev", "trigger-macro"]
+            ["clear-all", "clear-slide", "clear-media", "clear-bible", "overlays-off", "clear-timer", "audio-stop", "select-playlist", "select-item", "trigger-slide", "slide-next", "slide-prev", "segment-next", "trigger-macro"]
         );
         let mut notes: Vec<u8> = MapFn::ALL.iter().map(|f| f.default_note()).collect();
         notes.sort_unstable();

@@ -220,6 +220,11 @@ const REMOTE_ACTIONS = [
   { id: 'listen-stop',  label: 'Stop Listening',  run: () => { if (isListening) document.getElementById('listen-btn')?.click(); } },
   { id: 'slide-next',   label: 'Next slide',      run: () => window.KairoService?.advanceLiveSlide?.(1, { direct: true }) },
   { id: 'slide-prev',   label: 'Previous slide',  run: () => window.KairoService?.advanceLiveSlide?.(-1, { direct: true }) },
+  // The order of service: the segment after the live one starts (with its cue and lights); at the last one, the service finishes.
+  { id: 'segment-next', label: 'Order of service: next segment', run: async () => {
+      const r = await window.KairoService?.planNext?.();
+      if (r && !r.ok) window.kairoProblem?.(r.error || 'The next segment did not start.', 'segment-next');
+    } },
   { id: 'audio-play',     label: 'Audio: play',            run: () => window.KairoAudioLane?.play() },
   { id: 'audio-pause',    label: 'Audio: pause',           run: () => window.KairoAudioLane?.pause() },
   { id: 'audio-stop',     label: 'Audio: stop',            run: () => window.KairoAudioLane?.stop({ fade: false }) },

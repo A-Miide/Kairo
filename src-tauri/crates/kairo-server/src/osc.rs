@@ -25,6 +25,7 @@ pub const ACTIONS: &[&str] = &[
     "listen-stop",
     "slide-next",
     "slide-prev",
+    "segment-next",
     "range-next",
     "range-end",
     "output-back",

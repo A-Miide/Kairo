@@ -12,7 +12,7 @@
   const MAP = [
     ['clear-all', 'Clear all', 100], ['clear-slide', 'Clear slide', 101], ['clear-media', 'Clear media', 102],
     ['overlays-off', 'Overlays off', 104], ['audio-stop', 'Stop audio', 106], ['clear-bible', 'Clear Bible', 111],
-    ['slide-next', 'Next slide', 112], ['slide-prev', 'Previous slide', 113], ['clear-timer', 'Clear timer', 114],
+    ['slide-next', 'Next slide', 112], ['slide-prev', 'Previous slide', 113], ['clear-timer', 'Clear timer', 114], ['segment-next', 'Next segment', 115],
     ['select-playlist', 'Choose playlist (number)', 117], ['select-item', 'Choose item (number)', 118],
     ['trigger-slide', 'Put up slide (number)', 119], ['trigger-macro', 'Run macro (number)', 127],
   ];

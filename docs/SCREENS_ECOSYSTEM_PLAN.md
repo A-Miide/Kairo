@@ -194,7 +194,7 @@ and 5 need real hardware and a second PC.
   breaks the steps that call it by the old name; they say so when they run.
 - Settings → Integrations lists every cue's address next to the fixed ones.
 - `column-1` to `column-9` and Alt+1 to 9 still call cues by position.
-- Not yet: next-segment action, server-side MIDI when no page is open.
+- Not yet: server-side MIDI when no page is open.
 
 ### Phase 3, slice 4: what is built (a MIDI note starts a cue)
 
@@ -207,7 +207,17 @@ and 5 need real hardware and a second PC.
 - Kairo only opens the MIDI input while something needs it: a cue with a note, the note map, markers, a mapped fader, or a Learn.
 - Checked: the matching rule (Rust tests), the saved note and the Learn flow on screen with a stand-in server answer. Not checked:
   a real MIDI device and the rebuilt server running together.
-- Not yet: next-segment action, server-side MIDI send when no page is open, Alt+N calling a cue's lights.
+- Not yet: server-side MIDI send when no page is open, Alt+N calling a cue's lights.
+
+### Phase 3, slice 5: what is built (next segment)
+
+- One action, `segment-next` ("Order of service: next segment"), does what the Next button in the service strip does: the segment
+  after the live one starts, with its cue and lights, and the one before is finished with its real length recorded. At the last
+  segment the service finishes. With nothing running or left it says so.
+- It is in the page's action list, so a **macro** step can use it; **OSC** `/kairo/segment-next`; and the **MIDI note map** has
+  "Next segment" on note 115 (move it in Settings → Integrations → MIDI like the others).
+- There is no "previous segment": the plan has no meaning for going back to a segment already marked done.
+- Not yet: server-side MIDI send when no page is open, Alt+N calling a cue's lights.
 
 ### What happens to what was built this week
 
