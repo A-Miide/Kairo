@@ -182,7 +182,7 @@ and 5 need real hardware and a second PC.
 - Screen shapes and the Preview/Program pair are drawn about twice as large (shapes 200 px high, to scale).
 - A dock across the top of the middle has one tile per screen (name, kind, on air or off, layers); a tile picks that screen, and the
   strip stays in view while the rest scrolls.
-- Not yet: Alt+N calling a cue's lights (calling by name is slice 3).
+
 
 ### Phase 3, slice 3: what is built (cues by name)
 
@@ -206,7 +206,6 @@ and 5 need real hardware and a second PC.
 - Kairo only opens the MIDI input while something needs it: a cue with a note, the note map, markers, a mapped fader, or a Learn.
 - Checked: the matching rule (Rust tests), the saved note and the Learn flow on screen with a stand-in server answer. Not checked:
   a real MIDI device and the rebuilt server running together.
-- Not yet: Alt+N calling a cue's lights.
 
 ### Phase 3, slice 5: what is built (next segment)
 
@@ -225,7 +224,18 @@ and 5 need real hardware and a second PC.
   macro or a MIDI note still sends it from the page, as before.
 - A MIDI cue that was deleted, or a failed send (no output chosen, device gone), is logged and shown as a problem line in any open window.
 - **Sound** still plays in the page (the audio lane is a page player), so with no window open the cue's lights and MIDI go out and its sound does not.
-- Not yet: Alt+N calling a cue's lights, sound with no window open.
+- Not yet: sound with no window open.
+
+### Phase 3, slice 7: what is built (Director Layouts do the whole cue)
+
+- While "Use these as my Layouts" is on, a Layout the Director sends (Alt+1 to 9 stages one in Preview; Space or Send puts it up;
+  choosing one in Settings) is a cue, so it now also does the rest of the cue: lights, MIDI, sound, clips and per-screen switches.
+  Before, only the layers went up.
+- The cue's own GO, segment start, OSC, macros and MIDI notes already did everything; a guard stops the Director's report that
+  a Layout was sent from firing the cue a second time. Checked with a stand-in Director: lights once from the Director's send,
+  once from the cue's own fire, none when the cues are not the Layouts.
+- Alt+N itself still only stages the Layout in Preview; nothing goes out until it is sent.
+- Still open: retiring Layouts once a real service has run on cues.
 
 ### What happens to what was built this week
 

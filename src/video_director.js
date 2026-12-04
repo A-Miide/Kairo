@@ -815,6 +815,7 @@
     }
     applyScreenTheme(look.themeId || null);
     D.lookSent = true;   // Preview keeps holding the layout: it now matches the Output
+    window.KairoShow?.layoutSent?.(look.id);   // a Layout that is a cue also does the rest of the cue (lights, MIDI, sound)
   }
   // ── The default Layout (Settings → Director mode) ────────────────────────
   // Director mode starts from one Layout that every verse, slide and media item on the outputs with video

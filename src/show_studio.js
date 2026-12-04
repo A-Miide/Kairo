@@ -83,19 +83,20 @@
     });
   }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
-  function fire(c, layersOnly) {
+  let firing = false;   // the cue's own Layout is being put up: the Director's "a Layout was sent" must not fire the cue again
+  function fire(c, layersOnly, layersDone) {
     if (!c) return;
     const msgs = [];
     const plan = G.columnPlan(c);
     // Clips go straight to the screens; words, overlays and the camera go through the Director.
     const throughDirector = G.ROW_IDS.some(r => c.cells[r] && !(G.CLIP_ROWS.includes(r) && ['file', 'picture'].includes(c.cells[r].kind)) && !(r === 'motion'));
     if (Object.keys(plan.clips).length) sendClips(plan.clips);
-    if (throughDirector) {
+    if (throughDirector && !layersDone) {
       const d = window.KairoVideoDirector;
       const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
       if (!d || !d.isShown()) msgs.push('Turn on Director mode to put the layers on the screens.');
       else if (!onFile) msgs.push('This cue is not one of your Layouts yet. Turn on “Use these as my Layouts”.');
-      else d.useLayout(c.id);
+      else { firing = true; try { d.useLayout(c.id); } finally { firing = false; } }
     }
     if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
@@ -107,6 +108,13 @@
     firedId = c.id;
     note = msgs.join(' ');
     render();
+  }
+  // The Director sent a Layout (Alt+1 to 9 stages one, Space or Send puts it up). While the cues are the Layouts, a Layout that is a
+  // cue also does the rest of the cue: lights, MIDI, sound, clips, per-screen switches. Its layers are already up.
+  function layoutSent(id) {
+    if (firing || !settings.clipGridOn) return;
+    const c = cues().columns.find(x => x.id === id);
+    if (c) fire(c, false, true);
   }
   // From the order of service or a trigger: the layers of a column by its id.
   // The cues as they are now: the tab's own copy while it is open, otherwise the saved settings, read each time (a call that
@@ -784,5 +792,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoShow = { open, close, fireById, fireAt, fireByName, cueActions, isOpen: () => !!overlay };
+  window.KairoShow = { open, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();
