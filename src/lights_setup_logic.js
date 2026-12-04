@@ -113,6 +113,50 @@
     return d ? { x: unit(place.x + d[0]), y: unit(place.y + d[1]) } : null;
   }
 
+  // ── Stage views ──
+  // A light sits at x (left to right), y (back to front) and z (floor to ceiling), each 0 to 1. Each view shows two of them;
+  // "all" shows the three together, drawn from a corner, and only picks.
+  const VIEWS = ['top', 'front', 'side', 'all'];
+  const VIEW_LABEL = { top: 'Top', front: 'Front', side: 'Side', all: 'All' };
+  const VIEW_EDGES = {
+    top: { t: 'Back of stage', b: 'Audience' },
+    front: { t: 'High', b: 'Floor', l: 'Left', r: 'Right' },
+    side: { t: 'High', b: 'Floor', l: 'Back of stage', r: 'Audience' },
+    all: {},
+  };
+  const HUNG = 0.7;
+  const heightOf = (f) => (Number.isFinite(f.z) ? unit(f.z) : HUNG);
+  const canMoveIn = (view) => view !== 'all';
+  // Where a light is drawn in a view: u across, v down, both 0 to 1. `depth` orders the "all" view, larger is nearer.
+  function project(view, f) {
+    const x = unit(f.x), y = unit(f.y), z = heightOf(f);
+    if (view === 'front') return { u: x, v: 1 - z, depth: y };
+    if (view === 'side') return { u: y, v: 1 - z, depth: x };
+    if (view === 'all') return { u: 0.5 + (x - y) * 0.42, v: 0.5 + (x + y) * 0.17 - z * 0.45, depth: x + y };
+    return { u: x, v: y, depth: z };
+  }
+  // A place in a view's picture → the light's own fields that it sets (the third one stays). Nothing in "all".
+  function unproject(view, u, v) {
+    if (view === 'top') return { x: unit(u), y: unit(v) };
+    if (view === 'front') return { x: unit(u), z: unit(1 - v) };
+    if (view === 'side') return { y: unit(u), z: unit(1 - v) };
+    return null;
+  }
+  function nudgeIn(view, f, key) {
+    const d = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[key];
+    if (!d || !canMoveIn(view)) return null;
+    const p = project(view, f);
+    return unproject(view, p.u + d[0], p.v + d[1]);
+  }
+  // A pointer over the stage box in a view → the fields to set on a light dropped there, or null outside it.
+  function placeIn(view, rect, clientX, clientY) {
+    const at = placeFromPoint(rect, clientX, clientY);
+    return at && canMoveIn(view) ? unproject(view, at.x, at.y) : null;
+  }
+  // The "all" view's floor and each light's line down to it, in picture fractions.
+  const floorCorners = () => [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => { const p = project('all', { x, y, z: 0 }); return [p.u, p.v]; });
+  function dropLine(f) { const a = project('all', f), b = project('all', Object.assign({}, f, { z: 0 })); return [[a.u, a.v], [b.u, b.v]]; }
+
   // What a scan found, in a line or two. `boxes` is the server's answer.
   function scanWords(boxes) {
     if (!boxes.length) return { tone: 'none', text: 'No lighting boxes answered. Add your lights by hand below.' };
@@ -199,7 +243,7 @@
   // How long one trip round a chase takes, in seconds.
   const chaseLength = (chase) => chase.steps.reduce((t, x) => t + (Number(x.hold) || 0) + (Number(x.fade) || 0), 0);
 
-  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, scanWords, boxUniverse, foundName, isAdded };
+  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -215,3 +215,64 @@ test('the slide words settings have defaults and a port stays in range', () => {
   assert.equal(L.port(99999), 65535);
   assert.equal(L.port('8000'), 8000);
 });
+
+test('each stage view shows two of a light’s three places, and all of them together', () => {
+  const f = { x: 0.2, y: 0.8, z: 0.6 };
+  assert.deepEqual(L.project('top', f), { u: 0.2, v: 0.8, depth: 0.6 });
+  assert.equal(L.project('front', f).u, 0.2);
+  assert.ok(Math.abs(L.project('front', f).v - 0.4) < 1e-9);
+  assert.equal(L.project('side', f).u, 0.8);
+  assert.ok(Math.abs(L.project('side', f).v - 0.4) < 1e-9);
+  const a = L.project('all', f);
+  assert.ok(a.u >= 0 && a.u <= 1 && a.v >= 0 && a.v <= 1);
+  assert.equal(L.project('top', { x: 0.5, y: 0.5 }).depth, L.heightOf({}));
+});
+
+test('a place in a view sets only the fields that view shows; "all" sets nothing', () => {
+  assert.deepEqual(L.unproject('top', 0.3, 0.9), { x: 0.3, y: 0.9 });
+  const front = L.unproject('front', 0.3, 0.25);
+  assert.equal(front.x, 0.3); assert.ok(Math.abs(front.z - 0.75) < 1e-9); assert.equal('y' in front, false);
+  const side = L.unproject('side', 0.4, 0.5);
+  assert.equal(side.y, 0.4); assert.equal(side.z, 0.5); assert.equal('x' in side, false);
+  assert.equal(L.unproject('all', 0.5, 0.5), null);
+  assert.deepEqual(L.unproject('top', 2, -1), { x: 1, y: 0 });
+});
+
+test('moving in a view and drawing it again agree', () => {
+  for (const view of ['top', 'front', 'side']) {
+    const f = { x: 0.3, y: 0.6, z: 0.4 };
+    const p = L.project(view, f);
+    const back = Object.assign({}, f, L.unproject(view, p.u, p.v));
+    assert.ok(Math.abs(back.x - f.x) < 1e-9 && Math.abs(back.y - f.y) < 1e-9 && Math.abs(back.z - f.z) < 1e-9, view);
+  }
+});
+
+test('arrow keys move a light along the view’s own axes, and not at all in the all view', () => {
+  const f = { x: 0.5, y: 0.5, z: 0.5 };
+  assert.ok(L.nudgeIn('top', f, 'ArrowRight').x > 0.5);
+  assert.ok(L.nudgeIn('front', f, 'ArrowUp').z > 0.5);
+  assert.ok(L.nudgeIn('side', f, 'ArrowRight').y > 0.5);
+  assert.equal(L.nudgeIn('all', f, 'ArrowLeft'), null);
+  assert.equal(L.nudgeIn('top', f, 'a'), null);
+  assert.deepEqual(L.nudgeIn('top', f, 'ArrowLeft'), L.nudge(f, 'ArrowLeft'));
+});
+
+test('dropping a light on a view picture uses that view; outside it, or in all, is nothing', () => {
+  const rect = { left: 0, top: 0, width: 200, height: 100 };
+  assert.deepEqual(L.placeIn('top', rect, 100, 50), { x: 0.5, y: 0.5 });
+  assert.deepEqual(L.placeIn('front', rect, 100, 25), { x: 0.5, z: 0.75 });
+  assert.equal(L.placeIn('front', rect, 300, 50), null);
+  assert.equal(L.placeIn('all', rect, 100, 50), null);
+});
+
+test('the all view keeps every light inside the picture, with a floor and a line down from each light', () => {
+  for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) {
+    const p = L.project('all', { x, y, z });
+    assert.ok(p.u >= 0 && p.u <= 1 && p.v >= 0 && p.v <= 1, `${x},${y},${z}`);
+  }
+  assert.equal(L.floorCorners().length, 4);
+  const [top, floor] = L.dropLine({ x: 0.4, y: 0.4, z: 0.8 });
+  assert.equal(top[0], floor[0]);
+  assert.ok(top[1] < floor[1]);
+  assert.deepEqual(L.VIEWS, ['top', 'front', 'side', 'all']);
+});

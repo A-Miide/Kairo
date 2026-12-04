@@ -648,6 +648,18 @@
     return wrap;
   }
 
+  // One control on its own, for the Lights workspace's Controls section. Its heading is the panel's title.
+  const CONTROL_BLOCKS = { faders: slidersBlock, chases: chasesBlock, follow: followBlock, pulse: pulseBlock, desk: deskBlock };
+  function controlView(kind, again) {
+    redraw = again;
+    const root = el('div', 'lsu-add');
+    const block = CONTROL_BLOCKS[kind]();
+    if (block.firstChild && block.firstChild.classList.contains('lsu-sub')) block.firstChild.remove();
+    root.appendChild(block);
+    if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
+    return root;
+  }
+
   // ── Try in practice ──
   function practiceStep() {
     const st = L().status();
@@ -912,6 +924,7 @@
     .lsu-addr { display: grid; grid-template-columns: minmax(100px, 1fr) 90px 110px 70px; gap: 8px; align-items: center; padding: 4px 0; }
     .lsu-addr .setting-input { width: 100%; min-width: 0; }
     .lsu-addr.lsu-cols { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
+    .lsu-add .lsu-sub { }
     .lsu-add { display: flex; flex-direction: column; gap: 12px; }
     .lsu-drop { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px; border: 1.5px dashed var(--border-md); border-radius: 10px; text-align: center; }
     .lsu-drop.over { border-color: var(--brand); background: var(--bg-hover); }
@@ -946,5 +959,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLightsSetup = { view, addView, rescan: () => { scan = null; }, go: (id) => { step = id; } };
+  window.KairoLightsSetup = { view, addView, controlView, rescan: () => { scan = null; }, go: (id) => { step = id; } };
 })();
