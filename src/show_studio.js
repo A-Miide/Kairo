@@ -70,6 +70,18 @@
     if (i < 0) msgs.push('The track this cue plays is not in the audio library.');
     else lane.play(i);
   }
+  // A cue's per-screen switches: only a layer that really changes is written, so the settings are not rewritten on every GO.
+  // Like turning the layer on or off by hand in Settings → Outputs, the screen keeps it until another cue or the operator changes it.
+  function applyScreenLayers(screens, msgs) {
+    const list = S() ? S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null) : [];
+    Object.keys(screens).forEach((id) => {
+      const sc = list.find(x => x.id === id);
+      if (!sc) { msgs.push('A screen this cue sets is no longer in the room.'); return; }
+      Object.keys(screens[id].layers).forEach((k) => {
+        if (sc.shows.layers[k] !== screens[id].layers[k]) setOutputLayer(id, k, screens[id].layers[k]);
+      });
+    });
+  }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   function fire(c, layersOnly) {
     if (!c) return;
@@ -85,6 +97,7 @@
       else if (!onFile) msgs.push('This cue is not one of your Layouts yet. Turn on “Use these as my Layouts”.');
       else d.useLayout(c.id);
     }
+    if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
     if (!layersOnly && c.light && window.KairoLighting) window.KairoLighting.go(c.light);
     // The cue's MIDI and sound go from here whoever fired it (the tab, a segment, OSC, a macro); only the lights are the server's
@@ -211,7 +224,7 @@
     const w = sc.size.width || 1920, h = sc.size.height || 1080;
     const box = el('div', 'ss-shape' + (onAir(sc) ? '' : ' off'));
     box.style.aspectRatio = `${w} / ${h}`;
-    box.style.width = `min(100%, ${Math.round(96 * w / h)}px)`;
+    box.style.width = `min(100%, ${Math.round(200 * w / h)}px)`;
     box.appendChild(el('span', 'ss-chip', S().layersText(sc)));
     card.append(head, box, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')), el('div', 'ss-dim', S().goesText(sc)));
     return card;
@@ -281,6 +294,12 @@
     return row;
   }
 
+  const layerName = (k) => { const l = S() && S().LAYERS.find(x => x.id === k); return l ? l.name : k; };
+  function screenCellText(set) {
+    if (!set) return '';
+    const on = Object.keys(set).filter(k => set[k]).map(layerName), off = Object.keys(set).filter(k => !set[k]).map(layerName);
+    return [on.length ? `On: ${on.join(', ')}` : '', off.length ? `Off: ${off.join(', ')}` : ''].filter(Boolean).join('. ');
+  }
   function gridView() {
     const wrap = el('div', 'ss-grid-wrap');
     if (!grid.columns.length) {
@@ -304,12 +323,48 @@
         table.appendChild(button(cellText(clip), 'ss-cell' + (clip ? ' full' : '') + (c.id === colId && cellRow === r.id ? ' sel' : ''), () => pickMoment(c.id, r.id), clip ? '' : 'Empty: leaves this layer as it was'));
       });
     });
+    // One row per screen: what the cue switches on or off on that screen. Empty leaves the screen as it is.
+    (screens || []).forEach(sc => {
+      table.appendChild(el('div', 'ss-rowname', sc.name));
+      grid.columns.forEach(c => {
+        const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null;
+        table.appendChild(button(screenCellText(set), 'ss-cell' + (set ? ' full' : '') + (c.id === colId && cellRow === 'screen:' + sc.id ? ' sel' : ''), () => pickMoment(c.id, 'screen:' + sc.id), set ? '' : 'Empty: leaves this screen as it is'));
+      });
+    });
     wrap.appendChild(table);
     if (note) wrap.appendChild(el('p', 'setting-hint ss-warn', note));
     return wrap;
   }
 
+  // One screen in one cue: each layer is left as it is, switched on, or switched off.
+  function screenCellEditor(c, id) {
+    const box = el('div', 'ss-edit');
+    const sc = (screens || []).find(x => x.id === id);
+    box.appendChild(el('div', 'ls-title ls-sub', sc ? sc.name : 'Screen'));
+    if (!sc) { box.appendChild(el('p', 'setting-hint', 'This screen is no longer in the room.')); return box; }
+    const cur = c.screens && c.screens[id] ? c.screens[id].layers : {};
+    const change = (k, v) => {
+      const layers = Object.assign({}, cur);
+      if (v === '') delete layers[k]; else layers[k] = v === 'on';
+      const next = Object.assign({}, c.screens); if (Object.keys(layers).length) next[id] = { layers }; else delete next[id];
+      grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { screens: next }) : x)) }));
+      persist(); render();
+    };
+    S().LAYERS.forEach((l) => {
+      const r = el('div', 'ls-row');
+      const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', `${l.name} on ${sc.name}`);
+      [['', 'Leave as it is'], ['on', 'On'], ['off', 'Off']].forEach(([v, t]) => sel.appendChild(new Option(t, v)));
+      sel.value = typeof cur[l.id] === 'boolean' ? (cur[l.id] ? 'on' : 'off') : '';
+      sel.addEventListener('change', () => change(l.id, sel.value));
+      r.append(el('span', 'ls-label', l.name), sel);
+      box.appendChild(r);
+    });
+    box.appendChild(el('p', 'setting-hint', 'When this cue goes to Program, the screen keeps these switches until another cue or you change them.'));
+    return box;
+  }
+
   function cellEditor(c, row) {
+    if (row.startsWith('screen:')) return screenCellEditor(c, row.slice(7));
     const box = el('div', 'ss-edit');
     const name = G.ROWS.find(r => r.id === row).name;
     box.appendChild(el('div', 'ls-title ls-sub', name));
@@ -453,7 +508,7 @@
     if (!lane || !lane.tracks.length) box.appendChild(el('p', 'setting-hint', 'Add music in the audio lane (Media tab), then pick a track here.'));
     box.appendChild(startsWith(c));
     if (cellRow) box.appendChild(cellEditor(c, cellRow));
-    else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this cue does on that layer.'));
+    else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this cue does on that layer or screen.'));
     return box;
   }
 
@@ -625,7 +680,7 @@
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 260px; }
+    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 480px; }
     .ss-mon { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
     .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
@@ -639,7 +694,7 @@
     .ss-embed .outputs-detail-header { margin: 0; }
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-group { padding: 8px 10px 2px; font-size: 11px; color: var(--text-3); }
-    .ss-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 440px; }
+    .ss-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; }
     .ss-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
     .ss-card:hover { background: var(--bg-hover); }
     .ss-card.sel { border-color: var(--border-md); background: var(--bg-hover); }

@@ -171,6 +171,17 @@ and 5 need real hardware and a second PC.
   next-segment action; the cue's MIDI sent from the server when no page is open; Alt+N and the Director's Layouts calling the cue's
   lights; retiring Layouts after a real service.
 
+### Phase 3, slice 2: what is built (per-screen looks)
+
+- A cue can name single screens (`screens: { <screen id>: { layers: { bible, slide, timer, media, overlay, message, video } } }`).
+  Each layer is on, off, or not set. A screen not named, or a layer not set, is left as it is, the same rule an empty cell follows.
+- Firing writes only the layers that really change, through the same call as the Outputs settings, so the screen keeps them until
+  another cue or the operator changes them. They are not put back when Director mode ends.
+- The Screens tab grid has a row per screen under the layer rows. Picking a cell opens that screen's seven switches in the cue's
+  settings. A screen that was removed is said so, not dropped silently.
+- Screen shapes and the Preview/Program pair are drawn about twice as large (shapes 200 px high, to scale).
+- Not yet: calling cues by name, next-segment action, server-side MIDI, Alt+N calling a cue's lights.
+
 ### What happens to what was built this week
 
 - **Clip grid model** (`clip_grid_logic.js`) becomes the looks grid: rows (layers) stay, columns become looks, and the

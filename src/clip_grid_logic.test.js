@@ -195,3 +195,16 @@ test('a Layout converted to a cue has no MIDI and no sound, and the round trip s
 test('a new cue is named Cue and its number', () => {
   assert.equal(G.newColumn(G.normalize(null), '').columns[0].name, 'Cue 1');
 });
+
+test('a cue keeps per-screen layer switches; unnamed screens and unset layers are left as they are', () => {
+  const grid = G.normalize({ columns: [{ id: 'a', name: 'Worship', screens: {
+    'display-2': { layers: { bible: false, video: true, slide: 'yes', nonsense: true } },
+    'monitor-1': { layers: {} },
+    'ndi-1': 'x',
+    '': { layers: { bible: true } },
+  } }] });
+  assert.deepEqual(grid.columns[0].screens, { 'display-2': { layers: { bible: false, video: true } } });
+  assert.deepEqual(G.columnPlan(grid.columns[0]).screens, { 'display-2': { layers: { bible: false, video: true } } });
+  assert.deepEqual(G.normalize({ columns: [{ id: 'b', screens: 5 }] }).columns[0].screens, {});
+  assert.deepEqual(G.fromLayouts([{ id: 'l1', name: 'x', layers: {} }]).columns[0].screens, {});
+});

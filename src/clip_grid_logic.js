@@ -64,6 +64,22 @@
     return null;
   }
 
+  // What a cue says about single screens: for each screen id, the layers it switches on or off when the cue fires.
+  // A screen that is not named, or a layer that is not set, is left as it is (the same rule an empty cell follows).
+  const SCREEN_LAYERS = ['bible', 'slide', 'timer', 'media', 'overlay', 'message', 'video'];
+  function cleanScreens(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    Object.keys(raw).slice(0, 40).forEach((id) => {
+      const l = raw[id] && raw[id].layers;
+      if (!id || id.length > 80 || !l || typeof l !== 'object') return;
+      const layers = {};
+      SCREEN_LAYERS.forEach(k => { if (typeof l[k] === 'boolean') layers[k] = l[k]; });
+      if (Object.keys(layers).length) out[id] = { layers };
+    });
+    return out;
+  }
+
   // Anything stored (or nothing) → a grid that is safe to draw and fire.
   function normalize(raw) {
     const g = raw && typeof raw === 'object' ? raw : {};
@@ -75,7 +91,7 @@
       seen.add(id);
       const cells = {};
       ROW_IDS.forEach(r => { const clip = cleanClip(r, c.cells && c.cells[r]); if (clip) cells[r] = clip; });
-      columns.push({ id, name: tidy(c.name, 'Cue'), themeId: str(c.themeId), light: str(c.light), midiCue: str(c.midiCue), sound: cleanSound(c.sound), cells });
+      columns.push({ id, name: tidy(c.name, 'Cue'), themeId: str(c.themeId), light: str(c.light), midiCue: str(c.midiCue), sound: cleanSound(c.sound), screens: cleanScreens(c.screens), cells });
     });
     const screens = [MAIN_SCREEN];
     (Array.isArray(g.screens) ? g.screens : []).forEach(s => {
@@ -93,7 +109,7 @@
     WORD_LAYERS.forEach(k => { layers[k] = !(l.layers && l.layers[k] === false); });
     cells.words = { kind: 'words', layers };
     if (Array.isArray(l.overlays)) cells.overlay = { kind: 'overlays', ids: l.overlays.filter(x => typeof x === 'string') };
-    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midiCue: null, sound: null, cells };
+    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midiCue: null, sound: null, screens: {}, cells };
   }
   const fromLayouts = (layouts) => normalize({ columns: (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l === 'object').map(columnFromLayout) });
 
@@ -118,7 +134,7 @@
 
   // Firing a whole column: the Layout-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
   function columnPlan(column) {
-    const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midiCue: column.midiCue || null, sound: column.sound || null, skipped: [] };
+    const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midiCue: column.midiCue || null, sound: column.sound || null, screens: cleanScreens(column.screens), skipped: [] };
     ROW_IDS.forEach(row => {
       const clip = column.cells[row];
       if (!clip) return;
@@ -174,7 +190,7 @@
   }
   const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { cleanSound, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { cleanSound, cleanScreens, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
