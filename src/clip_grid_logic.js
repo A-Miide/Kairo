@@ -1,0 +1,163 @@
+// KAIRO — the clip grid's rules, with no page in them so they can be tested in Node.
+//
+// A grid is columns (a moment in the service) by rows (a layer). A cell is a clip. Firing a column puts each
+// layer's clip up, calls the column's lights look and sends its MIDI; an empty cell leaves that layer as it was.
+// The saved Director Layouts (settings.directorLooks) convert to columns without losing anything, and a column
+// converts back to a Layout so the existing Director can still load it while both exist.
+// See docs/CLIP_GRID_AND_LED_SCREENS.md.
+
+(function (root) {
+  'use strict';
+
+  const ROWS = [
+    { id: 'background', name: 'Background' },
+    { id: 'motion', name: 'Motion' },
+    { id: 'words', name: 'Words' },
+    { id: 'overlay', name: 'Overlay' },
+  ];
+  const ROW_IDS = ROWS.map(r => r.id);
+  // Clips the Director can play today. The rest are kept in the grid and shown, and fire nothing until they are built.
+  const KINDS = ['off', 'input', 'words', 'overlays', 'file', 'picture', 'motion'];
+  const PLAYABLE = { background: ['off', 'input'], words: ['words'], overlay: ['overlays'] };
+  const WORD_LAYERS = ['bible', 'slide', 'media', 'timer'];
+  const MAX_COLUMNS = 64;
+  const NAME_MAX = 40;
+
+  const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
+  const tidy = (s, fallback) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) || fallback;
+  const str = (v) => (typeof v === 'string' && v ? v : null);
+
+  // A grid always has the one normal screen: the app's own outputs. A wall is added on purpose and is never assumed.
+  const MAIN_SCREEN = { id: 'main', name: 'Screens', kind: 'screen' };
+
+  function cleanClip(row, c) {
+    if (!c || typeof c !== 'object' || !KINDS.includes(c.kind)) return null;
+    if (row === 'words') {
+      if (c.kind !== 'words') return null;
+      const layers = {};
+      WORD_LAYERS.forEach(k => { layers[k] = !(c.layers && c.layers[k] === false); });
+      return { kind: 'words', layers };
+    }
+    if (row === 'overlay') {
+      if (c.kind !== 'overlays') return null;
+      return { kind: 'overlays', ids: Array.isArray(c.ids) ? c.ids.filter(x => typeof x === 'string') : null };
+    }
+    // background and motion rows
+    if (c.kind === 'off') return { kind: 'off' };
+    if (c.kind === 'input' && row === 'background') return { kind: 'input', videoId: c.videoId === undefined ? null : str(c.videoId) };
+    if ((c.kind === 'file' || c.kind === 'picture') && str(c.path)) return { kind: c.kind, path: c.path, loop: c.loop !== false };
+    if (c.kind === 'motion' && str(c.id)) return { kind: 'motion', id: c.id };
+    return null;
+  }
+
+  // Anything stored (or nothing) → a grid that is safe to draw and fire.
+  function normalize(raw) {
+    const g = raw && typeof raw === 'object' ? raw : {};
+    const seen = new Set();
+    const columns = [];
+    (Array.isArray(g.columns) ? g.columns : []).slice(0, MAX_COLUMNS).forEach((c) => {
+      if (!c || typeof c !== 'object') return;
+      const id = str(c.id) && !seen.has(c.id) ? c.id : uid('col');
+      seen.add(id);
+      const cells = {};
+      ROW_IDS.forEach(r => { const clip = cleanClip(r, c.cells && c.cells[r]); if (clip) cells[r] = clip; });
+      columns.push({ id, name: tidy(c.name, 'Moment'), themeId: str(c.themeId), light: str(c.light), midi: c.midi && typeof c.midi === 'object' ? c.midi : null, cells });
+    });
+    const screens = [MAIN_SCREEN];
+    (Array.isArray(g.screens) ? g.screens : []).forEach(s => {
+      if (s && s.kind === 'wall' && str(s.id) && s.id !== MAIN_SCREEN.id && !screens.some(x => x.id === s.id)) screens.push({ id: s.id, name: tidy(s.name, 'LED wall'), kind: 'wall' });
+    });
+    return { version: 1, rows: ROWS.map(r => Object.assign({}, r)), screens, columns };
+  }
+
+  // A saved Layout (id, name, videoId, layers {bible slide media timer video}, overlays, themeId) → a column.
+  // Everything the Layout set is kept: video on or off, each words layer, the overlays and the theme.
+  function columnFromLayout(l) {
+    const cells = {};
+    cells.background = l.layers && l.layers.video === false ? { kind: 'off' } : { kind: 'input', videoId: l.videoId === undefined ? null : str(l.videoId) };
+    const layers = {};
+    WORD_LAYERS.forEach(k => { layers[k] = !(l.layers && l.layers[k] === false); });
+    cells.words = { kind: 'words', layers };
+    if (Array.isArray(l.overlays)) cells.overlay = { kind: 'overlays', ids: l.overlays.filter(x => typeof x === 'string') };
+    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midi: null, cells };
+  }
+  const fromLayouts = (layouts) => normalize({ columns: (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l === 'object').map(columnFromLayout) });
+
+  // Layouts saved after the grid was made show up as new columns at the end; existing columns are left as they are.
+  function addNewLayouts(grid, layouts) {
+    const have = new Set(grid.columns.map(c => c.id));
+    const fresh = (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l.id === 'string' && !have.has(l.id));
+    return fresh.length ? normalize(Object.assign({}, grid, { columns: grid.columns.concat(fresh.map(columnFromLayout)) })) : grid;
+  }
+
+  // What one clip does to the screen, as a change to a Layout: null when the Director cannot play it yet.
+  function clipPatch(row, clip) {
+    if (!clip) return {};
+    if (row === 'background' && clip.kind === 'off') return { layers: { video: false } };
+    if (row === 'background' && clip.kind === 'input') return { videoId: clip.videoId, layers: { video: true } };
+    if (row === 'words' && clip.kind === 'words') return { layers: Object.assign({}, clip.layers) };
+    if (row === 'overlay' && clip.kind === 'overlays') return { overlays: clip.ids };
+    return null;
+  }
+  const canPlay = (row, clip) => !clip || (PLAYABLE[row] || []).includes(clip.kind);
+
+  // Firing a whole column: the Layout-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
+  function columnPlan(column) {
+    const plan = { patch: { layers: {} }, themeId: column.themeId || null, light: column.light || null, midi: column.midi || null, skipped: [] };
+    ROW_IDS.forEach(row => {
+      const clip = column.cells[row];
+      if (!clip) return;
+      const p = clipPatch(row, clip);
+      if (!p) { plan.skipped.push(row); return; }
+      if (p.videoId !== undefined) plan.patch.videoId = p.videoId;
+      if (p.overlays !== undefined) plan.patch.overlays = p.overlays;
+      Object.assign(plan.patch.layers, p.layers || {});
+    });
+    return plan;
+  }
+
+  // A column back to a full Layout, as the Director's loader wants it.
+  function toLayout(column) {
+    const { patch, themeId } = columnPlan(column);
+    const layers = {};
+    ['video', ...WORD_LAYERS].forEach(k => { layers[k] = patch.layers[k] !== false; });
+    return { id: column.id, name: column.name, videoId: patch.videoId === undefined ? null : patch.videoId, layers, overlays: patch.overlays === undefined ? null : patch.overlays, themeId };
+  }
+
+  // While the grid is the master, the Director's Layouts are these, in column order (so Alt+1 to 9, OSC and macros that
+  // load "Layout N" load column N).
+  const mirrorLayouts = (grid) => grid.columns.map(toLayout);
+
+  // The nth column (1 to 9) for Alt+number and OSC /kairo/column-N.
+  const columnAt = (grid, n) => (Number.isInteger(n) && n >= 1 ? grid.columns[n - 1] || null : null);
+
+  // The grid the app shows: the saved one, or the Layouts converted the first time; new Layouts are added as columns.
+  function gridFor(settings) {
+    const layouts = settings && settings.directorLooks;
+    if (settings && settings.clipGrid && typeof settings.clipGrid === 'object') return addNewLayouts(normalize(settings.clipGrid), layouts);
+    return fromLayouts(layouts);
+  }
+
+  // Adding things by hand.
+  function newColumn(grid, name) {
+    if (grid.columns.length >= MAX_COLUMNS) return grid;
+    return normalize(Object.assign({}, grid, { columns: grid.columns.concat([{ id: uid('col'), name: tidy(name, 'Moment ' + (grid.columns.length + 1)), cells: {} }]) }));
+  }
+  function setClip(grid, columnId, row, clip) {
+    if (!ROW_IDS.includes(row)) return grid;
+    return normalize(Object.assign({}, grid, { columns: grid.columns.map(c => {
+      if (c.id !== columnId) return c;
+      const cells = Object.assign({}, c.cells);
+      if (clip) cells[row] = clip; else delete cells[row];
+      return Object.assign({}, c, { cells });
+    }) }));
+  }
+  function addWall(grid, name) {
+    return normalize(Object.assign({}, grid, { screens: grid.screens.concat([{ id: uid('wall'), name: tidy(name, 'LED wall'), kind: 'wall' }]) }));
+  }
+  const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
+
+  const api = { ROWS, ROW_IDS, KINDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.KairoClipGridLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);

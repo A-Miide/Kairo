@@ -1786,6 +1786,7 @@
     send() { return vdAction('send', () => { if (!D.active) return false; if (D.ui.take && D.ui.take.disabled) return false; takeStaged(); return true; }); },
     fadeToBlack() { return vdAction('fade-to-black', () => { if (!D.active) return false; fadeToBlack(); return true; }); },
     useLayout(id) { return vdAction('use-layout', () => useLayout(id)); },
+    reloadLayouts() { if (D.looks) D.looks.reload(); },
     // A display went back to following the Director (Outputs): it takes the live Layout now.
     reapplyLayout() { return vdAction('reapply-layout', () => { if (!D.active || !D.looks || !D.liveLookId) return false; const l = D.looks.byId(D.liveLookId); if (!l) return false; applyLook(l); D.lookSnap = null; refresh(); return true; }); },
     undo() { return vdAction('undo', () => { if (!D.active || !D.last) return false; undo(); return true; }); },

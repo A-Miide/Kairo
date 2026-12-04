@@ -353,6 +353,7 @@ function handleServerMessage(msg) {
       window.KairoOverlayPanel?.setItems(msg.items);
       break;
 
+    case 'column-call': window.KairoShow?.fireById(msg.id, true); break;   // a segment started a moment: its layers go up (the server called the lights)
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
     case 'lighting-live': window.KairoLighting?.onLive(msg); break;
 

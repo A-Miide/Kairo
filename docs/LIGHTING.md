@@ -22,6 +22,7 @@ A look (a `scene`) is called by any of these. Each ends in the same call, `light
 | An order-of-service segment | The segment's Lights column. Called when it starts, by hand, Next or Auto-Start. |
 | A macro | The macro step "Lights: <look>" (Lights 1 to 9, blackout on and off). |
 | OSC or a control surface | `/kairo/light-1` … `/kairo/light-9`, `/kairo/blackout-on`, `/kairo/blackout-off`. |
+| A Show moment | `column-1` … `column-9` over OSC and as macro steps fire a moment from the Show tab: its layers and its lights look together. A segment can also name a moment; the server then calls the moment's look (see `docs/CLIP_GRID_AND_LED_SCREENS.md`). |
 | A lighting program | A look can also name a cue (page and name) in Lightkey. It is sent once, as an OSC message to UDP 21600 at `/live/<Page>/cue/<Cue>/activate` (Output sets the address, default this computer), when the look is called. |
 
 Things to know: lighting is off until turned on (Practice, below); a look fades every light from where it is,

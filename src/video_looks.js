@@ -525,6 +525,8 @@
     return {
       open, close, render, edit, editInStudio,
       all: () => looks,
+      // The Layouts were changed in settings by something else (the Show grid): read them again.
+      reload() { looks = normalize(settings.directorLooks) || looks; if (modal) render(); },
       byId,
       loadIndex(n) { const l = looks[n]; if (l) ctx.loadToPreview(l); return !!l; },
       isOpen: () => !!modal,

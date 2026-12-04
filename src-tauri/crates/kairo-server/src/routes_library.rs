@@ -282,12 +282,27 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
     let ids = body_or_empty(b)["orderedIds"].as_array().cloned().unwrap_or_default();
     Json(json!({ "ok": true, "segments": app.segments.reorder(&ids) }))
 }
+/// The lights look a Show-grid moment calls, from the saved grid.
+fn moment_light(grid: &Value, id: &str) -> Option<String> {
+    grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["light"].as_str().filter(|l| !l.is_empty()).map(str::to_string)
+}
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
-    // A segment with a lighting look calls it as it starts, whatever started it.
+    // A segment with a lighting look calls it as it starts, whatever started it. A segment that names a moment in
+    // the Show grid also tells the page to put that moment's layers up, and uses the moment's lights look unless
+    // the segment has its own.
     if r.get("error").is_none() {
-        if let Some(look) = app.segments.get(&id).and_then(|s| s["light"].as_str().map(str::to_string)).filter(|l| !l.is_empty()) {
+        let seg = app.segments.get(&id);
+        let text = |k: &str| seg.as_ref().and_then(|s| s[k].as_str()).filter(|v| !v.is_empty()).map(str::to_string);
+        let mut look = text("light");
+        if let Some(moment) = text("column") {
+            if look.is_none() {
+                look = app.settings.get("clipGrid").await.and_then(|g| moment_light(&g, &moment));
+            }
+            app.hub.broadcast(json!({ "type": "column-call", "id": moment }));
+        }
+        if let Some(look) = look {
             if let Err(e) = crate::lighting::call(&app, &look, None).await {
                 eprintln!("[Lighting] The segment's look wasn't called: {e}");
             }
@@ -518,6 +533,22 @@ async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, 
         }
         Some(crate::media::FolderFile::Downloading) => (StatusCode::ACCEPTED, Json(json!({ "ok": true, "downloading": true }))).into_response(),
         None => not_found("No such file"),
+    }
+}
+
+#[cfg(test)]
+mod moment_tests {
+    use super::moment_light;
+    use serde_json::json;
+
+    #[test]
+    fn a_moment_gives_its_lights_look_and_nothing_when_it_has_none_or_is_missing() {
+        let grid = json!({ "columns": [{ "id": "a", "light": "mood-worship" }, { "id": "b", "light": null }, { "id": "c", "light": "" }] });
+        assert_eq!(moment_light(&grid, "a").as_deref(), Some("mood-worship"));
+        assert_eq!(moment_light(&grid, "b"), None);
+        assert_eq!(moment_light(&grid, "c"), None);
+        assert_eq!(moment_light(&grid, "zzz"), None);
+        assert_eq!(moment_light(&json!({}), "a"), None);
     }
 }
 
