@@ -96,7 +96,8 @@ screen, so lyrics are never split across LED panels or a projector seam.
   (each output, what feeds it, whether it has signal, a test pattern button).
 - **Right: the picked screen**, its three questions as three groups: what it is (kind, size, shape), what it shows (the
   current look's cell for this screen), where it goes (the patch).
-- **Bottom: the looks strip** (the grid) and the same dock as Lights: GO, Blackout, master.
+- **Bottom: the looks strip** (the grid). No GO / Blackout / master dock (removed 3 Dec at the owner's request): Preview's
+  "Send to Program" fires the cue, and Blackout and master live in the Lights tab.
 - Two modes, **Live** and **Setup**, so volunteers do not see the patch bay during a service; the church can lock parts
   of the live view, but Next, Previous and Clear always work.
 
@@ -215,7 +216,6 @@ and 5 need real hardware and a second PC.
 - It is in the page's action list, so a **macro** step can use it; **OSC** `/kairo/segment-next`; and the **MIDI note map** has
   "Next segment" on note 115 (move it in Settings → Integrations → MIDI like the others).
 - There is no "previous segment": the plan has no meaning for going back to a segment already marked done.
-- Not yet: Alt+N calling a cue's lights.
 
 ### Phase 3, slice 6: what is built (server-side MIDI)
 

@@ -663,41 +663,6 @@
     return box;
   }
 
-  // The dock over the bottom of the grid, the same as the Lights workspace's: the cue GO fires, Blackout and the master level.
-  function dock() {
-    const Lt = window.KairoLighting;
-    const hasLights = !!(lights() && (lights().fixtures || []).length);
-    const st = hasLights && Lt.status ? Lt.status() : {};
-    const bar = el('div', 'ls-livebar');
-    const c = col();
-    const live = !!c && c.id === firedId;
-    const go = button('GO', 'ls-go' + (live ? ' on' : ''), () => fire(c), c ? `Send “${c.name}” to Program` : 'Make a cue first');
-    go.disabled = !c;
-    const pick = el('label', 'ls-pick');
-    const dd = el('select', 'setting-input'); dd.setAttribute('aria-label', 'Cue');
-    grid.columns.forEach(x => dd.appendChild(new Option(x.name + (x.id === firedId ? '  ·  live' : ''), x.id)));
-    if (!grid.columns.length) dd.appendChild(new Option('No cue yet', ''));
-    dd.value = c ? c.id : '';
-    dd.disabled = !grid.columns.length;
-    dd.title = 'The cue GO fires';
-    dd.addEventListener('change', () => pickMoment(dd.value));
-    pick.append(dd);
-    const left = el('div', 'ls-dock-side'); left.appendChild(pick);
-    if (hasLights) left.appendChild(button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => { Lt.blackout(!st.blackout); setTimeout(render, 150); }, 'All lights out, or back'));
-    bar.append(left, go);
-    if (hasLights) {
-      const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100; range.className = 'ls-master';
-      range.setAttribute('aria-label', 'Master level'); range.title = 'Master level';
-      const pct = el('span', 'ls-pct', `${range.value}%`);
-      range.addEventListener('input', () => { pct.textContent = `${range.value}%`; clearTimeout(range._t); range._t = setTimeout(() => Lt.master(Number(range.value)), 40); });
-      const sun = el('span', 'ls-master-icon'); sun.title = 'Master level';
-      sun.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>';
-      const right = el('div', 'ls-dock-side'); right.append(sun, range, pct);
-      bar.appendChild(right);
-    }
-    return bar;
-  }
-
   function render() {
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName) && document.activeElement.type === 'text') return;
@@ -708,7 +673,7 @@
     const center = el('div', 'ls-center');
     const inner = el('div', 'ls-center-in');
     inner.append(screenDock(), monitors(), screenStack(), el('div', 'ls-title', 'Cues'), gridView());
-    center.append(inner, dock());
+    center.append(inner);
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);
   }
@@ -741,7 +706,7 @@
   });
 
   const style = document.createElement('style');
-  // The shell (overlay, columns, titles, dock, GO) is the Lights workspace's (lights_studio.js); only the grid is styled here.
+  // The shell (overlay, columns, titles) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
     .ss-sdock { flex: none; position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: 100%; max-width: 760px; display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 10px; background: var(--bg-hover); }
     .ss-tile { flex: 0 0 auto; min-width: 150px; max-width: 220px; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
