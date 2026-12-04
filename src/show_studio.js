@@ -18,6 +18,9 @@
   let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
   let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
   let confirmDelete = false;
+  let screenId = null;    // the screen picked in the room list
+  let focus = 'screen';   // what the right panel is about: the picked 'screen' or the picked 'moment'
+  let screens = [];       // the room: every screen, read from the outputs (screens_logic.js)
 
   const button = (label, cls, fn, title) => { const b = el('button', cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
   const col = () => grid.columns.find(c => c.id === colId) || null;
@@ -93,35 +96,97 @@
     return clip.kind;
   }
 
-  // The left column, as in the Lights workspace: Moments (like Looks), then Screens and Layouts.
+  // ── The room ──
+  const S = () => window.KairoScreens;
+  function readRoom() {
+    const detected = typeof cachedScreens !== 'undefined' ? cachedScreens : [];
+    screens = S().fromSettings(settings, detected, typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
+    screens = screens.map((x, i) => [x, i]).sort((a, b) => S().KIND_IDS.indexOf(a[0].kind) - S().KIND_IDS.indexOf(b[0].kind) || a[1] - b[1]).map(x => x[0]);   // grouped as the list shows them
+    if (!screens.some(x => x.id === screenId)) screenId = screens[0] ? screens[0].id : null;
+  }
+  const screen = () => screens.find(x => x.id === screenId) || null;
+  // On air: patched to a display that is connected, or a sender that is switched on.
+  const onAir = (sc) => sc.goes.type === 'display' ? !!sc.goes.connected : sc.goes.type !== 'none' && sc.goes.enabled !== false;
+  function openOutputs() {
+    close();
+    document.getElementById('settings-btn')?.click();
+    document.querySelector('.settings-nav-item[data-pane="outputs"]')?.click();
+  }
+  const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
+  const pickMoment = (id, row) => { colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
+
+  // The left column, as in the Lights workspace: the room's screens first (that is what this tab is for), then the moments.
   function leftColumn() {
     const col$ = el('div', 'ls-col');
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', `Moments (${grid.columns.length})`), button('New moment', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; setGrid(next); }, 'Make a new moment'));
+    head.append(el('div', 'ls-title', `Screens (${screens.length})`), button('Set up outputs', 'modal-btn secondary', openOutputs, 'Add a screen and choose where each one goes'));
     col$.appendChild(head);
     const list = el('div', 'ls-looks');
+    S().KINDS.forEach(k => {
+      const group = screens.filter(x => x.kind === k.id);
+      if (!group.length) return;
+      list.appendChild(el('div', 'ss-group', k.name));
+      group.forEach(sc => {
+        const row = button('', 'ls-look' + (sc.id === screenId && focus === 'screen' ? ' active' : ''), () => pickScreen(sc.id));
+        row.appendChild(el('span', 'ls-look-name', sc.name));
+        row.appendChild(el('span', 'ss-dim', sc.size.width && sc.size.height ? `${sc.size.width}×${sc.size.height}` : ''));
+        list.appendChild(row);
+      });
+    });
+    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet. Add one under Set up outputs.'));
+    col$.appendChild(list);
+
+    const mh = el('div', 'ls-head ls-sub');
+    mh.append(el('div', 'ls-title', `Moments (${grid.columns.length})`), button('New moment', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; setGrid(next); }, 'Make a new moment'));
+    col$.appendChild(mh);
+    const ml = el('div', 'ls-looks');
     grid.columns.forEach((c, i) => {
-      const row = button('', 'ls-look' + (c.id === colId ? ' active' : ''), () => { colId = c.id; cellRow = null; confirmDelete = false; render(); });
+      const row = button('', 'ls-look' + (c.id === colId && focus === 'moment' ? ' active' : ''), () => pickMoment(c.id));
       row.appendChild(el('span', 'ls-look-name', c.name));
       if (c.id === firedId) row.appendChild(el('span', 'ls-live', 'Live'));
       if (i < 9) row.title = `Alt+${i + 1}, OSC and macros: column-${i + 1}`;
-      list.appendChild(row);
+      ml.appendChild(row);
     });
-    if (!grid.columns.length) list.appendChild(el('p', 'setting-hint', 'No moments yet. A moment is what the screens and lights do together: Worship, Message, Altar call.'));
-    col$.appendChild(list);
-
-    const sh = el('div', 'ls-head ls-sub'); sh.appendChild(el('div', 'ls-title', 'Screens')); col$.appendChild(sh);
-    grid.screens.forEach(s => { const r = el('div', 'ss-screen'); r.append(el('span', '', s.name), el('span', 'ss-dim', s.kind === 'wall' ? 'LED wall' : 'Your outputs')); col$.appendChild(r); });
-    if (!G.hasWall(grid)) col$.appendChild(button('Add an LED wall', 'ss-link', () => setGrid(G.addWall(grid, 'LED wall')), 'Only for churches with an LED wall'));
-    col$.appendChild(el('p', 'setting-hint', 'A moment puts the same layers on every screen. Mapping a picture onto an LED wall comes later.'));
+    if (!grid.columns.length) ml.appendChild(el('p', 'setting-hint', 'A moment is what the screens and lights do together: Worship, Message, Altar call.'));
+    col$.appendChild(ml);
 
     const lh = el('div', 'ls-head ls-sub'); lh.appendChild(el('div', 'ls-title', 'Layouts')); col$.appendChild(lh);
     const sw = el('label', 'ss-switch');
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = mine();
     cb.addEventListener('change', () => useAsLayouts(cb.checked));
     sw.append(cb, el('span', '', 'Use these as my Layouts'));
-    col$.append(sw, el('p', 'setting-hint', mine() ? 'The Director’s Layouts follow this grid, in this order. Alt+1 to 9 load moments 1 to 9.' : 'Off: your Layouts are untouched. Turn on to build moments here.'));
+    col$.append(sw, el('p', 'setting-hint', mine() ? 'The Director’s Layouts follow the moments, in this order. Alt+1 to 9 load moments 1 to 9.' : 'Off: your Layouts are untouched. Turn on to build moments here.'));
     return col$;
+  }
+
+  // Every screen, stacked, each at its own shape: the box is drawn to the screen's ratio at one common height, so a wide
+  // wall and a projector can be compared at a glance. No video plays in these (that would hold a decoder per screen).
+  const LAYER_WORDS = { bible: 'Scripture', slide: 'Slides', timer: 'Timer', media: 'Media', overlay: 'Overlay', message: 'Alerts', video: 'Video' };
+  function layerText(sc) {
+    const off = Object.keys(LAYER_WORDS).filter(k => sc.shows.layers[k] === false);
+    if (sc.shows.textOnly) return 'Words only';
+    return off.length ? `${Object.keys(LAYER_WORDS).length - off.length} of ${Object.keys(LAYER_WORDS).length} layers` : 'All layers';
+  }
+  function screenCard(sc) {
+    const card = button('', 'ss-card' + (sc.id === screenId && focus === 'screen' ? ' sel' : ''), () => pickScreen(sc.id), `${sc.name}: pick to see its settings`);
+    const head = el('div', 'ss-mon-head');
+    head.append(el('span', 'ls-title', sc.name), el('span', 'ss-dim', S().kindName(sc.kind)));
+    if (onAir(sc)) head.appendChild(el('span', 'ls-live', 'On air'));
+    const w = sc.size.width || 1920, h = sc.size.height || 1080;
+    const box = el('div', 'ss-shape' + (onAir(sc) ? '' : ' off'));
+    box.style.aspectRatio = `${w} / ${h}`;
+    box.style.width = `min(100%, ${Math.round(96 * w / h)}px)`;
+    box.appendChild(el('span', 'ss-chip', layerText(sc)));
+    card.append(head, box, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')), el('div', 'ss-dim', S().goesText(sc)));
+    return card;
+  }
+  function screenStack() {
+    const wrap = el('div', 'ss-stack');
+    wrap.appendChild(el('div', 'ls-title', 'Every screen'));
+    if (!screens.length) wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one under Set up outputs.'));
+    screens.forEach(sc => wrap.appendChild(screenCard(sc)));
+    S().check(screens).forEach(p => wrap.appendChild(el('p', 'setting-hint ss-warn', p)));
+    return wrap;
   }
 
   // ── Preview and Program ──
@@ -192,7 +257,7 @@
     table.style.gridTemplateColumns = `84px repeat(${grid.columns.length}, minmax(120px, 1fr))`;
     table.appendChild(el('div', 'ss-corner'));
     grid.columns.forEach((c, i) => {
-      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => { colId = c.id; cellRow = null; confirmDelete = false; render(); }, 'Show this moment in Preview');
+      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => pickMoment(c.id), 'Show this moment in Preview');
       h.append(el('span', 'ss-num', i < 9 ? String(i + 1) : ''), el('span', 'ss-name', c.name));
       table.appendChild(h);
     });
@@ -200,7 +265,7 @@
       table.appendChild(el('div', 'ss-rowname', r.name));
       grid.columns.forEach(c => {
         const clip = c.cells[r.id];
-        table.appendChild(button(cellText(clip), 'ss-cell' + (clip ? ' full' : '') + (c.id === colId && cellRow === r.id ? ' sel' : ''), () => { colId = c.id; cellRow = r.id; confirmDelete = false; render(); }, clip ? '' : 'Empty: leaves this layer as it was'));
+        table.appendChild(button(cellText(clip), 'ss-cell' + (clip ? ' full' : '') + (c.id === colId && cellRow === r.id ? ' sel' : ''), () => pickMoment(c.id, r.id), clip ? '' : 'Empty: leaves this layer as it was'));
       });
     });
     wrap.appendChild(table);
@@ -294,7 +359,7 @@
   }
 
   // The settings column, as in the Lights workspace: a bar with the name and Delete, then the moment's settings.
-  function inspector() {
+  function momentInspector() {
     const box = el('div', 'ls-props');
     const c = col();
     if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a moment to set what it does.')); return box; }
@@ -323,6 +388,34 @@
     else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this moment does on that layer.'));
     return box;
   }
+
+  // The picked screen, as three questions kept apart: what it is, what it shows, where it goes.
+  function screenInspector() {
+    const box = el('div', 'ls-props');
+    const sc = screen();
+    if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen to see its settings.')); return box; }
+    box.appendChild(el('div', 'ls-title', 'What it is'));
+    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = sc.name; name.readOnly = true; name.setAttribute('aria-label', 'Screen name');
+    name.title = 'Rename it under Settings → Outputs';
+    box.appendChild(name);
+    const kind = el('select', 'setting-input'); kind.setAttribute('aria-label', 'What kind of screen');
+    S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
+    kind.value = sc.kind;
+    kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
+    box.append(kind, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')));
+
+    box.appendChild(el('div', 'ls-title ls-sub', 'What it shows'));
+    box.appendChild(el('div', 'ss-dim', layerText(sc)));
+    const own = [sc.shows.theme ? 'Its own theme' : '', sc.shows.layout ? 'A fixed Layout' : '', sc.shows.keying && sc.shows.keying !== 'none' ? `Keying: ${sc.shows.keying}` : '', sc.shows.fit ? `Fit: ${sc.shows.fit}` : ''].filter(Boolean);
+    if (own.length) box.appendChild(el('div', 'ss-dim', own.join(' · ')));
+
+    box.appendChild(el('div', 'ls-title ls-sub', 'Where it goes'));
+    box.appendChild(el('div', 'ss-dim', S().goesText(sc)));
+    S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => box.appendChild(el('p', 'setting-hint ss-warn', p)));
+    box.appendChild(button('Open Outputs settings', 'modal-btn secondary', openOutputs, 'Rename, resize and patch this screen'));
+    return box;
+  }
+  const inspector = () => (focus === 'screen' && screen() ? screenInspector() : momentInspector());
 
   // Order of service: tick a segment and this moment comes up when that segment starts (the server does it, so Next and
   // Auto-Start do too). A segment starts one moment.
@@ -368,7 +461,7 @@
     dd.value = c ? c.id : '';
     dd.disabled = !grid.columns.length;
     dd.title = 'The moment GO fires';
-    dd.addEventListener('change', () => { colId = dd.value; cellRow = null; render(); });
+    dd.addEventListener('change', () => pickMoment(dd.value));
     pick.append(dd);
     const left = el('div', 'ls-dock-side'); left.appendChild(pick);
     if (hasLights) left.appendChild(button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => { Lt.blackout(!st.blackout); setTimeout(render, 150); }, 'All lights out, or back'));
@@ -390,11 +483,12 @@
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName) && document.activeElement.type === 'text') return;
     if (!colId || !col()) colId = grid.columns[0] ? grid.columns[0].id : null;
+    readRoom();
     const panel = overlay.querySelector('.ls-panel');
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const inner = el('div', 'ls-center-in');
-    inner.append(monitors(), gridView());
+    inner.append(monitors(), screenStack(), el('div', 'ls-title', 'Moments'), gridView());
     center.append(inner, dock());
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);
@@ -403,13 +497,14 @@
   async function open() {
     if (overlay) return;
     grid = G.gridFor(settings);
-    colId = grid.columns[0] ? grid.columns[0].id : null; cellRow = null; note = '';
+    colId = grid.columns[0] ? grid.columns[0].id : null; cellRow = null; note = ''; focus = 'screen';
+    try { if (typeof refreshDisplayStatus === 'function') await refreshDisplayStatus(); } catch { /* the room is read from what is known */ }
     try { overlayList = window.KairoOverlays && window.KairoOverlays.load ? await window.KairoOverlays.load() : []; } catch { overlayList = []; }
     try { mediaItems = typeof fetchAllMediaItemsForPicker === 'function' ? (await fetchAllMediaItemsForPicker()).filter(m => m && m.url && (m.kind === 'video' || m.kind === 'image')) : []; } catch { mediaItems = []; }
     overlay = el('div', 'ls-overlay');
     overlay.appendChild(el('div', 'ls-panel'));
     overlay.setAttribute('role', 'region');
-    overlay.setAttribute('aria-label', 'Show');
+    overlay.setAttribute('aria-label', 'Screens');
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('show-btn')?.classList.add('active');
@@ -430,7 +525,6 @@
   // The shell (overlay, columns, titles, dock, GO) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
     .ss-grid-wrap { width: 100%; max-width: 1100px; }
-    .ss-screen { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: var(--radius); background: var(--bg-hover); font-size: 13px; }
     .ss-dim { font-size: 11px; color: var(--text-3); }
     .ss-link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
     .ss-link:hover { color: var(--text); }
@@ -447,7 +541,7 @@
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; }
+    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 260px; }
     .ss-mon { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
     .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
@@ -456,6 +550,13 @@
     .ss-chips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
     .ss-chip { padding: 2px 8px; border-radius: var(--radius); background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
     .ss-chip-top { position: absolute; top: 8px; left: 8px; }
+    .ss-group { padding: 8px 10px 2px; font-size: 11px; color: var(--text-3); }
+    .ss-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 440px; }
+    .ss-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+    .ss-card:hover { background: var(--bg-hover); }
+    .ss-card.sel { border-color: var(--border-md); background: var(--bg-hover); }
+    .ss-shape { position: relative; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; overflow: hidden; display: flex; align-items: flex-end; padding: 6px; }
+    .ss-shape.off { opacity: .45; }
     .ss-warn { color: var(--text-2); }
     .ss-edit { display: flex; flex-direction: column; gap: 8px; }
   `;

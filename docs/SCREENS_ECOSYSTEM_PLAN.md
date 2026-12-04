@@ -1,6 +1,6 @@
 # Screens: gap analysis and plan
 
-Status (3 Dec 2026): **plan approved; phase 1 built, phases 2 to 6 not.** See "Phase 1: what is built". It replaces the "Where it
+Status (3 Dec 2026): **plan approved; phases 1 and 2 (first part) built, the rest not.** See "Phase 1: what is built" and "Phase 2: what is built". It replaces the "Where it
 lives" and "Order of work" parts of `docs/CLIP_GRID_AND_LED_SCREENS.md`; that doc stays as the record of what was built.
 
 ## The goal
@@ -128,6 +128,23 @@ and 5 need real hardware and a second PC.
 - `check()` reports a display that is not connected, two screens on one display, and repeated names.
 - Not done in phase 1: the OS gives no serial number, so two identical monitors cannot be told apart beyond position; shape, kind and
   place are stored and tested but nothing edits or uses them until phase 2 (the Screens tab) and phase 4 (the render engine).
+
+### Phase 2: what is built (first part)
+
+- The top-bar tab is **Screens** (was Show). Same overlay and design system as Lights.
+- **Left:** the room's screens grouped by kind (Audience screen, LED wall, Stage monitor, Stream or recording) with their pixel
+  size, and "Set up outputs" (opens Settings → Outputs, where screens are added, renamed and patched). Moments and the Layouts
+  switch sit below, smaller.
+- **Middle, top to bottom:** Preview, Program, then **every screen stacked**, each drawn at its own shape at one common height so a
+  32:9 wall, a 9:16 banner and a 16:9 projector compare at a glance, with its resolution, ratio, where it goes, whether it is on air and
+  how many layers it shows. Then the moments grid. No video plays inside the screen cards (a decoder per screen would grow memory).
+- **Right:** the picked screen as three groups: what it is (name, kind you can change, size), what it shows, where it goes, plus a
+  warning when a display is not connected or two screens share one. Picking a moment or a grid cell switches the right panel to the
+  moment's settings, as before.
+- Checked in the browser with real clicks, including a wide wall and a portrait banner added in memory.
+- **Not built yet in phase 2:** Live and Setup modes; editing size, shape, name or the patch inside this tab (they still live in
+  Settings → Outputs); a to-scale canvas and slices; the screen cards showing the real picture; moving moments into a bottom strip
+  only; "screens look" grid (phase 3).
 
 ### What happens to what was built this week
 
