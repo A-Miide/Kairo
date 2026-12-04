@@ -100,9 +100,9 @@
     if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
     if (!layersOnly && c.light && window.KairoLighting) window.KairoLighting.go(c.light);
-    // The cue's MIDI and sound go from here whoever fired it (the tab, a segment, OSC, a macro); only the lights are the server's
-    // when a segment starts the cue.
-    if (plan.midiCue) fireMidi(plan.midiCue, msgs);
+    // The cue's sound goes from here whoever fired it (the tab, a segment, OSC, a macro). When a segment starts the cue the server
+    // already called the lights and sent the MIDI, so a window that is open does not send it twice.
+    if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
     firedId = c.id;
     note = msgs.join(' ');

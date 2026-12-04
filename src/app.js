@@ -353,6 +353,7 @@ function handleServerMessage(msg) {
       window.KairoOverlayPanel?.setItems(msg.items);
       break;
 
+    case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // the server could not send a cue's MIDI
     case 'cue-call': window.KairoShow?.fireById(msg.id); break;   // a MIDI note a cue listens for: the whole cue, lights included
     case 'column-call': window.KairoShow?.fireById(msg.id, true); break;   // a segment started a moment: its layers go up (the server called the lights)
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;

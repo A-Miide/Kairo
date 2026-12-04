@@ -194,7 +194,6 @@ and 5 need real hardware and a second PC.
   breaks the steps that call it by the old name; they say so when they run.
 - Settings → Integrations lists every cue's address next to the fixed ones.
 - `column-1` to `column-9` and Alt+1 to 9 still call cues by position.
-- Not yet: server-side MIDI when no page is open.
 
 ### Phase 3, slice 4: what is built (a MIDI note starts a cue)
 
@@ -207,7 +206,7 @@ and 5 need real hardware and a second PC.
 - Kairo only opens the MIDI input while something needs it: a cue with a note, the note map, markers, a mapped fader, or a Learn.
 - Checked: the matching rule (Rust tests), the saved note and the Learn flow on screen with a stand-in server answer. Not checked:
   a real MIDI device and the rebuilt server running together.
-- Not yet: server-side MIDI send when no page is open, Alt+N calling a cue's lights.
+- Not yet: Alt+N calling a cue's lights.
 
 ### Phase 3, slice 5: what is built (next segment)
 
@@ -217,7 +216,16 @@ and 5 need real hardware and a second PC.
 - It is in the page's action list, so a **macro** step can use it; **OSC** `/kairo/segment-next`; and the **MIDI note map** has
   "Next segment" on note 115 (move it in Settings → Integrations → MIDI like the others).
 - There is no "previous segment": the plan has no meaning for going back to a segment already marked done.
-- Not yet: server-side MIDI send when no page is open, Alt+N calling a cue's lights.
+- Not yet: Alt+N calling a cue's lights.
+
+### Phase 3, slice 6: what is built (server-side MIDI)
+
+- When an order-of-service segment starts a cue, the **server** sends the cue's MIDI cue (like the lights), so it goes out with no
+  Kairo window open. A window that is open no longer sends it a second time for a segment start; a cue fired from the tab, OSC, a
+  macro or a MIDI note still sends it from the page, as before.
+- A MIDI cue that was deleted, or a failed send (no output chosen, device gone), is logged and shown as a problem line in any open window.
+- **Sound** still plays in the page (the audio lane is a page player), so with no window open the cue's lights and MIDI go out and its sound does not.
+- Not yet: Alt+N calling a cue's lights, sound with no window open.
 
 ### What happens to what was built this week
 

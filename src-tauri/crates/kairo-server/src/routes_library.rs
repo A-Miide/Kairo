@@ -286,6 +286,35 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
 fn moment_light(grid: &Value, id: &str) -> Option<String> {
     grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["light"].as_str().filter(|l| !l.is_empty()).map(str::to_string)
 }
+/// The MIDI cue a Show-grid moment sends, from the saved grid and the saved MIDI cues: None when the moment sends none,
+/// Err (said to the operator) when it names a MIDI cue that no longer exists.
+fn moment_midi(grid: &Value, midi_cues: &Value, id: &str) -> Option<Result<Value, String>> {
+    let want = grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["midiCue"].as_str().filter(|m| !m.is_empty())?;
+    Some(midi_cues.as_array().and_then(|l| l.iter().find(|c| c["id"] == want)).cloned().ok_or_else(|| "The MIDI cue this segment's cue sends no longer exists.".to_string()))
+}
+
+/// A cue's MIDI goes out from here when its segment starts, so it does not depend on a window being open.
+async fn send_moment_midi(app: &Shared, moment: &str) {
+    let (Some(grid), midi_cues) = (app.settings.get("clipGrid").await, app.settings.get("midiCues").await.unwrap_or(Value::Null)) else { return };
+    let Some(found) = moment_midi(&grid, &midi_cues, moment) else { return };
+    let said = match found {
+        Err(e) => Err(e),
+        Ok(v) => match crate::midi_out::Cue::from_json(&v) {
+            Err(e) => Err(e),
+            Ok(cue) => {
+                let out = app.settings.str("midiOutput").await.unwrap_or_default();
+                match tokio::task::spawn_blocking(move || crate::midi_out::send(&out, cue)).await {
+                    Ok(r) => r,
+                    Err(_) => Err("The MIDI cue wasn't sent.".to_string()),
+                }
+            }
+        },
+    };
+    if let Err(e) = said {
+        eprintln!("[MIDI] The segment's cue didn't send its MIDI: {e}");
+        app.hub.broadcast(json!({ "type": "cue-problem", "message": format!("The cue's MIDI wasn't sent. {e}") }));
+    }
+}
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
@@ -301,6 +330,7 @@ async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Opt
                 look = app.settings.get("clipGrid").await.and_then(|g| moment_light(&g, &moment));
             }
             app.hub.broadcast(json!({ "type": "column-call", "id": moment }));
+            send_moment_midi(&app, &moment).await;
         }
         if let Some(look) = look {
             if let Err(e) = crate::lighting::call(&app, &look, None).await {
@@ -549,6 +579,19 @@ mod moment_tests {
         assert_eq!(moment_light(&grid, "c"), None);
         assert_eq!(moment_light(&grid, "zzz"), None);
         assert_eq!(moment_light(&json!({}), "a"), None);
+    }
+
+    #[test]
+    fn a_moments_midi_cue_is_found_or_said_missing() {
+        use super::moment_midi;
+        let grid = json!({ "columns": [{ "id": "a", "midiCue": "m1" }, { "id": "b", "midiCue": "gone" }, { "id": "c", "midiCue": "" }, { "id": "d" }] });
+        let cues = json!([{ "id": "m1", "kind": "note", "channel": 2, "number": 60 }]);
+        assert_eq!(moment_midi(&grid, &cues, "a"), Some(Ok(cues[0].clone())));
+        assert!(matches!(moment_midi(&grid, &cues, "b"), Some(Err(_))));
+        assert_eq!(moment_midi(&grid, &cues, "c"), None);
+        assert_eq!(moment_midi(&grid, &cues, "d"), None);
+        assert_eq!(moment_midi(&grid, &cues, "zzz"), None);
+        assert!(matches!(moment_midi(&grid, &json!(null), "a"), Some(Err(_))));
     }
 }
 
