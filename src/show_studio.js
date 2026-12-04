@@ -204,20 +204,70 @@
   const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
   const pickMoment = (id, row) => { colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
 
-  // The left column, as in the Lights workspace: the room's screens first (that is what this tab is for), then the cues.
-  // A titled group: the side panels are built from these so every group has the same padding and gap.
-  function group(title, action, ...children) {
-    const g = el('section', 'ss-pgroup');
-    const head = el('div', 'ss-pgroup-head');
-    head.appendChild(el('div', 'ls-title', title));
-    if (action) head.appendChild(action);
-    g.appendChild(head);
-    children.filter(Boolean).forEach(c => g.appendChild(c));
-    return g;
+  // ── Canvases: one picture across several screens (screens_logic.js, ported from the reference app) ──
+  let canvasId = null;   // the canvas picked in the room list
+  const canvases = () => S().cleanCanvases(settings.screenCanvases);
+  const canvas = () => canvases().find(c => c.id === canvasId) || null;
+  const pickCanvas = (id) => { canvasId = id; focus = 'canvas'; render(); };
+  const newCanvasId = () => 'canvas-' + Math.random().toString(36).slice(2, 8);
+  function saveCanvases(list, setup) {
+    const patch = { screenCanvases: list };
+    settings.screenCanvases = list;
+    if (setup) { settings.screenSetup = setup; patch.screenSetup = setup; }
+    saveSettingsPatch(patch);
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    readRoom(); render();
   }
+  const editCanvas = (id, change) => saveCanvases(canvases().map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, change)) : c)));
+  function addCanvas() {
+    const c = S().cleanCanvas({ id: newCanvasId(), name: `Canvas ${canvases().length + 1}` });
+    canvasId = c.id; focus = 'canvas';
+    saveCanvases(canvases().concat(c));
+  }
+  // One click: the screens on no canvas become one picture, each showing its equal part, left to right.
+  function joinScreens() {
+    const w = S().wallFrom(screens);
+    if (!w) return;
+    const c = S().cleanCanvas({ id: newCanvasId(), name: 'Wall', width: w.width, height: w.height });
+    let setup = S().cleanSetup(settings.screenSetup);
+    w.ids.forEach(id => { setup[id] = Object.assign({ kind: null, shape: S().cleanShape(null), plan: null }, setup[id], { canvas: { id: c.id, part: w.parts[id] } }); });
+    canvasId = c.id; focus = 'canvas';
+    saveCanvases(canvases().concat(c), setup);
+  }
+  // Putting a screen on a canvas or taking it off packs that canvas again: its screens side by side at their own
+  // sizes (a new one on the right), and the canvas sized to fit them.
+  function setScreenCanvas(scId, cid) {
+    const was = (screens.find(x => x.id === scId) || {}).canvas;
+    let setup = S().withSetup(settings, scId, { canvas: cid ? { id: cid, part: S().cleanPart(null) } : null });
+    let list = canvases();
+    [was && was.id, cid].filter(Boolean).forEach(id => {
+      const on = screens.filter(x => (x.id === scId ? cid === id : x.canvas && x.canvas.id === id))
+        .sort((a, b) => (a.id === scId) - (b.id === scId) || a.canvas.part.x - b.canvas.part.x);
+      if (!on.length) return;
+      const fit = S().sideBySide(on);
+      on.forEach(x => { setup[x.id].canvas.part = fit.parts[x.id]; });
+      list = list.map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, { width: fit.width, height: fit.height })) : c));
+    });
+    saveCanvases(list, setup);
+  }
+  function deleteCanvas(id) {
+    const setup = S().cleanSetup(settings.screenSetup);
+    Object.keys(setup).forEach(k => { if (setup[k].canvas && setup[k].canvas.id === id) setup[k].canvas = null; });
+    canvasId = null; focus = 'screen';
+    saveCanvases(canvases().filter(c => c.id !== id), setup);
+  }
+  const onCanvas = (id) => screens.filter(sc => sc.canvas && sc.canvas.id === id);
 
+  // ── The left column, as in the Lights workspace: the screens, then the canvases ──
+  function listHead(title, action, sub) {
+    const h = el('div', 'ls-head' + (sub ? ' ls-sub' : ''));
+    h.append(el('div', 'ls-title', title), action);
+    return h;
+  }
   function leftColumn() {
-    const col$ = el('div', 'ls-col ss-panel');
+    const col$ = el('div', 'ls-col');
+    col$.appendChild(listHead(`Screens (${screens.length})`, button('Add a screen', 'modal-btn secondary', () => { addOpen = !addOpen; render(); }, 'Add a display, a monitor or a sender')));
+    if (addOpen) col$.appendChild(addChooser());
     const list = el('div', 'ls-looks');
     S().KINDS.forEach(k => {
       const members = screens.filter(x => x.kind === k.id);
@@ -225,179 +275,196 @@
       list.appendChild(el('div', 'ss-group', k.name));
       members.forEach(sc => {
         const row = button('', 'ls-look' + (sc.id === screenId && focus === 'screen' ? ' active' : ''), () => pickScreen(sc.id));
-        row.appendChild(el('span', 'ls-look-name', sc.name));
-        row.appendChild(el('span', 'ss-dim', sc.size.width && sc.size.height ? `${sc.size.width}×${sc.size.height}` : ''));
+        row.append(el('span', 'ls-look-name', sc.name), el('span', 'ss-dot' + (onAir(sc) ? ' on' : ''), ''));
+        row.title = onAir(sc) ? 'On air' : 'Not sent anywhere yet';
         list.appendChild(row);
       });
     });
-    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.'));
-    col$.appendChild(group(`Screens (${screens.length})`, button('Add a screen', 'modal-btn secondary', () => { addOpen = !addOpen; render(); }, 'Add a display, a monitor or a sender'),
-      addOpen ? addChooser() : null, list, button('OBS and more: Settings → Outputs', 'ss-link', openOutputs, 'OBS and the rest of the output settings')));
+    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet.'));
+    col$.appendChild(list);
 
-    const ml = el('div', 'ls-looks');
-    grid.columns.forEach((c, i) => {
-      const row = button('', 'ls-look' + (c.id === colId && focus === 'moment' ? ' active' : ''), () => pickMoment(c.id));
-      row.appendChild(el('span', 'ls-look-name', c.name));
-      if (c.id === firedId) row.appendChild(el('span', 'ls-live', 'Live'));
-      if (i < 9) row.title = `Alt+${i + 1}, OSC and macros: column-${i + 1}`;
-      ml.appendChild(row);
+    const cs = canvases();
+    col$.appendChild(listHead(`Canvases (${cs.length})`, button('New canvas', 'modal-btn secondary', addCanvas, 'One picture across several screens'), true));
+    const cl = el('div', 'ls-looks');
+    cs.forEach(c => {
+      const row = button('', 'ls-look' + (c.id === canvasId && focus === 'canvas' ? ' active' : ''), () => pickCanvas(c.id));
+      row.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', `${onCanvas(c.id).length} screens`));
+      cl.appendChild(row);
     });
-    if (!grid.columns.length) ml.appendChild(el('p', 'setting-hint', 'A cue is what the screens, lights, MIDI and sound do together: Worship, Message, Altar call.'));
-    col$.appendChild(group(`Cues (${grid.columns.length})`, button('New cue', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; setGrid(next); }, 'Make a new cue'), ml));
+    const wall = S().wallFrom(screens);
+    if (wall) cl.appendChild(button(`Join ${wall.ids.length} screens into one picture`, 'ls-look ss-suggest', joinScreens, 'Make one canvas across them, each showing its part'));
+    else if (!cs.length) cl.appendChild(el('p', 'setting-hint', 'One picture across several screens.'));
+    col$.appendChild(cl);
 
+    col$.appendChild(listHead('Layouts', el('span'), true));
     const sw = el('label', 'ss-switch');
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = mine();
     cb.addEventListener('change', () => useAsLayouts(cb.checked));
-    sw.append(cb, el('span', '', 'Use these as my Layouts'));
-    col$.appendChild(group('Layouts', null, sw, el('p', 'setting-hint', mine() ? 'The Director’s Layouts follow the cues, in this order. Alt+1 to 9 load cues 1 to 9.' : 'Off: your Layouts are untouched. Turn on to build cues here.')));
+    sw.append(cb, el('span', '', 'Cues are my Layouts'));
+    sw.title = 'The Director’s Layouts follow the cues. Alt+1 to 9 load cues 1 to 9.';
+    col$.append(sw, button('More output settings', 'ss-link', openOutputs, 'Settings → Outputs'));
     return col$;
   }
 
-  // The dock across the top of the middle: one tab per screen. The tab picked is the screen the middle shows
-  // (Preview, Program and its settings on the right); the screens themselves are not touched.
-  function screenDock() {
-    const bar = el('div', 'ss-sdock');
-    screens.forEach((sc) => {
-      const on = sc.id === screenId;
-      const tile = button('', 'ss-tile' + (on ? ' on' : ''), () => pickScreen(sc.id), `Show ${sc.name} in the middle`);
-      tile.setAttribute('aria-pressed', String(on));
-      tile.append(el('span', 'ss-tile-name', sc.name));
-      if (onAir(sc)) tile.appendChild(el('span', 'ls-live', 'On air'));
-      bar.appendChild(tile);
-    });
-    if (!screens.length) bar.appendChild(el('span', 'ss-dim', 'No screens yet'));
-    return bar;
-  }
-
-  // What the picked screen is, in one line under its Preview and Program, plus anything wrong in the room.
-  function screenFacts() {
-    const wrap = el('div', 'ss-facts');
-    const sc = screen();
-    if (!sc) { wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.')); return wrap; }
-    wrap.appendChild(el('div', 'ss-dim', [S().kindName(sc.kind), S().sizeText(sc), S().ratioText(sc), S().layersText(sc), S().goesText(sc)].filter(Boolean).join(' · ')));
-    S().check(screens).forEach(p => wrap.appendChild(el('p', 'setting-hint ss-warn', p)));
-    return wrap;
-  }
-
-  // ── Preview and Program ──
-  // Two small screens above the grid: Preview is the cue picked (staged, nothing sent), Program is the cue on the
-  // screens now. Both draw the cue's clips the same way, so what Preview shows is what GO will put up.
-  const monCache = {};   // 'preview' → { sig, node }: kept so a playing clip does not restart on every redraw
+  // ── The stage: every screen in the room, to scale, in room order ──
+  // Each screen is a live copy of its output (the Monitor's buildMonitorFrame, app_preview.js); Preview lays the cue
+  // picked over it, drawn the way that screen will show it (a screen on a canvas shows its part). Screens on one canvas
+  // are drawn as one wall. The stage is built once per opening and updated in place: a frame taken out of the page
+  // reloads, so screens are never rebuilt or moved on a render.
+  let stageMode = 'program';
+  let stage = null;                // { host, nodes: key → node, items, ro }
   const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
-  function monitor(kind, c) {
-    const wrap = el('div', 'ss-mon');
-    const sig = c ? JSON.stringify([c.id, c.light, c.cells]) : '';
-    let cached = monCache[kind];
-    if (!cached || cached.sig !== sig) {
-      const box = el('div', 'ss-screenbox');
-      if (c) {
-        G.CLIP_ROWS.forEach(row => {
-          const clip = c.cells[row];
-          if (!clip || (clip.kind !== 'file' && clip.kind !== 'picture')) return;
-          const m = el(clip.kind === 'file' ? 'video' : 'img', 'ss-layer');
-          if (clip.kind === 'file') { m.muted = true; m.loop = clip.loop !== false; m.autoplay = true; m.playsInline = true; m.playbackRate = clip.speed || 1; }
-          m.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(clip.path) : clip.path;
-          m.style.opacity = String((clip.opacity == null ? 100 : clip.opacity) / 100);
-          m.style.mixBlendMode = BLEND[clip.blend] || 'normal';
-          m.addEventListener('error', () => m.remove());
-          box.appendChild(m);
-        });
-        const bg = c.cells.background;
-        if (bg && bg.kind === 'input') box.appendChild(el('span', 'ss-chip ss-chip-top', 'Live input'));
-        const chips = el('div', 'ss-chips');
-        const w = c.cells.words;
-        if (w) chips.appendChild(el('span', 'ss-chip', cellText(w)));
-        const o = c.cells.overlay;
-        if (o && o.ids && o.ids.length) chips.appendChild(el('span', 'ss-chip', cellText(o)));
-        if (chips.childNodes.length) box.appendChild(chips);
-      }
-      cached = monCache[kind] = { sig, node: box };
-    }
-    const sc = screen();
-    const fitBox = el('div', 'ss-fit');
-    const ratio = sc && sc.size.width && sc.size.height ? sc.size.width / sc.size.height : 16 / 9;
-    cached.node.style.setProperty('--ar', String(ratio));
-    cached.node.style.setProperty('--ar-n', String(ratio));
-    fitBox.appendChild(cached.node);
-    wrap.appendChild(fitBox);
-    cached.node.querySelectorAll('video').forEach(v => { const p = v.play(); if (p && p.catch) p.catch(() => {}); });
-    const L = lights();
-    const look = c && c.light && L ? (L.scenes || []).find(x => x.id === c.light) : null;
-    wrap.appendChild(el('div', 'ss-dim', look ? `Lights: ${look.name}` : 'Lights: no change'));
-    return wrap;
-  }
-  // The stage: every screen as a live copy of its real output page, side by side and to scale (the Monitor's own
-  // buildMonitorFrame, app_preview.js, so what is here is what is on the screen). Click one to pick it. The copies are
-  // kept between redraws so a playing clip does not restart.
-  const stageFrames = new Map();   // 'id|WxH' → the live copy
-  let stageRO = null;
   function disposeStage() {
-    if (stageRO) { stageRO.disconnect(); stageRO = null; }
-    stageFrames.forEach(node => { try { disposeMonitorFrames(node); } catch { /* already gone */ } });
-    stageFrames.clear();
+    if (!stage) return;
+    stage.ro.disconnect();
+    stage.nodes.forEach(n => { try { disposeMonitorFrames(n); } catch { /* already gone */ } });
+    stage = null;
+  }
+  const outputOf = (sc) => (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs().find(x => x.id === sc.id) : null);
+  function sizeOf(sc) {
+    const o = outputOf(sc);
+    const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : null;
+    return { w: (r && r.w) || sc.size.width || 1920, h: (r && r.h) || sc.size.height || 1080 };
+  }
+  // The cue's pictures for one screen; a screen on a canvas shows its part.
+  function previewPicture(c, part) {
+    const box = el('div', 'ss-pic');
+    G.CLIP_ROWS.forEach(row => {
+      const clip = c.cells[row];
+      if (!clip || (clip.kind !== 'file' && clip.kind !== 'picture')) return;
+      const m = el(clip.kind === 'file' ? 'video' : 'img', 'ss-layer');
+      if (clip.kind === 'file') { m.muted = true; m.loop = clip.loop !== false; m.autoplay = true; m.playsInline = true; m.playbackRate = clip.speed || 1; }
+      m.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(clip.path) : clip.path;
+      m.style.opacity = String((clip.opacity == null ? 100 : clip.opacity) / 100);
+      m.style.mixBlendMode = BLEND[clip.blend] || 'normal';
+      if (part) { const f = S().partFrame(100, 100, part); Object.assign(m.style, { left: `${f.left}%`, top: `${f.top}%`, width: `${f.width}%`, height: `${f.height}%` }); }
+      m.addEventListener('error', () => m.remove());
+      box.appendChild(m);
+    });
+    return box;
+  }
+  function screenBox(sc) {
+    const b = el('div', 'ss-scr');
+    b.setAttribute('role', 'button'); b.tabIndex = 0;
+    b.addEventListener('click', (e) => { e.stopPropagation(); pickScreen(sc.id); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickScreen(sc.id); } });
+    b.appendChild(el('span', 'ss-tag', ''));
+    return b;
+  }
+  function updateBox(b, sc, part, c) {
+    b.classList.toggle('sel', sc.id === screenId && focus === 'screen');
+    b.classList.toggle('off', !onAir(sc));
+    b.title = sc.name;
+    b.querySelector('.ss-tag').textContent = sc.name;
+    // The live copy: made once, again only when the output's size changes.
+    const o = outputOf(sc);
+    const z = sizeOf(sc), key = o ? `${o.id}|${z.w}x${z.h}` : '';
+    if (b.dataset.frame !== key) {
+      b.querySelectorAll(':scope > .monitor-frame-fit').forEach(n => { try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); });
+      if (o && typeof buildMonitorFrame === 'function') b.prepend(buildMonitorFrame(o));
+      b.dataset.frame = key;
+    }
+    const sig = stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part]) : '';
+    if (b.dataset.pic !== sig) {
+      b.querySelector(':scope > .ss-pic')?.remove();
+      if (sig) { const pic = previewPicture(c, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
+      b.dataset.pic = sig;
+    }
   }
   function stageView() {
-    const host = el('div', 'ss-stage');
-    const outs = typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : [];
-    const items = screens.map(sc => {
-      const o = outs.find(x => x.id === sc.id);
-      const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : { w: sc.size.width || 1920, h: sc.size.height || 1080 };
-      return { sc, o, w: r.w, h: r.h, plan: sc.plan };
+    if (!stage) {
+      const host = el('div', 'ls-stage ss-stage');
+      stage = { host, nodes: new Map(), items: [], ro: null };
+      const place = () => {
+        const r = host.getBoundingClientRect();
+        const pad = 28;   // room for the names round the screens
+        S().stageLayout(stage.items, r.width - pad * 2, r.height - pad * 2, 24).forEach(p => {
+          const n = stage.nodes.get(p.id);
+          if (n) Object.assign(n.style, { left: `${Math.round(p.x + pad)}px`, top: `${Math.round(p.y + pad)}px`, width: `${Math.round(p.w)}px`, height: `${Math.round(p.h)}px` });
+        });
+      };
+      stage.place = place;
+      stage.ro = new ResizeObserver(place);
+      stage.ro.observe(host);
+    }
+    const { host, nodes } = stage;
+    host.querySelector(':scope > .ls-hint')?.remove();
+    if (!screens.length) host.appendChild(el('p', 'ls-hint', 'Add a screen to see it here.'));
+    const cs = canvases();
+    const c = col();
+    // Items in room order: a spanning canvas is one item (its screens inside it at their parts), any other screen its own.
+    const items = [], done = new Set(), used = new Set();
+    S().roomOrder(screens).forEach(sc => {
+      const cv = S().mediaCanvas(cs, sc);
+      if (cv) { if (!done.has(cv.id)) { done.add(cv.id); items.push({ id: 'c:' + cv.id, w: cv.width, h: cv.height, canvas: cv, members: screens.filter(x => x.canvas && x.canvas.id === cv.id) }); } }
+      else { const z = sizeOf(sc); items.push({ id: 's:' + sc.id, w: z.w, h: z.h, screen: sc }); }
     });
-    const live = new Set();
-    const boxes = new Map();
-    items.forEach(it => {
-      const box = el('div', 'ss-stage-box' + (it.sc.id === screenId ? ' sel' : '') + (onAir(it.sc) ? '' : ' off'));
-      box.setAttribute('role', 'button'); box.tabIndex = 0;
-      box.setAttribute('aria-label', `${it.sc.name}: pick to see its settings`);
-      box.addEventListener('click', () => pickScreen(it.sc.id));
-      box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickScreen(it.sc.id); } });
-      if (it.o && typeof buildMonitorFrame === 'function') {
-        const key = `${it.o.id}|${it.w}x${it.h}`;
-        live.add(key);
-        let node = stageFrames.get(key);
-        if (!node) { node = buildMonitorFrame(it.o); stageFrames.set(key, node); }
-        box.appendChild(node);
-      }
-      box.appendChild(el('span', 'ss-chip ss-chip-top', it.sc.name));
-      boxes.set(it.sc.id, box);
-      host.appendChild(box);
-    });
-    stageFrames.forEach((node, key) => { if (!live.has(key)) { try { disposeMonitorFrames(node); } catch { /* gone */ } stageFrames.delete(key); } });
-    const place = () => {
-      const rect = host.getBoundingClientRect();
-      S().stageLayout(items.map(i => ({ id: i.sc.id, w: i.w, h: i.h, plan: i.plan })), rect.width, rect.height, 12).forEach(r => {
-        const b = boxes.get(r.id);
-        if (b) { b.style.left = `${Math.round(r.x)}px`; b.style.top = `${Math.round(r.y)}px`; b.style.width = `${Math.round(r.w)}px`; b.style.height = `${Math.round(r.h)}px`; }
-      });
+    const get = (key, make, parent) => {
+      let n = nodes.get(key);
+      if (!n) { n = make(); nodes.set(key, n); parent.appendChild(n); }
+      used.add(key);
+      return n;
     };
-    if (stageRO) stageRO.disconnect();
-    stageRO = new ResizeObserver(place);
-    stageRO.observe(host);
+    items.forEach(it => {
+      if (it.screen) { updateBox(get(it.id, () => screenBox(it.screen), host), it.screen, null, c); return; }
+      const cv = it.canvas;
+      const wall = get(it.id, () => {
+        const w = el('div', 'ss-wall');
+        w.addEventListener('click', (e) => { if (!e.target.closest('.ss-walltag')) pickCanvas(cv.id); });
+        w.appendChild(button('', 'ss-walltag', () => pickCanvas(cv.id), 'Canvas settings'));
+        return w;
+      }, host);
+      wall.classList.toggle('sel', cv.id === canvasId && focus === 'canvas');
+      wall.title = cv.name;
+      wall.querySelector('.ss-walltag').textContent = cv.name;
+      it.members.forEach(sc => {
+        const p = sc.canvas.part;
+        const b = get(`${it.id}>${sc.id}`, () => screenBox(sc), wall);
+        Object.assign(b.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
+        updateBox(b, sc, p, c);
+      });
+    });
+    // Gone from the room (or moved onto or off a canvas): only these are taken out.
+    [...nodes.keys()].filter(k => !used.has(k)).forEach(k => { const n = nodes.get(k); try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); nodes.delete(k); });
+    stage.items = items;
+    if (host.isConnected) stage.place();
     return host;
   }
-  // The big picture. Program: every screen as it is on air now. Preview: the cue picked, as it will look (nothing sent
-  // until Send to Program). The bar above says which, and holds the one button that puts the cue up.
-  let stageMode = 'program';
+  // Above the stage, as the Lights views: what the stage shows, and the one button that puts the cue up.
   function stageBar() {
-    const bar = el('div', 'ss-stagebar');
-    const seg = el('div', 'ss-seg');
+    const bar = el('div', 'ss-bar');
+    const seg = el('div', 'ls-seg');
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'What the stage shows');
     [['program', 'On air'], ['preview', 'Preview']].forEach(([id, name]) => {
-      const b = button(name, 'ss-seg-btn' + (stageMode === id ? ' on' : ''), () => { stageMode = id; render(); }, id === 'program' ? 'Show what is on the screens now' : 'Show the cue picked, before it goes up');
+      const b = button(name, 'ls-seg-btn' + (stageMode === id ? ' on' : ''), () => { stageMode = id; render(); }, id === 'program' ? 'What the screens show now' : 'The cue picked, before it goes up');
       b.setAttribute('aria-pressed', String(stageMode === id));
       seg.appendChild(b);
     });
     const c = col();
     const live = !!c && c.id === firedId;
-    const go = button(live ? 'Live' : 'Send to Program', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : '');
+    const go = button(live ? 'On air' : 'Send to screens', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : 'Pick a cue first');
     go.disabled = !c || live;
-    bar.append(seg, el('span', 'ss-dim ss-stagebar-cue', c ? c.name : 'No cue picked'), go);
+    bar.append(seg, go);
     return bar;
   }
-  function monitors() {
-    const row = el('div', 'ss-mons');
-    row.append(stageBar(), stageMode === 'preview' ? monitor('preview', col()) : stageView());
-    return row;
+  // The cues, as the Lights cue buttons: click picks one (Preview and its settings), double-click sends it.
+  function cueButtons() {
+    const wrap = el('div', 'ss-cues');
+    wrap.appendChild(listHead('Cues', button('New cue', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; stageMode = 'preview'; setGrid(next); }, 'Make a new cue')));
+    const tiles = el('div', 'ss-cue-grid');
+    grid.columns.forEach((c, i) => {
+      const t = el('button', 'ls-cue-btn' + (c.id === firedId ? ' on' : '') + (c.id === colId && focus === 'moment' ? ' editing' : ''));
+      t.type = 'button';
+      t.title = (i < 9 ? `Alt+${i + 1}. ` : '') + 'Double-click to send';
+      t.append(el('span', 'ls-cue-name', c.name), el('span', 'ls-cue-mode', c.id === firedId ? 'On air' : i < 9 ? `Alt+${i + 1}` : ''));
+      t.addEventListener('click', () => { stageMode = 'preview'; pickMoment(c.id); });
+      t.addEventListener('dblclick', () => fire(c));
+      tiles.appendChild(t);
+    });
+    if (!grid.columns.length) tiles.appendChild(el('p', 'setting-hint', 'A cue is what the screens and lights do together.'));
+    wrap.appendChild(tiles);
+    if (note) wrap.appendChild(el('p', 'setting-hint ss-warn', note));
+    return wrap;
   }
 
   const layerName = (k) => { const l = S() && S().LAYERS.find(x => x.id === k); return l ? l.name : k; };
@@ -406,42 +473,6 @@
     const on = Object.keys(set).filter(k => set[k]).map(layerName), off = Object.keys(set).filter(k => !set[k]).map(layerName);
     return [on.length ? `On: ${on.join(', ')}` : '', off.length ? `Off: ${off.join(', ')}` : ''].filter(Boolean).join('. ');
   }
-  function gridView() {
-    const wrap = el('div', 'ss-grid-wrap');
-    if (!grid.columns.length) {
-      const none = el('div', 'ls-empty');
-      none.append(el('p', 'setting-hint', 'Make a cue to set what the screens and lights do together.'), button('New cue', 'modal-btn primary', () => { const next = G.newColumn(grid, ''); colId = next.columns[0].id; setGrid(next); }));
-      wrap.appendChild(none);
-      return wrap;
-    }
-    const table = el('div', 'ss-table');
-    table.style.gridTemplateColumns = `84px repeat(${grid.columns.length}, minmax(120px, 1fr))`;
-    table.appendChild(el('div', 'ss-corner'));
-    grid.columns.forEach((c, i) => {
-      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => pickMoment(c.id), 'Show this cue in Preview');
-      h.append(el('span', 'ss-num', i < 9 ? String(i + 1) : ''), el('span', 'ss-name', c.name));
-      table.appendChild(h);
-    });
-    rows().forEach(r => {
-      table.appendChild(el('div', 'ss-rowname', r.name));
-      grid.columns.forEach(c => {
-        const clip = c.cells[r.id];
-        table.appendChild(button(cellText(clip), 'ss-cell' + (clip ? ' full' : '') + (c.id === colId && cellRow === r.id ? ' sel' : ''), () => pickMoment(c.id, r.id), clip ? '' : 'Empty: leaves this layer as it was'));
-      });
-    });
-    // One row per screen: what the cue switches on or off on that screen. Empty leaves the screen as it is.
-    (screens || []).forEach(sc => {
-      table.appendChild(el('div', 'ss-rowname', sc.name));
-      grid.columns.forEach(c => {
-        const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null;
-        table.appendChild(button(screenCellText(set), 'ss-cell' + (set ? ' full' : '') + (c.id === colId && cellRow === 'screen:' + sc.id ? ' sel' : ''), () => pickMoment(c.id, 'screen:' + sc.id), set ? '' : 'Empty: leaves this screen as it is'));
-      });
-    });
-    wrap.appendChild(table);
-    if (note) wrap.appendChild(el('p', 'setting-hint ss-warn', note));
-    return wrap;
-  }
-
   // One screen in one cue: each layer is left as it is, switched on, or switched off.
   function screenCellEditor(c, id) {
     const box = el('div', 'ss-edit');
@@ -584,18 +615,17 @@
   }
   function triggerRow(c, edit) {
     const wrap = el('div', 'ss-trigger');
-    wrap.appendChild(el('div', 'ls-title ls-sub', 'Starts from a MIDI note'));
+    wrap.appendChild(el('div', 'ls-title ls-sub', 'Starts from a note'));
     const row = el('div', 'ls-row');
     const on = learning === c.id;
     row.append(
       el('span', 'ss-dim', on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'None'),
-      button(on ? 'Cancel' : 'Learn', 'modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it'),
+      button(on ? 'Cancel' : 'Learn', 'modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it. Kairo listens while a cue has a note.'),
     );
     if (c.midiTrigger && !on) row.appendChild(button('Clear', 'ss-link', () => edit({ midiTrigger: null })));
     wrap.appendChild(row);
     const clash = G.triggerClash(grid, c);
     if (clash) wrap.appendChild(el('p', 'setting-hint ss-warn', `“${clash.name}” listens for this note too. The first cue in the list answers.`));
-    wrap.appendChild(el('p', 'setting-hint', 'Needs Kairo to hear your MIDI device: it listens while a cue has a note.'));
     return wrap;
   }
 
@@ -614,74 +644,78 @@
       colId = next.columns[0] ? next.columns[0].id : null; cellRow = null; setGrid(next);
     }));
     box.appendChild(bar);
+    const edit = (change) => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, change) : x)) })); persist(); render(); };
+    // What the cue changes first: each layer and each screen, one row each; the row picked opens under it.
+    box.appendChild(el('div', 'ls-title ls-sub', 'What it changes'));
+    const list = el('div', 'ls-looks');
+    const row = (id, name, value) => {
+      const r = button('', 'ls-look' + (cellRow === id ? ' active' : ''), () => { cellRow = cellRow === id ? null : id; render(); });
+      r.append(el('span', 'ls-look-name', name), el('span', 'ss-dim', value || 'No change'));
+      list.appendChild(r);
+      if (cellRow === id) list.appendChild(cellEditor(c, id));
+    };
+    rows().forEach(r => row(r.id, r.name, c.cells[r.id] ? cellText(c.cells[r.id]) : ''));
+    screens.forEach(sc => { const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null; row('screen:' + sc.id, sc.name, set ? screenCellText(set) : ''); });
+    box.appendChild(list);
+    box.appendChild(startsWith(c));
     const L = lights();
     if (L && (L.fixtures || []).length) {
-      box.appendChild(el('div', 'ls-title', 'Lights'));
+      box.appendChild(el('div', 'ls-title ls-sub', 'Lights'));
       const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', 'Lights look');
       sel.appendChild(new Option('No change', ''));
       (L.scenes || []).forEach(s => sel.appendChild(new Option(s.name, s.id)));
       sel.value = (L.scenes || []).some(s => s.id === c.light) ? c.light : '';
-      sel.addEventListener('change', () => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { light: sel.value || null }) : x)) })); persist(); render(); });
+      sel.addEventListener('change', () => edit({ light: sel.value || null }));
       box.appendChild(sel);
     }
-    const edit = (change) => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, change) : x)) })); persist(); render(); };
-    box.appendChild(el('div', 'ls-title ls-sub', 'MIDI'));
-    const midiList = Array.isArray(settings.midiCues) ? settings.midiCues : [];
-    if (settings.midiOutput && midiList.length) {
-      const m = el('select', 'setting-input'); m.setAttribute('aria-label', 'MIDI cue');
-      m.appendChild(new Option('None', ''));
-      midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
-      if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
-      m.value = c.midiCue || '';
-      m.addEventListener('change', () => edit({ midiCue: m.value || null }));
-      box.appendChild(m);
-    } else box.appendChild(el('p', 'setting-hint', 'Set up MIDI out and its cues under Settings → Integrations, then pick one here.'));
-    box.appendChild(triggerRow(c, edit));
     box.appendChild(el('div', 'ls-title ls-sub', 'Sound'));
     const lane = window.KairoAudioLane;
+    const tracks = lane ? lane.tracks : [];
     const act = el('select', 'setting-input'); act.setAttribute('aria-label', 'Sound');
     [['', 'No change'], ['play', 'Play a track'], ['stop', 'Fade the music out']].forEach(([v, l]) => act.appendChild(new Option(l, v)));
+    act.options[1].disabled = !tracks.length;
+    if (!tracks.length) act.title = 'Add music in the audio lane (Media tab) first';
     act.value = c.sound ? c.sound.do : '';
     act.addEventListener('change', () => {
       if (act.value === 'stop') edit({ sound: { do: 'stop' } });
-      else if (act.value === 'play') { const first = lane && lane.tracks[0]; edit({ sound: first ? { do: 'play', track: first.name } : null }); }
+      else if (act.value === 'play') edit({ sound: tracks[0] ? { do: 'play', track: tracks[0].name } : null });
       else edit({ sound: null });
     });
     box.appendChild(act);
     if (c.sound && c.sound.do === 'play' && lane) {
       const t = el('select', 'setting-input'); t.setAttribute('aria-label', 'Track');
-      lane.tracks.forEach(x => t.appendChild(new Option(x.label || x.name, x.name)));
-      if (!lane.tracks.some(x => x.name === c.sound.track)) t.appendChild(new Option('Missing track', c.sound.track));
+      tracks.forEach(x => t.appendChild(new Option(x.label || x.name, x.name)));
+      if (!tracks.some(x => x.name === c.sound.track)) t.appendChild(new Option('Missing track', c.sound.track));
       t.value = c.sound.track;
       t.addEventListener('change', () => edit({ sound: { do: 'play', track: t.value } }));
       box.appendChild(t);
     }
-    if (!lane || !lane.tracks.length) box.appendChild(el('p', 'setting-hint', 'Add music in the audio lane (Media tab), then pick a track here.'));
-    box.appendChild(startsWith(c));
-    if (cellRow) box.appendChild(cellEditor(c, cellRow));
-    else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this cue does on that layer or screen.'));
+    box.appendChild(el('div', 'ls-title ls-sub', 'MIDI'));
+    const midiList = Array.isArray(settings.midiCues) ? settings.midiCues : [];
+    const m = el('select', 'setting-input'); m.setAttribute('aria-label', 'MIDI cue');
+    m.appendChild(new Option(midiList.length ? 'None' : 'Not set up', ''));
+    midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
+    if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
+    m.disabled = !midiList.length && !c.midiCue;
+    m.title = settings.midiOutput && midiList.length ? 'Sent when this cue goes up' : 'Set up MIDI out under Settings → Integrations';
+    m.value = c.midiCue || '';
+    m.addEventListener('change', () => edit({ midiCue: m.value || null }));
+    box.appendChild(m);
+    box.appendChild(triggerRow(c, edit));
     return box;
   }
 
-  // The picked screen. What kind it is and where it goes are said first; below is the screen's own editor (the same one
-  // Settings → Outputs shows: name, display, size, theme, keying, fit, layers, remove), so editing lives here too.
-  // The picked screen's settings in four groups: what it is, where it goes, what it shows, and tools for the room.
-  // The output editor underneath is the one Settings → Outputs uses; its parts are sorted into the groups here.
+  // The picked screen, in the Lights inspector's order: what it is, its canvas, what it shows, where it goes, test pattern.
+  // The output editor is the one Settings → Outputs uses; its parts are sorted under these headings.
   function screenInspector() {
-    const box = el('div', 'ls-props ss-panel');
+    const box = el('div', 'ls-props');
     const sc = screen();
-    if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen to see its settings.')); return box; }
+    if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen.')); return box; }
+    const title = (t) => box.appendChild(el('div', 'ls-title ls-sub', t));
 
-    const kind = el('select', 'setting-input'); kind.setAttribute('aria-label', 'What kind of screen');
-    S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
-    kind.value = sc.kind;
-    kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
-    const identity = [kind, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · '))];
-
-    // The output editor, built once, then its parts sorted by what they are.
     const host = el('div', 'ss-embed');
-    const o = typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs().find(x => x.id === sc.id) : null;
-    const whereParts = [], showParts = [];
+    const o = outputOf(sc);
+    const name = [], where = [], looks = [];
     if (o) {
       selectedOutputId = o.id;
       try {
@@ -689,44 +723,109 @@
         else if (o.type === 'decklink') renderDeckLinkDetail(host, o);
         else renderNativeOutputDetail(host, o);
       } catch (err) { kairoLogFailure('screens-editor-failed')(err); host.textContent = 'This screen cannot be edited here. Use Settings → Outputs.'; }
-      host.querySelectorAll('p.setting-hint').forEach(p => { if (/set under Output Control/.test(p.textContent)) p.remove(); });   // the switches are in the group below
-      [...host.children].forEach(c => {
-        if (c.classList.contains('outputs-detail-inline-row')) showParts.push(c);
-        else if (c.classList.contains('setting-group') && /^(Name|Label)/.test(c.textContent.trim())) identity.push(c);
-        else whereParts.push(c);
+      host.querySelectorAll('p.setting-hint').forEach(p => { if (/set under Output Control/.test(p.textContent)) p.remove(); });
+      [...host.children].forEach(ch => {
+        ch.classList.add('ss-part');
+        if (ch.classList.contains('outputs-detail-inline-row')) looks.push(ch);
+        else if (ch.classList.contains('setting-group') && /^(Name|Label)/.test(ch.textContent.trim())) name.push(ch);
+        else if (!ch.classList.contains('outputs-detail-header')) where.push(ch);
       });
     }
-    // Anything changed in the editor: the room is read again and the tab redrawn (not while a name is being typed).
     const again = () => setTimeout(() => { if (overlay) { readRoom(); render(); } }, 120);
-    box.addEventListener('change', (e) => { if (e.target.closest('.ss-embed-part')) again(); });
-    box.addEventListener('click', (e) => { if (e.target.closest('.ss-embed-part button')) again(); });
-    [...identity.slice(2), ...whereParts, ...showParts].forEach(c => c.classList.add('ss-embed-part'));
+    box.addEventListener('change', (e) => { if (e.target.closest('.ss-part')) again(); });
+    box.addEventListener('click', (e) => { if (e.target.closest('.ss-part button')) again(); });
 
+    box.append(...name);
+    const kind = el('select', 'setting-input'); kind.setAttribute('aria-label', 'What kind of screen');
+    S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
+    kind.value = sc.kind;
+    kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
+    const kindRow = el('div', 'ls-row'); kindRow.append(kind, el('span', 'ss-dim ss-nowrap', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')));
+    box.appendChild(kindRow);
+
+    title('Canvas');
+    const cv = el('select', 'setting-input'); cv.setAttribute('aria-label', 'Canvas');
+    cv.appendChild(new Option('None: its own picture', ''));
+    canvases().forEach(c => cv.appendChild(new Option(c.name, c.id)));
+    cv.value = sc.canvas ? sc.canvas.id : '';
+    cv.addEventListener('change', () => setScreenCanvas(sc.id, cv.value || null));
+    box.appendChild(cv);
+
+    title('Shows');
     const layers = el('div', 'ss-checks');
     S().LAYERS.forEach(l => {
-      const row = el('label', 'ss-check');
+      const r = el('label', 'ss-check');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!sc.shows.layers[l.id];
       cb.addEventListener('change', () => { if (typeof setOutputLayer === 'function') setOutputLayer(sc.id, l.id, cb.checked); readRoom(); render(); });
-      row.append(cb, el('span', '', l.name));
-      layers.appendChild(row);
+      r.append(cb, el('span', '', l.name));
+      layers.appendChild(r);
     });
+    box.append(layers, ...looks);
 
+    title('Goes to');
+    box.append(...where);
+    S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => box.appendChild(el('p', 'setting-hint ss-warn', p)));
+
+    title('Test pattern');
     const pat = el('select', 'setting-input'); pat.setAttribute('aria-label', 'Test pattern on this screen');
     pat.appendChild(new Option('Off', ''));
     window.KairoTestPatterns.PATTERNS.forEach(p => pat.appendChild(new Option(p.name, p.id)));
     pat.value = (patternState[sc.id] && patternState[sc.id].kind) || '';
+    pat.title = 'Over everything on this screen, until Off or Screens closes';
     pat.addEventListener('change', () => setPattern(sc.id, pat.value || null));
-
-    box.append(
-      group('Screen', null, ...identity),
-      group('Where it goes', null, el('div', 'ss-dim', S().goesText(sc)), ...whereParts,
-        ...S().check(screens).filter(p => p.includes(`“${sc.name}”`)).map(p => el('p', 'setting-hint ss-warn', p))),
-      group('What it shows', null, layers, ...showParts),
-      group('Test pattern', null, pat, el('p', 'setting-hint', 'Shown over everything on this screen until you set it back to Off or close Screens.')),
-    );
+    box.appendChild(pat);
     return box;
   }
-  const inspector = () => (focus === 'screen' && screen() ? screenInspector() : momentInspector());
+
+  // The picked canvas: its name, size, the two switches the reference has, and its screens drawn on it.
+  function canvasInspector() {
+    const box = el('div', 'ls-props');
+    const c = canvas();
+    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a canvas.')); return box; }
+    const bar = el('div', 'ls-bar');
+    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Canvas name');
+    name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) editCanvas(c.id, { name: n }); });
+    bar.append(name, button(confirmDelete ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); }));
+    box.appendChild(bar);
+
+    const size = el('div', 'ls-row');
+    const num = (v, label, key) => { const i = el('input', 'setting-input ss-num-in'); i.type = 'number'; i.min = '16'; i.max = '16384'; i.value = String(v); i.setAttribute('aria-label', label); i.addEventListener('change', () => editCanvas(c.id, { [key]: Number(i.value) })); return i; };
+    size.append(num(c.width, 'Width in pixels', 'width'), el('span', 'ss-dim', '×'), num(c.height, 'Height in pixels', 'height'));
+    box.append(el('div', 'ls-title ls-sub', 'Size in pixels'), size);
+
+    const members = onCanvas(c.id);
+    box.appendChild(el('div', 'ls-title ls-sub', `Screens on it (${members.length})`));
+    box.appendChild(canvasMap(c, members));
+    const list = el('div', 'ss-checks ss-checks-one');
+    screens.filter(sc => sc.kind !== 'stage').forEach(sc => {
+      const r = el('label', 'ss-check');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!(sc.canvas && sc.canvas.id === c.id);
+      cb.addEventListener('change', () => setScreenCanvas(sc.id, cb.checked ? c.id : null));
+      r.append(cb, el('span', '', sc.name));
+      list.appendChild(r);
+    });
+    box.appendChild(list);
+    if (members.length > 1) box.appendChild(button('Split equally', 'modal-btn secondary ss-split', () => saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id)), 'Each screen an equal part, left to right'));
+
+    box.appendChild(el('div', 'ls-title ls-sub', 'Plays'));
+    const sw = (label, on, key, tip) => { const r = el('div', 'ls-row ss-switchrow'); r.title = tip; r.append(el('span', 'ss-grow', label), window.KairoUI.toggle(on, label, (v) => editCanvas(c.id, { [key]: v }))); box.appendChild(r); };
+    sw('The cue’s background', c.followsMain, 'followsMain', 'With no media of its own, the cue’s background across the whole canvas');
+    sw('Across its screens', c.spans, 'spans', 'Off: each screen shows its own media, as if on no canvas');
+    return box;
+  }
+  // The canvas with each screen's part on it (the reference's canvas map).
+  function canvasMap(c, members) {
+    const map = el('div', 'ss-map');
+    map.style.aspectRatio = `${c.width} / ${c.height}`;
+    members.forEach(sc => {
+      const p = sc.canvas.part;
+      const part = button(sc.name, 'ss-map-part' + (sc.id === screenId ? ' sel' : ''), () => pickScreen(sc.id), sc.name);
+      Object.assign(part.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
+      map.appendChild(part);
+    });
+    return map;
+  }
+  const inspector = () => (focus === 'canvas' && canvas() ? canvasInspector() : focus === 'screen' && screen() ? screenInspector() : momentInspector());
 
   // Order of service: tick a segment and this cue comes up when that segment starts (the server does it, so Next and
   // Auto-Start do too). A segment starts one cue.
@@ -761,17 +860,24 @@
     if (!colId || !col()) colId = grid.columns[0] ? grid.columns[0].id : null;
     readRoom();
     const panel = overlay.querySelector('.ls-panel');
-    const body = el('div', 'ls-body');
-    const center = el('div', 'ls-center');
-    const inner = el('div', 'ls-center-in ss-fixed');
-    const cueArea = el('div', 'ss-cues'); cueArea.append(gridView());
-    const c0 = col();
-    const cueHead = el('div', 'ss-cuehead');
-    cueHead.append(el('div', 'ls-title', c0 ? `What “${c0.name}” does` : 'Cues'), el('p', 'setting-hint', 'Each row is something the cue changes: a layer (Background, Motion, Words, Overlay) or one screen. Click a box to set it. Empty leaves that row as it was.'));
-    inner.append(screenDock(), monitors(), screenFacts(), cueHead, cueArea);
-    center.append(inner);
-    body.append(leftColumn(), center, inspector());
-    panel.replaceChildren(body);
+    // The shell is made once; each render swaps the side columns, the bar and the cues, and updates the stage in place.
+    let body = panel.querySelector(':scope > .ls-body');
+    if (!body) {
+      body = el('div', 'ls-body');
+      const center = el('div', 'ls-center');
+      const inner = el('div', 'ls-center-in ss-fixed');
+      inner.append(el('div'), stageView(), el('div'));
+      center.append(inner);
+      body.append(el('div'), center, el('div'));
+      panel.replaceChildren(body);
+    }
+    const [left, center, right] = body.children;
+    const inner = center.firstElementChild;
+    stageView();
+    inner.firstElementChild.replaceWith(stageBar());
+    inner.lastElementChild.replaceWith(cueButtons());
+    left.replaceWith(leftColumn());
+    right.replaceWith(inspector());
   }
 
   async function open() {
@@ -806,72 +912,58 @@
   const style = document.createElement('style');
   // The shell (overlay, columns, titles) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
-    .ss-sdock { flex: none; box-sizing: border-box; width: 100%; max-width: 760px; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-    .ss-tile { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
-    .ss-tile:hover { background: var(--bg-hover); }
-    .ss-tile.on { border-color: var(--border-md); background: var(--bg-hover); color: var(--text); }
-    .ss-tile-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ss-grid-wrap { width: 100%; max-width: 1100px; }
-    .ss-dim { font-size: 11px; color: var(--text-3); }
+    .ls-center-in.ss-fixed { overflow: hidden; padding: 16px 24px 20px; gap: 12px; align-items: stretch; }
+    .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
+    .ss-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .ss-bar .modal-btn { min-width: 140px; }
+    .ls-stage.ss-stage { flex: 1 1 0; min-height: 220px; aspect-ratio: auto; max-width: none; }
+    .ss-scr, .ss-wall { position: absolute; box-sizing: border-box; cursor: pointer; }
+    .ss-scr { display: flex; border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: #000; outline: none; }
+    .ss-scr > .monitor-frame-fit { flex: 1; min-width: 0; border-radius: inherit; overflow: hidden; }
+    .ss-scr > .ss-pic { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+    .ss-scr iframe { pointer-events: none; }
+    .ss-scr:hover { border-color: var(--text-3); }
+    .ss-scr.sel, .ss-scr:focus-visible { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+    .ss-scr.off > .ss-pic, .ss-scr.off > .monitor-frame-fit { filter: brightness(.5); }
+    .ss-tag { position: absolute; left: 0; right: 0; top: 100%; padding-top: 6px; font-size: var(--fs-xs); color: var(--text-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+    .ss-wall { border-radius: var(--radius-sm); outline: 1px dashed var(--border-md); outline-offset: 4px; }
+    .ss-wall.sel { outline: 1px solid var(--text); }
+    .ss-wall > .ss-scr { border-radius: 0; }
+    .ss-wall > .ss-scr .ss-tag { top: auto; bottom: 6px; padding: 0; color: #fff; text-shadow: 0 1px 2px #000; }
+    .ss-walltag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); padding: 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
+    .ss-walltag:hover, .ss-wall.sel .ss-walltag { color: var(--text); }
+    .ss-pic { background: #000; }
+    .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .ss-cues { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 30%; min-height: 0; overflow: auto; }
+    .ss-cues .setting-hint { margin: 0; }
+    .ss-cue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .ss-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-md); }
+    .ss-dot.on { background: var(--brand); }
+    .ls-look.ss-suggest { justify-content: center; border: 1px dashed var(--border-md); color: var(--text-2); }
+    .ls-look.ss-suggest:hover { color: var(--text); }
+    .ss-group { padding: 8px 2px 2px; font-size: var(--fs-xs); color: var(--text-3); }
+    .ss-dim { font-size: var(--fs-xs); color: var(--text-3); }
+    .ss-nowrap { white-space: nowrap; }
+    .ss-grow { flex: 1; min-width: 0; }
     .ss-link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
     .ss-link:hover { color: var(--text); }
     .ss-switch, .ss-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
-    .ss-table { display: grid; gap: 6px; align-items: stretch; }
-    .ss-rowname { display: flex; align-items: center; font-size: 12px; color: var(--text-3); }
-    .ss-colhead { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-    .ss-colhead:hover { background: var(--bg-hover); }
-    .ss-colhead.sel { background: var(--bg-hover); border-color: var(--border-md); }
-    .ss-colhead.live .ss-num { color: var(--text); }
-    .ss-num { font-size: 11px; color: var(--text-3); min-width: 8px; }
-    .ss-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ss-cell { min-height: 44px; padding: 6px 10px; border: 1px dashed var(--border-md); border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-    .ss-cell:hover { background: var(--bg-hover); }
-    .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
-    .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; width: 100%; }
-    .ss-mon { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .ss-fit { flex: 1 1 0; min-height: 0; container-type: size; display: flex; align-items: center; justify-content: center; }
-    .ss-fit > .ss-screenbox { width: min(100cqw, calc(100cqh * var(--ar-n, 1.7778))); }
-    .ls-center-in.ss-fixed { overflow: hidden; padding: 16px 24px; gap: 10px; }
-    .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
-    .ss-cues { flex: 0 1 auto; min-height: 0; max-height: 28%; overflow: auto; width: 100%; max-width: 760px; }
-    .ss-stage { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
-    .ss-stage-box { position: absolute; display: flex; box-sizing: border-box; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; overflow: hidden; cursor: pointer; }
-    .ss-stage-box.sel { border-color: var(--text-2); box-shadow: 0 0 0 1px var(--text-2); }
-    .ss-stage-box.off { opacity: .6; }
-    .ss-stage-box iframe { pointer-events: none; }
-    .ss-stage-box .monitor-frame-fit { flex: 1; }
-    .ss-mons > .ss-mon { flex: 1 1 0; }
-    .ss-mons > .ss-mon .ss-fit { flex: 1 1 0; }
-    .ss-stagebar { flex: none; display: flex; align-items: center; gap: 12px; }
-    .ss-stagebar-cue { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-    .ss-seg { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-    .ss-seg-btn { padding: 4px 12px; border: 0; border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
-    .ss-seg-btn.on { background: var(--bg-hover); color: var(--text); }
-    .ss-cuehead { flex: none; width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 2px; }
-    .ss-cuehead .setting-hint { margin: 0; }
-    .ss-facts { flex: none; width: 100%; }
-    .ss-screenbox { position: relative; aspect-ratio: var(--ar, 16 / 9); overflow: hidden; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; isolation: isolate; }
-    .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .ss-chips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-    .ss-chip { padding: 2px 8px; border-radius: var(--radius); background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
-    .ss-chip-top { position: absolute; top: 8px; left: 8px; }
+    .ss-check .ss-dim { margin-left: auto; }
+    .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+    .ss-checks.ss-checks-one { grid-template-columns: 1fr; }
+    .ss-switchrow { align-items: center; }
+    .ss-num-in { width: 88px; }
+    .ss-split { align-self: flex-start; }
+    .ss-map { position: relative; width: 100%; background: #08080a; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+    .ss-map-part { position: absolute; box-sizing: border-box; padding: 2px; border: 1px solid var(--border-md); background: var(--bg-hover); color: var(--text-2); font: inherit; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    .ss-map-part.sel { border-color: var(--text); color: var(--text); }
     .ss-add { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px; }
-    .ss-embed { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .ss-embed { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .ss-embed .outputs-detail-header { margin: 0; }
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
-    .ss-group { padding: 8px 10px 2px; font-size: 11px; color: var(--text-3); }
-    .ss-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; }
+    .ss-part { margin: 0; }
+    .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: 8px; }
     .ss-warn { color: var(--text-2); }
-    .ss-panel { gap: 12px; }
-    .ls-props.ss-panel { display: flex; flex-direction: column; padding: 14px; }
-    .ss-pgroup { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); flex: none; }
-    .ss-pgroup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-    .ss-pgroup .ls-looks { gap: 4px; }
-    .ss-pgroup .ss-group { padding: 8px 2px 2px; }
-    .ss-pgroup .ss-embed-part { margin: 0; }
-    .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-    .ss-edit { display: flex; flex-direction: column; gap: 8px; }
   `;
   document.head.appendChild(style);
 

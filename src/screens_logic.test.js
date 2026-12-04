@@ -252,7 +252,14 @@ test('room order: canvas screens by their slice, then audience, stage, then feed
 
 test('a wall is offered for two or more screens on no canvas', () => {
   const sc = (id, w, h, extra) => Object.assign({ id, kind: 'audience', size: { width: w, height: h }, goes: { type: 'display' }, canvas: null }, extra);
-  assert.deepStrictEqual(S.wallFrom([sc('a', 1920, 1080), sc('b', null, null)]), { ids: ['a', 'b'], width: 3840, height: 1080 });
+  const two = S.wallFrom([sc('a', 1920, 1080), sc('b', null, null)]);
+  assert.deepStrictEqual([two.ids, two.width, two.height], [['a', 'b'], 3840, 1080]);
+  assert.deepStrictEqual(two.parts.b, { x: 0.5, y: 0, w: 0.5, h: 1 });
+  // A wall between two portrait screens: each keeps its own shape, side by side, centred top to bottom.
+  const room = S.wallFrom([sc('l', 1080, 1920), sc('w', 3840, 2304), sc('r', 1080, 1920)]);
+  assert.deepStrictEqual([room.width, room.height], [6000, 2304]);
+  assert.deepStrictEqual(room.parts.w, { x: 0.18, y: 0, w: 0.64, h: 1 });
+  assert.ok(Math.abs(room.parts.r.x - 0.82) < 1e-9 && Math.abs(room.parts.r.h - 1920 / 2304) < 1e-9 && Math.abs(room.parts.r.y - 192 / 2304) < 1e-9);
   assert.strictEqual(S.wallFrom([sc('a', 1920, 1080), sc('b', 1920, 1080, { kind: 'stage' })]), null);
 });
 
@@ -260,4 +267,20 @@ test('a screen keeps its canvas through the settings', () => {
   const setup = S.cleanSetup({ a: { canvas: { id: 'c', part: { w: 0.5 } } }, b: { canvas: { part: {} } } });
   assert.deepStrictEqual(setup.a.canvas, { id: 'c', part: { x: 0, y: 0, w: 0.5, h: 1 } });
   assert.strictEqual(setup.b.canvas, null, 'no canvas id, no canvas');
+});
+
+test('stageLayout puts a wide wall on its own row and the smaller screens together under it', () => {
+  const items = [{ id: 'wall', w: 7920, h: 2304 }, { id: 'a', w: 1920, h: 1080 }, { id: 'b', w: 1920, h: 1080 }, { id: 'c', w: 1920, h: 1080 }];
+  const r = S.stageLayout(items, 700, 560, 24);
+  const y = Object.fromEntries(r.map(p => [p.id, Math.round(p.y)]));
+  assert.ok(y.a > y.wall, 'the small screens sit under the wall');
+  assert.strictEqual(y.a, y.b); assert.strictEqual(y.b, y.c);
+});
+
+test('screens side by side keep their own shapes and the canvas fits them', () => {
+  const sc = (id, w, h) => ({ id, size: { width: w, height: h } });
+  const fit = S.sideBySide([sc('a', 1920, 1080), sc('b', 1080, 1920)]);
+  assert.deepStrictEqual([fit.width, fit.height], [3000, 1920]);
+  assert.ok(Math.abs(fit.parts.a.w * fit.width - 1920) < 1e-6 && Math.abs(fit.parts.a.h * fit.height - 1080) < 1e-6);
+  assert.ok(Math.abs(fit.parts.b.x - 0.64) < 1e-9 && fit.parts.b.h === 1);
 });

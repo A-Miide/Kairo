@@ -323,6 +323,23 @@ DeckLink tiles together.
    setting in the Screens tab's Setup mode before the first run, so no one edits an environment variable on a Sunday).
 4. **Starts with 4.1 (test patterns).** 4.1 is built (3 Dec 2026): the output page draws the pattern over everything at its real pixel size (`src/test_patterns.js` geometry, `patterns` look part in `/api/look/apply`, kept by the hub), so display, NDI, Syphon and DeckLink all carry it through page snapshots. Picked per screen in the Screens tab inspector; never saved, cleared when the tab closes. Rest of phase 4 is not built.
 
+### The Screens tab as built (3 Dec 2026)
+
+Same shell and proportions as Lights. Left: screens by kind (dot = on air), canvases, "Join N screens into one picture" when two or
+more audience screens are on no canvas. Middle: [On air | Preview] and **Send to screens** on top; the stage (every screen to scale
+in room order, a canvas drawn as one wall with its screens in it); cue buttons below (click picks and previews, double-click sends).
+Right: the picked screen, canvas or cue.
+
+Canvases are the reference app's (`screens_logic.js`: `cleanCanvas`, `slice`, `split`, `partFrame`, `roomOrder`). Ours on top:
+**Join** and ticking a screen on or off a canvas pack its screens side by side at their own pixel sizes (`sideBySide`) and size
+the canvas to fit, so a portrait side screen is never squashed; **Split equally** stays as in the reference. Each output page
+crops its own copy of the cue's background (`placeClips` in `display.html`), so the canvas size is only proportions today and
+the 4K cap above applies once the compositor renders a canvas. Not ported yet: a canvas's own media and the `canvas`/`span`
+text commands, screen shapes (corners, masks, edge blend), DeckLink tile groups, one shared player per canvas.
+
+The stage is built once per opening and updated in place: a frame taken out of the page reloads, so a rebuild on every click
+had reloaded every live copy (7 page loads per click with 7 screens; now none).
+
 Open design point that answer 1 raises, to settle at slice 4.4: a **display** output is a page window, and the compositor does not draw
 into windows yet (its phase 3, "screens as native windows"). Two ways for a display to show a slice of a canvas: the page crops a shared
 video (simple, but two windows playing one file can drift apart), or a native window presents the canvas itself (in step, more

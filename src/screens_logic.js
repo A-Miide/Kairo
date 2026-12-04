@@ -148,8 +148,18 @@
   function wallFrom(list) {
     const free = (list || []).filter(sc => !sc.canvas && (sc.kind === 'audience' || sc.kind === 'wall') && (!sc.goes || sc.goes.type !== 'ndi'));
     if (free.length < 2) return null;
-    const w = (sc) => sc.size.width || 1920, h = (sc) => sc.size.height || 1080;
-    return { ids: free.map(sc => sc.id), width: Math.min(MAX_SIDE, free.reduce((n, sc) => n + w(sc), 0)), height: Math.max(...free.map(h)) };
+    return Object.assign({ ids: free.map(sc => sc.id) }, sideBySide(free));
+  }
+  // Screens side by side at their own sizes, centred top to bottom, so none is stretched: the canvas that fits them and
+  // each one's part of it.
+  function sideBySide(list) {
+    const on = (list || []).filter(Boolean);
+    const w = (sc) => (sc.size && sc.size.width) || 1920, h = (sc) => (sc.size && sc.size.height) || 1080;
+    const total = on.reduce((n, sc) => n + w(sc), 0), tall = on.length ? Math.max(...on.map(h)) : 1080;
+    let x = 0;
+    const parts = {};
+    on.forEach(sc => { parts[sc.id] = cleanPart({ x: x / total, y: (tall - h(sc)) / 2 / tall, w: w(sc) / total, h: h(sc) / tall }); x += w(sc); });
+    return { width: Math.min(MAX_SIDE, Math.max(16, total)), height: Math.min(MAX_SIDE, tall), parts };
   }
 
   // ── Recognising a physical display ──
@@ -305,11 +315,24 @@
     if (!list.length || !(W > 0) || !(H > 0)) return [];
     const placed = list.every(i => cleanPlan(i.plan));
     const ordered = placed ? list.slice().sort((a, b) => cleanPlan(a.plan).x - cleanPlan(b.plan).x) : list;
+    // Every way of breaking the screens into rows, keeping their order (equal-sized rows past ten screens).
+    const n = ordered.length;
+    const splits = [];
+    if (n <= 10) {
+      for (let mask = 0; mask < 1 << (n - 1); mask++) {
+        const groups = [[ordered[0]]];
+        for (let i = 1; i < n; i++) { if (mask & (1 << (i - 1))) groups.push([]); groups[groups.length - 1].push(ordered[i]); }
+        splits.push(groups);
+      }
+    } else {
+      for (let rows = 1; rows <= n; rows++) {
+        const per = Math.ceil(n / rows), groups = [];
+        for (let i = 0; i < n; i += per) groups.push(ordered.slice(i, i + per));
+        splits.push(groups);
+      }
+    }
     let best = null;
-    for (let rows = 1; rows <= ordered.length; rows++) {
-      const per = Math.ceil(ordered.length / rows);
-      const groups = [];
-      for (let i = 0; i < ordered.length; i += per) groups.push(ordered.slice(i, i + per));
+    for (const groups of splits) {
       const widthScale = Math.min(...groups.map(r => (W - g * (r.length - 1)) / r.reduce((n, i) => n + i.w, 0)));
       const heightScale = (H - g * (groups.length - 1)) / groups.reduce((n, r) => n + Math.max(...r.map(i => i.h)), 0);
       const scale = Math.min(widthScale, heightScale);
@@ -328,7 +351,7 @@
     return out;
   }
 
-  const api = { cleanCanvas, cleanCanvases, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  const api = { cleanCanvas, cleanCanvases, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);
