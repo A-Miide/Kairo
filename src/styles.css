@@ -9434,3 +9434,21 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
   0%, 60% { box-shadow: 0 0 0 2px var(--accent, #fff), 0 0 0 6px rgba(255,255,255,0.12); }
   100% { box-shadow: 0 0 0 2px transparent, 0 0 0 6px transparent; }
 }
+
+/* Settings → Linked PCs (link.js) */
+.link-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--border-md); border-radius: 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.3px; color: var(--text-3); vertical-align: middle; }
+.link-badge.strong { color: var(--brand); border-color: var(--brand); background: var(--brand-dim); }
+.link-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--text-3); vertical-align: middle; }
+.link-dot.on { background: var(--green); }
+.link-code { font-size: 28px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; color: var(--text); }
+.link-name, .link-addr { width: 220px; }
+.link-codein { width: 110px; letter-spacing: 3px; }
+.link-peer-head .set-row-title { font-weight: 600; }
+#link-root .settings-section + .settings-section { margin-top: 18px; }
+
+/* Linked PCs: a card's flag when a worker has a newer version of it, or filled an empty slot. White for "look at this", green for ready. */
+.timer-card-link { position: absolute; z-index: 2; top: 7px; left: 8px; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 6px; border-radius: 3px; border: 0; cursor: pointer; background: #fff; color: #111; }
+.timer-card-link.is-ready { background: rgba(0, 0, 0, 0.5); color: var(--green); }
+.link-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.link-diff-side { font-size: 12px; line-height: 1.4; word-break: break-word; color: var(--text-2); }
+.link-diff-side.newer { color: var(--text); }

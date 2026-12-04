@@ -70,6 +70,7 @@ mod mood;
 mod lighting_discovery;
 mod lighting_library;
 mod lighting_usb;
+pub mod link;
 mod osc;
 mod guide;
 mod midi;
@@ -123,6 +124,8 @@ pub struct App {
     pub(crate) translator: translate::Translator,
     pub(crate) meaning: std::sync::RwLock<Option<Arc<kairo_semantic::MeaningService>>>,
     pub(crate) log: detect::Log,
+    /// Linked PCs: one director, workers that prepare for it (link/mod.rs).
+    pub link: link::Link,
 }
 
 /// The speech engine that's listening.
@@ -241,6 +244,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         translator: translate::Translator::default(),
         meaning: std::sync::RwLock::new(None),
         log: Default::default(),
+        link: link::Link::open(&cfg.app_data_dir, link::Link::default_port()),
         hub,
         bible: OnceLock::new(),
         detector: OnceLock::new(),
@@ -252,6 +256,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         keep_awake: std::sync::Mutex::new(None),
     });
     let _ = RUNNING.set(app.clone());
+    link::Link::start(&app);
     app.refresh_presentation().await;
     tokio::spawn(osc::run(app.clone()));
     tokio::spawn(guide::run(app.clone()));
@@ -322,7 +327,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(mood::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
+    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(mood::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

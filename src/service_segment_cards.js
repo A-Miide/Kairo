@@ -292,6 +292,21 @@ function buildSegmentCard(seg) {
   status.className = 'timer-card-status' + (seg.status === 'live' ? ' is-live' : '');
   status.textContent = statusLabel(seg.status);
   preview.appendChild(status);
+  // A worker PC's newer version of this segment, or a slot it filled in: one tap opens Settings → Linked PCs at it.
+  if (seg.link && (seg.link.newer > 0 || seg.link.ready || seg.link.differs)) {
+    const flag = document.createElement('button');
+    flag.type = 'button';
+    flag.className = 'timer-card-link' + (seg.link.newer > 0 || !seg.link.ready ? '' : ' is-ready');
+    flag.textContent = seg.link.newer > 0 ? 'Newer version' : seg.link.ready ? `Ready · ${seg.link.ready}` : 'Differs from director';
+    flag.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('settings-modal')?.classList.remove('hidden');
+      if (typeof showSettingsPane === 'function') showSettingsPane('linked');
+      window.KairoLink?.open?.(seg.id);
+    });
+    flag.addEventListener('dblclick', (e) => e.stopPropagation());
+    preview.appendChild(flag);
+  }
 
   const readout = document.createElement('div');
   readout.className = 'timer-card-readout';
