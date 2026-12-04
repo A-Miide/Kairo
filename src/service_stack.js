@@ -410,13 +410,7 @@ function slideCard(item, s, i, prev) {
     preview.__pendingPaint = { item, s, i };
   }
 
-  // Overlaid on the thumbnail itself (bottom-left badge), matching
-  // Full-scale edit's slide-list convention (.ts-item-slide-label) rather
-  // than sitting as its own row below the card. Stashed on __pendingPaint
-  // too — paintLookLayers wipes preview.innerHTML when it fires later (see
-  // repaintSlidePreviews), which would otherwise erase this label the
-  // instant the deferred text paint lands (same bug class already fixed
-  // once for Full-scale edit's own slide list).
+  // Under the picture, never on it: a badge over the slide covered its words.
   const label = document.createElement('div');
   label.className = 'svc-slide-label';
   // Show the real section label (Verse/Chorus/Bridge/etc — from import
@@ -450,23 +444,21 @@ function slideCard(item, s, i, prev) {
   // more dim text.
   const secCls = realLabel ? sectionTypeClass(realLabel) : null;
   if (secCls) {
-    // The bar says the slide's number; its colour says which stanza (the group's word picks the colour, its number the
-    // shade: Verse 1 / 2 / 3, Chorus). The stanza's name is on hover (the title above), not written on the card.
+    // A line in the section's colour along the picture's foot, and under it "1 • Verse 1": the group's word picks the
+    // colour, its number the shade (Verse 1 / 2 / 3, Chorus).
     const group = realLabel.split(' \u00b7 ')[0].trim();
     label.textContent = '';
-    label.append(Object.assign(document.createElement('b'), { textContent: String(i + 1) }));
-    label.dataset.shade = String(sectionShade(group));
+    label.append(Object.assign(document.createElement('b'), { textContent: String(i + 1) }),
+      Object.assign(document.createElement('i'), { className: 'svc-sec-dot' }),
+      Object.assign(document.createElement('span'), { textContent: group }));
+    label.dataset.shade = card.dataset.shade = String(sectionShade(group));
     label.classList.add('sec-labeled', secCls);
+    card.classList.add('sec-labeled', secCls);   // the colour line along the picture's foot
   }
-  // A song section's label is a coloured bar under the picture, as ProPresenter shows it (over the picture it hid
-  // the last lines of the lyric); a bare slide number stays a small tag on the picture.
-  if (!secCls) {
-    preview.appendChild(label);
-    if (preview.__pendingPaint) preview.__pendingPaint.label = label;
-  }
-
+  // A song section's label is a coloured bar under the picture, as ProPresenter shows it; a bare slide number is a
+  // quiet caption in the same place.
   card.appendChild(preview);
-  if (secCls) card.appendChild(label);
+  card.appendChild(label);
   if (isLive) {
     const tag = document.createElement('span');
     tag.className = 'svc-live-tag';

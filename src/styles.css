@@ -2247,50 +2247,44 @@ input.svc-item-title {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-md);
-  border-radius: var(--radius);
+  gap: 5px;                         /* no frame: the picture, and its caption under it */
+  padding: 0;
+  background: none;
+  border: none;
   cursor: pointer;
   text-align: left;
   font-family: var(--font);
   transition: var(--trans);
 }
-.svc-slide:hover { border-color: var(--blue); }
-.svc-slide.live { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); animation: svc-live-pulse 2.2s ease-out infinite; }
+.svc-slide .svc-slide-preview { outline: 1px solid var(--border-md); outline-offset: 0; }
+.svc-slide:hover .svc-slide-preview { outline-color: var(--blue); }
+.svc-slide.live .svc-slide-preview { outline: 2px solid var(--brand); animation: svc-live-pulse 2.2s ease-out infinite; }
 /* A ring that breathes out from the slide that is on screen (or being followed), so the place is found at a glance. */
 @keyframes svc-live-pulse {
   0%   { box-shadow: 0 0 0 1px var(--brand), 0 0 0 0 color-mix(in srgb, var(--brand) 60%, transparent); }
   70%  { box-shadow: 0 0 0 1px var(--brand), 0 0 0 9px color-mix(in srgb, var(--brand) 0%, transparent); }
   100% { box-shadow: 0 0 0 1px var(--brand), 0 0 0 9px color-mix(in srgb, var(--brand) 0%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .svc-slide.live { animation: none; } }
-.svc-slide.selected { outline: 2px solid var(--selected-border); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .svc-slide.live .svc-slide-preview { animation: none; } }
+.svc-slide.selected .svc-slide-preview { outline: 2px solid var(--selected-border); }
 /* Slide-search match — deliberately not brand orange (reserved for live/
    on-air state elsewhere) or red/green (danger/success) — the neutral
    secondary accent reads as "here's what you searched for", not a status. */
-.svc-slide.search-match { outline: 2px solid var(--blue); outline-offset: -2px; box-shadow: 0 0 0 4px rgba(143,143,151,0.2); }
-.svc-slide.search-match-flash { animation: svc-slide-search-flash 0.9s ease-out; }
+.svc-slide.search-match .svc-slide-preview { outline: 2px solid var(--blue); box-shadow: 0 0 0 4px rgba(143,143,151,0.2); }
+.svc-slide.search-match-flash .svc-slide-preview { animation: svc-slide-search-flash 0.9s ease-out; }
 @keyframes svc-slide-search-flash {
   0%   { box-shadow: 0 0 0 4px rgba(143,143,151,0.55); }
   100% { box-shadow: 0 0 0 4px rgba(143,143,151,0.2); }
 }
 
-/* Bare "N." fallback (no real section set) — a compact bottom-left pill,
-   matching Full-scale edit's slide-list convention (.ts-item-slide-label). */
+/* A slide's number with no section name: a quiet caption under the picture (on the picture it covered the words). */
 .svc-slide-label {
-  position: absolute;
-  left: 8px;
-  bottom: 7px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(0,0,0,0.65);
+  margin-top: -2px;
+  padding: 0 2px;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
+  font-weight: 600;
+  color: var(--text-3);
   line-height: 1.4;
-  max-width: calc(100% - 16px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2304,45 +2298,50 @@ input.svc-item-title {
    than solid saturated fills, which read as foreign color blocks against
    this UI's dark, desaturated palette. Distinct hue per category, but all
    drawn from the same restrained recipe so they read as one family. */
-/* A song section's label, as ProPresenter shows its groups: a bar flush under the picture, the slide's number and,
-   where a group starts, its name. ProPresenter's own group colours (measured from its slide grid, 19 Nov 2026): the
-   group's word picks the colour, its number the shade. Groups ProPresenter's grid didn't show (Pre-Chorus, Solo,
-   Refrain, Intro, Outro) are set beside the nearest ones. */
-.svc-slide > .svc-slide-label.sec-labeled {
-  position: static;
-  max-width: none;
-  margin-top: -6px;                 /* flush against the picture: cancels the card's gap */
-  border-radius: 0 0 4px 4px;
-  text-align: left;
-  padding: 1px 6px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--sec-color, #020202);
-  color: #fff;
+/* A song section: a thick line in its colour along the picture's foot, and under it "1 • Verse 1" with a dot in the
+   same colour. ProPresenter's own group colours (measured from its slide grid, 19 Nov 2026): the group's word picks
+   the colour, its number the shade. Intro and Outro are grey, not black, so their line shows on a dark slide. */
+.svc-slide.sec-labeled .svc-slide-preview::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 5px;
+  background: var(--sec-color);
+  z-index: 5;                       /* over the painted slide layers */
 }
-.svc-slide > .svc-slide-label.sec-labeled b { font-weight: 700; margin-right: 3px; }
-.svc-slide-label.sec-verse                  { --sec-color: #0d7dbc; }
-.svc-slide-label.sec-verse[data-shade="2"]  { --sec-color: #096396; }
-.svc-slide-label.sec-verse[data-shade="3"]  { --sec-color: #084d71; }
-.svc-slide-label.sec-chorus,
-.svc-slide-label.sec-refrain                { --sec-color: #bf2257; }
-.svc-slide-label.sec-chorus[data-shade="2"],
-.svc-slide-label.sec-refrain[data-shade="2"] { --sec-color: #971a44; }
-.svc-slide-label.sec-chorus[data-shade="3"],
-.svc-slide-label.sec-refrain[data-shade="3"] { --sec-color: #711332; }
-.svc-slide-label.sec-bridge                 { --sec-color: #7e33bd; }
-.svc-slide-label.sec-tag                    { --sec-color: #bd3b30; }
-.svc-slide-label.sec-tag[data-shade="2"],
-.svc-slide-label.sec-tag[data-shade="3"]    { --sec-color: #ba1f52; }
-.svc-slide-label.sec-prechorus              { --sec-color: #d0612a; }
-.svc-slide-label.sec-solo                   { --sec-color: #1c8f86; }
-.svc-slide-label.sec-intro,
-.svc-slide-label.sec-outro                  { --sec-color: #020202; }
+.svc-slide > .svc-slide-label.sec-labeled {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.svc-slide > .svc-slide-label.sec-labeled b { font-weight: 600; color: var(--text-3); }
+.svc-sec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--sec-color); }
+.svc-slide > .svc-slide-label.sec-labeled span { overflow: hidden; text-overflow: ellipsis; }
+:is(.svc-slide, .svc-slide-label).sec-verse                  { --sec-color: #0d7dbc; }
+:is(.svc-slide, .svc-slide-label).sec-verse[data-shade="2"]  { --sec-color: #096396; }
+:is(.svc-slide, .svc-slide-label).sec-verse[data-shade="3"]  { --sec-color: #084d71; }
+:is(.svc-slide, .svc-slide-label).sec-chorus,
+:is(.svc-slide, .svc-slide-label).sec-refrain                { --sec-color: #bf2257; }
+:is(.svc-slide, .svc-slide-label).sec-chorus[data-shade="2"],
+:is(.svc-slide, .svc-slide-label).sec-refrain[data-shade="2"] { --sec-color: #971a44; }
+:is(.svc-slide, .svc-slide-label).sec-chorus[data-shade="3"],
+:is(.svc-slide, .svc-slide-label).sec-refrain[data-shade="3"] { --sec-color: #711332; }
+:is(.svc-slide, .svc-slide-label).sec-bridge                 { --sec-color: #7e33bd; }
+:is(.svc-slide, .svc-slide-label).sec-tag                    { --sec-color: #bd3b30; }
+:is(.svc-slide, .svc-slide-label).sec-tag[data-shade="2"],
+:is(.svc-slide, .svc-slide-label).sec-tag[data-shade="3"]    { --sec-color: #ba1f52; }
+:is(.svc-slide, .svc-slide-label).sec-prechorus              { --sec-color: #d0612a; }
+:is(.svc-slide, .svc-slide-label).sec-solo                   { --sec-color: #1c8f86; }
+:is(.svc-slide, .svc-slide-label).sec-intro,
+:is(.svc-slide, .svc-slide-label).sec-outro                  { --sec-color: #8b8f97; }
 .svc-slide-preview {
   position: relative;
   aspect-ratio: var(--kairo-output-aspect, 16/9);
   background: #000;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -2533,7 +2532,7 @@ input.svc-item-title {
 .svc-card-body {
   padding: var(--space-3);
 }
-.svc-card-body .svc-slides-grid { padding: 0; }
+.svc-card-body .svc-slides-grid { padding: 0; overflow: visible; }   /* the list scrolls, not the deck: its slides' live ring and glow are drawn outside the picture */
 
 /* ── Popover (theme / lines pickers) ── */
 .svc-popover {
@@ -3723,7 +3722,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 
 .main-layout {
   display: grid;
-  grid-template-columns: 300px 1fr 380px;
+  grid-template-columns: 240px 1fr 340px;   /* slim sides: the slides in the middle get the room */
   height: calc(100vh - var(--topbar-h));
   overflow: hidden;
 }
@@ -8276,9 +8275,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .audio-out-row { display: flex; gap: 6px; }
 .audio-out-row select { flex: 1; min-width: 0; }
 
-/* ── Narrow windows (the app's minimum is 1000 px wide) ───────────────────── */
-@media (max-width: 1180px) {
-  .main-layout { grid-template-columns: 240px 1fr 340px; }
+/* ── The slim right column (below 1900 px) ─────────────────────────────────────────────────────────────── */
+@media (max-width: 1899px) {
   .rs-transition-bar .rs-anim-btn svg { display: none; } /* words only, so both groups fit the narrower column */
   .rs-layer-clear-bar .rs-layer-clear-btn { font-size: 9.5px; }
 }
@@ -9294,7 +9292,10 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .svc-slide.svc-slide-text.live { background: var(--brand-dim, rgba(232, 66, 42, 0.12)); border-color: var(--brand); }
 .svc-slide-text .svc-slide-preview.svc-slide-textbody { aspect-ratio: auto; flex: 1; min-width: 0; padding: 0; background: none; display: flex; flex-direction: row; align-items: flex-start; justify-content: flex-start; gap: 12px; overflow: visible; color: var(--text); font-size: var(--svc-text, 15px); line-height: 1.5; white-space: pre-line; }
 .svc-slide-text .svc-slide-label { position: static; order: -1; flex: none; min-width: 34px; background: none; padding: 0; color: var(--text-3); font-size: 12px; font-weight: 700; }
-.svc-slide-text .svc-slide-label.sec-labeled { min-width: 0; padding: 1px 7px; border-radius: 6px; }
+.svc-slide-text .svc-slide-label.sec-labeled { min-width: 0; padding: 1px 7px; border-radius: 6px; background: var(--sec-color); color: #fff; }
+.svc-slide-text .svc-slide-label.sec-labeled :is(.svc-sec-dot, span) { display: none; }
+.svc-slide-text .svc-slide-label.sec-labeled b { color: #fff; }
+.svc-slide-text .svc-slide-preview { outline: none; }
 .svc-slide-text .svc-live-tag { position: static; margin-left: 10px; flex: none; align-self: flex-start; }
 /* The size slider is a drawer that comes out of the Grid / Text box, joined to it (same fill and edge, no seam).
    It sizes whichever view is chosen: the thumbnails in Grid, the words in Text. */

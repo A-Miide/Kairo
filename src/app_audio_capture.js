@@ -403,7 +403,12 @@ function noteFaintInput(d) {
     _healLog('the input carries almost no sound', { input: d.device, typicalPeakDb: d.typicalPeakDb });
     const win = document.documentElement.classList.contains('platform-win32');
     const usb = win && _inputUsbSuspend && /usb/i.test(d.device || '');
-    window.kairoProblem?.(`Almost no sound from ${d.device || 'the input'}. Check the sound desk feed, then ${win ? 'disable and enable it in Windows Sound settings' : 'unplug it and plug it back in'}.${usb ? ' Windows may be powering the USB adapter down: turn off "USB selective suspend" in Power Options.' : ''}`, 'input-faint');
+    // A loopback (BlackHole…) has no cable or feed: it carries only what an app plays into it.
+    const loopback = LOOPBACK_INPUT_RE.test(d.device || '');
+    const fix = loopback
+      ? `Check the app playing into it: its output should be ${d.device} and its volume up.`
+      : `Check the sound desk feed, then ${win ? 'disable and enable it in Windows Sound settings' : 'unplug it and plug it back in'}.`;
+    window.kairoProblem?.(`Almost no sound from ${d.device || 'the input'}. ${fix}${usb ? ' Windows may be powering the USB adapter down: turn off "USB selective suspend" in Power Options.' : ''}`, 'input-faint');
   }
   if (!faint && _faintShown) {
     _faintShown = false;

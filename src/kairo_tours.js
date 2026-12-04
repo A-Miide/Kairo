@@ -220,8 +220,10 @@
     else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(-1); }
   };
   const onResize = () => { if (run) show(); };
+  // A tour whose Settings page this copy doesn't have is not offered.
+  const usable = (t) => t.steps.every((s) => !s.pane || q('.settings-nav-item[data-pane="' + s.pane + '"]'));
   function start(id) {
-    const tour = TOURS[id]; if (!tour) return;
+    const tour = TOURS[id]; if (!tour || !usable(tour)) return;
     build(); end();
     run = { tour, i: 0 };
     document.addEventListener('keydown', onKey, true);
@@ -235,12 +237,12 @@
     groups.dataset.tours = '1';
     const strip = document.createElement('div'); strip.className = 'help-tours';
     strip.innerHTML = '<div class="help-tours-title">Guided tours</div><div class="help-tours-row">' +
-      Object.entries(TOURS).map(([id, t]) => '<button type="button" class="modal-btn secondary" data-tour="' + id + '">' + t.title + '</button>').join('') + '</div>';
+      Object.entries(TOURS).filter(([, t]) => usable(t)).map(([id, t]) => '<button type="button" class="modal-btn secondary" data-tour="' + id + '">' + t.title + '</button>').join('') + '</div>';
     groups.parentNode.insertBefore(strip, groups);
     strip.addEventListener('click', (e) => { const b = e.target.closest('[data-tour]'); if (b) start(b.dataset.tour); });
     groups.querySelectorAll('.help-group').forEach((g) => {
       const key = (g.querySelector('summary')?.textContent || '').trim().toLowerCase().split(/\s|&/)[0];
-      const id = Object.keys(TOURS).find((k) => TOURS[k].help === key);
+      const id = Object.keys(TOURS).find((k) => TOURS[k].help === key && usable(TOURS[k]));
       if (!id) return;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'help-tour-btn'; b.textContent = 'Show me';
       b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); start(id); });

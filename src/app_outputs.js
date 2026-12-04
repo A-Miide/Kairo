@@ -74,7 +74,7 @@ function switchOffDisplay(id) {
   const label = `kairo-${id}`;
   if (typeof closeDisplayWindow === 'function') closeDisplayWindow(label);
   else logDisplayLifecycleFallback('switchOffDisplay', { outputId: id, reason: 'closeDisplayWindow not a function' });
-  if (typeof renderOutputsList === 'function') { renderOutputsList(); if (selectedOutputId === id && typeof renderOutputsDetail === 'function') renderOutputsDetail(); }
+  if (typeof renderOutputsList === 'function') { renderOutputsList(); if (outputShown(id) && typeof renderOutputsDetail === 'function') renderOutputsDetail(); }
 }
 
 // An output on the screen the app itself is on covers the app. Which outputs those are is published for
@@ -291,7 +291,7 @@ function buildScreenSelect(outputId) {
     }
     // The list's on/off switch and the panel's own header follow the pick.
     renderOutputsList();
-    if (selectedOutputId === outputId) renderOutputsDetail();
+    if (outputShown(outputId)) renderOutputsDetail();
   });
   return sel;
 }
@@ -312,7 +312,8 @@ function refreshDisplayDetailInPlace() {
   }
   document.querySelectorAll('[data-display-status]').forEach(el => {
     const t = displayStatusFor(el.dataset.displayStatus);
-    if (t) el.textContent = t;
+    const dot = el.querySelector('.bs-dot');
+    if (t) { el.textContent = t; if (dot) el.prepend(dot); }
   });
   const sig = screensSignature();
   document.querySelectorAll('select.output-screen-select').forEach(sel => {
@@ -634,7 +635,7 @@ function autoResumeNativeOutputs() {
           if (o.lastError) updateNativeOutput(kind, o.id, { lastError: null });
           window.kairoProblemCleared?.(`native-${o.id}`);
           window.KairoNativeOutputs?.pushToOne?.(kind, o.id);
-          renderOutputsList(); if (selectedOutputId === o.id) renderOutputsDetail();
+          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
         })
         .catch(err => {
           // It stays switched on (it is tried again next launch), but it isn't sending: say so
@@ -643,7 +644,7 @@ function autoResumeNativeOutputs() {
           const msg = String(err && err.message || err || 'unknown error').replace(/^Error:\s*/, '');
           updateNativeOutput(kind, o.id, { lastError: msg });
           window.kairoProblem?.(`${o.name || kind.toUpperCase()} isn't sending: ${msg}`, `native-${o.id}`);
-          renderOutputsList(); if (selectedOutputId === o.id) renderOutputsDetail();
+          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
         });
     }
   }
@@ -756,7 +757,7 @@ function buildOutputRowToggle(o) {
       settings.obsEnabled = input.checked;
       saveSettingsPatch({ obsEnabled: input.checked });
       renderOutputsList();
-      if (selectedOutputId === o.id) renderOutputsDetail();
+      if (outputShown(o.id)) renderOutputsDetail();
     });
     return label;
   }
@@ -798,7 +799,7 @@ function buildOutputRowToggle(o) {
         switchOffDisplay(o.id);
       }
       renderOutputsList();
-      if (selectedOutputId === o.id) renderOutputsDetail();
+      if (outputShown(o.id)) renderOutputsDetail();
     });
     return label;
   }
@@ -836,7 +837,7 @@ function buildOutputRowToggle(o) {
       updateNativeOutput(kind, o.id, { enabled: false });
     }
     renderOutputsList();
-    if (selectedOutputId === o.id) renderOutputsDetail();
+    if (outputShown(o.id)) renderOutputsDetail();
   });
   return label;
 }
@@ -1058,16 +1059,27 @@ function renderAudioOutputDetail(host) {
   fill();
 }
 
+// Every output is shown at once, one card each, so a change to any of them redraws the stack.
+function outputShown() { return true; }
+
 function renderOutputsDetail() {
   const host = document.getElementById('outputs-detail');
   if (!host) return;
   host.innerHTML = '';
-  const o = allConfiguredOutputs().find(x => x.id === selectedOutputId);
-  if (!o) { host.textContent = 'Select an output.'; return; }
-  if (o.type === 'display') renderDisplayDetail(host, o);
-  else if (o.type === 'obs') renderObsDetail(host, o);
-  else if (o.type === 'decklink') renderDeckLinkDetail(host, o);
-  else renderNativeOutputDetail(host, o); // ndi/syphon
+  const all = allConfiguredOutputs();
+  if (!all.length) { host.textContent = 'No outputs yet.'; return; }
+  all.forEach((o) => {
+    const card = document.createElement('section');
+    card.className = 'out-card';
+    card.dataset.outputId = o.id;
+    card.dataset.type = o.type;
+    host.appendChild(card);
+    if (o.type === 'display') renderDisplayDetail(card, o);
+    else if (o.type === 'obs') renderObsDetail(card, o);
+    else if (o.type === 'decklink') renderDeckLinkDetail(card, o);
+    else renderNativeOutputDetail(card, o); // ndi/syphon
+  });
+  if (typeof renderOutputControlMatrix === 'function') renderOutputControlMatrix();
 }
 
 // Small local helpers shared by every detail-panel builder below — keeps
@@ -1222,7 +1234,7 @@ function renderDisplayDetail(host, o) {
     const dot = document.createElement('span');
     dot.className = 'bs-dot';
     dot.id = 'external-detail-dot';
-    dot.classList.toggle('connected', cachedScreens.length > 1);
+    dot.classList.toggle('connected', cachedScreens.length > 1 || !!outputScreenMap()[o.id]);
     statusEl.id = 'external-detail-status';
     statusEl.textContent = displayStatusFor(o.id) || (cachedScreens.length > 1 ? 'External display connected' : 'No external display connected');
     statusEl.prepend(dot);
@@ -1231,6 +1243,11 @@ function renderDisplayDetail(host, o) {
     statusEl.textContent = assigned ? (displayStatusFor(o.id) || 'Assigned') : 'Not assigned';
     statusEl.dataset.displayStatus = o.id;
     statusEl.classList.toggle('is-active', assigned);
+    const dot = document.createElement('span');
+    dot.className = 'bs-dot';
+    dot.dataset.assignedDot = o.id;
+    dot.classList.toggle('connected', assigned);
+    statusEl.prepend(dot);
   }
   host.appendChild(detailTitle(o.name, statusEl, buildOutputRowToggle(o)));
 
@@ -1310,7 +1327,7 @@ function renderDisplayDetail(host, o) {
     looksRow.prepend(buildThemeSelect(o.id));
     looksRow.classList.add('outputs-theme-row');
     host.appendChild(looksRow);
-    host.appendChild(fitRow(o.id));
+    host.appendChild(fitRow(o.id, 'Scaling'));
     host.appendChild(moodRow(o.id));
   }
   appendOutputLayersSection(host, o.id);
@@ -1503,7 +1520,7 @@ function buildNdiRuntimeOffer(o, invokeFn) {
       note.textContent = String(e?.message || e).replace(/^Error:\s*/, '');
     }
     renderOutputsList();
-    if (selectedOutputId === o.id) renderOutputsDetail();
+    if (outputShown(o.id)) renderOutputsDetail();
   });
   return box;
 }
@@ -1604,7 +1621,7 @@ function renderNativeOutputDetail(host, o) {
   hInput.addEventListener('change', scheduleRestart);
 
   host.appendChild(themeRow(o.id));
-  host.appendChild(fitRow(o.id));
+  host.appendChild(fitRow(o.id, 'Scaling'));
   host.appendChild(moodRow(o.id));
 
   appendOutputLayersSection(host, o.id);
@@ -1749,7 +1766,7 @@ function renderDeckLinkDetail(host, o) {
   });
 
   host.appendChild(themeRow(o.id));
-  host.appendChild(fitRow(o.id));
+  host.appendChild(fitRow(o.id, 'Scaling'));
   host.appendChild(moodRow(o.id));
   appendOutputLayersSection(host, o.id);
 
@@ -2323,8 +2340,8 @@ function moodRow(outputId) {
 // Each output's own choice, like keying: Contain shows the whole design with bands where the shapes
 // differ; Cover fills the output and crops the design's edges. A design is never stretched.
 const FIT_OPTIONS = [
-  ['contain', 'Contain — whole design, bands at the edges'],
-  ['cover', 'Cover — fill the screen, crop the edges'],
+  ['contain', 'Fit — show it all, bands at the edges'],
+  ['cover', 'Fill — cover the screen, crop the edges'],
 ];
 function outputFitMap() {
   const src = settings.outputFit && typeof settings.outputFit === 'object' ? settings.outputFit : {};
@@ -2341,7 +2358,7 @@ async function applyOutputFit() {
     console.warn('[Look] per-output fit broadcast failed:', err.message);
   }
 }
-function fitRow(outputId) {
+function fitRow(outputId, label = 'Resolution') {
   const sel = document.createElement('select');
   sel.className = 'setting-input';
   sel.title = 'For a design whose shape is not this screen\'s, such as a portrait slide on a wide screen.';
@@ -2352,7 +2369,19 @@ function fitRow(outputId) {
     saveSettingsPatch({ outputFit: settings.outputFit });
     applyOutputFit();
   });
-  return detailInlineGroup('Fit', sel);
+  const row = detailInlineGroup(label, sel);
+  // The screen's own size, so the choice is made knowing what it is for.
+  const scr = (typeof outputScreenMap === 'function' ? outputScreenMap() : {})[outputId];
+  if (scr && scr.width && scr.height) {
+    const r = scr.width / scr.height;
+    const near = (a, b) => Math.abs(r - a / b) < 0.02;
+    const shape = near(16, 9) ? '16:9' : near(16, 10) ? '16:10' : near(4, 3) ? '4:3' : near(21, 9) ? '21:9' : r.toFixed(2) + ':1';
+    const note = document.createElement('p');
+    note.className = 'setting-hint out-fit-note';
+    note.textContent = `Screen ${scr.width} × ${scr.height} (${shape}). ` + (near(16, 9) ? 'Matches the designs.' : 'Designs are 16:9.');
+    row.appendChild(note);
+  }
+  return row;
 }
 
 // A layout's frame (Director mode): a screen theme drawn around the slide or verse, set per
@@ -2741,10 +2770,7 @@ function appendObsLinkSection(host, output, { label: title = 'OBS', control = nu
 function appendOutputLayersSection(host, outputId, map) {
   // What an output shows is set once, in Output Control below; a second copy of the
   // same switches here is what made the two read as different settings.
-  const hint = document.createElement('p');
-  hint.className = 'setting-hint';
-  hint.textContent = 'What this output shows is set under Output Control, below.';
-  host.appendChild(hint);
+  // The switches sit right under this output's settings, so no pointer is needed.
 }
 
 // "create a new subsection called output control, this will have a
@@ -2863,6 +2889,7 @@ function renderOutputControlMatrix() {
 
   outputs.forEach((o) => {
     const card = mk('div', 'oc-card');
+    card.dataset.outputId = o.id;
     const head = mk('div', 'oc-card-head');
     head.appendChild(mk('span', 'oc-card-name', o.name));
     head.appendChild(mk('span', 'oc-card-type', o.monitor ? 'Monitor' : outputTypeLabel(o.type)));

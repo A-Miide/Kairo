@@ -5,7 +5,9 @@
 //   - for every distinct lyric line, a sample of its character 3-grams, as 32-bit hashes (about one gram in `sample`, so a
 //     line cannot be put back together from them, yet a few misheard words still match);
 //   - for every gram, which lines hold it and how rare it is across the pack;
-//   - for every song, its title, artist and LRCLIB id, so the words can be fetched by id when someone taps Add.
+//   - for every song, its title, artist and LRCLIB id, so the words can be fetched by id when someone taps Add, and how many
+//     uploads of it the source had (`n`, absent for one): how widely it is sung, and the songs that are copies of it (`same`,
+//     song indices, absent for none): a chorus-only upload inside the full song, which the matcher does not weigh against it.
 // The scoring is song_identify's own (the rarity-weighted Dice score, two different lines or one long line well matched),
 // so the evidence rules, the one-variant-per-song rule and the offer thresholds are shared.
 (function (root) {
@@ -39,7 +41,7 @@
     songs.forEach((song) => {
       const lines = SI.songLines({ lang: song.lang, blocks: [{ label: '', lines: song.lines }] });
       const si = songTable.length;
-      songTable.push({ id: song.id, title: song.title, author: song.author || '' });
+      songTable.push(Object.assign({ id: song.id, title: song.title, author: song.author || '' }, song.n > 1 ? { n: song.n } : {}, song.same && song.same.length ? { same: song.same } : {}));
       for (const l of lines) {
         const cjk = [...l.s].some((c) => CHAR_SCRIPT_RE.test(c));
         const g = gramHashes(l.s, cjk ? 2 : 3, sample);

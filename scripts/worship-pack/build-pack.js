@@ -63,17 +63,36 @@ for (const r of rows) {
   list.push({ words: w, row: r }); byTitle.set(key, list);
   if (r.hymn) for (const n of r.names || [r.title]) hymnByName.set(normTitle(n), w);
 }
+// Size (owner, 30 Nov 2026: the pack is a third of the app). PACK_MIN_WORDS: lines shorter than this are left out ("Hallelujah",
+// "Yes Lord" match nearly every song, and so name none). PACK_MAX_LINES: a song keeps its first distinct lines only (a long live
+// recording's ad-libs are rarely what is sung back). Measured with measure.js before a value is used.
+const MIN_WORDS = Number(process.env.PACK_MIN_WORDS || 0);
+const MAX_LINES = Number(process.env.PACK_MAX_LINES || 0);
+function keptLines(lyrics) {
+  const seen = new Set();
+  const out = [];
+  for (const l of String(lyrics).split(/\r?\n/)) {
+    const key = l.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    if (MIN_WORDS && key.split(' ').length < MIN_WORDS) continue;
+    out.push(l);
+    if (MAX_LINES && out.length >= MAX_LINES) break;
+  }
+  return out;
+}
 const songs = [];
 let hymns = 0;
 for (const list of byTitle.values()) {
   for (const { row } of list) {
     const o = row.hymn ? { title: row.title, artist: row.author } : orientTitle(row.title, row.author, row.lyrics);
     if (row.hymn) hymns++;
-    songs.push({ id: row.id, title: row.hymn ? row.title : cleanTitle(o.title, o.artist), author: o.artist, lines: row.lyrics.split(/\r?\n/) });
+    songs.push({ id: row.id, title: row.hymn ? row.title : cleanTitle(o.title, o.artist), author: o.artist, lines: keptLines(row.lyrics) });
   }
 }
-const pack = P.build(songs, { sample: 1 });
+// PACK_MAX_DF: grams in more than this share of all lines carry no weight and no lines (song_pack.js build, maxDfFrac).
+const pack = P.build(songs, { sample: 1, maxDfFrac: Number(process.env.PACK_MAX_DF || 0) || undefined });
 const buf = Buffer.from(P.serialize(pack));
-const out = path.join(__dirname, '..', '..', 'src', 'worship-songs.pack');
+const out = process.env.PACK_OUT || path.join(__dirname, '..', '..', 'src', 'worship-songs.pack');
 fs.writeFileSync(out, buf);
 console.log(`${read} records read, ${services} medleys and whole services left out, ${songs.length} songs kept (one per title and set of words; ${hymns} listed hymns, ${hymnCopies} other recordings of them left out), ${pack.lineSong.length} lines, ${(buf.length / 1e6).toFixed(2)} MB -> ${path.relative(process.cwd(), out)}`);
