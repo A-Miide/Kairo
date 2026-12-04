@@ -264,22 +264,13 @@
     card.append(head, box, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')), el('div', 'ss-dim', S().goesText(sc)));
     return card;
   }
-  // A container across the top of the middle with one toggle per screen. A toggle that is on shows that screen's card in the
-  // middle; off hides it (the screen itself is not touched). Which are off is remembered on this computer.
-  const HIDDEN_KEY = 'kairo.screens.hidden';
-  const hiddenIds = () => { try { const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); } catch { return new Set(); } };
-  function toggleShown(id) {
-    const h = hiddenIds();
-    if (h.has(id)) h.delete(id); else h.add(id);
-    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...h])); } catch { /* the choice lasts until the tab closes */ }
-    render();
-  }
+  // The dock across the top of the middle: one tab per screen. The tab picked is the screen the middle shows
+  // (Preview, Program and its settings on the right); the screens themselves are not touched.
   function screenDock() {
     const bar = el('div', 'ss-sdock');
-    const hidden = hiddenIds();
     screens.forEach((sc) => {
-      const on = !hidden.has(sc.id);
-      const tile = button('', 'ss-tile' + (on ? ' on' : ''), () => toggleShown(sc.id), `${on ? 'Hide' : 'Show'} ${sc.name} in the middle`);
+      const on = sc.id === screenId;
+      const tile = button('', 'ss-tile' + (on ? ' on' : ''), () => pickScreen(sc.id), `Show ${sc.name} in the middle`);
       tile.setAttribute('aria-pressed', String(on));
       tile.append(el('span', 'ss-tile-name', sc.name));
       if (onAir(sc)) tile.appendChild(el('span', 'ls-live', 'On air'));
@@ -289,13 +280,12 @@
     return bar;
   }
 
-  function screenStack() {
-    const wrap = el('div', 'ss-stack');
-    wrap.appendChild(el('div', 'ls-title', 'Every screen'));
-    if (!screens.length) wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.'));
-    const hidden = hiddenIds();
-    screens.filter(sc => !hidden.has(sc.id)).forEach(sc => wrap.appendChild(screenCard(sc)));
-    if (screens.length && screens.every(sc => hidden.has(sc.id))) wrap.appendChild(el('p', 'setting-hint', 'Every screen is hidden. Switch one on above to see it here.'));
+  // What the picked screen is, in one line under its Preview and Program, plus anything wrong in the room.
+  function screenFacts() {
+    const wrap = el('div', 'ss-facts');
+    const sc = screen();
+    if (!sc) { wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.')); return wrap; }
+    wrap.appendChild(el('div', 'ss-dim', [S().kindName(sc.kind), S().sizeText(sc), S().ratioText(sc), S().layersText(sc), S().goesText(sc)].filter(Boolean).join(' · ')));
     S().check(screens).forEach(p => wrap.appendChild(el('p', 'setting-hint ss-warn', p)));
     return wrap;
   }
@@ -343,7 +333,13 @@
       }
       cached = monCache[kind] = { sig, node: box };
     }
-    wrap.appendChild(cached.node);
+    const sc = screen();
+    const fitBox = el('div', 'ss-fit');
+    const ratio = sc && sc.size.width && sc.size.height ? sc.size.width / sc.size.height : 16 / 9;
+    cached.node.style.setProperty('--ar', String(ratio));
+    cached.node.style.setProperty('--ar-n', String(ratio));
+    fitBox.appendChild(cached.node);
+    wrap.appendChild(fitBox);
     cached.node.querySelectorAll('video').forEach(v => { const p = v.play(); if (p && p.catch) p.catch(() => {}); });
     const L = lights();
     const look = c && c.light && L ? (L.scenes || []).find(x => x.id === c.light) : null;
@@ -705,8 +701,9 @@
     const panel = overlay.querySelector('.ls-panel');
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
-    const inner = el('div', 'ls-center-in');
-    inner.append(screenDock(), monitors(), screenStack(), el('div', 'ls-title', 'Cues'), gridView());
+    const inner = el('div', 'ls-center-in ss-fixed');
+    const cueArea = el('div', 'ss-cues'); cueArea.append(gridView());
+    inner.append(screenDock(), monitors(), screenFacts(), el('div', 'ls-title', 'Cues'), cueArea);
     center.append(inner);
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);
@@ -765,11 +762,17 @@
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 480px; }
-    .ss-mon { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ss-mons { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; }
+    .ss-mon { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .ss-fit { flex: 1 1 0; min-height: 0; container-type: size; display: flex; align-items: center; justify-content: center; }
+    .ss-fit > .ss-screenbox { width: min(100cqw, calc(100cqh * var(--ar-n, 1.7778))); }
+    .ls-center-in.ss-fixed { overflow: hidden; padding: 16px 24px; gap: 10px; }
+    .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
+    .ss-cues { flex: 0 1 auto; min-height: 0; max-height: 34%; overflow: auto; width: 100%; max-width: 760px; }
+    .ss-facts { flex: none; width: 100%; max-width: 760px; }
     .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
     .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-    .ss-screenbox { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; isolation: isolate; }
+    .ss-screenbox { position: relative; aspect-ratio: var(--ar, 16 / 9); overflow: hidden; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; isolation: isolate; }
     .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .ss-chips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
     .ss-chip { padding: 2px 8px; border-radius: var(--radius); background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
