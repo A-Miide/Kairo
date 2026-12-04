@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KAIRO</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="settings_redesign.css">
     <!-- Every font the app shows (Manrope for the interface, the slide creator's and the timer templates' faces) is
          kept in fonts/, so nothing waits on the network: offline, the app paints the same as online. -->
     <link rel="stylesheet" href="fonts/fonts.css">
@@ -2069,7 +2070,6 @@
                         <details class="help-group">
                             <summary>Screens</summary>
                             <div class="help-body">
-                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="screens">Show me</button> walks through the Screens tab on your own screens.</p>
                                 <p>Open it from <strong>Room → Screens</strong>. Every screen in the room is there: projectors, TVs, LED walls, stage monitors and video feeds, drawn to scale.</p>
                                 <ul>
                                     <li><strong>A screen</strong> — click it to set its kind, what it shows, where it goes, and a test pattern.</li>
@@ -2084,7 +2084,6 @@
                         <details class="help-group">
                             <summary>Lights</summary>
                             <div class="help-body">
-                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="lights">Show me</button> walks through the Lights tab.</p>
                                 <p>Open it from <strong>Room → Lights</strong>. Turn on <strong>Send lighting</strong> in <strong>Settings → Lighting</strong> first.</p>
                                 <ul>
                                     <li><strong>Add lights</strong> — finds lights on the network or a USB adapter, or add them by hand. Addresses and the adapter type are under <strong>Output and addresses</strong>.</li>
@@ -2099,7 +2098,6 @@
                         <details class="help-group">
                             <summary>Linked PCs</summary>
                             <div class="help-body">
-                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="linked">Show me</button> walks through linking.</p>
                                 <p>Several Kairo PCs on one network. One <strong>director</strong> runs the service and goes live. <strong>Workers</strong> prepare the order of service, lights and setlists; nothing a worker does goes on screen.</p>
                                 <ol>
                                     <li>On the director: <strong>Settings → Linked PCs → Make this PC the director</strong>, then <strong>Show pairing code</strong>.</li>
@@ -2977,6 +2975,8 @@
     <script src="show_studio.js"></script>
     <script src="room_menu.js"></script>
     <script src="settings_layout.js"></script>
+    <script src="settings_redesign.js"></script>
+    <script src="kairo_tours.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
     <script src="word_split.js"></script>
@@ -3014,7 +3014,6 @@
     <script src="midi_settings.js"></script>
     <script src="midi_out.js"></script>
     <script src="link.js"></script>
-    <script src="walkthrough.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>

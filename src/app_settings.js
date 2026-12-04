@@ -555,15 +555,6 @@ document.getElementById('replay-onboarding-btn')?.addEventListener('click', () =
   openOnboardingWizard();
 });
 
-// Settings → Help's "Show me": closes Settings and walks through that part of the app on the real screen.
-document.querySelector('.help-groups')?.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-walkthrough]');
-  if (!b) return;
-  e.preventDefault();
-  closeModal();
-  window.KairoWalkthrough?.start(b.dataset.walkthrough);
-});
-
 // Settings → Help's search: only the sections that mention every word typed
 // stay, opened, with the words marked. Words like "how" or "the" don't have to
 // appear ("how do I clear the screen" looks for clear + screen). Enter steps

@@ -9490,19 +9490,3 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .link-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .link-diff-side { font-size: 12px; line-height: 1.4; word-break: break-word; color: var(--text-2); }
 .link-diff-side.newer { color: var(--text); }
-
-/* ══════════════════════════════════════
-   GUIDED WALKTHROUGHS (walkthrough.js) — Settings → Help, "Show me". The app dims; one real control is ringed;
-   a short card sits beside it. Nothing under the dim can be clicked until the walkthrough closes.
-══════════════════════════════════════ */
-.wt-layer { position: fixed; inset: 0; z-index: 20000; }
-.wt-layer.wt-plain { background: rgba(0, 0, 0, 0.6); }
-.wt-ring { position: fixed; border: 2px solid var(--brand); border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6); pointer-events: none; transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
-.wt-card { position: fixed; width: 300px; box-sizing: border-box; padding: var(--space-4); background: var(--bg-card); border: 1px solid var(--border-md); border-radius: var(--radius-lg); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: var(--space-2); transition: left .25s ease, top .25s ease; }
-.wt-count { font-size: var(--fs-xs); color: var(--text-3); }
-.wt-title { font-size: var(--fs-lg); font-weight: 600; color: var(--brand); }
-.wt-text { margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
-.wt-foot { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
-.wt-close { margin-right: auto; background: none; border: none; padding: var(--space-1) 0; color: var(--text-3); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.wt-close:hover { color: var(--text); }
-@media (prefers-reduced-motion: reduce) { .wt-ring, .wt-card { transition: none; } }
