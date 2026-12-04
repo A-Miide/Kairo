@@ -1,8 +1,8 @@
 //! OSC 1.0 messages, only as far as a lighting cue needs: an address and no
-//! arguments, which is how Lightkey takes a cue to go (`/live/<page>/cue/<cue>/activate`).
+//! arguments, which is how a lighting program takes a cue to go (`/live/<page>/cue/<cue>/activate`).
 
-/// Lightkey listens for OSC on this UDP port.
-pub const LIGHTKEY_PORT: u16 = 21600;
+/// The UDP port the lighting program listens on for OSC by default.
+pub const PROGRAM_CUE_PORT: u16 = 21600;
 
 fn push_padded(out: &mut Vec<u8>, s: &[u8]) {
     out.extend_from_slice(s);
@@ -18,9 +18,9 @@ pub fn message(address: &str) -> Vec<u8> {
     out
 }
 
-/// The address that puts a Lightkey cue live. A page or cue name can't carry a
+/// The address that puts a lighting program's cue live. A page or cue name can't carry a
 /// `/` (it would split the address) or a control character; `None` for those.
-pub fn lightkey_address(page: &str, cue: &str) -> Option<String> {
+pub fn program_cue_address(page: &str, cue: &str) -> Option<String> {
     let ok = |s: &str| !s.trim().is_empty() && s.len() <= 64 && !s.chars().any(|c| c == '/' || c.is_control());
     if !ok(page) || !ok(cue) { return None; }
     Some(format!("/live/{}/cue/{}/activate", page.trim(), cue.trim()))
@@ -39,8 +39,8 @@ mod tests {
     }
 
     #[test]
-    fn lightkey_cue_packet_bytes() {
-        let a = lightkey_address("Sunday", "Worship").unwrap();
+    fn program_cue_packet_bytes() {
+        let a = program_cue_address("Sunday", "Worship").unwrap();
         assert_eq!(a, "/live/Sunday/cue/Worship/activate");
         let m = message(&a);
         assert_eq!(m.len() % 4, 0);
@@ -50,10 +50,10 @@ mod tests {
 
     #[test]
     fn names_that_would_break_the_address_are_refused() {
-        assert!(lightkey_address("A/B", "Cue").is_none());
-        assert!(lightkey_address("Page", "").is_none());
-        assert!(lightkey_address("Page", "x\ny").is_none());
-        assert!(lightkey_address("  ", "Cue").is_none());
-        assert_eq!(lightkey_address(" Page ", " My Cue ").unwrap(), "/live/Page/cue/My Cue/activate");
+        assert!(program_cue_address("A/B", "Cue").is_none());
+        assert!(program_cue_address("Page", "").is_none());
+        assert!(program_cue_address("Page", "x\ny").is_none());
+        assert!(program_cue_address("  ", "Cue").is_none());
+        assert_eq!(program_cue_address(" Page ", " My Cue ").unwrap(), "/live/Page/cue/My Cue/activate");
     }
 }

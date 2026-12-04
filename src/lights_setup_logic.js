@@ -1,46 +1,17 @@
-// KAIRO — the guided lighting setup's rules, with no page in them so they can be tested in Node.
+// KAIRO — the Lights workspace's rules, with no page in them so they can be tested in Node.
 //
-// The steps and when each counts as done, where a light is drawn for a look (the Practice preview,
-// which sends nothing), how a drag on the stage becomes a place, and how a scan's answer is put in
-// words. lights_setup.js draws with these.
+// Where a light is drawn for a look, how a drag on the stage becomes a place in each view, how a scan's answer
+// is put in words, chases, faders and groups. lights_studio.js and lights_setup.js draw with these.
 
 (function (root) {
   'use strict';
 
-  const STEPS = [
-    { id: 'find', name: 'Find' },
-    { id: 'place', name: 'Place' },
-    { id: 'moods', name: 'Pick moods' },
-    { id: 'practice', name: 'Try in practice' },
-    { id: 'live', name: 'Go live' },
-  ];
   // The moods the server makes (kairo-lighting setup.rs), in the order they are listed.
   const MOOD_IDS = ['mood-welcome', 'mood-worship', 'mood-prayer', 'mood-preaching', 'mood-off'];
 
   const placed = (cfg) => cfg.fixtures.filter(f => f.placed);
   const unplaced = (cfg) => cfg.fixtures.filter(f => !f.placed);
   const hasMoods = (cfg) => MOOD_IDS.every(id => cfg.scenes.some(s => s.id === id));
-
-  // Which steps are done. Practice is done once a mood has been tried; Go live once sending is on.
-  function done(cfg, tried) {
-    const n = cfg.fixtures.length;
-    return {
-      find: n > 0,
-      place: n > 0 && unplaced(cfg).length === 0,
-      moods: hasMoods(cfg),
-      practice: !!tried,
-      live: !!cfg.enabled,
-    };
-  }
-
-  // The step to open on: the first that isn't done, so a volunteer coming back carries on.
-  function firstOpen(cfg, tried) {
-    const d = done(cfg, tried);
-    return (STEPS.find(s => !d[s.id]) || STEPS[STEPS.length - 1]).id;
-  }
-
-  const stepAfter = (id) => (STEPS[STEPS.findIndex(s => s.id === id) + 1] || STEPS[STEPS.length - 1]).id;
-  const stepBefore = (id) => (STEPS[STEPS.findIndex(s => s.id === id) - 1] || STEPS[0]).id;
 
   // What a light shows for the look that is up: its colour and how bright, or nothing when it is out
   // (not in the look, blackout, or no look yet). A slow fade shows its first colour.
@@ -106,13 +77,6 @@
     return list.map((f, i) => ({ id: f.id, x: (i + 1) / (list.length + 1), y: 0.22 }));
   }
 
-  // One step of an arrow key, as a fraction of the stage.
-  const NUDGE = 0.03;
-  function nudge(place, key) {
-    const d = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[key];
-    return d ? { x: unit(place.x + d[0]), y: unit(place.y + d[1]) } : null;
-  }
-
   // ── Stage views ──
   // A light sits at x (left to right), y (back to front) and z (floor to ceiling), each 0 to 1. Each view shows two of them;
   // "all" shows the three together, drawn from a corner, and only picks.
@@ -125,6 +89,7 @@
     all: {},
   };
   const HUNG = 0.7;
+  const NUDGE = 0.03;   // one press of an arrow key, as a fraction of the stage
   const heightOf = (f) => (Number.isFinite(f.z) ? unit(f.z) : HUNG);
   const canMoveIn = (view) => view !== 'all';
   // Where a light is drawn in a view: u across, v down, both 0 to 1. `depth` orders the "all" view, larger is nearer.
@@ -191,9 +156,6 @@
     return { tone: 'found', text: adapters.length === 1 ? 'USB DMX adapter found.' : `${adapters.length} USB DMX adapters found.` };
   }
 
-  // Can the adapter in use listen to a desk? Only the pro kind can.
-  const canListen = (cfg) => cfg.protocol === 'usb' && !!cfg.usb && cfg.usb.family === 'pro';
-
   // What the library line says: how many lights are kept, or how to get some.
   function libraryWords(count, makers) {
     if (!count) return 'No library yet. Choose the library’s zip, a folder of light files, or one file.';
@@ -240,10 +202,7 @@
     return 'Stopped';
   }
 
-  // How long one trip round a chase takes, in seconds.
-  const chaseLength = (chase) => chase.steps.reduce((t, x) => t + (Number(x.hold) || 0) + (Number(x.fade) || 0), 0);
-
-  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, chaseLength, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, canListen, STEPS, MOOD_IDS, placed, unplaced, hasMoods, done, firstOpen, stepAfter, stepBefore, preview, placeFromPoint, lineUp, nudge, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
+  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, MOOD_IDS, placed, unplaced, hasMoods, preview, placeFromPoint, lineUp, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

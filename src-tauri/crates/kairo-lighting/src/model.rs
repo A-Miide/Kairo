@@ -260,7 +260,7 @@ fn white() -> String {
     "#ffffff".into()
 }
 
-/// A cue in a lighting program (Lightkey) that goes with the scene.
+/// A cue in a lighting program that goes with the scene.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LightCue {
     pub page: String,
@@ -425,7 +425,7 @@ fn local() -> String {
     "127.0.0.1".into()
 }
 fn cue_port() -> u16 {
-    crate::osc::LIGHTKEY_PORT
+    crate::osc::PROGRAM_CUE_PORT
 }
 
 impl Default for Config {
@@ -541,7 +541,7 @@ impl Config {
                 return Err(format!("{}: the effect's speed must be {MIN_PERIOD} to {MAX_PERIOD} seconds.", s.name));
             }
             if let Some(c) = &s.cue {
-                if crate::osc::lightkey_address(&c.page, &c.name).is_none() {
+                if crate::osc::program_cue_address(&c.page, &c.name).is_none() {
                     return Err(format!("{}: the cue's page and name can't be empty or contain a /.", s.name));
                 }
             }

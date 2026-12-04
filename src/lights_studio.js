@@ -1,12 +1,12 @@
 // KAIRO — the Lights workspace: where looks are made (the setup itself is in Settings → Lighting).
 //
-// The stage shows each group of lights (the groups named in Settings). Click groups, then a colour and
-// a brightness; a look can hold still, slowly fade to a second colour and back, or pulse to the beat
+// The stage shows the lights where they hang. Pick lights (click, Shift, a dragged box or a group), then a colour
+// and a brightness; a look can hold still, slowly fade to a second colour and back, or pulse to the beat
 // (MIDI clock's tempo, else its own speed). Song sections pick a look for every song: when a Verse,
 // Chorus … slide goes live, its look comes up (lighting.js onSlide). Each order-of-service segment can call a
 // look as it starts (saved on the segment; the server calls it in its start route).
 //
-// Opened from the top bar's Lights tab (a full in-window view, like Theme Studio), or Settings → Lighting →
+// Opened from the top bar's Room menu (a full in-window view, like Theme Studio), or Settings → Lighting →
 // Open Lights. Any other tab leaves it. It edits
 // lighting.js's own setup (KairoLighting.config) and saves through it; a look that is live while it is
 // edited changes on the lights at once (the server calls the live look again on every change).
@@ -18,7 +18,7 @@
   // Whites first, then the colours churches use most; the church's own colours come before these.
   const BASE_SWATCHES = ['#fff4e0', '#ffffff', '#dfe9ff', '#ff9a3c', '#ffc94a', '#ff3b30', '#ff2d78', '#b14dff', '#5b5bff', '#1e90ff', '#22c8e5', '#2fd27a'];
   const EFFECTS = [['still', 'Still'], ['drift', 'Slow fade'], ['pulse', 'Pulse']];
-  const NO_GROUP = 'Lights';
+  const groupLabel = (name) => name || 'Lights';   // lights in no group are listed under "Lights"
 
   let lookFilter = '';
   let controlOpen = null; // which control panel is showing over the workspace: faders, chases, follow, pulse, desk
@@ -39,7 +39,7 @@
 
   const cfg = () => L().config();
   const look = () => cfg().scenes.find(s => s.id === lookId) || null;
-  const groupOf = (f) => (f.group || '').trim() || NO_GROUP;
+  const groupOf = (f) => (f.group || '').trim();   // '' = no group, so a group the user names "Lights" stays a group
   const groups = () => {
     const m = new Map();
     cfg().fixtures.forEach(f => { const g = groupOf(f); if (!m.has(g)) m.set(g, []); m.get(g).push(f); });
@@ -73,13 +73,12 @@
     cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => {
       const i = s.levels.findIndex(l => l.fixture === f.id);
       if (patch.off) { if (i >= 0) s.levels.splice(i, 1); return; }
-      const cur = i >= 0 ? s.levels[i] : { fixture: f.id, level: 100, color: '#ffffff' };
+      const cur = i >= 0 ? s.levels[i] : { fixture: f.id, level: 100, color: '#fff4e0' };
       const next = Object.assign({}, cur, patch);
       if (!next.color2) delete next.color2;
       if (i >= 0) s.levels[i] = next; else s.levels.push(next);
     });
-    save();
-    render();
+    save();   // redraws the workspace too
   }
 
   function newLook() {
@@ -110,7 +109,7 @@
     const list = el('div', 'ls-looks' + (many ? ' scroll' : ''));
     const live = L().status().blackout ? null : L().status().scene;
     cfg().scenes.forEach((s, i) => {
-      const row = button('', 'ls-look' + (s.id === lookId ? ' active' : ''), () => { lookId = s.id; render(); });
+      const row = button('', 'ls-look' + (s.id === lookId ? ' active' : ''), () => { lookId = s.id; confirmDelete = null; render(); });
       const dots = el('span', 'ls-look-dots');
       groups().forEach(g => { const st = groupState(s, g); const d = el('i'); d.style.background = st.on ? st.color : 'transparent'; d.style.opacity = st.on ? Math.max(0.25, st.level / 100) : 1; if (!st.on) d.classList.add('off'); dots.appendChild(d); });
       row.dataset.name = s.name.toLowerCase();
@@ -136,7 +135,6 @@
   const isMac = /Mac/.test(navigator.platform);
   // On a Mac, Control-click is how a right click is sent: treat it as "add to the picked lights", like Ctrl-click elsewhere.
   const ctrlClick = (e) => isMac && e.ctrlKey;
-  const groupValue = (name) => (name === NO_GROUP ? '' : name);
   function closeMenu() {
     if (!menuEl) return;
     menuEl.remove(); menuEl = null;
@@ -146,16 +144,15 @@
   function menuOutside(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
   function menuKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }
   function moveToGroup(name) {
-    cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => { f.group = groupValue(name); });
+    cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => { f.group = name; });
     save(); closeMenu(); render();
   }
   // Renaming keeps Follow the screen and Pulse with the music pointed at the same lights.
   function renameGroup(from, to) {
     to = to.trim();
     if (!to || to === from) return;
-    cfg().fixtures.forEach(f => { if (groupOf(f) === from) f.group = groupValue(to); });
-    const was = groupValue(from), now = groupValue(to);
-    ['follow', 'pulse'].forEach(k => { const o = cfg()[k]; if (o && Array.isArray(o.groups)) o.groups = [...new Set(o.groups.map(g => (g === was ? now : g)))]; });
+    cfg().fixtures.forEach(f => { if (groupOf(f) === from) f.group = to; });
+    ['follow', 'pulse'].forEach(k => { const o = cfg()[k]; if (o && Array.isArray(o.groups)) o.groups = [...new Set(o.groups.map(g => (g === from ? to : g)))]; });
     if (closedGroups.delete(from)) closedGroups.add(to);
     save(); closeMenu(); render();
   }
@@ -176,10 +173,10 @@
     const item = (label, fn, mark) => { const b = button('', 'ls-menu-item', fn); b.setAttribute('role', 'menuitem'); b.append(el('span', '', label), el('span', 'ls-menu-mark', mark ? '✓' : '')); return b; };
     menu.appendChild(el('div', 'ls-menu-head', picked.length === 1 ? picked[0].name : `${picked.length} lights`));
     menu.appendChild(el('div', 'ls-menu-sec', 'Move to group'));
-    groups().forEach(g => menu.appendChild(item(g.name === NO_GROUP ? 'No group' : g.name, () => moveToGroup(g.name), picked.every(f => groupOf(f) === g.name))));
+    groups().forEach(g => menu.appendChild(item(g.name || 'No group', () => moveToGroup(g.name), picked.every(f => groupOf(f) === g.name))));
     const fresh = item('New group…', () => { fresh.replaceWith(askLine('Group name', '', (v) => { if (v.trim()) moveToGroup(v.trim()); })); menu.querySelector('input').focus(); });
     menu.appendChild(fresh);
-    if (groupName && groupName !== NO_GROUP) {
+    if (groupName) {
       const ren = item('Rename group…', () => { ren.replaceWith(askLine('Group name', groupName, (v) => renameGroup(groupName, v))); const i = menu.querySelector('input'); i.focus(); i.select(); });
       menu.appendChild(ren);
     }
@@ -234,7 +231,7 @@
       row.setAttribute('aria-pressed', allIn ? 'true' : 'false');
       onMenu(row, g.fixtures.map(f => f.id), g.name, () => { pickGroup(g, true); render(); });
       const dot = el('i', 'ls-light-dot'); if (st.on) { dot.style.background = st.color; dot.style.opacity = Math.max(0.3, st.level / 100); } else dot.classList.add('off');
-      row.append(dot, el('span', 'ls-light-name', g.name), el('span', 'ls-light-count', String(g.fixtures.length)));
+      row.append(dot, el('span', 'ls-light-name', groupLabel(g.name)), el('span', 'ls-light-count', String(g.fixtures.length)));
       const shut = closedGroups.has(g.name);
       const chev = button(shut ? '▸' : '▾', 'ls-chev', () => { if (shut) closedGroups.delete(g.name); else closedGroups.add(g.name); render(); }, shut ? 'Show the lights in this group' : 'Hide the lights in this group');
       chev.setAttribute('aria-expanded', shut ? 'false' : 'true');
@@ -267,6 +264,7 @@
     ['follow', 'Follow the screen', 'Lights take the colour of the slide on screen.', () => ((cfg().follow || {}).groups || []).length],
     ['pulse', 'Pulse with the music', 'Lights breathe with the sound coming in.', () => ((cfg().pulse || {}).groups || []).length],
     ['desk', 'Learn from my desk', 'Save what a lighting desk is showing as a look.', () => 0],
+    ['words', 'Send slide words', 'Each slide’s words go out as plain text.', () => ((cfg().slideText || {}).enabled ? 1 : 0)],
   ];
   function controlsList() {
     const box = el('div', 'ls-lights');
@@ -296,6 +294,10 @@
   }
 
   // Pressing a cue button: Toggle puts its look up or takes it down; Flash holds it only while pressed.
+  // Presses and releases run one after another, so a quick tap can't leave a flash look stuck on.
+  let pressChain = Promise.resolve();
+  let holding = false;     // a Flash button is held: no redraw until it is let go
+  const press = (b, down) => (pressChain = pressChain.then(() => fireButton(b, down)).catch(kairoLogFailure('lights-button-failed')));
   async function fireButton(b, down) {
     const st = L().status();
     const live = !st.blackout && st.scene === b.scene;
@@ -337,9 +339,18 @@
         cell.setAttribute('aria-pressed', on ? 'true' : 'false');
         cell.title = gridEdit ? 'Change this button' : (b.mode === 'flash' ? 'Hold to flash this look' : 'Click to switch this look on or off');
         if (gridEdit) cell.addEventListener('click', () => { popAt = { col, row }; render(); });
-        else {
-          cell.addEventListener('pointerdown', (e) => { cell.setPointerCapture(e.pointerId); fireButton(b, true); });
-          cell.addEventListener('pointerup', () => fireButton(b, false));
+        else if (b.mode === 'flash') {
+          let down = false;
+          const release = () => { if (!down) return; down = false; holding = false; press(b, false).then(() => render()); };
+          cell.addEventListener('pointerdown', (e) => { if (e.button) return; cell.setPointerCapture(e.pointerId); down = true; holding = true; press(b, true); });
+          ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => cell.addEventListener(n, release));
+          cell.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !down) { e.preventDefault(); down = true; holding = true; press(b, true); } });
+          cell.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } });
+          cell.addEventListener('blur', release);
+        } else {
+          // On the press, so it answers at once; Enter or Space from the keyboard sends a click with no pointer.
+          cell.addEventListener('pointerdown', (e) => { if (!e.button) press(b, true); });
+          cell.addEventListener('click', (e) => { if (e.detail === 0) press(b, true); });
         }
       } else {
         cell = el('button', 'ls-cue-btn empty', gridEdit ? '+' : '');
@@ -352,7 +363,7 @@
     }
     box.appendChild(grid);
     if (gridEdit && popAt) box.appendChild(buttonMenu());
-    if (!gridEdit && !btns.length) box.appendChild(el('p', 'setting-hint', 'No buttons yet. Choose Edit buttons, then a square, to put a look on it.'));
+    if (!gridEdit && !btns.length) box.appendChild(el('p', 'setting-hint', 'No buttons yet. Edit buttons, then pick a square.'));
     return box;
   }
   const BUTTON_GRID_ROWS = 6;
@@ -415,14 +426,15 @@
       r.append(el('span', '', name), sel);
       secs.appendChild(r);
     });
-    box.append(secs, el('p', 'setting-hint', 'When a song’s Verse, Chorus … goes live, its look comes up. A slide or an item can still call its own (right-click → Lights).'));
+    secs.title = 'A slide or an item can still call its own look (right-click → Lights)';
+    box.appendChild(secs);
 
     // Order of service: a look for each segment, called as it starts (the server does it, so Auto-Start and
     // Next call it too). Kept on the segment; the order-of-service editor shows the same choice.
     const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
     if (segs.length) {
       box.appendChild(el('div', 'ls-title ls-sub', 'Order of service'));
-      const box = el('div', 'ls-sections');
+      const list = el('div', 'ls-sections');
       segs.forEach(seg => {
         const sel = el('select', 'setting-input');
         sel.setAttribute('aria-label', `Look when ${seg.name} starts`);
@@ -440,9 +452,9 @@
         const name = el('span', 'ls-seg-name', seg.name);
         name.title = seg.name;
         r.append(name, sel);
-        box.appendChild(r);
+        list.appendChild(r);
       });
-      box.append(box, el('p', 'setting-hint', 'Each segment’s look comes up as it starts, by hand, Next or Auto-Start.'));
+      box.appendChild(list);
     }
     return box;
   }
@@ -460,7 +472,7 @@
 
   // The cue list: looks in the order GO calls them. The row marked Next is the one GO calls.
   async function callCue(i) {
-    const c = (cfg().cue_list || cfg().cueList || [])[i];
+    const c = (cfg().cueList || [])[i];
     if (!c) return;
     const st = L().status();
     if (st.blackout) await L().blackout(false);
@@ -521,7 +533,7 @@
 
   // The stage seen from above: back of stage at the top, the audience at the bottom. Each placed light is a dot
   // where it hangs, lit as the open look has it. Click picks one, Shift adds, a dragged box picks several.
-  // Arrange turns dragging on: a picked light and the others picked with it move together. Lights not yet
+  // Holding Option (Alt) turns dragging on: a picked light and the others picked with it move together. Lights not yet
   // placed wait in the tray under the stage.
   // Top, Front, Side and All: the same lights from each direction. Front and Side are where a light's height is set.
   function viewBar() {
@@ -800,15 +812,15 @@
       r.addEventListener('change', () => { s.effect = Object.assign({}, eff, { period: Number(r.value) }); save(); });
       sp.append(el('span', 'ls-label', eff.kind === 'pulse' ? 'Beat' : 'Speed'), r, v);
       box.appendChild(sp);
-      if (eff.kind === 'pulse') box.appendChild(el('p', 'setting-hint', 'Follows the tempo from MIDI clock when your tracks send it; otherwise one pulse every this many seconds.'));
+      if (eff.kind === 'pulse') sp.title = 'Follows MIDI clock when your tracks send it; otherwise one pulse every this many seconds';
     }
     if (!sf.length) {
-      box.appendChild(el('p', 'setting-hint', 'Click a light on the stage to set its colour and brightness. Drag a box to pick several; Ctrl or Shift adds to them. Right-click for groups.'));
+      box.appendChild(el('p', 'setting-hint', 'Pick lights on the stage. Right-click for groups.'));
     } else {
       const st = fxState(s, sf[0]);
       const names = [...new Set(sf.map(groupOf))];
       const whole = names.length === 1 && sf.length === cfg().fixtures.filter(f => groupOf(f) === names[0]).length;
-      box.appendChild(el('div', 'ls-title', sf.length === 1 ? sf[0].name : whole ? names[0] : `${sf.length} lights`));
+      box.appendChild(el('div', 'ls-title', sf.length === 1 ? sf[0].name : whole ? groupLabel(names[0]) : `${sf.length} lights`));
       const pad = el('div', 'ls-pad');
       // Dimmer: a tall fader with Off and Full under it.
       const dim = el('div', 'ls-dimmer');
@@ -825,7 +837,7 @@
       let val = start;
       const draw = (v) => { val = v; fill.style.height = `${v}%`; knob.style.bottom = `calc(${v}% - 7px)`; pct.textContent = `${v}%`; track.setAttribute('aria-valuenow', String(v)); };
       draw(start);
-      const apply = () => setPicked({ level: val, color: st.on ? st.color : '#fff4e0' });
+      const apply = () => setPicked({ level: val });
       const from = (e) => { const r = track.getBoundingClientRect(); draw(Math.round(Math.max(0, Math.min(100, (r.bottom - e.clientY) / r.height * 100)))); };
       track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); from(e); });
       track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) from(e); });
@@ -838,21 +850,21 @@
         clearTimeout(track._t); track._t = setTimeout(apply, 300);
       });
       const both = el('div', 'ls-dim-btns');
-      both.append(button('Off', 'modal-btn secondary', () => setPicked({ off: true })), button('Full', 'modal-btn secondary', () => setPicked({ level: 100, color: st.on ? st.color : '#fff4e0' })));
+      both.append(button('Off', 'modal-btn secondary', () => setPicked({ off: true })), button('Full', 'modal-btn secondary', () => setPicked({ level: 100 })));
       dim.append(el('span', 'ls-label', 'Dimmer'), track, pct, both);
       const col = el('div', 'ls-colour');
-      col.append(el('span', 'ls-label', 'Colour'), colourWheel(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 })));
+      col.append(el('span', 'ls-label', 'Colour'), colourWheel(st.on ? st.color : null, c => setPicked({ color: c })));
       pad.append(dim, col);
       box.appendChild(pad);
       box.appendChild(el('span', 'ls-label', 'Quick colours'));
-      box.appendChild(swatchRow(st.on ? st.color : null, c => setPicked({ color: c, level: st.on ? st.level : 100 }), 'Colour'));
+      box.appendChild(swatchRow(st.on ? st.color : null, c => setPicked({ color: c }), 'Colour'));
       const own = cfg().swatches || [];
       if (st.on && !own.includes(st.color.toLowerCase()) && !BASE_SWATCHES.includes(st.color.toLowerCase())) {
         box.appendChild(button('Save this colour', 'modal-btn secondary ls-save-color', () => { cfg().swatches = [st.color.toLowerCase(), ...own].slice(0, 24); save(); render(); }));
       }
       if (s.effect?.kind === 'drift') {
         box.appendChild(el('div', 'ls-label ls-gap', 'Fades to'));
-        box.appendChild(swatchRow(st.color2, c => setPicked({ color2: c, color: st.on ? st.color : '#fff4e0', level: st.on ? st.level : 100 }), 'Fades to'));
+        box.appendChild(swatchRow(st.color2, c => setPicked({ color2: c }), 'Fades to'));
       }
     }
 
@@ -867,11 +879,12 @@
     page.addEventListener('input', () => { cue.page = page.value; set(); });
     name.addEventListener('input', () => { cue.name = name.value; set(); });
     cueRow.append(el('span', 'ls-label', 'Program cue'), page, name);
-    box.append(cueRow, el('p', 'setting-hint', 'Optional: also fire this cue in your lighting program.'));
+    cueRow.title = 'Optional: also fires this cue in your lighting program';
+    box.appendChild(cueRow);
     return box;
   }
 
-  // The live controls, always at the top: each look as a button (one click puts it up), Blackout, Master.
+  // The live dock under the stage: the look GO puts up, Blackout, GO, Master.
   function liveStrip() {
     const st = L().status();
     const bar = el('div', 'ls-livebar');
@@ -912,6 +925,16 @@
     return bar;
   }
 
+  let confirmDelete = null;   // the look whose Delete was pressed once
+  // Order-of-service segments that called a deleted look call nothing now (they are kept on the server).
+  function unlinkSegments(id) {
+    (typeof segmentList !== 'undefined' ? segmentList : []).filter(seg => seg.light === id).forEach(seg => {
+      seg.light = null;
+      fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light: null }) })
+        .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+        .catch(kairoLogFailure('segment-light-clear-failed'));
+    });
+  }
   function header(s) {
     const bar = el('div', 'ls-bar');
         if (s) {
@@ -921,7 +944,9 @@
       fade.setAttribute('aria-label', 'Fade in, seconds');
       fade.addEventListener('change', () => { s.fade = Math.max(0, Math.min(60, Number(fade.value) || 0)); fade.value = s.fade; save(); });
       bar.append(name, el('span', 'ls-label', 'Fade in'), fade, el('span', 'ls-label', 's'),
-        button('Delete', 'modal-btn secondary', () => {
+        button(confirmDelete === s.id ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => {
+          if (confirmDelete !== s.id) { confirmDelete = s.id; render(); return; }
+          confirmDelete = null;
           const i = cfg().scenes.findIndex(x => x.id === s.id);
           cfg().scenes.splice(i, 1);
           const m = Object.assign({}, cfg().sections);
@@ -932,8 +957,10 @@
           cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === s.id));
           cfg().buttons = (cfg().buttons || []).filter(b => b.scene !== s.id);
           cfg().cueList = (cfg().cueList || []).filter(c => c.scene !== s.id);
+          cuePos = Math.min(cuePos, cfg().cueList.length); cueLast = -1;
+          unlinkSegments(s.id);
           lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
-          save(); render();
+          save();
         }));
     }
     return bar;
@@ -959,6 +986,7 @@
   async function starterLooks() {
     const r = await window.KairoLighting.api('/moods', {});
     if (r.ok && r.data.config) window.KairoLighting.adopt(r.data);
+    else if (!r.ok) window.kairoProblem?.(r.data.message || 'The starter looks weren’t made.', 'lights-starter');
     render();
   }
 
@@ -971,6 +999,10 @@
     const panel = overlay.querySelector('.ls-panel');
     const kept = panel.querySelector('.ls-modal-card');
     const scrolled = kept ? kept.scrollTop : 0;
+    const SCROLLERS = ['.ls-col', '.ls-props', '.ls-center-in', '.ls-looks.scroll'];
+    const tops = SCROLLERS.map(q => (panel.querySelector(q) || {}).scrollTop || 0);
+    shown = statusKey();
+    const masterFocused = document.activeElement && document.activeElement.classList.contains('ls-master');
     panel.innerHTML = '';
     // Three columns, like Theme Studio: looks on the left, the stage in the middle, the picked lights' and
     // the look's settings on the right.
@@ -985,33 +1017,44 @@
       none.appendChild(cfg().fixtures.length ? button('Make starter looks', 'modal-btn primary', starterLooks, 'Welcome, Worship, Prayer, Preaching and Off, from your lights') : button('Add lights', 'modal-btn primary', openAdd));
       inner.appendChild(none);
     }
-    // The stage fills the middle; the live dock (GO, quick looks, Blackout, Master) floats over its bottom, like Theme Studio's tools.
+    // The stage fills the middle; the live dock floats over its bottom, like Theme Studio's tools.
+    if (!cfg().enabled) inner.prepend(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
     center.append(inner, liveStrip());
-    if (!cfg().enabled) center.appendChild(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
     panel.appendChild(body);
+    SCROLLERS.forEach((q, i) => { const n = panel.querySelector(q); if (n && tops[i]) n.scrollTop = tops[i]; });
+    if (masterFocused) panel.querySelector('.ls-master')?.focus();
     if (controlOpen) { panel.appendChild(controlPanel()); const m = panel.querySelector('.ls-modal-card'); if (m) m.scrollTop = scrolled; }
     else if (addOpen) { panel.appendChild(addPanel()); const m = panel.querySelector('.ls-modal-card'); if (m) m.scrollTop = scrolled; }
   }
 
-  // Live dots and the Go live button follow the lights without redrawing a field being typed in.
+  // The live look, blackout and master follow the lights. Only a change to those redraws, and not while a slider or
+  // a Flash button is held (it redraws when let go). Follow and pulse updates change nothing drawn here.
+  let shown = '';
+  let sliding = false;
+  const statusKey = () => { const st = L().status(); return JSON.stringify([st.scene, st.blackout, st.master]); };
   function onStatus() {
-    if (!overlay || busy || (overlay.contains(document.activeElement) && document.activeElement.type === 'range')) return; // mid-drag
+    if (!overlay || busy || sliding || holding) return;
+    const k = statusKey();
+    if (k === shown) return;
     render();
   }
+  function slideStart(e) { if (e.target.matches && e.target.matches('input[type=range], .ls-vtrack')) sliding = true; }
+  function slideEnd() { if (!sliding) return; sliding = false; onStatus(); }
 
-  // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
-  // `view` 'add' opens the Add lights panel; it also opens by itself when there are no lights yet.
+  // Option (Alt) held: the stage lets lights be dragged into place.
   function trackAlt(e) {
     const h = e.type === 'blur' ? false : e.altKey;
     if (h === altHeld) return;
     altHeld = h;
     overlay?.querySelector('.ls-stage')?.classList.toggle('arranging', arranging());
   }
+  // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
+  // `view` 'add' opens the Add lights panel; it also opens by itself when there are no lights yet.
   function open(view) {
     if (overlay) { if (view === 'add') openAdd(); return; }
-    addOpen = false;
+    addOpen = false; busy = false; sliding = false; holding = false;
     if (view === 'add' || !cfg().fixtures.length) window.KairoLightsSetup.rescan(), addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
@@ -1020,6 +1063,9 @@
     overlay.setAttribute('aria-label', 'Lights');
     overlay.appendChild(el('div', 'ls-panel'));
     ['keydown', 'keyup', 'blur'].forEach(n => window.addEventListener(n, trackAlt));
+    overlay.addEventListener('pointerdown', slideStart, true);
+    window.addEventListener('pointerup', slideEnd, true);
+    window.addEventListener('pointercancel', slideEnd, true);
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('lights-btn')?.classList.add('active');
@@ -1029,7 +1075,9 @@
   function close$() {
     if (!overlay) return;
     ['keydown', 'keyup', 'blur'].forEach(n => window.removeEventListener(n, trackAlt));
-    altHeld = false;
+    window.removeEventListener('pointerup', slideEnd, true);
+    window.removeEventListener('pointercancel', slideEnd, true);
+    altHeld = false; busy = false; sliding = false; holding = false;
     closeMenu();
     overlay.remove();
     overlay = null;
@@ -1049,14 +1097,14 @@
     .ls-modal { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
     .ls-modal-card { width: min(680px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-md); border-radius: 12px; padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
     .ls-modal-foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border); }
-    .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto; text-align: center; }
+    .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 40px auto; text-align: center; }
     .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 40px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
     .ls-dock-side { display: flex; align-items: center; gap: 10px; flex: none; }
     .ls-livebar .modal-btn { width: 140px; white-space: nowrap; text-align: center; padding-left: 8px; padding-right: 8px; }
     .ls-livebar .ls-pct { width: 38px; text-align: right; white-space: nowrap; flex: none; }
     .ls-go { flex: none; width: 56px; height: 56px; padding: 0; border-radius: 50%; border: none; background: var(--brand); color: #fff; font: inherit; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
-    .ls-go.on { background: transparent; box-shadow: inset 0 0 0 2px var(--green); color: var(--green); }
+    .ls-go.on { background: transparent; box-shadow: inset 0 0 0 2px var(--brand); color: var(--brand); }
     .ls-master-icon { display: inline-flex; color: var(--text-2); }
     .ls-pick { display: flex; align-items: center; gap: 8px; }
     .ls-pick .setting-input { width: 150px; }
@@ -1067,7 +1115,6 @@
     .ls-bar .modal-btn:first-of-type { margin-left: auto; }
     .ls-props .ls-bar .ls-label { flex: none; }
     .ls-bar .modal-btn { padding-left: 12px; padding-right: 12px; }
-    .modal-btn.ls-is-live { background: var(--green); border-color: var(--green); color: #fff; }
     .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; }
     .ls-body-empty { grid-template-columns: 300px minmax(0, 1fr); }
     .ls-col { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -1086,7 +1133,7 @@
     .ls-look-dots { display: flex; gap: 3px; }
     .ls-look-dots i { width: 9px; height: 9px; border-radius: 50%; }
     .ls-look-dots i.off { border: 1px solid var(--border-md); }
-    .ls-live { font-size: 10px; font-weight: 700; color: var(--green); }
+    .ls-live { font-size: 10px; font-weight: 700; color: var(--brand); }
     .ls-sections { display: flex; flex-direction: column; gap: 6px; }
     .ls-section { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
     .ls-section .setting-input { width: 100%; min-width: 0; }
@@ -1103,7 +1150,7 @@
     .ls-props .ls-seg-btn { flex: 1; padding-left: 4px; padding-right: 4px; }
     .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
     .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: 10px; background-color: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; overflow: hidden; touch-action: none; user-select: none; outline: none; }
-    .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--brand); }
+    .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--text-2); }
     .ls-edge { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text-3); pointer-events: none; }
     .ls-hint { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--text-3); pointer-events: none; }
     .ls-stage.arranging .ls-hint { display: none; }
@@ -1119,8 +1166,8 @@
     .ls-fx { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 1.5px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; cursor: pointer; touch-action: none; }
     .ls-stage.arranging .ls-fx { cursor: grab; }
     .ls-fx:hover .ls-fx-dot { outline: 2px solid rgba(255,255,255,0.25); outline-offset: 3px; }
-    .ls-fx.sel:hover .ls-fx-dot { outline-color: var(--brand); }
-    .ls-fx.sel .ls-fx-dot { outline: 2px solid var(--brand); outline-offset: 3px; }
+    .ls-fx.sel:hover .ls-fx-dot { outline-color: var(--text); }
+    .ls-fx.sel .ls-fx-dot { outline: 2px solid var(--text); outline-offset: 3px; }
     .ls-fx-dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15); }
     .ls-fx.off .ls-fx-dot { background: transparent; border-style: dashed; }
     .ls-fx-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -2px; font-size: 10px; color: var(--text-2); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
@@ -1135,19 +1182,19 @@
     .ls-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
     .ls-menu-ask { display: flex; gap: 6px; padding: 4px; }
     .ls-menu-ask input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: inherit; font-size: 12px; }
-    .ls-marquee { position: absolute; border: 1px solid var(--brand); background: rgba(228,87,48,0.12); pointer-events: none; }
+    .ls-marquee { position: absolute; border: 1px solid var(--text-2); background: var(--selected-dim); pointer-events: none; }
     .ls-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
     .ls-tray-label { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
     .ls-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 12px; cursor: grab; touch-action: none; }
-    .ls-chip.sel { outline: 2px solid var(--brand); outline-offset: 2px; }
+    .ls-chip.sel { outline: 2px solid var(--text); outline-offset: 2px; }
     .ls-tray .modal-btn { padding: 5px 12px; font-size: var(--fs-xs); margin-left: auto; }
-    .ls-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; padding: 5px 10px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12px; }
+    .ls-ghost { position: fixed; z-index: 1000; transform: translate(-50%, -50%); pointer-events: none; padding: 5px 10px; border-radius: 999px; background: var(--selected-solid); color: var(--text); font-size: 12px; }
     .ls-pad { display: flex; gap: 18px; align-items: flex-start; }
     .ls-dimmer { display: flex; flex-direction: column; align-items: center; gap: 6px; }
     .ls-vtrack { position: relative; width: 40px; height: 150px; border-radius: 10px; background: var(--bg-hover); border: 1px solid var(--border-md); cursor: pointer; touch-action: none; overflow: visible; }
     .ls-vfill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 9px 9px; background: var(--brand); opacity: 0.85; pointer-events: none; }
     .ls-vknob { position: absolute; left: -3px; right: -3px; height: 14px; border-radius: 7px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); pointer-events: none; }
-    .ls-vtrack:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    .ls-vtrack:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
     .ls-dim-pct { width: auto; font-size: 14px; color: var(--text); font-weight: 600; }
     .ls-dim-btns { display: flex; gap: 4px; }
     .ls-dim-btns .modal-btn { padding: 4px 8px; }
@@ -1155,7 +1202,6 @@
     .ls-wheel-wrap { position: relative; width: 168px; height: 168px; }
     .ls-wheel { width: 168px; height: 168px; border-radius: 50%; cursor: crosshair; touch-action: none; }
     .ls-wheel-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
-    .ls-swatch { width: 26px; height: 26px; }
     .ls-lights { display: flex; flex-direction: column; gap: 2px; }
     .ls-light-group { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
     .ls-light-group:hover { background: var(--bg-hover); }
@@ -1176,8 +1222,8 @@
     .ls-grid { display: grid; gap: 8px; }
     .ls-cue-btn { position: relative; height: 54px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border-md); background: color-mix(in srgb, var(--tint, #888) 16%, var(--bg-hover)); color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; touch-action: none; user-select: none; }
     .ls-cue-btn:hover { border-color: var(--text-3); }
-    .ls-cue-btn.on { box-shadow: inset 0 0 0 2px var(--green); }
-    .ls-cue-btn.editing { box-shadow: inset 0 0 0 2px var(--brand); }
+    .ls-cue-btn.on { box-shadow: inset 0 0 0 2px var(--brand); }
+    .ls-cue-btn.editing { box-shadow: inset 0 0 0 2px var(--text); }
     .ls-cue-btn.empty { background: none; border-style: dashed; color: var(--text-3); align-items: center; font-size: 18px; cursor: default; }
     .ls-cue-btn.empty:disabled { opacity: 0.35; }
     .ls-cue-name { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1192,11 +1238,11 @@
     .ls-cue-ctl .modal-btn { min-width: 80px; }
     .ls-cuelist { display: flex; flex-direction: column; gap: 4px; }
     .ls-cuerow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-hover); }
-    .ls-cuerow.next { border-color: var(--brand); }
-    .ls-cuerow.live { box-shadow: inset 0 0 0 2px var(--green); }
+    .ls-cuerow.next { border-color: var(--text-2); }
+    .ls-cuerow.live { box-shadow: inset 0 0 0 2px var(--brand); }
     .ls-cuenum { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
     .ls-cuename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-    .ls-cuetag { flex: none; font-size: 10px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: 0.5px; }
+    .ls-cuetag { flex: none; font-size: 10px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.5px; }
     .ls-cuefade { width: 62px; padding-left: 8px; padding-right: 4px; }
     .ls-cuesec { font-size: 12px; color: var(--text-3); }
     .ls-icon-mini { flex: none; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border-md); background: none; color: var(--text-2); font: inherit; cursor: pointer; }
@@ -1205,7 +1251,7 @@
     .ls-controls { display: flex; flex-direction: column; gap: 10px; }
     .ls-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }
-    .ls-swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--brand); }
+    .ls-swatch.on { border-color: var(--bg); box-shadow: 0 0 0 2px var(--text); }
     .ls-custom { width: 34px; height: 30px; padding: 0; border: 1px dashed var(--border-md); border-radius: 8px; background: transparent; cursor: pointer; }
     .ls-row { display: flex; align-items: center; gap: 12px; }
     .ls-row input[type=range] { flex: 0 1 280px; }
@@ -1213,13 +1259,11 @@
     .ls-pct { font-size: 12px; color: var(--text-3); width: 40px; }
     .ls-gap { margin-top: 6px; }
     .ls-save-color { align-self: flex-start; }
-    .ls-cue { width: 130px; }
     .ls-seg { display: inline-flex; border: 1px solid var(--border-md); border-radius: 8px; overflow: hidden; }
     .ls-seg-btn { padding: 7px 12px; background: none; border: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
     .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
     .ls-seg-btn.on { background: var(--brand); color: #fff; }
-    .ls-off { position: absolute; top: 52px; left: 12px; max-width: calc(100% - 24px); margin: 0; padding: 5px 10px; border-radius: 8px; background: rgba(20,20,22,0.9); border: 1px solid var(--border-md); font-size: 12px; color: var(--brand); z-index: 2; }
-    .ls-empty { margin: 40px auto; }
+    .ls-off { flex: none; align-self: center; margin: 0; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border-md); font-size: var(--fs-xs); color: var(--notice); }
     @media (max-width: 1100px) {
       .ls-body { grid-template-columns: 220px minmax(0, 1fr) 290px; }
       .ls-master { width: 80px; }

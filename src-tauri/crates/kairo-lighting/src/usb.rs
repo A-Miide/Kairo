@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn adapters_are_recognised_by_their_names_and_ids() {
-        let pro = classify(&info(0x0403, 0x6001, "ENTTEC", "DMX USB PRO")).unwrap();
+        let pro = classify(&info(0x0403, 0x6001, "Maker", "DMX USB PRO")).unwrap();
         assert_eq!(pro.family, Family::Pro);
         let open = classify(&info(0x0403, 0x6001, "FTDI", "FT232R USB UART")).unwrap();
         assert_eq!(open.family, Family::Open);

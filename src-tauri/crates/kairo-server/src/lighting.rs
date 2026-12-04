@@ -185,7 +185,7 @@ impl Sender {
 
     /// A scene's cue for the lighting program: one OSC message.
     async fn cue(&self, cfg: &Config, page: &str, name: &str) -> Result<(), String> {
-        let address = osc::lightkey_address(page, name).ok_or("The cue's page and name can't be empty or contain a /.")?;
+        let address = osc::program_cue_address(page, name).ok_or("The cue's page and name can't be empty or contain a /.")?;
         let host: Ipv4Addr = cfg.cue_host.trim().parse().map_err(|_| "The lighting program's address isn't an IP address.".to_string())?;
         self.socket.send_to(&osc::message(&address), SocketAddr::from((host, cfg.cue_port))).await.map(|_| ()).map_err(|e| e.to_string())
     }

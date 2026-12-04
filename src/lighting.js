@@ -104,7 +104,14 @@
     clearTimeout(saveTimer);
     const run = async () => {
       const r = await api('/config', cfg);
-      if (r.ok) { error = ''; take(r.data); } else { error = r.data.message || 'The lighting setup was not saved.'; }
+      if (r.ok) { error = ''; take(r.data); }
+      else {
+        // Refused: say why, and go back to what the server kept so nothing on screen is out of step with the lights.
+        error = r.data.message || 'The lighting setup was not saved.';
+        window.kairoProblem?.(error, 'lighting-save');
+        await load();
+        window.KairoLightsStudio?.render();
+      }
       renderStatus();
       renderTab();
       return r.ok;

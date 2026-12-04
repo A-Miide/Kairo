@@ -23,7 +23,7 @@ A look (a `scene`) is called by any of these. Each ends in the same call, `light
 | A macro | The macro step "Lights: <look>" (Lights 1 to 9, blackout on and off). |
 | OSC or a control surface | `/kairo/light-1` … `/kairo/light-9`, `/kairo/blackout-on`, `/kairo/blackout-off`. |
 | A Show moment | `column-1` … `column-9` over OSC and as macro steps fire a moment from the Show tab: its layers and its lights look together. A segment can also name a moment; the server then calls the moment's look (see `docs/CLIP_GRID_AND_LED_SCREENS.md`). |
-| A lighting program | A look can also name a cue (page and name) in Lightkey. It is sent once, as an OSC message to UDP 21600 at `/live/<Page>/cue/<Cue>/activate` (Output sets the address, default this computer), when the look is called. |
+| A lighting program | A look can also name a cue (page and name) in a lighting program that takes OSC. It is sent once, as an OSC message to UDP 21600 at `/live/<Page>/cue/<Cue>/activate` (Output sets the address, default this computer), when the look is called. |
 
 Things to know: lighting is off until turned on (Practice, below); a look fades every light from where it is,
 and a light left out of a look goes dark; a slide's own look wins over its item's.
@@ -267,7 +267,7 @@ are held by byte-level tests. Not tried on a real box or light:
 - The moving-head kinds. Their channel orders are common layouts, not any one product's, and their starting aim
   (pan 0.25 to 0.75, tilt 0.30 to 0.70 across the stage) is a guess; a head may point somewhere else until its
   aim is set in the workspace's data. Treat head moods as unverified.
-- USB adapters, both families (open and Enttec-compatible pro): the break timing (especially on Windows), driver
+- USB adapters, both families (open and pro): the break timing (especially on Windows), driver
   names in the Find step, the refresh rates, and receiving on a pro adapter. Only byte-level tests and a fake port.
 - Imported fixture definitions from real Open Fixture Library files and zips of the whole library.
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.

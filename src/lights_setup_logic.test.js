@@ -1,4 +1,4 @@
-// Tests for src/lights_setup_logic.js — the guided lighting setup's rules.
+// Tests for src/lights_setup_logic.js — the Lights workspace's rules.
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,31 +7,6 @@ const L = require('./lights_setup_logic.js');
 const fx = (id, extra = {}) => ({ id, name: id, kind: 'rgb', universe: 1, address: 1, placed: false, x: 0.5, y: 0.5, ...extra });
 const cfg = (fixtures = [], scenes = [], extra = {}) => ({ enabled: false, fixtures, scenes, ...extra });
 const moods = () => L.MOOD_IDS.map(id => ({ id, name: id, levels: [] }));
-
-test('the five steps run Find, Place, Pick moods, Try in practice, Go live', () => {
-  assert.deepEqual(L.STEPS.map(s => s.name), ['Find', 'Place', 'Pick moods', 'Try in practice', 'Go live']);
-  assert.equal(L.stepAfter('find'), 'place');
-  assert.equal(L.stepAfter('live'), 'live');
-  assert.equal(L.stepBefore('place'), 'find');
-  assert.equal(L.stepBefore('find'), 'find');
-});
-
-test('a step is done when its work is', () => {
-  assert.deepEqual(L.done(cfg(), false), { find: false, place: false, moods: false, practice: false, live: false });
-  const some = cfg([fx('a'), fx('b', { placed: true })]);
-  assert.deepEqual(L.done(some, false), { find: true, place: false, moods: false, practice: false, live: false });
-  const all = cfg([fx('a', { placed: true })], moods(), { enabled: true });
-  assert.deepEqual(L.done(all, true), { find: true, place: true, moods: true, practice: true, live: true });
-  assert.equal(L.done(cfg([fx('a', { placed: true })], moods().slice(1)), false).moods, false, 'a missing mood means they are not made');
-});
-
-test('coming back opens the first step that is not done', () => {
-  assert.equal(L.firstOpen(cfg(), false), 'find');
-  assert.equal(L.firstOpen(cfg([fx('a')]), false), 'place');
-  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })]), false), 'moods');
-  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })], moods()), false), 'practice');
-  assert.equal(L.firstOpen(cfg([fx('a', { placed: true })], moods(), { enabled: true }), true), 'live');
-});
 
 test('the preview shows the look’s colour and level, and nothing when a light is out', () => {
   const c = cfg([fx('w'), fx('x')], [{ id: 's', levels: [{ fixture: 'w', level: 60, color: '#5b5bff' }, { fixture: 'x', level: 0, color: '#ffffff' }] }]);
@@ -61,13 +36,6 @@ test('"Line them up" spreads the lights not on the stage evenly in one row', () 
   assert.deepEqual(row.map(r => Math.round(r.x * 100)), [25, 50, 75]);
   assert.ok(row.every(r => r.y === row[0].y));
   assert.deepEqual(L.lineUp(cfg([fx('a', { placed: true })])), []);
-});
-
-test('arrow keys move a light a little and stay on the stage', () => {
-  assert.deepEqual(L.nudge({ x: 0.5, y: 0.5 }, 'ArrowRight'), { x: 0.53, y: 0.5 });
-  assert.deepEqual(L.nudge({ x: 0.01, y: 0.99 }, 'ArrowLeft'), { x: 0, y: 0.99 });
-  assert.deepEqual(L.nudge({ x: 0.5, y: 0.99 }, 'ArrowDown'), { x: 0.5, y: 1 });
-  assert.equal(L.nudge({ x: 0.5, y: 0.5 }, 'Enter'), null);
 });
 
 test('a scan’s answer is put in plain words', () => {
@@ -104,13 +72,6 @@ test('the USB adapter line says what was found and whether it is in use', () => 
   assert.equal(L.usbWords([a], null).text, 'USB DMX adapter found.');
   assert.equal(L.usbWords([a, { ...a, port: 'COM4' }], null).text, '2 USB DMX adapters found.');
   assert.equal(L.usbWords([a], { port: 'COM3' }).text, 'USB DMX adapter found and in use.');
-});
-
-test('only a pro adapter in use can listen to a desk', () => {
-  assert.equal(L.canListen({ protocol: 'usb', usb: { family: 'pro' } }), true);
-  assert.equal(L.canListen({ protocol: 'usb', usb: { family: 'open' } }), false);
-  assert.equal(L.canListen({ protocol: 'artnet', usb: { family: 'pro' } }), false);
-  assert.equal(L.canListen({ protocol: 'usb' }), false);
 });
 
 test('the library line says how many lights are kept or how to get some', () => {
@@ -163,13 +124,12 @@ test('a new chase runs through the moods, leaving Off out', () => {
   assert.deepEqual(L.newChase(cfg(), 'y').steps, []);
 });
 
-test('a chase says where it is and how long it takes', () => {
+test('a chase says where it is', () => {
   const ch = { id: 'c', steps: [{ hold: 8, fade: 3 }, { hold: 2, fade: 0 }, { hold: 'x', fade: 1 }] };
   assert.equal(L.chaseWords(ch, { chase: { id: 'c', index: 1, running: true } }), 'Step 2 of 3');
   assert.equal(L.chaseWords(ch, { chase: { id: 'c', index: 2, running: false } }), 'Stopped');
   assert.equal(L.chaseWords(ch, { chase: { id: 'other', index: 0, running: true } }), 'Stopped');
   assert.equal(L.chaseWords(ch, {}), 'Stopped');
-  assert.equal(L.chaseLength(ch), 14);
 });
 
 test('the stage shows the screen colour on the lights that follow it, and only while they are lit', () => {
@@ -254,7 +214,7 @@ test('arrow keys move a light along the view’s own axes, and not at all in the
   assert.ok(L.nudgeIn('side', f, 'ArrowRight').y > 0.5);
   assert.equal(L.nudgeIn('all', f, 'ArrowLeft'), null);
   assert.equal(L.nudgeIn('top', f, 'a'), null);
-  assert.deepEqual(L.nudgeIn('top', f, 'ArrowLeft'), L.nudge(f, 'ArrowLeft'));
+  assert.deepEqual(L.nudgeIn('top', { x: 0.01, y: 0.99, z: 0.5 }, 'ArrowLeft'), { x: 0, y: 0.99 }, 'stays on the stage');
 });
 
 test('dropping a light on a view picture uses that view; outside it, or in all, is nothing', () => {
