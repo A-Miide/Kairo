@@ -1,6 +1,6 @@
 # Screens: gap analysis and plan
 
-Status (3 Dec 2026): **plan approved; phases 1 and 2 (first part) built, the rest not.** See "Phase 1: what is built" and "Phase 2: what is built". It replaces the "Where it
+Status (3 Dec 2026): **plan approved; phase 1 and phase 2 (screens tab with editing) built, the rest not.** See "Phase 1: what is built" and "Phase 2: what is built". It replaces the "Where it
 lives" and "Order of work" parts of `docs/CLIP_GRID_AND_LED_SCREENS.md`; that doc stays as the record of what was built.
 
 ## The goal
@@ -142,9 +142,16 @@ and 5 need real hardware and a second PC.
   warning when a display is not connected or two screens share one. Picking a moment or a grid cell switches the right panel to the
   moment's settings, as before.
 - Checked in the browser with real clicks, including a wide wall and a portrait banner added in memory.
-- **Not built yet in phase 2:** Live and Setup modes; editing size, shape, name or the patch inside this tab (they still live in
-  Settings → Outputs); a to-scale canvas and slices; the screen cards showing the real picture; moving moments into a bottom strip
-  only; "screens look" grid (phase 3).
+- **Editing is in the tab now.** "Add a screen" (Display, Stage monitor, NDI, Syphon or Spout, DeckLink) uses the same menu items as
+  Settings → Outputs, so a screen is made the same way. The right panel has the layer switches (Scripture, Slides and songs, Timer,
+  Media, Overlays, Alerts, Video input) and, below, the screen's own editor (name, physical display, source name, resolution, theme,
+  keying, fit, remove). It is the same editor Settings → Outputs shows, rendered in this panel, so nothing is edited two ways.
+  Checked with real input: renamed a screen, added an NDI screen, set it to 3840 × 1080 (the stack redrew it 32:9), switched Alerts
+  on and off, and removed it. OBS and the rest stay under Settings → Outputs (a link sits under the list).
+- **What a screen shows follows the app's own defaults** (Video input off, Alerts on only for a stage monitor), tested in
+  `screens_logic.test.js`; the first version said "All layers" where the app really sent five of seven.
+- **Not built yet in phase 2:** Live and Setup modes; the editor split into the three questions (it is still the Outputs editor
+  under them); a to-scale canvas and slices; the screen cards showing the real picture; the "screens look" grid (phase 3).
 
 ### What happens to what was built this week
 

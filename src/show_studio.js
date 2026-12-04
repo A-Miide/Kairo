@@ -19,6 +19,7 @@
   let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
   let confirmDelete = false;
   let screenId = null;    // the screen picked in the room list
+  let addOpen = false;    // the 'Add a screen' chooser in the room list
   let focus = 'screen';   // what the right panel is about: the picked 'screen' or the picked 'moment'
   let screens = [];       // the room: every screen, read from the outputs (screens_logic.js)
 
@@ -112,6 +113,27 @@
     document.getElementById('settings-btn')?.click();
     document.querySelector('.settings-nav-item[data-pane="outputs"]')?.click();
   }
+  // Adding goes through the same menu items as Settings → Outputs, so a new screen is made exactly the same way.
+  function addScreen(type) {
+    const item = document.querySelector(`#outputs-add-menu [data-add-type="${type}"]`);
+    if (!item) return;
+    item.click();
+    addOpen = false; focus = 'screen';
+    readRoom();
+    if (typeof selectedOutputId !== 'undefined' && screens.some(x => x.id === selectedOutputId)) screenId = selectedOutputId;
+    render();
+  }
+  function addChooser() {
+    const box = el('div', 'ss-add');
+    const choices = [['display', 'Display', 'A projector, TV or LED processor on a screen output'], ['monitor', 'Stage monitor', 'Clock, countdown and what is next'], ['ndi', 'NDI', 'A picture other computers can take over the network'], ['syphon', typeof nativeSenderLabel === 'function' ? nativeSenderLabel() : 'Syphon', 'A picture other apps on this computer can take'], ['decklink', 'DeckLink', 'A Blackmagic card output']];
+    choices.forEach(([type, name, hint]) => {
+      if (!document.querySelector(`#outputs-add-menu [data-add-type="${type}"]`)) return;
+      const b = button('', 'ls-look', () => addScreen(type), hint);
+      b.appendChild(el('span', 'ls-look-name', name));
+      box.appendChild(b);
+    });
+    return box;
+  }
   const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
   const pickMoment = (id, row) => { colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
 
@@ -119,8 +141,9 @@
   function leftColumn() {
     const col$ = el('div', 'ls-col');
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', `Screens (${screens.length})`), button('Set up outputs', 'modal-btn secondary', openOutputs, 'Add a screen and choose where each one goes'));
+    head.append(el('div', 'ls-title', `Screens (${screens.length})`), button('Add a screen', 'modal-btn secondary', () => { addOpen = !addOpen; render(); }, 'Add a display, a monitor or a sender'));
     col$.appendChild(head);
+    if (addOpen) col$.appendChild(addChooser());
     const list = el('div', 'ls-looks');
     S().KINDS.forEach(k => {
       const group = screens.filter(x => x.kind === k.id);
@@ -133,8 +156,9 @@
         list.appendChild(row);
       });
     });
-    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet. Add one under Set up outputs.'));
+    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.'));
     col$.appendChild(list);
+    col$.appendChild(button('OBS and more: Settings → Outputs', 'ss-link', openOutputs, 'OBS and the rest of the output settings'));
 
     const mh = el('div', 'ls-head ls-sub');
     mh.append(el('div', 'ls-title', `Moments (${grid.columns.length})`), button('New moment', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; setGrid(next); }, 'Make a new moment'));
@@ -161,12 +185,6 @@
 
   // Every screen, stacked, each at its own shape: the box is drawn to the screen's ratio at one common height, so a wide
   // wall and a projector can be compared at a glance. No video plays in these (that would hold a decoder per screen).
-  const LAYER_WORDS = { bible: 'Scripture', slide: 'Slides', timer: 'Timer', media: 'Media', overlay: 'Overlay', message: 'Alerts', video: 'Video' };
-  function layerText(sc) {
-    const off = Object.keys(LAYER_WORDS).filter(k => sc.shows.layers[k] === false);
-    if (sc.shows.textOnly) return 'Words only';
-    return off.length ? `${Object.keys(LAYER_WORDS).length - off.length} of ${Object.keys(LAYER_WORDS).length} layers` : 'All layers';
-  }
   function screenCard(sc) {
     const card = button('', 'ss-card' + (sc.id === screenId && focus === 'screen' ? ' sel' : ''), () => pickScreen(sc.id), `${sc.name}: pick to see its settings`);
     const head = el('div', 'ss-mon-head');
@@ -176,14 +194,14 @@
     const box = el('div', 'ss-shape' + (onAir(sc) ? '' : ' off'));
     box.style.aspectRatio = `${w} / ${h}`;
     box.style.width = `min(100%, ${Math.round(96 * w / h)}px)`;
-    box.appendChild(el('span', 'ss-chip', layerText(sc)));
+    box.appendChild(el('span', 'ss-chip', S().layersText(sc)));
     card.append(head, box, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')), el('div', 'ss-dim', S().goesText(sc)));
     return card;
   }
   function screenStack() {
     const wrap = el('div', 'ss-stack');
     wrap.appendChild(el('div', 'ls-title', 'Every screen'));
-    if (!screens.length) wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one under Set up outputs.'));
+    if (!screens.length) wrap.appendChild(el('p', 'setting-hint', 'No screens yet. Add one with Add a screen.'));
     screens.forEach(sc => wrap.appendChild(screenCard(sc)));
     S().check(screens).forEach(p => wrap.appendChild(el('p', 'setting-hint ss-warn', p)));
     return wrap;
@@ -389,30 +407,46 @@
     return box;
   }
 
-  // The picked screen, as three questions kept apart: what it is, what it shows, where it goes.
+  // The picked screen. What kind it is and where it goes are said first; below is the screen's own editor (the same one
+  // Settings → Outputs shows: name, display, size, theme, keying, fit, layers, remove), so editing lives here too.
   function screenInspector() {
     const box = el('div', 'ls-props');
     const sc = screen();
     if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen to see its settings.')); return box; }
     box.appendChild(el('div', 'ls-title', 'What it is'));
-    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = sc.name; name.readOnly = true; name.setAttribute('aria-label', 'Screen name');
-    name.title = 'Rename it under Settings → Outputs';
-    box.appendChild(name);
     const kind = el('select', 'setting-input'); kind.setAttribute('aria-label', 'What kind of screen');
     S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
     kind.value = sc.kind;
     kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
     box.append(kind, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')));
-
     box.appendChild(el('div', 'ls-title ls-sub', 'What it shows'));
-    box.appendChild(el('div', 'ss-dim', layerText(sc)));
-    const own = [sc.shows.theme ? 'Its own theme' : '', sc.shows.layout ? 'A fixed Layout' : '', sc.shows.keying && sc.shows.keying !== 'none' ? `Keying: ${sc.shows.keying}` : '', sc.shows.fit ? `Fit: ${sc.shows.fit}` : ''].filter(Boolean);
-    if (own.length) box.appendChild(el('div', 'ss-dim', own.join(' · ')));
-
+    S().LAYERS.forEach(l => {
+      const row = el('label', 'ss-check');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!sc.shows.layers[l.id];
+      cb.addEventListener('change', () => { if (typeof setOutputLayer === 'function') setOutputLayer(sc.id, l.id, cb.checked); readRoom(); render(); });
+      row.append(cb, el('span', '', l.name));
+      box.appendChild(row);
+    });
     box.appendChild(el('div', 'ls-title ls-sub', 'Where it goes'));
     box.appendChild(el('div', 'ss-dim', S().goesText(sc)));
     S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => box.appendChild(el('p', 'setting-hint ss-warn', p)));
-    box.appendChild(button('Open Outputs settings', 'modal-btn secondary', openOutputs, 'Rename, resize and patch this screen'));
+    box.appendChild(el('div', 'ls-title ls-sub', 'Settings'));
+    const host = el('div', 'ss-embed');
+    const o = typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs().find(x => x.id === sc.id) : null;
+    if (o) {
+      selectedOutputId = o.id;
+      try {
+        if (o.type === 'display') renderDisplayDetail(host, o);
+        else if (o.type === 'decklink') renderDeckLinkDetail(host, o);
+        else renderNativeOutputDetail(host, o);
+      } catch (err) { kairoLogFailure('screens-editor-failed')(err); host.textContent = 'This screen cannot be edited here. Use Settings → Outputs.'; }
+      host.querySelectorAll('p.setting-hint').forEach(p => { if (/set under Output Control/.test(p.textContent)) p.remove(); });   // the switches are above, in this panel
+      // Anything changed in the editor: the room is read again and the tab redrawn (not while a name is being typed).
+      const again = () => setTimeout(() => { if (overlay) { readRoom(); render(); } }, 120);
+      host.addEventListener('change', again);
+      host.addEventListener('click', (e) => { if (e.target.closest('button')) again(); });
+    }
+    box.appendChild(host);
     return box;
   }
   const inspector = () => (focus === 'screen' && screen() ? screenInspector() : momentInspector());
@@ -550,6 +584,10 @@
     .ss-chips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
     .ss-chip { padding: 2px 8px; border-radius: var(--radius); background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
     .ss-chip-top { position: absolute; top: 8px; left: 8px; }
+    .ss-add { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px; }
+    .ss-embed { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .ss-embed .outputs-detail-header { margin: 0; }
+    .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-group { padding: 8px 10px 2px; font-size: 11px; color: var(--text-3); }
     .ss-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 440px; }
     .ss-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }

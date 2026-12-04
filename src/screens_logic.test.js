@@ -28,7 +28,8 @@ test('the per-output switches come along unchanged, so the id still finds them',
   const list = S.fromSettings(st, [], 'display-1');
   const side = S.byId(list, 'display-2');
   assert.strictEqual(side.shows.theme, 'theme-a');
-  assert.deepStrictEqual(side.shows.layers, { bible: false });
+  assert.strictEqual(side.shows.layers.bible, false);
+  assert.strictEqual(side.shows.layers.slide, true);
   assert.strictEqual(S.byId(list, 'monitor-1').shows.textOnly, true);
   assert.strictEqual(S.byId(list, 'ndi-1').shows.fit, 'cover');
   assert.strictEqual(side.shows.keying, null);
@@ -153,4 +154,25 @@ test('describing where a screen goes covers every kind', () => {
   assert.match(S.goesText(S.byId(list, 'dl-1')), /^DeckLink: Quad/);
   assert.strictEqual(S.kindName('wall'), 'LED wall');
   assert.strictEqual(S.byId(list, 'dl-1').goes.fps, 30);
+});
+
+test('what a screen shows follows the app\'s own defaults: video input off, alerts on only for a stage monitor', () => {
+  const list = S.fromSettings(base(), [], 'display-1');
+  const main = S.byId(list, 'display-1'), stage = S.byId(list, 'monitor-1');
+  assert.deepStrictEqual(main.shows.layers, { bible: true, slide: true, timer: true, media: true, overlay: true, message: false, video: false });
+  assert.strictEqual(stage.shows.layers.message, true);
+  assert.strictEqual(S.layersText(main), '5 of 7 layers');
+  assert.strictEqual(S.layersText(stage), '6 of 7 layers');
+  assert.deepStrictEqual(S.layersOn(main).map(l => l.id), ['bible', 'slide', 'timer', 'media', 'overlay']);
+});
+
+test('switched-on alerts and video input count, and "words only" is said as such', () => {
+  const st = base();
+  st.outputLayers = { 'display-1': { message: true, video: true } };
+  st.outputTextOnly = { 'monitor-1': true };
+  const list = S.fromSettings(st, [], 'display-1');
+  assert.strictEqual(S.layersText(S.byId(list, 'display-1')), 'All layers');
+  assert.strictEqual(S.layersText(S.byId(list, 'monitor-1')), 'Words only');
+  st.outputLayers = { 'display-1': { bible: false, slide: false, timer: false, media: false, overlay: false } };
+  assert.strictEqual(S.layersText(S.byId(S.fromSettings(st, [], 'display-1'), 'display-1')), 'Nothing');
 });

@@ -97,6 +97,24 @@
     return nearest(free.filter(d => keyOf(d) === (saved.key || keyOf(saved))));
   }
 
+  // ── What a screen shows: the app's own defaults ──
+  // Every layer is on unless switched off, except Video input (off until switched on) and Alerts (on for a stage monitor,
+  // off for an audience screen). This is the rule the output code applies, so what is said here is what goes out.
+  const LAYERS = [
+    { id: 'bible', name: 'Scripture' }, { id: 'slide', name: 'Slides and songs' }, { id: 'timer', name: 'Timer' },
+    { id: 'media', name: 'Media' }, { id: 'overlay', name: 'Overlays' }, { id: 'message', name: 'Alerts' }, { id: 'video', name: 'Video input' },
+  ];
+  function effectiveLayers(entry, stage) {
+    const e = obj(entry);
+    return { bible: e.bible !== false, slide: e.slide !== false, timer: e.timer !== false, media: e.media !== false, overlay: e.overlay !== false, message: stage ? e.message !== false : e.message === true, video: e.video === true };
+  }
+  const layersOn = (screen) => LAYERS.filter(l => screen.shows.layers[l.id]);
+  function layersText(screen) {
+    if (screen.shows.textOnly) return 'Words only';
+    const n = layersOn(screen).length;
+    return n === LAYERS.length ? 'All layers' : n ? `${n} of ${LAYERS.length} layers` : 'Nothing';
+  }
+
   // ── Reading today's settings into one list ──
 
   // `settings` is the app's settings object; `detected` is list_monitors' answer (or []); `primaryId` the main display's id.
@@ -112,22 +130,22 @@
     const taken = new Set();
     const list = [];
 
-    const shows = (id) => ({
-      theme: str(maps.theme[id]), layers: obj(maps.layers[id]), textOnly: maps.textOnly[id] === true, keying: str(maps.keying[id]),
+    const shows = (id, stage) => ({
+      theme: str(maps.theme[id]), layers: effectiveLayers(maps.layers[id], stage), textOnly: maps.textOnly[id] === true, keying: str(maps.keying[id]),
       fit: str(maps.fit[id]), frame: str(maps.frame[id]), monitorLook: str(maps.look[id]), layout: str(maps.layout[id]),
     });
     const add = (base) => {
       const own = setup[base.id] || {};
       const kind = own.kind || base.kind;
-      list.push(Object.assign({ shape: own.shape || cleanShape(null), plan: own.plan || null, shows: shows(base.id) }, base, { kind }));
+      list.push(Object.assign({ shape: own.shape || cleanShape(null), plan: own.plan || null, shows: shows(base.id, base.monitor === true) }, base, { kind }));
     };
     // A display output: points at a physical display when it has been given one.
-    const display = (id, name, kind, order) => {
+    const display = (id, name, kind, order, monitor) => {
       const saved = screenOf[id];
       const found = saved ? matchDisplay(saved, mons, taken) : null;
       if (found) taken.add(found.index);
       add({
-        id, name: tidy(name, 'Screen'), kind, order,
+        id, name: tidy(name, 'Screen'), kind, order, monitor: monitor === true,
         size: saved ? { width: pixels(saved.width), height: pixels(saved.height) } : { width: null, height: null },
         goes: { type: saved ? 'display' : 'none', display: saved ? { name: String(saved.name || ''), width: saved.width, height: saved.height, left: saved.left, top: saved.top } : null, connected: !!found, index: found ? found.index : null },
       });
@@ -140,7 +158,7 @@
 
     let order = 0;
     if (primaryId) display(primaryId, s.primaryDisplayName || 'External Display', 'audience', order++);
-    (Array.isArray(s.extraDisplays) ? s.extraDisplays : []).forEach(d => { if (d && str(d.id)) display(d.id, d.name, d.kind === 'monitor' ? 'stage' : 'audience', order++); });
+    (Array.isArray(s.extraDisplays) ? s.extraDisplays : []).forEach(d => { if (d && str(d.id)) display(d.id, d.name, d.kind === 'monitor' ? 'stage' : 'audience', order++, d.kind === 'monitor'); });
     (Array.isArray(s.ndiOutputs) ? s.ndiOutputs : []).forEach(e => { if (e && str(e.id)) native('ndi', e, order++); });
     (Array.isArray(s.syphonOutputs) ? s.syphonOutputs : []).forEach(e => { if (e && str(e.id)) native('syphon', e, order++); });
     (Array.isArray(s.decklinkOutputs) ? s.decklinkOutputs : []).forEach(e => { if (e && str(e.id)) native('decklink', e, order++); });
@@ -199,7 +217,7 @@
     return cur;
   }
 
-  const api = { KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  const api = { LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);
