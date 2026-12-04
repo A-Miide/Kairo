@@ -2,7 +2,8 @@
 
 // ── Listening / Audio ──────────────────────────────────────────────────────
 listenBtn?.addEventListener('click', async () => {
-  if (isListening) {
+  // While connecting (a model loading) the button stops too: the start is given up.
+  if (isListening || _startingListening) {
     await stopListening();
   } else {
     await startListening();
@@ -374,6 +375,40 @@ function noteInputSummary(peak, clipped, gain) {
   };
   Object.assign(s, { since: now, reports: 0, silent: 0, clipped: 0, peaks: [], gainDbSum: 0 });
   kairoLog('audio-input', data);
+  noteFaintInput(data);
+}
+
+// What the server read about the input it opened (Windows): muted by the system, which nothing in Kairo can hear past, is said at
+// once; USB selective suspend is kept for the faint-input warning below.
+let _inputUsbSuspend = false;
+function onInputMuted(msg) {
+  _inputUsbSuspend = !!msg.usbSuspend;
+  if (msg.muted) window.kairoProblem?.(`Windows has ${msg.device || 'the input'} muted. Unmute it in Windows Sound settings → Recording.`, 'input-muted');
+  else window.kairoProblemCleared?.('input-muted');
+}
+
+// An input that delivers only its own hiss: a steady level this low through a whole minute is no feed at all, not a
+// quiet room (29 Nov 2026, church PC: "Microphone (USB Audio)" sat at -49 dB through the worship, and its hiss passed
+// every check for sound, so nothing was said; disabling and enabling it in Windows brought the feed back). Said once
+// per spell, and cleared as soon as real sound arrives.
+const FAINT_INPUT_DB = -45;
+const FAINT_INPUT_SPELLS = 2;   // 30-second summaries in a row
+let _faintSpells = 0;
+let _faintShown = false;
+function noteFaintInput(d) {
+  const faint = isListening && d.typicalPeakDb != null && d.typicalPeakDb <= FAINT_INPUT_DB && d.clippedPct === 0;
+  _faintSpells = faint ? _faintSpells + 1 : 0;
+  if (_faintSpells >= FAINT_INPUT_SPELLS && !_faintShown) {
+    _faintShown = true;
+    _healLog('the input carries almost no sound', { input: d.device, typicalPeakDb: d.typicalPeakDb });
+    const win = document.documentElement.classList.contains('platform-win32');
+    const usb = win && _inputUsbSuspend && /usb/i.test(d.device || '');
+    window.kairoProblem?.(`Almost no sound from ${d.device || 'the input'}. Check the sound desk feed, then ${win ? 'disable and enable it in Windows Sound settings' : 'unplug it and plug it back in'}.${usb ? ' Windows may be powering the USB adapter down: turn off "USB selective suspend" in Power Options.' : ''}`, 'input-faint');
+  }
+  if (!faint && _faintShown) {
+    _faintShown = false;
+    window.kairoProblemCleared?.('input-faint');
+  }
 }
 
 // One sender worker for the session (audio_sender_worker.js): its own
@@ -402,9 +437,11 @@ function teardownCaptureGraph(g) {
 // This window is starting a session itself (it knows what it is capturing): the "connected"
 // message that arrives mid-start must not trigger resumeCaptureIfNeeded (for a reloaded window).
 let _startingListening = false;
+let _startCancelled = false;   // Stop pressed while connecting
 async function startListening() {
   if (isListening || _startingListening) return;
   _startingListening = true;
+  _startCancelled = false;
   try { await startListeningInner(); } finally { _startingListening = false; }
 }
 async function startListeningInner() {
@@ -459,6 +496,10 @@ async function startListeningInner() {
       body: JSON.stringify({ engine: serverEngine, ...(wantNative !== null ? { nativeInput: wantNative } : {}) }),
     });
     const d = await r.json();
+    if (d.cancelled || _startCancelled) {
+      stopAudioCapture();
+      return;
+    }
     if (d.error) {
       stopAudioCapture();
       // toast() is a permanent no-op in this app (see its own comment) — this
@@ -601,6 +642,7 @@ async function resumeCaptureIfNeeded() {
 }
 
 async function stopListening() {
+  if (_startingListening) _startCancelled = true;
   await fetch(`${SERVER}/api/stop-listening`, { method: 'POST' }).catch(err => console.warn('[KAIRO] stop-listening request failed:', err.message));
   stopAudioCapture();
   clearInterval(elapsedInterval); elapsedInterval = null;

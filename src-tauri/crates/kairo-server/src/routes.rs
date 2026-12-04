@@ -215,6 +215,7 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
     if listening.is_some() {
         return Json(json!({ "error": "Already listening" }));
     }
+    crate::offline::begin_start();
     let engine = body["engine"].as_str().unwrap_or("deepgram").to_lowercase();
     let spoken = app.settings.str("sttLanguage").await.unwrap_or_else(|| "en-US".into());
     if let Some((bible, _)) = app.ready() {
@@ -249,11 +250,21 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
             if let Some(want) = body.get("nativeInput").and_then(|v| v.as_str()) {
                 native = open_capture(&app, want).await;
             }
+            // Stop was pressed while this start was connecting: what was started is stopped again.
+            if crate::offline::start_cancelled() {
+                end_session(&app, &mut listening).await;
+                return Json(json!({ "cancelled": true }));
+            }
             let mut out = if engine == "offline" || engine == "browser" { json!({ "ok": true, "engine": "offline" }) } else { json!({ "ok": true }) };
             out["native"] = native;
             Json(out)
         }
-        Err(e) => Json(e),
+        Err(e) => {
+            if e["cancelled"] == true {
+                crate::offline::stopped(&app).await;
+            }
+            Json(e)
+        }
     }
 }
 
@@ -323,25 +334,32 @@ async fn audio_inputs() -> Json<Value> {
     Json(json!({ "inputs": names }))
 }
 
-async fn stop_listening(State(app): State<Shared>) -> Json<Value> {
-    // The listening lock first: start_listening holds it through the connect and opens the
-    // capture last, so a Stop pressed mid-connect waits for that capture instead of missing it.
-    let mut listening = app.listening.lock().await;
+/// Stops the capture and the listening session, and lets the screen keep sleeping again.
+async fn end_session(app: &Shared, listening: &mut Option<crate::Listening>) {
     let capture = crate::util::lock(&app.capture).take();
     if let Some(c) = capture {
         let _ = tokio::task::spawn_blocking(move || c.stop()).await;
     }
-    let session = listening.take();
-    drop(listening);
-    match session {
+    match listening.take() {
         Some(crate::Listening::Deepgram(s)) => s.stop().await,
         Some(crate::Listening::Offline(s)) => {
             s.stop().await;
-            crate::offline::stopped(&app).await;
+            crate::offline::stopped(app).await;
         }
         None => {}
     }
     crate::util::lock(&app.keep_awake).take();
+}
+
+async fn stop_listening(State(app): State<Shared>) -> Json<Value> {
+    // A start still connecting holds the listening lock while its model loads (up to a minute for a Lab test model): it is
+    // told to give up, and stops itself within a moment, so Stop answers at once.
+    crate::offline::cancel_start();
+    let Ok(mut listening) = app.listening.try_lock() else {
+        return Json(json!({ "ok": true, "cancelled": true }));
+    };
+    end_session(&app, &mut listening).await;
+    drop(listening);
     // The service's one-page summary, from what was logged (service_report.rs). Written after the
     // log thread has caught up with the last lines.
     let data = app.cfg.app_data_dir.clone();

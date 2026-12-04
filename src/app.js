@@ -346,6 +346,7 @@ function handleServerMessage(msg) {
 
     case 'input-level': onNativeLevel(msg); break;
     case 'input-lost': onNativeLost(msg, false); break;
+    case 'input-muted': onInputMuted(msg); break;
     case 'input-back': onNativeLost(msg, true); break;
 
     case 'overlays':

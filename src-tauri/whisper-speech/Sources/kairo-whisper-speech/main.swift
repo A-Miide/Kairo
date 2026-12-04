@@ -21,6 +21,9 @@ let singingFrame = UInt32.max
 /// pass slower and the run less repeatable. Measured: 5 (its default) found the most on the accented and the slow sets.
 let fallbacks = Int(ProcessInfo.processInfo.environment["KAIRO_WHISPER_FALLBACKS"] ?? "") ?? 5
 let trace = ProcessInfo.processInfo.environment["KAIRO_WHISPER_TRACE"] == "1"
+/// Word timings from each pass (WhisperKit's alignment heads), so a number heard well before the audio's end shows at once
+/// (StreamPolicy.numberMargin). KAIRO_WHISPER_WORD_TIMES=0 turns them off for measuring.
+let wordTimes = ProcessInfo.processInfo.environment["KAIRO_WHISPER_WORD_TIMES"] != "0"
 
 let out = FileHandle.standardOutput
 func say(_ line: String) { out.write(("K1 " + line + "\n").data(using: .utf8)!) }
@@ -92,7 +95,7 @@ func heard(_ result: [TranscriptionSegment], tokenizer: WhisperTokenizer?, speci
     for seg in result {
         let ws = words(seg.text)
         guard !ws.isEmpty else { continue }
-        segments.append(Segment(words: ws, start: Double(seg.start), end: Double(seg.end)))
+        segments.append(Segment(words: ws, start: Double(seg.start), end: Double(seg.end), ends: seg.words.flatMap { endsOf(ws, $0) }))
         var built: [(String, [Int])] = []
         if let tok = tokenizer {
             for t in seg.tokens where t < special {
@@ -107,6 +110,25 @@ func heard(_ result: [TranscriptionSegment], tokenizer: WhisperTokenizer?, speci
         all += same ? built.map { HeardWord(text: $0.0, tokens: $0.1) } : ws.map { HeardWord(text: $0, tokens: []) }
     }
     return (segments, all)
+}
+
+/// When each of the text's words ends: the timing of the word its last letter falls in. Whisper's timed words are its own
+/// pieces ("82," and " verse"), matched to the text's words by their letters in order; nil when they don't spell the same.
+func endsOf(_ ws: [String], _ timed: [WordTiming]) -> [Double]? {
+    var marks: [(Int, Double)] = []
+    var n = 0
+    for t in timed {
+        n += StreamPolicy.norm(t.word).count
+        marks.append((n, Double(t.end)))
+    }
+    var ends: [Double] = []
+    var m = 0
+    for w in ws {
+        m += StreamPolicy.norm(w).count
+        guard let hit = marks.first(where: { $0.0 >= m }) else { return nil }
+        ends.append(hit.1)
+    }
+    return m == n ? ends : nil
 }
 
 func words(_ text: String) -> [String] {
@@ -167,7 +189,9 @@ func run() async -> Int32 {
     reader.qualityOfService = .userInitiated
     reader.start()
 
-    let policy = StreamPolicy()
+    // The model's window (30 s as published; Kairo's shortened encoder reads 15 s, so a pass costs about half).
+    let policy = StreamPolicy(window: Double(pipe.featureExtractor.windowSamples ?? 480_000) / sampleRate)
+    note(String(format: "[Whisper] reading windows of %.0f s", Double(pipe.featureExtractor.windowSamples ?? 480_000) / sampleRate))
     /// The audio from the buffer's start on, and the sample count before it.
     var samples: [Float] = []
     var origin = 0
@@ -208,19 +232,26 @@ func run() async -> Int32 {
             if !inbox.gone { emit(policy.finish()) }
             return 0
         }
-        if audioEnd - lastPass >= StreamPolicy.hop {
+        if audioEnd - lastPass >= policy.hop {
             lastPass = audioEnd
             let from = max(0, Int(policy.bufferStart * sampleRate) - origin)
             let window = Array(samples[min(from, samples.count)...])
             let peak = window.reduce(Float(0)) { max($0, abs($1)) }
             var segments: [Segment] = []
             var words: [HeardWord] = []
+            var timings: TranscriptionTimings?
             let ran = policy.worthPass(audioEnd: audioEnd, peak: peak)
             if ran {
-                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, withoutTimestamps: false, wordTimestamps: false, prefixTokens: prefixTokens(dropping: 0))
+                let prefix = prefixTokens(dropping: 0)
+                // A pass writes at most what the audio could hold (speech is about 4 tokens a second; 8 leaves room for
+                // timestamps and fast talkers): a pass stuck repeating itself used to write to the 224-token limit, 4 to 13 s
+                // live, and every word after it waited (30 Nov 2026).
+                let room = (prefix?.count ?? 0) + 12 + Int(Double(window.count) / sampleRate * 8)
+                let options = DecodingOptions(verbose: false, task: .transcribe, language: language, temperature: 0, temperatureFallbackCount: fallbacks, sampleLength: min(Constants.maxTokenContext, room), withoutTimestamps: false, wordTimestamps: wordTimes, prefixTokens: prefix)
                 let started = Date()
                 do {
                     let result = try await pipe.transcribe(audioArray: window, decodeOptions: options)
+                    timings = result.first?.timings
                     (segments, words) = heard(result.first?.segments ?? [], tokenizer: pipe.tokenizer, special: special)
                     // Shorter than the last pass although more audio came, or stopped well before the audio while the preacher
                     // went on: words were dropped. Once more from a prefix four words shorter, keeping whichever has more words.
@@ -256,6 +287,9 @@ func run() async -> Int32 {
                 // KAIRO_WHISPER_TRACE=1 (measuring): every pass, its window, prefix length and the words it came back with.
                 if trace {
                     note(String(format: "[pass] t=%.1f window=%.1fs prefix=%d words=%d: %@", audioEnd, Double(window.count) / sampleRate, policy.confirmed.count, words.count, words.suffix(14).map(\.text).joined(separator: " ")))
+                    if let tm = timings {
+                        note(String(format: "[time] total %.2f mel %.2f encode %.2f prefill %.2f decode %.2f (%d tokens) words %.2f fallback %.2f", Date().timeIntervalSince(started), tm.logmels, tm.encoding, tm.prefill, tm.decodingLoop, Int(tm.totalDecodingLoops), tm.decodingWordTimestamps, tm.decodingFallback))
+                    }
                 }
             }
             let before = policy.bufferStart

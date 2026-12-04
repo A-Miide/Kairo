@@ -1,0 +1,16 @@
+{
+ "videoId": "scn-instruction-neighbour",
+ "title": "Scenario: instruction-neighbour",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "turn to your neighbour and say, neighbour, it is your season"
+  },
+  {
+   "startMs": 5300,
+   "text": "lay your hand upon your neighbour and pray for them right now"
+  }
+ ],
+ "groundTruth": [],
+ "note": "eval/scenarios/make_scenarios.py"
+}

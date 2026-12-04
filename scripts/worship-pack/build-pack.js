@@ -24,17 +24,42 @@ for (const f of files) for (const line of fs.readFileSync(f, 'utf8').split('\n')
 // Listed hymns (collect.py --titles) go first, so each is the one copy kept: another recording under any of its names that adds
 // few words of its own is the same song. A version with much of its own (a new chorus) stays a song.
 rows.sort((a, b) => (b.hymn ? 1 : 0) - (a.hymn ? 1 : 0));
+// Copies of one song under several artists (covers, uploads, compilations): the one kept is the artist with the most songs here,
+// the song's own artist far more often than not ("Our God" is Chris Tomlin's, not a cover band's; "Mercy Said No" CeCe Winans').
+const artistKey = (a) => String(a || '').toLowerCase().split(/\s+(?:feat\.?|ft\.?|featuring|with|x)\s+|\s*[&,/;]\s*/)[0].trim();
+const catalogue = new Map();
+for (const r of rows) catalogue.set(artistKey(r.author), (catalogue.get(artistKey(r.author)) || 0) + 1);
+const weight = (r) => catalogue.get(artistKey(r.author)) || 0;
+// An upload that puts the artist in the title ("Joe Mettle-The Kadosh", "Cece Winans- Mercy Said No") is the song under its own
+// title, and one titled only with an artist's name ("Sinach") names no song.
+const plainName = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function ownTitle(r) {
+  if (r.hymn) return r.title;
+  const t = String(r.title || '');
+  for (const name of [r.author, ...String(r.title).split(/\s*[-–]\s*/).slice(0, 1)]) {
+    const a = plainName(artistKey(name));
+    if (!a || !catalogue.has(artistKey(name))) continue;
+    const m = t.match(/^(.+?)\s*[-–:]\s*(.+)$/);
+    if (m && plainName(m[1]) === a) return m[2];
+  }
+  return t;
+}
+for (const r of rows) r.title = ownTitle(r);
 const hymnByName = new Map();   // normalised name -> the hymn's words
 const covered = (w, hymn) => { let i = 0; for (const x of w) if (hymn.has(x)) i++; return i / (w.size || 1); };
 for (const r of rows) {
   read++;
   if (looksLikeService(r.title, r.lyrics, r.author)) { services++; continue; }   // a medley or a whole service, not a song
   const key = normTitle(r.title);
-  if (!key) continue;
+  if (!key || (!r.hymn && plainName(r.title) === plainName(artistKey(r.author)))) continue;
   const w = words(r.lyrics);
   if (!r.hymn && hymnByName.has(key) && covered(w, hymnByName.get(key)) > 0.75) { hymnCopies++; continue; }
   const list = byTitle.get(key) || [];
-  if (list.some((x) => jacc(x.words, w) > 0.5)) continue;
+  const same = list.find((x) => jacc(x.words, w) > 0.5);
+  if (same) {
+    if (!same.row.hymn && !r.hymn && weight(r) > weight(same.row)) same.row = r;
+    continue;
+  }
   list.push({ words: w, row: r }); byTitle.set(key, list);
   if (r.hymn) for (const n of r.names || [r.title]) hymnByName.set(normTitle(n), w);
 }

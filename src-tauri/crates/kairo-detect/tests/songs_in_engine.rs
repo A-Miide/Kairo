@@ -141,3 +141,20 @@ fn scripture_heard_while_a_song_is_going_on_is_offered_not_put_up() {
     e.handle(Event::Singing(false), 20_000);
     assert!(shows(&mut e, 80_000).iter().any(|t| *t == Target::Screen), "a minute later the sermon's verse goes up again");
 }
+
+#[test]
+fn one_song_by_two_artists_is_one_offer_with_both_versions() {
+    // The same hymn twice, filed as "Waymaker" and "Way Maker" by two artists: one card, both recordings to choose from.
+    let base = hymns().remove(3);
+    let a = SongEntry { id: "a".into(), title: "Waymaker".into(), author: "Sinach".into(), ..base.clone() };
+    let b = SongEntry { id: "b".into(), title: "Way Maker".into(), author: "Leeland".into(), ..base.clone() };
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(vec![a, b]), 0);
+    e.handle(Event::Singing(true), 0);
+    let heard = sing(&mut e, &base, 10_000);
+    let offers: Vec<_> = heard.iter().flat_map(|h| h.offers.iter()).collect();
+    assert_eq!(offers.len(), 1, "one offer for the song: {offers:?}");
+    let mut ids: Vec<&str> = offers[0].versions.iter().map(|v| v.id.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, ["a", "b"], "both recordings offered: {:?}", offers[0].versions);
+}

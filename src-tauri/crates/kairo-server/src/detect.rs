@@ -211,30 +211,97 @@ struct RangeMirror {
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The id a request is answered under.
-/// The worship pack (`worship-songs.pack`, built by scripts/worship-pack) is read once at start, on its own thread, and handed
-/// to the engine; without the file the engine finds only the church's own songs.
-static SONG_PACK: std::sync::OnceLock<Arc<kairo_detect::songs::Pack>> = std::sync::OnceLock::new();
+/// The worship pack (`worship-songs.pack`, built by scripts/worship-pack): the song fingerprints the engine and the Songs search
+/// match words against. The app ships one; a newer one, published on its own (docs/WORSHIP_PACK.md), is downloaded in the
+/// background and swapped in without a restart, so more songs reach every copy without a new version of Kairo.
+static SONG_PACK: std::sync::RwLock<Option<Arc<kairo_detect::songs::Pack>>> = std::sync::RwLock::new(None);
+
+/// The version of the pack built into this copy of Kairo (the `worship-pack-N` release CI takes it from).
+pub const BUNDLED_PACK_VERSION: u32 = 1;
+/// Where the newest pack's manifest is published: `{ format, version, url, sha256, size }`.
+const PACK_MANIFEST: &str = "https://github.com/A-Miide/Kairo/releases/download/worship-pack/manifest.json";
+/// A pack larger than this is refused (today's is under 10 MB).
+const PACK_MAX_BYTES: u64 = 400 * 1024 * 1024;
 
 /// The worship pack the engine hears with, for the Songs search to find a song by a typed line of its words.
 pub fn song_pack() -> Option<Arc<kairo_detect::songs::Pack>> {
-    SONG_PACK.get().cloned()
+    SONG_PACK.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-pub fn load_song_pack(ui_dir: &std::path::Path, detector: &Detector) {
-    let path = ui_dir.join("worship-songs.pack");
+fn use_pack(pack: kairo_detect::songs::Pack, detector: &Detector, from: &str) {
+    eprintln!("[Detect] worship pack ({from}): {} songs", pack.song_count());
+    let pack = Arc::new(pack);
+    *SONG_PACK.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pack.clone());
+    detector.send(Event::SongPack(kairo_detect::songs::PackHandle(pack)));
+}
+
+fn downloaded_pack(data_dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let d = data_dir.join("song-pack");
+    (d.join("worship-songs.pack"), d.join("worship-songs.version"))
+}
+
+/// The pack downloaded earlier, when it is newer than the one built in.
+fn downloaded_version(data_dir: &std::path::Path) -> Option<u32> {
+    let (_, v) = downloaded_pack(data_dir);
+    std::fs::read_to_string(v).ok()?.trim().parse().ok().filter(|n| *n > BUNDLED_PACK_VERSION)
+}
+
+pub fn load_song_pack(ui_dir: &std::path::Path, data_dir: &std::path::Path, detector: &Detector) {
+    let bundled = ui_dir.join("worship-songs.pack");
+    let data_dir = data_dir.to_path_buf();
     let detector = detector.clone();
     std::thread::spawn(move || {
-        let Ok(bytes) = std::fs::read(&path) else { return };
-        match kairo_detect::songs::Pack::parse(&bytes) {
-            Ok(pack) => {
-                eprintln!("[Detect] worship pack: {} songs", pack.song_count());
-                let pack = Arc::new(pack);
-                let _ = SONG_PACK.set(pack.clone());
-                detector.send(Event::SongPack(kairo_detect::songs::PackHandle(pack)));
+        // The newer downloaded pack first; if it can't be read, the one built in.
+        if downloaded_version(&data_dir).is_some() {
+            let (pack_path, _) = downloaded_pack(&data_dir);
+            if let Some(pack) = std::fs::read(&pack_path).ok().and_then(|b| kairo_detect::songs::Pack::parse(&b).ok()) {
+                return use_pack(pack, &detector, "downloaded");
             }
+        }
+        let Ok(bytes) = std::fs::read(&bundled) else { return };
+        match kairo_detect::songs::Pack::parse(&bytes) {
+            Ok(pack) => use_pack(pack, &detector, "built in"),
             Err(e) => eprintln!("[Detect] worship pack not used: {e}"),
         }
     });
+}
+
+/// A newer worship pack, when one is published: downloaded, checked against its SHA-256 and format, kept in the data folder and
+/// swapped in. Quiet: no network, or nothing newer, changes nothing.
+pub async fn update_song_pack(data_dir: std::path::PathBuf, detector: Detector) {
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    if let Err(e) = try_update_song_pack(&data_dir, &detector).await {
+        eprintln!("[Detect] worship pack update: {e}");
+    }
+}
+
+async fn try_update_song_pack(data_dir: &std::path::Path, detector: &Detector) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).timeout(std::time::Duration::from_secs(600)).build().map_err(|e| e.to_string())?;
+    let m: serde_json::Value = client.get(PACK_MANIFEST).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+    let version = m["version"].as_u64().unwrap_or(0) as u32;
+    let have = downloaded_version(data_dir).unwrap_or(BUNDLED_PACK_VERSION);
+    if m["format"].as_u64() != Some(kairo_detect::songs::PACK_VERSION as u64) || version <= have {
+        return Ok(());
+    }
+    let (url, sha, size) = (m["url"].as_str().unwrap_or(""), m["sha256"].as_str().unwrap_or("").to_lowercase(), m["size"].as_u64().unwrap_or(0));
+    if !url.starts_with("https://github.com/A-Miide/Kairo/releases/download/") || size == 0 || size > PACK_MAX_BYTES || sha.len() != 64 {
+        return Err("manifest refused".into());
+    }
+    let bytes = client.get(url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != size || format!("{:x}", Sha256::digest(&bytes)) != sha {
+        return Err("download did not match its checksum".into());
+    }
+    let pack = kairo_detect::songs::Pack::parse(&bytes)?;
+    let (pack_path, version_path) = downloaded_pack(data_dir);
+    std::fs::create_dir_all(pack_path.parent().unwrap_or(data_dir)).map_err(|e| e.to_string())?;
+    let tmp = pack_path.with_extension("part");
+    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &pack_path).map_err(|e| e.to_string())?;
+    std::fs::write(&version_path, version.to_string()).map_err(|e| e.to_string())?;
+    crate::routes::write_debug_global("server:song-pack-updated", serde_json::json!({ "version": version, "songs": pack.song_count() }));
+    use_pack(pack, detector, "updated");
+    Ok(())
 }
 
 fn request_id(r: &Request) -> u32 {
@@ -724,5 +791,24 @@ mod tests {
         // Director mode: staged like a hand send, whatever Auto-send says.
         assert_eq!(route(true, true, &p(false, true)), Route::OperatorStep);
         assert_eq!(route(true, true, &p(true, true)), Route::OperatorStep);
+    }
+}
+
+#[cfg(test)]
+mod song_pack_tests {
+    use super::*;
+
+    #[test]
+    fn a_downloaded_pack_is_used_only_when_newer_than_the_one_built_in() {
+        let dir = std::env::temp_dir().join(format!("kairo-pack-test-{}", std::process::id()));
+        let (_, v) = downloaded_pack(&dir);
+        std::fs::create_dir_all(v.parent().unwrap()).unwrap();
+        std::fs::write(&v, BUNDLED_PACK_VERSION.to_string()).unwrap();
+        assert_eq!(downloaded_version(&dir), None, "the same version as built in");
+        std::fs::write(&v, (BUNDLED_PACK_VERSION + 1).to_string()).unwrap();
+        assert_eq!(downloaded_version(&dir), Some(BUNDLED_PACK_VERSION + 1));
+        std::fs::write(&v, "garbled").unwrap();
+        assert_eq!(downloaded_version(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

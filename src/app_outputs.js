@@ -534,9 +534,8 @@ window.renderLangPills = renderLangPills;
 // grouping needed) of every configured output — External Display + extra
 // displays, every NDI output, every Syphon output, OBS — click one to see/
 // edit its full settings on the right. A single "+ Add Output" button asks
-// which kind (Display/NDI/Syphon — OBS isn't offered: it's one fixed
-// WebSocket connection, not an addable/multi-instance output the way the
-// other three are) rather than the old one-"+Add"-button-per-type layout.
+// which kind (Display/NDI/Syphon/DeckLink; OBS opens the one OBS entry, whose
+// panel has the link to paste) rather than the old one-"+Add"-button-per-type layout.
 let selectedOutputId = null;
 
 // An output's name as the operator gave it, from the id an output window reports (display.html
@@ -555,7 +554,7 @@ function allConfiguredOutputs() {
   for (const o of ndiOutputs())    list.push({ id: o.id, type: 'ndi', name: o.name, raw: o });
   for (const o of syphonOutputs()) list.push({ id: o.id, type: 'syphon', name: o.name, raw: o });
   for (const o of decklinkOutputs()) list.push({ id: o.id, type: 'decklink', name: o.name, raw: o });
-  list.push({ id: 'obs', type: 'obs', name: settings.obsName || 'OBS WebSocket' });
+  list.push({ id: 'obs', type: 'obs', name: settings.obsName || 'OBS' });
   return list;
 }
 
@@ -704,7 +703,8 @@ function renderOutputsList() {
     // have an indicator to turn it on or off. All displays" — every type
     // including Display now gets one (buildOutputRowToggle's own 'display'
     // case mirrors the Physical Screen picker's assign/None toggle).
-    row.appendChild(buildOutputRowToggle(o));
+    // OBS has none here: its link needs no switch, and the words push has its own in its panel.
+    if (o.type !== 'obs') row.appendChild(buildOutputRowToggle(o));
 
     row.addEventListener('click', () => {
       selectedOutputId = o.id;
@@ -1145,7 +1145,13 @@ function buildThemeSelect(outputId) {
 // theme id; `onPick(id)` applies a choice; `defaultLabel` adds a first row meaning "no theme of its
 // own" (id ''). The button's refresh() repaints it after the value changes elsewhere.
 const THEME_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="13.5" r="2.5"/><circle cx="8.5" cy="13.5" r="2.5"/><path d="M12 21a9 9 0 1 1 0-18"/></svg>';
-function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme' }) {
+// A Monitor's built-in order-of-service boards (display.html, the service board): picked like a layout, drawn by the
+// output page itself.
+const SERVICE_BOARDS = [
+  { id: 'builtin:service-focus', label: 'Order of service: focus' },
+  { id: 'builtin:service-stacked', label: 'Order of service: stacked' },
+];
+function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [] }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'ls-icon-btn ls-icon-btn-labeled svc-card-theme-btn theme-pick';
@@ -1163,7 +1169,8 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     const look = currentLook();
     chosen.hidden = !look;
     if (look) window.KairoService?.renderLookThumbnail(chosen, look);
-    const label = look ? look.name : (defaultLabel || name.textContent);
+    const builtin = extra.find(x => x.id === value());
+    const label = look ? look.name : builtin ? builtin.label : (defaultLabel || name.textContent);
     const said = `${name.textContent}: ${label}`;
     trigger.title = said;
     trigger.setAttribute('aria-label', said);
@@ -1188,7 +1195,8 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
       const current = currentLook();
       const list = document.createElement('div');
       list.className = 'svc-popover-list';
-      if (defaultLabel) list.appendChild(row(null, defaultLabel, '', !current));
+      if (defaultLabel) list.appendChild(row(null, defaultLabel, '', !current && !extra.some(x => x.id === value())));
+      extra.forEach(x => list.appendChild(row(null, x.label, x.id, value() === x.id)));
       list.appendChild(S.buildThemeTree(looks, (l) => row(l, l.name, l.id, !!current && l.id === current.id), current && current.id, { monitor }));
       pop.appendChild(list);
     });
@@ -1274,7 +1282,7 @@ function renderDisplayDetail(host, o) {
     // Its own layout, words only — no theme or key to choose.
     const about = document.createElement('p');
     about.className = 'setting-hint';
-    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the segment countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own.';
+    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the segment countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own. Or pick an order of service layout: what’s running, its time left, and what’s next.';
     host.appendChild(about);
     // Its layout: the built-in one, or a Monitor layout made in Theme Studio.
     const layoutRow = document.createElement('div');
@@ -1290,6 +1298,7 @@ function renderDisplayDetail(host, o) {
       defaultLabel: 'Built-in',
       monitor: true,
       label: 'Layout',
+      extra: SERVICE_BOARDS,
     }));
     const how = document.createElement('p');
     how.className = 'setting-hint';
@@ -1305,6 +1314,7 @@ function renderDisplayDetail(host, o) {
     host.appendChild(moodRow(o.id));
   }
   appendOutputLayersSection(host, o.id);
+  appendObsLinkSection(host, o.id);
 
   // The last Monitor is the basic one (see seedMonitorOutput): it stays.
   if (!o.primary && !(o.monitor && monitorOutputs().length <= 1)) {
@@ -1331,23 +1341,11 @@ function renderDisplayDetail(host, o) {
   }
 }
 
+// OBS: its own Browser Source shows a whole output from one link, with nothing to install (the
+// default, owner 29 Nov 2026). Words pushed into an OBS text source over its WebSocket come second,
+// below, with their own switch.
 function renderObsDetail(host, o) {
-  // Connection indicator in the header — dot + text as separate sibling
-  // elements (NOT text set directly on the wrapper, which would wipe the
-  // dot via .textContent replacing all children — a real bug this fixes).
-  // Same ids updateOBSHeaderStatus already knows to write to.
-  const statusEl = document.createElement('span');
-  statusEl.className = 'native-output-status';
-  const dot = document.createElement('span');
-  dot.className = 'bs-dot';
-  dot.id = 'obs-detail-dot';
-  const statusText = document.createElement('span');
-  statusText.id = 'obs-detail-status-text';
-  statusText.textContent = 'Checking…';
-  statusEl.appendChild(dot);
-  statusEl.appendChild(statusText);
-  host.appendChild(detailTitle(o.name, statusEl, buildOutputRowToggle(o)));
-  pollOBSStatus(); // one immediate check so this fresh dot isn't stuck on "Checking…" until the next 5s tick
+  host.appendChild(detailTitle(o.name));
 
   const nameGroup = detailGroup('Name');
   const nameInput = document.createElement('input');
@@ -1362,6 +1360,38 @@ function renderObsDetail(host, o) {
   nameGroup.appendChild(nameInput);
   host.appendChild(nameGroup);
 
+  // Which output the link shows: one of the screens or Monitors.
+  const shown = () => (displayOutputs().some(d => d.id === settings.obsLinkOutput) ? settings.obsLinkOutput : PRIMARY_DISPLAY);
+  const pick = document.createElement('select');
+  pick.className = 'setting-input';
+  for (const d of displayOutputs()) {
+    const opt = document.createElement('option');
+    opt.value = d.id;
+    opt.textContent = d.name;
+    pick.appendChild(opt);
+  }
+  pick.value = shown();
+  pick.addEventListener('change', () => { settings.obsLinkOutput = pick.value; saveSettingsPatch({ obsLinkOutput: pick.value }); });
+  appendObsLinkSection(host, shown, { label: 'Browser Source', control: detailInlineGroup('Shows', pick) });
+
+  const words = document.createElement('div');
+  words.className = 'outputs-obs-words';
+  const switchRow = document.createElement('div');
+  switchRow.className = 'setting-switch-row';
+  const switchText = document.createElement('div');
+  switchText.className = 'setting-switch-text';
+  const switchLabel = document.createElement('label');
+  switchLabel.className = 'setting-label';
+  switchLabel.textContent = 'Words only, into an OBS text source';
+  const switchHint = document.createElement('p');
+  switchHint.className = 'setting-hint';
+  switchHint.textContent = 'Sends the verse as plain text over OBS’s WebSocket.';
+  switchText.append(switchLabel, switchHint);
+  switchRow.append(switchText, buildOutputRowToggle(o));
+  words.appendChild(switchRow);
+  host.appendChild(words);
+  if (!settings.obsEnabled) return;
+
   const urlGroup = detailGroup('URL');
   const urlInput = document.createElement('input');
   urlInput.type = 'text';
@@ -1370,7 +1400,7 @@ function renderObsDetail(host, o) {
   urlInput.value = settings.obsUrl || '';
   urlInput.addEventListener('change', () => { settings.obsUrl = urlInput.value || 'ws://localhost:4455'; saveSettingsPatch({ obsUrl: settings.obsUrl }); });
   urlGroup.appendChild(urlInput);
-  host.appendChild(urlGroup);
+  words.appendChild(urlGroup);
 
   const passGroup = detailGroup('Password');
   const passInput = document.createElement('input');
@@ -1380,7 +1410,7 @@ function renderObsDetail(host, o) {
   passInput.value = settings.obsPassword || '';
   passInput.addEventListener('change', () => { settings.obsPassword = passInput.value || ''; saveSettingsPatch({ obsPassword: settings.obsPassword }); });
   passGroup.appendChild(passInput);
-  host.appendChild(passGroup);
+  words.appendChild(passGroup);
 
   const srcGroup = detailGroup('Text Source Name');
   const srcInput = document.createElement('input');
@@ -1390,25 +1420,30 @@ function renderObsDetail(host, o) {
   srcInput.value = settings.obsTextSource || '';
   srcInput.addEventListener('change', () => { settings.obsTextSource = srcInput.value || 'Scripture'; saveSettingsPatch({ obsTextSource: settings.obsTextSource }); });
   srcGroup.appendChild(srcInput);
-  host.appendChild(srcGroup);
+  words.appendChild(srcGroup);
 
+  // Its connection, shown beside Test (the ids updateOBSHeaderStatus writes to).
   const testRow = document.createElement('div');
   testRow.style.cssText = 'display:flex;align-items:center;gap:8px;';
   const testBtn = document.createElement('button');
   testBtn.type = 'button';
   testBtn.className = 'modal-btn secondary';
   testBtn.textContent = 'Test';
+  const statusEl = document.createElement('span');
+  statusEl.className = 'native-output-status';
+  const dot = document.createElement('span');
+  dot.className = 'bs-dot';
+  dot.id = 'obs-detail-dot';
+  const statusText = document.createElement('span');
+  statusText.id = 'obs-detail-status-text';
+  statusText.textContent = 'Checking…';
+  statusEl.append(dot, statusText);
   const testStatusEl = document.createElement('span');
   testStatusEl.style.cssText = 'font-size:11px;color:var(--text-2);';
   testBtn.addEventListener('click', () => testObsConnection(testStatusEl, testBtn));
-  testRow.appendChild(testBtn); testRow.appendChild(testStatusEl);
-  host.appendChild(testRow);
-
-  const hint = document.createElement('p');
-  hint.className = 'setting-hint';
-  hint.style.marginTop = '8px';
-  hint.textContent = 'For full Slide/Media/Timer parity in OBS, add a Syphon (same machine) or NDI (network) source instead — see the NDI/Syphon outputs above.';
-  host.appendChild(hint);
+  testRow.append(testBtn, statusEl, testStatusEl);
+  words.appendChild(testRow);
+  pollOBSStatus(); // one immediate check so this fresh dot isn't stuck on "Checking…" until the next 5s tick
 }
 
 // NDI/Syphon detail panel — name, network source name, resolution,
@@ -1573,7 +1608,7 @@ function renderNativeOutputDetail(host, o) {
   host.appendChild(moodRow(o.id));
 
   appendOutputLayersSection(host, o.id);
-
+  appendObsLinkSection(host, o.id);
 
   const del = document.createElement('button');
   del.type = 'button';
@@ -1785,7 +1820,9 @@ function wireOutputsAddMenu() {
     item.addEventListener('click', () => {
       const type = item.dataset.addType;
       menu.classList.add('hidden');
-      if (type === 'display') {
+      if (type === 'obs') {
+        selectedOutputId = 'obs';   // always there: its panel has the link to paste
+      } else if (type === 'display') {
         const list = extraDisplays();
         const next = [...list, { id: `display-${Date.now().toString(36)}`, name: `Display ${list.filter(d => d.kind !== 'monitor').length + 2}` }];
         settings.extraDisplays = next;
@@ -2349,8 +2386,9 @@ async function applyMonitorLooks() {
   const src = settings.monitorLooks && typeof settings.monitorLooks === 'object' ? settings.monitorLooks : {};
   const monitors = {};
   for (const d of monitorOutputs()) {
-    const look = src[d.id] && looks.find(l => l.id === src[d.id] && l.groupId === 'grp-monitor');
-    monitors[d.id] = look || null;
+    const board = SERVICE_BOARDS.find(b => b.id === src[d.id]);
+    const look = !board && src[d.id] && looks.find(l => l.id === src[d.id] && l.groupId === 'grp-monitor');
+    monitors[d.id] = board ? { builtin: board.id.slice('builtin:service-'.length) } : look || null;
   }
   storeLocal('kairo-monitor-looks', JSON.stringify(monitors));
   try {
@@ -2636,6 +2674,70 @@ function buildLayerChecksRow(outputId, map) {
 // Was copy-pasted (identical 4 lines + identical comment) between
 // renderDisplayDetail and renderNativeOutputDetail — one helper instead,
 // called from both.
+// A link for OBS: its Browser Source shows this output, with no plugin or password. The link keeps
+// working after Kairo restarts; Reset link makes a new one and the old one stops (kairo-server
+// output_links.rs).
+// `output`: the output's id, or a function giving it (the OBS panel's picker). `label` and `control`
+// (a row under the buttons) are for that panel.
+function appendObsLinkSection(host, output, { label: title = 'OBS', control = null } = {}) {
+  const outputId = () => (typeof output === 'function' ? output() : output);
+  const section = document.createElement('div');
+  section.className = 'outputs-obs-link';
+  section.dataset.unnumbered = '';   // part of this output's panel, not a step of the page
+  const head = document.createElement('div');
+  head.className = 'settings-section-head';
+  const label = document.createElement('div');
+  label.className = 'settings-section-label';
+  label.textContent = title;
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'modal-btn secondary';
+  reset.textContent = 'Reset link';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'modal-btn primary';
+  copy.textContent = 'Copy link for OBS';
+  head.append(label, reset, copy);
+  const hint = document.createElement('p');
+  hint.className = 'setting-hint';
+  hint.textContent = 'In OBS: + → Browser → paste this link. Set the size to 1920 × 1080.';
+  const note = document.createElement('p');
+  note.className = 'setting-hint';
+  note.setAttribute('role', 'status');
+  note.hidden = true;
+  const say = (text) => { note.textContent = text; note.hidden = !text; };
+  section.append(head, ...(control ? [control] : []), hint, note);
+  host.appendChild(section);
+
+  const linkFrom = async (res) => {
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.url) throw new Error(kairoErrorText(body, `HTTP ${res.status}`));
+    return body.url;
+  };
+  copy.addEventListener('click', async () => {
+    copy.disabled = true;
+    try {
+      await kairoCopyText(await linkFrom(await fetch(`${SERVER}/api/output-link?output=${encodeURIComponent(outputId())}`)));
+      say('Link copied.');
+    } catch (err) {
+      kairoLogFailure('obs-link-copy-failed', { output: outputId() })(err);
+      say('The link couldn’t be copied. Try again.');
+    } finally { copy.disabled = false; }
+  });
+  reset.addEventListener('click', async () => {
+    const ok = await confirmDialog('OBS stops showing this output until you paste the new link.', { title: 'Reset link', confirmLabel: 'Reset link' });
+    if (!ok) return;
+    reset.disabled = true;
+    try {
+      await kairoCopyText(await linkFrom(await fetch(`${SERVER}/api/output-link/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output: outputId() }) })));
+      say('New link copied. Paste it into OBS.');
+    } catch (err) {
+      kairoLogFailure('obs-link-reset-failed', { output: outputId() })(err);
+      say('The link couldn’t be reset. Try again.');
+    } finally { reset.disabled = false; }
+  });
+}
+
 function appendOutputLayersSection(host, outputId, map) {
   // What an output shows is set once, in Output Control below; a second copy of the
   // same switches here is what made the two read as different settings.

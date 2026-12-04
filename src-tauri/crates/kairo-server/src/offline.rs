@@ -30,9 +30,12 @@ const UTTERANCE_END_SECS: f32 = 1.2;
 /// How long a model may take to load. The Core ML model's first load after an
 /// install or update (macOS preparing it for the Neural Engine) took 34 s on
 /// an idle M1 and passed a minute on a busy one.
-const START_WAIT: Duration = Duration::from_secs(240);
+pub(crate) const START_WAIT: Duration = Duration::from_secs(240);
 /// How long the Core ML engine may take to load the model in `prepare_coreml_now`.
 const PREPARE_WAIT: Duration = Duration::from_secs(600);
+/// Kairo Lab's Core ML test models load on the Neural Engine: on an 8 GB M1 (29 Nov 2026) the 1120 ms one took about a
+/// minute, the 560 ms one about six every time.
+const LAB_COREML_WAIT: Duration = PREPARE_WAIT;
 
 /// Live speech stays live: audio still waiting to be decoded when it is older than this is
 /// dropped and recognition starts again at the newest audio, unless this computer is catching up
@@ -103,6 +106,8 @@ pub fn too_far_behind(waited: Duration, pace: f64) -> bool {
 
 /// A frame length that isn't audio: one byte follows, 1 while singing is heard, else 0.
 const SINGING_FRAME: u32 = u32::MAX;
+/// The same for music heard, singing or not (`crate::music::MUSIC_HEARD`): the engine decodes for a song.
+const MUSIC_FRAME: u32 = u32::MAX - 1;
 const REQUIRED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 
 static NUMBER_WORD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -272,9 +277,19 @@ fn capability() -> &'static crate::capability::Capability {
 
 /// The Whisper build this computer is suited to, if any. Whisper is off unless `KAIRO_WHISPER=1` (owner, 28 Nov 2026: the next
 /// release ships everything but the switch to Whisper; Nemotron stays the speech engine until Whisper is ready for a service).
-/// `KAIRO_NO_WHISPER` turns it off for comparison runs.
+/// `KAIRO_NO_WHISPER` turns it off for comparison runs. In Kairo Lab it is on only while Whisper is the model chosen there, so
+/// Lab otherwise runs as released (nothing loaded in the background that the release wouldn't load).
 pub fn whisper_kind() -> Option<WhisperKind> {
-    if std::env::var("KAIRO_WHISPER").as_deref() != Ok("1") || std::env::var_os("KAIRO_NO_WHISPER").is_some() {
+    let on = std::env::var("KAIRO_WHISPER").as_deref() == Ok("1") || crate::lab::whisper_chosen();
+    if !on {
+        return None;
+    }
+    whisper_kind_here()
+}
+
+/// The Whisper build this computer could run, whether or not Whisper is on (Lab's model menu offers it by this).
+pub fn whisper_kind_here() -> Option<WhisperKind> {
+    if std::env::var_os("KAIRO_NO_WHISPER").is_some() {
         return None;
     }
     match crate::capability::tier(capability()) {
@@ -347,7 +362,7 @@ fn set_whisper_state(app: &Shared, state: &'static str) {
 /// One speech model per device: when Whisper is ready on a Mac suited to it, Nemotron's English model is deleted to give the
 /// space back. A Mac where Whisper isn't ready keeps it, and `KAIRO_KEEP_NEMOTRON` keeps it for comparison runs.
 fn retire_nemotron(app: &Shared) {
-    if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() {
+    if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() || crate::lab::is_lab() {
         return;
     }
     // On a graphics card Whisper hasn't yet listened to a live service: Nemotron stays as the fallback until it has.
@@ -475,8 +490,24 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 
 
 /// Waits for a started engine's model to load: the engine, or why it didn't.
-pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Result<Worker, String> {
-    let deadline = Instant::now() + START_WAIT;
+/// Stop pressed while a start was still loading its model (routes.rs stop_listening): the load is given up within a moment
+/// instead of Stop waiting for it (a Lab test model takes about 40 s). Cleared by the next start.
+static START_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub fn begin_start() {
+    START_CANCELLED.store(false, Ordering::SeqCst);
+}
+
+pub fn cancel_start() {
+    START_CANCELLED.store(true, Ordering::SeqCst);
+}
+
+pub fn start_cancelled() -> bool {
+    START_CANCELLED.load(Ordering::SeqCst)
+}
+
+pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool, wait: Duration) -> Result<Worker, String> {
+    let deadline = Instant::now() + wait;
     loop {
         match from.recv_timeout(Duration::from_millis(100)) {
             Ok(FromWorker::Ready) => return Ok((child, from)),
@@ -486,7 +517,7 @@ pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool) -> Re
                 let _ = child.wait();
                 return Err("the offline model could not be loaded".to_string());
             }
-            _ if stopping.load(Ordering::SeqCst) || Instant::now() > deadline => {
+            _ if stopping.load(Ordering::SeqCst) || start_cancelled() || Instant::now() > deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("the engine didn't start in time".to_string());
@@ -670,8 +701,39 @@ pub struct Decoding {
     pub blank_penalty: f32,
 }
 
-/// Measured on the eval sermons (`offline-transcribe --blank-penalty`).
-pub const BLANK_PENALTY: f32 = 1.0;
+/// Measured on the eval sermons (`offline-transcribe --blank-penalty`). 1.5 from 30 Nov 2026: on a sermon (Oyedepo,
+/// 6 min) the same verses found, nothing wrong, no more offers than at 1.0; on clipped singing 7% more of the song heard.
+pub const BLANK_PENALTY: f32 = 1.5;
+/// While music plays: the engine says much less of a song than of speech, and nothing at all through a loud band
+/// (church PC, 29 Nov 2026). On 3 min of sung worship clipped like that church's feed, 1.0 heard 106 of the song's words,
+/// 2.5 heard 136 (+28%; clean audio +19%), at about the same share of stray words as 2.0. Swapped in only after
+/// `SONG_DECODING_AFTER` of music and out after as long without, so preaching keeps `BLANK_PENALTY`.
+pub const SONG_BLANK_PENALTY: f32 = 2.5;
+const SONG_DECODING_AFTER_MS: u64 = 8_000;
+
+/// Whether the engine decodes for a song: music heard for a while turns it on, its absence for as long turns it off.
+#[derive(Default)]
+pub struct SongDecoding {
+    pub on: bool,
+    other_for_ms: u64,
+}
+
+impl SongDecoding {
+    /// Audio of `ms` heard with music (`music`) or without: the new state when it changes.
+    pub fn chunk(&mut self, music: bool, ms: u64) -> Option<bool> {
+        if music == self.on {
+            self.other_for_ms = 0;
+            return None;
+        }
+        self.other_for_ms += ms;
+        if self.other_for_ms < SONG_DECODING_AFTER_MS {
+            return None;
+        }
+        self.on = music;
+        self.other_for_ms = 0;
+        Some(music)
+    }
+}
 
 /// Beam search and the book names live only with this many cores: two decode, the rest is the app.
 const BEAM_MIN_CORES: usize = 4;
@@ -947,9 +1009,30 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     let spoken = app.settings.str("sttLanguage").await.unwrap_or_else(|| "en-US".into());
     let (model, language) = model_for(&spoken);
     state(&app, "connecting", None);
+    // Kairo Lab (never released): the speech model chosen in Settings → Audio listens instead (lab.rs). A test model runs on the
+    // ONNX engine, told the service's language when it is multilingual; a Core ML bundle runs on the Core ML engine, told the
+    // language as Settings has it ("en-US", which the model's prompts are keyed by).
+    let lab = crate::lab::choice(&app).await;
+    if let Some(crate::lab::Choice::Model(dir, name)) = &lab {
+        if crate::lab::coreml(dir) {
+            let Some(exe) = coreml_worker(&app) else {
+                let msg = "The Core ML speech engine is missing from this copy of Kairo Lab.";
+                state(&app, "error", Some(("unknown", msg.into())));
+                return Err(json!({ "error": msg }));
+            };
+            crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": spoken, "engine": "coreml" }));
+            eprintln!("[Lab] Listening with {name} on Core ML ({spoken}).");
+            return launch(&app, &detector, dir.clone(), Some(spoken.clone()), Some(exe), LAB_COREML_WAIT, false, "lab").await;
+        }
+        let lang = crate::lab::multilingual(dir).then(|| spoken.split('-').next().unwrap_or("en").to_lowercase());
+        crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": lang }));
+        eprintln!("[Lab] Listening with {name} ({}).", lang.as_deref().unwrap_or("English model"));
+        return launch(&app, &detector, dir.clone(), lang, None, START_WAIT, false, "lab").await;
+    }
+    let lab_nemotron = matches!(lab, Some(crate::lab::Choice::Nemotron));
     // Whisper is being prepared and Nemotron isn't installed (a new person, who downloaded Whisper only): Start waits for it, saying so,
     // and doesn't fail. With Nemotron installed it listens at once, as below.
-    if model == "en" && whisper_suited() && whisper_present(&whisper_dir(&app)) && whisper_state() == "preparing" && !offline_en_installed(&app) {
+    if !lab_nemotron && model == "en" && whisper_suited() && whisper_present(&whisper_dir(&app)) && whisper_state() == "preparing" && !offline_en_installed(&app) {
         app.hub.broadcast(json!({ "type": "speech-engine", "engine": "whisper", "state": "preparing", "waiting": true, "since": whisper_since() }));
         let deadline = Instant::now() + WHISPER_PREPARE_WAIT;
         while whisper_state() == "preparing" && Instant::now() < deadline {
@@ -958,9 +1041,10 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     }
     // Whisper turbo first, where this Mac is suited to it and it is ready. If it doesn't start (macOS dropped what it prepared,
     // the disk is nearly full), Nemotron listens at once and Whisper is prepared again in the background.
-    if let Some((exe, wdir)) = pick_whisper(&app, model) {
+    if let Some((exe, wdir)) = pick_whisper(&app, model).filter(|_| !lab_nemotron) {
         match launch(&app, &detector, wdir.clone(), language.clone(), Some(exe), WHISPER_START_WAIT, true, model).await {
             Ok(session) => return Ok(session),
+            Err(e) if start_cancelled() => return Err(e),
             Err(e) => {
                 eprintln!("[Offline] Whisper turbo didn't start ({e}): listening with Nemotron, and preparing Whisper again.");
                 set_whisper_state(&app, "preparing");
@@ -1056,6 +1140,9 @@ async fn launch(
         .unwrap_or_else(|e| Err(e.to_string()));
     if let Err(e) = started {
         stop.store(true, Ordering::SeqCst);
+        if start_cancelled() {
+            return Err(json!({ "cancelled": true }));
+        }
         if whisper {
             // The caller listens with Nemotron instead: no error to the screens.
             return Err(json!({ "error": e }));
@@ -1196,40 +1283,25 @@ fn above_normal_unthrottled() {
     }
 }
 
-fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
-    use std::io::{Read, Write};
-    // Live speech goes before a browser tab or video player on a busy media machine (a YouTube
-    // tab at 78% CPU had it skipping speech, 2026-10-26). Set before the model loads: the
-    // runtime's threads, and the reader below, inherit it. Not user-interactive: that is the UI's.
-    #[cfg(target_os = "macos")]
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
-    }
-    #[cfg(windows)]
-    above_normal_unthrottled();
-    let mut decoding = Decoding::live();
-    let rec = match recognizer(dir, &decoding) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("[Offline] {e}");
-            return 2;
-        }
-    };
-    let out = std::io::stdout();
-    let say = |line: String| {
-        let mut o = out.lock();
-        let _ = writeln!(o, "K1 {line}");
-        let _ = o.flush();
-    };
-    say("ready".into());
-    // Each chunk with when it arrived (for the catch-up rule). `gone`: the server closed our
-    // input (stopped listening, or the server itself went): no one is listening any more, so
-    // nothing still queued is decoded (it used to decode minutes of backlog for no one).
+/// What the server sends the worker: each chunk with when it arrived (for the catch-up rule), and what it says about
+/// singing and music. `gone`: the server closed our input (stopped listening, or the server itself went): no one is
+/// listening any more, so nothing still queued is decoded (it used to decode minutes of backlog for no one).
+pub(crate) struct Input {
+    pub(crate) rx: std::sync::mpsc::Receiver<Option<(Instant, Vec<u8>)>>,
+    pub(crate) gone: Arc<AtomicBool>,
+    pub(crate) singing: Arc<AtomicBool>,
+    pub(crate) music: Arc<AtomicBool>,
+}
+
+pub(crate) fn read_input() -> Input {
+    use std::io::Read;
     let (tx, rx) = std::sync::mpsc::channel::<Option<(Instant, Vec<u8>)>>();
     let gone = Arc::new(AtomicBool::new(false));
     let gone_reader = gone.clone();
     let singing = Arc::new(AtomicBool::new(false));
     let singing_reader = singing.clone();
+    let music = Arc::new(AtomicBool::new(false));
+    let music_reader = music.clone();
     std::thread::spawn(move || {
         let mut input = std::io::stdin().lock();
         loop {
@@ -1239,14 +1311,15 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
                 let _ = tx.send(None);
                 return;
             }
-            if u32::from_le_bytes(len) == SINGING_FRAME {
+            let frame = u32::from_le_bytes(len);
+            if frame == SINGING_FRAME || frame == MUSIC_FRAME {
                 let mut on = [0u8; 1];
                 if input.read_exact(&mut on).is_err() {
                     gone_reader.store(true, Ordering::SeqCst);
                     let _ = tx.send(None);
                     return;
                 }
-                singing_reader.store(on[0] == 1, Ordering::Relaxed);
+                (if frame == SINGING_FRAME { &singing_reader } else { &music_reader }).store(on[0] == 1, Ordering::Relaxed);
                 continue;
             }
             let n = u32::from_le_bytes(len) as usize;
@@ -1262,6 +1335,40 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
             }
         }
     });
+    Input { rx, gone, singing, music }
+}
+
+fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
+    use std::io::Write;
+    // Live speech goes before a browser tab or video player on a busy media machine (a YouTube
+    // tab at 78% CPU had it skipping speech, 2026-10-26). Set before the model loads: the
+    // runtime's threads, and the reader below, inherit it. Not user-interactive: that is the UI's.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+    }
+    #[cfg(windows)]
+    above_normal_unthrottled();
+    if crate::lab::qwen3(dir) {
+        return crate::lab_qwen3::run(dir);
+    }
+    let mut decoding = Decoding::live();
+    let mut song = SongDecoding::default();
+    let rec = match recognizer(dir, &decoding) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[Offline] {e}");
+            return 2;
+        }
+    };
+    let out = std::io::stdout();
+    let say = |line: String| {
+        let mut o = out.lock();
+        let _ = writeln!(o, "K1 {line}");
+        let _ = o.flush();
+    };
+    say("ready".into());
+    let Input { rx, gone, singing, music } = read_input();
     eprintln!("[Offline] Decoding: {}", if decoding.beam { "beam search with the book names" } else { "greedy" });
     let mut heard = Transcriber::new(rec, language.clone());
     let emit = |h: Heard| {
@@ -1307,9 +1414,24 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
                 pace.add(samples.len() as f64 / SAMPLE_RATE_HZ as f64, started.elapsed());
                 // Beam search costs more: a computer that falls behind with it decodes greedily
                 // for the rest of the service, from the next sentence.
+                // Music for a while: decoded for a song (more of it said); gone for a while: for speech again.
+                let swap_song = song.chunk(music.load(Ordering::Relaxed), (samples.len() * 1000 / SAMPLE_RATE_HZ) as u64);
+                if let Some(on) = swap_song {
+                    decoding.blank_penalty = if on { SONG_BLANK_PENALTY } else { BLANK_PENALTY };
+                    match recognizer(dir, &decoding) {
+                        Ok(r) => {
+                            if let Some(h) = heard.cut() {
+                                emit(h);
+                            }
+                            heard = Transcriber::new(r, language.clone());
+                            eprintln!("[Offline] Decoding for {} from now", if on { "a song" } else { "speech" });
+                        }
+                        Err(e) => eprintln!("[Offline] {e}"),
+                    }
+                }
                 if decoding.beam && pace.full() && pace.value() < BEAM_MIN_PACE {
                     let slow = pace.value();
-                    decoding = Decoding::default();
+                    decoding = Decoding { blank_penalty: decoding.blank_penalty, ..Decoding::default() };
                     match recognizer(dir, &decoding) {
                         Ok(r) => {
                             if let Some(h) = heard.cut() {
@@ -1495,7 +1617,7 @@ fn supervise(
     loop {
         // Start (or restart) the engine and wait for its model to load. The
         // audio queue isn't read meanwhile: it holds what's said.
-        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, &stopping));
+        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, &stopping, if crate::lab::coreml(&dir) { LAB_COREML_WAIT } else { START_WAIT }));
         let (mut child, from) = match ready {
             Ok(w) => w,
             Err(e) => {
@@ -1523,6 +1645,8 @@ fn supervise(
         let mut unanswered_ms = 0u64;
         // What this engine was last told about singing (a restarted one starts out not told).
         let mut told_singing = false;
+        let mut told_music = false;
+        let decodes_for_songs = coreml.as_deref().is_none_or(|exe| exe.file_stem().is_some_and(|n| n == "kairo-coreml-speech"));
         // After a restart: the last seconds again first (see REPLAY_FRAMES).
         if !recent.is_empty() {
             catching_up.set(true);
@@ -1595,6 +1719,16 @@ fn supervise(
                     dead = true;
                 }
             }
+            // The ONNX engine (this program's worker) and the Core ML Nemotron decode for a song; Whisper's helpers know the
+            // singing frame alone.
+            let music = crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
+            if decodes_for_songs && music != told_music {
+                told_music = music;
+                let w = input.as_mut().expect("engine input");
+                if w.write_all(&MUSIC_FRAME.to_le_bytes()).and_then(|_| w.write_all(&[music as u8])).is_err() {
+                    dead = true;
+                }
+            }
             let mut got = false;
             while let Ok(chunk) = audio.try_recv() {
                 got = true;
@@ -1605,7 +1739,8 @@ fn supervise(
                 }
                 crate::audio_stats::STATS.engine_frames.fetch_add(1, Ordering::Relaxed);
                 // Music without words (a band playing, singing heard) is sound an engine rightly says nothing to.
-                if crate::music::SINGING.load(Ordering::Relaxed) { unanswered_ms = 0 } else { unanswered_ms += sound_ms(&chunk) }
+                let music = crate::music::SINGING.load(Ordering::Relaxed) || crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
+                if music { unanswered_ms = 0 } else { unanswered_ms += sound_ms(&chunk) }
                 recent.push_back(chunk);
                 if recent.len() > REPLAY_FRAMES {
                     recent.pop_front();
@@ -1668,6 +1803,15 @@ pub async fn stopped(app: &Shared) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn songs_are_decoded_for_after_a_while_of_music_and_speech_after_a_while_without() {
+        let mut d = super::SongDecoding::default();
+        assert_eq!((0..20).filter_map(|_| d.chunk(true, 500)).collect::<Vec<_>>(), vec![true], "on after 8 s of music, once");
+        assert_eq!(d.chunk(false, 3000), None, "a pause in the song changes nothing");
+        assert_eq!(d.chunk(true, 500), None);
+        assert_eq!((0..20).filter_map(|_| d.chunk(false, 500)).collect::<Vec<_>>(), vec![false], "off after 8 s without");
+    }
     #[test]
     fn live_speech_stays_live() {
         use std::time::Duration;

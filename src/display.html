@@ -226,6 +226,49 @@
         body[data-mode="confidence"] #confidence-view { display: flex; }
         /* A Monitor layout from Theme Studio instead of the built-in view. */
         #monitor-look { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #000; }
+        /* A Monitor's order-of-service board (owner, 29 Nov 2026: "an airport screen showing what's going on and what
+           is next"): the segment running, its countdown as the main thing, and the next one. Two layouts, focus and
+           stacked. Sized by the screen's width (cqw), so nothing is cut off at any resolution. */
+        #service-board { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #000; color: #fff;
+            container-type: inline-size; font-family: 'Manrope', system-ui, -apple-system, sans-serif; }
+        body[data-mode="confidence"].has-service-board #service-board { display: flex; }
+        body[data-mode="confidence"].has-service-board #confidence-view,
+        body[data-mode="confidence"].has-service-board #monitor-look { display: none; }
+        #service-board .sb-screen { flex: 1; display: flex; flex-direction: column; padding: 4cqw 5cqw; box-sizing: border-box; min-width: 0; }
+        #service-board .sb-top { display: flex; justify-content: space-between; align-items: baseline; }
+        #service-board .sb-title { font-size: 2cqw; letter-spacing: 0.16em; color: rgba(255, 255, 255, 0.55); font-weight: 600; }
+        #service-board .sb-clock { font-size: 3.6cqw; font-weight: 700; color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }
+        #service-board .sb-bar { height: 1.4cqw; background: #fff; position: relative; overflow: hidden; margin-top: 2.6cqw; }
+        #service-board .sb-bar[hidden] { display: block; visibility: hidden; }
+        #service-board .sb-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: #3baa5c; }
+        #service-board.is-over .sb-fill { width: 100% !important; background: #ed1c24; }
+        #service-board .sb-now-label { font-size: 2.2cqw; letter-spacing: 0.14em; color: #f5421a; font-weight: 700; }
+        #service-board .sb-name { font-weight: 700; line-height: 1; overflow-wrap: normal; }
+        #service-board .sb-sub { font-size: 2.4cqw; color: rgba(255, 255, 255, 0.55); margin-top: 1.4cqw; white-space: nowrap; }
+        #service-board .sb-time { font-weight: 700; line-height: 0.85; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        #service-board.is-over .sb-time { color: #ed1c24; }
+        #service-board .sb-next-label { font-size: 2cqw; letter-spacing: 0.14em; color: rgba(255, 210, 63, 0.75); font-weight: 600; }
+        #service-board .sb-next-name { font-weight: 700; color: #ffd23f; margin-top: 0.5cqw; overflow-wrap: normal; }
+        #service-board .sb-empty { margin: auto; font-size: 4cqw; color: rgba(255, 255, 255, 0.45); text-align: center; }
+        /* Focus: the countdown is the main thing, beside the segment; next small in the bottom right corner. */
+        #service-board .sb-focus-main { flex: 1; display: flex; align-items: center; min-width: 0; }
+        #service-board .sb-focus-group { display: flex; align-items: flex-end; gap: 4cqw; min-width: 0; }
+        #service-board .sb-focus-group { max-width: 100%; }
+        #service-board .sb-focus-group > div:first-child { min-width: 30cqw; flex: 0 1 auto; }
+        #service-board .sb-time { flex: 0 0 auto; }
+        #service-board[data-board="focus"] .sb-name { font-size: 8cqw; margin-top: 0.8cqw; }
+        #service-board[data-board="focus"] .sb-time { font-size: 21cqw; padding-left: 4cqw; border-left: 1px solid rgba(255, 255, 255, 0.18); }
+        #service-board .sb-focus-next { align-self: flex-end; text-align: right; border-top: 1px solid rgba(255, 210, 63, 0.35); padding-top: 1.6cqw; min-width: 34%; max-width: 60%; }
+        #service-board[data-board="focus"] .sb-next-name { font-size: 4.6cqw; }
+        /* Stacked: now and next as two rows, like a departures board, the rest of the service on one quiet line. */
+        #service-board .sb-rows { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5cqw; }
+        #service-board .sb-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 3cqw; min-width: 0; }
+        #service-board[data-board="stacked"] .sb-name { font-size: 7cqw; margin-top: 0.6cqw; }
+        #service-board[data-board="stacked"] .sb-time { font-size: 14cqw; }
+        #service-board[data-board="stacked"] .sb-next-name { font-size: 5cqw; }
+        #service-board .sb-next-in { font-size: 3.6cqw; color: rgba(255, 210, 63, 0.8); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        #service-board .sb-then { font-size: 2.2cqw; color: rgba(255, 255, 255, 0.45); border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 1.8cqw;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         body[data-mode="confidence"].has-monitor-look #monitor-look { display: block; }
         body[data-mode="confidence"].has-monitor-look #confidence-view { display: none; }
         #monitor-look [data-binding="timer"].is-warning { color: #ff9130 !important; }
@@ -326,6 +369,13 @@
        transparency (src-tauri capture.rs) — for keying, NDI alpha and a video
        background the app plays itself (video_bg.rs), hidden here. */
     html.is-capture body { background: transparent; }
+    /* A link for OBS (Browser Source): see-through wherever the theme paints nothing, so it sits over
+       a camera. A green or black key the output chose still shows. No connection notes on the
+       stream; a link that no longer works says so. */
+    html.is-link, html.is-link body:not([data-keying="chroma"]):not([data-keying="luma"]) { background: transparent; }
+    html.is-link #conn-status:not(.link-error) { display: none; }
+    html.link-refused body > :not(#conn-status) { visibility: hidden; }
+    html.is-link #conn-status.link-error { opacity: 1; top: 24px; left: 24px; padding: 12px 16px; border-radius: 10px; background: rgba(12, 12, 16, 0.88); color: #fff; font-size: 16px; letter-spacing: 0; text-transform: none; }
     html.is-capture[data-cap-bg="white"] { background: #fff; }
     .cap-under { visibility: hidden !important; }
 </style>
@@ -352,6 +402,7 @@
     <!-- A Monitor output: the confidence monitor (renderConfidenceView). -->
     <div id="multiview-view" aria-label="Multiview"></div>
     <div id="monitor-look" aria-label="Monitor"></div>
+    <div id="service-board" aria-label="Order of service"></div>
     <div id="confidence-view">
         <div class="cv-top">
             <div class="cv-clock" id="cv-clock"></div>
@@ -401,6 +452,7 @@
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
     <script src="slide_markers.js"></script>
+    <script src="service_plan.js"></script>
     <script>
     // A live copy of the output inside the operator window (the director's Preview and Output, which ask
     // with ?fit=1) is laid out as a full 1920×1080 screen and drawn smaller by one scale, so it looks exactly
@@ -451,10 +503,13 @@
     // A capture window feeding the live stream (src-tauri stream.rs): the camera is put under
     // its picture by FFmpeg, so where the camera shows it must be see-through.
     const STREAM_CAP  = CAPTURE && params.get('stream') === '1';
+    // Opened from its link for OBS (client_common.js KAIRO_VIEW), not by Kairo.
+    const LINK        = !!window.kairoViewLink;
     if (MONITOR) document.documentElement.classList.add('is-monitor');
+    if (LINK) document.documentElement.classList.add('is-link');
     if (CAPTURE) document.documentElement.classList.add('is-capture');
     // A socket that is closing drops the message; the next state report or reconnect catches up.
-    function sendToServer(msg) { if (MONITOR) return; try { ws?.send(JSON.stringify(msg)); } catch {} }
+    function sendToServer(msg) { if (MONITOR || LINK) return; try { ws?.send(JSON.stringify(msg)); } catch {} }
     // This window's lines for the debug log, with which output wrote them.
     function outLog(event, data) { window.kairoLog(event, { ...data, output: (params.get('output') || 'external').toLowerCase() }); }
     // One step of drawing this screen that threw: logged with where it happened, and the rest of
@@ -534,8 +589,16 @@
     });
     Object.defineProperty(window, 'slideLayer', { configurable: true, get: () => L.el });            // the layer being worked on
     Object.defineProperty(window, 'currentSlideIsBible', { configurable: true, get: () => L.isBible });
-    // The page is see-through when a layer's theme is: any layer's look asks for it.
-    function syncTransparent() { document.body.classList.toggle('transparent-bg', LAYERS.some(c => c.s.transparent)); }
+    // The page is see-through unless something showing paints a full background: the slide, the verse and the countdown
+    // each say whether theirs is clear (owner, 29 Nov 2026: what the editor's canvas shows is what the output sends).
+    // Kept by the layers' own changes (the observer below), so a clear or a countdown can't leave it stale.
+    function syncTransparent() {
+        const timer = document.getElementById('timer-layer');
+        const shown = [[slideCtx.el, slideCtx.s.transparent], [bibleCtx.el, bibleCtx.s.transparent], [timer, timer.classList.contains('transparent')]]
+            .filter(([el]) => el.childElementCount > 0);
+        document.body.classList.toggle('transparent-bg', shown.length > 0 && shown.every(([, clear]) => clear));
+    }
+    for (const id of ['slide-layer', 'bible-layer', 'timer-layer']) new MutationObserver(syncTransparent).observe(document.getElementById(id), { childList: true });
     // What the Monitor view follows: the verse on screen, else the slide.
     function noteConfidenceTop() {
         const top = bibleCtx.s.lastLiveSlide || slideCtx.s.lastLiveSlide;
@@ -1055,7 +1118,7 @@
                 if (bgOv.visible === false) return;
                 layer = withFillOverride(layer, bgOv);
                 // A clear canvas (its eye is off) paints no full-screen background.
-                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look)) return;
+                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, styleByLayerId)) return;
                 // A keyed output shows its key colour where the canvas would be (the Background shape stands for it).
                 if ((!layer.pos || layer.role === 'backdrop') && outputKeying !== 'none') return;
                 if (layer.fill === 'none') return;   // the canvas paints nothing: its colour is the Background shape
@@ -2320,8 +2383,7 @@
         const myGen = ++renderGen;
         if (outputMode === 'text') { slideLayer.innerHTML = ''; return; }   // a picture has no words
         const look = activeLook || FALLBACK_LOOK;
-        const bg = (look.layers || []).find(l => l.type === 'background' && !l.pos);
-        const isTransparent = !!(bg && bg.fill === 'transparent');
+        const isTransparent = lookCanvasClear(look);   // the same canvas rule as every other slide (client_common.js)
 
         const doRender = bound(() => {
             slideLayer.innerHTML = '';
@@ -2780,8 +2842,20 @@
     // ── WebSocket ──────────────────────────────────────────────────────────
     // What a message puts on screen, in the operator's words.
     const SHOWS = { detection: 'The verse', 'range-active': 'The verse', media: 'The media', 'timer-slide': 'The countdown' };
-    function connect() {
+    // A link for OBS asks first: one that was reset says so on screen instead of trying for ever.
+    async function linkRefusal() {
+        try {
+            const r = await fetch(authedMediaUrl('/api/output-link/check'));
+            if (r.status === 401 || r.status === 403) return kairoErrorText(await r.json().catch(() => null), 'This link no longer works. Copy a new link in Kairo.');
+        } catch {}   // Kairo isn't running: keep trying, as any output does
+        return '';
+    }
+    async function connect() {
         if (ws) { try { ws.close(); } catch {} ws = null; }   // the old socket may already be closed
+        if (LINK) {
+            const refused = await linkRefusal();
+            if (refused) { document.documentElement.classList.add('link-refused'); setConnStatus('link-error', refused); return; }
+        }
 
         setConnStatus('reconnecting', 'Connecting…');
 
@@ -3188,6 +3262,7 @@
         return '';
     }
     function setMonitorLook(look) {
+        setServiceBoard(look && typeof look.builtin === 'string' ? look.builtin : null);
         monitorLook = look && Array.isArray(look.layers) ? look : null;
         document.body.classList.toggle('has-monitor-look', !!monitorLook);
         renderMonitorLook();
@@ -3311,6 +3386,151 @@
     }
     function stopConfidenceClock() { clearInterval(confidenceClockTimer); confidenceClockTimer = null; }
     if (outputMode === 'confidence') { startConfidenceClock(); renderConfidenceView(); }
+
+    // ── A Monitor's order-of-service board ──
+    // Picked as a Monitor layout (Settings → Outputs: "Order of service: focus" or "stacked"). It reads the order of
+    // service the Timer tab's plan keeps (segments, their lengths and the service start time) and works the times out
+    // with service_plan.js, the same arithmetic as the operator's strip, so both always agree. It never starts or
+    // stops anything: moving on is the operator's (Next, +5 min, Keep going in the strip).
+    const boardEl = document.getElementById('service-board');
+    let boardKind = null;           // 'focus' | 'stacked' | null
+    let boardSegments = [];
+    let boardStart = '';            // 'HH:MM', the plan's service start
+    let boardPoll = null, boardTick = null;
+    async function loadBoardPlan() {
+        try {
+            const [segs, st] = await Promise.all([fetch('/api/segments').then(r => r.json()), fetch('/api/settings').then(r => r.json())]);
+            if (Array.isArray(segs && segs.segments)) boardSegments = segs.segments;
+            boardStart = st && typeof st.serviceStart === 'string' ? st.serviceStart : '';
+        } catch (err) { outLog('service-board-load-failed', { msg: String((err && err.message) || err).slice(0, 200) }); }
+        renderServiceBoard();
+    }
+    function setServiceBoard(kind) {
+        boardKind = kind === 'focus' || kind === 'stacked' ? kind : null;
+        document.body.classList.toggle('has-service-board', !!boardKind);
+        clearInterval(boardPoll); clearInterval(boardTick); boardPoll = boardTick = null;
+        if (!boardKind) { boardEl.innerHTML = ''; return; }
+        boardEl.dataset.board = boardKind;
+        loadBoardPlan();
+        boardPoll = setInterval(loadBoardPlan, 4000);
+        boardTick = setInterval(renderServiceBoard, 1000);
+    }
+    // What the board shows now: { now: row|null, next: row|null, later: [names], startMs, plan }.
+    function boardState(nowMs) {
+        const SP = window.KairoServicePlan;
+        if (!SP || !boardSegments.length) return null;
+        const set = SP.clockToMs(boardStart, nowMs);
+        const first = [...boardSegments].sort((a, b) => (a.order || 0) - (b.order || 0)).find(x => x.startedAt);
+        const startMs = set != null ? set : first ? first.startedAt : nowMs;
+        const plan = SP.buildPlan(boardSegments, startMs, nowMs);
+        const now = plan.liveIndex >= 0 ? plan.rows[plan.liveIndex] : null;
+        const after = plan.rows.filter((r, i) => r.status === 'pending' && (plan.liveIndex < 0 || i > plan.liveIndex));
+        return { now, next: after[0] || null, later: after.slice(1).map(r => r.seg.name), startMs, plan };
+    }
+    // Times of day as the board's clock writes them ("7:35 PM" or "19:35", by the computer's own setting).
+    const boardTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+    // The countdown, the progress bar and the line under the name, for the segment running.
+    function boardNowParts(row, nowMs) {
+        const SP = window.KairoServicePlan;
+        const timed = row.remainingSec != null && !row.unplanned;
+        const over = timed && row.remainingSec < 0;
+        const total = row.elapsedSec + Math.max(0, row.remainingSec || 0);
+        const progress = timed && total > 0 ? Math.min(1, row.elapsedSec / total) : 0;
+        const time = !timed ? SP.clockText(row.elapsedSec) : over ? '+' + SP.clockText(row.overSec) : SP.clockText(row.remainingSec);
+        const sub = !timed ? 'running' : over ? 'over · was due ' + boardTime(row.projEndMs - row.overSec * 1000) : 'left · ends ' + boardTime(row.projEndMs);
+        return { timed, over, progress, time, sub };
+    }
+    function renderServiceBoard() {
+        if (!boardKind) return;
+        const SP = window.KairoServicePlan;
+        const nowMs = Date.now();
+        const st = boardState(nowMs);
+        boardEl.innerHTML = '';
+        const screen = el('div', 'sb-screen');
+        boardEl.appendChild(screen);
+        const top = el('div', 'sb-top');
+        top.append(el('span', 'sb-title', 'ORDER OF SERVICE'), el('span', 'sb-clock', boardTime(nowMs)));
+        screen.appendChild(top);
+        if (!st || !SP) { screen.appendChild(el('div', 'sb-empty', 'No order of service yet')); boardEl.classList.remove('is-over'); return; }
+        // Before the service: what comes first and when; once everything is done, that the service is over.
+        let now = st.now ? boardNowParts(st.now, nowMs) : null;
+        let nowName = st.now ? st.now.seg.name : '';
+        if (!st.now) {
+            const first = st.next;
+            if (!first) { screen.appendChild(el('div', 'sb-empty', 'The service is over')); boardEl.classList.remove('is-over'); return; }
+            const secs = Math.round((first.projStartMs - nowMs) / 1000);
+            nowName = 'Starting soon';
+            now = { timed: false, over: false, progress: 0, time: secs > 0 ? SP.clockText(secs) : '0:00', sub: 'first: ' + first.seg.name + ' · ' + boardTime(first.projStartMs) };
+        }
+        boardEl.classList.toggle('is-over', !!now.over);
+        const bar = el('div', 'sb-bar');
+        bar.hidden = !now.timed;
+        const fill = el('div', 'sb-fill');
+        fill.style.width = (now.progress * 100).toFixed(1) + '%';
+        bar.appendChild(fill);
+        screen.appendChild(bar);
+        const nowBlock = el('div');
+        nowBlock.append(el('div', 'sb-now-label', st.now ? 'NOW' : 'NEXT UP'), el('div', 'sb-name', nowName), el('div', 'sb-sub', now.sub));
+        const next = st.now ? st.next : null;
+        const nextWhen = next ? boardTime(next.projStartMs) : '';
+        if (boardKind === 'focus') {
+            const main = el('div', 'sb-focus-main');
+            const group = el('div', 'sb-focus-group');
+            group.append(nowBlock, el('div', 'sb-time', now.time));
+            main.appendChild(group);
+            screen.appendChild(main);
+            if (next) {
+                const corner = el('div', 'sb-focus-next');
+                corner.append(el('div', 'sb-next-label', 'NEXT · ' + nextWhen), el('div', 'sb-next-name', next.seg.name));
+                screen.appendChild(corner);
+            }
+        } else {
+            const rows = el('div', 'sb-rows');
+            const nowRow = el('div', 'sb-row');
+            nowRow.append(nowBlock, el('div', 'sb-time', now.time));
+            rows.appendChild(nowRow);
+            if (next) {
+                const nextRow = el('div', 'sb-row');
+                const left = el('div');
+                const len = next.lengthSec ? ' · ' + Math.round(next.lengthSec / 60) + ' min' : '';
+                left.append(el('div', 'sb-next-label', 'NEXT · ' + nextWhen + len), el('div', 'sb-next-name', next.seg.name));
+                const inSecs = Math.round((next.projStartMs - nowMs) / 1000);
+                nextRow.append(left, el('div', 'sb-next-in', now.over ? 'waiting' : 'in ' + SP.clockText(Math.max(0, inSecs))));
+                rows.appendChild(nextRow);
+            }
+            screen.appendChild(rows);
+            if (st.now && st.later.length) screen.appendChild(el('div', 'sb-then', 'Then: ' + st.later.join(' · ')));
+        }
+        fitBoardNames();
+    }
+    // A long segment name gets smaller rather than pushing the countdown off the screen.
+    function fitBoardNames() {
+        // A long name may wrap to two lines and shrink, but no smaller than this share of the width; past it the
+        // countdown gives a little room instead.
+        const minName = boardEl.clientWidth * 0.045;
+        const time = boardEl.querySelector('.sb-time');
+        if (time) time.style.fontSize = '';
+        boardEl.querySelectorAll('.sb-name, .sb-next-name').forEach(n => {
+            n.style.fontSize = '';
+            const box = n.parentElement;
+            let size = parseFloat(getComputedStyle(n).fontSize) || 40;
+            let guard = 30;
+            // Too wide for its box (a word that would have to break), more than two lines, or the screen overflowing.
+            const floor = n.classList.contains('sb-name') ? minName : 12;
+            while (guard-- > 0 && size > floor && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > size * 2.3 || box.scrollWidth > box.clientWidth + 1 || boardEl.scrollHeight > boardEl.clientHeight + 1)) {
+                size *= 0.92;
+                n.style.fontSize = size + 'px';
+            }
+        });
+        const row = time && time.parentElement;
+        let t = time ? parseFloat(getComputedStyle(time).fontSize) : 0;
+        let guard = 30;
+        while (time && guard-- > 0 && t > 20 && (row.scrollWidth > row.clientWidth + 1 || boardEl.scrollWidth > boardEl.clientWidth + 1)) {
+            t *= 0.94;
+            time.style.fontSize = t + 'px';
+        }
+    }
 
     const timerBadgeEl = document.getElementById('timer-badge');
     const clockBadgeEl = document.getElementById('clock-badge');
@@ -3555,7 +3775,7 @@
     // Since 2026-10-30: a big × bottom left (the small top-right "Close output" went
     // unseen), shown when the app says this output covers it, or opened it so (here=1, app_outputs.js
     // openDisplayOutput); the close goes through the server too, should the windows not share storage.
-    if (!PREVIEW && !MONITOR && !CAPTURE) {
+    if (!PREVIEW && !MONITOR && !CAPTURE && !LINK) {
         const covering = () => { if (params.get('here') === '1') return true; try { return JSON.parse(localStorage.getItem('kairo-outputs-covering-app') || '[]').includes(OUTPUT_KEY); } catch { return false; } };
         const closeOutput = () => {
             try { localStorage.setItem('kairo-close-output', JSON.stringify({ id: OUTPUT_KEY, at: Date.now() })); } catch {}

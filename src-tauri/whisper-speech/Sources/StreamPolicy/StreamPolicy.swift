@@ -5,7 +5,7 @@
 // words are fed back as the decoder's forced prefix, so the next pass cannot rewrite them (this is what removed the
 // rewriting that sent wrong verses). A chapter or verse number is held back from the tail until two passes agree on it:
 // Whisper's first read of a number is often cut off mid-word and corrected a pass later ("Psalm 82.2" then "82, verse 6").
-// The buffer is cut after a finished sentence, or once it has run `cutAfter` seconds.
+// The buffer is cut after a finished sentence, or once it has run `cutAfter` seconds (both follow the model's window).
 //
 // Tuned and measured with the replay tool and the acceptance check (docs/ENGINE_ACCEPTANCE.md); the constants are from
 // those runs, not guesses.
@@ -16,7 +16,12 @@ public struct Segment {
     public var words: [String]
     public var start: Double
     public var end: Double
-    public init(words: [String], start: Double, end: Double) { self.words = words; self.start = start; self.end = end }
+    /// When each word ends, in seconds from the window's start (Whisper's word timings), when they are known.
+    public var ends: [Double]?
+    public init(words: [String], start: Double, end: Double, ends: [Double]? = nil) {
+        self.words = words; self.start = start; self.end = end
+        self.ends = ends.flatMap { $0.count == words.count ? $0 : nil }
+    }
 }
 
 public struct Output: Equatable {
@@ -30,14 +35,21 @@ public struct Output: Equatable {
 }
 
 public final class StreamPolicy {
-    /// Seconds of audio between passes.
-    public static let hop = 1.5
-    /// A buffer this long confirms all but its last segment, agreed or not.
-    public static let maxBuffer = 14.0
+    /// Seconds of audio between passes: 1.5 for the 30 s model (a pass took 0.83 s), 1.0 for the 15 s one (0.36 s). Measured
+    /// 30 Nov 2026 on Adeboye: 15 s at 1.0 found 11 of 11, none wrong, 1.5 s after the citation began (Nemotron 3.2 s); 0.5
+    /// found fewer. KAIRO_WHISPER_HOP overrides it for measuring.
+    public let hop: Double
+    /// A number that ended this long before the audio did was heard whole: it shows from the pass that first heard it. One
+    /// nearer the end may be cut off mid-word ("Psalm 82.2" for "82, verse 6") and waits for a second pass to agree.
+    /// KAIRO_WHISPER_NUMBER_MARGIN overrides it for measuring.
+    public static let numberMargin = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_NUMBER_MARGIN"] ?? "") ?? 0.6
+    /// A buffer this long confirms all but its last segment, agreed or not…
+    public let maxBuffer: Double
     /// …and is cut at the last confirmed segment even without a sentence end.
-    public static let cutAfter = 14.0
-    /// Whisper hears 30 s at most: a buffer this long is finished and started over.
-    public static let hardCut = 25.0
+    public let cutAfter: Double
+    /// The model hears `window` seconds at most (30 for Whisper as published, 15 for Kairo's shortened encoder): a buffer
+    /// this long is finished and started over.
+    public let hardCut: Double
     /// With nothing new this long, what was heard is a finished sentence.
     public static let quietFinal = 2.5
     /// The least audio a pass reads (seconds). Whisper invents words on very short stretches ("I don't know."), and two passes
@@ -86,7 +98,13 @@ public final class StreamPolicy {
     /// Words that stop changing while speech goes on are a stalled pass, not a finished sentence.
     public var speaking = false
 
-    public init() {}
+    /// `window`: the seconds of audio the model reads at once.
+    public init(window: Double = 30) {
+        hop = Double(ProcessInfo.processInfo.environment["KAIRO_WHISPER_HOP"] ?? "") ?? (window <= 15 ? 1.0 : 1.5)
+        hardCut = min(25, window - 1)
+        maxBuffer = min(14, window - 3)
+        cutAfter = maxBuffer
+    }
 
     public var prefix: String { confirmed.joined(separator: " ") }
 
@@ -118,6 +136,32 @@ public final class StreamPolicy {
         w.unicodeScalars.contains { ("0"..."9").contains($0) } || numberWords.contains(norm(w))
     }
 
+    /// The pass without a loop: Whisper sometimes says a phrase over and over ("Romans 12 verse 15, Romans 12 verse 15,
+    /// Romans 12 verse 15…"), and numbers picked out of the loop went up (Adeboye, 30 Nov 2026). A phrase of two to eight
+    /// words said three times running is kept twice, and the pass ends there.
+    public static func withoutLoop(_ segments: [Segment]) -> [Segment] {
+        let words = segments.flatMap(\.words).map(norm)
+        var keep = words.count
+        search: for start in 0..<words.count {
+            for n in 2...8 where start + 3 * n <= words.count {
+                let a = words[start..<start + n]
+                if Array(a) == Array(words[start + n..<start + 2 * n]) && Array(a) == Array(words[start + 2 * n..<start + 3 * n]) {
+                    keep = start + 2 * n
+                    break search
+                }
+            }
+        }
+        guard keep < words.count else { return segments }
+        var out: [Segment] = []
+        var left = keep
+        for s in segments where left > 0 {
+            let n = min(left, s.words.count)
+            out.append(Segment(words: Array(s.words.prefix(n)), start: s.start, end: s.end, ends: s.ends.map { Array($0.prefix(n)) }))
+            left -= n
+        }
+        return out
+    }
+
     /// `a`'s words are the first words of `b`, and `b` has more.
     static func isWordPrefix(_ a: String, of b: String) -> Bool {
         let aw = a.split(separator: " ").map { norm(String($0)) }, bw = b.split(separator: " ").map { norm(String($0)) }
@@ -128,10 +172,12 @@ public final class StreamPolicy {
     /// agree on it. "Agree" is local: the same number after the same word ("Psalm 82", "verse 6") in the last pass, wherever it
     /// stood there. Agreement from the start of the stretch let an unsettled word earlier in the sentence hold a citation back
     /// for the whole sentence (the accented clip, 28 Nov 2026: "Psalm 82 verse 6" shown 6 to 10 s late).
-    static func holdingNumbers(_ words: [String], from start: Int, lastPass: [String]) -> [String] {
+    static func holdingNumbers(_ words: [String], from start: Int, lastPass: [String], whole: [Bool] = []) -> [String] {
         var heard = Set<String>()
         if lastPass.count > 1 { for i in 1..<lastPass.count { heard.insert(norm(lastPass[i - 1]) + " " + norm(lastPass[i])) } }
         for k in start..<words.count where isNumber(words[k]) {
+            // Heard whole by the audio's own clock: it shows at once, a pass sooner than agreement would allow.
+            if k < whole.count && whole[k] { continue }
             // A number with two words after it in this pass wasn't cut off by the end of the audio: it shows at once. Only one
             // at the very end waits for the next pass ("Psalm 82.2" read as the audio ended, "82, verse 6" a pass later).
             if words.count - k > 2 { continue }
@@ -163,16 +209,26 @@ public final class StreamPolicy {
 
     /// One pass's result, heard at audio time `t` (seconds since the stream began). `segments` are the words with their
     /// times relative to the window that was transcribed (which began at `bufferStart`).
-    public func apply(_ segments: [Segment], at t: Double) -> Output {
+    public func apply(_ heard: [Segment], at t: Double) -> Output {
         var out = Output()
+        let segments = Self.withoutLoop(heard)
         let words = segments.flatMap(\.words)
+        // Which words ended `numberMargin` before the window did: heard whole.
+        let windowEnd = t - bufferStart
+        let whole: [Bool] = segments.flatMap { s in s.ends.map { $0.map { windowEnd - $0 >= Self.numberMargin } } ?? Array(repeating: false, count: s.words.count) }
         let lastPass = previous ?? []
         var agree = 0
         if let prev = previous {
             while agree < words.count && agree < prev.count && Self.norm(words[agree]) == Self.norm(prev[agree]) { agree += 1 }
         }
-        if t - bufferStart > Self.maxBuffer && segments.count >= 2 {
+        if t - bufferStart > maxBuffer && segments.count >= 2 {
             agree = max(agree, segments.dropLast().reduce(0) { $0 + $1.words.count })
+        }
+        // A number among the last words that the audio may have cut off ("verse 2." for "verse 26" as the window ended) is
+        // not confirmed, however many passes agree on it: confirmed, it would be a final and the next pass's forced prefix,
+        // and the rest of it could never be heard (Adeboye, 30 Nov 2026: Matthew 16:2 sent for 16:26).
+        if agree > doneInBuffer, let k = (doneInBuffer..<agree).first(where: { k in Self.isNumber(words[k]) && words.count - k <= 2 && !(k < whole.count && whole[k]) }) {
+            agree = k
         }
         if agree > doneInBuffer {
             for w in words[doneInBuffer..<agree] {
@@ -195,15 +251,17 @@ public final class StreamPolicy {
             }
         }
         var current = words
-        if let c = cutAt, c > 0.5, sentenceEnd || t - bufferStart > Self.cutAfter {
+        var currentWhole = whole
+        if let c = cutAt, c > 0.5, sentenceEnd || t - bufferStart > cutAfter {
             bufferStart += c
             confirmed = Array(confirmed.dropFirst(cutWords))
             current = Array(words.dropFirst(cutWords))
+            currentWhole = Array(whole.dropFirst(cutWords))
             doneInBuffer -= cutWords
             out.cutWords = cutWords
         }
         previous = current
-        let tail = Self.holdingNumbers(current, from: min(doneInBuffer, current.count), lastPass: lastPass)
+        let tail = Self.holdingNumbers(current, from: min(doneInBuffer, current.count), lastPass: lastPass, whole: currentWhole)
         var shown = (utterance + tail).joined(separator: " ")
         // Steady text: a pass that only stops short of what is on screen takes nothing back (Whisper's last words flicker
         // from pass to pass). A different word, or a finished sentence, still replaces it.
@@ -216,13 +274,13 @@ public final class StreamPolicy {
             if !shown.isEmpty { out.interim = shown }
         }
         // A buffer that has run to Whisper's limit, or a long quiet: what was heard is finished, and the stream starts afresh.
-        if t - bufferStart > Self.hardCut || (!utterance.isEmpty && t - lastChange >= Self.quietFinal && !speaking) {
+        if t - bufferStart > hardCut || (!utterance.isEmpty && t - lastChange >= Self.quietFinal && !speaking) {
             let rest = (utterance + current.dropFirst(min(doneInBuffer, current.count))).joined(separator: " ")
             if !rest.isEmpty { out.finals.append(rest) }
             // After a quiet the stream starts again where the words stopped changing, not now: when the model stops
             // short while the preacher goes on ("…the angels of God" then four seconds of speech lost, Begg 2026-11-28),
             // that audio is read afresh. A hard cut has read to its end, so it starts at now.
-            let quiet = t - bufferStart <= Self.hardCut
+            let quiet = t - bufferStart <= hardCut
             restart(at: quiet ? max(bufferStart, lastChange) : t)
             if quiet { lastChange = t }
         }

@@ -28,6 +28,25 @@ S["sung-isaiah40"] = [
     ("they shall walk and not faint, teach me Lord, teach me Lord to wait", []),
 ]
 # ── 2. Misspoken citations: the words read settle it ─────────────────────────────────
+# ── Instructions to the congregation: they share a verse's words but are said to the room ─
+# Church PC, 29 Nov 2026: "Now put your right hand upon your head" sent Genesis 48:18 ("put thy right hand upon
+# his head") to the screen, mid-prayer.
+S["instruction-right-hand-head"] = [
+    ("God's Word says in third John and verse three", [("citation", "3 John 1:3")]),
+    ("he said, I wish above all things that thou mayest prosper and be in health, even as thy soul prospereth", [("quote", "3 John 1:2")]),
+    ("so first yes God is doing all this, but your health is also a concern", []),
+    ("amen, now put", []),
+    ("your right hand upon your head", []),
+    ("now I decree the perfection of your health in the name of Jesus", []),
+]
+S["instruction-lift-hands"] = [
+    ("everybody lift up your hands toward heaven and bless the Lord with me", []),
+    ("come on, lift up your voice and give him praise in this house", []),
+]
+S["instruction-neighbour"] = [
+    ("turn to your neighbour and say, neighbour, it is your season", []),
+    ("lay your hand upon your neighbour and pray for them right now", []),
+]
 S["slip-jonah-john"] = [
     ("open your Bible to John chapter one verse seventeen", []),
     ("now the Lord had prepared a great fish to swallow up Jonah, and Jonah was in the belly of the fish three days and three nights", [("quote", "Jonah 1:17")]),

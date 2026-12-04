@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use kairo_detect::engine::Event;
-use kairo_detect::music::MusicGate;
+use kairo_detect::music::{music_heard, MusicGate, MUSIC_FRAMES};
 use ort::session::Session;
 use ort::value::Tensor;
 use serde_json::json;
@@ -21,6 +21,12 @@ use crate::Shared;
 
 /// Singing heard now (the gate's last word): the offline speech engine keeps no backlog of it.
 pub static SINGING: AtomicBool = AtomicBool::new(false);
+
+/// Music heard now, singing or not (`kairo_detect::music::music_heard`). Looser than singing, which also needs speech
+/// low: a loud choir with a lead singer, or a band through a clipping input, can keep the speech score up and singing
+/// off. The offline engine's watchdog uses it: music without words is not
+/// a stuck engine (29 Nov 2026, church PC: it was restarted every 30 s through the worship, and heard nothing).
+pub static MUSIC_HEARD: AtomicBool = AtomicBool::new(false);
 
 /// One model frame: 0.975 s of 16 kHz audio, scored every 0.48 s.
 const FRAME: usize = 15_600;
@@ -36,6 +42,7 @@ static FRESH: AtomicBool = AtomicBool::new(false);
 
 pub fn reset() {
     SINGING.store(false, Ordering::Relaxed);
+    MUSIC_HEARD.store(false, Ordering::Relaxed);
     FRESH.store(true, Ordering::Relaxed);
 }
 
@@ -69,11 +76,13 @@ fn run(mut session: Session, rx: Receiver<Vec<f32>>, app: Shared) {
     let mut buf: VecDeque<f32> = VecDeque::with_capacity(FRAME + HOP);
     let mut fresh = 0;
     let mut gate = MusicGate::default();
+    let mut music: VecDeque<f32> = VecDeque::with_capacity(MUSIC_FRAMES + 1);
     for chunk in rx {
         if FRESH.swap(false, Ordering::Relaxed) {
             buf.clear();
             fresh = 0;
             gate = MusicGate::default();
+            music.clear();
         }
         fresh += chunk.len();
         buf.extend(chunk);
@@ -92,6 +101,11 @@ fn run(mut session: Session, rx: Receiver<Vec<f32>>, app: Shared) {
         if classes <= MUSIC || scores.len() < classes {
             continue;
         }
+        music.push_back(scores[MUSIC]);
+        if music.len() > MUSIC_FRAMES {
+            music.pop_front();
+        }
+        MUSIC_HEARD.store(music_heard(&music), Ordering::Relaxed);
         if let Some(on) = gate.push(scores[SPEECH], scores[MUSIC]) {
             SINGING.store(on, Ordering::Relaxed);
             crate::routes::write_debug_global("server:singing", json!({ "active": on }));

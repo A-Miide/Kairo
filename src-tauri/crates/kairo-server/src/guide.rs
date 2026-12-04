@@ -169,7 +169,7 @@ fn engine(app: &Shared, stop: &AtomicBool) -> Result<crate::offline::Worker, Str
     }
     let coreml = if crate::offline::uses_coreml("en") { crate::offline::coreml_worker(app) } else { None };
     let w = crate::offline::spawn_worker(&dir, &None, coreml.as_deref())?;
-    crate::offline::wait_ready(w, stop)
+    crate::offline::wait_ready(w, stop, crate::offline::START_WAIT)
 }
 
 /// One frame of 16 kHz audio to the engine (offline.rs's protocol: u32 length, 16-bit PCM).
