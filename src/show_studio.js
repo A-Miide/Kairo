@@ -293,7 +293,7 @@
   // ── Preview and Program ──
   // Two small screens above the grid: Preview is the cue picked (staged, nothing sent), Program is the cue on the
   // screens now. Both draw the cue's clips the same way, so what Preview shows is what GO will put up.
-  const monCache = {};   // 'preview' | 'program' → { sig, node }: kept so a playing clip does not restart on every redraw
+  const monCache = {};   // 'preview' → { sig, node }: kept so a playing clip does not restart on every redraw
   const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
   function monitor(kind, c) {
     const wrap = el('div', 'ss-mon');
@@ -346,9 +346,61 @@
     wrap.appendChild(el('div', 'ss-dim', look ? `Lights: ${look.name}` : 'Lights: no change'));
     return wrap;
   }
+  // The stage: every screen as a live copy of its real output page, side by side and to scale (the Monitor's own
+  // buildMonitorFrame, app_preview.js, so what is here is what is on the screen). Click one to pick it. The copies are
+  // kept between redraws so a playing clip does not restart.
+  const stageFrames = new Map();   // 'id|WxH' → the live copy
+  let stageRO = null;
+  function disposeStage() {
+    if (stageRO) { stageRO.disconnect(); stageRO = null; }
+    stageFrames.forEach(node => { try { disposeMonitorFrames(node); } catch { /* already gone */ } });
+    stageFrames.clear();
+  }
+  function stageView() {
+    const host = el('div', 'ss-stage');
+    const outs = typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : [];
+    const items = screens.map(sc => {
+      const o = outs.find(x => x.id === sc.id);
+      const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : { w: sc.size.width || 1920, h: sc.size.height || 1080 };
+      return { sc, o, w: r.w, h: r.h, plan: sc.plan };
+    });
+    const live = new Set();
+    const boxes = new Map();
+    items.forEach(it => {
+      const box = el('div', 'ss-stage-box' + (it.sc.id === screenId ? ' sel' : '') + (onAir(it.sc) ? '' : ' off'));
+      box.setAttribute('role', 'button'); box.tabIndex = 0;
+      box.setAttribute('aria-label', `${it.sc.name}: pick to see its settings`);
+      box.addEventListener('click', () => pickScreen(it.sc.id));
+      box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickScreen(it.sc.id); } });
+      if (it.o && typeof buildMonitorFrame === 'function') {
+        const key = `${it.o.id}|${it.w}x${it.h}`;
+        live.add(key);
+        let node = stageFrames.get(key);
+        if (!node) { node = buildMonitorFrame(it.o); stageFrames.set(key, node); }
+        box.appendChild(node);
+      }
+      box.appendChild(el('span', 'ss-chip ss-chip-top', it.sc.name));
+      boxes.set(it.sc.id, box);
+      host.appendChild(box);
+    });
+    stageFrames.forEach((node, key) => { if (!live.has(key)) { try { disposeMonitorFrames(node); } catch { /* gone */ } stageFrames.delete(key); } });
+    const place = () => {
+      const rect = host.getBoundingClientRect();
+      S().stageLayout(items.map(i => ({ id: i.sc.id, w: i.w, h: i.h, plan: i.plan })), rect.width, rect.height, 12).forEach(r => {
+        const b = boxes.get(r.id);
+        if (b) { b.style.left = `${Math.round(r.x)}px`; b.style.top = `${Math.round(r.y)}px`; b.style.width = `${Math.round(r.w)}px`; b.style.height = `${Math.round(r.h)}px`; }
+      });
+    };
+    if (stageRO) stageRO.disconnect();
+    stageRO = new ResizeObserver(place);
+    stageRO.observe(host);
+    return host;
+  }
+  // Above the stage: what is staged and the button that puts it up. The staged cue is drawn small (monitor('preview')): a
+  // live copy only shows what is already on the screen.
   function monitors() {
     const row = el('div', 'ss-mons');
-    row.append(monitor('preview', col()), monitor('program', grid.columns.find(x => x.id === firedId) || null));
+    row.append(monitor('preview', col()), stageView());
     return row;
   }
 
@@ -729,6 +781,7 @@
     if (!overlay) return;
     overlay.remove(); overlay = null;
     clearPatterns();
+    disposeStage();
     document.getElementById('show-btn')?.classList.remove('active');
     if (!document.getElementById('lights-btn')?.classList.contains('active')) document.querySelector('.main-layout')?.classList.remove('hidden-el');
   }
@@ -762,13 +815,21 @@
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; }
+    .ss-mons { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; width: 100%; }
     .ss-mon { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
     .ss-fit { flex: 1 1 0; min-height: 0; container-type: size; display: flex; align-items: center; justify-content: center; }
     .ss-fit > .ss-screenbox { width: min(100cqw, calc(100cqh * var(--ar-n, 1.7778))); }
     .ls-center-in.ss-fixed { overflow: hidden; padding: 16px 24px; gap: 10px; }
     .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
     .ss-cues { flex: 0 1 auto; min-height: 0; max-height: 34%; overflow: auto; width: 100%; max-width: 760px; }
+    .ss-stage { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
+    .ss-stage-box { position: absolute; display: flex; box-sizing: border-box; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; overflow: hidden; cursor: pointer; }
+    .ss-stage-box.sel { border-color: var(--text-2); box-shadow: 0 0 0 1px var(--text-2); }
+    .ss-stage-box.off { opacity: .6; }
+    .ss-stage-box iframe { pointer-events: none; }
+    .ss-stage-box .monitor-frame-fit { flex: 1; }
+    .ss-mons > .ss-mon { flex: 0 0 auto; }
+    .ss-mons > .ss-mon .ss-fit { flex: none; height: 90px; }
     .ss-facts { flex: none; width: 100%; max-width: 760px; }
     .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
     .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

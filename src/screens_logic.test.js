@@ -176,3 +176,22 @@ test('switched-on alerts and video input count, and "words only" is said as such
   st.outputLayers = { 'display-1': { bible: false, slide: false, timer: false, media: false, overlay: false } };
   assert.strictEqual(S.layersText(S.byId(S.fromSettings(st, [], 'display-1'), 'display-1')), 'Nothing');
 });
+
+test('stageLayout keeps true proportions on one scale and fits the box', () => {
+  const r = S.stageLayout([{ id: 'wall', w: 1920, h: 1080 }, { id: 'side', w: 1080, h: 1920 }], 1000, 400, 10);
+  assert.strictEqual(r.length, 2);
+  assert.ok(Math.abs(r[0].w / r[0].h - 1920 / 1080) < 1e-9);
+  assert.ok(Math.abs(r[1].w / r[1].h - 1080 / 1920) < 1e-9);
+  assert.ok(Math.abs(r[0].h / r[1].h - 1080 / 1920) < 1e-9, 'one scale for all');
+  assert.ok(r[1].x + r[1].w <= 1000 + 1e-9 && r[1].h <= 400 + 1e-9);
+});
+
+test('stageLayout goes by plan position when every screen has one', () => {
+  const r = S.stageLayout([{ id: 'b', w: 100, h: 100, plan: { x: 0.9, y: 0.5 } }, { id: 'a', w: 100, h: 100, plan: { x: 0.1, y: 0.5 } }], 500, 100, 0);
+  assert.deepStrictEqual(r.map(x => x.id), ['a', 'b']);
+});
+
+test('stageLayout draws nothing without screens or room', () => {
+  assert.deepStrictEqual(S.stageLayout([], 100, 100), []);
+  assert.deepStrictEqual(S.stageLayout([{ id: 'a', w: 10, h: 10 }], 0, 100), []);
+});

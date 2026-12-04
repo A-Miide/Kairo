@@ -217,7 +217,29 @@
     return cur;
   }
 
-  const api = { LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  // The stage: every screen side by side in one row, to scale (one scale for all, so a 20 ft wall and a portrait side
+  // screen keep their true proportions), centred in width x height with a small gap. A screen placed on the stage plan
+  // goes by its place left to right; the rest keep list order. items: [{ id, w, h, plan }] -> [{ id, x, y, w, h }].
+  function stageLayout(items, width, height, gap) {
+    const list = (Array.isArray(items) ? items : []).filter(i => i && i.w > 0 && i.h > 0);
+    const W = Number(width), H = Number(height), g = Number.isFinite(Number(gap)) ? Math.max(0, Number(gap)) : 12;
+    if (!list.length || !(W > 0) || !(H > 0)) return [];
+    const placed = list.every(i => cleanPlan(i.plan));
+    const ordered = placed ? list.slice().sort((a, b) => cleanPlan(a.plan).x - cleanPlan(b.plan).x) : list;
+    const totalW = ordered.reduce((n, i) => n + i.w, 0), tallest = Math.max(...ordered.map(i => i.h));
+    const gaps = g * (ordered.length - 1);
+    const scale = Math.min((W - gaps) / totalW, H / tallest);
+    if (!(scale > 0)) return [];
+    const rowW = totalW * scale + gaps;
+    let x = (W - rowW) / 2;
+    return ordered.map(i => {
+      const w = i.w * scale, h = i.h * scale, out = { id: i.id, x, y: (H - h) / 2, w, h };
+      x += w + g;
+      return out;
+    });
+  }
+
+  const api = { stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);
