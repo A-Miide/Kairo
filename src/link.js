@@ -210,7 +210,7 @@
     return section('Workers', null, [], ...ws.map((w) => rows([
       peerHeader(w),
       ...areaRows(w, 'accept'),
-      row('Show what is live', `${w.name} sees the segment, screen, message and look that are live. It can’t change them.`, toggle(w.status, 'Show what is live', async (on) => { await call('PUT', `/peers/${w.id}`, { status: on }); refresh(true); })),
+      row('Show what is live', `${w.name} sees the segment, screen, message and look that are live, and the room’s colour. It can’t change them.`, toggle(w.status, 'Show what is live', async (on) => { await call('PUT', `/peers/${w.id}`, { status: on }); refresh(true); })),
     ])));
   }
 
@@ -231,7 +231,10 @@
     const d = directorName();
     if (!l || typeof l !== 'object') return section('Live on the director', null, [], hint(`Ask ${d} to switch on “Show what is live” for this PC to see it here.`));
     const item = (title, v) => row(title, null, el('span', 'set-row-sub', v || 'Nothing'));
-    return section('Live on the director', null, [], rows([item('Segment', l.segment), item('On screen', l.screen), item('Message', l.message), item('Lights', l.lights)]));
+    const swatch = (m) => { const s = el('span', 'set-row-sub', m && m.primary ? m.primary : 'None yet'); if (m && m.primary) { s.style.borderLeft = `14px solid ${m.primary}`; s.style.paddingLeft = '8px'; } return s; };
+    const follow = row('Lights follow the room’s colour', 'This PC’s lights ease to the colour of what is on the director’s screen. Its screens follow it by the Room colour setting of each screen.',
+      toggle(!!settings.moodLights, 'Lights follow the room’s colour', (on) => { settings.moodLights = on; saveSettingsPatch({ moodLights: on }); }));
+    return section('Live on the director', null, [], rows([item('Segment', l.segment), item('On screen', l.screen), item('Message', l.message), item('Lights', l.lights), row('Room colour', null, swatch(l.mood)), follow]));
   }
 
   function conflicts() {

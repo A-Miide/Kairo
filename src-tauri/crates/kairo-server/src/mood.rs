@@ -56,8 +56,25 @@ pub fn from_look(app: &Shared, look: &Value) {
     }
 }
 
+/// The mood kept now, if any.
+pub fn kept() -> Option<Value> {
+    crate::util::lock(&LAST).clone()
+}
+
+/// The director's mood has reached this PC (it rides the director's status, link/sync.rs). The screens tint to it by
+/// their own strength; the lights follow it only if this PC has been set to (`moodLights`).
+pub async fn from_director(app: &Shared, raw: &Value) {
+    let Some(mood) = clean(raw) else { return };
+    if app.settings.get("moodLights").await == Some(json!(true)) {
+        if let Some(c) = mood["primary"].as_str().and_then(kairo_lighting::model::parse_color) {
+            crate::lighting::follow(c);
+        }
+    }
+    set(app, mood);
+}
+
 async fn current() -> Json<Value> {
-    Json(json!({ "mood": crate::util::lock(&LAST).clone() }))
+    Json(json!({ "mood": kept() }))
 }
 
 /// Another PC (or a test) sets the mood: the screens tint to it and the lights follow its primary colour.

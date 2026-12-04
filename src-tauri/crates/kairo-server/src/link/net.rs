@@ -265,6 +265,10 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
         "status" => {
             if !link.paused() {
                 *lock(&link.inner.live) = d.clone();
+                // The room's colour travels with the status: this PC's screens and lights follow it as they are set to.
+                if !d["mood"].is_null() {
+                    crate::mood::from_director(app, &d["mood"]).await;
+                }
             }
         }
         _ => {}

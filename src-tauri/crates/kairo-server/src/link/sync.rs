@@ -536,7 +536,7 @@ pub(crate) async fn live_snapshot(app: &Shared) -> Value {
         });
         (screen, l.monitor_message.clone())
     };
-    json!({ "segment": segment, "screen": screen, "message": message, "lights": crate::lighting::live_scene_name() })
+    json!({ "segment": segment, "screen": screen, "message": message, "lights": crate::lighting::live_scene_name(), "mood": crate::mood::kept() })
 }
 
 pub(crate) async fn send_live(app: &Shared) {

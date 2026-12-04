@@ -651,3 +651,19 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     // Both still work alone.
     assert!(d.segments.get(&second_id).is_some() && w.segments.get(&second_id).is_some());
 }
+
+#[tokio::test]
+async fn the_rooms_colour_travels_with_the_directors_status() {
+    // One process shares one mood, so the director's side and the worker's side are checked in turn.
+    let (d, _) = director_with_worker("w");
+    assert!(crate::mood::set(&d, serde_json::json!({ "primary": "#336699", "text": "#ffeedd" })));
+    let snap = super::sync::live_snapshot(&d).await;
+    assert_eq!(snap["mood"]["primary"], "#336699", "the status carries the mood");
+    let w = pc("worker");
+    lock(&w.link.inner.store).role = Role::Worker;
+    // A bad mood from the director changes nothing; a good one is kept for the screens.
+    assert!(super::net::handle(&w, "dir", "status", &serde_json::json!({ "mood": { "primary": "blue" } })).await);
+    assert_eq!(crate::mood::kept().unwrap()["primary"], "#336699");
+    assert!(super::net::handle(&w, "dir", "status", &serde_json::json!({ "mood": { "primary": "#112233" } })).await);
+    assert_eq!(crate::mood::kept().unwrap()["primary"], "#112233");
+}
