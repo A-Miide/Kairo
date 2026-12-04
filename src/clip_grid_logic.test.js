@@ -59,19 +59,47 @@ test('a column fires its layers, its lights look and its MIDI together', () => {
   assert.deepEqual(plan.midi, { note: 60 });
 });
 
-test('clips the Director cannot play yet are kept and reported, never fired', () => {
+test('a video or picture clip keeps its opacity, blend, speed and loop, kept inside their limits', () => {
   let grid = G.newColumn(G.normalize(null), 'Altar call');
   const id = grid.columns[0].id;
-  grid = G.setClip(grid, id, 'motion', { kind: 'motion', id: 'embers' });
-  grid = G.setClip(grid, id, 'background', { kind: 'file', path: '/v/loop.mp4' });
-  const col = grid.columns[0];
-  assert.equal(col.cells.motion.id, 'embers');
-  assert.equal(col.cells.background.path, '/v/loop.mp4');
-  const plan = G.columnPlan(col);
-  assert.deepEqual(plan.skipped.sort(), ['background', 'motion']);
-  assert.deepEqual(plan.patch, { layers: {} });
-  assert.equal(G.canPlay('background', { kind: 'file' }), false);
-  assert.equal(G.canPlay('background', { kind: 'input' }), true);
+  grid = G.setClip(grid, id, 'motion', { kind: 'file', path: '/api/media/bin/file/embers.mp4', name: 'Embers', opacity: 250, blend: 'add', speed: 9, loop: false });
+  const c = grid.columns[0].cells.motion;
+  assert.deepEqual(c, { kind: 'file', path: '/api/media/bin/file/embers.mp4', name: 'Embers', loop: false, opacity: 100, blend: 'add', speed: 4 });
+  grid = G.setClip(grid, id, 'motion', { kind: 'picture', path: '/api/media/bin/file/a.png', opacity: -5, blend: 'nonsense', speed: 0 });
+  assert.deepEqual(grid.columns[0].cells.motion, { kind: 'picture', path: '/api/media/bin/file/a.png', name: '', loop: true, opacity: 0, blend: 'normal', speed: 0.25 });
+});
+
+test('only an address in the Media Bin can be a clip; anything else is not kept', () => {
+  let grid = G.newColumn(G.normalize(null), 'x');
+  const id = grid.columns[0].id;
+  for (const path of ['https://example.com/a.mp4', '/etc/passwd', 'file:///v/loop.mp4', '', null, 5]) {
+    assert.equal(G.setClip(grid, id, 'background', { kind: 'file', path }).columns[0].cells.background, undefined, String(path));
+  }
+  assert.equal(G.setClip(grid, id, 'motion', { kind: 'input', videoId: 'cam' }).columns[0].cells.motion, undefined, 'a camera is background only');
+});
+
+test('firing names the clip rows it sets: the clip, or null to clear a row; a row with no clip is not named', () => {
+  let grid = G.newColumn(G.normalize(null), 'Worship');
+  const id = grid.columns[0].id;
+  grid = G.setClip(grid, id, 'background', { kind: 'file', path: '/api/media/bin/file/loop.mp4', name: 'Loop' });
+  grid = G.setClip(grid, id, 'motion', { kind: 'off' });
+  const plan = G.columnPlan(grid.columns[0]);
+  assert.deepEqual(Object.keys(plan.clips).sort(), ['background', 'motion']);
+  assert.deepEqual(plan.clips.background, { kind: 'file', src: '/api/media/bin/file/loop.mp4', name: 'Loop', loop: true, opacity: 100, blend: 'normal', speed: 1 });
+  assert.equal(plan.clips.motion, null);
+  assert.deepEqual(plan.skipped, []);
+  assert.deepEqual(G.columnPlan(G.newColumn(G.normalize(null), 'Empty').columns[0]).clips, {});
+});
+
+test('a camera as background clears the background clip, and a column never fires a clip it cannot show', () => {
+  let grid = G.newColumn(G.normalize(null), 'Cam');
+  const id = grid.columns[0].id;
+  grid = G.setClip(grid, id, 'background', { kind: 'off' });
+  const plan = G.columnPlan(grid.columns[0]);
+  assert.equal(plan.clips.background, null);
+  assert.equal(plan.patch.layers.video, false);
+  assert.equal(G.canPlay('background', { kind: 'file' }), true);
+  assert.equal(G.canPlay('overlay', { kind: 'file' }), false);
 });
 
 test('stored junk is cleaned: unknown kinds, wrong rows, long names, duplicate ids, too many columns', () => {

@@ -15,6 +15,8 @@
   let firedId = null;     // the column fired last
   let note = '';          // one line under the grid: what could not be done
   let overlayList = [];   // the overlays the app has, for the Overlay row
+  let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
+  let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
   let confirmDelete = false;
 
   const button = (label, cls, fn, title) => { const b = el('button', cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
@@ -43,12 +45,22 @@
   }
 
   // Firing: layers through the Director's Layout, then the lights look. What cannot happen is said in one line.
+  // The clip rows go to every output page; the whole current state is sent each time, so a window that opens later gets it all.
+  function sendClips(changes) {
+    Object.assign(clipState, changes);
+    fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clips: { '*': clipState } }) })
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+      .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
+  }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   function fire(c, layersOnly) {
     if (!c) return;
     const msgs = [];
     const plan = G.columnPlan(c);
-    if (Object.keys(c.cells).length) {
+    // Clips go straight to the screens; words, overlays and the camera go through the Director.
+    const throughDirector = G.ROW_IDS.some(r => c.cells[r] && !(G.CLIP_ROWS.includes(r) && ['file', 'picture'].includes(c.cells[r].kind)) && !(r === 'motion'));
+    if (Object.keys(plan.clips).length) sendClips(plan.clips);
+    if (throughDirector) {
       const d = window.KairoVideoDirector;
       const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
       if (!d || !d.isShown()) msgs.push('Turn on Director mode to put the layers on the screens.');
@@ -66,11 +78,12 @@
   function fireAt(n) { if (!grid) grid = G.gridFor(settings); const c = G.columnAt(grid, n); return c ? fireById(c.id) : false; }
 
   // ── Drawing ──
-  const OFFER = { background: true, words: true, overlay: true };   // layers that have clips to offer today
+  const OFFER = { background: true, motion: true, words: true, overlay: true };
   const rows = () => G.ROWS.filter(r => OFFER[r.id]);
   function cellText(clip) {
     if (!clip) return '';
     if (clip.kind === 'off') return 'No video';
+    if (clip.kind === 'file' || clip.kind === 'picture') return clip.name || (clip.kind === 'file' ? 'Video' : 'Picture');
     if (clip.kind === 'input') { const s = sources().find(x => x.id === clip.videoId); return clip.videoId === '@first' || !clip.videoId ? 'First input' : s ? s.name || 'Input' : 'Input'; }
     if (clip.kind === 'words') {
       const on = G.WORD_LAYERS.filter(k => clip.layers[k]);
@@ -145,17 +158,64 @@
     const name = G.ROWS.find(r => r.id === row).name;
     box.appendChild(el('div', 'ls-title ls-sub', name));
     const clip = c.cells[row];
-    const set = (v) => setGrid(G.setClip(grid, c.id, row, v));
-    if (row === 'background') {
+    // Editing the moment that is live changes the screens at once; any other moment waits for its GO.
+    const set = (v) => {
+      setGrid(G.setClip(grid, c.id, row, v));
+      if (c.id === firedId && G.CLIP_ROWS.includes(row)) {
+        const next = grid.columns.find(x => x.id === c.id);
+        const plan = next ? G.columnPlan(next) : null;
+        if (plan && row in plan.clips) sendClips({ [row]: plan.clips[row] });   // Leave as it is sends nothing: the screen keeps what it shows
+      }
+    };
+    if (row === 'background' || row === 'motion') {
+      const bg = row === 'background';
       const sel = el('select', 'setting-input');
-      sel.setAttribute('aria-label', 'Background');
+      sel.setAttribute('aria-label', name);
       sel.appendChild(new Option('Leave as it is', ''));
-      sel.appendChild(new Option('No video', 'off'));
-      sel.appendChild(new Option('First input', '@first'));
-      sources().forEach(s => sel.appendChild(new Option(s.name || 'Input', s.id)));
-      sel.value = !clip ? '' : clip.kind === 'off' ? 'off' : (clip.videoId || '@first');
-      sel.addEventListener('change', () => set(sel.value === '' ? null : sel.value === 'off' ? { kind: 'off' } : { kind: 'input', videoId: sel.value }));
+      sel.appendChild(new Option(bg ? 'No video or clip' : 'Clear this layer', 'off'));
+      if (bg) { sel.appendChild(new Option('First input', 'in:@first')); sources().forEach(s => sel.appendChild(new Option(s.name || 'Input', 'in:' + s.id))); }
+      sel.appendChild(new Option('Video from the Media Bin', 'file'));
+      sel.appendChild(new Option('Picture from the Media Bin', 'picture'));
+      sel.value = !clip ? '' : clip.kind === 'off' ? 'off' : clip.kind === 'input' ? 'in:' + (clip.videoId || '@first') : clip.kind;
+      sel.addEventListener('change', () => {
+        const v = sel.value;
+        if (v === '') return set(null);
+        if (v === 'off') return set({ kind: 'off' });
+        if (v.startsWith('in:')) return set({ kind: 'input', videoId: v.slice(3) });
+        const first = mediaItems.find(m => (v === 'file' ? m.kind === 'video' : m.kind === 'image'));
+        if (!first) { note = `There is no ${v === 'file' ? 'video' : 'picture'} in the Media Bin yet.`; return render(); }
+        set({ kind: v, path: first.url, name: first.name });
+      });
       box.appendChild(sel);
+      if (clip && (clip.kind === 'file' || clip.kind === 'picture')) {
+        const pick = el('select', 'setting-input'); pick.setAttribute('aria-label', 'File');
+        mediaItems.filter(m => (clip.kind === 'file' ? m.kind === 'video' : m.kind === 'image')).forEach(m => pick.appendChild(new Option(m.name, m.url)));
+        if (!mediaItems.some(m => m.url === clip.path)) pick.appendChild(new Option(clip.name || 'Missing file', clip.path));
+        pick.value = clip.path;
+        pick.addEventListener('change', () => { const m = mediaItems.find(x => x.url === pick.value); set(Object.assign({}, clip, { path: pick.value, name: m ? m.name : clip.name })); });
+        box.appendChild(pick);
+        const slider = (label, min, max, step, val, fmt, apply) => {
+          const r = el('div', 'ls-row');
+          const inp = el('input'); inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(val); inp.setAttribute('aria-label', label);
+          const out = el('span', 'ls-pct', fmt(val));
+          inp.addEventListener('input', () => { out.textContent = fmt(Number(inp.value)); });
+          inp.addEventListener('change', () => set(Object.assign({}, clip, apply(Number(inp.value)))));
+          r.append(el('span', 'ls-label', label), inp, out);
+          return r;
+        };
+        box.appendChild(slider('Opacity', 0, 100, 1, clip.opacity, v => `${v}%`, v => ({ opacity: v })));
+        const bl = el('select', 'setting-input'); bl.setAttribute('aria-label', 'Blend');
+        [['normal', 'Normal'], ['add', 'Add (glow)'], ['multiply', 'Multiply (darken)'], ['screen', 'Screen (lighten)']].forEach(([k, l]) => bl.appendChild(new Option(l, k)));
+        bl.value = clip.blend;
+        bl.addEventListener('change', () => set(Object.assign({}, clip, { blend: bl.value })));
+        box.appendChild(bl);
+        if (clip.kind === 'file') {
+          box.appendChild(slider('Speed', 0.25, 4, 0.25, clip.speed, v => `${v}×`, v => ({ speed: v })));
+          const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = clip.loop;
+          cb.addEventListener('change', () => set(Object.assign({}, clip, { loop: cb.checked })));
+          l.append(cb, el('span', '', 'Loop')); box.appendChild(l);
+        }
+      }
     } else if (row === 'words') {
       const cur = clip ? clip.layers : null;
       G.WORD_LAYERS.forEach(k => {
@@ -290,6 +350,7 @@
     grid = G.gridFor(settings);
     colId = grid.columns[0] ? grid.columns[0].id : null; cellRow = null; note = '';
     try { overlayList = window.KairoOverlays && window.KairoOverlays.load ? await window.KairoOverlays.load() : []; } catch { overlayList = []; }
+    try { mediaItems = typeof fetchAllMediaItemsForPicker === 'function' ? (await fetchAllMediaItemsForPicker()).filter(m => m && m.url && (m.kind === 'video' || m.kind === 'image')) : []; } catch { mediaItems = []; }
     overlay = el('div', 'ls-overlay');
     overlay.appendChild(el('div', 'ls-panel'));
     overlay.setAttribute('role', 'region');

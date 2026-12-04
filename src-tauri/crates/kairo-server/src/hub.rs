@@ -312,6 +312,14 @@ mod look_cache_tests {
     }
 
     #[test]
+    fn a_theme_push_keeps_the_clip_layers_for_a_window_that_opens_later() {
+        let hub = Hub::new();
+        hub.remember_look_part("clips", &json!({ "*": { "background": { "kind": "file", "src": "/api/media/bin/file/a.mp4" } } }));
+        hub.remember_looks(json!({ "type": "look-update", "themes": { "display-1": {} }, "look": null, "layers": null }));
+        assert_eq!(kept(&hub)["clips"]["*"]["background"]["src"], "/api/media/bin/file/a.mp4");
+    }
+
+    #[test]
     fn state_reports_are_kept_per_window_and_bounded() {
         let hub = Hub::new();
         assert!(hub.report_state(json!({ "key": "main", "liveQueue": ["John 3:16"] }), 40));

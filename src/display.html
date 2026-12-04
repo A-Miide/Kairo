@@ -34,6 +34,8 @@
         /* Live video input (display_video.js): the bottom layer, under media,
            slide and timer, so scripture and slides draw over the picture. */
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+        #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+        #clip-layer > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #video-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #video-layer[data-fit="contain"] video { object-fit: contain; }
         /* An empty video zone of a layout frame says so, inside the zone. */
@@ -328,6 +330,8 @@
 </head>
 <body>
     <div id="video-layer" aria-hidden="true"></div>
+    <!-- Clips from the Show grid (Background and Motion rows): looping videos or pictures behind the words. -->
+    <div id="clip-layer" aria-hidden="true"></div>
     <div id="stage">
         <div id="screen-layer"></div>
         <div id="media-layer"></div>
@@ -1837,6 +1841,45 @@
 
     // Overlays (Settings → Overlays) follow this output's own Overlays layer.
     let lastOverlays = [];
+    // Clips from the Show grid: one slot per row (Background under Motion), each a looping <video> or a <img>. A row not named in
+    // `state` is left as it is; null clears it. Only the Media Bin's own addresses play. Not drawn for NDI / Syphon / DeckLink
+    // (capture mode): their snapshots are too slow for moving pictures until the GPU compositor plays clips.
+    const clipSlots = {};
+    function applyClips(state) {
+        if (CAPTURE || !state || typeof state !== 'object') return;
+        const host = document.getElementById('clip-layer');
+        ['background', 'motion'].forEach((row, z) => {
+            if (!(row in state)) return;
+            const c = state[row];
+            const slot = clipSlots[row];
+            const ok = c && (c.kind === 'file' || c.kind === 'picture') && typeof c.src === 'string' && /^\/api\/media\//.test(c.src);
+            if (!ok) { if (slot) { slot.el.remove(); delete clipSlots[row]; } return; }
+            const key = c.kind + '|' + c.src;
+            let el = slot && slot.key === key ? slot.el : null;
+            if (!el) {
+                if (slot) slot.el.remove();
+                el = document.createElement(c.kind === 'file' ? 'video' : 'img');
+                el.style.zIndex = String(z);
+                if (c.kind === 'file') { el.muted = true; el.playsInline = true; el.autoplay = true; }
+                // A clip that will not load is dropped, not left as a black box over the words.
+                el.addEventListener('error', () => { if (clipSlots[row] && clipSlots[row].el === el) { el.remove(); delete clipSlots[row]; console.warn('[Display] A clip did not load:', c.src); } });
+                el.src = authedMediaUrl(c.src);
+                host.appendChild(el);
+                clipSlots[row] = { key, el };
+            }
+            const pct = Number(c.opacity);
+            el.style.opacity = String(Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) / 100 : 1);
+            const add = (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('mix-blend-mode', 'plus-lighter')) ? 'plus-lighter' : 'screen';
+            el.style.mixBlendMode = { add, multiply: 'multiply', screen: 'screen' }[c.blend] || 'normal';
+            if (c.kind === 'file') {
+                const sp = Number(c.speed);
+                el.loop = c.loop !== false;
+                el.playbackRate = Number.isFinite(sp) ? Math.max(0.25, Math.min(4, sp)) : 1;
+                el.play().catch((err) => console.warn('[Display] Clip play() rejected:', err.message));
+            }
+        });
+    }
+
     function drawOverlays() {
         window.KairoOverlays.render(document.getElementById('overlay-layer'), outputLayers.overlay === false ? [] : lastOverlays);
     }
@@ -2913,6 +2956,7 @@
             if (myLayers) drawStep('layers', () => applyOutputLayers(myLayers));
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
             if (msg.monitors && typeof msg.monitors === 'object') drawStep('monitor-look', () => setMonitorLook(msg.monitors[OUTPUT_KEY] || null));
+            if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']));
             if (msg.keying && typeof msg.keying === 'object') drawStep('keying', () => applyOutputKeying(msg.keying[OUTPUT_KEY]));
             if (msg.fit && typeof msg.fit === 'object') drawStep('fit', () => applyOutputFit(msg.fit[OUTPUT_KEY]));
             return;

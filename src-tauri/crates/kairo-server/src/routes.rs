@@ -1021,6 +1021,13 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
         app.hub.broadcast(json!({ "type": "look-update", "fit": fit }));
         return Json(json!({ "ok": true, "outputs": count(fit) })).into_response();
     }
+    // The Show grid's clip layers (Background and Motion), kept so a window that opens later gets them: { "*": { background, motion } }.
+    let clips = &b["clips"];
+    if clips.is_object() && look.is_null() && themes.is_null() {
+        app.hub.remember_look_part("clips", clips);
+        app.hub.broadcast(json!({ "type": "look-update", "clips": clips }));
+        return Json(json!({ "ok": true, "outputs": count(clips) })).into_response();
+    }
     if keying.is_object() && look.is_null() {
         app.hub.remember_look_part("keying", keying);
         app.hub.broadcast(json!({ "type": "look-update", "keying": keying }));

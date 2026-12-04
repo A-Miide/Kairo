@@ -1,6 +1,6 @@
 # Clip grid and LED screens: plan
 
-Status (3 Dec 2026): plan approved. **Steps 1 to 3 are built; steps 4 to 6 are not**, see "What is built".
+Status (3 Dec 2026): plan approved. **Steps 1 to 3 and the page clip player (part of step 4) are built; the rest of step 4, and steps 5 and 6, are not**, see "What is built".
 
 ## What is built
 
@@ -8,6 +8,7 @@ Status (3 Dec 2026): plan approved. **Steps 1 to 3 are built; steps 4 to 6 are n
 - **Show tab** (`src/show_studio.js`): the grid, a moment inspector, a live dock with GO and Blackout. Rows offered today: Background (no video, first input, a named input), Words (Bible, Slide, Media, Timer) and Overlay.
 - **Layouts:** the grid starts as the saved Layouts. "Use these as my Layouts" (off by default) makes the grid the master and keeps `settings.directorLooks` equal to its columns in order, so **Alt+1 to 9, the `director-layout-N` OSC addresses and macros load moment N** with no other change.
 - **Triggers:** `column-1` to `column-9` over OSC and as macro steps fire a whole moment (layers and lights). A segment in the order of service can name a moment (tick it in the Show inspector); on start the **server** calls the moment's lights look (unless the segment has its own) and tells the page to put the layers up, so Next and Auto-Start work.
+- **Page clip player:** Background and Motion cells can be a video or picture from the Media Bin, with opacity, blend (normal, add, multiply, screen), speed and loop. A moment sends them to the output page (`clips` part of `/api/look/apply`, remembered so a window opened later gets them); editing a live cell updates that row only, and "Clear this layer" removes it. Checked on screen with a real output page. **Not played on NDI, Syphon or DeckLink** until the GPU backend exists. Motion is Media Bin clips only, with no code-drawn set.
 - Not built: MIDI on a moment, the LED tab's dock inside the Lights tab.
 
 ## Clip player: how steps 4 and 5 become buildable

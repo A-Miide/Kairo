@@ -17,8 +17,12 @@
   ];
   const ROW_IDS = ROWS.map(r => r.id);
   // Clips the Director can play today. The rest are kept in the grid and shown, and fire nothing until they are built.
-  const KINDS = ['off', 'input', 'words', 'overlays', 'file', 'picture', 'motion'];
-  const PLAYABLE = { background: ['off', 'input'], words: ['words'], overlay: ['overlays'] };
+  // A file is a video from the Media Bin, a picture a still; both are looked up by their Media Bin address.
+  const KINDS = ['off', 'input', 'words', 'overlays', 'file', 'picture'];
+  const PLAYABLE = { background: ['off', 'input', 'file', 'picture'], motion: ['off', 'file', 'picture'], words: ['words'], overlay: ['overlays'] };
+  const CLIP_ROWS = ['background', 'motion'];
+  const BLENDS = ['normal', 'add', 'multiply', 'screen'];
+  const MEDIA_URL = /^\/api\/media\//;
   const WORD_LAYERS = ['bible', 'slide', 'media', 'timer'];
   const MAX_COLUMNS = 64;
   const NAME_MAX = 40;
@@ -26,6 +30,7 @@
   const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
   const tidy = (s, fallback) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) || fallback;
   const str = (v) => (typeof v === 'string' && v ? v : null);
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
   // A grid always has the one normal screen: the app's own outputs. A wall is added on purpose and is never assumed.
   const MAIN_SCREEN = { id: 'main', name: 'Screens', kind: 'screen' };
@@ -45,8 +50,9 @@
     // background and motion rows
     if (c.kind === 'off') return { kind: 'off' };
     if (c.kind === 'input' && row === 'background') return { kind: 'input', videoId: c.videoId === undefined ? null : str(c.videoId) };
-    if ((c.kind === 'file' || c.kind === 'picture') && str(c.path)) return { kind: c.kind, path: c.path, loop: c.loop !== false };
-    if (c.kind === 'motion' && str(c.id)) return { kind: 'motion', id: c.id };
+    if ((c.kind === 'file' || c.kind === 'picture') && typeof c.path === 'string' && MEDIA_URL.test(c.path)) {
+      return { kind: c.kind, path: c.path, name: tidy(c.name, ''), loop: c.loop !== false, opacity: num(c.opacity, 0, 100, 100), blend: BLENDS.includes(c.blend) ? c.blend : 'normal', speed: num(c.speed, 0.25, 4, 1) };
+    }
     return null;
   }
 
@@ -97,13 +103,14 @@
     if (row === 'background' && clip.kind === 'input') return { videoId: clip.videoId, layers: { video: true } };
     if (row === 'words' && clip.kind === 'words') return { layers: Object.assign({}, clip.layers) };
     if (row === 'overlay' && clip.kind === 'overlays') return { overlays: clip.ids };
+    if (CLIP_ROWS.includes(row) && (clip.kind === 'off' || clip.kind === 'file' || clip.kind === 'picture')) return {};   // clips go to the output page, not through a Layout
     return null;
   }
   const canPlay = (row, clip) => !clip || (PLAYABLE[row] || []).includes(clip.kind);
 
   // Firing a whole column: the Layout-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
   function columnPlan(column) {
-    const plan = { patch: { layers: {} }, themeId: column.themeId || null, light: column.light || null, midi: column.midi || null, skipped: [] };
+    const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midi: column.midi || null, skipped: [] };
     ROW_IDS.forEach(row => {
       const clip = column.cells[row];
       if (!clip) return;
@@ -112,6 +119,8 @@
       if (p.videoId !== undefined) plan.patch.videoId = p.videoId;
       if (p.overlays !== undefined) plan.patch.overlays = p.overlays;
       Object.assign(plan.patch.layers, p.layers || {});
+      // What the output page should show on this clip row: the clip, or null to clear the row. A row with no clip is not named.
+      if (CLIP_ROWS.includes(row)) plan.clips[row] = clip.kind === 'off' ? null : { kind: clip.kind, src: clip.path, name: clip.name, loop: clip.loop, opacity: clip.opacity, blend: clip.blend, speed: clip.speed };
     });
     return plan;
   }
@@ -157,7 +166,7 @@
   }
   const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { ROWS, ROW_IDS, KINDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);
