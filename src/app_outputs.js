@@ -280,7 +280,7 @@ function buildScreenSelect(outputId) {
         window.kairoProblem?.(`${d.name || 'Another output'} was on that screen, so it is now off. Pick a screen for it under Outputs.`, `screen-taken-${d.id}`);
       }
     }
-    setOutputScreen(outputId, s ? { width: s.width, height: s.height, left: s.left, top: s.top } : null);
+    setOutputScreen(outputId, s ? { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top } : null);
     const label = `kairo-${outputId}`;
     if (s) {
       if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: outputId, name: outputId });
@@ -792,7 +792,7 @@ function buildOutputRowToggle(o) {
           renderOutputsDetail();
           return;
         }
-        setOutputScreen(o.id, { width: s.width, height: s.height, left: s.left, top: s.top });
+        setOutputScreen(o.id, { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top });
         if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: o.id, name: o.id });
       } else {
         switchOffDisplay(o.id);
@@ -1885,6 +1885,13 @@ function liveScreenFor(assigned, forId) {
   const live = cachedScreens;
   if (!live.length) return assigned;   // nothing known (a plain browser): as saved
   const same = (a, b) => a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+  // A screen saved with its name is found by name and size, wherever the OS lists it now (screens_logic.js); with the
+  // name known and no such screen connected, it is not connected, and no other screen is guessed.
+  if (assigned.name && window.KairoScreens) {
+    const m0 = outputScreenMap();
+    const takenElsewhere = new Set(displayOutputs().filter(d => d.id !== forId && m0[d.id]).map(d => { const t = m0[d.id].name ? window.KairoScreens.matchDisplay(m0[d.id], live) : live.find(s => same(s, m0[d.id])); return t ? t.index : -1; }));
+    return window.KairoScreens.matchDisplay(assigned, live, takenElsewhere);
+  }
   const exact = live.find(s => same(s, assigned));
   if (exact) return exact;
   const map = outputScreenMap();
@@ -1923,7 +1930,7 @@ async function openDisplayOutput(d) {
     scr = hit;
     // The screen is somewhere else now: the assignment follows it.
     if (hit !== assigned && (hit.left !== assigned.left || hit.top !== assigned.top || hit.width !== assigned.width || hit.height !== assigned.height)) {
-      setOutputScreen(d.id, { width: hit.width, height: hit.height, left: hit.left, top: hit.top });
+      setOutputScreen(d.id, { name: hit.name || assigned.name || '', width: hit.width, height: hit.height, left: hit.left, top: hit.top });
     }
   }
   const w = scr.width  || window.screen.width;

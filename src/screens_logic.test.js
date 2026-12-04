@@ -1,0 +1,156 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const S = require('./screens_logic.js');
+
+const mon = (index, name, width, height, left, top) => ({ index, name, width, height, left, top, isPrimary: index === 0 });
+const base = () => ({
+  primaryDisplayName: 'Main screen',
+  extraDisplays: [{ id: 'display-2', name: 'Side left' }, { id: 'monitor-1', name: 'Monitor', kind: 'monitor' }],
+  ndiOutputs: [{ id: 'ndi-1', name: 'NDI Output', sourceName: 'KAIRO', width: 1920, height: 1080, enabled: true }],
+  syphonOutputs: [],
+  decklinkOutputs: [{ id: 'dl-1', name: 'Wall feed', device: 'card0', deviceName: 'Quad', mode: '4K', width: 3840, height: 2160, fps: 30 }],
+});
+
+test('every output becomes one screen with its own id, in a steady order', () => {
+  const list = S.fromSettings(base(), [], 'display-1');
+  assert.deepStrictEqual(list.map(x => x.id), ['display-1', 'display-2', 'monitor-1', 'ndi-1', 'dl-1']);
+  assert.deepStrictEqual(list.map(x => x.kind), ['audience', 'audience', 'stage', 'stream', 'stream']);
+  assert.strictEqual(list[0].name, 'Main screen');
+});
+
+test('the per-output switches come along unchanged, so the id still finds them', () => {
+  const st = base();
+  st.outputThemes = { 'display-2': 'theme-a' };
+  st.outputLayers = { 'display-2': { bible: false } };
+  st.outputTextOnly = { 'monitor-1': true };
+  st.outputFit = { 'ndi-1': 'cover' };
+  const list = S.fromSettings(st, [], 'display-1');
+  const side = S.byId(list, 'display-2');
+  assert.strictEqual(side.shows.theme, 'theme-a');
+  assert.deepStrictEqual(side.shows.layers, { bible: false });
+  assert.strictEqual(S.byId(list, 'monitor-1').shows.textOnly, true);
+  assert.strictEqual(S.byId(list, 'ndi-1').shows.fit, 'cover');
+  assert.strictEqual(side.shows.keying, null);
+});
+
+test('a new screen goes nowhere until it is patched', () => {
+  const list = S.fromSettings(base(), [mon(0, 'Built-in', 1440, 900, 0, 0)], 'display-1');
+  assert.strictEqual(list[0].goes.type, 'none');
+  assert.match(S.goesText(list[0]), /Not patched/);
+});
+
+test('a display is recognised by name and size, so swapping two monitors keeps each picture', () => {
+  const st = base();
+  st.outputScreens = {
+    'display-1': { name: 'LG TV', width: 1920, height: 1080, left: 0, top: 0 },
+    'display-2': { name: 'Epson', width: 1920, height: 1080, left: 1920, top: 0 },
+  };
+  // the OS now lists them the other way round
+  const detected = [mon(0, 'Epson', 1920, 1080, 0, 0), mon(1, 'LG TV', 1920, 1080, 1920, 0)];
+  const list = S.fromSettings(st, detected, 'display-1');
+  assert.strictEqual(list[0].goes.index, 1);
+  assert.strictEqual(list[1].goes.index, 0);
+  assert.ok(list[0].goes.connected && list[1].goes.connected);
+});
+
+test('two identical monitors are told apart by the nearest saved position, each used once', () => {
+  const st = base();
+  st.outputScreens = {
+    'display-1': { name: 'Same', width: 1920, height: 1080, left: 0, top: 0 },
+    'display-2': { name: 'Same', width: 1920, height: 1080, left: 1920, top: 0 },
+  };
+  const detected = [mon(0, 'Same', 1920, 1080, 1920, 0), mon(1, 'Same', 1920, 1080, 0, 0)];
+  const list = S.fromSettings(st, detected, 'display-1');
+  assert.strictEqual(list[0].goes.index, 1);
+  assert.strictEqual(list[1].goes.index, 0);
+});
+
+test('a screen saved before names were kept still finds its display by size and position', () => {
+  const st = base();
+  st.outputScreens = { 'display-1': { width: 1920, height: 1080, left: 0, top: 0 } };
+  const list = S.fromSettings(st, [mon(0, 'LG TV', 1920, 1080, 0, 0)], 'display-1');
+  assert.strictEqual(list[0].goes.index, 0);
+  assert.ok(list[0].goes.connected);
+});
+
+test('a display that is unplugged is said so, and check() reports it', () => {
+  const st = base();
+  st.outputScreens = { 'display-2': { name: 'Epson', width: 1920, height: 1080, left: 1920, top: 0 } };
+  const list = S.fromSettings(st, [mon(0, 'LG TV', 1920, 1080, 0, 0)], 'display-1');
+  const side = S.byId(list, 'display-2');
+  assert.strictEqual(side.goes.connected, false);
+  assert.match(S.goesText(side), /not connected/);
+  assert.ok(S.check(list).some(p => /not connected/.test(p)));
+});
+
+test('check() warns about two screens on one display and about repeated names', () => {
+  const st = base();
+  st.extraDisplays[0].name = 'Main screen';
+  st.outputScreens = {
+    'display-1': { name: 'A', width: 1920, height: 1080, left: 0, top: 0 },
+    'display-2': { name: 'A', width: 1920, height: 1080, left: 0, top: 0 },
+  };
+  const list = S.fromSettings(st, [mon(0, 'A', 1920, 1080, 0, 0)], 'display-1');
+  const problems = S.check(list);
+  assert.ok(problems.some(p => /called/.test(p)));
+  assert.strictEqual(list[1].goes.connected, false);   // the one display is taken by the first screen
+});
+
+test('sizes and ratios are said plainly; a wide wall reads as a ratio', () => {
+  const st = base();
+  st.ndiOutputs[0].width = 3840; st.ndiOutputs[0].height = 1080;
+  const list = S.fromSettings(st, [], 'display-1');
+  const wall = S.byId(list, 'ndi-1');
+  assert.strictEqual(S.sizeText(wall), '3840 × 1080');
+  assert.strictEqual(S.ratioText(wall), '32:9');
+  assert.strictEqual(S.sizeText(list[0]), 'Size follows the display');
+  assert.strictEqual(S.ratioText({ size: { width: 1920, height: 1080 } }), '16:9');
+});
+
+test('shape is cleaned: crop kept inside the picture, blend capped, a mask only from the Media Bin', () => {
+  const sh = S.cleanShape({ crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, radius: 9, mask: 'https://x/y.png', blend: { left: 0.4, right: 3, top: -1 } });
+  assert.strictEqual(sh.crop.x, 0.5);
+  assert.strictEqual(sh.crop.w, 0.5);
+  assert.strictEqual(sh.radius, 0.5);
+  assert.strictEqual(sh.mask, null);
+  assert.deepStrictEqual(sh.blend, { left: 0.4, top: 0, right: 0.5, bottom: 0 });
+  assert.ok(S.isFlat(S.cleanShape(null)));
+  assert.ok(!S.isFlat({ radius: 0.1 }));
+  assert.strictEqual(S.cleanShape({ mask: '/api/media/walls/shape.png' }).mask, '/api/media/walls/shape.png');
+});
+
+test('kind, shape and place saved in screenSetup are applied; junk is dropped', () => {
+  const st = base();
+  st.screenSetup = { 'display-2': { kind: 'wall', shape: { radius: 0.1 }, plan: { x: 2, y: 0.25 } }, bad: 5, 'ndi-1': { kind: 'nonsense' } };
+  const list = S.fromSettings(st, [], 'display-1');
+  const side = S.byId(list, 'display-2');
+  assert.strictEqual(side.kind, 'wall');
+  assert.strictEqual(side.shape.radius, 0.1);
+  assert.deepStrictEqual(side.plan, { x: 1, y: 0.25 });
+  assert.strictEqual(S.byId(list, 'ndi-1').kind, 'stream');   // unknown kind falls back to what the output is
+  assert.strictEqual(S.byId(list, 'display-1').plan, null);
+});
+
+test('withSetup changes one screen and leaves the others', () => {
+  const st = base();
+  st.screenSetup = { 'display-2': { kind: 'wall', shape: { radius: 0.1 }, plan: null } };
+  const next = S.withSetup(st, 'display-1', { kind: 'stage' });
+  assert.strictEqual(next['display-1'].kind, 'stage');
+  assert.strictEqual(next['display-2'].kind, 'wall');
+  assert.strictEqual(next['display-2'].shape.radius, 0.1);
+});
+
+test('nothing in the settings breaks it', () => {
+  assert.deepStrictEqual(S.fromSettings(null, null, null), []);
+  assert.deepStrictEqual(S.fromSettings({ extraDisplays: [null, {}, { id: 5 }], ndiOutputs: 'x' }, [], 'display-1').map(x => x.id), ['display-1']);
+  assert.deepStrictEqual(S.check([]), []);
+});
+
+test('describing where a screen goes covers every kind', () => {
+  const list = S.fromSettings(base(), [], 'display-1');
+  assert.match(S.goesText(S.byId(list, 'ndi-1')), /^NDI: KAIRO/);
+  assert.match(S.goesText(S.byId(list, 'dl-1')), /^DeckLink: Quad/);
+  assert.strictEqual(S.kindName('wall'), 'LED wall');
+  assert.strictEqual(S.byId(list, 'dl-1').goes.fps, 30);
+});

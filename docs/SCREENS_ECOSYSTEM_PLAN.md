@@ -1,0 +1,154 @@
+# Screens: gap analysis and plan
+
+Status (3 Dec 2026): **plan approved; phase 1 built, phases 2 to 6 not.** See "Phase 1: what is built". It replaces the "Where it
+lives" and "Order of work" parts of `docs/CLIP_GRID_AND_LED_SCREENS.md`; that doc stays as the record of what was built.
+
+## The goal
+
+Kairo runs the whole room: every screen, the lights and the sound cues, from one order of service, on one PC or several.
+Every church's room is different (one projector; three side screens; a confidence monitor; an LED wall of an odd shape
+and pixel size; lobby TVs; a stream), so the room is something the church **describes once**, and everything else
+(looks, cues, the network) works from that description.
+
+## What Kairo has today (audited 3 Dec 2026)
+
+**Outputs** (`src/app_outputs.js`, `display.html`, `src-tauri/src/*`)
+- Five kinds of output in five settings lists (main display, extra displays and the Monitor, NDI, Syphon/Spout,
+  DeckLink) plus OBS text, and more than ten per-output maps (theme, layers, text-only, keying, fit, frames, monitor look,
+  layout, mode), some in settings, some in localStorage.
+- A display output is a full-screen page window on a monitor, matched by **its position**, not a stable hardware id.
+- NDI, Syphon and DeckLink get **snapshots of that page** (redrawn on change, about 64 ms at 1080p) with one ffmpeg video
+  and one camera laid under them on the GPU (`video_bg.rs`, `kairo-compositor`: layers with rect, crop, opacity, fade).
+- Per-output routing of layers works well and is Kairo's strength (the order of service plus routing).
+- Not there: a shared canvas sliced across outputs, spanning, edge blending, masks for odd shapes, rotation, test
+  patterns, per-screen brightness; theme positions are fixed to a 1920×1080 design.
+
+**Cues** (`routes_library.rs`, `service_*.js`, `lighting.rs`, `midi*.rs`, `osc.rs`, `macros.js`)
+- A **segment** can call a lights look and a Show moment (on the server). An **item or slide** can call a look and a
+  MIDI-out cue (on the page). A **song section** (guide track, MIDI marker) moves the slide and so fires those too.
+- MIDI clock gives one tempo, used by the guide timing and the lights' pulse.
+- OSC and macros reach about 40 actions; numbered ones (look, moment, Layout, macro 1–9) go **by position**.
+- Not there: MIDI or sound on a segment; a moment's MIDI is never sent; no "play this track" anywhere; no
+  next-segment action for OSC/MIDI; MIDI learn only for light faders; Alt+N loads a Layout without its lights; a
+  moment's layers need Director mode on; remote actions and most cue firing need the main page open.
+
+**Director, Layouts and the Show tab**
+- Director Layouts (input, layers, overlays, theme) act on display outputs only, with Preview and Program iframes.
+- The Show tab (built this week) has moments × layers, a page clip player (Media Bin videos and pictures with opacity,
+  blend, speed, loop; not on NDI, Syphon or DeckLink), Preview/Program monitors, a placeholder for LED walls.
+
+**Linked PCs** (branch `feat/linked-pcs`, worktree `kairo-link`, unmerged)
+- Pairing by code over the local network (SPAKE2, signed messages, replay guard, one central guard). One director goes
+  live; workers only prepare. Order of service, lights looks and setlists sync; slides and themes are stubs.
+- No live events cross the link (only a read-only status once a second), no picture goes from one Kairo to another
+  (NDI send only, no receive), traffic is signed but not encrypted, roles are only director/worker.
+- Built on the same base as `feat/lighting-round2`; seven shared files, `lighting.rs` will conflict.
+
+## The gaps, in one list
+
+| # | Gap | Why it matters |
+|---|---|---|
+| 1 | No single model of "a screen" | Every feature reinvents outputs; settings are scattered and fragile |
+| 2 | Displays matched by position | Re-arranging or swapping monitors can put the wrong picture on the wrong screen |
+| 3 | No canvas, slices, spanning, masks, edge blend, rotation, test pattern | LED walls of odd shapes and two-projector blends cannot be done |
+| 4 | Native outputs are page snapshots plus one video | LED processors and streams on NDI/DeckLink miss clips, cameras and smooth motion |
+| 5 | Three things called "look" for screens (Layout, moment, output theme) | The operator cannot tell which one wins |
+| 6 | A moment in the service needs settings in three places | Segment light, item light/MIDI, section look: the last one called wins |
+| 7 | Sound has no cues | Walk-in music, stingers and tracks cannot follow the service |
+| 8 | MIDI/OSC by position, learn only for faders | Reordering a list changes what a button does |
+| 9 | Cue firing lives in the page | If the main window is closed or reloading, cues stop |
+| 10 | PCs cannot share live events or pictures; no roles | A lights PC or an LED-wall PC cannot follow the presentation PC |
+| 11 | No shared tempo | Clips and lights do not beat together |
+| 12 | The Show tab is built around moments | The owner's point: the room's screens are the main thing, not moments |
+
+## The plan
+
+### Four ideas that hold it together
+
+1. **The room.** One list of **screens**, each with what it is: name, kind (projector, LED wall, TV, stage monitor,
+   stream, recording), pixel size, shape (crop, mask, rounded corners, edge blend), place on the stage plan (the same
+   plan the Lights tab uses, so the set is built once), and where it goes (a display by hardware id, NDI, Syphon/Spout,
+   DeckLink, a group of DeckLink tiles for an LED processor, or another Kairo PC). A new screen goes nowhere until it is
+   patched, so it never takes over a display by surprise. **Three questions stay apart: what a screen is, what it
+   shows, where it goes.**
+2. **Screen looks.** One kind of look for screens, the same idea as a lights look: for each screen, which layers are on,
+   its theme, its clips. Edited as a grid (a row per look, a column per screen, a small sketch in each cell). A screen
+   a look does not mention shows everything, so one projector needs no setup at all. This replaces Director Layouts,
+   moments and the per-output layer maps, converted on first open with nothing lost.
+3. **Cues.** One cue = a screen look + a lights look + MIDI out + a sound (play, stop or fade a named track) + optional
+   wait. The order of service calls cues (a segment, an item, a slide, a song section); so do OSC, MIDI notes (by
+   learn), macros and buttons, **by name, not position**. Cues run on the **server**, so they keep working when a window
+   closes, and they travel over the network to other PCs.
+4. **Roles.** Each Kairo PC on the network has a role: **Presentation** (runs the order of service and sends cues),
+   **Lights** (follows cues, drives the lights), **Screens** (follows cues, renders LED walls and extra outputs), **Stage**
+   (confidence monitors), **Stream** (stream and recording). One PC can hold several roles; a church with one PC has them
+   all. Every PC keeps working alone if another drops.
+
+Canvases: background media can **span** several screens through a canvas (each screen takes a slice); words stay per
+screen, so lyrics are never split across LED panels or a projector seam.
+
+### The Screens tab (replaces Show)
+
+- **Left: the room.** The screens list, grouped by kind, with "Add a screen". The stage plan button shows where each
+  screen sits next to the lights.
+- **Middle: every screen, stacked.** Each at its true shape and resolution, showing what it shows now, with a red edge
+  while live. Preview and Program at the top. In Setup mode the middle becomes the canvas and slice map and the patch bay
+  (each output, what feeds it, whether it has signal, a test pattern button).
+- **Right: the picked screen**, its three questions as three groups: what it is (kind, size, shape), what it shows (the
+  current look's cell for this screen), where it goes (the patch).
+- **Bottom: the looks strip** (the grid) and the same dock as Lights: GO, Blackout, master.
+- Two modes, **Live** and **Setup**, so volunteers do not see the patch bay during a service; the church can lock parts
+  of the live view, but Next, Previous and Clear always work.
+
+### Order of work
+
+Each phase ships on its own, keeps the app working, and comes with tests. Phases 1–3 can be built and checked here; 4
+and 5 need real hardware and a second PC.
+
+| Phase | What | Fixes gaps | Can be checked here |
+|---|---|---|---|
+| **1. One screen model** | `screens` list in settings, migrated from the five output lists and the per-output maps; displays by hardware id; pure logic + Node tests + Rust validation | 1, 2 | Yes |
+| **2. Screens tab** | Rename Show → Screens; left room list, middle stacked screens with resolutions, right three questions; Live/Setup modes | 12 | Yes, in the browser |
+| **3. Screen looks + cues** | Looks grid replacing Layouts/moments/per-output maps (converted, nothing lost); one cue model; segments/items/sections/OSC/MIDI/macros call cues by name; cue runner on the server; sound cues for the audio lane; next-segment action; MIDI learn for notes | 5, 6, 7, 8, 9 | Yes, except real MIDI gear |
+| **4. Render engine** | Fixed-rate GPU compositor per output (the planned Director phase 3): clips, cameras and canvases on NDI/Syphon/DeckLink; canvas slices; shapes (crop, mask, corners, edge blend); DeckLink tile groups for LED processors; test patterns; shared tempo for clips and lights | 3, 4, 11 | Partly: needs a GPU PC on Windows and real LED/DeckLink gear |
+| **5. Roles on the network** | On `feat/linked-pcs`: named roles, signed live cue events pushed in real time (not the 3 s sync), slides/themes/media sync, NDI receive so one Kairo can show another's output, encryption | 10 | Needs two PCs on one network |
+| **6. Later** | Warping/corner-pin, per-screen colour and brightness matching, timecode, a separate output process that holds the screens if the app crashes | — | — |
+
+### Phase 1: what is built
+
+- `src/screens_logic.js` (tested, `src/screens_logic.test.js`): one list of screens read from today's settings, **without changing
+  them**. A screen keeps the id its output already has, so every per-output setting (theme, layers, text only, keying, fit, frame,
+  monitor look, layout) still finds it. Each screen answers three questions apart: what it is (kind, size, shape, place on the plan),
+  what it shows (the output's own switches), where it goes (nowhere yet, a display, NDI, Syphon/Spout, DeckLink).
+- The new fields live in `settings.screenSetup[id]` (kind, shape, place); nothing else in settings moved.
+- **Displays are recognised by name and size**, not by position: swapping two different monitors keeps each picture on its own
+  monitor; two identical monitors fall back to the nearest saved position; screens saved before names were kept still work as
+  they did. With a name saved and no such display connected, the screen is "not connected" and no other display is guessed.
+  The app now saves the display's name when a screen is pointed at it (`app_outputs.js`), and `liveScreenFor` uses the name when it has one.
+- `check()` reports a display that is not connected, two screens on one display, and repeated names.
+- Not done in phase 1: the OS gives no serial number, so two identical monitors cannot be told apart beyond position; shape, kind and
+  place are stored and tested but nothing edits or uses them until phase 2 (the Screens tab) and phase 4 (the render engine).
+
+### What happens to what was built this week
+
+- **Clip grid model** (`clip_grid_logic.js`) becomes the looks grid: rows (layers) stay, columns become looks, and the
+  conversion from Layouts is reused.
+- **Page clip player** stays as the clip layer of display outputs until phase 4 gives native outputs the same clips.
+- **Preview/Program monitors** move into the stacked middle.
+- **Show moments in the order of service** (`segment.column`) become cue calls; the migration keeps every link.
+
+### Rules this keeps
+
+- Free and on-device, local network only, no hosted service.
+- One central guard for every request, and for every peer message on the network.
+- No memory growth on Windows; only the clips of the look on screen are loaded.
+- The old paths (Layouts, per-output maps) stay until the new ones have run a real service.
+- No other product names in the app or docs.
+
+## Decisions for the owner
+
+1. Names: the tab is **Screens**; screen setups are **looks** (as in Lights); the combined thing the order of service
+   calls is a **cue**. Moments go away as a word.
+2. Start with phases 1–3 here, phase 4 when a Windows GPU PC and LED or DeckLink gear can be tested, phase 5 after
+   `feat/linked-pcs` and `feat/lighting-round2` are merged (they conflict in `lighting.rs`).
+3. Roles for version 1: Presentation, Lights, Screens. Stage and Stream later.

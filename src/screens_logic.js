@@ -1,0 +1,205 @@
+// KAIRO — the room's screens as one list, with no page in it so it can be tested in Node.
+//
+// Today a screen is spread over five settings lists (the main display, extra displays and the Monitor, NDI, Syphon/Spout,
+// DeckLink) and over a dozen per-output maps (theme, layers, text only, keying, fit, frame, monitor look, layout). This
+// module reads all of that into ONE list, without changing it: a screen keeps the id its output already has, so every
+// per-output setting still finds it. What is new is kept apart in settings.screenSetup[id] (kind, shape, place on the
+// stage plan) and in the way a physical display is recognised (by its name and size, not by where it sits).
+//
+// Three questions stay apart, for every screen:
+//   what it is   → kind, size, shape, place            (id, name, kind, size, shape, plan)
+//   what it shows → the output's own switches          (shows)
+//   where it goes → a display, NDI, Syphon, DeckLink   (goes)
+// See docs/SCREENS_ECOSYSTEM_PLAN.md.
+
+(function (root) {
+  'use strict';
+
+  const KINDS = [
+    { id: 'audience', name: 'Audience screen' },
+    { id: 'wall', name: 'LED wall' },
+    { id: 'stage', name: 'Stage monitor' },
+    { id: 'stream', name: 'Stream or recording' },
+  ];
+  const KIND_IDS = KINDS.map(k => k.id);
+  const GOES = ['none', 'display', 'ndi', 'syphon', 'decklink'];
+  const MAX_SIDE = 16384;
+  const NAME_MAX = 40;
+
+  const str = (v) => (typeof v === 'string' && v ? v : null);
+  const tidy = (s, fallback) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) || fallback;
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const pixels = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 16 && n <= MAX_SIDE ? n : null; };
+
+  // ── The new, per-screen settings (settings.screenSetup) ──
+
+  // A shape: the part of the design shown, rounded corners, a mask picture for odd-shaped walls, and edge blend widths
+  // (0 to 0.5 of the width or height) for two projectors that overlap.
+  const FLAT = Object.freeze({ crop: null, radius: 0, mask: null, blend: { left: 0, top: 0, right: 0, bottom: 0 } });
+  function cleanShape(raw) {
+    const s = obj(raw);
+    let crop = null;
+    const c = obj(s.crop);
+    if (['x', 'y', 'w', 'h'].every(k => Number.isFinite(Number(c[k])))) {
+      const w = num(c.w, 0.01, 1, 1), h = num(c.h, 0.01, 1, 1);
+      crop = { x: num(c.x, 0, 1 - w, 0), y: num(c.y, 0, 1 - h, 0), w, h };
+    }
+    const b = obj(s.blend);
+    return {
+      crop,
+      radius: num(s.radius, 0, 0.5, 0),
+      mask: typeof s.mask === 'string' && /^\/api\/media\//.test(s.mask) ? s.mask : null,
+      blend: { left: num(b.left, 0, 0.5, 0), top: num(b.top, 0, 0.5, 0), right: num(b.right, 0, 0.5, 0), bottom: num(b.bottom, 0, 0.5, 0) },
+    };
+  }
+  const isFlat = (shape) => { const s = cleanShape(shape); return !s.crop && !s.radius && !s.mask && Object.values(s.blend).every(v => !v); };
+
+  // Where a screen sits on the stage plan (the same plan the Lights tab draws): 0 to 1 across and down, or not placed.
+  function cleanPlan(raw) {
+    const p = obj(raw);
+    return Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)) && raw ? { x: num(p.x, 0, 1, 0.5), y: num(p.y, 0, 1, 0.5) } : null;
+  }
+
+  function cleanSetup(raw) {
+    const out = {};
+    Object.entries(obj(raw)).forEach(([id, e]) => {
+      if (!id || typeof e !== 'object' || !e) return;
+      out[id] = {
+        kind: KIND_IDS.includes(e.kind) ? e.kind : null,
+        shape: cleanShape(e.shape),
+        plan: cleanPlan(e.plan),
+      };
+    });
+    return out;
+  }
+
+  // ── Recognising a physical display ──
+  // The OS gives a name ("LG TV") and a size, never a serial number. A screen is matched by name and size first, so
+  // swapping or re-arranging two different monitors keeps each picture on its own monitor. Two identical monitors
+  // cannot be told apart that way; those are matched by the nearest saved position.
+
+  const keyOf = (d) => `${String(d.name || '').trim().toLowerCase()}|${d.width}x${d.height}`;
+
+  // What to remember when a screen is pointed at a detected display.
+  const rememberDisplay = (d) => ({ key: keyOf(d), name: String(d.name || ''), width: d.width, height: d.height, left: d.left, top: d.top });
+
+  // The detected display a saved choice means, or null when it is not connected. `taken` are indexes already given to
+  // another screen in this pass.
+  function matchDisplay(saved, detected, taken) {
+    if (!saved || !Array.isArray(detected)) return null;
+    const used = taken || new Set();
+    const free = detected.filter(d => !used.has(d.index));
+    const dist = (d) => Math.abs(d.left - (saved.left || 0)) + Math.abs(d.top - (saved.top || 0));
+    const nearest = (xs) => xs.slice().sort((a, b) => dist(a) - dist(b))[0] || null;
+    // Saved before names were kept: same size, nearest position (what the app did until now).
+    if (!saved.name && !saved.key) return nearest(free.filter(d => d.width === saved.width && d.height === saved.height));
+    return nearest(free.filter(d => keyOf(d) === (saved.key || keyOf(saved))));
+  }
+
+  // ── Reading today's settings into one list ──
+
+  // `settings` is the app's settings object; `detected` is list_monitors' answer (or []); `primaryId` the main display's id.
+  function fromSettings(settings, detected, primaryId) {
+    const s = obj(settings);
+    const mons = Array.isArray(detected) ? detected : [];
+    const setup = cleanSetup(s.screenSetup);
+    const maps = {
+      theme: obj(s.outputThemes), layers: obj(s.outputLayers), textOnly: obj(s.outputTextOnly), keying: obj(s.outputKeying),
+      fit: obj(s.outputFit), frame: obj(s.outputFrames), look: obj(s.monitorLooks), layout: obj(s.outputLayouts),
+    };
+    const screenOf = obj(s.outputScreens);
+    const taken = new Set();
+    const list = [];
+
+    const shows = (id) => ({
+      theme: str(maps.theme[id]), layers: obj(maps.layers[id]), textOnly: maps.textOnly[id] === true, keying: str(maps.keying[id]),
+      fit: str(maps.fit[id]), frame: str(maps.frame[id]), monitorLook: str(maps.look[id]), layout: str(maps.layout[id]),
+    });
+    const add = (base) => {
+      const own = setup[base.id] || {};
+      const kind = own.kind || base.kind;
+      list.push(Object.assign({ shape: own.shape || cleanShape(null), plan: own.plan || null, shows: shows(base.id) }, base, { kind }));
+    };
+    // A display output: points at a physical display when it has been given one.
+    const display = (id, name, kind, order) => {
+      const saved = screenOf[id];
+      const found = saved ? matchDisplay(saved, mons, taken) : null;
+      if (found) taken.add(found.index);
+      add({
+        id, name: tidy(name, 'Screen'), kind, order,
+        size: saved ? { width: pixels(saved.width), height: pixels(saved.height) } : { width: null, height: null },
+        goes: { type: saved ? 'display' : 'none', display: saved ? { name: String(saved.name || ''), width: saved.width, height: saved.height, left: saved.left, top: saved.top } : null, connected: !!found, index: found ? found.index : null },
+      });
+    };
+    const native = (type, e, order) => add({
+      id: String(e.id), name: tidy(e.name, type.toUpperCase()), kind: 'stream', order,
+      size: { width: pixels(e.width), height: pixels(e.height) },
+      goes: Object.assign({ type, enabled: e.enabled !== false }, type === 'decklink' ? { device: str(e.device), deviceName: str(e.deviceName), mode: str(e.mode), fps: Number(e.fps) || null } : { sourceName: str(e.sourceName) }),
+    });
+
+    let order = 0;
+    if (primaryId) display(primaryId, s.primaryDisplayName || 'External Display', 'audience', order++);
+    (Array.isArray(s.extraDisplays) ? s.extraDisplays : []).forEach(d => { if (d && str(d.id)) display(d.id, d.name, d.kind === 'monitor' ? 'stage' : 'audience', order++); });
+    (Array.isArray(s.ndiOutputs) ? s.ndiOutputs : []).forEach(e => { if (e && str(e.id)) native('ndi', e, order++); });
+    (Array.isArray(s.syphonOutputs) ? s.syphonOutputs : []).forEach(e => { if (e && str(e.id)) native('syphon', e, order++); });
+    (Array.isArray(s.decklinkOutputs) ? s.decklinkOutputs : []).forEach(e => { if (e && str(e.id)) native('decklink', e, order++); });
+    return list;
+  }
+
+  // ── Questions a page asks ──
+
+  const byId = (list, id) => list.find(x => x.id === id) || null;
+  const kindName = (id) => (KINDS.find(k => k.id === id) || KINDS[0]).name;
+  const sizeText = (screen) => (screen && screen.size && screen.size.width && screen.size.height ? `${screen.size.width} × ${screen.size.height}` : 'Size follows the display');
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  // "16:9", "32:9" and so on; a shape that is not a tidy ratio is said as a decimal.
+  function ratioText(screen) {
+    const w = screen && screen.size && screen.size.width, h = screen && screen.size && screen.size.height;
+    if (!w || !h) return '';
+    const g = gcd(w, h), a = w / g, b = h / g;
+    return a <= 64 && b <= 64 ? `${a}:${b}` : `${(w / h).toFixed(2)}:1`;
+  }
+  // One line for where a screen goes.
+  function goesText(screen) {
+    const g = screen && screen.goes ? screen.goes : { type: 'none' };
+    if (g.type === 'none') return 'Not patched: shows nowhere yet';
+    if (g.type === 'display') return g.connected ? `Display: ${(g.display && g.display.name) || 'connected'}` : 'Display not connected';
+    if (g.type === 'ndi') return `NDI: ${g.sourceName || 'Kairo'}`;
+    if (g.type === 'syphon') return `Syphon or Spout: ${g.sourceName || 'Kairo'}`;
+    return `DeckLink: ${g.deviceName || g.device || 'card'}`;
+  }
+
+  // Problems an operator should hear about before service, one line each.
+  function check(list) {
+    const problems = [];
+    const names = new Map();
+    list.forEach(sc => {
+      const k = sc.name.toLowerCase();
+      if (names.has(k)) problems.push(`Two screens are called “${sc.name}”.`);
+      names.set(k, true);
+      if (sc.goes.type === 'display' && !sc.goes.connected) problems.push(`“${sc.name}” points at a display that is not connected.`);
+    });
+    const used = new Map();
+    list.forEach(sc => {
+      if (sc.goes.type === 'display' && sc.goes.connected) {
+        const prev = used.get(sc.goes.index);
+        if (prev) problems.push(`“${sc.name}” and “${prev}” are on the same display.`);
+        used.set(sc.goes.index, sc.name);
+      }
+    });
+    return problems;
+  }
+
+  // The patch for settings when a screen's new fields change; everything else is left alone.
+  function withSetup(settings, id, change) {
+    const cur = cleanSetup(obj(settings).screenSetup);
+    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null };
+    cur[id] = cleanSetup({ [id]: Object.assign({}, own, change) })[id];
+    return cur;
+  }
+
+  const api = { KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.KairoScreens = api;
+})(typeof window !== 'undefined' ? window : globalThis);
