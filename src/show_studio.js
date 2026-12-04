@@ -440,14 +440,14 @@
     .ss-colhead { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
     .ss-colhead:hover { background: var(--bg-hover); }
     .ss-colhead.sel { background: var(--bg-hover); border-color: var(--border-md); }
-    .ss-colhead.live { box-shadow: inset 0 -2px 0 var(--green); }
+    .ss-colhead.live .ss-num { color: var(--text); }
     .ss-num { font-size: 11px; color: var(--text-3); min-width: 8px; }
     .ss-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ss-cell { min-height: 44px; padding: 6px 10px; border: 1px dashed var(--border-md); border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
-    .ss-mons { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+    .ss-mons { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; }
     .ss-mon { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
     .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
