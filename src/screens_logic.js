@@ -217,26 +217,37 @@
     return cur;
   }
 
-  // The stage: every screen side by side in one row, to scale (one scale for all, so a 20 ft wall and a portrait side
-  // screen keep their true proportions), centred in width x height with a small gap. A screen placed on the stage plan
-  // goes by its place left to right; the rest keep list order. items: [{ id, w, h, plan }] -> [{ id, x, y, w, h }].
+  // The stage: every screen to scale (one scale for all, so a 20 ft wall and a portrait side screen keep their true
+  // proportions), as large as the box allows. Screens go in one row or are split into rows, whichever gives the biggest
+  // picture; each row is centred. A screen placed on the stage plan goes by its place left to right; the rest keep list
+  // order. items: [{ id, w, h, plan }] -> [{ id, x, y, w, h }].
   function stageLayout(items, width, height, gap) {
     const list = (Array.isArray(items) ? items : []).filter(i => i && i.w > 0 && i.h > 0);
     const W = Number(width), H = Number(height), g = Number.isFinite(Number(gap)) ? Math.max(0, Number(gap)) : 12;
     if (!list.length || !(W > 0) || !(H > 0)) return [];
     const placed = list.every(i => cleanPlan(i.plan));
     const ordered = placed ? list.slice().sort((a, b) => cleanPlan(a.plan).x - cleanPlan(b.plan).x) : list;
-    const totalW = ordered.reduce((n, i) => n + i.w, 0), tallest = Math.max(...ordered.map(i => i.h));
-    const gaps = g * (ordered.length - 1);
-    const scale = Math.min((W - gaps) / totalW, H / tallest);
-    if (!(scale > 0)) return [];
-    const rowW = totalW * scale + gaps;
-    let x = (W - rowW) / 2;
-    return ordered.map(i => {
-      const w = i.w * scale, h = i.h * scale, out = { id: i.id, x, y: (H - h) / 2, w, h };
-      x += w + g;
-      return out;
+    let best = null;
+    for (let rows = 1; rows <= ordered.length; rows++) {
+      const per = Math.ceil(ordered.length / rows);
+      const groups = [];
+      for (let i = 0; i < ordered.length; i += per) groups.push(ordered.slice(i, i + per));
+      const widthScale = Math.min(...groups.map(r => (W - g * (r.length - 1)) / r.reduce((n, i) => n + i.w, 0)));
+      const heightScale = (H - g * (groups.length - 1)) / groups.reduce((n, r) => n + Math.max(...r.map(i => i.h)), 0);
+      const scale = Math.min(widthScale, heightScale);
+      if (scale > 0 && (!best || scale > best.scale + 1e-9)) best = { scale, groups };
+    }
+    if (!best) return [];
+    const { scale, groups } = best;
+    const tall = groups.map(r => Math.max(...r.map(i => i.h)) * scale);
+    let y = (H - (tall.reduce((n, t) => n + t, 0) + g * (groups.length - 1))) / 2;
+    const out = [];
+    groups.forEach((r, k) => {
+      let x = (W - (r.reduce((n, i) => n + i.w * scale, 0) + g * (r.length - 1))) / 2;
+      r.forEach(i => { out.push({ id: i.id, x, y: y + (tall[k] - i.h * scale) / 2, w: i.w * scale, h: i.h * scale }); x += i.w * scale + g; });
+      y += tall[k] + g;
     });
+    return out;
   }
 
   const api = { stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };

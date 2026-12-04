@@ -195,3 +195,11 @@ test('stageLayout draws nothing without screens or room', () => {
   assert.deepStrictEqual(S.stageLayout([], 100, 100), []);
   assert.deepStrictEqual(S.stageLayout([{ id: 'a', w: 10, h: 10 }], 0, 100), []);
 });
+
+test('stageLayout splits four wide screens into two rows when that makes them bigger', () => {
+  const four = ['a', 'b', 'c', 'd'].map(id => ({ id, w: 1920, h: 1080 }));
+  const r = S.stageLayout(four, 800, 400, 10);
+  assert.strictEqual(new Set(r.map(x => Math.round(x.y))).size, 2, 'two rows');
+  assert.ok(r.every(x => x.x >= -1e-9 && x.x + x.w <= 800 + 1e-9 && x.y >= -1e-9 && x.y + x.h <= 400 + 1e-9));
+  assert.ok(r[0].w > 800 / 4, 'bigger than four in a row');
+});
