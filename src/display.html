@@ -35,6 +35,7 @@
            slide and timer, so scripture and slides draw over the picture. */
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+        #test-pattern { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2147483000; pointer-events: none; }
         #clip-layer > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #video-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #video-layer[data-fit="contain"] video { object-fit: contain; }
@@ -332,6 +333,7 @@
     <div id="video-layer" aria-hidden="true"></div>
     <!-- Clips from the Show grid (Background and Motion rows): looping videos or pictures behind the words. -->
     <div id="clip-layer" aria-hidden="true"></div>
+    <canvas id="test-pattern" aria-hidden="true" hidden></canvas>
     <div id="stage">
         <div id="screen-layer"></div>
         <div id="media-layer"></div>
@@ -392,6 +394,7 @@
     <script src="lyric_layout.js"></script>
     <script src="word_split.js"></script>
     <script src="color_utils.js"></script>
+    <script src="test_patterns.js"></script>
     <script src="layer_geometry.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
@@ -1845,6 +1848,26 @@
     // `state` is left as it is; null clears it. Only the Media Bin's own addresses play. Not drawn for NDI / Syphon / DeckLink
     // (capture mode): their snapshots are too slow for moving pictures until the GPU compositor plays clips.
     const clipSlots = {};
+    // A test pattern for this output, drawn at the page's real pixel size over everything; null takes it away.
+    let patternId = null;
+    function drawPattern() {
+        const cv = document.getElementById('test-pattern');
+        if (!cv) return;
+        if (!patternId || !window.KairoTestPatterns) { cv.hidden = true; cv.width = cv.height = 0; return; }
+        const w = window.innerWidth, h = window.innerHeight;
+        cv.width = w; cv.height = h; cv.hidden = false;
+        const g = cv.getContext('2d'), p = window.KairoTestPatterns.plan(patternId, w, h);
+        p.rects.forEach(r => { g.fillStyle = r.fill; g.fillRect(r.x, r.y, r.w, r.h); });
+        p.lines.forEach(l => { g.strokeStyle = l.color; g.lineWidth = l.width; g.beginPath(); g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); g.stroke(); });
+        p.labels.forEach(t => { g.fillStyle = t.color; g.font = `600 ${t.size}px sans-serif`; g.textAlign = t.align; g.textBaseline = 'middle'; g.fillText(t.text, t.x, t.y); });
+    }
+    function applyPattern(id) {
+        const next = window.KairoTestPatterns ? window.KairoTestPatterns.clean(id) : null;
+        if (next === patternId) return;
+        patternId = next;
+        drawPattern();
+    }
+    window.addEventListener('resize', () => { if (patternId) drawPattern(); });
     function applyClips(state) {
         if (CAPTURE || !state || typeof state !== 'object') return;
         const host = document.getElementById('clip-layer');
@@ -2957,6 +2980,7 @@
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
             if (msg.monitors && typeof msg.monitors === 'object') drawStep('monitor-look', () => setMonitorLook(msg.monitors[OUTPUT_KEY] || null));
             if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']));
+            if (msg.patterns && typeof msg.patterns === 'object' && !PREVIEW) drawStep('pattern', () => applyPattern(msg.patterns[OUTPUT_KEY]));
             if (msg.keying && typeof msg.keying === 'object') drawStep('keying', () => applyOutputKeying(msg.keying[OUTPUT_KEY]));
             if (msg.fit && typeof msg.fit === 'object') drawStep('fit', () => applyOutputFit(msg.fit[OUTPUT_KEY]));
             return;

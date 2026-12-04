@@ -56,6 +56,22 @@
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
   }
+  // Test patterns: one per screen, never saved, and taken down when the tab closes so none is left on a live screen.
+  const patternState = {};
+  function sendPatterns() {
+    return fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patterns: patternState }) })
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+      .catch((err) => { kairoLogFailure('show-patterns-failed')(err); window.kairoProblem?.('The test pattern did not reach the screen.', 'show-patterns'); });
+  }
+  function setPattern(id, pattern) {
+    if (pattern) patternState[id] = pattern; else patternState[id] = null;
+    sendPatterns();
+  }
+  function clearPatterns() {
+    if (!Object.values(patternState).some(Boolean)) return;
+    Object.keys(patternState).forEach(k => { patternState[k] = null; });
+    sendPatterns();
+  }
   function fireMidi(id, msgs) {
     const cue = (Array.isArray(settings.midiCues) ? settings.midiCues : []).find(x => x.id === id);
     if (!cue) msgs.push('The MIDI cue this one sends no longer exists.');
@@ -615,6 +631,13 @@
     kind.value = sc.kind;
     kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
     box.append(kind, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')));
+    box.appendChild(el('div', 'ls-title ls-sub', 'Test pattern'));
+    const pat = el('select', 'setting-input'); pat.setAttribute('aria-label', 'Test pattern on this screen');
+    pat.appendChild(new Option('Off', ''));
+    window.KairoTestPatterns.PATTERNS.forEach(p => pat.appendChild(new Option(p.name, p.id)));
+    pat.value = patternState[sc.id] || '';
+    pat.addEventListener('change', () => setPattern(sc.id, pat.value || null));
+    box.append(pat, el('p', 'setting-hint', 'Shown over everything on this screen until you set it back to Off or close Screens.'));
     box.appendChild(el('div', 'ls-title ls-sub', 'What it shows'));
     S().LAYERS.forEach(l => {
       const row = el('label', 'ss-check');
@@ -708,6 +731,7 @@
   function close() {
     if (!overlay) return;
     overlay.remove(); overlay = null;
+    clearPatterns();
     document.getElementById('show-btn')?.classList.remove('active');
     if (!document.getElementById('lights-btn')?.classList.contains('active')) document.querySelector('.main-layout')?.classList.remove('hidden-el');
   }

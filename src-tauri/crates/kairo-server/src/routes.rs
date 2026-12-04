@@ -1028,6 +1028,13 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
         app.hub.broadcast(json!({ "type": "look-update", "clips": clips }));
         return Json(json!({ "ok": true, "outputs": count(clips) })).into_response();
     }
+    // A test pattern per output, drawn by the output page over everything: { "<output>": "grid" | null }.
+    let patterns = &b["patterns"];
+    if patterns.is_object() && look.is_null() && themes.is_null() {
+        app.hub.remember_look_part("patterns", patterns);
+        app.hub.broadcast(json!({ "type": "look-update", "patterns": patterns }));
+        return Json(json!({ "ok": true, "outputs": count(patterns) })).into_response();
+    }
     if keying.is_object() && look.is_null() {
         app.hub.remember_look_part("keying", keying);
         app.hub.broadcast(json!({ "type": "look-update", "keying": keying }));

@@ -321,7 +321,7 @@ DeckLink tiles together.
    a second canvas, not a bigger one.
 3. **The first Windows GPU run is on the church PC, with the old path one switch away** (`KAIRO_GPU_COMPOSITOR=0` today; a
    setting in the Screens tab's Setup mode before the first run, so no one edits an environment variable on a Sunday).
-4. **Starts with 4.1 (test patterns).** Nothing in phase 4 is built yet.
+4. **Starts with 4.1 (test patterns).** 4.1 is built (3 Dec 2026): the output page draws the pattern over everything at its real pixel size (`src/test_patterns.js` geometry, `patterns` look part in `/api/look/apply`, kept by the hub), so display, NDI, Syphon and DeckLink all carry it through page snapshots. Picked per screen in the Screens tab inspector; never saved, cleared when the tab closes. Rest of phase 4 is not built.
 
 Open design point that answer 1 raises, to settle at slice 4.4: a **display** output is a page window, and the compositor does not draw
 into windows yet (its phase 3, "screens as native windows"). Two ways for a display to show a slice of a canvas: the page crops a shared

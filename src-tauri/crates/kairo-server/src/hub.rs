@@ -320,6 +320,16 @@ mod look_cache_tests {
     }
 
     #[test]
+    fn a_test_pattern_is_kept_for_a_window_that_opens_later() {
+        let hub = Hub::new();
+        hub.remember_look_part("patterns", &json!({ "display-1": "grid" }));
+        hub.remember_looks(json!({ "type": "look-update", "themes": { "display-1": {} }, "look": null, "layers": null }));
+        assert_eq!(kept(&hub)["patterns"]["display-1"], "grid");
+        hub.remember_look_part("patterns", &json!({ "display-1": null }));
+        assert!(kept(&hub)["patterns"]["display-1"].is_null(), "taking it down is kept too");
+    }
+
+    #[test]
     fn state_reports_are_kept_per_window_and_bounded() {
         let hub = Hub::new();
         assert!(hub.report_state(json!({ "key": "main", "liveQueue": ["John 3:16"] }), 40));
