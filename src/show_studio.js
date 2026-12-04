@@ -1,4 +1,4 @@
-// KAIRO — the Show tab: a grid of moments (columns) by layers (rows). Firing a column puts its layers up on the
+// KAIRO — the Screens tab: a grid of cues (columns) by layers (rows). Firing a column puts its layers up on the
 // screens, calls its lights look, and the order of service can name it. Rules are in clip_grid_logic.js; the plan is
 // docs/CLIP_GRID_AND_LED_SCREENS.md.
 //
@@ -56,6 +56,20 @@
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
   }
+  function fireMidi(id, msgs) {
+    const cue = (Array.isArray(settings.midiCues) ? settings.midiCues : []).find(x => x.id === id);
+    if (!cue) msgs.push('The MIDI cue this one sends no longer exists.');
+    else if (!settings.midiOutput || !window.KairoMidiOut) msgs.push('MIDI out is not set up: Settings → Integrations.');
+    else window.KairoMidiOut.send(cue);
+  }
+  function fireSound(sound, msgs) {
+    const lane = window.KairoAudioLane;
+    if (!lane) { msgs.push('The audio lane is not available.'); return; }
+    if (sound.do === 'stop') { lane.fadeOut(); return; }
+    const i = lane.tracks.findIndex(t => t.name === sound.track);
+    if (i < 0) msgs.push('The track this cue plays is not in the audio library.');
+    else lane.play(i);
+  }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   function fire(c, layersOnly) {
     if (!c) return;
@@ -68,11 +82,15 @@
       const d = window.KairoVideoDirector;
       const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
       if (!d || !d.isShown()) msgs.push('Turn on Director mode to put the layers on the screens.');
-      else if (!onFile) msgs.push('This moment is not one of your Layouts yet. Turn on “Use these as my Layouts”.');
+      else if (!onFile) msgs.push('This cue is not one of your Layouts yet. Turn on “Use these as my Layouts”.');
       else d.useLayout(c.id);
     }
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
     if (!layersOnly && c.light && window.KairoLighting) window.KairoLighting.go(c.light);
+    // The cue's MIDI and sound go from here whoever fired it (the tab, a segment, OSC, a macro); only the lights are the server's
+    // when a segment starts the cue.
+    if (plan.midiCue) fireMidi(plan.midiCue, msgs);
+    if (plan.sound) fireSound(plan.sound, msgs);
     firedId = c.id;
     note = msgs.join(' ');
     render();
@@ -137,7 +155,7 @@
   const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
   const pickMoment = (id, row) => { colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
 
-  // The left column, as in the Lights workspace: the room's screens first (that is what this tab is for), then the moments.
+  // The left column, as in the Lights workspace: the room's screens first (that is what this tab is for), then the cues.
   function leftColumn() {
     const col$ = el('div', 'ls-col');
     const head = el('div', 'ls-head');
@@ -161,7 +179,7 @@
     col$.appendChild(button('OBS and more: Settings → Outputs', 'ss-link', openOutputs, 'OBS and the rest of the output settings'));
 
     const mh = el('div', 'ls-head ls-sub');
-    mh.append(el('div', 'ls-title', `Moments (${grid.columns.length})`), button('New moment', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; setGrid(next); }, 'Make a new moment'));
+    mh.append(el('div', 'ls-title', `Cues (${grid.columns.length})`), button('New cue', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; setGrid(next); }, 'Make a new cue'));
     col$.appendChild(mh);
     const ml = el('div', 'ls-looks');
     grid.columns.forEach((c, i) => {
@@ -171,7 +189,7 @@
       if (i < 9) row.title = `Alt+${i + 1}, OSC and macros: column-${i + 1}`;
       ml.appendChild(row);
     });
-    if (!grid.columns.length) ml.appendChild(el('p', 'setting-hint', 'A moment is what the screens and lights do together: Worship, Message, Altar call.'));
+    if (!grid.columns.length) ml.appendChild(el('p', 'setting-hint', 'A cue is what the screens, lights, MIDI and sound do together: Worship, Message, Altar call.'));
     col$.appendChild(ml);
 
     const lh = el('div', 'ls-head ls-sub'); lh.appendChild(el('div', 'ls-title', 'Layouts')); col$.appendChild(lh);
@@ -179,7 +197,7 @@
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = mine();
     cb.addEventListener('change', () => useAsLayouts(cb.checked));
     sw.append(cb, el('span', '', 'Use these as my Layouts'));
-    col$.append(sw, el('p', 'setting-hint', mine() ? 'The Director’s Layouts follow the moments, in this order. Alt+1 to 9 load moments 1 to 9.' : 'Off: your Layouts are untouched. Turn on to build moments here.'));
+    col$.append(sw, el('p', 'setting-hint', mine() ? 'The Director’s Layouts follow the cues, in this order. Alt+1 to 9 load cues 1 to 9.' : 'Off: your Layouts are untouched. Turn on to build cues here.'));
     return col$;
   }
 
@@ -208,14 +226,14 @@
   }
 
   // ── Preview and Program ──
-  // Two small screens above the grid: Preview is the moment picked (staged, nothing sent), Program is the moment on the
-  // screens now. Both draw the moment's clips the same way, so what Preview shows is what GO will put up.
+  // Two small screens above the grid: Preview is the cue picked (staged, nothing sent), Program is the cue on the
+  // screens now. Both draw the cue's clips the same way, so what Preview shows is what GO will put up.
   const monCache = {};   // 'preview' | 'program' → { sig, node }: kept so a playing clip does not restart on every redraw
   const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
   function monitor(kind, c) {
     const wrap = el('div', 'ss-mon');
     const head = el('div', 'ss-mon-head');
-    head.append(el('span', 'ls-title', kind === 'preview' ? 'Preview' : 'Program'), el('span', 'ss-dim', c ? c.name : kind === 'preview' ? 'No moment' : 'Nothing live yet'));
+    head.append(el('span', 'ls-title', kind === 'preview' ? 'Preview' : 'Program'), el('span', 'ss-dim', c ? c.name : kind === 'preview' ? 'No cue' : 'Nothing live yet'));
     if (kind === 'preview') {
       const live = !!c && c.id === firedId;
       const go = button(live ? 'Live' : 'Send to Program', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : '');
@@ -267,7 +285,7 @@
     const wrap = el('div', 'ss-grid-wrap');
     if (!grid.columns.length) {
       const none = el('div', 'ls-empty');
-      none.append(el('p', 'setting-hint', 'Make a moment to set what the screens and lights do together.'), button('New moment', 'modal-btn primary', () => { const next = G.newColumn(grid, ''); colId = next.columns[0].id; setGrid(next); }));
+      none.append(el('p', 'setting-hint', 'Make a cue to set what the screens and lights do together.'), button('New cue', 'modal-btn primary', () => { const next = G.newColumn(grid, ''); colId = next.columns[0].id; setGrid(next); }));
       wrap.appendChild(none);
       return wrap;
     }
@@ -275,7 +293,7 @@
     table.style.gridTemplateColumns = `84px repeat(${grid.columns.length}, minmax(120px, 1fr))`;
     table.appendChild(el('div', 'ss-corner'));
     grid.columns.forEach((c, i) => {
-      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => pickMoment(c.id), 'Show this moment in Preview');
+      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => pickMoment(c.id), 'Show this cue in Preview');
       h.append(el('span', 'ss-num', i < 9 ? String(i + 1) : ''), el('span', 'ss-name', c.name));
       table.appendChild(h);
     });
@@ -296,7 +314,7 @@
     const name = G.ROWS.find(r => r.id === row).name;
     box.appendChild(el('div', 'ls-title ls-sub', name));
     const clip = c.cells[row];
-    // Editing the moment that is live changes the screens at once; any other moment waits for its GO.
+    // Editing the cue that is live changes the screens at once; any other cue waits for its GO.
     const set = (v) => {
       setGrid(G.setClip(grid, c.id, row, v));
       if (c.id === firedId && G.CLIP_ROWS.includes(row)) {
@@ -376,13 +394,13 @@
     return box;
   }
 
-  // The settings column, as in the Lights workspace: a bar with the name and Delete, then the moment's settings.
+  // The settings column, as in the Lights workspace: a bar with the name and Delete, then the cue's settings.
   function momentInspector() {
     const box = el('div', 'ls-props');
     const c = col();
-    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a moment to set what it does.')); return box; }
+    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a cue to set what it does.')); return box; }
     const bar = el('div', 'ls-bar');
-    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Moment name');
+    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Cue name');
     name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { name: n }) : x)) })); persist(); render(); } });
     bar.append(name, button(confirmDelete ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => {
       if (!confirmDelete) { confirmDelete = true; render(); return; }
@@ -401,9 +419,41 @@
       sel.addEventListener('change', () => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { light: sel.value || null }) : x)) })); persist(); render(); });
       box.appendChild(sel);
     }
+    const edit = (change) => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, change) : x)) })); persist(); render(); };
+    box.appendChild(el('div', 'ls-title ls-sub', 'MIDI'));
+    const midiList = Array.isArray(settings.midiCues) ? settings.midiCues : [];
+    if (settings.midiOutput && midiList.length) {
+      const m = el('select', 'setting-input'); m.setAttribute('aria-label', 'MIDI cue');
+      m.appendChild(new Option('None', ''));
+      midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
+      if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
+      m.value = c.midiCue || '';
+      m.addEventListener('change', () => edit({ midiCue: m.value || null }));
+      box.appendChild(m);
+    } else box.appendChild(el('p', 'setting-hint', 'Set up MIDI out and its cues under Settings → Integrations, then pick one here.'));
+    box.appendChild(el('div', 'ls-title ls-sub', 'Sound'));
+    const lane = window.KairoAudioLane;
+    const act = el('select', 'setting-input'); act.setAttribute('aria-label', 'Sound');
+    [['', 'No change'], ['play', 'Play a track'], ['stop', 'Fade the music out']].forEach(([v, l]) => act.appendChild(new Option(l, v)));
+    act.value = c.sound ? c.sound.do : '';
+    act.addEventListener('change', () => {
+      if (act.value === 'stop') edit({ sound: { do: 'stop' } });
+      else if (act.value === 'play') { const first = lane && lane.tracks[0]; edit({ sound: first ? { do: 'play', track: first.name } : null }); }
+      else edit({ sound: null });
+    });
+    box.appendChild(act);
+    if (c.sound && c.sound.do === 'play' && lane) {
+      const t = el('select', 'setting-input'); t.setAttribute('aria-label', 'Track');
+      lane.tracks.forEach(x => t.appendChild(new Option(x.label || x.name, x.name)));
+      if (!lane.tracks.some(x => x.name === c.sound.track)) t.appendChild(new Option('Missing track', c.sound.track));
+      t.value = c.sound.track;
+      t.addEventListener('change', () => edit({ sound: { do: 'play', track: t.value } }));
+      box.appendChild(t);
+    }
+    if (!lane || !lane.tracks.length) box.appendChild(el('p', 'setting-hint', 'Add music in the audio lane (Media tab), then pick a track here.'));
     box.appendChild(startsWith(c));
     if (cellRow) box.appendChild(cellEditor(c, cellRow));
-    else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this moment does on that layer.'));
+    else box.appendChild(el('p', 'setting-hint ls-sub', 'Pick a cell in the grid to set what this cue does on that layer.'));
     return box;
   }
 
@@ -451,8 +501,8 @@
   }
   const inspector = () => (focus === 'screen' && screen() ? screenInspector() : momentInspector());
 
-  // Order of service: tick a segment and this moment comes up when that segment starts (the server does it, so Next and
-  // Auto-Start do too). A segment starts one moment.
+  // Order of service: tick a segment and this cue comes up when that segment starts (the server does it, so Next and
+  // Auto-Start do too). A segment starts one cue.
   function startsWith(c) {
     const box = el('div', 'ss-edit');
     const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -467,7 +517,7 @@
         try {
           const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ column: seg.column }) });
           if (!r.ok) throw new Error(String(r.status));
-        } catch (err) { seg.column = was; kairoLogFailure('segment-column-save-failed')(err); window.kairoProblem?.('The segment’s moment wasn’t saved.', 'show-segment'); }
+        } catch (err) { seg.column = was; kairoLogFailure('segment-column-save-failed')(err); window.kairoProblem?.('The segment’s cue wasn’t saved.', 'show-segment'); }
         render();
       });
       const other = seg.column && seg.column !== c.id ? (grid.columns.find(x => x.id === seg.column) || {}).name : '';
@@ -478,7 +528,7 @@
     return box;
   }
 
-  // The dock over the bottom of the grid, the same as the Lights workspace's: the moment GO fires, Blackout and the master level.
+  // The dock over the bottom of the grid, the same as the Lights workspace's: the cue GO fires, Blackout and the master level.
   function dock() {
     const Lt = window.KairoLighting;
     const hasLights = !!(lights() && (lights().fixtures || []).length);
@@ -486,15 +536,15 @@
     const bar = el('div', 'ls-livebar');
     const c = col();
     const live = !!c && c.id === firedId;
-    const go = button('GO', 'ls-go' + (live ? ' on' : ''), () => fire(c), c ? `Send “${c.name}” to Program` : 'Make a moment first');
+    const go = button('GO', 'ls-go' + (live ? ' on' : ''), () => fire(c), c ? `Send “${c.name}” to Program` : 'Make a cue first');
     go.disabled = !c;
     const pick = el('label', 'ls-pick');
-    const dd = el('select', 'setting-input'); dd.setAttribute('aria-label', 'Moment');
+    const dd = el('select', 'setting-input'); dd.setAttribute('aria-label', 'Cue');
     grid.columns.forEach(x => dd.appendChild(new Option(x.name + (x.id === firedId ? '  ·  live' : ''), x.id)));
-    if (!grid.columns.length) dd.appendChild(new Option('No moment yet', ''));
+    if (!grid.columns.length) dd.appendChild(new Option('No cue yet', ''));
     dd.value = c ? c.id : '';
     dd.disabled = !grid.columns.length;
-    dd.title = 'The moment GO fires';
+    dd.title = 'The cue GO fires';
     dd.addEventListener('change', () => pickMoment(dd.value));
     pick.append(dd);
     const left = el('div', 'ls-dock-side'); left.appendChild(pick);
@@ -522,7 +572,7 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const inner = el('div', 'ls-center-in');
-    inner.append(monitors(), screenStack(), el('div', 'ls-title', 'Moments'), gridView());
+    inner.append(monitors(), screenStack(), el('div', 'ls-title', 'Cues'), gridView());
     center.append(inner, dock());
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);

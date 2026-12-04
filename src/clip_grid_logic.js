@@ -1,7 +1,7 @@
 // KAIRO — the clip grid's rules, with no page in them so they can be tested in Node.
 //
-// A grid is columns (a moment in the service) by rows (a layer). A cell is a clip. Firing a column puts each
-// layer's clip up, calls the column's lights look and sends its MIDI; an empty cell leaves that layer as it was.
+// A grid is columns (a cue: a moment in the service) by rows (a layer). A cell is a clip. Firing a column puts each
+// layer's clip up, calls the column's lights look, sends its MIDI cue and starts or stops its sound; an empty cell leaves that layer as it was.
 // The saved Director Layouts (settings.directorLooks) convert to columns without losing anything, and a column
 // converts back to a Layout so the existing Director can still load it while both exist.
 // See docs/CLIP_GRID_AND_LED_SCREENS.md.
@@ -56,6 +56,14 @@
     return null;
   }
 
+  // A cue's sound: play a named track from the audio lane, or fade the music out. Nothing = leave the music as it is.
+  function cleanSound(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.do === 'stop') return { do: 'stop' };
+    if (raw.do === 'play' && typeof raw.track === 'string' && raw.track && raw.track.length <= 200) return { do: 'play', track: raw.track };
+    return null;
+  }
+
   // Anything stored (or nothing) → a grid that is safe to draw and fire.
   function normalize(raw) {
     const g = raw && typeof raw === 'object' ? raw : {};
@@ -67,7 +75,7 @@
       seen.add(id);
       const cells = {};
       ROW_IDS.forEach(r => { const clip = cleanClip(r, c.cells && c.cells[r]); if (clip) cells[r] = clip; });
-      columns.push({ id, name: tidy(c.name, 'Moment'), themeId: str(c.themeId), light: str(c.light), midi: c.midi && typeof c.midi === 'object' ? c.midi : null, cells });
+      columns.push({ id, name: tidy(c.name, 'Cue'), themeId: str(c.themeId), light: str(c.light), midiCue: str(c.midiCue), sound: cleanSound(c.sound), cells });
     });
     const screens = [MAIN_SCREEN];
     (Array.isArray(g.screens) ? g.screens : []).forEach(s => {
@@ -85,7 +93,7 @@
     WORD_LAYERS.forEach(k => { layers[k] = !(l.layers && l.layers[k] === false); });
     cells.words = { kind: 'words', layers };
     if (Array.isArray(l.overlays)) cells.overlay = { kind: 'overlays', ids: l.overlays.filter(x => typeof x === 'string') };
-    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midi: null, cells };
+    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midiCue: null, sound: null, cells };
   }
   const fromLayouts = (layouts) => normalize({ columns: (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l === 'object').map(columnFromLayout) });
 
@@ -110,7 +118,7 @@
 
   // Firing a whole column: the Layout-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
   function columnPlan(column) {
-    const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midi: column.midi || null, skipped: [] };
+    const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midiCue: column.midiCue || null, sound: column.sound || null, skipped: [] };
     ROW_IDS.forEach(row => {
       const clip = column.cells[row];
       if (!clip) return;
@@ -150,7 +158,7 @@
   // Adding things by hand.
   function newColumn(grid, name) {
     if (grid.columns.length >= MAX_COLUMNS) return grid;
-    return normalize(Object.assign({}, grid, { columns: grid.columns.concat([{ id: uid('col'), name: tidy(name, 'Moment ' + (grid.columns.length + 1)), cells: {} }]) }));
+    return normalize(Object.assign({}, grid, { columns: grid.columns.concat([{ id: uid('col'), name: tidy(name, 'Cue ' + (grid.columns.length + 1)), cells: {} }]) }));
   }
   function setClip(grid, columnId, row, clip) {
     if (!ROW_IDS.includes(row)) return grid;
@@ -166,7 +174,7 @@
   }
   const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { cleanSound, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

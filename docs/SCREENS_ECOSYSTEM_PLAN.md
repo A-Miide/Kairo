@@ -1,6 +1,6 @@
 # Screens: gap analysis and plan
 
-Status (3 Dec 2026): **plan approved; phase 1 and phase 2 (screens tab with editing) built, the rest not.** See "Phase 1: what is built" and "Phase 2: what is built". It replaces the "Where it
+Status (3 Dec 2026): **plan approved; phases 1 and 2 built; phase 3 slice 1 (cues send MIDI and sound) built, the rest of phase 3 and later phases not.** See "Phase 1: what is built" and "Phase 2: what is built". It replaces the "Where it
 lives" and "Order of work" parts of `docs/CLIP_GRID_AND_LED_SCREENS.md`; that doc stays as the record of what was built.
 
 ## The goal
@@ -152,6 +152,24 @@ and 5 need real hardware and a second PC.
   `screens_logic.test.js`; the first version said "All layers" where the app really sent five of seven.
 - **Not built yet in phase 2:** Live and Setup modes; the editor split into the three questions (it is still the Outputs editor
   under them); a to-scale canvas and slices; the screen cards showing the real picture; the "screens look" grid (phase 3).
+
+### Phase 3, slice 1: what is built
+
+- **A moment is now a cue**, and the word changed everywhere in the tab (list, grid, dock, messages). Saved moments keep their ids,
+  names, clips and segment links; nothing was migrated away.
+- **A cue carries MIDI and sound.** MIDI: one of the MIDI out cues from Settings → Integrations (the old unused `midi` field is
+  gone from the model). Sound: play a named track from the audio lane, or fade the music out, or no change. Both are picked in
+  the cue's right panel, with hints when MIDI out or the audio library is not set up.
+- **One way to fire.** GO, a segment starting the cue, OSC `column-N`, macros and Alt+N all go through the same function, so all of
+  them now send the cue's MIDI and sound. When a segment starts a cue the server still calls the lights; the page sends the MIDI and
+  the sound (sound plays in the page, so it cannot move to the server).
+- Checked in the browser: the cue's MIDI and sound were chosen in the tab, GO fired both with a real click, and OSC-style `fireAt`
+  fired both too, plus "fade the music out". MIDI send and the track player were stubbed to record calls (no MIDI port or music files
+  here), so a real port and real tracks are untested.
+- **Still to do in phase 3:** per-screen looks (which layers each screen shows for a cue, as a grid of cues by screens; today a cue
+  puts the same layers on every screen); cues called by name instead of position (OSC, MIDI notes with learn, macros); a
+  next-segment action; the cue's MIDI sent from the server when no page is open; Alt+N and the Director's Layouts calling the cue's
+  lights; retiring Layouts after a real service.
 
 ### What happens to what was built this week
 

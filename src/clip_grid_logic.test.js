@@ -31,7 +31,8 @@ test('an empty cell leaves its layer as it was: a column with no clips changes n
   const plan = G.columnPlan(col);
   assert.deepEqual(plan.patch, { layers: {} });
   assert.equal(plan.light, null);
-  assert.equal(plan.midi, null);
+  assert.equal(plan.midiCue, null);
+  assert.equal(plan.sound, null);
   assert.deepEqual(plan.skipped, []);
 });
 
@@ -45,18 +46,20 @@ test('taking a clip out of a cell makes it empty again', () => {
   assert.equal(G.setClip(grid, id, 'nonsense', { kind: 'off' }), grid);
 });
 
-test('a column fires its layers, its lights look and its MIDI together', () => {
+test('a cue fires its layers, its lights look, its MIDI cue and its sound together', () => {
   let grid = G.newColumn(G.normalize(null), 'Worship');
   const id = grid.columns[0].id;
   grid = G.setClip(grid, id, 'background', { kind: 'input', videoId: 'cam-1' });
   grid = G.setClip(grid, id, 'words', { kind: 'words', layers: { bible: false, slide: true, media: true, timer: true } });
   grid.columns[0].light = 'mood-worship';
-  grid.columns[0].midi = { note: 60 };
+  grid.columns[0].midiCue = 'midi-abc';
+  grid.columns[0].sound = { do: 'play', track: 'walk-in.mp3' };
   const plan = G.columnPlan(grid.columns[0]);
   assert.equal(plan.patch.videoId, 'cam-1');
   assert.deepEqual(plan.patch.layers, { video: true, bible: false, slide: true, media: true, timer: true });
   assert.equal(plan.light, 'mood-worship');
-  assert.deepEqual(plan.midi, { note: 60 });
+  assert.equal(plan.midiCue, 'midi-abc');
+  assert.deepEqual(plan.sound, { do: 'play', track: 'walk-in.mp3' });
 });
 
 test('a video or picture clip keeps its opacity, blend, speed and loop, kept inside their limits', () => {
@@ -163,4 +166,32 @@ test('while the grid is the master the Layouts are its columns in order, so Layo
   assert.equal(out[0].layers.bible, false);
   assert.equal(out[1].layers.video, false);
   assert.deepEqual(out[1], { id: 'b', name: 'b', videoId: null, layers: { bible: false, slide: true, media: true, timer: true, video: false }, overlays: null, themeId: null });
+});
+
+test('a cue keeps its MIDI cue id and its sound; anything else is dropped', () => {
+  const grid = G.normalize({ columns: [
+    { id: 'a', name: 'Worship', midiCue: 'midi-1', sound: { do: 'play', track: 'song.mp3' } },
+    { id: 'b', name: 'Prayer', midiCue: 5, sound: { do: 'stop', track: 'ignored' } },
+    { id: 'c', name: 'Altar', midiCue: '', sound: { do: 'play' } },
+    { id: 'd', name: 'Old', midi: { note: 60 }, sound: 'loud' },
+  ] });
+  assert.equal(grid.columns[0].midiCue, 'midi-1');
+  assert.deepEqual(grid.columns[0].sound, { do: 'play', track: 'song.mp3' });
+  assert.equal(grid.columns[1].midiCue, null);
+  assert.deepEqual(grid.columns[1].sound, { do: 'stop' });
+  assert.equal(grid.columns[2].midiCue, null);
+  assert.equal(grid.columns[2].sound, null);        // a play with no track is nothing
+  assert.equal(grid.columns[3].midiCue, null);      // the old unused field is not carried
+  assert.equal(grid.columns[3].sound, null);
+});
+
+test('a Layout converted to a cue has no MIDI and no sound, and the round trip still holds', () => {
+  const g = G.fromLayouts([{ id: 'l1', name: 'Worship', videoId: null, layers: { video: true }, overlays: null, themeId: null }]);
+  assert.equal(g.columns[0].midiCue, null);
+  assert.equal(g.columns[0].sound, null);
+  assert.equal(G.toLayout(g.columns[0]).id, 'l1');
+});
+
+test('a new cue is named Cue and its number', () => {
+  assert.equal(G.newColumn(G.normalize(null), '').columns[0].name, 'Cue 1');
 });
