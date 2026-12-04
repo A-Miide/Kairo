@@ -245,9 +245,45 @@ pub fn map_fn(m: Msg, channel: u8, note_for: impl Fn(MapFn) -> Option<u8>) -> Op
     MapFn::ALL.into_iter().find(|f| note_for(*f) == Some(note)).map(|f| (f, velocity))
 }
 
+/// A cue that starts from a MIDI note: `channel` 0 hears any channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CueNote {
+    pub channel: u8,
+    pub note: u8,
+    pub cue: String,
+}
+
+/// The cue a message starts: a note on with velocity (a velocity 0 is the note being released) that a cue listens for.
+/// The first cue listed wins when two share a note.
+pub fn cue_for<'a>(m: Msg, cues: &'a [CueNote]) -> Option<&'a str> {
+    let Msg::NoteOn { channel, note, velocity } = m else { return None };
+    if velocity == 0 {
+        return None;
+    }
+    cues.iter().find(|c| c.note == note && on_channel(channel, c.channel)).map(|c| c.cue.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_starts_the_cue_that_listens_for_it() {
+        let cues = vec![
+            CueNote { channel: 3, note: 60, cue: "worship".into() },
+            CueNote { channel: 0, note: 61, cue: "prayer".into() },
+            CueNote { channel: 0, note: 60, cue: "second".into() },
+        ];
+        assert_eq!(cue_for(Msg::NoteOn { channel: 3, note: 60, velocity: 90 }, &cues), Some("worship"));
+        // another channel: only the cue that hears any channel
+        assert_eq!(cue_for(Msg::NoteOn { channel: 1, note: 60, velocity: 90 }, &cues), Some("second"));
+        assert_eq!(cue_for(Msg::NoteOn { channel: 9, note: 61, velocity: 1 }, &cues), Some("prayer"));
+        // a release, another note, or another kind of message starts nothing
+        assert_eq!(cue_for(Msg::NoteOn { channel: 3, note: 60, velocity: 0 }, &cues), None);
+        assert_eq!(cue_for(Msg::NoteOn { channel: 3, note: 62, velocity: 90 }, &cues), None);
+        assert_eq!(cue_for(Msg::Program { channel: 3, number: 60 }, &cues), None);
+        assert_eq!(cue_for(Msg::Clock, &cues), None);
+    }
 
     fn names() -> Vec<String> {
         DEFAULT_SECTIONS.iter().map(|s| s.to_string()).collect()

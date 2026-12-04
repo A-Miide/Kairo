@@ -194,7 +194,20 @@ and 5 need real hardware and a second PC.
   breaks the steps that call it by the old name; they say so when they run.
 - Settings → Integrations lists every cue's address next to the fixed ones.
 - `column-1` to `column-9` and Alt+1 to 9 still call cues by position.
-- Not yet: MIDI notes with learn, next-segment action, server-side MIDI when no page is open.
+- Not yet: next-segment action, server-side MIDI when no page is open.
+
+### Phase 3, slice 4: what is built (a MIDI note starts a cue)
+
+- A cue can listen for one MIDI note (`midiTrigger`: channel 0 for any, or 1 to 16; note 0 to 127). The server (`midi.rs`) matches a
+  note-on with velocity against every cue's note and tells the page to fire that cue, lights included. A release (velocity 0)
+  starts nothing. A cue's note wins over the note map and section markers. Two cues on one note: the first in the list answers,
+  and the cue settings say so.
+- **Learn:** the button in the cue settings asks the server to listen for 30 seconds, then takes the next note played (the server
+  keeps the last note heard, which the page reads from the MIDI status). No input plugged in, or no note: it says which.
+- Kairo only opens the MIDI input while something needs it: a cue with a note, the note map, markers, a mapped fader, or a Learn.
+- Checked: the matching rule (Rust tests), the saved note and the Learn flow on screen with a stand-in server answer. Not checked:
+  a real MIDI device and the rebuilt server running together.
+- Not yet: next-segment action, server-side MIDI send when no page is open, Alt+N calling a cue's lights.
 
 ### What happens to what was built this week
 

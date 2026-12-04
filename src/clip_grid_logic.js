@@ -64,6 +64,17 @@
     return null;
   }
 
+  // The MIDI note that starts a cue: channel 0 hears any channel, 1 to 16 one channel; note 0 to 127.
+  function cleanTrigger(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const note = raw.note, channel = raw.channel === undefined ? 0 : raw.channel;
+    if (!Number.isInteger(note) || note < 0 || note > 127 || !Number.isInteger(channel) || channel < 0 || channel > 16) return null;
+    return { channel, note };
+  }
+  const triggerText = (t) => (t ? `Note ${t.note}, ${t.channel ? 'channel ' + t.channel : 'any channel'}` : '');
+  // Another cue that listens for the same note on an overlapping channel (the first in the list answers).
+  const triggerClash = (grid, c) => (c.midiTrigger ? grid.columns.find(x => x.id !== c.id && x.midiTrigger && x.midiTrigger.note === c.midiTrigger.note && (!x.midiTrigger.channel || !c.midiTrigger.channel || x.midiTrigger.channel === c.midiTrigger.channel)) || null : null);
+
   // What a cue says about single screens: for each screen id, the layers it switches on or off when the cue fires.
   // A screen that is not named, or a layer that is not set, is left as it is (the same rule an empty cell follows).
   const SCREEN_LAYERS = ['bible', 'slide', 'timer', 'media', 'overlay', 'message', 'video'];
@@ -91,7 +102,7 @@
       seen.add(id);
       const cells = {};
       ROW_IDS.forEach(r => { const clip = cleanClip(r, c.cells && c.cells[r]); if (clip) cells[r] = clip; });
-      columns.push({ id, name: tidy(c.name, 'Cue'), themeId: str(c.themeId), light: str(c.light), midiCue: str(c.midiCue), sound: cleanSound(c.sound), screens: cleanScreens(c.screens), cells });
+      columns.push({ id, name: tidy(c.name, 'Cue'), themeId: str(c.themeId), light: str(c.light), midiCue: str(c.midiCue), sound: cleanSound(c.sound), screens: cleanScreens(c.screens), midiTrigger: cleanTrigger(c.midiTrigger), cells });
     });
     const screens = [MAIN_SCREEN];
     (Array.isArray(g.screens) ? g.screens : []).forEach(s => {
@@ -109,7 +120,7 @@
     WORD_LAYERS.forEach(k => { layers[k] = !(l.layers && l.layers[k] === false); });
     cells.words = { kind: 'words', layers };
     if (Array.isArray(l.overlays)) cells.overlay = { kind: 'overlays', ids: l.overlays.filter(x => typeof x === 'string') };
-    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midiCue: null, sound: null, screens: {}, cells };
+    return { id: l.id, name: l.name, themeId: str(l.themeId), light: null, midiCue: null, sound: null, screens: {}, midiTrigger: null, cells };
   }
   const fromLayouts = (layouts) => normalize({ columns: (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l === 'object').map(columnFromLayout) });
 
@@ -202,7 +213,7 @@
   }
   const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { cueSlug, cueBySlug, cueActions, cleanSound, cleanScreens, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { cleanTrigger, triggerText, triggerClash, cueSlug, cueBySlug, cueActions, cleanSound, cleanScreens, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

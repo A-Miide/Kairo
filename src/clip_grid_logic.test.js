@@ -221,3 +221,26 @@ test('a cue answers to its name as a slug; the first of two like names wins; emp
   assert.equal(G.cueBySlug(grid, ''), null);
   assert.deepEqual(G.cueActions(grid), [{ id: 'cue-worship', label: 'Cue: Worship' }, { id: 'cue-prayer', label: 'Cue: Prayer' }]);
 });
+
+test('a cue keeps the MIDI note that starts it; a bad note or channel is dropped; clashes are found', () => {
+  const grid = G.normalize({ columns: [
+    { id: 'a', name: 'Worship', midiTrigger: { channel: 3, note: 60 } },
+    { id: 'b', name: 'Prayer', midiTrigger: { note: 60 } },
+    { id: 'c', name: 'Altar', midiTrigger: { channel: 1, note: 200 } },
+    { id: 'd', name: 'Old', midiTrigger: { channel: 17, note: 5 } },
+    { id: 'e', name: 'Odd', midiTrigger: 'C4' },
+    { id: 'f', name: 'Other channel', midiTrigger: { channel: 4, note: 60 } },
+  ] });
+  assert.deepEqual(grid.columns[0].midiTrigger, { channel: 3, note: 60 });
+  assert.deepEqual(grid.columns[1].midiTrigger, { channel: 0, note: 60 });   // no channel = any channel
+  assert.equal(grid.columns[2].midiTrigger, null);
+  assert.equal(grid.columns[3].midiTrigger, null);
+  assert.equal(grid.columns[4].midiTrigger, null);
+  assert.equal(G.triggerText(grid.columns[0].midiTrigger), 'Note 60, channel 3');
+  assert.equal(G.triggerText(grid.columns[1].midiTrigger), 'Note 60, any channel');
+  assert.equal(G.triggerText(null), '');
+  assert.equal(G.triggerClash(grid, grid.columns[0]).id, 'b');     // 'b' hears any channel, so it overlaps
+  assert.equal(G.triggerClash(grid, grid.columns[5]).id, 'b');
+  assert.equal(G.triggerClash(G.normalize({ columns: [grid.columns[0], grid.columns[5]] }), grid.columns[0]), null);   // channels 3 and 4 do not overlap
+  assert.equal(G.fromLayouts([{ id: 'l1', name: 'x', layers: {} }]).columns[0].midiTrigger, null);
+});

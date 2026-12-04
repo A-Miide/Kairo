@@ -476,6 +476,50 @@
     return box;
   }
 
+  // Learn: the next MIDI note played becomes the cue's trigger. The server listens for half a minute after the ask and keeps the
+  // last note it heard; this watches for a newer one.
+  let learning = null;   // the cue id being learned, or null
+  let learnTimer = null;
+  function stopLearning(say) { clearInterval(learnTimer); learnTimer = null; learning = null; if (say !== undefined) note = say; render(); }
+  async function learnNote(c) {
+    stopLearning();
+    const get = async () => (await fetch(`${SERVER}/api/midi/status`)).json();
+    try {
+      const before = await get();
+      const start = before.lastNote ? before.lastNote.count : 0;
+      const r = await fetch(`${SERVER}/api/midi/learn-note`, { method: 'POST' });
+      if (!r.ok) throw new Error(String(r.status));
+      learning = c.id; note = ''; render();
+      const began = Date.now();
+      learnTimer = setInterval(async () => {
+        try {
+          const s = await get();
+          if (s.lastNote && s.lastNote.count > start) {
+            clearInterval(learnTimer); learnTimer = null; learning = null;
+            grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { midiTrigger: { channel: s.lastNote.channel, note: s.lastNote.note } }) : x)) }));
+            persist(); note = ''; render();
+          } else if (Date.now() - began > 30000) stopLearning(s.inputs && s.inputs.length ? 'No note arrived. Press Learn and play it again.' : 'No MIDI input found. Plug it in, then press Learn.');
+        } catch (err) { kairoLogFailure('show-learn-failed')(err); stopLearning('Could not reach the MIDI input.'); }
+      }, 400);
+    } catch (err) { kairoLogFailure('show-learn-failed')(err); window.kairoProblem?.('Learning a MIDI note did not start.', 'show-learn'); }
+  }
+  function triggerRow(c, edit) {
+    const wrap = el('div', 'ss-trigger');
+    wrap.appendChild(el('div', 'ls-title ls-sub', 'Starts from a MIDI note'));
+    const row = el('div', 'ls-row');
+    const on = learning === c.id;
+    row.append(
+      el('span', 'ss-dim', on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'None'),
+      button(on ? 'Cancel' : 'Learn', 'modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it'),
+    );
+    if (c.midiTrigger && !on) row.appendChild(button('Clear', 'ss-link', () => edit({ midiTrigger: null })));
+    wrap.appendChild(row);
+    const clash = G.triggerClash(grid, c);
+    if (clash) wrap.appendChild(el('p', 'setting-hint ss-warn', `“${clash.name}” listens for this note too. The first cue in the list answers.`));
+    wrap.appendChild(el('p', 'setting-hint', 'Needs Kairo to hear your MIDI device: it listens while a cue has a note.'));
+    return wrap;
+  }
+
   // The settings column, as in the Lights workspace: a bar with the name and Delete, then the cue's settings.
   function momentInspector() {
     const box = el('div', 'ls-props');
@@ -513,6 +557,7 @@
       m.addEventListener('change', () => edit({ midiCue: m.value || null }));
       box.appendChild(m);
     } else box.appendChild(el('p', 'setting-hint', 'Set up MIDI out and its cues under Settings → Integrations, then pick one here.'));
+    box.appendChild(triggerRow(c, edit));
     box.appendChild(el('div', 'ls-title ls-sub', 'Sound'));
     const lane = window.KairoAudioLane;
     const act = el('select', 'setting-input'); act.setAttribute('aria-label', 'Sound');

@@ -32,6 +32,10 @@ struct Config {
     source: String,
     /// Lighting faders are mapped, or one is being learned.
     faders: bool,
+    /// Cues that start from a note (`midiTrigger` on a cue in the Screens grid).
+    cues: Vec<midi_rules::CueNote>,
+    /// A cue's note is being learned (the Screens tab asked in the last half minute).
+    learning: bool,
 }
 
 impl Config {
@@ -62,7 +66,37 @@ async fn config(app: &Shared) -> Config {
         map_notes: notes,
         source: s.str("midiSource").await.unwrap_or_default(),
         faders: crate::lighting::wants_midi(),
+        cues: cue_notes(s.get("clipGrid").await.as_ref()),
+        learning: learning_note(),
     }
+}
+
+/// The notes cues listen for: each cue's `midiTrigger` { channel 0 to 16, note 0 to 127 }. Anything else is left out.
+fn cue_notes(grid: Option<&Value>) -> Vec<midi_rules::CueNote> {
+    let Some(cols) = grid.and_then(|g| g.get("columns")).and_then(|c| c.as_array()) else { return Vec::new() };
+    cols.iter()
+        .filter_map(|c| {
+            let id = c.get("id")?.as_str().filter(|s| !s.is_empty() && s.len() <= 80)?;
+            let t = c.get("midiTrigger")?;
+            let note = t.get("note")?.as_u64().filter(|n| *n <= 127)? as u8;
+            let channel = t.get("channel")?.as_u64().filter(|n| *n <= 16)? as u8;
+            Some(midi_rules::CueNote { channel, note, cue: id.to_string() })
+        })
+        .collect()
+}
+
+/// While a cue's note is being learned the input is open whatever else is on; it times out so a forgotten Learn does not keep it open.
+static LEARN_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+const LEARN_FOR: Duration = Duration::from_secs(30);
+
+fn learning_note() -> bool {
+    crate::util::lock(&LEARN_UNTIL).is_some_and(|t| t > Instant::now())
+}
+
+/// The Screens tab's Learn button: listen for the next note for half a minute. Its answer is `lastNote` in `status()`.
+pub fn learn_note() {
+    *crate::util::lock(&LEARN_UNTIL) = Some(Instant::now() + LEARN_FOR);
+    wake();
 }
 
 #[derive(Default)]
@@ -72,6 +106,9 @@ struct State {
     inputs: Vec<String>,
     /// The last message acted on: "Chorus (note 6, channel 16)".
     last: Option<String>,
+    /// The last note played (channel, note) and how many there have been, so the page can see a new one.
+    last_note: Option<(u8, u8)>,
+    note_count: u64,
     error: Option<String>,
 }
 
@@ -94,7 +131,7 @@ pub fn bpm() -> Option<f64> {
 
 pub fn status() -> Value {
     let now = secs();
-    with_state(|s| json!({ "inputs": s.inputs, "last": s.last, "error": s.error, "bpm": s.clock.bpm(now) }))
+    with_state(|s| json!({ "inputs": s.inputs, "last": s.last, "error": s.error, "bpm": s.clock.bpm(now), "lastNote": s.last_note.map(|(channel, note)| json!({ "channel": channel, "note": note, "count": s.note_count })) }))
 }
 
 /// On macOS the list of MIDI devices only changes for this program on the run loop where its first
@@ -157,6 +194,18 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
         _ => String::new(),
     };
     let cfg = crate::util::lock(cfg).clone();
+    if let Msg::NoteOn { channel, note, velocity } = m {
+        if velocity > 0 {
+            with_state(|s| { s.last_note = Some((channel, note)); s.note_count += 1; });
+        }
+    }
+    // A note a cue listens for starts that cue, whatever the other settings do with it.
+    if let Some(cue) = midi_rules::cue_for(m, &cfg.cues) {
+        crate::routes::write_debug_global("server:midi-cue", json!({ "cue": cue, "input": input, "message": what }));
+        with_state(|s| s.last = Some(format!("Cue ({what})")));
+        app.hub.broadcast(json!({ "type": "cue-call", "id": cue }));
+        return;
+    }
     if cfg.sections {
         if let Some(mark) = midi_rules::marker(m, cfg.section_channel, &cfg.section_names) {
             let name = match &mark {
@@ -188,7 +237,7 @@ pub async fn run(app: Shared) {
     loop {
         let want = config(&app).await;
         *crate::util::lock(&cfg) = want.clone();
-        let on = want.sections || want.map || want.faders;
+        let on = want.sections || want.map || want.faders || !want.cues.is_empty() || want.learning;
         let found = if on { tokio::task::spawn_blocking(ports).await.unwrap_or_default() } else { Vec::new() };
         let wanted: Vec<(String, String)> = found.into_iter().filter(|(_, name)| want.source.is_empty() || *name == want.source).collect();
         // Inputs gone, or no longer wanted.
