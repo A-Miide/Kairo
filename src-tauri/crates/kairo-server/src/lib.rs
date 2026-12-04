@@ -66,6 +66,7 @@ mod spoken;
 mod video;
 mod ndi_runtime;
 mod lighting;
+mod mood;
 mod lighting_discovery;
 mod lighting_library;
 mod lighting_usb;
@@ -321,7 +322,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
+    let router = routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(mood::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(&app)).merge(mcp::ui_router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

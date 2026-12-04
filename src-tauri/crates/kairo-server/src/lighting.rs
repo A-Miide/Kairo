@@ -293,6 +293,11 @@ pub fn screen_live(look: &Value) {
     }
 }
 
+/// The lights that follow the screen ease to this colour (a mood another PC sent).
+pub fn follow(color: [u8; 3]) {
+    with_engine(|e| e.set_follow_color(Some(color)));
+}
+
 /// Where a slide's words go and what is sent, or nothing: not in Practice (sending off), not with the
 /// option off, not for a slide with no words.
 fn text_to_send(cfg: &Config, slide: &Value) -> Option<(std::net::SocketAddrV4, Vec<u8>)> {

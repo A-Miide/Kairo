@@ -821,6 +821,7 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
     }
     app.hub.broadcast(slide_message(&verse, &look, &next, epoch_ms()));
     crate::lighting::screen_live(&look);
+    crate::mood::from_look(&app, &look);
     crate::lighting::slide_text(&verse).await;
     "sent"
 }
@@ -1034,6 +1035,13 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
         app.hub.remember_look_part("patterns", patterns);
         app.hub.broadcast(json!({ "type": "look-update", "patterns": patterns }));
         return Json(json!({ "ok": true, "outputs": count(patterns) })).into_response();
+    }
+    // How far each output follows the room's mood (0 to 100): { "<output>": 60 }.
+    let mood_follow = &b["moodFollow"];
+    if mood_follow.is_object() && look.is_null() && themes.is_null() {
+        app.hub.remember_look_part("moodFollow", mood_follow);
+        app.hub.broadcast(json!({ "type": "look-update", "moodFollow": mood_follow }));
+        return Json(json!({ "ok": true, "outputs": count(mood_follow) })).into_response();
     }
     if keying.is_object() && look.is_null() {
         app.hub.remember_look_part("keying", keying);

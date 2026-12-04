@@ -181,6 +181,33 @@ pub fn screen_color(look: &Value) -> Option<[u8; 3]> {
     Some([0, 1, 2].map(|i| ((u16::from(a[i]) + u16::from(b[i])) / 2) as u8))
 }
 
+/// The colours of what is up on the output, for the room to share: the background (`primary`), the second colour of a
+/// gradient (`secondary`), and the first visible text colour (`text`), each as `#rrggbb`. Read from the look, not the
+/// pixels, like `screen_color`; a look with no background colour to read gives `None`.
+pub fn screen_palette(look: &Value) -> Option<Palette> {
+    let primary = screen_color(look)?;
+    let layers = look.get("layers")?.as_array()?;
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    let color = |l: &Value, k: &str| l.get(k).and_then(Value::as_str).and_then(crate::model::parse_color);
+    let secondary = layers.iter().rev().find_map(|l| {
+        let bg = l.get("type").and_then(Value::as_str) == Some("background") && l.get("fill").and_then(Value::as_str) == Some("gradient") && l.get("visible").and_then(Value::as_bool) != Some(false);
+        if bg { color(l, "color2") } else { None }
+    });
+    let text = layers.iter().find_map(|l| {
+        let t = l.get("type").and_then(Value::as_str) == Some("text") && l.get("visible").and_then(Value::as_bool) != Some(false);
+        if t { color(l, "color") } else { None }
+    });
+    Some(Palette { primary: hex(primary), secondary: secondary.map(hex), text: text.map(hex) })
+}
+
+/// What the room shares about the colour on screen.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Palette {
+    pub primary: String,
+    pub secondary: Option<String>,
+    pub text: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +298,19 @@ mod tests {
         assert!(validate_groups("x", &vec!["a".to_string(); MAX_GROUPS + 1]).is_err());
         assert!(validate_groups("x", &["a".repeat(MAX_GROUP_NAME + 1)]).is_err());
         assert!(validate_groups("x", &["bad\nname".into()]).is_err());
+    }
+
+    #[test]
+    fn the_palette_has_background_second_colour_and_text() {
+        let look = json!({"layers":[
+            {"type":"background","fill":"gradient","color":"#ff0000","color2":"#0000ff"},
+            {"type":"text","color":"#ffeedd"}]});
+        let p = screen_palette(&look).unwrap();
+        assert_eq!(p.primary, "#7f007f");
+        assert_eq!(p.secondary.as_deref(), Some("#0000ff"));
+        assert_eq!(p.text.as_deref(), Some("#ffeedd"));
+        let solid = screen_palette(&json!({"layers":[{"type":"background","fill":"solid","color":"#102030"}]})).unwrap();
+        assert_eq!((solid.secondary, solid.text), (None, None));
+        assert_eq!(screen_palette(&json!({"layers":[{"type":"background","fill":"image","color":"#123456"}]})), None);
     }
 }

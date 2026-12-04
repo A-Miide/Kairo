@@ -1302,6 +1302,7 @@ function renderDisplayDetail(host, o) {
     looksRow.classList.add('outputs-theme-row');
     host.appendChild(looksRow);
     host.appendChild(fitRow(o.id));
+    host.appendChild(moodRow(o.id));
   }
   appendOutputLayersSection(host, o.id);
 
@@ -1569,6 +1570,7 @@ function renderNativeOutputDetail(host, o) {
 
   host.appendChild(themeRow(o.id));
   host.appendChild(fitRow(o.id));
+  host.appendChild(moodRow(o.id));
 
   appendOutputLayersSection(host, o.id);
 
@@ -1713,6 +1715,7 @@ function renderDeckLinkDetail(host, o) {
 
   host.appendChild(themeRow(o.id));
   host.appendChild(fitRow(o.id));
+  host.appendChild(moodRow(o.id));
   appendOutputLayersSection(host, o.id);
 
   const del = document.createElement('button');
@@ -2195,6 +2198,45 @@ function buildKeyingSelect(outputId) {
     applyOutputKeying();
   });
   return sel;
+}
+
+// ── Mood — how far an output follows the room's colour ─────────────────────
+// The colour of what is up (read from the slide's look by the PC that sends it, kairo-server mood.rs) tints this
+// output's clips by this amount; 0 leaves it alone. The lights follow the same colour (Lights tab).
+function outputMoodMap() {
+  const src = settings.outputMood && typeof settings.outputMood === 'object' ? settings.outputMood : {};
+  const map = {};
+  for (const o of allConfiguredOutputs()) if (o.type !== 'obs') { const n = Number(src[o.id]); map[o.id] = Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0; }
+  return map;
+}
+async function applyOutputMood() {
+  const map = outputMoodMap();
+  storeLocal('kairo-output-mood', JSON.stringify(map));
+  try {
+    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ moodFollow: map }) });
+  } catch (err) {
+    console.warn('[Look] per-output mood broadcast failed:', err.message);
+  }
+}
+function moodRow(outputId) {
+  const range = document.createElement('input');
+  range.type = 'range'; range.min = '0'; range.max = '100'; range.step = '5';
+  range.value = String(outputMoodMap()[outputId] || 0);
+  range.setAttribute('aria-label', 'How far this screen follows the room’s colour');
+  range.title = 'Tints this screen’s clips toward the colour of what is on screen. 0 leaves it alone.';
+  const pct = document.createElement('span');
+  pct.className = 'setting-hint';
+  const label = () => { pct.textContent = Number(range.value) ? `${range.value}%` : 'Off'; };
+  label();
+  range.addEventListener('input', label);
+  range.addEventListener('change', () => {
+    settings.outputMood = { ...outputMoodMap(), [outputId]: Number(range.value) };
+    saveSettingsPatch({ outputMood: settings.outputMood });
+    applyOutputMood();
+  });
+  const row = detailInlineGroup('Room colour', range);
+  row.appendChild(pct);
+  return row;
 }
 
 // ── Fit — how a design whose shape differs from the output's meets it ──────
