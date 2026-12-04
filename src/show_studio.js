@@ -124,6 +124,62 @@
     return col$;
   }
 
+  // ── Preview and Program ──
+  // Two small screens above the grid: Preview is the moment picked (staged, nothing sent), Program is the moment on the
+  // screens now. Both draw the moment's clips the same way, so what Preview shows is what GO will put up.
+  const monCache = {};   // 'preview' | 'program' → { sig, node }: kept so a playing clip does not restart on every redraw
+  const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
+  function monitor(kind, c) {
+    const wrap = el('div', 'ss-mon');
+    const head = el('div', 'ss-mon-head');
+    head.append(el('span', 'ls-title', kind === 'preview' ? 'Preview' : 'Program'), el('span', 'ss-dim', c ? c.name : kind === 'preview' ? 'No moment' : 'Nothing live yet'));
+    if (kind === 'preview') {
+      const live = !!c && c.id === firedId;
+      const go = button(live ? 'Live' : 'Send to Program', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : '');
+      go.disabled = !c || live;
+      head.appendChild(go);
+    }
+    wrap.appendChild(head);
+    const sig = c ? JSON.stringify([c.id, c.light, c.cells]) : '';
+    let cached = monCache[kind];
+    if (!cached || cached.sig !== sig) {
+      const box = el('div', 'ss-screenbox');
+      if (c) {
+        G.CLIP_ROWS.forEach(row => {
+          const clip = c.cells[row];
+          if (!clip || (clip.kind !== 'file' && clip.kind !== 'picture')) return;
+          const m = el(clip.kind === 'file' ? 'video' : 'img', 'ss-layer');
+          if (clip.kind === 'file') { m.muted = true; m.loop = clip.loop !== false; m.autoplay = true; m.playsInline = true; m.playbackRate = clip.speed || 1; }
+          m.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(clip.path) : clip.path;
+          m.style.opacity = String((clip.opacity == null ? 100 : clip.opacity) / 100);
+          m.style.mixBlendMode = BLEND[clip.blend] || 'normal';
+          m.addEventListener('error', () => m.remove());
+          box.appendChild(m);
+        });
+        const bg = c.cells.background;
+        if (bg && bg.kind === 'input') box.appendChild(el('span', 'ss-chip ss-chip-top', 'Live input'));
+        const chips = el('div', 'ss-chips');
+        const w = c.cells.words;
+        if (w) chips.appendChild(el('span', 'ss-chip', cellText(w)));
+        const o = c.cells.overlay;
+        if (o && o.ids && o.ids.length) chips.appendChild(el('span', 'ss-chip', cellText(o)));
+        if (chips.childNodes.length) box.appendChild(chips);
+      }
+      cached = monCache[kind] = { sig, node: box };
+    }
+    wrap.appendChild(cached.node);
+    cached.node.querySelectorAll('video').forEach(v => { const p = v.play(); if (p && p.catch) p.catch(() => {}); });
+    const L = lights();
+    const look = c && c.light && L ? (L.scenes || []).find(x => x.id === c.light) : null;
+    wrap.appendChild(el('div', 'ss-dim', look ? `Lights: ${look.name}` : 'Lights: no change'));
+    return wrap;
+  }
+  function monitors() {
+    const row = el('div', 'ss-mons');
+    row.append(monitor('preview', col()), monitor('program', grid.columns.find(x => x.id === firedId) || null));
+    return row;
+  }
+
   function gridView() {
     const wrap = el('div', 'ss-grid-wrap');
     if (!grid.columns.length) {
@@ -136,9 +192,8 @@
     table.style.gridTemplateColumns = `84px repeat(${grid.columns.length}, minmax(120px, 1fr))`;
     table.appendChild(el('div', 'ss-corner'));
     grid.columns.forEach((c, i) => {
-      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => { colId = c.id; cellRow = null; confirmDelete = false; render(); }, 'Pick this moment');
+      const h = button('', 'ss-colhead' + (c.id === colId ? ' sel' : '') + (c.id === firedId ? ' live' : ''), () => { colId = c.id; cellRow = null; confirmDelete = false; render(); }, 'Show this moment in Preview');
       h.append(el('span', 'ss-num', i < 9 ? String(i + 1) : ''), el('span', 'ss-name', c.name));
-      h.appendChild(button('▶', 'ss-fire', (e) => { e.stopPropagation(); colId = c.id; fire(c); }, 'Fire this moment'));
       table.appendChild(h);
     });
     rows().forEach(r => {
@@ -304,7 +359,7 @@
     const bar = el('div', 'ls-livebar');
     const c = col();
     const live = !!c && c.id === firedId;
-    const go = button('GO', 'ls-go' + (live ? ' on' : ''), () => fire(c), c ? `Fire “${c.name}”` : 'Make a moment first');
+    const go = button('GO', 'ls-go' + (live ? ' on' : ''), () => fire(c), c ? `Send “${c.name}” to Program` : 'Make a moment first');
     go.disabled = !c;
     const pick = el('label', 'ls-pick');
     const dd = el('select', 'setting-input'); dd.setAttribute('aria-label', 'Moment');
@@ -339,7 +394,7 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const inner = el('div', 'ls-center-in');
-    inner.appendChild(gridView());
+    inner.append(monitors(), gridView());
     center.append(inner, dock());
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);
@@ -388,12 +443,19 @@
     .ss-colhead.live { box-shadow: inset 0 -2px 0 var(--green); }
     .ss-num { font-size: 11px; color: var(--text-3); min-width: 8px; }
     .ss-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ss-fire { border: 0; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; padding: 2px 4px; }
-    .ss-fire:hover { color: var(--text); }
     .ss-cell { min-height: 44px; padding: 6px 10px; border: 1px dashed var(--border-md); border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
     .ss-cell:hover { background: var(--bg-hover); }
     .ss-cell.full { border-style: solid; background: var(--bg-hover); color: var(--text); }
     .ss-cell.sel { border-color: var(--text-2); }
+    .ss-mons { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 1100px; }
+    .ss-mon { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ss-mon-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+    .ss-mon-head .ss-dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .ss-screenbox { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border-md); border-radius: var(--radius); background: #000; isolation: isolate; }
+    .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .ss-chips { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .ss-chip { padding: 2px 8px; border-radius: var(--radius); background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
+    .ss-chip-top { position: absolute; top: 8px; left: 8px; }
     .ss-warn { color: var(--text-2); }
     .ss-edit { display: flex; flex-direction: column; gap: 8px; }
   `;
