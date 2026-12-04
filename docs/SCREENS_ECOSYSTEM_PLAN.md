@@ -181,8 +181,8 @@ and 5 need real hardware and a second PC.
 - The Screens tab grid has a row per screen under the layer rows. Picking a cell opens that screen's seven switches in the cue's
   settings. A screen that was removed is said so, not dropped silently.
 - Screen shapes and the Preview/Program pair are drawn about twice as large (shapes 200 px high, to scale).
-- A dock across the top of the middle has one tile per screen (name, kind, on air or off, layers); a tile picks that screen, and the
-  strip stays in view while the rest scrolls.
+- A small container across the top of the middle has one toggle per screen (name, and "On air" when live). A toggle that is on shows
+  that screen's card in the middle; off hides it (the screen itself is untouched). Which are off is remembered on this computer.
 
 
 ### Phase 3, slice 3: what is built (cues by name)
@@ -237,6 +237,12 @@ and 5 need real hardware and a second PC.
 - Alt+N itself still only stages the Layout in Preview; nothing goes out until it is sent.
 - Still open: retiring Layouts once a real service has run on cues.
 
+### Top bar: Room
+
+- Lights and Screens sit under one **Room** button (a dropdown) after Theme Studio, so the bar has two fewer buttons (owner, 3 Dec: "too
+  busy"). The two buttons keep their ids and behaviour; `src/room_menu.js` only opens and closes the menu and lights Room while one
+  of them is open.
+
 ### What happens to what was built this week
 
 - **Clip grid model** (`clip_grid_logic.js`) becomes the looks grid: rows (layers) stay, columns become looks, and the
@@ -252,6 +258,67 @@ and 5 need real hardware and a second PC.
 - No memory growth on Windows; only the clips of the look on screen are loaded.
 - The old paths (Layouts, per-output maps) stay until the new ones have run a real service.
 - No other product names in the app or docs.
+
+## Phase 4 plan: the render engine
+
+What exists (read 3 Dec): `kairo-compositor` (wgpu: Metal, Direct3D 12, Vulkan) draws a list of layers (source, rect, crop, opacity,
+fade) into one canvas per output and reads it back asynchronously; `video_bg.rs` plays **one** ffmpeg video under an output's page
+snapshots; NDI, Syphon/Spout and DeckLink senders take the bytes (`senders.rs`, `decklink.rs`: BGRA frames to a card, one card per
+output). Display outputs are page windows, which is where the cue clip player lives today.
+
+What is missing for LED walls and odd shapes: more than one clip per output, blend modes, a canvas bigger than one screen with
+slices, shapes (rounded corners, masks, edge blend), rotation, brightness, test patterns, and one render tick that feeds several
+DeckLink tiles together.
+
+### Design
+
+- **Scene per canvas.** A canvas is a surface of any size (a wall's full pixels, or one screen). A scene is an ordered list of layers;
+  each layer is a source (clip, camera, page snapshot, test pattern) with rect, crop, opacity, blend mode and speed.
+- **Slices.** A screen takes a rectangle of a canvas (`screen.canvas = { id, rect }`). Background media can span several screens
+  through one canvas; words stay per screen, drawn at that screen's own size, so a lyric is never cut by a panel seam or a projector overlap.
+- **Shape is a post step on the screen's own picture:** crop, rounded corners, a mask picture from the Media Bin, edge-blend ramps
+  (with a gamma setting), rotation in 90° steps first, then brightness. These are the fields `screen.shape` already stores.
+- **One tick per canvas.** All outputs fed by one canvas (the tiles of a wall, an NDI copy, a preview) are rendered on the same
+  tick and read back from the same frame, so tiles never drift apart.
+- **Pure geometry stays testable on any computer:** slice to crop rectangle, blend ramps, corner masks, fit modes, a tile grid
+  numbering. GPU drawing is checked by rendering to a picture and reading pixels back (skipped where there is no GPU).
+- **Memory stays flat on Windows:** only the clips of the cue on air are decoded; one ffmpeg per playing clip, capped; frames are
+  pooled; canvases are capped in size and the cap is said in the UI.
+- The old paths (page clip player, one background video, CPU mixing) stay as the fallback until the new one has run a real service.
+
+### Slices, in order
+
+| Slice | What | Needs hardware | Checked here |
+|---|---|---|---|
+| **4.1 Test patterns** | A pattern per screen from the Screens tab (grid with the screen's pixel size, colour bars, a numbered tile grid, full white/black). Rendered by the compositor to NDI/Syphon/DeckLink, and by the page for display outputs. | No | Yes, by reading the canvas back |
+| **4.2 Shape step** | Rounded corners, mask picture, edge-blend ramps, brightness, 90° rotation, set from the screen's "What it is" group; the geometry in pure code with tests; shader pass on the canvas. | No | Yes, pixel checks |
+| **4.3 Clips on native outputs** | Cue cells (background, motion, overlay clips) with opacity, blend, speed, loop on NDI, Syphon and DeckLink, through the compositor; page clip player kept for display outputs. Several ffmpeg sources, capped, closed when off air. | No | Yes, on NDI/Syphon readback |
+| **4.4 Canvas and slices** | `settings.canvases`, a Setup mode in the Screens tab where each screen's slice is dragged over the canvas (true proportions), spanning media, words per screen. | No | Yes, readback per screen |
+| **4.5 DeckLink tile groups** | A group of DeckLink outputs each taking a slice of one canvas on one tick, for an LED processor fed by several SDI or HDMI inputs; per-tile test numbering. | **Yes**: a DeckLink card and a processor or tile display | Geometry and timing only |
+| **4.6 Shared tempo** | One clock (MIDI clock, tap, or a cue's bpm) that clip speed, loop points and the lights' pulse can lock to; shown as one number in the Screens and Lights tabs. | No | Timing tests |
+
+**Order and why:** 4.1 first: it is what an installer needs on day one of a wall, it needs no media, and it proves the pipeline
+(scene, canvas, readback, a sender) end to end. 4.2 and 4.3 then make odd shapes and moving media real on the senders that exist.
+4.4 builds on both. 4.5 waits for gear, and 4.6 can happen any time after 4.3.
+
+### Risks and how the plan handles them
+
+- **The GPU on Windows (Direct3D 12) is the target and is not tested here.** Each slice has its GPU check as a test that runs on
+  any machine with a GPU, and the first Windows run is on the list for the owner's church PC. The CPU path stays.
+- **Page snapshots take about 64 ms at 1080p**, so words on native outputs do not move as smoothly as clips. Unchanged by this
+  phase; native word drawing is a later option, not a requirement.
+- **Syphon and Spout still copy through the CPU.** A shared texture is the real fix; it comes after 4.4 and only if a wall needs it.
+- **A wall bigger than 4K** costs memory and readback time (a 7680×1080 canvas is about 33 MB per frame). 4.4 sets a size cap and
+  says it; going beyond means a second canvas, not a larger one.
+- **No signal feedback from an LED processor:** Kairo can show that a card is open and frames are going out, not that the wall lit up.
+  The test pattern is how an installer checks.
+
+### Questions for the owner before 4.1
+
+1. What do the churches this is for actually feed an LED wall with: **HDMI/DisplayPort to a processor** (a display output, which
+   the page window already covers) or **SDI/HDMI through a DeckLink card** (slice 4.5)? This decides how much of 4.4 and 4.5 matters first.
+2. Is **one canvas up to 4K wide** enough for version 1 (a 4K wall, or two 1080p projectors side by side with blend)?
+3. May the first Windows GPU run be on the church PC, with the old path one switch away?
 
 ## Decisions for the owner
 

@@ -476,9 +476,18 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   border-radius: 999px;
   flex-shrink: 0;
 }
-.tb-group .tb-studio-btn { background: transparent; border-color: transparent; }
-.tb-group .tb-studio-btn:hover  { background: var(--bg-hover); }
-.tb-group .tb-studio-btn.active { background: var(--brand); border-color: var(--brand); }
+.tb-group .tb-studio-btn, .tb-group .tb-room-btn { background: transparent; border-color: transparent; }
+.tb-group .tb-studio-btn:hover, .tb-group .tb-room-btn:hover { background: var(--bg-hover); }
+.tb-group .tb-studio-btn.active, .tb-group .tb-room-btn.active { background: var(--brand); border-color: var(--brand); }
+/* Room: one button in the bar, its Lights and Screens in a menu under it. */
+.tb-room { position: relative; display: flex; }
+.tb-room-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px; color: var(--text-2); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all var(--trans); }
+.tb-room-btn:hover { color: var(--text); }
+.tb-room-btn.active { color: #fff; }
+.tb-room-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 80; min-width: 160px; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--border-md); border-radius: var(--radius); }
+.tb-room-menu[hidden] { display: none; }
+.tb-room-menu .tb-studio-btn { width: 100%; height: 32px; justify-content: flex-start; border-radius: var(--radius); font-size: 12px; }
+.tb-room-menu .tb-studio-btn[hidden] { display: none; }
 
 .tb-divider {
   width: 1px;

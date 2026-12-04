@@ -156,16 +156,25 @@
                     </svg>
                     <span>Theme Studio</span>
                 </button>
-                <!-- Lights (lights_studio.js): the looks, the stage and the live controls; shown once there are lights or lighting is on. -->
-                <button id="lights-btn" class="tb-studio-btn" title="Lights — looks, your stage, blackout" hidden>
+                <!-- Room: the Lights and Screens workspaces (lights_studio.js, show_studio.js) under one button. The two buttons keep
+                     their ids; room_menu.js only opens and closes this menu and lights the Room button while one of them is open. -->
+                <div class="tb-room">
+                    <button id="room-btn" class="tb-room-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Room — lights and screens">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                        <span>Room</span>
+                        <svg class="tb-room-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div id="room-menu" class="tb-room-menu" role="menu" hidden>
+                        <button id="lights-btn" class="tb-studio-btn" title="Lights — looks, your stage, blackout" hidden>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
                     <span>Lights</span>
                 </button>
-                <!-- Screens (show_studio.js): every screen of the room, and the cues that put layers on them and call a lights look. -->
-                <button id="show-btn" class="tb-studio-btn" title="Screens — every screen in the room, and the cues that run them">
+                        <button id="show-btn" class="tb-studio-btn" title="Screens — every screen in the room, and the cues that run them">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span>Screens</span>
                 </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -2906,6 +2915,7 @@
     <script src="screens_logic.js"></script>
     <script src="clip_grid_logic.js"></script>
     <script src="show_studio.js"></script>
+    <script src="room_menu.js"></script>
     <script src="settings_layout.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
