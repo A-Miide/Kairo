@@ -229,6 +229,22 @@
     card.append(head, box, el('div', 'ss-dim', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')), el('div', 'ss-dim', S().goesText(sc)));
     return card;
   }
+  // A strip across the top of the middle, one tile per screen: what it is, whether it is on air, and what it shows.
+  // It stays in view while the stack and the grid scroll underneath; a tile picks that screen.
+  function screenDock() {
+    const bar = el('div', 'ss-sdock');
+    screens.forEach((sc) => {
+      const live = onAir(sc);
+      const tile = button('', 'ss-tile' + (sc.id === screenId && focus === 'screen' ? ' sel' : ''), () => pickScreen(sc.id), `${sc.name}: pick to see its settings`);
+      const head = el('div', 'ss-tile-head');
+      head.append(el('span', 'ss-tile-name', sc.name), live ? el('span', 'ls-live', 'On air') : el('span', 'ss-dim', 'Off'));
+      tile.append(head, el('div', 'ss-dim', `${S().kindName(sc.kind)} · ${S().layersText(sc)}`));
+      bar.appendChild(tile);
+    });
+    if (!screens.length) bar.appendChild(el('span', 'ss-dim', 'No screens yet'));
+    return bar;
+  }
+
   function screenStack() {
     const wrap = el('div', 'ss-stack');
     wrap.appendChild(el('div', 'ls-title', 'Every screen'));
@@ -627,7 +643,7 @@
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
     const inner = el('div', 'ls-center-in');
-    inner.append(monitors(), screenStack(), el('div', 'ls-title', 'Cues'), gridView());
+    inner.append(screenDock(), monitors(), screenStack(), el('div', 'ls-title', 'Cues'), gridView());
     center.append(inner, dock());
     body.append(leftColumn(), center, inspector());
     panel.replaceChildren(body);
@@ -663,6 +679,13 @@
   const style = document.createElement('style');
   // The shell (overlay, columns, titles, dock, GO) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
+    .ss-sdock { flex: none; position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: 100%; max-width: 760px; display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 10px; background: var(--bg-hover); }
+    .ss-tile { flex: 0 0 auto; min-width: 150px; max-width: 220px; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+    .ss-tile:hover { background: var(--bg-hover); }
+    .ss-tile.sel { border-color: var(--border-md); background: var(--bg-hover); }
+    .ss-tile-head { display: flex; align-items: center; gap: 8px; }
+    .ss-tile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .ss-tile .ss-dim { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ss-grid-wrap { width: 100%; max-width: 1100px; }
     .ss-dim { font-size: 11px; color: var(--text-3); }
     .ss-link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }

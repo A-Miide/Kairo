@@ -180,6 +180,8 @@ and 5 need real hardware and a second PC.
 - The Screens tab grid has a row per screen under the layer rows. Picking a cell opens that screen's seven switches in the cue's
   settings. A screen that was removed is said so, not dropped silently.
 - Screen shapes and the Preview/Program pair are drawn about twice as large (shapes 200 px high, to scale).
+- A dock across the top of the middle has one tile per screen (name, kind, on air or off, layers); a tile picks that screen, and the
+  strip stays in view while the rest scrolls.
 - Not yet: calling cues by name, next-segment action, server-side MIDI, Alt+N calling a cue's lights.
 
 ### What happens to what was built this week
