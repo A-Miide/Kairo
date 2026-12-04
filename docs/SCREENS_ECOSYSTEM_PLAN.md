@@ -313,12 +313,20 @@ DeckLink tiles together.
 - **No signal feedback from an LED processor:** Kairo can show that a card is open and frames are going out, not that the wall lit up.
   The test pattern is how an installer checks.
 
-### Questions for the owner before 4.1
+### Decisions (owner, 3 Dec 2026)
 
-1. What do the churches this is for actually feed an LED wall with: **HDMI/DisplayPort to a processor** (a display output, which
-   the page window already covers) or **SDI/HDMI through a DeckLink card** (slice 4.5)? This decides how much of 4.4 and 4.5 matters first.
-2. Is **one canvas up to 4K wide** enough for version 1 (a 4K wall, or two 1080p projectors side by side with blend)?
-3. May the first Windows GPU run be on the church PC, with the old path one switch away?
+1. **LED walls are fed both ways:** HDMI/DisplayPort to a processor (a display output) and DeckLink SDI/HDMI. So slices work on display
+   outputs first (4.4 reaches display windows, not only native senders), DeckLink tile groups (4.5) follow when gear is at hand.
+2. **One canvas up to 4K wide is enough for version 1.** The size cap is 3840 wide (and 2160 high), said in the UI; more means
+   a second canvas, not a bigger one.
+3. **The first Windows GPU run is on the church PC, with the old path one switch away** (`KAIRO_GPU_COMPOSITOR=0` today; a
+   setting in the Screens tab's Setup mode before the first run, so no one edits an environment variable on a Sunday).
+4. **Starts with 4.1 (test patterns).** Nothing in phase 4 is built yet.
+
+Open design point that answer 1 raises, to settle at slice 4.4: a **display** output is a page window, and the compositor does not draw
+into windows yet (its phase 3, "screens as native windows"). Two ways for a display to show a slice of a canvas: the page crops a shared
+video (simple, but two windows playing one file can drift apart), or a native window presents the canvas itself (in step, more
+work). 4.4 starts with a measured drift test of the first, and builds the second if the drift is visible.
 
 ## Decisions for the owner
 

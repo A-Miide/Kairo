@@ -719,7 +719,7 @@
   const style = document.createElement('style');
   // The shell (overlay, columns, titles) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
-    .ss-sdock { flex: none; position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: 100%; max-width: 760px; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+    .ss-sdock { flex: none; box-sizing: border-box; width: 100%; max-width: 760px; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
     .ss-tile { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
     .ss-tile:hover { background: var(--bg-hover); }
     .ss-tile.on { border-color: var(--border-md); background: var(--bg-hover); color: var(--text); }
