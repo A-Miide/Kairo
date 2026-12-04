@@ -214,6 +214,7 @@ async function loadSettings() {
     applyOutputFit();
     applyOutputMood();
     applyOutputCanvases();
+    applyOutputShapes();
     if (typeof applyOutputFrames === "function") applyOutputFrames();
     if (typeof applyMonitorLooks === "function") applyMonitorLooks();
     applyOutputModes();

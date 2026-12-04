@@ -109,11 +109,11 @@ test('sizes and ratios are said plainly; a wide wall reads as a ratio', () => {
   assert.strictEqual(S.ratioText({ size: { width: 1920, height: 1080 } }), '16:9');
 });
 
-test('shape is cleaned: crop kept inside the picture, blend capped, a mask only from the Media Bin', () => {
-  const sh = S.cleanShape({ crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, radius: 9, mask: 'https://x/y.png', blend: { left: 0.4, right: 3, top: -1 } });
-  assert.strictEqual(sh.crop.x, 0.5);
-  assert.strictEqual(sh.crop.w, 0.5);
+test('shape is cleaned: blend and gamma capped, a mask only from the Media Bin', () => {
+  const sh = S.cleanShape({ radius: 9, mask: 'https://x/y.png', blend: { left: 0.4, right: 3, top: -1 }, gamma: 40 });
   assert.strictEqual(sh.radius, 0.5);
+  assert.strictEqual(sh.gamma, 4);
+  assert.strictEqual(S.cleanShape(null).gamma, 2.2);
   assert.strictEqual(sh.mask, null);
   assert.deepStrictEqual(sh.blend, { left: 0.4, top: 0, right: 0.5, bottom: 0 });
   assert.ok(S.isFlat(S.cleanShape(null)));
@@ -206,7 +206,7 @@ test('stageLayout splits four wide screens into two rows when that makes them bi
 
 // ── Canvases (ported from the reference app's Engine/Canvases.swift and its self-tests) ──
 test('a canvas decodes with the reference defaults', () => {
-  assert.deepStrictEqual(S.cleanCanvas({ name: 'Wide' }, 0), { id: 'canvas-1', name: 'Wide', width: 5760, height: 1080, followsMain: true, spans: true });
+  assert.deepStrictEqual(S.cleanCanvas({ name: 'Wide' }, 0), { id: 'canvas-1', name: 'Wide', width: 5760, height: 1080, followsMain: true, spans: true, media: null, overlap: 0 });
   assert.strictEqual(S.cleanCanvas({ width: 3 }).width, 16, 'at least 16');
   assert.strictEqual(S.cleanCanvas({}).name, 'Canvas');
 });
@@ -283,4 +283,57 @@ test('screens side by side keep their own shapes and the canvas fits them', () =
   assert.deepStrictEqual([fit.width, fit.height], [3000, 1920]);
   assert.ok(Math.abs(fit.parts.a.w * fit.width - 1920) < 1e-6 && Math.abs(fit.parts.a.h * fit.height - 1080) < 1e-6);
   assert.ok(Math.abs(fit.parts.b.x - 0.64) < 1e-9 && fit.parts.b.h === 1);
+});
+
+test('a flat screen has no mask; a shaped one gets one layer per part, all intersected', () => {
+  assert.strictEqual(S.maskLayers(null, 1920, 1080), null);
+  const m = S.maskLayers({ radius: 0.1, mask: '/api/media/wall.png', blend: { right: 0.25 } }, 1920, 1080, u => u + '?t=1');
+  assert.strictEqual(m.mode, 'alpha, luminance, alpha');
+  assert.strictEqual(m.composite, 'intersect, intersect, intersect');
+  assert.ok(m.image.includes(encodeURIComponent("rx='108'")));
+  assert.ok(m.image.includes('url("/api/media/wall.png?t=1")'));
+  assert.ok(m.image.includes('linear-gradient(to left'));
+});
+
+test('an edge blend falls off by one over gamma, so the light falls off in a straight line', () => {
+  const m = S.maskLayers({ blend: { left: 0.2 }, gamma: 2 }, 1920, 1080);
+  const stops = [...m.image.matchAll(/rgba\(0,0,0,([\d.]+)\) ([\d.]+)%/g)].map(x => [Number(x[1]), Number(x[2])]);
+  assert.strictEqual(stops[0][0], 0);
+  assert.strictEqual(stops[stops.length - 1][0], 1);
+  assert.strictEqual(stops[stops.length - 1][1], 20);
+  const mid = stops[6];   // half way across: light 0.5, so the signal is 0.5 ** (1 / 2)
+  assert.ok(Math.abs(mid[0] - Math.sqrt(0.5)) < 0.001);
+  assert.ok(m.image.endsWith('#000 20.00%)'));
+});
+
+test('a canvas keeps its own media only from the Media Bin', () => {
+  assert.deepStrictEqual(S.cleanCanvas({ media: { kind: 'file', src: '/api/media/loop.mp4', name: 'Loop' } }).media, { kind: 'file', src: '/api/media/loop.mp4', name: 'Loop', loop: true, at: null });
+  assert.strictEqual(S.cleanCanvas({ media: { kind: 'file', src: 'file:///etc/passwd' } }).media, null);
+  assert.strictEqual(S.cleanCanvas({ media: { kind: 'input', src: '/api/media/a.mp4' } }).media, null);
+  assert.strictEqual(S.cleanCanvas({}).media, null);
+});
+
+test('projectors in a row overlap evenly and blend only their shared edges', () => {
+  const list = [{ id: 'a', size: { width: 1920, height: 1080 } }, { id: 'b', size: { width: 1920, height: 1080 } }, { id: 'c', size: { width: 1920, height: 1080 } }];
+  const setup = { a: { canvas: { id: 'k', part: { x: 0 } } }, b: { canvas: { id: 'k', part: { x: 0.4 } } }, c: { canvas: { id: 'k', part: { x: 0.8 } } } };
+  const r = S.blendRow(setup, list, 'k', 0.25);
+  const p = id => r.setup[id].canvas.part, bl = id => r.setup[id].shape.blend;
+  assert.strictEqual(r.width, 1920 * 2.5);
+  assert.ok(Math.abs(p('a').w - 0.4) < 1e-9);
+  assert.ok(Math.abs(p('b').x - 0.3) < 1e-9);   // starts a quarter screen before a ends
+  assert.ok(Math.abs(p('c').x + p('c').w - 1) < 1e-9);
+  assert.deepStrictEqual([bl('a').left, bl('a').right, bl('b').left, bl('b').right, bl('c').left, bl('c').right], [0, 0.25, 0.25, 0.25, 0.25, 0]);
+  const back = S.blendRow(r.setup, list, 'k', 0);
+  assert.strictEqual(back.width, 5760);
+  assert.deepStrictEqual([back.setup.b.shape.blend.left, back.setup.b.shape.blend.right], [0, 0]);
+  assert.ok(Math.abs(back.setup.b.canvas.part.x - 1 / 3) < 1e-9);
+});
+
+test('every window holds a looping video to the time it started', () => {
+  assert.strictEqual(S.phaseAt(null, 5000, 10, 1), null);
+  assert.strictEqual(S.phaseAt(1000, 5000, 0, 1), null);
+  assert.strictEqual(S.phaseAt(1000, 5000, 10, 1), 4);
+  assert.strictEqual(S.phaseAt(1000, 13000, 10, 1), 2);
+  assert.strictEqual(S.phaseAt(1000, 5000, 10, 2), 8);
+  assert.strictEqual(S.phaseAt(9000, 5000, 10, 1), 0, 'a clock a little behind starts at the beginning');
 });

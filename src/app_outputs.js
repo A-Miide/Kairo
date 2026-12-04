@@ -2201,8 +2201,8 @@ function buildKeyingSelect(outputId) {
 }
 
 // ── Canvases — one picture across several screens (screens_logic.js) ─────
-// Each output is told the part of its canvas it shows, or null to show its own media. A canvas that does not follow the
-// main media has nothing to show yet (it would play its own), so its screens show no media.
+// Each output is told the part of its canvas it shows and the canvas's own media, or null to show its own media. A canvas
+// with no media of its own that does not follow the cue's background shows nothing.
 function outputCanvasMap() {
   const S = window.KairoScreens;
   const setup = S.cleanSetup(settings.screenSetup), canvases = S.cleanCanvases(settings.screenCanvases);
@@ -2210,7 +2210,7 @@ function outputCanvasMap() {
   for (const o of allConfiguredOutputs()) {
     if (o.type === 'obs') continue;
     const c = S.mediaCanvas(canvases, setup[o.id] || null);
-    map[o.id] = c ? { part: setup[o.id].canvas.part, empty: !c.followsMain } : null;
+    map[o.id] = c ? { part: setup[o.id].canvas.part, media: c.media, empty: !c.media && !c.followsMain } : null;
   }
   return map;
 }
@@ -2221,6 +2221,25 @@ async function applyOutputCanvases() {
     await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvases: map }) });
   } catch (err) {
     console.warn('[Look] per-output canvas broadcast failed:', err.message);
+  }
+}
+
+// ── Shapes — corners, a mask picture and edge blends per screen (screens_logic.js) ─────
+// Each output page masks itself with its screen's shape; a flat screen gets null.
+function outputShapeMap() {
+  const S = window.KairoScreens;
+  const setup = S.cleanSetup(settings.screenSetup);
+  const map = {};
+  for (const o of allConfiguredOutputs()) if (o.type !== 'obs') map[o.id] = setup[o.id] && !S.isFlat(setup[o.id].shape) ? setup[o.id].shape : null;
+  return map;
+}
+async function applyOutputShapes() {
+  const map = outputShapeMap();
+  storeLocal('kairo-output-shapes', JSON.stringify(map));
+  try {
+    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shapes: map }) });
+  } catch (err) {
+    console.warn('[Look] per-output shape broadcast failed:', err.message);
   }
 }
 

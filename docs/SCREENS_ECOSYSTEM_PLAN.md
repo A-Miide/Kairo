@@ -334,8 +334,23 @@ Canvases are the reference app's (`screens_logic.js`: `cleanCanvas`, `slice`, `s
 **Join** and ticking a screen on or off a canvas pack its screens side by side at their own pixel sizes (`sideBySide`) and size
 the canvas to fit, so a portrait side screen is never squashed; **Split equally** stays as in the reference. Each output page
 crops its own copy of the cue's background (`placeClips` in `display.html`), so the canvas size is only proportions today and
-the 4K cap above applies once the compositor renders a canvas. Not ported yet: a canvas's own media and the `canvas`/`span`
-text commands, screen shapes (corners, masks, edge blend), DeckLink tile groups, one shared player per canvas.
+the 4K cap above applies once the compositor renders a canvas.
+
+Ported 4 Dec 2026:
+- **A canvas's own media** (the reference's `canvasMedia`): a canvas plays the cue's background, nothing, or its own Media Bin
+  video or picture (canvas inspector, **Plays**). A cue can change it (a row per canvas under **What it changes**); it is kept
+  in `settings.screenCanvases`, so it survives a restart. Each output page puts it in place of the background (`applyCanvasPart`).
+- **Screen shapes** (the reference's `ScreenShape`): rounded corners, a mask picture from the Media Bin (white shows, black or
+  clear hides) and edge blends with the projectors' gamma (screen inspector, **Shape**). `maskLayers` turns a shape into CSS
+  mask layers multiplied together; the output page masks itself (`applyShape`, sent as the `shapes` look part), the Preview
+  on the stage uses the same mask. The reference's "region" is the canvas part here.
+- **Overlapping projectors**: a canvas's **Overlap** (0 to 50 % of a screen) lays its screens out in a row sharing that much
+  and blends the shared edges (`blendRow`), for any number of projectors (the reference offers left and right of two).
+
+- **In step without a shared player**: each output page plays its own copy of a canvas video, so a new video carries the
+  time it started and every page on a canvas holds its copy to it (`phaseAt`, checked every 5 s, corrected past 80 ms).
+
+Not ported: the `canvas`/`span` text commands (Kairo has no slide command language) and DeckLink tile groups (phase 4).
 
 The stage is built once per opening and updated in place: a frame taken out of the page reloads, so a rebuild on every click
 had reloaded every live copy (7 page loads per click with 7 screens; now none).

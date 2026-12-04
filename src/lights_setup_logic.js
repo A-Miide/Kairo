@@ -38,11 +38,11 @@
   // The light groups there are, in the order they first appear; the unnamed one is '' and shows as "Lights".
   function groupsOf(cfg) {
     const seen = [];
-    for (const f of cfg.fixtures) if (!seen.includes(f.group || '')) seen.push(f.group || '');
+    for (const f of cfg.fixtures) { const g = (f.group || '').trim(); if (!seen.includes(g)) seen.push(g); }
     return seen.map(g => ({ id: g, label: g || 'Lights' }));
   }
-  const pulsesGroup = (cfg, group) => ((cfg.pulse || {}).groups || []).includes(group || '');
-  const followsGroup = (cfg, group) => ((cfg.follow || {}).groups || []).includes(group || '');
+  const pulsesGroup = (cfg, group) => ((cfg.pulse || {}).groups || []).includes((group || '').trim());
+  const followsGroup = (cfg, group) => ((cfg.follow || {}).groups || []).includes((group || '').trim());
   // The pulse's settings as saved, with the defaults for a setup that has none.
   const pulseOf = (cfg) => Object.assign({ groups: [], floor: 40, ceiling: 100, songsOnly: true }, cfg.pulse || {});
   // A brightness typed in the page, kept to 10 to 100 (the lights never go fully dark).

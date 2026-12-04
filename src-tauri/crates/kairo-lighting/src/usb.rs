@@ -61,7 +61,7 @@ const FTDI: u16 = 0x0403;
 
 /// Names the adapter on a port, or `None` when it is not one we recognise. The common adapters
 /// share one chip maker's ids, so the product name decides the family, in this order:
-/// 1. A product name that says it is a Pro-type (a "DMX USB PRO", an "ultraDMX", a "DMXking") is Pro.
+/// 1. A product name that says it is a Pro-type is Pro.
 /// 2. An Open-type's name ("OPEN DMX") or a bare FTDI serial chip (its default name) is Open.
 /// 3. Anything else is not offered.
 pub fn classify(p: &PortInfo) -> Option<Adapter> {
@@ -231,7 +231,7 @@ mod tests {
         let open = classify(&info(0x0403, 0x6001, "FTDI", "FT232R USB UART")).unwrap();
         assert_eq!(open.family, Family::Open);
         assert_eq!(classify(&info(0x0403, 0x6001, "", "OPEN DMX USB")).unwrap().family, Family::Open);
-        assert_eq!(classify(&info(0x0403, 0x6001, "DMXking.com", "ultraDMX Micro")).unwrap().family, Family::Pro);
+        assert_eq!(classify(&info(0x0403, 0x6001, "Maker", "ultraDMX Micro")).unwrap().family, Family::Pro);
         assert!(classify(&info(0x1234, 0x0001, "Acme", "Phone modem")).is_none());
         assert!(classify(&info(0x0403, 0x6001, "Arduino", "Mega")).is_none(), "another maker on the same chip is left alone");
         assert!(classify(&info(0x2341, 0x0043, "Arduino", "Uno")).is_none());

@@ -34,26 +34,68 @@
 
   // ── The new, per-screen settings (settings.screenSetup) ──
 
-  // A shape: the part of the design shown, rounded corners, a mask picture for odd-shaped walls, and edge blend widths
-  // (0 to 0.5 of the width or height) for two projectors that overlap.
-  const FLAT = Object.freeze({ crop: null, radius: 0, mask: null, blend: { left: 0, top: 0, right: 0, bottom: 0 } });
+  // A shape (the reference's ScreenShape, Render/ScreenShaping.swift): rounded corners (0 to 0.5 of the shorter side), a mask
+  // picture for an odd-shaped wall (white or opaque shows, black or clear hides), and edge blend widths (0 to 0.5 of the
+  // width or height) with the projectors' gamma, so two overlapping projectors add up to even light. Which part of the
+  // picture a screen shows is its canvas part, not its shape.
+  const FLAT = Object.freeze({ radius: 0, mask: null, blend: Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 }), gamma: 2.2 });
+  const mediaUrl = (v) => (typeof v === 'string' && /^\/api\/media\//.test(v) ? v : null);
   function cleanShape(raw) {
     const s = obj(raw);
-    let crop = null;
-    const c = obj(s.crop);
-    if (['x', 'y', 'w', 'h'].every(k => Number.isFinite(Number(c[k])))) {
-      const w = num(c.w, 0.01, 1, 1), h = num(c.h, 0.01, 1, 1);
-      crop = { x: num(c.x, 0, 1 - w, 0), y: num(c.y, 0, 1 - h, 0), w, h };
-    }
     const b = obj(s.blend);
     return {
-      crop,
       radius: num(s.radius, 0, 0.5, 0),
-      mask: typeof s.mask === 'string' && /^\/api\/media\//.test(s.mask) ? s.mask : null,
+      mask: mediaUrl(s.mask),
       blend: { left: num(b.left, 0, 0.5, 0), top: num(b.top, 0, 0.5, 0), right: num(b.right, 0, 0.5, 0), bottom: num(b.bottom, 0, 0.5, 0) },
+      gamma: num(s.gamma, 0.5, 4, 2.2),
     };
   }
-  const isFlat = (shape) => { const s = cleanShape(shape); return !s.crop && !s.radius && !s.mask && Object.values(s.blend).every(v => !v); };
+  const isFlat = (shape) => { const s = cleanShape(shape); return !s.radius && !s.mask && Object.values(s.blend).every(v => !v); };
+
+  // The shape as CSS mask layers for a box W by H, every layer multiplied with the others (intersect), or null for a flat
+  // screen. `urlOf` turns the mask's media path into one the page can load. The blend falls off so the light (the signal
+  // to the power gamma) falls off in a straight line across the overlap, as the reference's ramp does.
+  function maskLayers(shape, W, H, urlOf) {
+    const s = cleanShape(shape);
+    if (isFlat(s)) return null;
+    const w = Math.max(1, Math.round(W || 1920)), h = Math.max(1, Math.round(H || 1080));
+    const layers = [];
+    const add = (image, mode) => layers.push({ image, mode });
+    if (s.radius) {
+      const r = Math.round(s.radius * Math.min(w, h));
+      add(`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' preserveAspectRatio='none'><rect width='${w}' height='${h}' rx='${r}' ry='${r}'/></svg>`)}")`, 'alpha');
+    }
+    if (s.mask) add(`url("${(urlOf || (u => u))(s.mask)}")`, 'luminance');
+    const STEPS = 12;
+    const ramp = (dir, width) => {
+      const stops = [];
+      for (let i = 0; i <= STEPS; i++) {
+        const t = i / STEPS;
+        stops.push(`rgba(0,0,0,${Math.pow(t, 1 / s.gamma).toFixed(3)}) ${(t * width * 100).toFixed(2)}%`);
+      }
+      return `linear-gradient(${dir}, ${stops.join(', ')}, #000 ${(width * 100).toFixed(2)}%)`;
+    };
+    [['left', 'to right'], ['right', 'to left'], ['top', 'to bottom'], ['bottom', 'to top']].forEach(([k, dir]) => { if (s.blend[k]) add(ramp(dir, s.blend[k]), 'alpha'); });
+    return {
+      image: layers.map(l => l.image).join(', '),
+      mode: layers.map(l => l.mode).join(', '),
+      size: layers.map(() => '100% 100%').join(', '),
+      position: layers.map(() => '0 0').join(', '),
+      repeat: layers.map(() => 'no-repeat').join(', '),
+      composite: layers.map(() => 'intersect').join(', '),
+      webkitComposite: layers.map(() => 'source-in').join(', '),
+    };
+  }
+  // Puts the mask on an element (an output page's body, a screen on the Screens stage), or takes it off.
+  function applyMask(elStyle, m) {
+    const set = (k, v) => elStyle.setProperty(k, v || '');
+    set('mask-image', m && m.image); set('-webkit-mask-image', m && m.image);
+    set('mask-mode', m && m.mode);
+    set('mask-size', m && m.size); set('-webkit-mask-size', m && m.size);
+    set('mask-position', m && m.position); set('-webkit-mask-position', m && m.position);
+    set('mask-repeat', m && m.repeat); set('-webkit-mask-repeat', m && m.repeat);
+    set('mask-composite', m && m.composite); set('-webkit-mask-composite', m && m.webkitComposite);
+  }
 
   // Where a screen sits on the stage plan (the same plan the Lights tab draws): 0 to 1 across and down, or not placed.
   function cleanPlan(raw) {
@@ -91,7 +133,18 @@
       height: side(c.height, 1080),
       followsMain: c.followsMain !== false,
       spans: c.spans !== false,
+      media: cleanMedia(c.media),
+      overlap: num(c.overlap, 0, 0.5, 0),
     };
+  }
+  // A canvas's own media (the reference's canvasMedia): a video or picture from the Media Bin, played across its screens
+  // in place of the cue's background. None: the canvas follows the cue's background, or shows nothing.
+  function cleanMedia(raw) {
+    const m = obj(raw);
+    const src = mediaUrl(m.src);
+    if (!src || (m.kind !== 'file' && m.kind !== 'picture')) return null;
+    const at = Number(m.at);
+    return { kind: m.kind, src, name: tidy(m.name, 'Media'), loop: m.loop !== false, at: Number.isFinite(at) && at > 0 ? at : null };
   }
   const cleanCanvases = (raw) => (Array.isArray(raw) ? raw : []).map(cleanCanvas).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i);
   // The part of its canvas a screen shows; a part given in pieces keeps the rest whole (the reference decodes {"w": 0.5}
@@ -160,6 +213,39 @@
     const parts = {};
     on.forEach(sc => { parts[sc.id] = cleanPart({ x: x / total, y: (tall - h(sc)) / 2 / tall, w: w(sc) / total, h: h(sc) / tall }); x += w(sc); });
     return { width: Math.min(MAX_SIDE, Math.max(16, total)), height: Math.min(MAX_SIDE, tall), parts };
+  }
+
+  // Where a looping video should be now so every window showing it is in step (the reference shares one player; each
+  // output page here plays its own copy, held to the time it was started): seconds into the clip, or null.
+  function phaseAt(at, now, duration, rate) {
+    if (!(at > 0) || !(duration > 0)) return null;
+    const t = ((now - at) / 1000) * (rate > 0 ? rate : 1);
+    return t < 0 ? 0 : t % duration;
+  }
+
+  // Projectors (or walls) in a row that overlap by `overlap` of a screen's width (the reference's "left of two projectors",
+  // for any number): equal parts, each neighbour sharing that much, the shared edges blended. The canvas is as wide as
+  // the row less the overlaps. No overlap packs them side by side again and takes the side blends off.
+  function blendRow(setup, list, canvasId, overlap) {
+    const cur = cleanSetup(setup);
+    const on = (list || []).filter(sc => cur[sc.id] && cur[sc.id].canvas && cur[sc.id].canvas.id === canvasId)
+      .sort((a, b) => cur[a.id].canvas.part.x - cur[b.id].canvas.part.x);
+    const o = num(overlap, 0, 0.5, 0), n = on.length;
+    if (!n) return { setup: cur, width: null, height: null };
+    if (!o || n < 2) {
+      const fit = sideBySide(on);
+      on.forEach(sc => { cur[sc.id].canvas.part = fit.parts[sc.id]; cur[sc.id].shape.blend.left = 0; cur[sc.id].shape.blend.right = 0; });
+      return { setup: cur, width: fit.width, height: fit.height };
+    }
+    const span = n - (n - 1) * o;   // the row's width in screens
+    const w = 1 / span;
+    on.forEach((sc, i) => {
+      cur[sc.id].canvas.part = cleanPart({ x: i * (1 - o) * w, y: 0, w, h: 1 });
+      cur[sc.id].shape.blend.left = i > 0 ? o : 0;
+      cur[sc.id].shape.blend.right = i < n - 1 ? o : 0;
+    });
+    const sw = (on[0].size && on[0].size.width) || 1920, sh = (on[0].size && on[0].size.height) || 1080;
+    return { setup: cur, width: Math.min(MAX_SIDE, Math.round(sw * span)), height: Math.min(MAX_SIDE, sh) };
   }
 
   // ── Recognising a physical display ──
@@ -351,7 +437,7 @@
     return out;
   }
 
-  const api = { cleanCanvas, cleanCanvases, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  const api = { cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

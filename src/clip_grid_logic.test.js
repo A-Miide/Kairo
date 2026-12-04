@@ -244,3 +244,12 @@ test('a cue keeps the MIDI note that starts it; a bad note or channel is dropped
   assert.equal(G.triggerClash(G.normalize({ columns: [grid.columns[0], grid.columns[5]] }), grid.columns[0]), null);   // channels 3 and 4 do not overlap
   assert.equal(G.fromLayouts([{ id: 'l1', name: 'x', layers: {} }]).columns[0].midiTrigger, null);
 });
+
+test('a cue sets what a canvas plays: its own Media Bin file, the cue background, or nothing', () => {
+  const g = G.normalize({ columns: [{ id: 'c1', name: 'Walk in', canvases: {
+    wall: { media: { kind: 'file', src: '/api/media/loop.mp4', name: 'Loop' } },
+    side: { plays: 'none' }, back: { plays: 'main' },
+    bad: { media: { kind: 'file', src: 'http://elsewhere/x.mp4' } }, odd: 7 } }] });
+  const plan = G.columnPlan(g.columns[0]);
+  assert.deepStrictEqual(plan.canvases, { wall: { plays: 'media', media: { kind: 'file', src: '/api/media/loop.mp4', name: 'Loop' } }, side: { plays: 'none' }, back: { plays: 'main' } });
+});

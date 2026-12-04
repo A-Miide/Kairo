@@ -50,8 +50,10 @@
 
   // Firing: layers through the Director's Layout, then the lights look. What cannot happen is said in one line.
   // The clip rows go to every output page; the whole current state is sent each time, so a window that opens later gets it all.
+  // Each new video carries the time it started, so the screens of a canvas hold it in step.
   function sendClips(changes) {
-    Object.assign(clipState, changes);
+    const at = Date.now();
+    Object.keys(changes).forEach(k => { const v = changes[k]; clipState[k] = v && v.kind === 'file' ? Object.assign({}, v, { at }) : v; });
     fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clips: { '*': clipState } }) })
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
@@ -101,6 +103,17 @@
   }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   let firing = false;   // the cue's own Layout is being put up: the Director's "a Layout was sent" must not fire the cue again
+  // A cue's canvas steps: each canvas plays what the cue says from now on (kept, so it survives a restart).
+  function applyCanvasPlays(map) {
+    const list = canvases().map(cv => {
+      const p = map[cv.id];
+      if (!p) return cv;
+      return S().cleanCanvas(Object.assign({}, cv, p.plays === 'media' ? { media: Object.assign({}, p.media, { at: Date.now() }), followsMain: true } : { media: null, followsMain: p.plays === 'main' }));
+    });
+    settings.screenCanvases = list;
+    saveSettingsPatch({ screenCanvases: list });
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+  }
   function fire(c, layersOnly, layersDone) {
     if (!c) return;
     const msgs = [];
@@ -116,6 +129,7 @@
       else { firing = true; try { d.useLayout(c.id); } finally { firing = false; } }
     }
     if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
+    if (Object.keys(plan.canvases).length) applyCanvasPlays(plan.canvases);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
     if (!layersOnly && c.light && window.KairoLighting) window.KairoLighting.go(c.light);
     // The cue's sound goes from here whoever fired it (the tab, a segment, OSC, a macro). When a segment starts the cue the server
@@ -216,6 +230,7 @@
     if (setup) { settings.screenSetup = setup; patch.screenSetup = setup; }
     saveSettingsPatch(patch);
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    if (setup && typeof applyOutputShapes === 'function') applyOutputShapes();
     readRoom(); render();
   }
   const editCanvas = (id, change) => saveCanvases(canvases().map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, change)) : c)));
@@ -236,19 +251,26 @@
   }
   // Putting a screen on a canvas or taking it off packs that canvas again: its screens side by side at their own
   // sizes (a new one on the right), and the canvas sized to fit them.
+  // A canvas of overlapping projectors keeps its overlap.
   function setScreenCanvas(scId, cid) {
     const was = (screens.find(x => x.id === scId) || {}).canvas;
-    let setup = S().withSetup(settings, scId, { canvas: cid ? { id: cid, part: S().cleanPart(null) } : null });
+    let setup = S().withSetup(settings, scId, { canvas: cid ? { id: cid, part: S().cleanPart({ x: 1 }) } : null });
+    if (was && was.id !== cid) { setup[scId].shape.blend.left = 0; setup[scId].shape.blend.right = 0; }
     let list = canvases();
     [was && was.id, cid].filter(Boolean).forEach(id => {
-      const on = screens.filter(x => (x.id === scId ? cid === id : x.canvas && x.canvas.id === id))
-        .sort((a, b) => (a.id === scId) - (b.id === scId) || a.canvas.part.x - b.canvas.part.x);
-      if (!on.length) return;
-      const fit = S().sideBySide(on);
-      on.forEach(x => { setup[x.id].canvas.part = fit.parts[x.id]; });
-      list = list.map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, { width: fit.width, height: fit.height })) : c));
+      const cv = list.find(c => c.id === id);
+      const r = S().blendRow(setup, screens, id, cv ? cv.overlap : 0);
+      if (!r.width) return;
+      setup = r.setup;
+      list = list.map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, { width: r.width, height: r.height })) : c));
     });
     saveCanvases(list, setup);
+  }
+  // Overlapping projectors: each shared edge fades so the light adds up even (0 packs them side by side again).
+  function setOverlap(c, overlap) {
+    const r = S().blendRow(settings.screenSetup, screens, c.id, overlap);
+    const list = canvases().map(x => (x.id === c.id ? S().cleanCanvas(Object.assign({}, x, { overlap }, r.width ? { width: r.width, height: r.height } : {})) : x));
+    saveCanvases(list, r.setup);
   }
   function deleteCanvas(id) {
     const setup = S().cleanSetup(settings.screenSetup);
@@ -326,11 +348,13 @@
     const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : null;
     return { w: (r && r.w) || sc.size.width || 1920, h: (r && r.h) || sc.size.height || 1080 };
   }
-  // The cue's pictures for one screen; a screen on a canvas shows its part.
-  function previewPicture(c, part) {
+  // The cue's pictures for one screen as its output will show them: its part of its canvas (the canvas's own media in
+  // place of the background). Its shape is put on by updateBox.
+  function previewPicture(c, sc, part) {
     const box = el('div', 'ss-pic');
+    const own = part ? (S().mediaCanvas(canvases(), sc) || {}).media : null;
     G.CLIP_ROWS.forEach(row => {
-      const clip = c.cells[row];
+      const clip = row === 'background' && own ? { kind: own.kind, path: own.src, loop: own.loop } : c.cells[row];
       if (!clip || (clip.kind !== 'file' && clip.kind !== 'picture')) return;
       const m = el(clip.kind === 'file' ? 'video' : 'img', 'ss-layer');
       if (clip.kind === 'file') { m.muted = true; m.loop = clip.loop !== false; m.autoplay = true; m.playsInline = true; m.playbackRate = clip.speed || 1; }
@@ -363,12 +387,24 @@
       b.querySelectorAll(':scope > .monitor-frame-fit').forEach(n => { try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); });
       if (o && typeof buildMonitorFrame === 'function') b.prepend(buildMonitorFrame(o));
       b.dataset.frame = key;
+      b.dataset.shape = '';
     }
-    const sig = stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part]) : '';
+    const own = part ? (S().mediaCanvas(canvases(), sc) || {}).media : null;
+    const sig = stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part, own, sc.shape]) : '';
     if (b.dataset.pic !== sig) {
       b.querySelector(':scope > .ss-pic')?.remove();
-      if (sig) { const pic = previewPicture(c, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
+      if (sig) { const pic = previewPicture(c, sc, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
       b.dataset.pic = sig;
+      b.dataset.shape = '';
+    }
+    // The screen's shape on what it shows (not its name), so the overlap of blended projectors and an odd-shaped wall
+    // look on the stage as in the room. The live copies here do not mask themselves (display.html, monitor copies).
+    const shapeKey = JSON.stringify(sc.shape) + `|${z.w}x${z.h}`;
+    if (b.dataset.shape !== shapeKey) {
+      const m = S().maskLayers(sc.shape, z.w, z.h, typeof authedMediaUrl === 'function' ? authedMediaUrl : null);
+      b.querySelectorAll(':scope > .monitor-frame-fit, :scope > .ss-pic').forEach(n => S().applyMask(n.style, m));
+      b.classList.toggle('shaped', !!m);
+      b.dataset.shape = shapeKey;
     }
   }
   function stageView() {
@@ -500,8 +536,26 @@
     return box;
   }
 
+  const canvasPlaysText = (p) => (!p ? '' : p.plays === 'media' ? p.media.name : p.plays === 'main' ? 'The cue’s background' : 'Nothing');
+  // One canvas in one cue: left as it is, or what it plays from then on.
+  function canvasCellEditor(c, id) {
+    const box = el('div', 'ss-edit');
+    const cv = canvases().find(x => x.id === id);
+    box.appendChild(el('div', 'ls-title ls-sub', cv ? cv.name : 'Canvas'));
+    if (!cv) { box.appendChild(el('p', 'setting-hint', 'This canvas is no longer in the room.')); return box; }
+    const cur = c.canvases && c.canvases[id];
+    const change = (p) => {
+      const next = Object.assign({}, c.canvases); if (p) next[id] = p; else delete next[id];
+      grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { canvases: next }) : x)) }));
+      persist(); render();
+    };
+    box.appendChild(playsSelect(!cur ? 'leave' : cur.plays === 'media' ? 'm:' + cur.media.src : cur.plays,
+      (v) => change(!v ? null : v.media ? { plays: 'media', media: v.media } : { plays: v.followsMain ? 'main' : 'none' }), `What ${cv.name} plays`, true));
+    return box;
+  }
   function cellEditor(c, row) {
     if (row.startsWith('screen:')) return screenCellEditor(c, row.slice(7));
+    if (row.startsWith('canvas:')) return canvasCellEditor(c, row.slice(7));
     const box = el('div', 'ss-edit');
     const name = G.ROWS.find(r => r.id === row).name;
     box.appendChild(el('div', 'ls-title ls-sub', name));
@@ -656,6 +710,7 @@
     };
     rows().forEach(r => row(r.id, r.name, c.cells[r.id] ? cellText(c.cells[r.id]) : ''));
     screens.forEach(sc => { const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null; row('screen:' + sc.id, sc.name, set ? screenCellText(set) : ''); });
+    canvases().forEach(cv => row('canvas:' + cv.id, cv.name, canvasPlaysText(c.canvases && c.canvases[cv.id])));
     box.appendChild(list);
     box.appendChild(startsWith(c));
     const L = lights();
@@ -750,6 +805,7 @@
     cv.value = sc.canvas ? sc.canvas.id : '';
     cv.addEventListener('change', () => setScreenCanvas(sc.id, cv.value || null));
     box.appendChild(cv);
+    box.appendChild(shapeEditor(sc));
 
     title('Shows');
     const layers = el('div', 'ss-checks');
@@ -776,6 +832,76 @@
     box.appendChild(pat);
     return box;
   }
+
+  // A screen's shape: corners, a mask picture for an odd-shaped wall, and edge blends where projectors overlap.
+  function shapeEditor(sc) {
+    const box = el('div', 'ss-shape');
+    const sh = sc.shape;
+    const set = (change) => {
+      const next = S().withSetup(settings, sc.id, { shape: S().cleanShape(Object.assign({}, sh, change)) });
+      settings.screenSetup = next; saveSettingsPatch({ screenSetup: next });
+      if (typeof applyOutputShapes === 'function') applyOutputShapes();
+      readRoom(); render();
+    };
+    box.appendChild(el('div', 'ls-title ls-sub', 'Shape'));
+    const corners = el('div', 'ls-row');
+    const r = el('input'); r.type = 'range'; r.min = '0'; r.max = '50'; r.step = '1'; r.value = String(Math.round(sh.radius * 100)); r.setAttribute('aria-label', 'Rounded corners');
+    const rv = el('span', 'ls-pct', `${r.value}%`);
+    r.addEventListener('input', () => { rv.textContent = `${r.value}%`; });
+    r.addEventListener('change', () => set({ radius: Number(r.value) / 100 }));
+    corners.append(el('span', 'ls-label', 'Corners'), r, rv);
+    box.appendChild(corners);
+
+    box.appendChild(el('span', 'ls-label', 'Edge blend, %'));
+    const blend = el('div', 'ss-blend');
+    blend.title = 'How far each edge fades where projectors overlap';
+    [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']].forEach(([k, t]) => {
+      const cell = el('label', 'ss-blend-cell');
+      const i = el('input', 'setting-input ss-num-in'); i.type = 'number'; i.min = '0'; i.max = '50'; i.step = '1';
+      i.value = String(Math.round(sh.blend[k] * 100)); i.setAttribute('aria-label', `${t} edge blend, percent`);
+      i.addEventListener('change', () => set({ blend: Object.assign({}, sh.blend, { [k]: Number(i.value) / 100 }) }));
+      cell.append(i, el('span', 'ss-dim', t));
+      blend.appendChild(cell);
+    });
+    box.appendChild(blend);
+    if (Object.values(sh.blend).some(v => v > 0)) {
+      const g = el('div', 'ls-row');
+      const gi = el('input', 'setting-input ss-num-in'); gi.type = 'number'; gi.min = '0.5'; gi.max = '4'; gi.step = '0.1'; gi.value = String(sh.gamma);
+      gi.setAttribute('aria-label', 'Projector gamma'); gi.title = 'Raise it if the overlap looks dark, lower it if it looks bright';
+      gi.addEventListener('change', () => set({ gamma: Number(gi.value) }));
+      g.append(el('span', 'ls-label', 'Gamma'), gi);
+      box.appendChild(g);
+    }
+    const mask = el('select', 'setting-input'); mask.setAttribute('aria-label', 'Mask picture');
+    mask.title = 'For an odd-shaped wall: white shows the picture, black or clear hides it';
+    mask.appendChild(new Option('No mask', ''));
+    mediaItems.filter(m => m.kind === 'image').forEach(m => mask.appendChild(new Option(`Mask: ${m.name}`, m.url)));
+    if (sh.mask && !mediaItems.some(m => m.url === sh.mask)) mask.appendChild(new Option('Mask: missing picture', sh.mask));
+    mask.value = sh.mask || '';
+    mask.addEventListener('change', () => set({ mask: mask.value || null }));
+    box.appendChild(mask);
+    return box;
+  }
+
+  // What a canvas plays: the cue's background, nothing, or its own video or picture from the Media Bin.
+  // With `leave`, the first choice is "Leave as it is" and picks null.
+  function playsSelect(value, onPick, label, leave) {
+    const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', label);
+    if (leave) sel.appendChild(new Option('Leave as it is', 'leave'));
+    sel.appendChild(new Option('The cue’s background', 'main'));
+    sel.appendChild(new Option('Nothing', 'none'));
+    mediaItems.filter(m => m.kind === 'video' || m.kind === 'image').forEach(m => sel.appendChild(new Option(m.name, 'm:' + m.url)));
+    if (value.startsWith('m:') && ![...sel.options].some(o => o.value === value)) sel.appendChild(new Option('Missing file', value));
+    sel.value = value;
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      if (v === 'leave') return onPick(null);
+      const m = v.startsWith('m:') ? mediaItems.find(x => 'm:' + x.url === v) : null;
+      onPick(v === 'main' ? { media: null, followsMain: true } : v === 'none' ? { media: null, followsMain: false } : { media: m ? { kind: m.kind === 'video' ? 'file' : 'picture', src: m.url, name: m.name, at: Date.now() } : null, followsMain: true });
+    });
+    return sel;
+  }
+  const playsValue = (c) => (c.media ? 'm:' + c.media.src : c.followsMain ? 'main' : 'none');
 
   // The picked canvas: its name, size, the two switches the reference has, and its screens drawn on it.
   function canvasInspector() {
@@ -805,11 +931,20 @@
       list.appendChild(r);
     });
     box.appendChild(list);
-    if (members.length > 1) box.appendChild(button('Split equally', 'modal-btn secondary ss-split', () => saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id)), 'Each screen an equal part, left to right'));
+    if (members.length > 1) {
+      box.appendChild(button('Split equally', 'modal-btn secondary ss-split', () => (c.overlap ? setOverlap(c, c.overlap) : saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id))), 'Each screen an equal part, left to right'));
+      const ov = el('div', 'ls-row');
+      ov.title = 'Projectors that overlap: how much of a screen each pair shares. The shared edges fade so the light is even.';
+      const oi = el('input', 'setting-input ss-num-in'); oi.type = 'number'; oi.min = '0'; oi.max = '50'; oi.step = '1'; oi.value = String(Math.round(c.overlap * 100));
+      oi.setAttribute('aria-label', 'Projector overlap, percent');
+      oi.addEventListener('change', () => setOverlap(c, Math.max(0, Math.min(50, Number(oi.value) || 0)) / 100));
+      ov.append(el('span', 'ls-label', 'Overlap'), oi, el('span', 'ss-dim', '%'));
+      box.appendChild(ov);
+    }
 
     box.appendChild(el('div', 'ls-title ls-sub', 'Plays'));
+    box.appendChild(playsSelect(playsValue(c), (change) => editCanvas(c.id, change), 'What this canvas plays'));
     const sw = (label, on, key, tip) => { const r = el('div', 'ls-row ss-switchrow'); r.title = tip; r.append(el('span', 'ss-grow', label), window.KairoUI.toggle(on, label, (v) => editCanvas(c.id, { [key]: v }))); box.appendChild(r); };
-    sw('The cue’s background', c.followsMain, 'followsMain', 'With no media of its own, the cue’s background across the whole canvas');
     sw('Across its screens', c.spans, 'spans', 'Off: each screen shows its own media, as if on no canvas');
     return box;
   }
@@ -912,9 +1047,9 @@
   const style = document.createElement('style');
   // The shell (overlay, columns, titles) is the Lights workspace's (lights_studio.js); only the grid is styled here.
   style.textContent = `
-    .ls-center-in.ss-fixed { overflow: hidden; padding: 16px 24px 20px; gap: 12px; align-items: stretch; }
+    .ls-center-in.ss-fixed { overflow: hidden; padding: var(--space-4) var(--space-6) var(--space-5); gap: var(--space-3); align-items: stretch; }
     .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
-    .ss-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .ss-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
     .ss-bar .modal-btn { min-width: 140px; }
     .ls-stage.ss-stage { flex: 1 1 0; min-height: 220px; aspect-ratio: auto; max-width: none; }
     .ss-scr, .ss-wall { position: absolute; box-sizing: border-box; cursor: pointer; }
@@ -929,40 +1064,45 @@
     .ss-wall { border-radius: var(--radius-sm); outline: 1px dashed var(--border-md); outline-offset: 4px; }
     .ss-wall.sel { outline: 1px solid var(--text); }
     .ss-wall > .ss-scr { border-radius: 0; }
+    .ss-scr.shaped { background: transparent; }
     .ss-wall > .ss-scr .ss-tag { top: auto; bottom: 6px; padding: 0; color: #fff; text-shadow: 0 1px 2px #000; }
     .ss-walltag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); padding: 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
     .ss-walltag:hover, .ss-wall.sel .ss-walltag { color: var(--text); }
     .ss-pic { background: #000; }
     .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .ss-cues { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 30%; min-height: 0; overflow: auto; }
+    .ss-cues { flex: none; display: flex; flex-direction: column; gap: var(--space-2); max-height: 30%; min-height: 0; overflow: auto; }
     .ss-cues .setting-hint { margin: 0; }
-    .ss-cue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .ss-cue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-2); }
     .ss-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-md); }
     .ss-dot.on { background: var(--brand); }
     .ls-look.ss-suggest { justify-content: center; border: 1px dashed var(--border-md); color: var(--text-2); }
     .ls-look.ss-suggest:hover { color: var(--text); }
-    .ss-group { padding: 8px 2px 2px; font-size: var(--fs-xs); color: var(--text-3); }
+    .ss-group { padding: var(--space-2) 2px 2px; font-size: var(--fs-xs); color: var(--text-3); }
     .ss-dim { font-size: var(--fs-xs); color: var(--text-3); }
     .ss-nowrap { white-space: nowrap; }
     .ss-grow { flex: 1; min-width: 0; }
-    .ss-link { align-self: flex-start; padding: 4px 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+    .ss-link { align-self: flex-start; padding: var(--space-1) 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
     .ss-link:hover { color: var(--text); }
-    .ss-switch, .ss-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+    .ss-switch, .ss-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); color: var(--text); cursor: pointer; }
     .ss-check .ss-dim { margin-left: auto; }
-    .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+    .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
     .ss-checks.ss-checks-one { grid-template-columns: 1fr; }
     .ss-switchrow { align-items: center; }
     .ss-num-in { width: 88px; }
+    .ss-shape { display: flex; flex-direction: column; gap: var(--space-2); }
+    .ss-blend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+    .ss-blend-cell { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-xs); }
+    .ss-blend .ss-num-in { width: 100%; box-sizing: border-box; padding-right: var(--space-1); }
     .ss-split { align-self: flex-start; }
     .ss-map { position: relative; width: 100%; background: #08080a; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
     .ss-map-part { position: absolute; box-sizing: border-box; padding: 2px; border: 1px solid var(--border-md); background: var(--bg-hover); color: var(--text-2); font: inherit; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
     .ss-map-part.sel { border-color: var(--text); color: var(--text); }
-    .ss-add { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px; }
-    .ss-embed { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .ss-add { display: flex; flex-direction: column; gap: 2px; padding: var(--space-1) 0 var(--space-2); }
+    .ss-embed { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
     .ss-embed .outputs-detail-header { margin: 0; }
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-part { margin: 0; }
-    .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: 8px; }
+    .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: var(--space-2); }
     .ss-warn { color: var(--text-2); }
   `;
   document.head.appendChild(style);

@@ -99,7 +99,7 @@ serial port) and `kairo-server/src/lighting_usb.rs` (the port, the output logic,
   repeats the last frame itself, so Kairo sends on a change and once a second. It can receive (step
   "Learn from my desk" below: label 8 asks it to report, label 5 is the frame it reports).
 - **Recognising.** The common adapters share one chip maker's ids, so the product name decides: a name that says
-  Pro ("DMX USB PRO", "ultraDMX", "DMXking") is Pro; "OPEN DMX", or the bare FTDI serial chip's own name, is
+  Pro is Pro; "OPEN DMX", or the bare FTDI serial chip's own name, is
   Open; anything else is not offered. If an adapter is not recognised, nothing is offered and the output is not
   chosen for it (the family can be set by hand under Advanced once a port is in use).
 - **One adapter, one universe.** Lights on another universe are not sent. A second port on a two-port model is

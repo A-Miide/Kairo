@@ -1889,6 +1889,7 @@
     // This screen's part of its canvas (screens_logic.js, ported from the reference app): the clips are drawn at the
     // canvas's size and moved so this screen's part fills it; null draws them across this screen as before.
     let canvasPart = null;
+    const lastClips = {};   // the cue's clips as sent, so a canvas's own media can give the background back
     function placeClips() {
         const S = window.KairoScreens;
         const host = document.getElementById('clip-layer');
@@ -1903,10 +1904,26 @@
             el.style.height = f ? `${f.height}px` : '';
         });
     }
+    // A canvas with media of its own plays it in place of the cue's background on every screen on it.
     function applyCanvasPart(v) {
-        canvasPart = v && typeof v === 'object' && v.part ? { part: v.part, empty: v.empty === true } : null;
+        const was = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '';
+        const S = window.KairoScreens;
+        canvasPart = v && typeof v === 'object' && v.part ? { part: v.part, empty: v.empty === true, media: S ? S.cleanMedia(v.media) : null } : null;
+        const now = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '';
+        if (now !== was) applyClips({ background: lastClips.background === undefined ? null : lastClips.background });
         placeClips();
     }
+    // This screen's shape (screens_logic.js maskLayers): rounded corners, a mask picture, edge blends, on everything it shows.
+    function applyShape(v) {
+        const S = window.KairoScreens;
+        if (!S || MONITOR) return;   // a copy in the app is masked by the page that shows it (Screens stage)
+        const m = v && typeof v === 'object' ? S.maskLayers(v, window.innerWidth, window.innerHeight, authedMediaUrl) : null;
+        S.applyMask(document.body.style, m);
+        shapeNow = v || null;
+    }
+    let shapeNow = null;
+    try { applyShape((JSON.parse(localStorage.getItem('kairo-output-shapes') || 'null') || {})[OUTPUT_KEY]); } catch { /* none */ }
+    window.addEventListener('resize', () => { if (shapeNow) applyShape(shapeNow); });
     try { applyCanvasPart((JSON.parse(localStorage.getItem('kairo-output-canvases') || 'null') || {})[OUTPUT_KEY]); } catch { /* none */ }
     window.addEventListener('resize', placeClips);
     // The room's mood (the colour of what is up, shared by the PC running the slides): the clips are tinted toward it by
@@ -1932,12 +1949,21 @@
     }
     function applyMoodFollow(map) { moodStrength = moodStrengthOf(map); drawMood(); }
     try { moodStrength = moodStrengthOf(JSON.parse(localStorage.getItem('kairo-output-mood') || 'null')); } catch { /* off */ }
+    // A looping video on a canvas is held to the time it started, so every screen of the canvas shows the same frame.
+    function holdInStep(el) {
+        const S = window.KairoScreens;
+        if (!S || !canvasPart || !el.loop || !el.dataset.at) return;
+        const want = S.phaseAt(Number(el.dataset.at), Date.now(), el.duration, el.playbackRate);
+        if (want !== null && Math.abs(el.currentTime - want) > 0.08) el.currentTime = want;
+    }
+    setInterval(() => Object.values(clipSlots).forEach(s => { if (s.el.tagName === 'VIDEO') holdInStep(s.el); }), 5000);
     function applyClips(state) {
         if (CAPTURE || !state || typeof state !== 'object') return;
         const host = document.getElementById('clip-layer');
         ['background', 'motion'].forEach((row, z) => {
             if (!(row in state)) return;
-            const c = state[row];
+            lastClips[row] = state[row];
+            const c = row === 'background' && canvasPart && canvasPart.media ? canvasPart.media : state[row];
             const slot = clipSlots[row];
             const ok = c && (c.kind === 'file' || c.kind === 'picture') && typeof c.src === 'string' && /^\/api\/media\//.test(c.src);
             if (!ok) { if (slot) { slot.el.remove(); delete clipSlots[row]; } return; }
@@ -1962,6 +1988,8 @@
                 const sp = Number(c.speed);
                 el.loop = c.loop !== false;
                 el.playbackRate = Number.isFinite(sp) ? Math.max(0.25, Math.min(4, sp)) : 1;
+                el.dataset.at = Number(c.at) > 0 ? String(c.at) : '';
+                if (el.readyState >= 1) holdInStep(el); else el.addEventListener('loadedmetadata', () => holdInStep(el), { once: true });
                 el.play().catch((err) => console.warn('[Display] Clip play() rejected:', err.message));
             }
         });
@@ -2704,7 +2732,8 @@
         if (e.key === 'kairo-output-keying' && e.newValue) {
             drawStep('storage-keying', () => applyOutputKeying((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         }
-        if (e.key === 'kairo-output-canvases' && e.newValue) drawStep('storage-canvas', () => applyCanvasPart((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
+        if (e.key === 'kairo-output-canvases' && e.newValue) drawStep('storage-canvas', () => { applyCanvasPart((JSON.parse(e.newValue) || {})[OUTPUT_KEY]); drawMood(); });
+        if (e.key === 'kairo-output-shapes' && e.newValue) drawStep('storage-shape', () => applyShape((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         if (e.key === 'kairo-output-mood' && e.newValue) drawStep('storage-mood', () => applyMoodFollow(JSON.parse(e.newValue)));
         if (e.key === 'kairo-output-fit' && e.newValue) {
             drawStep('storage-fit', () => applyOutputFit((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
@@ -3046,7 +3075,8 @@
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
             if (msg.monitors && typeof msg.monitors === 'object') drawStep('monitor-look', () => setMonitorLook(msg.monitors[OUTPUT_KEY] || null));
             if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => { applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']); placeClips(); drawMood(); });
-            if (msg.canvases && typeof msg.canvases === 'object' && !PREVIEW) drawStep('canvas', () => applyCanvasPart(msg.canvases[OUTPUT_KEY]));
+            if (msg.canvases && typeof msg.canvases === 'object' && !PREVIEW) drawStep('canvas', () => { applyCanvasPart(msg.canvases[OUTPUT_KEY]); drawMood(); });
+            if (msg.shapes && typeof msg.shapes === 'object' && !PREVIEW) drawStep('shape', () => applyShape(msg.shapes[OUTPUT_KEY]));
             if (msg.mood && typeof msg.mood === 'object') drawStep('mood', () => applyMood(msg.mood));
             if (msg.moodFollow && typeof msg.moodFollow === 'object') drawStep('mood-follow', () => applyMoodFollow(msg.moodFollow));
             if (msg.patterns && typeof msg.patterns === 'object' && !PREVIEW) drawStep('pattern', () => applyPattern(msg.patterns[OUTPUT_KEY]));
