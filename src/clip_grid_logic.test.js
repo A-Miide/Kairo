@@ -208,3 +208,16 @@ test('a cue keeps per-screen layer switches; unnamed screens and unset layers ar
   assert.deepEqual(G.normalize({ columns: [{ id: 'b', screens: 5 }] }).columns[0].screens, {});
   assert.deepEqual(G.fromLayouts([{ id: 'l1', name: 'x', layers: {} }]).columns[0].screens, {});
 });
+
+test('a cue answers to its name as a slug; the first of two like names wins; empty names cannot be called', () => {
+  assert.equal(G.cueSlug('Sunday Worship!'), 'sunday-worship');
+  assert.equal(G.cueSlug('  Café — Altar call  '), 'cafe-altar-call');
+  assert.equal(G.cueSlug('???'), '');
+  assert.equal(G.cueSlug('x'.repeat(60)).length, 40);
+  const grid = G.normalize({ columns: [{ id: 'a', name: 'Worship' }, { id: 'b', name: 'worship' }, { id: 'c', name: 'Prayer' }, { id: 'd', name: '!!!' }] });
+  assert.equal(G.cueBySlug(grid, 'worship').id, 'a');
+  assert.equal(G.cueBySlug(grid, 'prayer').id, 'c');
+  assert.equal(G.cueBySlug(grid, 'nope'), null);
+  assert.equal(G.cueBySlug(grid, ''), null);
+  assert.deepEqual(G.cueActions(grid), [{ id: 'cue-worship', label: 'Cue: Worship' }, { id: 'cue-prayer', label: 'Cue: Prayer' }]);
+});

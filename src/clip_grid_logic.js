@@ -161,6 +161,18 @@
   // load "Layout N" load column N).
   const mirrorLayouts = (grid) => grid.columns.map(toLayout);
 
+  // A cue called by name: "Sunday Worship!" answers to cue-sunday-worship (OSC /kairo/cue/sunday-worship, a macro step).
+  // Letters and digits only, one hyphen between words. Two cues with one slug: the first in the list answers.
+  function cueSlug(name) {
+    return String(name == null ? '' : name).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  }
+  const cueBySlug = (grid, slug) => (slug ? grid.columns.find(c => cueSlug(c.name) === slug) || null : null);
+  // Every cue that can be called by name, for the macro step list: the id the step stores and the words shown.
+  function cueActions(grid) {
+    const seen = new Set();
+    return grid.columns.map(c => ({ id: 'cue-' + cueSlug(c.name), label: 'Cue: ' + c.name })).filter(a => a.id !== 'cue-' && !seen.has(a.id) && seen.add(a.id));
+  }
+
   // The nth column (1 to 9) for Alt+number and OSC /kairo/column-N.
   const columnAt = (grid, n) => (Number.isInteger(n) && n >= 1 ? grid.columns[n - 1] || null : null);
 
@@ -190,7 +202,7 @@
   }
   const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { cleanSound, cleanScreens, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { cueSlug, cueBySlug, cueActions, cleanSound, cleanScreens, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

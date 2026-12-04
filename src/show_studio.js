@@ -109,8 +109,19 @@
     render();
   }
   // From the order of service or a trigger: the layers of a column by its id.
-  function fireById(id, layersOnly) { if (!grid) grid = G.gridFor(settings); const c = grid.columns.find(x => x.id === id); if (c) fire(c, layersOnly); return !!c; }
-  function fireAt(n) { if (!grid) grid = G.gridFor(settings); const c = G.columnAt(grid, n); return c ? fireById(c.id) : false; }
+  // The cues as they are now: the tab's own copy while it is open, otherwise the saved settings, read each time (a call that
+  // comes before the settings have loaded, or after another window changed them, must not stick to an old copy).
+  const cues = () => (overlay && grid ? grid : G.gridFor(settings));
+  function fireById(id, layersOnly) { const c = cues().columns.find(x => x.id === id); if (c) fire(c, layersOnly); return !!c; }
+  // By name: the slug of the cue's name (OSC /kairo/cue/<slug>, a macro step). Unknown names are said, not ignored.
+  function fireByName(slug) {
+    const c = G.cueBySlug(cues(), slug);
+    if (!c) { window.kairoProblem?.(`No cue is called “${slug}”.`, 'show-cue-name'); return false; }
+    fire(c);
+    return true;
+  }
+  const cueActions = () => G.cueActions(cues());
+  function fireAt(n) { const c = G.columnAt(cues(), n); return c ? fireById(c.id) : false; }
 
   // ── Drawing ──
   const OFFER = { background: true, motion: true, words: true, overlay: true };
@@ -728,5 +739,5 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoShow = { open, close, fireById, fireAt, isOpen: () => !!overlay };
+  window.KairoShow = { open, close, fireById, fireAt, fireByName, cueActions, isOpen: () => !!overlay };
 })();

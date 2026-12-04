@@ -18,8 +18,12 @@ async function renderOscSettings() {
   if (allow && document.activeElement !== allow) {
     allow.value = Array.isArray(settings.oscAllowFrom) ? settings.oscAllowFrom.join(', ') : (settings.oscAllowFrom || '');
   }
+  // Cues are listed under their names too, so a name changed in the Screens tab shows here the next time this is drawn.
+  const cues = window.KairoShow?.cueActions?.() || [];
+  const sig = cues.map(a => a.id).join(',');
+  if (list && list.dataset.cues !== sig) { list.replaceChildren(); list.dataset.cues = sig; }
   if (list && !list.childElementCount) {
-    REMOTE_ACTIONS.forEach(a => {
+    REMOTE_ACTIONS.concat(cues).forEach(a => {
       const row = document.createElement('div');
       row.className = 'dl-row';
       row.innerHTML = `<code class="osc-address">/kairo/${escapeHtml(a.id)}</code><span class="dl-name">${escapeHtml(a.label)}</span>`;

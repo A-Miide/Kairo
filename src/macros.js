@@ -22,7 +22,7 @@
     renderTop();
   }
   // What a macro can call: every remote action except the macros themselves (no loops).
-  const actions = () => (typeof REMOTE_ACTIONS !== 'undefined' ? REMOTE_ACTIONS : []).filter(a => !/^macro-/.test(a.id));
+  const actions = () => (typeof REMOTE_ACTIONS !== 'undefined' ? REMOTE_ACTIONS : []).filter(a => !/^macro-/.test(a.id)).concat(window.KairoShow?.cueActions?.() || []);
   const actionLabel = (id) => (actions().find(a => a.id === id) || {}).label || id;
   let overlays = [];
   async function loadOverlays() {

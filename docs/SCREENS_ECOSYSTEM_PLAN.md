@@ -182,7 +182,19 @@ and 5 need real hardware and a second PC.
 - Screen shapes and the Preview/Program pair are drawn about twice as large (shapes 200 px high, to scale).
 - A dock across the top of the middle has one tile per screen (name, kind, on air or off, layers); a tile picks that screen, and the
   strip stays in view while the rest scrolls.
-- Not yet: calling cues by name, next-segment action, server-side MIDI, Alt+N calling a cue's lights.
+- Not yet: Alt+N calling a cue's lights (calling by name is slice 3).
+
+### Phase 3, slice 3: what is built (cues by name)
+
+- A cue answers to its name: letters and digits, one hyphen between words, at most 40 characters (`Sunday Worship!` is
+  `sunday-worship`). Two cues with the same slug: the first in the list answers. A cue whose name has no letters or digits cannot be called by name.
+- **OSC:** `/kairo/cue/sunday-worship` or `/kairo/cue-sunday-worship`. The server checks only the shape of the name; the page
+  looks the cue up. An unknown name shows a problem line ("No cue is called ...") instead of doing nothing.
+- **Macros:** a macro step can pick any cue by name (listed as "Cue: name"). A step keeps the cue's id-by-name, so renaming a cue
+  breaks the steps that call it by the old name; they say so when they run.
+- Settings → Integrations lists every cue's address next to the fixed ones.
+- `column-1` to `column-9` and Alt+1 to 9 still call cues by position.
+- Not yet: MIDI notes with learn, next-segment action, server-side MIDI when no page is open.
 
 ### What happens to what was built this week
 

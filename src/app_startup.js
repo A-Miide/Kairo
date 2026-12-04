@@ -264,6 +264,8 @@ function setAutoSend(on) {
 }
 
 function runRemoteAction(id) {
+  // A cue called by its name: OSC /kairo/cue/<name> or a macro step; the Screens tab says which cues exist.
+  if (typeof id === 'string' && id.startsWith('cue-')) { window.KairoShow?.fireByName(id.slice(4)); return; }
   const action = REMOTE_ACTIONS.find(a => a.id === id);
   if (!action) return;
   if (action.run) action.run();

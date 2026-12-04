@@ -213,7 +213,7 @@ pub async fn run(app: Shared) {
 
 /// The action an address names, unless its argument says "released"
 /// (a button's 0 / false), so press-and-release sends act once.
-fn action_for(address: &str, args: &[Arg]) -> Option<&'static str> {
+fn action_for(address: &str, args: &[Arg]) -> Option<String> {
     let name = address.strip_prefix(PREFIX)?.trim_end_matches('/').replace('/', "-").to_ascii_lowercase();
     let released = match args.first() {
         Some(Arg::Int(0)) | Some(Arg::Bool(false)) => true,
@@ -223,7 +223,23 @@ fn action_for(address: &str, args: &[Arg]) -> Option<&'static str> {
     if released {
         return None;
     }
-    ACTIONS.iter().copied().find(|a| *a == name)
+    if let Some(known) = ACTIONS.iter().copied().find(|a| *a == name) {
+        return Some(known.to_string());
+    }
+    cue_action(&name)
+}
+
+/// A cue called by its name: `cue-` and a slug of letters, digits and single hyphens (`/kairo/cue/sunday-worship`).
+/// Which cues exist is the page's to say; here only the shape is checked, so nothing else can ride in on the address.
+fn cue_action(name: &str) -> Option<String> {
+    let slug = name.strip_prefix("cue-")?;
+    let well_formed = !slug.is_empty()
+        && slug.len() <= 40
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+        && !slug.contains("--")
+        && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    well_formed.then(|| name.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,9 +354,9 @@ mod tests {
     #[test]
     fn plain_messages_name_actions() {
         let m = messages(&msg("/kairo/slide-next", "", &[]));
-        assert_eq!(action_for(&m[0].0, &m[0].1), Some("slide-next"));
+        assert_eq!(action_for(&m[0].0, &m[0].1), Some("slide-next".to_string()));
         let m = messages(&msg("/kairo/slide/prev", ",i", &1i32.to_be_bytes()));
-        assert_eq!(action_for(&m[0].0, &m[0].1), Some("slide-prev"));
+        assert_eq!(action_for(&m[0].0, &m[0].1), Some("slide-prev".to_string()));
     }
 
     #[test]
@@ -354,6 +370,22 @@ mod tests {
     }
 
     #[test]
+    fn a_cue_is_called_by_its_name() {
+        let m = messages(&msg("/kairo/cue/sunday-worship", "", &[]));
+        assert_eq!(action_for(&m[0].0, &m[0].1), Some("cue-sunday-worship".to_string()));
+        let m = messages(&msg("/kairo/CUE-Prayer", ",i", &1i32.to_be_bytes()));
+        assert_eq!(action_for(&m[0].0, &m[0].1), Some("cue-prayer".to_string()));
+        // a release does nothing, and anything that is not a plain slug is refused
+        let m = messages(&msg("/kairo/cue-prayer", ",i", &0i32.to_be_bytes()));
+        assert_eq!(action_for(&m[0].0, &m[0].1), None);
+        for bad in ["/kairo/cue-", "/kairo/cue--x", "/kairo/cue-x-", "/kairo/cue-a_b", "/kairo/cue-a.b", "/kairo/cue-é"] {
+            let m = messages(&msg(bad, "", &[]));
+            assert_eq!(action_for(&m[0].0, &m[0].1), None, "{bad}");
+        }
+        assert_eq!(cue_action(&format!("cue-{}", "a".repeat(41))), None);
+    }
+
+    #[test]
     fn bundles_are_opened() {
         let inner = msg("/kairo/clear-bible", ",f", &1.0f32.to_be_bytes());
         let mut b = pad("#bundle");
@@ -362,7 +394,7 @@ mod tests {
         b.extend(inner);
         let m = messages(&b);
         assert_eq!(m.len(), 1);
-        assert_eq!(action_for(&m[0].0, &m[0].1), Some("clear-bible"));
+        assert_eq!(action_for(&m[0].0, &m[0].1), Some("clear-bible".to_string()));
     }
 
     #[test]
