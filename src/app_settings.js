@@ -541,7 +541,9 @@ function finishOnboardingThen(then) {
   onboardingThen = then;
   document.getElementById('first-run-save')?.click();
 }
+// "Add a screen" opens Room → Screens, where every screen is added and set up; Settings → Outputs if it is missing.
 document.getElementById('ob-add-screen')?.addEventListener('click', () => finishOnboardingThen(() => {
+  if (window.KairoShow) { window.KairoShow.open(); return; }
   settingsModal?.classList.remove('hidden');
   showSettingsPane('outputs');
 }));
@@ -551,6 +553,15 @@ document.getElementById('ob-import-now')?.addEventListener('click', () => finish
 document.getElementById('replay-onboarding-btn')?.addEventListener('click', () => {
   closeModal(); // Settings itself is open when this is clicked — close it first, same as any modal handoff
   openOnboardingWizard();
+});
+
+// Settings → Help's "Show me": closes Settings and walks through that part of the app on the real screen.
+document.querySelector('.help-groups')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-walkthrough]');
+  if (!b) return;
+  e.preventDefault();
+  closeModal();
+  window.KairoWalkthrough?.start(b.dataset.walkthrough);
 });
 
 // Settings → Help's search: only the sections that mention every word typed

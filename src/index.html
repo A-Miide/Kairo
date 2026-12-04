@@ -2019,6 +2019,7 @@
                                 </ul>
                                 <p>The <strong>Monitor</strong> (right side, under Clear Bible) shows exactly what each output is showing right now. Pick <strong>Main</strong> or any output that's on from its list, or use the grid button to see them all side by side — click a tile to watch just that one. The arrow button opens the monitor in its own window, about the size of Settings: resize or move it as you like; it stays above Kairo while you keep working.</p>
                                 <p>Each NDI/Syphon output also has its own configurable resolution and network/source name, editable any time under its detail panel.</p>
+                                <p>The same outputs are the screens in <strong>Room → Screens</strong>, drawn to scale, with canvases, shapes and cues (see Screens below).</p>
                                 <p><strong>Output Control</strong> (further down the same page) has one card per output with a switch for each kind of content: Scripture, Slides and songs, Timer, Media, Overlays, and Words only. Each card ends with one sentence saying what that output shows and what is hidden. <em>Layout</em> gives one display a Layout of its own; its theme takes over from the display's, and None gives the display its own theme back. A Monitor always shows words only, so Media is dimmed there.</p>
                                 <p><strong>Output layers</strong>, bottom to top: the background (the theme's, or a layout's in Director mode), <strong>Media</strong> (background image or video), <strong>Slide</strong>, <strong>Bible</strong>, the timer, and <strong>Overlays</strong> always on top. Output Control shows this order too. A <strong>Words only</strong> or keyed output shows the words alone: no media, overlays or layout frame. When a scripture goes up — called by the preacher or sent by you — it covers the live slide without ending it, and your view stays where it is. Slides that follow along while listening keep the slide underneath up to date. <strong>Clear Bible</strong> (lit while a scripture covers a slide) brings that slide back; <strong>Clear Slide</strong> removes only the slide; clicking a slide yourself sends it straight out.</p>
                             </div>
@@ -2062,6 +2063,50 @@
                                     <li><strong>Top menu</strong> — Media, Songs, Timer and Slides open as a card over Director, with a Done button (Esc or a click outside also closes it). The cameras keep running.</li>
                                     <li><strong>Bottom half</strong> — the playlist, and the media bin with toggles for Slides, Songs and one for each media folder. A click stages a slide or media item on Preview; Send (or a double-click) puts it on the screen. Right-click a slide to edit it.</li>
                                 </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Screens</summary>
+                            <div class="help-body">
+                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="screens">Show me</button> walks through the Screens tab on your own screens.</p>
+                                <p>Open it from <strong>Room → Screens</strong>. Every screen in the room is there: projectors, TVs, LED walls, stage monitors and video feeds, drawn to scale.</p>
+                                <ul>
+                                    <li><strong>A screen</strong> — click it to set its kind, what it shows, where it goes, and a test pattern.</li>
+                                    <li><strong>Canvases</strong> — one picture across several screens. <strong>Join</strong> puts them side by side at their real sizes. A canvas plays the cue's background, nothing, or its own video or picture.</li>
+                                    <li><strong>Overlapping projectors</strong> — put them on one canvas and set <strong>Overlap</strong>. The shared edges fade so the light is even; raise <strong>Gamma</strong> under Shape if the overlap looks dark.</li>
+                                    <li><strong>Odd-shaped LED walls</strong> — under <strong>Shape</strong>, pick a mask picture from the Media Bin: white shows the picture, black hides it. <strong>Corners</strong> rounds the edges.</li>
+                                    <li><strong>Cues</strong> — a cue changes backgrounds, screens, canvases, lights, MIDI and sound in one go. Click to preview, double-click or <strong>Send to screens</strong> to put it up. Tick a segment under <strong>Comes up when</strong> and it fires when that segment starts.</li>
+                                </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Lights</summary>
+                            <div class="help-body">
+                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="lights">Show me</button> walks through the Lights tab.</p>
+                                <p>Open it from <strong>Room → Lights</strong>. Turn on <strong>Send lighting</strong> in <strong>Settings → Lighting</strong> first.</p>
+                                <ul>
+                                    <li><strong>Add lights</strong> — finds lights on the network or a USB adapter, or add them by hand. Addresses and the adapter type are under <strong>Output and addresses</strong>.</li>
+                                    <li><strong>Looks</strong> — how the lights are set for a moment. Pick lights on the stage (drag a box for several), then set colour and level on the right. <strong>Make starter looks</strong> gives Welcome, Worship, Prayer, Preaching and Off.</li>
+                                    <li><strong>Buttons, Cue list, Triggers</strong> — fire looks by hand, step through them, or tie them to the order of service.</li>
+                                    <li><strong>GO</strong> puts the picked look up; press again to turn it off. Blackout and the master fader sit beside it.</li>
+                                    <li><strong>Controls</strong> — follow the screen's colours, pulse to the music, send slide words, MIDI faders.</li>
+                                </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Linked PCs</summary>
+                            <div class="help-body">
+                                <p><button type="button" class="modal-btn primary help-show-me" data-walkthrough="linked">Show me</button> walks through linking.</p>
+                                <p>Several Kairo PCs on one network. One <strong>director</strong> runs the service and goes live. <strong>Workers</strong> prepare the order of service, lights and setlists; nothing a worker does goes on screen.</p>
+                                <ol>
+                                    <li>On the director: <strong>Settings → Linked PCs → Make this PC the director</strong>, then <strong>Show pairing code</strong>.</li>
+                                    <li>On each worker: pick the director from the list (or type its address) and enter the code.</li>
+                                    <li>Turn on what may sync: <strong>Send</strong> on the worker and <strong>Accept</strong> on the director, for each area. Everything starts off.</li>
+                                </ol>
+                                <p>If the director drops, workers keep working and reconnect on their own. The microphone and speech are never shared.</p>
                             </div>
                         </details>
 
@@ -2553,10 +2598,10 @@
                     <div class="ob-copy">
                         <p class="ob-eyebrow">Screens <span class="ob-need">Set up any time</span></p>
                         <h2 class="ob-title">One verse. Every screen. Its own look.</h2>
-                        <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Watch them all at once from the Monitor.</p>
+                        <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Spread one picture across several screens, from blended projectors to odd-shaped LED walls.</p>
                         <div class="ob-chips"><span>HDMI</span><span>NDI</span><span>Syphon</span><span>Spout</span><span>DeckLink</span><span>OBS</span></div>
                         <button type="button" id="ob-add-screen" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Add a screen</button>
-                        <p class="ob-hint">Or later, in Settings &rarr; Outputs.</p>
+                        <p class="ob-hint">Or later, in Room &rarr; Screens.</p>
                     </div>
                     <div class="ob-visual ob-stack">
                         <img class="ob-pic ob-pic-a" src="tour/tour-outputs.jpg" alt="The theme picker for an output, each theme with a small preview" loading="lazy">
@@ -2583,12 +2628,15 @@
                 <section class="onboarding-step ob-step ob-feature hidden" data-step="5">
                     <div class="ob-copy">
                         <p class="ob-eyebrow">Production <span class="ob-need">For when you&rsquo;re ready</span></p>
-                        <h2 class="ob-title">Cameras, the live stream and the extras.</h2>
+                        <h2 class="ob-title">Cameras, lights, the live stream and the extras.</h2>
                         <p class="ob-lede">All of these stay off until you turn them on, so the screen stays simple on your first Sunday.</p>
+                        <p class="ob-hint">Settings &rarr; Help has a <strong>Show me</strong> for Screens, Lights and Linked PCs.</p>
                     </div>
                     <div class="ob-visual ob-rows">
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></span><div><b>Director mode</b><p>Cameras and inputs with Preview and Output, and layouts that put the verse beside the camera.</p></div><span class="ob-row-where">In Settings</span></div>
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></svg></span><div><b>Go live</b><p>Stream what the screen shows to YouTube, Facebook or any RTMP server, with the sound from your desk.</p></div><span class="ob-row-where">In Settings</span></div>
+                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.5 1 2.5h6c0-1 .4-1.9 1-2.5A6 6 0 0 0 12 3z"/></svg></span><div><b>Lights</b><p>Looks for each part of the service, called by the order of service, over the network or a USB adapter.</p></div><span class="ob-row-where">In Room</span></div>
+                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="8" height="7" rx="1"/><rect x="14" y="13" width="8" height="7" rx="1"/><path d="M6 11v3a2 2 0 0 0 2 2h6"/></svg></span><div><b>Linked PCs</b><p>Other PCs prepare the order of service, lights and setlists while this one runs the service.</p></div><span class="ob-row-where">In Settings</span></div>
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><div><b>Overlays and background music</b><p>A logo over every screen, and music that keeps playing while slides change.</p></div><span class="ob-row-where">In Settings</span></div>
                     </div>
                 </section>
@@ -2966,6 +3014,7 @@
     <script src="midi_settings.js"></script>
     <script src="midi_out.js"></script>
     <script src="link.js"></script>
+    <script src="walkthrough.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>
