@@ -1763,12 +1763,12 @@
                      device on the network could send to it. -->
                 <div class="settings-section" id="osc-section">
                     <div class="settings-section-label">Remote control (OSC)</div>
-                    <div class="setting-group setting-checks">
-                        <label class="bs-check-label">
-                            <input type="checkbox" id="osc-enabled">
-                            <span><strong>Allow remote control over OSC</strong>
-                            <span class="setting-hint">For a control surface, a lighting desk or another show controller. Only this computer can send to it, plus the devices listed below.</span></span>
-                        </label>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="osc-enabled">Allow remote control over OSC</label>
+                            <p class="setting-hint">For a control surface, a lighting desk or another show controller. Only this computer can send to it, plus the devices listed below.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="osc-enabled"><span class="output-toggle-track"></span></label>
                     </div>
                     <div class="setting-group osc-port-row">
                         <label class="setting-label" for="osc-port">UDP port</label>
