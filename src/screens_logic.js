@@ -69,9 +69,87 @@
         kind: KIND_IDS.includes(e.kind) ? e.kind : null,
         shape: cleanShape(e.shape),
         plan: cleanPlan(e.plan),
+        canvas: cleanAttach(e.canvas),
       };
     });
     return out;
+  }
+
+  // ── Canvases ──
+  // Ported from the reference app (Churchfront Screens, Engine/Canvases.swift, Apache 2.0). A canvas is one picture of any
+  // size across several screens (LED walls side by side, blended projectors). Each screen on it shows its part, 0 to 1 of
+  // the canvas across and down. Only the media layer comes from the canvas; words, overlays and alerts stay per screen.
+  // A canvas follows the main media (the cue's background) and spans its screens; with spanning off each screen shows its
+  // own media as if it were on no canvas. Kept in settings.screenCanvases; a screen's canvas in screenSetup[id].canvas.
+  function cleanCanvas(raw, i) {
+    const c = obj(raw);
+    const side = (v, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(16, Math.min(MAX_SIDE, n)) : d; };
+    return {
+      id: str(c.id) || `canvas-${(i || 0) + 1}`,
+      name: tidy(c.name, 'Canvas'),
+      width: side(c.width, 5760),
+      height: side(c.height, 1080),
+      followsMain: c.followsMain !== false,
+      spans: c.spans !== false,
+    };
+  }
+  const cleanCanvases = (raw) => (Array.isArray(raw) ? raw : []).map(cleanCanvas).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i);
+  // The part of its canvas a screen shows; a part given in pieces keeps the rest whole (the reference decodes {"w": 0.5}
+  // as x 0, y 0, w 0.5, h 1).
+  function cleanPart(raw) {
+    const p = obj(raw);
+    const v = (k, d) => (Number.isFinite(Number(p[k])) ? Math.max(0, Math.min(1, Number(p[k]))) : d);
+    return { x: v('x', 0), y: v('y', 0), w: v('w', 1), h: v('h', 1) };
+  }
+  const isWhole = (p) => p.x === 0 && p.y === 0 && p.w === 1 && p.h === 1;
+  // The n-th of `count` equal slices across.
+  function slice(i, count) {
+    const n = Math.max(1, count);
+    return { x: Math.min(i, n - 1) / n, y: 0, w: 1 / n, h: 1 };
+  }
+  function cleanAttach(raw) {
+    const a = obj(raw);
+    return str(a.id) ? { id: a.id, part: cleanPart(a.part) } : null;
+  }
+  // The canvas a screen's media comes from now: none when it is on none, or its canvas is not spanning.
+  function mediaCanvas(canvases, screen) {
+    const a = screen && screen.canvas;
+    const c = a ? (canvases || []).find(x => x.id === a.id) : null;
+    return c && c.spans ? c : null;
+  }
+  // Every screen on a canvas gets an equal slice, left to right, in list order.
+  function split(setup, list, canvasId) {
+    const cur = cleanSetup(setup);
+    const on = (list || []).filter(sc => cur[sc.id] && cur[sc.id].canvas && cur[sc.id].canvas.id === canvasId);
+    on.forEach((sc, n) => { cur[sc.id].canvas.part = slice(n, on.length); });
+    return cur;
+  }
+  // Where the picture sits so this screen's part fills it, for a screen W by H: the whole canvas is drawn at the size
+  // that makes the part fill the screen, and moved so the part is in view (the reference's CanvasPartView).
+  function partFrame(W, H, part) {
+    const p = cleanPart(part);
+    const cw = W / Math.max(0.01, p.w), ch = H / Math.max(0.01, p.h);
+    return { left: -p.x * cw, top: -p.y * ch, width: cw, height: ch };
+  }
+  // The order screens sit in the room: screens on a canvas left to right, other audience screens, stage screens, then the
+  // feeds (NDI, Syphon, DeckLink). Ties keep the order they were added in. (The reference's roomOrder.)
+  function roomOrder(list) {
+    const rank = (sc) => {
+      if (sc.goes && (sc.goes.type === 'ndi' || sc.goes.type === 'syphon' || sc.goes.type === 'decklink')) return [3, 0];
+      if (sc.kind === 'stage') return [2, 0];
+      if (sc.canvas) return [0, sc.canvas.part ? sc.canvas.part.x : 0];
+      return [1, 0];
+    };
+    return (list || []).map((sc, i) => ({ sc, i, r: rank(sc) }))
+      .sort((a, b) => (a.r[0] !== b.r[0] ? a.r[0] - b.r[0] : a.r[1] !== b.r[1] ? a.r[1] - b.r[1] : a.i - b.i)).map(x => x.sc);
+  }
+  // The suggestion an easy setup makes: two or more audience screens or walls on no canvas can become one picture.
+  // The canvas is as wide as their widths together and as tall as the tallest (1920 by 1080 when a size is unknown).
+  function wallFrom(list) {
+    const free = (list || []).filter(sc => !sc.canvas && (sc.kind === 'audience' || sc.kind === 'wall') && (!sc.goes || sc.goes.type !== 'ndi'));
+    if (free.length < 2) return null;
+    const w = (sc) => sc.size.width || 1920, h = (sc) => sc.size.height || 1080;
+    return { ids: free.map(sc => sc.id), width: Math.min(MAX_SIDE, free.reduce((n, sc) => n + w(sc), 0)), height: Math.max(...free.map(h)) };
   }
 
   // ── Recognising a physical display ──
@@ -137,7 +215,7 @@
     const add = (base) => {
       const own = setup[base.id] || {};
       const kind = own.kind || base.kind;
-      list.push(Object.assign({ shape: own.shape || cleanShape(null), plan: own.plan || null, shows: shows(base.id, base.monitor === true) }, base, { kind }));
+      list.push(Object.assign({ shape: own.shape || cleanShape(null), plan: own.plan || null, canvas: own.canvas || null, shows: shows(base.id, base.monitor === true) }, base, { kind }));
     };
     // A display output: points at a physical display when it has been given one.
     const display = (id, name, kind, order, monitor) => {
@@ -212,7 +290,7 @@
   // The patch for settings when a screen's new fields change; everything else is left alone.
   function withSetup(settings, id, change) {
     const cur = cleanSetup(obj(settings).screenSetup);
-    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null };
+    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null, canvas: null };
     cur[id] = cleanSetup({ [id]: Object.assign({}, own, change) })[id];
     return cur;
   }
@@ -250,7 +328,7 @@
     return out;
   }
 
-  const api = { stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  const api = { cleanCanvas, cleanCanvases, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

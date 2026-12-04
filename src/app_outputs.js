@@ -2200,6 +2200,30 @@ function buildKeyingSelect(outputId) {
   return sel;
 }
 
+// ── Canvases — one picture across several screens (screens_logic.js) ─────
+// Each output is told the part of its canvas it shows, or null to show its own media. A canvas that does not follow the
+// main media has nothing to show yet (it would play its own), so its screens show no media.
+function outputCanvasMap() {
+  const S = window.KairoScreens;
+  const setup = S.cleanSetup(settings.screenSetup), canvases = S.cleanCanvases(settings.screenCanvases);
+  const map = {};
+  for (const o of allConfiguredOutputs()) {
+    if (o.type === 'obs') continue;
+    const c = S.mediaCanvas(canvases, setup[o.id] || null);
+    map[o.id] = c ? { part: setup[o.id].canvas.part, empty: !c.followsMain } : null;
+  }
+  return map;
+}
+async function applyOutputCanvases() {
+  const map = outputCanvasMap();
+  storeLocal('kairo-output-canvases', JSON.stringify(map));
+  try {
+    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvases: map }) });
+  } catch (err) {
+    console.warn('[Look] per-output canvas broadcast failed:', err.message);
+  }
+}
+
 // ── Mood — how far an output follows the room's colour ─────────────────────
 // The colour of what is up (read from the slide's look by the PC that sends it, kairo-server mood.rs) tints this
 // output's clips by this amount; 0 leaves it alone. The lights follow the same colour (Lights tab).

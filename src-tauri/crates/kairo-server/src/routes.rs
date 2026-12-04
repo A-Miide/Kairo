@@ -1036,6 +1036,13 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
         app.hub.broadcast(json!({ "type": "look-update", "patterns": patterns }));
         return Json(json!({ "ok": true, "outputs": count(patterns) })).into_response();
     }
+    // Each output's part of its canvas (screens_logic.js): { "<output>": { part, empty } | null }.
+    let canvases = &b["canvases"];
+    if canvases.is_object() && look.is_null() && themes.is_null() {
+        app.hub.remember_look_part("canvases", canvases);
+        app.hub.broadcast(json!({ "type": "look-update", "canvases": canvases }));
+        return Json(json!({ "ok": true, "outputs": count(canvases) })).into_response();
+    }
     // How far each output follows the room's mood (0 to 100): { "<output>": 60 }.
     let mood_follow = &b["moodFollow"];
     if mood_follow.is_object() && look.is_null() && themes.is_null() {

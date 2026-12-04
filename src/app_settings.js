@@ -213,6 +213,7 @@ async function loadSettings() {
     applyOutputKeying();
     applyOutputFit();
     applyOutputMood();
+    applyOutputCanvases();
     if (typeof applyOutputFrames === "function") applyOutputFrames();
     if (typeof applyMonitorLooks === "function") applyMonitorLooks();
     applyOutputModes();

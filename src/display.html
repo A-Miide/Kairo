@@ -396,6 +396,7 @@
     <script src="word_split.js"></script>
     <script src="color_utils.js"></script>
     <script src="test_patterns.js"></script>
+    <script src="screens_logic.js"></script>
     <script src="layer_geometry.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
@@ -1849,26 +1850,65 @@
     // `state` is left as it is; null clears it. Only the Media Bin's own addresses play. Not drawn for NDI / Syphon / DeckLink
     // (capture mode): their snapshots are too slow for moving pictures until the GPU compositor plays clips.
     const clipSlots = {};
-    // A test pattern for this output, drawn at the page's real pixel size over everything; null takes it away.
-    let patternId = null;
-    function drawPattern() {
+    // A test pattern for this output (test_patterns.js, ported from the reference app): drawn in the 1920 by 1080 picture
+    // and stretched over the whole screen, over everything; null takes it away. { kind, name } or just the kind.
+    let patternKey = '';
+    function drawPattern(kind, name) {
         const cv = document.getElementById('test-pattern');
+        const T = window.KairoTestPatterns;
         if (!cv) return;
-        if (!patternId || !window.KairoTestPatterns) { cv.hidden = true; cv.width = cv.height = 0; return; }
-        const w = window.innerWidth, h = window.innerHeight;
-        cv.width = w; cv.height = h; cv.hidden = false;
-        const g = cv.getContext('2d'), p = window.KairoTestPatterns.plan(patternId, w, h);
+        if (!kind || !T) { cv.hidden = true; cv.width = cv.height = 0; return; }
+        cv.width = T.W; cv.height = T.H; cv.hidden = false;
+        const g = cv.getContext('2d'), p = T.plan(kind, name);
         p.rects.forEach(r => { g.fillStyle = r.fill; g.fillRect(r.x, r.y, r.w, r.h); });
-        p.lines.forEach(l => { g.strokeStyle = l.color; g.lineWidth = l.width; g.beginPath(); g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); g.stroke(); });
-        p.labels.forEach(t => { g.fillStyle = t.color; g.font = `600 ${t.size}px sans-serif`; g.textAlign = t.align; g.textBaseline = 'middle'; g.fillText(t.text, t.x, t.y); });
+        p.lines.forEach(l => { g.strokeStyle = l.color; g.lineWidth = l.width; g.setLineDash([]); g.beginPath(); g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); g.stroke(); });
+        p.strokes.forEach(r => { g.strokeStyle = r.color; g.lineWidth = r.width; g.setLineDash(r.dash || []); g.strokeRect(r.x, r.y, r.w, r.h); });
+        g.setLineDash([]);
+        p.circles.forEach(c => { g.strokeStyle = c.color; g.lineWidth = c.width; g.beginPath(); g.arc(c.cx, c.cy, c.r, 0, Math.PI * 2); g.stroke(); });
+        if (p.label) {
+            const L = p.label, font = (t) => `${t.weight} ${t.size}px system-ui, -apple-system, sans-serif`;
+            const widths = L.lines.map(t => { g.font = font(t); return g.measureText(t.text).width; });
+            const bw = Math.max(...widths) + L.pad * 2, bh = L.lines.reduce((n, t) => n + t.size, 0) + L.gap * (L.lines.length - 1) + L.pad * 2;
+            let y = (T.H - bh) / 2;
+            g.fillStyle = L.back; g.fillRect((T.W - bw) / 2, y, bw, bh);
+            y += L.pad;
+            g.textAlign = 'center'; g.textBaseline = 'middle';
+            L.lines.forEach(t => { g.font = font(t); g.fillStyle = `rgba(255,255,255,${t.alpha})`; g.fillText(t.text, T.W / 2, y + t.size / 2); y += t.size + L.gap; });
+        }
     }
-    function applyPattern(id) {
-        const next = window.KairoTestPatterns ? window.KairoTestPatterns.clean(id) : null;
-        if (next === patternId) return;
-        patternId = next;
-        drawPattern();
+    function applyPattern(v) {
+        const T = window.KairoTestPatterns;
+        const kind = T ? T.clean(v && typeof v === 'object' ? v.kind : v) : null;
+        const name = v && typeof v === 'object' ? String(v.name || '') : '';
+        const key = kind ? kind + '|' + name : '';
+        if (key === patternKey) return;
+        patternKey = key;
+        drawPattern(kind, name);
     }
-    window.addEventListener('resize', () => { if (patternId) drawPattern(); });
+
+    // This screen's part of its canvas (screens_logic.js, ported from the reference app): the clips are drawn at the
+    // canvas's size and moved so this screen's part fills it; null draws them across this screen as before.
+    let canvasPart = null;
+    function placeClips() {
+        const S = window.KairoScreens;
+        const host = document.getElementById('clip-layer');
+        if (!host) return;
+        host.style.visibility = canvasPart && canvasPart.empty ? 'hidden' : '';
+        const f = canvasPart && S ? S.partFrame(window.innerWidth, window.innerHeight, canvasPart.part) : null;
+        [...host.children].forEach(el => {
+            if (el.id === 'mood-tint') return;
+            el.style.left = f ? `${f.left}px` : '';
+            el.style.top = f ? `${f.top}px` : '';
+            el.style.width = f ? `${f.width}px` : '';
+            el.style.height = f ? `${f.height}px` : '';
+        });
+    }
+    function applyCanvasPart(v) {
+        canvasPart = v && typeof v === 'object' && v.part ? { part: v.part, empty: v.empty === true } : null;
+        placeClips();
+    }
+    try { applyCanvasPart((JSON.parse(localStorage.getItem('kairo-output-canvases') || 'null') || {})[OUTPUT_KEY]); } catch { /* none */ }
+    window.addEventListener('resize', placeClips);
     // The room's mood (the colour of what is up, shared by the PC running the slides): the clips are tinted toward it by
     // this output's own strength, 0 = off. Colour blend keeps the picture's light and dark and takes the mood's hue.
     let roomMood = null, moodStrength = 0;
@@ -2664,6 +2704,7 @@
         if (e.key === 'kairo-output-keying' && e.newValue) {
             drawStep('storage-keying', () => applyOutputKeying((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         }
+        if (e.key === 'kairo-output-canvases' && e.newValue) drawStep('storage-canvas', () => applyCanvasPart((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         if (e.key === 'kairo-output-mood' && e.newValue) drawStep('storage-mood', () => applyMoodFollow(JSON.parse(e.newValue)));
         if (e.key === 'kairo-output-fit' && e.newValue) {
             drawStep('storage-fit', () => applyOutputFit((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
@@ -3004,7 +3045,8 @@
             if (myLayers) drawStep('layers', () => applyOutputLayers(myLayers));
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
             if (msg.monitors && typeof msg.monitors === 'object') drawStep('monitor-look', () => setMonitorLook(msg.monitors[OUTPUT_KEY] || null));
-            if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => { applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']); drawMood(); });
+            if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => { applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']); placeClips(); drawMood(); });
+            if (msg.canvases && typeof msg.canvases === 'object' && !PREVIEW) drawStep('canvas', () => applyCanvasPart(msg.canvases[OUTPUT_KEY]));
             if (msg.mood && typeof msg.mood === 'object') drawStep('mood', () => applyMood(msg.mood));
             if (msg.moodFollow && typeof msg.moodFollow === 'object') drawStep('mood-follow', () => applyMoodFollow(msg.moodFollow));
             if (msg.patterns && typeof msg.patterns === 'object' && !PREVIEW) drawStep('pattern', () => applyPattern(msg.patterns[OUTPUT_KEY]));

@@ -1,53 +1,45 @@
+// The reference's patterns (Render/TestPatterns.swift): kinds, order and drawing.
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('./test_patterns.js');
 
-test('clean keeps known ids and drops the rest', () => {
-  assert.strictEqual(P.clean('grid'), 'grid');
-  assert.strictEqual(P.clean('nope'), null);
+test('the same six kinds, in the reference order', () => {
+  assert.deepStrictEqual(P.IDS, ['grid', 'bars', 'ramp', 'white', 'black', 'name']);
+  assert.strictEqual(P.clean('tiles'), null);
   assert.strictEqual(P.clean(null), null);
 });
 
-test('off or a bad size draws nothing', () => {
-  for (const args of [[null, 1920, 1080], ['grid', 0, 1080], ['grid', 'x', 10]]) {
-    const p = P.plan(...args);
-    assert.strictEqual(p.rects.length + p.lines.length + p.labels.length, 0);
-  }
+test('off draws nothing', () => {
+  const p = P.plan(null, 'Front');
+  assert.strictEqual(p.rects.length + p.lines.length + p.strokes.length + p.circles.length, 0);
+  assert.strictEqual(p.label, null);
 });
 
-test('white and black fill the whole frame', () => {
-  const p = P.plan('white', 3840, 2160);
-  assert.deepStrictEqual(p.rects, [{ x: 0, y: 0, w: 3840, h: 2160, fill: '#ffffff' }]);
-  assert.strictEqual(P.plan('black', 10, 10).rects[0].fill, '#000000');
+test('bars are seven equal columns, ramp eleven steps from black to white', () => {
+  const b = P.plan('bars');
+  assert.strictEqual(b.rects.length, 7);
+  assert.ok(Math.abs(b.rects.reduce((s, r) => s + r.w, 0) - 1920) < 1e-9);
+  assert.deepStrictEqual(b.rects.map(r => r.fill), P.BARS);
+  const r = P.plan('ramp');
+  assert.strictEqual(r.rects.length, 11);
+  assert.strictEqual(r.rects[0].fill, 'rgb(0,0,0)');
+  assert.strictEqual(r.rects[10].fill, 'rgb(255,255,255)');
 });
 
-test('bars are eight equal columns that add up to the width', () => {
-  const p = P.plan('bars', 1920, 1080);
-  assert.strictEqual(p.rects.length, 8);
-  assert.ok(Math.abs(p.rects.reduce((s, r) => s + r.w, 0) - 1920) < 1e-9);
-  assert.strictEqual(p.labels[0].text, '1920 × 1080');
+test('grid: a line every 120, the cross, frame, dashed safe area, round circle and the label', () => {
+  const g = P.plan('grid', 'Front');
+  const grid = g.lines.filter(l => l.width === 2);
+  assert.strictEqual(grid.filter(l => l.x1 === l.x2).length, 17);   // 0, 120 … 1920
+  assert.strictEqual(grid.filter(l => l.y1 === l.y2).length, 10);   // 0, 120 … 1080
+  assert.strictEqual(grid[0].color, 'rgba(255,255,255,0.55)');
+  assert.strictEqual(g.lines.filter(l => l.width === 4).length, 2);
+  assert.deepStrictEqual(g.strokes[1].dash, [16, 10]);
+  assert.strictEqual(g.circles[0].r, 1080 * 0.42);
+  assert.deepStrictEqual(g.label.lines.map(l => [l.text, l.size]), [['Front', 72], ['1920 × 1080 canvas', 36]]);
 });
 
-test('grid has a line every 100 px, both diagonals, a frame and the size', () => {
-  const p = P.plan('grid', 1920, 1080);
-  const verticals = p.lines.filter(l => l.x1 === l.x2 && l.width === 1);
-  assert.strictEqual(verticals.length, 20);
-  assert.strictEqual(p.lines.filter(l => l.width === 2).length, 2);
-  assert.strictEqual(p.lines.filter(l => l.width === 4).length, 4);
-  assert.strictEqual(p.labels[0].text, '1920 × 1080');
-});
-
-test('tiles number from 1 left to right then down', () => {
-  const { cols, rows } = P.tileCounts(1920, 1080);
-  assert.deepStrictEqual([cols, rows], [8, 5]);
-  const p = P.plan('tiles', 1920, 1080);
-  const nums = p.labels.filter(l => /^\d+$/.test(l.text)).map(l => Number(l.text));
-  assert.strictEqual(nums.length, 40);
-  assert.strictEqual(nums[0], 1);
-  assert.strictEqual(nums[39], 40);
-});
-
-test('tile counts stay between 2 and 12', () => {
-  assert.deepStrictEqual(P.tileCounts(100, 100), { cols: 2, rows: 2 });
-  assert.deepStrictEqual(P.tileCounts(16000, 9000), { cols: 12, rows: 12 });
+test('screen name: fainter grid and the name large', () => {
+  const n = P.plan('name', 'Side left');
+  assert.strictEqual(n.lines[0].color, 'rgba(255,255,255,0.15)');
+  assert.strictEqual(n.label.lines[0].size, 160);
 });

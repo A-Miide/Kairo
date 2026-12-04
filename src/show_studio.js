@@ -64,7 +64,8 @@
       .catch((err) => { kairoLogFailure('show-patterns-failed')(err); window.kairoProblem?.('The test pattern did not reach the screen.', 'show-patterns'); });
   }
   function setPattern(id, pattern) {
-    if (pattern) patternState[id] = pattern; else patternState[id] = null;
+    const sc = screens.find(x => x.id === id);
+    patternState[id] = pattern ? { kind: pattern, name: sc ? sc.name : '' } : null;
     sendPatterns();
   }
   function clearPatterns() {
@@ -713,7 +714,7 @@
     const pat = el('select', 'setting-input'); pat.setAttribute('aria-label', 'Test pattern on this screen');
     pat.appendChild(new Option('Off', ''));
     window.KairoTestPatterns.PATTERNS.forEach(p => pat.appendChild(new Option(p.name, p.id)));
-    pat.value = patternState[sc.id] || '';
+    pat.value = (patternState[sc.id] && patternState[sc.id].kind) || '';
     pat.addEventListener('change', () => setPattern(sc.id, pat.value || null));
 
     box.append(

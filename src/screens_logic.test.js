@@ -203,3 +203,61 @@ test('stageLayout splits four wide screens into two rows when that makes them bi
   assert.ok(r.every(x => x.x >= -1e-9 && x.x + x.w <= 800 + 1e-9 && x.y >= -1e-9 && x.y + x.h <= 400 + 1e-9));
   assert.ok(r[0].w > 800 / 4, 'bigger than four in a row');
 });
+
+// ── Canvases (ported from the reference app's Engine/Canvases.swift and its self-tests) ──
+test('a canvas decodes with the reference defaults', () => {
+  assert.deepStrictEqual(S.cleanCanvas({ name: 'Wide' }, 0), { id: 'canvas-1', name: 'Wide', width: 5760, height: 1080, followsMain: true, spans: true });
+  assert.strictEqual(S.cleanCanvas({ width: 3 }).width, 16, 'at least 16');
+  assert.strictEqual(S.cleanCanvas({}).name, 'Canvas');
+});
+
+test('14.canvasPart.partial: a part given in pieces keeps the rest whole', () => {
+  assert.deepStrictEqual(S.cleanPart({ w: 0.5 }), { x: 0, y: 0, w: 0.5, h: 1 });
+  assert.ok(S.isWhole(S.cleanPart(null)));
+});
+
+test('slices are equal parts left to right, and an index past the end is the last', () => {
+  assert.deepStrictEqual(S.slice(0, 3), { x: 0, y: 0, w: 1 / 3, h: 1 });
+  assert.deepStrictEqual(S.slice(5, 2), { x: 0.5, y: 0, w: 0.5, h: 1 });
+  assert.deepStrictEqual(S.slice(0, 0), { x: 0, y: 0, w: 1, h: 1 });
+});
+
+test('split gives the screens on a canvas equal slices in list order, and leaves the rest', () => {
+  const setup = { a: { canvas: { id: 'c' } }, b: { canvas: { id: 'c' } }, d: { kind: 'stage' } };
+  const out = S.split(setup, [{ id: 'b' }, { id: 'a' }, { id: 'd' }], 'c');
+  assert.deepStrictEqual(out.b.canvas.part, { x: 0, y: 0, w: 0.5, h: 1 });
+  assert.deepStrictEqual(out.a.canvas.part, { x: 0.5, y: 0, w: 0.5, h: 1 });
+  assert.strictEqual(out.d.canvas, null);
+});
+
+test('the media comes from a canvas only while it spans', () => {
+  const cs = [S.cleanCanvas({ id: 'c' }), S.cleanCanvas({ id: 'off', spans: false })];
+  assert.strictEqual(S.mediaCanvas(cs, { canvas: { id: 'c' } }).id, 'c');
+  assert.strictEqual(S.mediaCanvas(cs, { canvas: { id: 'off' } }), null);
+  assert.strictEqual(S.mediaCanvas(cs, { canvas: null }), null);
+});
+
+test('a slice fills its screen: the whole canvas drawn larger and moved', () => {
+  assert.deepStrictEqual(S.partFrame(1920, 1080, { x: 1 / 3, w: 1 / 3 }), { left: -1920, top: -0, width: 5760, height: 1080 });
+  assert.deepStrictEqual(S.partFrame(1920, 1080, null), { left: -0, top: -0, width: 1920, height: 1080 });
+});
+
+test('room order: canvas screens by their slice, then audience, stage, then feeds', () => {
+  const list = [
+    { id: 'ndi', kind: 'stream', goes: { type: 'ndi' } }, { id: 'stage', kind: 'stage', goes: {} }, { id: 'side', kind: 'audience', goes: {} },
+    { id: 'right', kind: 'wall', goes: {}, canvas: { part: { x: 0.5 } } }, { id: 'left', kind: 'wall', goes: {}, canvas: { part: { x: 0 } } },
+  ];
+  assert.deepStrictEqual(S.roomOrder(list).map(s => s.id), ['left', 'right', 'side', 'stage', 'ndi']);
+});
+
+test('a wall is offered for two or more screens on no canvas', () => {
+  const sc = (id, w, h, extra) => Object.assign({ id, kind: 'audience', size: { width: w, height: h }, goes: { type: 'display' }, canvas: null }, extra);
+  assert.deepStrictEqual(S.wallFrom([sc('a', 1920, 1080), sc('b', null, null)]), { ids: ['a', 'b'], width: 3840, height: 1080 });
+  assert.strictEqual(S.wallFrom([sc('a', 1920, 1080), sc('b', 1920, 1080, { kind: 'stage' })]), null);
+});
+
+test('a screen keeps its canvas through the settings', () => {
+  const setup = S.cleanSetup({ a: { canvas: { id: 'c', part: { w: 0.5 } } }, b: { canvas: { part: {} } } });
+  assert.deepStrictEqual(setup.a.canvas, { id: 'c', part: { x: 0, y: 0, w: 0.5, h: 1 } });
+  assert.strictEqual(setup.b.canvas, null, 'no canvas id, no canvas');
+});
