@@ -10,9 +10,26 @@ Status (3 Dec 2026): plan approved. **Steps 1 to 3 are built; steps 4 to 6 are n
 - **Triggers:** `column-1` to `column-9` over OSC and as macro steps fire a whole moment (layers and lights). A segment in the order of service can name a moment (tick it in the Show inspector); on start the **server** calls the moment's lights look (unless the segment has its own) and tells the page to put the layers up, so Next and Auto-Start work.
 - Not built: MIDI on a moment, the LED tab's dock inside the Lights tab.
 
+## Clip player: how steps 4 and 5 become buildable
+
+Found by reading the code (3 Dec 2026):
+
+- Ordinary screens (projectors, TVs, any output window) draw through the output page, `src/display.html`. It already plays a theme's background video in a real `<video>` (loop, muted) and has a slot for a live input (`src/display_video.js`). Several layered `<video>` and `<img>` elements with CSS opacity, blend mode and `playbackRate` need **no new engine**.
+- NDI, Syphon and DeckLink get snapshots of that page plus, for a full-frame video background, one ffmpeg-decoded video laid under them on the GPU (`src-tauri/src/video_bg.rs`, `crates/kairo-compositor`: layers already have rect, crop, opacity and a fade). That path plays **one** video per output today.
+
+So the clip player has two backends behind one clip model, built in this order:
+
+1. **Page backend (first).** The output page keeps a small stack of clip layers (Background, Motion), each a `<video>` or `<img>` with opacity, blend (normal, add, multiply, screen), speed and loop. A column's clips are sent to the page the way a Layout's layers are today. Works on every screen type, runs in the browser pane, so it can be checked on screen with real input.
+2. **GPU backend (second).** `video_bg.rs` generalises from one video to a few layers, so NDI, Syphon and DeckLink get the same clips. It has to be built and run on a Mac and a Windows PC with a GPU; that cannot be tested here.
+3. **Wall mapping (third).** Slices of the canvas to regions of a screen: on the page backend by cropping and positioning the canvas per output window, on the GPU backend with the compositor's rect and crop.
+
+Memory rules: only the clips of the column that is up are loaded; at most two moving clips and one picture at once; a clip that fails is skipped and logged, never fatal. The built-in motion set is five short loops drawn in code (no video files shipped), so there is nothing to license.
+
+What the grid gets in step 4: opacity, blend, speed and loop per cell, plus the shared tempo (a clip's speed can follow the show's beat). Effects (colour shift, blur, mirror, brightness) are CSS filters on the page backend and shaders on the GPU backend.
+
 ## What is not built, and why
 
-- **Step 4, layer controls and tempo.** Opacity, blend, speed and effects act on clips, and the Director cannot play file, picture or motion clips yet: its layers are the Kairo layers and the video input. A **clip player in the compositor** has to come first; it is GPU work that cannot be tested here.
+- **Step 4, layer controls and tempo.** Opacity, blend, speed and effects act on clips, and the Director cannot play file, picture or motion clips yet: its layers are the Kairo layers and the video input. A **clip player** has to come first; see "Clip player" above. Its page backend can be built and checked on screen; its GPU backend cannot be tested here.
 - **Step 5, wall mapping.** Slicing the picture onto a wall needs the compositor to render per-screen canvases. Until then a mapping editor would send nothing.
 - **Step 6.** Needs a real service on a real Director before Layouts are retired.
 
