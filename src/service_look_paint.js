@@ -372,7 +372,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // caret/selection behavior, so that case stays plain text regardless
     // of animation.
     const editable = isVerse && !!opts.onCommit;
-    if (isVerse && !editable && window.KairoWordSplit?.applyMotionText(d, look?.textAnimation, content.verseText, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, still: !!opts.still, accentColor: layer.accentColor })) {
+    if (isVerse && !editable && window.KairoWordSplit?.applyMotionText(d, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content.verseText) : content.verseText, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, still: !!opts.still, accentColor: layer.accentColor })) {
       // handled
     } else {
       const hasTimerTemplate = layer.binding === 'custom' && typeof layer.customText === 'string' && layer.customText.includes('{timer}');
@@ -385,7 +385,8 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
         : (window.KAIRO_MONITOR_SAMPLES || {})[layer.binding] || (layer.customText || '');
       // "*word*" in the accent colour — not while the text is being typed
       // into in place, where the markup must stay visible.
-      if (!editable && !isTimer && !isTimerPart && !hasTimerTemplate && hasAccentMarkup(text, layer.accentColor)) d.innerHTML = accentHtml(text, layer.accentColor);
+      if (isVerse && !editable && window.KairoSongTranslations?.hasMarks(text)) d.innerHTML = window.KairoSongTranslations.subHtml(text);   // a song with English under each line
+      else if (!editable && !isTimer && !isTimerPart && !hasTimerTemplate && hasAccentMarkup(text, layer.accentColor)) d.innerHTML = accentHtml(text, layer.accentColor);
       else d.textContent = text;
       if (hasTimerTemplate) d.dataset.timerTemplate = layer.customText;
     }
