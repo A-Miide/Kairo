@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds src/song-translations.json (+ its manifest) and a review file from the translated songs.
 //
-//   node scripts/worship-pack/build-translations.js <work-folder> [out-folder]
+//   [INCLUDE_CHECK=1] node scripts/worship-pack/build-translations.js <work-folder> [out-folder]
 //
 // <work-folder>/done/<lrclib id>.json  { id, lang, title, lines: [{ o: original line, en: English or '', f: 'h' | 'c' }] }
 // <work-folder>/aliases.json           optional { copy id: id it shares its English with }
@@ -18,6 +18,9 @@ const T = require('../../src/song_translations.js');
 const work = process.argv[2];
 if (!work) { console.error('usage: build-translations.js <work-folder> [out-folder]'); process.exit(2); }
 const out = process.argv[3] || path.join(__dirname, '../../src');
+// Lines the translator was unsure of (flag 'check') are left out of the shipped file until a native speaker has reviewed them;
+// INCLUDE_CHECK=1 puts them in, for a look at the whole thing on screen.
+const withCheck = process.env.INCLUDE_CHECK === '1';
 const doneDir = path.join(work, 'done');
 const songs = {};
 const rows = [['language', 'lrclib id', 'song', 'original line', 'English', 'flag']];
@@ -28,10 +31,10 @@ for (const f of fs.readdirSync(doneDir).filter((n) => n.endsWith('.json')).sort(
   const seen = new Set(), t = [];
   for (const l of d.lines) {
     const h = T.hashLine(l.o);
-    if (!l.en || seen.has(h) || !T.normLine(l.o)) continue;
+    if (!l.en || (l.f === 'c' && !withCheck) || seen.has(h) || !T.normLine(l.o)) continue;
     seen.add(h); t.push([h, l.en]);
   }
-  rows.push(...d.lines.map((l) => [d.lang, d.id, d.title, l.o, l.en || '(already English)', l.f === 'c' ? 'check' : 'high']));
+  rows.push(...d.lines.map((l) => [d.lang, d.id, d.title, l.o, l.en || (l.f === 'c' ? '(no English: could not translate)' : '(already English)'), l.f === 'c' ? 'check' : 'high']));
   lines += d.lines.length; check += d.lines.filter((l) => l.f === 'c').length;
   if (t.length) songs[d.id] = { l: d.lang, t };
 }
