@@ -118,7 +118,7 @@ function repaintSlidePreviews() {
     const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
     const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
     paintLookLayers(preview, look, style, {
-      verseText: s.text, referenceText: s.reference || '',
+      verseText: shownText(s), referenceText: s.reference || '',
       translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
     }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
     if (label) preview.appendChild(label);
@@ -174,7 +174,7 @@ function paintSlideThumb(host, item, s, i) {
   const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
   const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
   paintLookLayers(host, look, style, {
-    verseText: s.text, referenceText: s.reference || '',
+    verseText: shownText(s), referenceText: s.reference || '',
     translatedText: getTranslatedText(item, s, () => { if (host.isConnected) paintSlideThumb(host, item, s, i); }),
   }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
 }
@@ -251,6 +251,8 @@ function initService() {
 
   loadAll();
   syncPlaylistsFromDisk();
+  // English under native-language songs: the file is read once, and the slides drawn again when it arrives.
+  window.KairoSongTranslations?.load().then((store) => { if (store && typeof renderStack === 'function') renderStack(); });
   loadInstalledMtLangs(); // fire-and-forget — warms effectiveTranslateTo's single-language fallback
 
   // Bible is the default landing view and nothing ever calls

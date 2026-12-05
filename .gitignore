@@ -79,3 +79,7 @@ eval/reference_tx/
 
 # The worship song pack: built from collected lyrics (scripts/worship-pack), treated as lyrics for rights purposes
 src/worship-songs.pack
+
+# Translations of native-language worship songs (derived from lyrics): built by scripts/worship-pack/build-translations.js, never committed
+src/song-translations.json
+src/song-translations.manifest.json
