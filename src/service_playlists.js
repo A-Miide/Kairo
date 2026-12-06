@@ -307,12 +307,40 @@ function renamePlaylist(id, name) {
   renderPlaylistSwitcher();
 }
 
-function deletePlaylist(id) {
+// The Media Bin files a playlist's items use (a linked folder's files are the church's own and are never listed here).
+const BIN_FILE = /\/api\/media\/bin\/file\/([^"?\\]+)/g;
+function binFilesOf(list) {
+  const names = new Set();
+  for (const m of JSON.stringify(list || []).matchAll(BIN_FILE)) { try { names.add(decodeURIComponent(m[1])); } catch { names.add(m[1]); } }
+  return names;
+}
+// Files only this playlist uses: one that another playlist still shows is kept.
+function binFilesOnlyIn(id) {
+  const mine = binFilesOf(playlists.find(p => p.id === id)?.items);
+  const others = binFilesOf(playlists.filter(p => p.id !== id).map(p => p.items));
+  return [...mine].filter(n => !others.has(n));
+}
+async function deleteBinFiles(names) {
+  let failed = 0;
+  for (const name of names) {
+    try {
+      const r = await fetchWithTimeout(`${SERVER}/api/media/bin/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) failed++;
+    } catch { failed++; }
+  }
+  if (failed && typeof toast === 'function') toast(`${failed} of ${names.length} files couldn't be deleted from the Media Bin`, 'error');
+  else if (names.length && typeof toast === 'function') toast(`Deleted ${names.length} ${names.length === 1 ? 'file' : 'files'} from the Media Bin`, 'success');
+  if (typeof refreshMediaBinIfVisible === 'function') refreshMediaBinIfVisible();
+}
+
+function deletePlaylist(id, { deleteFiles = false } = {}) {
   const target = playlists.find(p => p.id === id);
   if (target?.isDefault) {
     if (typeof toast === 'function') toast("Default can't be deleted", 'error');
     return;
   }
+  if (deleteFiles) deleteBinFiles(binFilesOnlyIn(id));
   playlists = playlists.filter(p => p.id !== id);
   if (activePlaylistId !== id) { saveAll(); return; }
   // The active playlist was removed — hop to whatever's left, or fall back

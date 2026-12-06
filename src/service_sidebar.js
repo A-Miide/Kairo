@@ -117,8 +117,12 @@ function openPlaylistSwitcherPopover(anchor) {
         del.title = 'Delete playlist';
         del.addEventListener('click', (e) => {
           e.stopPropagation();
-          deletePlaylist(p.id);
-          openPlaylistSwitcherPopover(anchor);
+          const files = binFilesOnlyIn(p.id).length;
+          const items = (p.items || []).length;
+          confirmDeletePopover(del, `Delete "${p.name}"? Its ${items} ${items === 1 ? 'item' : 'items'} will be removed. This can't be undone.`, ({ checked }) => {
+            deletePlaylist(p.id, { deleteFiles: checked });
+            openPlaylistSwitcherPopover(anchor);
+          }, files ? { checkLabel: `Also delete its ${files} ${files === 1 ? 'file' : 'files'} from the Media Bin` } : {});
         });
         row.appendChild(del);
       }

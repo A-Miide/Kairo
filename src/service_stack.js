@@ -332,7 +332,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
 // small "×" shouldn't be able to drop a section with no way back.
 // `offerDefault`: the items have a copy in Default, so the operator is asked whether it goes too
 // (unticked: only this playlist's copy is deleted). onConfirm gets { alsoDefault }.
-function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false } = {}) {
+function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '' } = {}) {
   openPopover(anchor, (pop) => {
     pop.classList.add('svc-popover-wide');
     const msg = document.createElement('div');
@@ -340,12 +340,12 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     msg.textContent = message;
     pop.appendChild(msg);
     let also = null;
-    if (offerDefault) {
+    if (offerDefault || checkLabel) {
       const label = document.createElement('label');
       label.className = 'svc-popover-check';
       also = document.createElement('input');
       also.type = 'checkbox';
-      label.append(also, document.createTextNode(' Also delete from Default'));
+      label.append(also, document.createTextNode(` ${checkLabel || 'Also delete from Default'}`));
       pop.appendChild(label);
     }
 
@@ -360,7 +360,7 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     deleteBtn.className = 'modal-btn primary ts-danger-btn';
     deleteBtn.style.cssText = 'flex:1;justify-content:center;';
     deleteBtn.textContent = 'Delete';
-    deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault }); });
+    deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault, checked: alsoDefault }); });
     row.appendChild(cancelBtn); row.appendChild(deleteBtn);
     pop.appendChild(row);
   });
