@@ -1175,13 +1175,16 @@
       readRoom(); render();
     };
     const rows = [];
-    const corners = el('div', 'ts-prop-row');
-    const r = el('input'); r.type = 'range'; r.min = '0'; r.max = '50'; r.step = '1'; r.value = String(Math.round(sh.radius * 100)); r.setAttribute('aria-label', 'Rounded corners');
-    const rv = el('span', 'ts-prop-unit ss-pct', `${r.value}%`);
-    r.addEventListener('input', () => { rv.textContent = `${r.value}%`; });
-    r.addEventListener('change', () => set({ radius: Number(r.value) / 100 }));
-    corners.append(el('span', 'ts-prop-label', 'Corners'), r, rv);
-    rows.push(corners);
+    const pct = (v) => Math.round(v * 100);
+    const each = Array.isArray(sh.corners);
+    const cs = each ? sh.corners : [sh.radius, sh.radius, sh.radius, sh.radius];
+    const cb = (t, i) => numBox(t, pct(cs[i]), { min: 0, max: 50, unit: '%', title: `${t} corner roundness, percent`, onChange: (v) => { const n = cs.slice(); n[i] = v / 100; set({ corners: n }); } });
+    const eachBox = el('label', 'ts-field ss-toggle');
+    const ec = el('input'); ec.type = 'checkbox'; ec.checked = each; ec.setAttribute('aria-label', 'Set each corner separately');
+    ec.addEventListener('change', () => set(ec.checked ? { corners: cs.slice() } : { radius: Math.max(...cs), corners: null }));
+    eachBox.append(el('span', 'ts-field-label', 'Each corner'), ec);
+    if (each) rows.push(pair(eachBox), pair(cb('Top left', 0), cb('Top right', 1)), pair(cb('Bottom left', 3), cb('Bottom right', 2)));
+    else rows.push(pair(numBox('Corners', pct(sh.radius), { min: 0, max: 50, unit: '%', title: 'Roundness of all four corners, percent', onChange: (v) => set({ radius: v / 100, corners: null }) })), pair(eachBox));
 
     const blend = (k, t) => numBox(t, Math.round(sh.blend[k] * 100), { min: 0, max: 50, unit: '%', title: `${t} edge blend, percent`, onChange: (v) => set({ blend: Object.assign({}, sh.blend, { [k]: v / 100 }) }) });
     const head = el('div', 'ts-props-section-label ss-sublabel', 'Edge blend');

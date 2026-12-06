@@ -119,6 +119,17 @@ test('shape is cleaned: blend and gamma capped, a mask only from the Media Bin',
   assert.strictEqual(S.cleanShape({ mask: '/api/media/walls/shape.png' }).mask, '/api/media/walls/shape.png');
 });
 
+test('corners can be set one by one; one value keeps the plain rounded rectangle', () => {
+  const sh = S.cleanShape({ corners: [0.2, 0, 9, -1] });
+  assert.deepStrictEqual(sh.corners, [0.2, 0, 0.5, 0]);
+  assert.strictEqual(S.cleanShape({ radius: 0.1 }).corners, null);
+  assert.ok(!S.isFlat({ corners: [0, 0.1, 0, 0] }));
+  assert.ok(S.isFlat({ corners: [0, 0, 0, 0] }));
+  const own = S.maskLayers({ corners: [0.2, 0, 0, 0] }, 100, 50);
+  assert.ok(decodeURIComponent(own.image).includes('<path'));
+  assert.ok(decodeURIComponent(S.maskLayers({ radius: 0.2 }, 100, 50).image).includes('<rect'));
+});
+
 test('kind, shape and place saved in screenSetup are applied; junk is dropped', () => {
   const st = base();
   st.screenSetup = { 'display-2': { kind: 'wall', shape: { radius: 0.1 }, plan: { x: 2, y: 0.25 } }, bad: 5, 'ndi-1': { kind: 'nonsense' } };

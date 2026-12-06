@@ -38,19 +38,21 @@
   // picture for an odd-shaped wall (white or opaque shows, black or clear hides), and edge blend widths (0 to 0.5 of the
   // width or height) with the projectors' gamma, so two overlapping projectors add up to even light. Which part of the
   // picture a screen shows is its canvas part, not its shape.
-  const FLAT = Object.freeze({ radius: 0, mask: null, blend: Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 }), gamma: 2.2 });
+  const FLAT = Object.freeze({ radius: 0, corners: null, mask: null, blend: Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 }), gamma: 2.2 });
   const mediaUrl = (v) => (typeof v === 'string' && /^\/api\/media\//.test(v) ? v : null);
   function cleanShape(raw) {
     const s = obj(raw);
     const b = obj(s.blend);
     return {
       radius: num(s.radius, 0, 0.5, 0),
+      // Each corner on its own (top left, top right, bottom right, bottom left), or null when all four share `radius`.
+      corners: Array.isArray(s.corners) && s.corners.length === 4 ? s.corners.map(c => num(c, 0, 0.5, 0)) : null,
       mask: mediaUrl(s.mask),
       blend: { left: num(b.left, 0, 0.5, 0), top: num(b.top, 0, 0.5, 0), right: num(b.right, 0, 0.5, 0), bottom: num(b.bottom, 0, 0.5, 0) },
       gamma: num(s.gamma, 0.5, 4, 2.2),
     };
   }
-  const isFlat = (shape) => { const s = cleanShape(shape); return !s.radius && !s.mask && Object.values(s.blend).every(v => !v); };
+  const isFlat = (shape) => { const s = cleanShape(shape); return !s.radius && !(s.corners && s.corners.some(Boolean)) && !s.mask && Object.values(s.blend).every(v => !v); };
 
   // The shape as CSS mask layers for a box W by H, every layer multiplied with the others (intersect), or null for a flat
   // screen. `urlOf` turns the mask's media path into one the page can load. The blend falls off so the light (the signal
@@ -61,7 +63,11 @@
     const w = Math.max(1, Math.round(W || 1920)), h = Math.max(1, Math.round(H || 1080));
     const layers = [];
     const add = (image, mode) => layers.push({ image, mode });
-    if (s.radius) {
+    if (s.corners && s.corners.some(Boolean)) {
+      const [tl, tr, br, bl] = s.corners.map(c => Math.round(c * Math.min(w, h)));
+      const d = `M${tl} 0H${w - tr}A${tr} ${tr} 0 0 1 ${w} ${tr}V${h - br}A${br} ${br} 0 0 1 ${w - br} ${h}H${bl}A${bl} ${bl} 0 0 1 0 ${h - bl}V${tl}A${tl} ${tl} 0 0 1 ${tl} 0Z`;
+      add(`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' preserveAspectRatio='none'><path d='${d}'/></svg>`)}")`, 'alpha');
+    } else if (s.radius) {
       const r = Math.round(s.radius * Math.min(w, h));
       add(`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' preserveAspectRatio='none'><rect width='${w}' height='${h}' rx='${r}' ry='${r}'/></svg>`)}")`, 'alpha');
     }
