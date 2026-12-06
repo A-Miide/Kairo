@@ -838,6 +838,8 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
         }
     }
     app.hub.broadcast(slide_message(&verse, &look, &next, epoch_ms()));
+    crate::lighting::screen_live(&look);
+    crate::mood::from_look(&look);
     "sent"
 }
 
@@ -998,7 +1000,6 @@ async fn audio_output(State(app): State<Shared>, Json(b): Json<Value>) -> Json<V
 
 async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
     let (look, themes, layers, keying, modes) = (&b["look"], &b["themes"], &b["layers"], &b["keying"], &b["modes"]);
-    let frames = &b["frames"];
     let layers_out = if layers.is_object() { layers.clone() } else { Value::Null };
     let count = |v: &Value| v.as_object().map_or(0, |o| o.len());
     if modes.is_object() && look.is_null() && themes.is_null() {
@@ -1017,25 +1018,21 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
         app.hub.broadcast(json!({ "type": "look-update", "layers": layers }));
         return Json(json!({ "ok": true, "outputs": count(layers) })).into_response();
     }
-    // A Monitor output's layout (a Monitor layout from Theme Studio, or none for the built-in).
-    let monitors = &b["monitors"];
-    if monitors.is_object() && look.is_null() && themes.is_null() {
-        app.hub.remember_look_part("monitors", monitors);
-        app.hub.broadcast(json!({ "type": "look-update", "monitors": monitors }));
-        return Json(json!({ "ok": true, "outputs": count(monitors) })).into_response();
-    }
-    // A layout's frame (Director mode): the screen around the slide or verse, per output.
-    if frames.is_object() && look.is_null() && themes.is_null() {
-        app.hub.remember_look_part("frames", frames);
-        app.hub.broadcast(json!({ "type": "look-update", "frames": frames }));
-        return Json(json!({ "ok": true, "outputs": count(frames) })).into_response();
-    }
-    // How a design of another shape meets each output: contain or cover (display.html canvasRect).
-    let fit = &b["fit"];
-    if fit.is_object() && look.is_null() && themes.is_null() {
-        app.hub.remember_look_part("fit", fit);
-        app.hub.broadcast(json!({ "type": "look-update", "fit": fit }));
-        return Json(json!({ "ok": true, "outputs": count(fit) })).into_response();
+    // One part of the looks per output, kept so a window that opens later gets it, each sent on its own:
+    //   monitors   a Monitor output's layout (a Monitor layout from Theme Studio, or none for the built-in)
+    //   frames     a layout's frame (Director mode): the screen around the slide or verse
+    //   fit        how a design of another shape meets the output: contain or cover (display.html canvasRect)
+    //   clips      the Show grid's clip layers (Background and Motion): { "*": { background, motion } }
+    //   patterns   a test pattern, drawn by the output page over everything: "grid" | null
+    //   canvases   the output's part of its canvas and the canvas's own media (screens_logic.js): { part, media, empty } | null
+    //   shapes     the screen's corners, mask picture and edge blends (screens_logic.js): { radius, mask, blend, gamma } | null
+    for part in ["monitors", "frames", "fit", "clips", "patterns", "canvases", "shapes"] {
+        let v = &b[part];
+        if v.is_object() && look.is_null() && themes.is_null() {
+            app.hub.remember_look_part(part, v);
+            app.hub.broadcast(json!({ "type": "look-update", part: v }));
+            return Json(json!({ "ok": true, "outputs": count(v) })).into_response();
+        }
     }
     if keying.is_object() && look.is_null() {
         app.hub.remember_look_part("keying", keying);

@@ -45,6 +45,7 @@ function buildMonitorFrame(o) {
   frame.src = `/display.html?output=${encodeURIComponent(monitorPageKey(o))}&monitor=1`;
   frame.title = `${o.name} — live`;
   frame.setAttribute('tabindex', '-1');
+  frame.addEventListener('load', () => frame.classList.add('loaded'), { once: true });
   frame.style.width = `${w}px`;
   frame.style.height = `${h}px`;
   box.appendChild(frame);

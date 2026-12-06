@@ -78,6 +78,15 @@
       display: { family: 'Inter', weight: 800, width: 0.56 }, body: { family: 'Inter' } },
     { id: 'lime', name: 'Lime Black', bg: '#000000', bg2: '#0B0B0B', text: '#FFFFFF', accent: '#D5F228',
       display: { family: 'Anton', weight: 400, width: 0.5 }, body: { family: 'Inter' } },
+    // Sampled from the owner's four reference decks (23 Nov 2026), one look for each.
+    { id: 'layered', name: 'Layered', bg: '#111111', bg2: '#572613', ramp: ['#111111', '#201511', '#572613', '#AC4015', '#F8571D'], text: '#FFFFFF', accent: '#FF551A', textOn: ['#111111', '#201511', '#572613'],
+      display: { family: 'Space Grotesk', weight: 500, width: 0.56 }, body: { family: 'Inter' } },
+    { id: 'halo', name: 'Halo', bg: '#0C1117', bg2: '#1D2630', ramp: ['#0C1117', '#1D2630', '#2B4565'], text: '#FFFFFF', accent: '#66A4E9',
+      display: { family: 'Manrope', weight: 600, width: 0.56 }, body: { family: 'Inter' } },
+    { id: 'mintdeck', name: 'Mint', bg: '#2C2E2E', bg2: '#303030', ramp: ['#043B2D', '#2E9B68', '#4AC46C', '#BCE8C2'], text: '#FFFFFF', accent: '#76FCA7', textOn: ['#2C2E2E', '#303030', '#043B2D'],
+      display: { family: 'Inter', weight: 700, width: 0.56 }, body: { family: 'Inter' } },
+    { id: 'crimsonarc', name: 'Crimson Arc', bg: '#090A0E', bg2: '#280D14', ramp: ['#090A0E', '#280D14', '#5D1320', '#7F1826'], text: '#FFFFFF', accent: '#C62036', accentOn: ['#FFFFFF'],
+      display: { family: 'Montserrat', weight: 300, width: 0.6 }, body: { family: 'Inter' } },
   ];
   // How the background is drawn from a look's two tones. All quiet; none adds anything to look at.
   const BACKGROUNDS = [
@@ -99,6 +108,10 @@
     { id: 'badge', name: 'Badge card' },
     { id: 'worthy', name: 'Worthy' },
     { id: 'glow', name: 'Light' },     // not "Glow": that's a background's name
+    { id: 'layered', name: 'Layered' },
+    { id: 'halo', name: 'Halo' },
+    { id: 'swoosh', name: 'Swoosh' },
+    { id: 'arc', name: 'Arc' },
   ];
   // The designs a deck is chosen from: each a look with the layout and background that suit it, so
   // one pick sets all three. Every look has one; the four from the owner's reference slides keep the
@@ -113,6 +126,8 @@
     { kit: 'honey', layout: 'editorial', style: 'gradient' }, { kit: 'lavender', layout: 'card', style: 'solid' },
     { kit: 'redcard', layout: 'badge', style: 'solid' }, { kit: 'royal', layout: 'worthy', style: 'gradient' },
     { kit: 'night', layout: 'glow', style: 'glow' }, { kit: 'lime', layout: 'statement', style: 'solid' },
+    { kit: 'layered', layout: 'layered', style: 'gradient' }, { kit: 'halo', layout: 'halo', style: 'glow' },
+    { kit: 'mintdeck', layout: 'swoosh', style: 'gradient' }, { kit: 'crimsonarc', layout: 'arc', style: 'solid' },
   ];
   const layoutOf = (id) => (LAYOUTS.some(l => l.id === id) ? id : 'left');
   const kitById = (id) => KITS.find(k => k.id === id) || KITS[0];
@@ -134,11 +149,12 @@
   function kitWarnings(kit) {
     const out = [];
     const tones = [kit.bg, kit.bg2, ...(kit.ramp || [])];
-    for (const bg of tones) {
+    // A look whose ramp ends in a glow (Layered, Mint) is checked on the tones its words sit on.
+    for (const bg of kit.textOn || tones) {
       if (contrast(kit.text, bg) < 4.5) { out.push('The text colour is hard to read on the background.'); break; }
     }
     // A look whose accent only ever sits on a card (Red Card) is checked against the card.
-    for (const bg of kit.accentOn || tones) {
+    for (const bg of kit.accentOn || kit.textOn || tones) {
       if (contrast(kit.accent, bg) < 3) { out.push('The accent colour is hard to see on the background.'); break; }
     }
     return out;
@@ -699,7 +715,6 @@
   // own font, size and colour, and shapes (background layers with a box). So a sermon slide is
   // edited exactly like one built by hand: retype, restyle, move; nothing is drawn again over it.
   const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
-  const withAlpha = (hex, a) => `#${String(hex).replace('#', '').slice(0, 6)}${hex2(a * 255)}`;
   function textLayer(id, name, pos, text, o) {
     return {
       id, type: 'text', name, visible: true, binding: 'custom', customText: text, pos,
@@ -819,6 +834,10 @@
     if (layout === 'badge') return badge(gen, kit, style, footer);
     if (layout === 'worthy') return worthy(gen, kit, style, footer);
     if (layout === 'glow') return glow(gen, kit, style, footer);
+    if (layout === 'layered') return layered(gen, kit, style, footer);
+    if (layout === 'halo') return halo(gen, kit, style, footer);
+    if (layout === 'swoosh') return swoosh(gen, kit, style, footer);
+    if (layout === 'arc') return arc(gen, kit, style, footer);
     const L = backgroundLayers(kit, style);
     const refs = gen.refs || [];
     const lines = (gen.lines || []).filter(Boolean);
@@ -1158,6 +1177,278 @@
     return L;
   }
 
+  // ── after the owner's four reference decks (23 Nov 2026) ────────────────────────────────────────
+  // Colours sampled from the references' pixels; shapes are the editor's own, so every part moves
+  // and restyles like any other. stops: [[pos, colour], …].
+  const toStops = (stops) => stops.map(([pos, color]) => ({ pos, color }));
+  function gradShape(id, name, pos, stops, angle, o = {}) {
+    const s = toStops(stops);
+    return { ...shapeLayer(id, name, pos, s[0].color, o), fill: 'gradient', color: s[0].color, color2: s[s.length - 1].color, gradientStops: s, angle,
+      ...(o.shape ? { shape: o.shape } : {}), ...(o.corners ? { corners: o.corners } : {}), ...(o.lift ? { lift: true } : {}),
+      ...(o.clip ? { clip: o.clip } : {}), ...(o.stroke ? { stroke: o.stroke } : {}), ...(o.drop ? { drop: o.drop } : {}) };
+  }
+  // The slide's ground: a gradient with soft lights over it, then the vignette and grain as every look has.
+  function field(kit, style, stops, angle, glows, shade) {
+    const s = toStops(stops);
+    return [{ ...backgroundLayers(kit, 'solid')[0], fill: 'gradient', color: s[0].color, color2: s[s.length - 1].color, gradientStops: s, angle, gradientGlows: glows || [] },
+      ...vignette(backgroundLayers(kit, style).slice(1), shade)];
+  }
+  // Decoration goes under the grain, so the grain sits over the whole background.
+  const underGrain = (L, ...layers) => { L.splice(L.findIndex(l => l.id === 'ss-grain'), 0, ...layers); };
+  // A headline held at the top of its space: its box is cut to the lines it needs (a text box
+  // centres its lines), so what sits beside its first line stays beside it.
+  function pinTop(layer, kit) {
+    const t = String(layer.customText || '').replace(/\*/g, '');
+    const px = layer.font.size, em = (kit.display.width || 0.55) * 1.06;
+    const perLine = Math.max(1, Math.floor(layer.pos.w / (px * em)));
+    let n = 0, cur = 0;
+    for (const word of t.split(/\s+/)) { const len = word.length + (cur ? 1 : 0); if (cur && cur + len > perLine) { n += 1; cur = word.length; } else cur += len; }
+    layer.pos = { ...layer.pos, h: Math.min(layer.pos.h, Math.ceil((n + 1) * px * layer.font.lineHeight) + 12) };
+    return layer;
+  }
+  // One word of the headline set apart in a second colour (its longest word), as the references do.
+  function markKey(layer, color) {
+    const t = String(layer.customText || '');
+    const words = t.match(/[\p{L}']{4,}/gu) || [];
+    if (!words.length) return layer;
+    const key = words.reduce((a, b) => (b.length > a.length ? b : a));
+    layer.customText = t.replace(key, `*${key}*`);
+    layer.accentColor = color;
+    return layer;
+  }
+  const pad2 = (n) => String(n || '').padStart(2, '0');
+  const textOf = (gen) => { const lines = (gen.lines || []).filter(Boolean); return gen.kind === 'title' ? lines[0] || '' : lines.join(' '); };
+  const subOf = (gen) => (gen.kind === 'title' ? (gen.lines || []).filter(Boolean).slice(1).join(' ') : '');
+  const pill = (id, name, x, y, text, fill, ink, o = {}) => {
+    const size = o.size || 24, h = o.h || 52, w = Math.round(String(text).length * size * 0.6 + 2 * (o.padX || 26));
+    // The label's words keep the id the slide list writes to ('ss-label'); its pill is beside it.
+    const [shapeId, textId] = id === 'ss-label' ? ['ss-label-pill', 'ss-label'] : [id, `${id}-text`];
+    return [{ ...shapeLayer(shapeId, name, { x: o.right ? x - w : x, y, w, h }, fill, { radius: h / 2, opacity: o.opacity || 100 }), ...(o.glass ? { glass: true } : {}), ...(o.stroke ? { stroke: o.stroke } : {}) },
+      textLayer(textId, `${name} text`, { x: o.right ? x - w : x, y: y + 4, w, h: h - 8 }, text, { family: o.family || 'Inter', size, weight: o.weight || 600, color: ink, align: 'center', lineHeight: 1.1 })];
+  };
+
+  // Layered: orange running into black; the scriptures on stepped slabs that run off the right edge,
+  // a lit disc behind the headline's first word, a thin menu line along the top.
+  function layered(gen, kit, style, footer) {
+    const quiet = gen.kind === 'point' || gen.kind === 'story';
+    const L = field(kit, style, quiet
+      ? [[0, '#111111'], [48, '#151110'], [72, '#3B1D13'], [90, '#863315'], [100, '#C83A0A']]
+      : [[0, '#111111'], [30, '#201511'], [58, '#572613'], [80, '#AC4015'], [100, '#F8571D']], 62,
+    quiet ? [] : [{ x: 100, y: 0, rx: 42, ry: 60, color: '#F8571D' }], 40);
+    const F = kit.display.family, text = textOf(gen), refs = gen.refs || [];
+    // The menu line: the church's name, a dash, where we are; three bars at the right.
+    if (footer) L.push(textLayer('ss-footer', 'Footer', { x: M, y: 50, w: 520, h: 34 }, String(footer), { family: F, size: 20, weight: 500, color: kit.text, opacity: 75 }));
+    L.push(shapeLayer('ss-rule', 'Rule', { x: 660, y: 66, w: 56, h: 2 }, kit.text, { opacity: 60 }));
+    const where = gen.label || (gen.kind === 'story' ? 'Introduction' : '');
+    if (where) L.push(textLayer('ss-label', 'Label', { x: 740, y: 50, w: 640, h: 34 }, where, { family: F, size: 20, weight: 500, color: kit.text, opacity: 75 }));
+    [0, 1, 2].forEach(i => L.push(shapeLayer(`ss-menu-${i}`, `Menu bar ${i + 1}`, { x: W - M - 36, y: 56 + i * 9, w: 36, h: 3 }, kit.text, { opacity: 80 })));
+    const disc = (x, y, d) => gradShape('ss-disc', 'Disc', { x, y, w: d, h: d }, [[0, '#E0480F'], [55, '#7A260A'], [100, '#1A1210']], 180, { shape: 'ellipse' });
+    if (quiet) {
+      // The stepped slabs: orange and graphite by turns, each a step further right and down.
+      const ORANGE = [[0, '#FF551A'], [50, '#B8431A'], [100, '#1C1310']], GREY = [[0, '#4A4747'], [55, '#2A2828'], [100, '#141414']];
+      for (let i = 0; i < 4; i++) {
+        const x = 1060 + i * 72, y = 250 + i * 150;
+        L.push(gradShape(`ss-chip-${i}`, `Scripture ${i + 1}`, { x, y, w: W - x + 40, h: 112 }, i % 2 ? GREY : ORANGE, 90, { corners: [18, 0, 0, 18], lift: true }));
+        if (refs[i]) L.push(textLayer(`ss-chip-${i}-text`, `Scripture ${i + 1} text`, { x: x + 44, y: y + 28, w: W - x - 120, h: 56 }, refs[i], { family: F, size: 38, weight: 600, color: kit.text, lineHeight: 1.1 }));
+      }
+      L.push(disc(70, 190, 200));
+      L.push(pinTop(headline(kit, gen, { x: M + 20, y: 230, w: 880, h: 520 }, text, gen.kind === 'story' ? 58 : 92, kit.text, 'left', 1.1), kit));
+      if (gen.kind === 'point' && gen.n) L.push(textLayer('ss-number', 'Number', { x: M + 20, y: 800, w: 520, h: 170 }, pad2(gen.n), { family: F, size: 150, weight: 500, color: kit.accent, lineHeight: 1.0 }));
+      return L;
+    }
+    if (gen.kind === 'title') {
+      // Steps rising to the right, each a lit top over a column fading to black.
+      for (let i = 4; i >= 0; i--) {
+        const x = 900 + i * 180, top = 800 - i * 120;
+        L.push(gradShape(`ss-step-${i}`, `Step ${i + 1}`, { x, y: top + 30, w: 250, h: H - top }, [[0, '#6B2A10'], [70, '#1A1210'], [100, '#111111']], 180));
+        L.push(gradShape(`ss-step-${i}-top`, `Step ${i + 1} top`, { x, y: top, w: 250, h: 64 }, [[0, '#FF8A55'], [100, '#D03705']], 180, { radius: 32, lift: true }));
+      }
+      L.push(disc(70, 170, 200));
+      L.push(pinTop(headline(kit, gen, { x: M + 20, y: 210, w: 860, h: 470 }, text, 120, kit.text, 'left', 1.05), kit));
+      const sub = subOf(gen);
+      if (sub) L.push(textLayer('ss-subtitle', 'Subtitle', { x: M + 20, y: 700, w: 760, h: 110 }, sub, { family: kit.body.family, size: 34, color: kit.text, opacity: 80 }));
+      if (refs[0]) L.push(...pill('ss-chip-0', 'Scripture 1', M + 20, 900, refs[0], kit.accent, '#FFFFFF'));
+      return L;
+    }
+    // Section and closing: the big words at the bottom right, the disc behind their start; nested
+    // rings of the orange at the left.
+    [[-300, 380, 760], [-160, 520, 480], [-40, 640, 240]].forEach(([x, y, d], i) => L.push(gradShape(`ss-ring-${i}`, `Ring ${i + 1}`, { x, y, w: d, h: d },
+      [[0, '#C83A0A'], [60, '#3B1D13'], [100, '#111111']], 160, { shape: 'ellipse', lift: true })));
+    const h = pinTop(headline(kit, gen, { x: 700, y: 560, w: W - 700 - M, h: 420 }, text, gen.kind === 'closing' ? 170 : 140, kit.text, 'right', 1.0), kit);
+    // Sit the words on the bottom margin, and the disc behind the start of their first line.
+    const px = h.font.size, em = (kit.display.width || 0.55) * 1.06;
+    h.pos = { ...h.pos, y: H - 130 - h.pos.h };
+    const firstLine = Math.min(h.pos.w, text.split(/\s+/).reduce((acc, w) => (acc + w.length + 1) * px * em <= h.pos.w ? acc + w.length + 1 : acc, 0) * px * em);
+    L.push(disc(Math.round(h.pos.x + h.pos.w - firstLine - 70), Math.round(h.pos.y - 30), Math.round(px * 1.25)));
+    L.push(h);
+    return L;
+  }
+
+  // Halo: deep navy, a ring of cold light rising behind the words, frosted glass for the scriptures,
+  // and the headline's longest word ghosted huge in blue along the bottom edge.
+  function halo(gen, kit, style, footer) {
+    const L = field(kit, style, [[0, '#0C1117'], [100, '#0C1117']], 180,
+      [{ x: 50, y: 13, rx: 26, ry: 9, color: '#5279A8' }, { x: 50, y: 6, rx: 60, ry: 40, color: '#1F3550' }, { x: 50, y: 100, rx: 85, ry: 30, color: '#152539' }], 55);
+    underGrain(L,
+      { ...shapeLayer('ss-halo', 'Halo', { x: 210, y: 130, w: W - 420, h: 1500 }, '#0C1117'), opacity: 0, shape: 'ellipse',
+        stroke: { enabled: true, width: 3, color: '#D0E6FE' }, drop: { enabled: true, color: '#66A4E9', opacity: 90, blur: 80, x: 0, y: 0 } });
+    const text = textOf(gen), refs = gen.refs || [];
+    const ghost = (String(text).match(/[\p{L}']{4,}/gu) || ['']).reduce((a, b) => (b.length > a.length ? b : a), '');
+    if (ghost) L.push({ ...textLayer('ss-ghost', 'Ghost word', { x: -60, y: 690, w: W + 120, h: 460 }, ghost.charAt(0).toUpperCase() + ghost.slice(1).toLowerCase(),
+      { decor: true, family: kit.display.family, size: 420, weight: 600, color: '#367BC8', opacity: 80, align: 'center', lineHeight: 1.0, spacing: -14 }),
+      colorFill: 'gradient', gradientStops: toStops([[0, '#9CCBFA'], [45, '#3A7CC4'], [100, '#0C1117']]), angle: 180 });
+    if (footer) L.push(textLayer('ss-footer', 'Footer', { x: M, y: 48, w: 900, h: 34 }, String(footer), { family: kit.body.family, size: 22, weight: 500, color: kit.text, opacity: 70 }));
+    const where = gen.kind === 'story' ? 'Introduction' : gen.label;
+    if (where && gen.kind !== 'title') L.push(...pill('ss-label', 'Label', W / 2 - Math.round((where.length * 24 * 0.6 + 52) / 2), 250, where, '#FFFFFF', kit.text, { glass: true, opacity: 8 }));
+    const big = gen.kind === 'story' ? 58 : gen.kind === 'point' ? 88 : 112;
+    const h = headline(kit, gen, { x: 300, y: gen.kind === 'title' ? 300 : 330, w: W - 600, h: gen.kind === 'point' ? 300 : 320 }, text, big, kit.text, 'center', 1.08);
+    h.font.letterSpacing = gen.kind === 'story' ? 0 : -2;
+    L.push(h);
+    const sub = subOf(gen);
+    if (sub) L.push(textLayer('ss-subtitle', 'Subtitle', { x: 300, y: 640, w: W - 600, h: 80 }, sub, { ...display(kit, 60, kit.accent, 'center', { lineHeight: 1.1 }), spacing: -1 }));
+    if (gen.kind === 'point' || gen.kind === 'title') L.push(...chipLayers(kit, refs.slice(0, 3), 0, gen.kind === 'title' ? 760 : 680, 'center').map(l => l.type === 'background'
+      ? { ...l, color: '#FFFFFF', opacity: 8, glass: true, radius: 18, stroke: { enabled: true, width: 2, color: '#8EC4FA' } } : { ...l, color: kit.text }));
+    return L;
+  }
+
+  // Swoosh: a lit green field for the title, sections and quotes, with big quote marks; graphite for
+  // the points, with a curved green band sweeping up out of the dark; one word in mint.
+  function swoosh(gen, kit, style, footer) {
+    const text = textOf(gen), refs = gen.refs || [];
+    const point = gen.kind === 'point';
+    const L = point
+      ? field(kit, style, [[0, '#2C2E2E'], [100, '#262828']], 180, [{ x: 50, y: 0, rx: 70, ry: 45, color: '#353838' }], 45)
+      : field(kit, style, [[0, '#2E9B68'], [48, '#3BB36A'], [76, '#1E4A38'], [100, '#142320']], 100,
+        [{ x: 34, y: 24, rx: 30, ry: 38, color: '#9BDCAA' }, { x: 0, y: 100, rx: 48, ry: 60, color: '#065B40' }, { x: 100, y: 100, rx: 46, ry: 60, color: '#0F2A20' }], 35);
+    const F = kit.display.family;
+    if (footer) L.push(textLayer('ss-footer', 'Footer', { x: M, y: 70, w: 900, h: 40 }, String(footer), { family: F, size: 26, weight: 700, color: kit.text, lineHeight: 1.0 }));
+    const where = gen.kind === 'story' ? '' : gen.label;
+    if (where) L.push(textLayer('ss-label', 'Label', { x: W - M - 700, y: 72, w: 700, h: 36 }, where, { family: kit.body.family, size: 22, weight: 500, color: kit.text, opacity: 85, align: 'right' }));
+    if (point) {
+      // The band: a curved ribbon, thick at its lower end and thinning as it rises to the right.
+      const cx = 1500, cy = 980, pts = [], inner = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = (198 + i * (70 / 24)) * Math.PI / 180;
+        const R = 900, r = R - (160 - i * 3);
+        pts.push([+((cx + R * Math.cos(a)) / W * 100).toFixed(2), +((cy + R * Math.sin(a)) / H * 100).toFixed(2)]);
+        inner.unshift([+((cx + r * Math.cos(a)) / W * 100).toFixed(2), +((cy + r * Math.sin(a)) / H * 100).toFixed(2)]);
+      }
+      underGrain(L, gradShape('ss-band', 'Band', { x: 0, y: 0, w: W, h: H }, [[0, '#5BD47E'], [42, '#2E9B68'], [72, '#1B3F31'], [100, '#2C2E2E']], 40, { clip: [...pts, ...inner] }));
+      const h = markKey(headline(kit, gen, { x: 300, y: 700, w: W - 600, h: 220 }, text, 76, kit.text, 'center', 1.08), kit.accent);
+      h.font.letterSpacing = -2;
+      L.push(h);
+      if (refs.length) L.push(textLayer('ss-refs', 'Scriptures', { x: 300, y: 940, w: W - 600, h: 44 }, refs.slice(0, 3).join('   ·   '), { family: kit.body.family, size: 30, weight: 600, color: kit.accent, align: 'center' }));
+      return L;
+    }
+    // Faint line drawing on the field, as the reference's.
+    underGrain(L, ...[[-520, -300, 2000, 1500], [380, 160, 1900, 1500]].map(([x, y, w, h], i) => ({ ...shapeLayer(`ss-line-${i}`, `Line ${i + 1}`, { x, y, w, h }, '#FFFFFF'), opacity: 0,
+      shape: 'ellipse', stroke: { enabled: true, width: 2, color: '#FFFFFF24' } })));
+    const ink = '#0E2A20';
+    if (gen.kind === 'story') {
+      L.push(textLayer('ss-quote-open', 'Opening quote', { x: 230, y: 180, w: 220, h: 260 }, '“', { decor: true, family: 'Archivo Black', size: 300, color: ink, lineHeight: 1.0 }));
+      L.push(textLayer('ss-quote-close', 'Closing quote', { x: W - 520, y: 700, w: 220, h: 260 }, '”', { decor: true, family: 'Archivo Black', size: 300, color: ink, lineHeight: 1.0, align: 'right' }));
+      const h = markKey(headline(kit, gen, { x: 440, y: 280, w: 1100, h: 480 }, text, 64, kit.text, 'left', 1.15), ink);
+      h.font.letterSpacing = -1;
+      L.push(pinTop(h, kit));
+      if (refs[0]) L.push(textLayer('ss-refs', 'Scriptures', { x: 440, y: 860, w: 900, h: 40 }, refs[0], { family: kit.body.family, size: 30, weight: 700, color: kit.text }));
+      return L;
+    }
+    const h = headline(kit, gen, { x: 240, y: 340, w: W - 480, h: 360 }, text, 132, kit.text, 'center', 1.02);
+    h.font.letterSpacing = -4;
+    L.push(h);
+    const sub = subOf(gen);
+    if (sub) L.push(textLayer('ss-subtitle', 'Subtitle', { x: 300, y: 720, w: W - 600, h: 60 }, sub, { family: kit.body.family, size: 34, weight: 500, color: kit.text, opacity: 90, align: 'center' }));
+    return L;
+  }
+
+  // Arc: black, with red light round the rim of two great circles cut by the edges; a thin red rule
+  // along the top, dot grids, light wide type. A point's number sits on a red bar fading to black;
+  // its scriptures are listed under its words. Every block is laid out from the heights before it,
+  // so a long point, title or list of scriptures pushes what follows down instead of running into it.
+  function arc(gen, kit, style, footer) {
+    const L = field(kit, style, [[0, '#090A0E'], [100, '#090A0E']], 180, [], 30);
+    const text = textOf(gen), refs = gen.refs || [];
+    const F = kit.display.family, B = kit.body.family;
+    const big = gen.kind === 'section' || gen.kind === 'closing';
+    const point = gen.kind === 'point';
+    underGrain(L,
+      gradShape('ss-circle-top', 'Circle', { x: big ? 1180 : 1300, y: point ? -640 : -580, w: 1160, h: 1160 }, [[0, '#C62036'], [45, '#8F1A2C'], [100, '#2A0C13']], 135, { shape: 'ellipse' }),
+      gradShape('ss-circle-low', 'Circle 2', { x: -470, y: big ? 520 : 640, w: 1120, h: 1120 }, [[0, '#B81E33'], [42, '#5D1320'], [100, '#090A0E']], 45, { shape: 'ellipse' }));
+    // The top rule: a short red line, the church's name, then a long one to the slide count.
+    // The name stays on one line: a long one goes a little smaller, and the long rule shortens for it.
+    const footSize = footer ? Math.max(14, Math.min(18, Math.floor(1150 / (String(footer).length * 0.82)))) : 18;
+    const footW = footer ? Math.min(1250, Math.round(String(footer).length * footSize * 0.82) + 20) : 0;
+    L.push(shapeLayer('ss-rule', 'Rule', { x: 0, y: 66, w: 150, h: 2 }, kit.accent));
+    if (footer) L.push(textLayer('ss-footer', 'Footer', { x: 170, y: 52, w: footW, h: 30 }, String(footer), { family: B, size: footSize, weight: 500, color: kit.text, opacity: 80, spacing: 4, transform: 'uppercase' }));
+    const r2 = 170 + footW + 30;
+    L.push(shapeLayer('ss-rule-2', 'Rule 2', { x: r2, y: 66, w: 1690 - r2, h: 2 }, kit.accent));
+    if (point && gen.n) L.push(textLayer('ss-count', 'Count', { x: 1710, y: 52, w: 150, h: 30 }, pad2(gen.n), { family: B, size: 18, weight: 500, color: kit.text, opacity: 80, spacing: 4, align: 'right' }));
+    const dots = (id, x, y, cols, rows, color, size = 14) => textLayer(id, 'Dots', { x, y, w: cols * size * 1.9, h: rows * size * 1.8 },
+      Array.from({ length: rows }, () => Array(cols).fill('\u25CF').join(' ')).join('\n'), { decor: true, family: 'Inter', size, color, lineHeight: 1.6, spacing: 2 });
+    L.push(dots('ss-dots', M + 10, 150, 4, 4, kit.text, 11));
+    L.push(dots('ss-dots-2', W - M - 90, 900, 4, 4, kit.text, 11));
+    const light = (pos, size, align, lh) => { const h = headline(kit, gen, pos, text, size, kit.text, align, lh); h.font.letterSpacing = -2; return pinTop(h, kit); };
+    // Lines a body-face text needs at `size` in `w` (Inter's letters average about half their size).
+    const bodyLines = (t, size, w) => { const per = Math.max(1, Math.floor(w / (size * 0.52))); let n = 1, cur = 0;
+      for (const word of String(t).split(/\s+/)) { const len = word.length + (cur ? 1 : 0); if (cur && cur + len > per) { n += 1; cur = word.length; } else cur += len; } return n; };
+    // A body text that shrinks a little, then stops, so up to `maxLines` lines fit.
+    const bodyFit = (t, size, w, maxLines, floor) => { let s = size; while (s > floor && bodyLines(t, s, w) > maxLines) s -= 2; return s; };
+    if (gen.kind === 'title' || gen.kind === 'closing') {
+      // The block (label, words, subtitle, dots) is centred as one on the slide.
+      const sub = subOf(gen);
+      const head = light({ x: 260, y: 0, w: W - 520, h: 420 }, 104, 'center', 1.12);
+      const subSize = sub ? bodyFit(sub, 32, W - 800, 3, 24) : 0;
+      const subH = sub ? Math.ceil(bodyLines(sub, subSize, W - 800) * subSize * 1.4) + 8 : 0;
+      const labelH = gen.label ? 46 + 34 : 0;
+      const total = labelH + head.pos.h + (sub ? 28 + subH : 0) + 40 + 24;
+      let y = Math.max(130, Math.round(540 - total / 2));
+      if (gen.label) L.push(...pill('ss-label', 'Label', W / 2 - Math.round((gen.label.length * 22 * 0.6 + 52) / 2), y, gen.label, kit.accent, '#FFFFFF', { size: 22, h: 46 }));
+      y += labelH;
+      head.pos = { ...head.pos, y };
+      L.push(head);
+      y += head.pos.h;
+      if (sub) { y += 28; L.push(textLayer('ss-subtitle', 'Subtitle', { x: 400, y, w: W - 800, h: subH }, sub, { family: B, size: subSize, color: kit.text, opacity: 88, align: 'center', lineHeight: 1.4 })); y += subH; }
+      L.push(dots('ss-dots-red', W / 2 - 46, y + 40, 4, 2, kit.accent, 12));
+      if (refs.length) L.push(textLayer('ss-refs', 'Scriptures', { x: 400, y: Math.min(940, y + 90), w: W - 800, h: 44 }, refs.slice(0, 4).join('   \u00B7   '),
+        { family: B, size: 28, weight: 500, color: kit.text, opacity: 80, align: 'center' }));
+      return L;
+    }
+    if (gen.kind === 'section') {
+      const head = light({ x: M + 80, y: 0, w: 1200, h: 420 }, 120, 'left', 1.05);
+      head.pos = { ...head.pos, y: 900 - head.pos.h };
+      L.push(dots('ss-dots-red', M + 80, head.pos.y - 70, 4, 2, kit.accent, 12));
+      L.push(head);
+      return L;
+    }
+    // Point and story: the words at the left under their label, the scriptures listed under the words.
+    const story = gen.kind === 'story';
+    const X = M + 80, TW = story ? 1120 : 1040;
+    const label = gen.label || (story ? 'Introduction' : '');
+    if (label) {
+      L.push(textLayer('ss-label', 'Label', { x: X, y: 250, w: TW, h: 36 }, label, { family: B, size: 24, weight: 600, color: kit.accent, spacing: 3, transform: 'uppercase' }));
+      L.push(dots('ss-dots-red', X + Math.round(label.length * 24 * 0.72) + 30, 252, 4, 2, kit.accent, 10));
+    }
+    const room = refs.length ? 150 : 0;   // the scripture list's share of the column
+    const head = light({ x: X, y: 310, w: TW, h: 680 - room }, story ? 56 : 84, 'left', 1.12);
+    L.push(head);
+    if (refs.length) {
+      const list = refs.join('   \u00B7   ');
+      const size = bodyFit(list, 30, TW, 2, 24);
+      const y = head.pos.y + head.pos.h + 36;
+      L.push(shapeLayer('ss-refs-rule', 'Scriptures rule', { x: X, y, w: 64, h: 3 }, kit.accent));
+      L.push(textLayer('ss-refs', 'Scriptures', { x: X, y: y + 22, w: TW, h: Math.ceil(bodyLines(list, size, TW) * size * 1.4) + 8 }, list,
+        { family: B, size, weight: 500, color: kit.text, opacity: 90, lineHeight: 1.4 }));
+    }
+    if (point && gen.n) {
+      // The number on a red bar running off the right edge, fading to black, as the reference's figures.
+      const of = (String(gen.label || '').match(/of (\d+)/) || [])[1];
+      L.push(gradShape('ss-bar', 'Number bar', { x: 1320, y: 560, w: W - 1320, h: 230 }, [[0, '#C62036'], [45, '#7F1826'], [100, '#090A0E']], 90));
+      L.push(textLayer('ss-number', 'Number', { x: 1360, y: 570, w: 300, h: 210 }, pad2(gen.n), { family: F, size: 170, weight: 300, color: kit.text, lineHeight: 1.0, spacing: -6 }));
+      if (of) L.push(textLayer('ss-number-of', 'Number of', { x: 1640, y: 645, w: 240, h: 60 }, `\u2014 of ${of}`, { family: B, size: 28, weight: 500, color: kit.text, opacity: 85 }));
+    }
+    return L;
+  }
+
   // ── slides ──────────────────────────────────────────────────────────────────────────────────────
   // What the slide editor shows: the label, then the headline lines, then a 'Scriptures:' line.
   function serialize(gen) {
@@ -1183,7 +1474,6 @@
     const g = { ...gen, kit: kit.id, style, footer };
     return { label: gen.label || (gen.lines || [])[0] || 'Slide', canvasSize: { w: W, h: H }, layers: layersFor(g, kit, style, footer), text: serialize(g), gen: g, ...extra };
   }
-  const deckKit = (gen) => kitById(gen && gen.kit);
 
   // Everything the document holds, in its order, each a part the operator keeps or leaves out.
   // What makes a slide by default is on; notes, typed verses and other lines are off but listed,
@@ -1398,6 +1688,7 @@
       set('ss-headline', rest); set('ss-script', last);
     }
     (gen.refs || []).forEach((r, i) => set(`ss-chip-${i}-text`, r));
+    set('ss-refs', (gen.refs || []).join('   \u00B7   '));
     return { ...block, gen, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
   }
 

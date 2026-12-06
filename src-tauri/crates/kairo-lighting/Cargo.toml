@@ -1,0 +1,9 @@
+[package]
+name = "kairo-lighting"
+description = "Kairo's lighting: Art-Net, sACN and OSC packets, the fixture patch, scenes and fades. No network code, so every byte is testable"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

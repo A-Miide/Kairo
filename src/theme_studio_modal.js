@@ -46,16 +46,6 @@ function openThemeStudio() {
   requestAnimationFrame(() => renderPreview());
 }
 
-// Theme Studio opened on one theme (Director mode's Preview "Edit"): its group
-// open and the theme selected, ready to change down to each shape.
-function openThemeStudioOn(themeId) {
-  openThemeStudio();
-  const look = themeId && looks.find(l => l.id === themeId);
-  if (!look) return;
-  if (look.groupId) collapsedThemeGroups.delete(look.groupId);
-  selectLook(look);
-}
-
 function closeThemeStudio() {
   tsCommitActiveEdit(null);
   looksModal?.classList.add('hidden');
@@ -428,9 +418,9 @@ function resolveItemBaseLook(item, slideIndex) {
         ? { ...l, fill: 'solid', src: undefined, gradientStops: undefined, color: '#000000', color2: '#000000', opacity: 100 } : l);
       return plain;
     }
-    return primaryOutputLook() || looks[0] || null;
+    return primaryOutputLook() || defaultLook() || null;
   }
-  return primaryOutputLook() || looks[0] || null;
+  return primaryOutputLook() || defaultLook() || null;
 }
 
 // Builds the synthetic "look" item mode points activeLook at: a deep clone

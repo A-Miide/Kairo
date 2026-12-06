@@ -315,6 +315,13 @@ function renderBgProps(panel, layer) {
         numField(name.split(' ').map(w => w[0].toUpperCase()).join(''), layer.corners[i] || 0, { min: 0, max: 400, title: name,
           onChange: v => { layer.corners = layer.corners.map((c, j) => (j === i ? (v ?? 0) : c)); up(); } }))));
     }
+    // A Monitor theme's shape can be a progress bar: it fills, from the left, with how far the running segment has got.
+    if (activeLook && activeLook.groupId === 'grp-monitor') {
+      rows.push(fieldRow([prop('Shows', makeSelect([
+        { label: 'Just the shape', value: '' },
+        { label: 'Progress of the running segment', value: 'svc-progress' },
+      ], layer.binding || '', v => { if (v) layer.binding = v; else delete layer.binding; up(); renderProps(); }))]));
+    }
     panel.appendChild(section('style', 'Shape', ...rows));
   }
 
@@ -376,36 +383,3 @@ function renderBgProps(panel, layer) {
       onChange: v => { layer.glassBlur = v ?? 0; up(); } })], { cols: 2 })].filter(Boolean)));
 }
 
-// The Canvas isn't text, so its Style tab shows Text/Color inert rather than
-// not at all — the same Layout/Style/Animate shape every layer's panel has
-// (the owner's call, 2026-09-30), not a different, narrower one just because
-// nothing here happens to be selected. Built from a throwaway object (never
-// read back — there's nowhere on the canvas for it to live) with the exact
-// same fields renderTextProps shows for a real one, wrapped greyed out and
-// non-interactive.
-function renderInertTextStyle(panel) {
-  const ghost = { family: 'Manrope', weight: 500, size: 64, lineHeight: 1.2, letterSpacing: 0, transform: 'none', italic: false, align: 'center', color: '#ffffff' };
-  const wrap = document.createElement('div');
-  wrap.className = 'ts-inert';
-  wrap.title = 'Select a text layer to edit its type';
-  wrap.append(
-    fieldRow([makeFontSelect(ghost.family, () => {})]),
-    fieldRow([
-      makeWeightSelect(ghost.weight, () => {}),
-      numField('Size', ghost.size, { min: 8, max: 300, unit: 'px', onChange: () => {} }),
-    ]),
-    fieldRow([
-      numField('Line', ghost.lineHeight, { min: 0.5, max: 4, step: 0.05, title: 'Line spacing', onChange: () => {} }),
-      numField('Letter', ghost.letterSpacing, { min: -5, max: 30, step: 0.5, unit: 'px', title: 'Letter spacing', onChange: () => {} }),
-    ]),
-    fieldRow([makeAlignBtns(ghost.align, () => {}), makeSelect([
-      { label: 'Aa  As typed', value: 'none' }, { label: 'AA  Uppercase', value: 'uppercase' }, { label: 'aa  Lowercase', value: 'lowercase' },
-    ], ghost.transform, () => {}), iconToggle('I', false, '', () => {}, { italic: true })]),
-  );
-  panel.appendChild(section('style', 'Text', wrap));
-  const colorWrap = document.createElement('div');
-  colorWrap.className = 'ts-inert';
-  colorWrap.title = 'Select a text layer to edit its colour';
-  colorWrap.append(fieldRow([colorField(ghost.color, () => {})], { cols: 2 }));
-  panel.appendChild(section('style', 'Color', colorWrap));
-}

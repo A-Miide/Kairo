@@ -98,3 +98,27 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   as 8-bit integers (onnxruntime dynamic quantisation, 16.1 → 5.0 MB; shipped file SHA-256
   `c0ff18ff08a7c90a657832c0c868b31c75c1608d504c5c5ba2b68b3a34af312f`). On eight service recordings
   it switched singing on and off at the same moments as the original, give or take a few short spans.
+
+## Lighting design (`kairo-lighting`, `src/lighting.js`)
+
+- **Cues to another lighting program:** only that program's published OSC cue address,
+  `/live/<Page>/cue/<Cue>/activate` on UDP 21600 with no arguments, is used. No code was taken. Kairo's Art-Net, sACN, RDM, patch and look code is its own, written from the Art-Net 4,
+  ANSI E1.31 and ANSI E1.20 specifications.
+- **serialport** (the Rust crate, MPL-2.0; <https://github.com/serialport/serialport-rs>): opens the serial port a
+  USB DMX adapter appears as, and lists ports with their USB ids. Used unmodified, as a dependency of
+  `kairo-server` (without its `libudev` feature, so Linux needs no extra system library). The adapter
+  framing (`kairo-lighting/src/usb.rs`) is Kairo's own, written from the adapters' published serial
+  interface descriptions (the common Pro message framing, and the open type's plain
+  serial break and 250000 baud DMX signal).
+- **Open Fixture Library** (<https://open-fixture-library.org>, source <https://github.com/OpenLightingProject/open-fixture-library>):
+  Kairo reads fixture definitions in its JSON format (`kairo-lighting/src/ofl.rs`). **None of it is bundled.**
+  What was found (3 Dec 2026): the repository's `LICENSE` is the MIT License (copyright Florian and Felix
+  Edelmann), and the site's About page says "the full code of the Open Fixture Library is open source (licensed
+  under the MIT License)". The fixture files under `fixtures/` carry no separate licence of their own, and
+  no statement anywhere in the repository or site says that the fixture *data* is released under MIT or any
+  other licence (the statements are about the code; the data comes from many contributors and from manufacturers'
+  manuals). That is not clear enough to redistribute the data, so Kairo ships none of it. The volunteer
+  downloads what they want from the library and gives Kairo a definition file, a folder of them, or the
+  library's zip (Lights, Find, Add from the library); the server keeps what it reads in the app's data folder,
+  on that computer only. If the library's maintainers later state a data licence that allows redistribution,
+  a starter set could be bundled with the notice that licence asks for.

@@ -254,6 +254,8 @@ trait Index {
     fn song_title(&self, si: usize) -> &str;
     fn song_author(&self, si: usize) -> &str;
     fn song_id(&self, si: usize) -> &str;
+    /// Songs holding these words anywhere, in any order: `(song, share of the words' letter-runs by rarity)`, share at least `min`.
+    fn anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)>;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -266,6 +268,22 @@ pub struct Match {
     pub lines: usize,
     /// The best-matching line (empty for the pack, which keeps no text).
     pub line: String,
+    /// Every recording of this song that fits what was heard, the best first (this one among them): the same song under
+    /// one title by several artists ("Waymaker", Sinach; "Way Maker", Leeland), for the church to choose from.
+    pub versions: Vec<Version>,
+}
+
+/// One recording of a song: the copy to add when it is chosen.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Version {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+}
+
+/// A title as one song's name, whatever its spacing and punctuation: "Waymaker" and "Way Maker" are one song.
+pub fn song_key(title: &str) -> String {
+    norm_title(title).replace(' ', "")
 }
 
 struct Evidence {
@@ -362,29 +380,36 @@ impl<I: Index> Scorer<I> {
             ranked.push(Ranked { si, score: total, lines: live.len(), line: best.0, title, n });
         }
         ranked.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.si.cmp(&b.si)));
-        let same = |a: &str, b: &str| a == b || a.starts_with(&format!("{b} ")) || b.starts_with(&format!("{a} "));
-        // Offers: (ranked index, title shown, normalised title)
-        let mut out: Vec<(usize, String, String)> = Vec::new();
+        let joined = |t: &str| t.replace(' ', "");
+        let same = |a: &str, b: &str| joined(a) == joined(b) || a.starts_with(&format!("{b} ")) || b.starts_with(&format!("{a} "));
+        // Offers: (ranked index, title shown, normalised title, the other recordings)
+        let mut out: Vec<(usize, String, String, Vec<usize>)> = Vec::new();
         for (i, r) in ranked.iter().enumerate() {
-            if out.len() >= cfg.max_offers || r.score < cfg.match_score {
+            if r.score < cfg.match_score {
                 break;
             }
-            // The same song under two titles: one card, from the best-scoring copy, named by the shortest title.
+            // The same song under two titles or by several artists: one card, from the best-scoring copy, named by the shortest
+            // title, the others its versions.
             if let Some(dup) = out.iter_mut().find(|o| same(&o.2, &r.n)) {
                 if r.n.len() < dup.2.len() {
                     dup.1 = r.title.clone();
                     dup.2 = r.n.clone();
                 }
+                dup.3.push(i);
+                continue;
+            }
+            if out.len() >= cfg.max_offers {
                 continue;
             }
             // Songs sharing their words (a hymn in two collections) are alternatives; a clear leader stands alone.
             if i > 0 && ranked[0].score - r.score > cfg.lead {
-                break;
+                continue;
             }
-            out.push((i, r.title.clone(), r.n.clone()));
+            out.push((i, r.title.clone(), r.n.clone(), Vec::new()));
         }
+        let version = |si: usize| Version { id: self.index.song_id(si).to_string(), title: self.index.song_title(si).to_string(), author: self.index.song_author(si).to_string() };
         out.into_iter()
-            .map(|(i, title, _)| {
+            .map(|(i, title, _, others)| {
                 let r = &ranked[i];
                 Match {
                     id: self.index.song_id(r.si).to_string(),
@@ -393,6 +418,7 @@ impl<I: Index> Scorer<I> {
                     score: r.score,
                     lines: r.lines,
                     line: self.index.line_text(r.line).to_string(),
+                    versions: std::iter::once(r.si).chain(others.into_iter().map(|o| ranked[o].si)).map(version).collect(),
                 }
             })
             .collect()
@@ -527,6 +553,37 @@ impl Index for Library {
     fn song_id(&self, si: usize) -> &str {
         &self.songs[si].id
     }
+    fn anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)> {
+        // As the pack does it (Pack::held_anywhere), with the library's own letter-runs.
+        let mut total = 0.0f64;
+        let mut per_song: HashMap<usize, f64> = HashMap::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for k in keys {
+            if k.chars().count() < 3 {
+                continue;
+            }
+            for g in grams(k, gram_n(k)) {
+                if !seen.insert(g.clone()) {
+                    continue;
+                }
+                let Some(wt) = self.weights.get(&g) else {
+                    total += 1.0;
+                    continue;
+                };
+                total += wt;
+                let songs: HashSet<usize> = self.inv[&g].iter().map(|li| self.lines[*li].song).collect();
+                for si in songs {
+                    *per_song.entry(si).or_insert(0.0) += wt;
+                }
+            }
+        }
+        if total <= 0.0 {
+            return Vec::new();
+        }
+        let mut out: Vec<(usize, f64)> = per_song.into_iter().map(|(si, w)| (si, w / total)).filter(|(_, c)| *c >= min).collect();
+        out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+        out
+    }
 }
 
 // ── the worship pack: thousands of songs, no lyric text ─────────────────────────────────────────
@@ -628,6 +685,14 @@ impl Pack {
         self.songs.len()
     }
 
+    /// Which of these songs (id "lrclib:123", title) the pack holds: that recording, or a song of the same title (the pack keeps
+    /// one recording of a song, and the lyrics source may answer with another).
+    pub fn holds(&self, songs: &[(&str, &str)]) -> Vec<bool> {
+        let ids: std::collections::HashSet<&str> = self.songs.iter().map(|s| s.id.as_str()).collect();
+        let titles: std::collections::HashSet<String> = self.songs.iter().map(|s| norm_title(&s.title)).collect();
+        songs.iter().map(|(id, title)| ids.contains(id) || (!title.is_empty() && titles.contains(&norm_title(title)))).collect()
+    }
+
     /// Reads the file the pack builder writes: a JSON header, the fixed arrays, then the gram lists as delta varints.
     pub fn parse(buf: &[u8]) -> Result<Pack, String> {
         let u32_at = |o: usize| -> Result<u32, String> {
@@ -715,7 +780,7 @@ impl Pack {
         // another): a song that holds nearly all of the typed words anywhere. Only when the words single out a handful of songs, so
         // common words ("lord jesus king") can't fill the list with guesses (owner, 29 Nov 2026).
         if !short {
-            let held = self.held_anywhere(&tokenize_keys(text, None));
+            let held = self.held_anywhere(&tokenize_keys(text, None), ANYWHERE_COVER);
             if (1..=ANYWHERE_MAX_SONGS).contains(&held.len()) {
                 for (si, cover) in held {
                     let score = ANYWHERE_SCORE * cover;
@@ -726,17 +791,40 @@ impl Pack {
                 }
             }
         }
+        // A typed title, or the start of one, is that song, above a line of its words: a title is often not sung
+        // ("Oluwatosin" found nothing by its title, owner, 30 Nov 2026).
+        let typed = norm_title(text);
+        if typed.chars().count() >= 3 {
+            let start = format!("{typed} ");
+            for (si, song) in self.songs.iter().enumerate() {
+                let title = norm_title(&song.title);
+                let score = if title == typed {
+                    TITLE_SCORE
+                } else if title.starts_with(&start) || (typed.chars().count() >= 5 && title.starts_with(&typed)) {
+                    TITLE_START_SCORE
+                } else {
+                    continue;
+                };
+                match best.iter_mut().find(|b| b.0 == si) {
+                    Some(b) => b.1 = b.1.max(score),
+                    None => best.push((si, score)),
+                }
+            }
+        }
         best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
-        let mut seen: Vec<String> = Vec::new();
+        // One result per song: per title and artist ("Oluwatosin" is two different songs, by Greatman Takit and by TKeyz).
+        let mut seen: Vec<(String, String)> = Vec::new();
         let mut out = Vec::new();
         for (si, score) in best {
             let title = self.song_title(si).to_string();
             let n = norm_title(&title);
-            if seen.iter().any(|x| x == &n || x.starts_with(&format!("{n} ")) || n.starts_with(&format!("{x} "))) {
+            let by = self.song_author(si).trim().to_lowercase();
+            if seen.iter().any(|(x, a)| a == &by && (x == &n || x.starts_with(&format!("{n} ")) || n.starts_with(&format!("{x} ")))) {
                 continue;
             }
-            seen.push(n);
-            out.push(Match { id: self.song_id(si).to_string(), title, author: self.song_author(si).to_string(), score, lines: 1, line: String::new() });
+            seen.push((n, by));
+            let version = Version { id: self.song_id(si).to_string(), title: title.clone(), author: self.song_author(si).to_string() };
+            out.push(Match { id: self.song_id(si).to_string(), title, author: self.song_author(si).to_string(), score, lines: 1, line: String::new(), versions: vec![version] });
             if out.len() >= max {
                 break;
             }
@@ -744,6 +832,11 @@ impl Pack {
         out
     }
 }
+
+/// Where a song whose title was typed ranks: above any line of words (a whole line typed scores about 0.86), the start of a
+/// title just below the whole title.
+const TITLE_SCORE: f64 = 1.0;
+const TITLE_START_SCORE: f64 = 0.9;
 
 /// A typed phrase that a song holds anywhere, in any order, must cover this share of the phrase's letter-runs (by rarity)…
 const ANYWHERE_COVER: f64 = 0.9;
@@ -754,9 +847,8 @@ const ANYWHERE_SCORE: f64 = 0.82;
 
 impl Pack {
     /// The songs that hold the typed words anywhere in their lines, in any order: each word's own letter-runs (not across words,
-    /// whose order differs) weighted by rarity, the share of them a song holds. `(song, share)` for songs at or above
-    /// `ANYWHERE_COVER`.
-    fn held_anywhere(&self, keys: &[String]) -> Vec<(usize, f64)> {
+    /// whose order differs) weighted by rarity, the share of them a song holds. `(song, share)` for songs at or above `min`.
+    fn held_anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)> {
         let mut total = 0.0f64;
         let mut per_song: HashMap<usize, f64> = HashMap::new();
         let mut seen_grams: HashSet<u32> = HashSet::new();
@@ -786,7 +878,7 @@ impl Pack {
         if total <= 0.0 {
             return Vec::new();
         }
-        let mut out: Vec<(usize, f64)> = per_song.into_iter().map(|(si, w)| (si, w / total)).filter(|(_, c)| *c >= ANYWHERE_COVER).collect();
+        let mut out: Vec<(usize, f64)> = per_song.into_iter().map(|(si, w)| (si, w / total)).filter(|(_, c)| *c >= min).collect();
         out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         out
     }
@@ -841,6 +933,9 @@ impl Index for Pack {
     fn song_id(&self, si: usize) -> &str {
         &self.songs[si].id
     }
+    fn anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)> {
+        self.held_anywhere(keys, min)
+    }
 }
 
 // ── what the engine offers ──────────────────────────────────────────────────────────────────────
@@ -863,6 +958,16 @@ pub struct SongOffer {
     pub line: String,
     pub lines: usize,
     pub score: f64,
+    /// Every recording that fits what was heard, the church's own first: one card, the church picks the one it sings.
+    pub versions: Vec<OfferVersion>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct OfferVersion {
+    pub source: Source,
+    pub id: String,
+    pub title: String,
+    pub author: String,
 }
 
 /// What one final said about songs: whether anything matched at all (a match already offered still counts, it tells the page
@@ -891,23 +996,47 @@ const QUIET_LIBRARY_SCORE: f64 = 1.2;
 const QUIET_PACK_LINES: usize = 8;
 const QUIET_PACK_SCORE: f64 = 2.0;
 
+/// While singing, the last words heard are also matched as the typed search does it: a song holding them anywhere, in any order
+/// (a sung transcript runs lines together and drops words, so no stretch of it may look like one line). These many words…
+const SINGING_ANYWHERE_WORDS: usize = 20;
+/// …at least this many of them…
+const SINGING_ANYWHERE_MIN_WORDS: usize = 8;
+/// …of which one song holds this share (by rarity), with no other song within `SINGING_ANYWHERE_LEAD`…
+const SINGING_ANYWHERE_COVER: f64 = 0.75;
+const SINGING_ANYWHERE_LEAD: f64 = 0.1;
+/// …on this many finals in a row.
+const SINGING_ANYWHERE_RUN: u32 = 2;
+
 pub struct Songs {
     library: Option<Scorer<Library>>,
     pack: Option<Scorer<Pack>>,
     held: HashSet<String>,
     offered_at: HashMap<String, u64>,
+    /// The song the any-order match singled out on the last finals, and on how many in a row.
+    anywhere_run: Option<(Source, usize, u32)>,
 }
 
 impl Default for Songs {
     fn default() -> Self {
-        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new() }
+        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new(), anywhere_run: None }
     }
+}
+
+/// The one song that holds the last words heard anywhere, clearly ahead of any other: `(song, share)`.
+fn sung_anywhere<I: Index>(s: &Scorer<I>) -> Option<(usize, f64)> {
+    let keys = &s.heard[s.heard.len().saturating_sub(SINGING_ANYWHERE_WORDS)..];
+    if keys.len() < SINGING_ANYWHERE_MIN_WORDS {
+        return None;
+    }
+    let hits = s.index.anywhere(keys, SINGING_ANYWHERE_COVER - SINGING_ANYWHERE_LEAD);
+    let (si, cover) = *hits.first()?;
+    (cover >= SINGING_ANYWHERE_COVER && hits.get(1).is_none_or(|b| b.1 < cover - SINGING_ANYWHERE_LEAD)).then_some((si, cover))
 }
 
 impl Songs {
     /// The church's songs, replacing the last set. What was heard is kept only if the set is the same size (a refresh).
     pub fn set_library(&mut self, songs: Vec<SongEntry>) {
-        self.held = songs.iter().map(|s| s.title.trim().to_lowercase()).collect();
+        self.held = songs.iter().map(|s| song_key(&s.title)).collect();
         self.library = if songs.is_empty() { None } else { Some(Scorer::new(Arc::new(Library::build(songs)), Config::default())) };
     }
 
@@ -918,7 +1047,7 @@ impl Songs {
 
     /// The same songs and pack with nothing heard and nothing offered yet (a new service, or an engine started again).
     pub fn fresh(&self) -> Songs {
-        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new() }
+        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new(), anywhere_run: None }
     }
 
     pub fn reset(&mut self) {
@@ -929,6 +1058,7 @@ impl Songs {
             p.reset();
         }
         self.offered_at.clear();
+        self.anywhere_run = None;
     }
 
     /// One final heard at `now`; `singing` is the singing check's state.
@@ -943,13 +1073,12 @@ impl Songs {
         let mut out = SongHeard { matched, strong, offers: Vec::new() };
         // One song at a time, the best of them: a list of candidates is decision fatigue. The others stay eligible for the next line.
         let fresh = |offered_at: &HashMap<String, u64>, m: &Match| {
-            let k = norm_title(&m.title);
-            !offered_at.get(&k).is_some_and(|at| now.saturating_sub(*at) < OFFER_AGAIN_MS)
+            !offered_at.get(&song_key(&m.title)).is_some_and(|at| now.saturating_sub(*at) < OFFER_AGAIN_MS)
         };
         let mut candidates: Vec<(Source, &Match)> = Vec::new();
         for m in pack.iter().filter(|m| singing || (m.lines >= QUIET_PACK_LINES && m.score >= QUIET_PACK_SCORE)) {
             // A song the church holds is offered by its own path, as the church's copy.
-            if !self.held.contains(&m.title.trim().to_lowercase()) {
+            if !self.held.contains(&song_key(&m.title)) {
                 candidates.push((Source::Pack, m));
             }
         }
@@ -961,8 +1090,56 @@ impl Songs {
             .filter(|(_, m)| m.score >= MIN_OFFER_SCORE && fresh(&self.offered_at, m))
             .max_by(|a, b| a.1.score.partial_cmp(&b.1.score).unwrap_or(std::cmp::Ordering::Equal));
         if let Some((source, m)) = best {
-            self.offered_at.insert(norm_title(&m.title), now);
-            out.offers.push(SongOffer { source, id: m.id.clone(), title: m.title.clone(), author: m.author.clone(), line: m.line.clone(), lines: m.lines, score: m.score });
+            let key = song_key(&m.title);
+            self.offered_at.insert(key.clone(), now);
+            // Every recording of it heard: the church's own copies first, then the pack's by other artists (one the church
+            // already holds by the same artist is left out).
+            let mut versions: Vec<OfferVersion> = Vec::new();
+            let mine = lib.iter().filter(|x| song_key(&x.title) == key).flat_map(|x| x.versions.iter().map(|v| (Source::Library, v)));
+            let pack_versions = pack.iter().filter(|x| song_key(&x.title) == key).flat_map(|x| x.versions.iter().map(|v| (Source::Pack, v)));
+            for (from, v) in mine.chain(pack_versions) {
+                let artist = v.author.trim().to_lowercase();
+                if versions.iter().any(|o| o.id == v.id || (o.source == Source::Library && from == Source::Pack && !artist.is_empty() && o.author.trim().to_lowercase() == artist)) {
+                    continue;
+                }
+                versions.push(OfferVersion { source: from, id: v.id.clone(), title: v.title.clone(), author: v.author.clone() });
+            }
+            out.offers.push(SongOffer { source, id: m.id.clone(), title: m.title.clone(), author: m.author.clone(), line: m.line.clone(), lines: m.lines, score: m.score, versions });
+        }
+        // While singing: the last words heard, in any order. The church's copy first; a pack song the church holds is left to it.
+        let sung = if singing {
+            let lib_hit = self.library.as_ref().and_then(sung_anywhere).map(|(si, c)| (Source::Library, si, c));
+            lib_hit.or_else(|| {
+                let p = self.pack.as_ref()?;
+                sung_anywhere(p).filter(|(si, _)| !self.held.contains(&p.index.song_title(*si).trim().to_lowercase())).map(|(si, c)| (Source::Pack, si, c))
+            })
+        } else {
+            None
+        };
+        self.anywhere_run = sung.map(|(src, si, _)| match self.anywhere_run {
+            Some((s0, s1, n)) if s0 == src && s1 == si => (src, si, n + 1),
+            _ => (src, si, 1),
+        });
+        if let Some((src, si, cover)) = sung {
+            out.matched = true;
+            let (title, author, id) = match src {
+                Source::Library => {
+                    let l = &self.library.as_ref().unwrap().index;
+                    (l.song_title(si).to_string(), l.song_author(si).to_string(), l.song_id(si).to_string())
+                }
+                Source::Pack => {
+                    let p = &self.pack.as_ref().unwrap().index;
+                    (p.song_title(si).to_string(), p.song_author(si).to_string(), p.song_id(si).to_string())
+                }
+            };
+            let run = self.anywhere_run.map_or(0, |r| r.2);
+            let k = song_key(&title);
+            let fresh = !self.offered_at.get(&k).is_some_and(|at| now.saturating_sub(*at) < OFFER_AGAIN_MS);
+            if out.offers.is_empty() && run >= SINGING_ANYWHERE_RUN && fresh {
+                self.offered_at.insert(k, now);
+                let versions = vec![OfferVersion { source: src, id: id.clone(), title: title.clone(), author: author.clone() }];
+                out.offers.push(SongOffer { source: src, id, title, author, line: String::new(), lines: 0, score: cover, versions });
+            }
         }
         if out.matched || !out.offers.is_empty() {
             Some(out)

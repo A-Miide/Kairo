@@ -53,6 +53,11 @@ pub fn router() -> Router<Shared> {
         .route("/api/vocabulary/learned", get(learned_terms))
         .route("/api/vocabulary/forget", post(forget_term))
         .route("/api/osc/status", get(|| async { Json(crate::osc::status()) }))
+        .route("/api/guide/status", get(|| async { Json(crate::guide::status()) }))
+        .route("/api/midi/status", get(|| async { Json(crate::midi::status()) }))
+        .route("/api/midi/learn-note", post(|| async { crate::midi::learn_note(); Json(serde_json::json!({ "ok": true })) }))
+        .route("/api/midi/inputs", get(|| async { Json(serde_json::json!({ "inputs": tokio::task::spawn_blocking(crate::midi::input_names).await.unwrap_or_default() })) }))
+        .route("/api/guide/inputs", get(|| async { Json(tokio::task::spawn_blocking(crate::guide::inputs).await.unwrap_or_default()) }))
         .route("/api/ndi/runtime", get(crate::ndi_runtime::status_route))
         .route("/api/ndi/runtime/install", post(crate::ndi_runtime::install_route))
 }
@@ -309,7 +314,7 @@ async fn sermon_notes(app: &Shared, b: &Value, date: &str) -> Result<(String, Ve
             .unwrap_or_default();
         let pdf = crate::notes::render_pdf(&bible.k(), &notes, &when);
         let title = safe_file_name(&notes.title);
-        (format!("{} — {date}.pdf", if title.is_empty() { "Sermon Notes".to_string() } else { title }), pdf)
+        (format!("{} — {date}.pdf", if title.is_empty() { "Recap".to_string() } else { title }), pdf)
     })
     .await
     .map_err(|e| e.to_string())

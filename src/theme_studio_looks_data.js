@@ -542,7 +542,7 @@ const DEFAULT_LOOKS = [
   {
     // LED-wall preset, same full-bleed geometry again, paired with 'impact'
     // (see @keyframes kairo-word-in / .kairo-word-impact-hit in styles.css)
-    // — the "Hormozi preset"/CapCut dynamic-caption look: most words pop in
+    // — the fast word-by-word dynamic-caption look: most words pop in
     // at normal size, a handful of keyword words (picked by isImpactHit in
     // word_split.js) run bigger, bolder, and gold. Base size is smaller
     // than the other Lyrics — * presets since hit words scale up ~1.22×
@@ -898,7 +898,7 @@ function monitorText(id, name, binding, pos, size, opts = {}) {
 function monitorCanvas() {
   return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 160 };
 }
-const MONITOR_GROUP = { groupId: 'grp-monitor', groupName: 'Monitor layouts' };
+const MONITOR_GROUP = { groupId: 'grp-monitor', groupName: 'Monitor themes' };
 DEFAULT_LOOKS.push(
   { id: 'monitor-classic', name: 'Monitor — Now and next', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
     layers: [
@@ -948,6 +948,47 @@ DEFAULT_LOOKS.push(
       ...monitorBox('next-box', 'Next box', { x: 60, y: 744, w: 1800, h: 300 }, '#0d1530'),
       monitorText('next-ref', 'Next (reference)', 'mon-next-ref', { x: 96, y: 760, w: 1728, h: 36 }, 24, { weight: 800, spacing: 3, transform: 'uppercase', color: MONITOR_NEXT_YELLOW }),
       monitorText('next', 'Next', 'mon-next', { x: 96, y: 800, w: 1728, h: 220 }, 76, { weight: 600, align: 'center', color: MONITOR_NEXT_YELLOW }),
+    ] },
+);
+
+// The order of service on a Monitor (owner, 29 Nov 2026: "an airport screen showing what's going on and what is next"),
+// built from the same parts as any Monitor theme: the svc- texts (the segment running, its countdown, what is next) and a
+// shape that fills with the segment's progress. Move, resize, restyle or delete any of them in Theme Studio.
+const SVC_GREY = '#8c8c8c';
+function monitorProgressBar(pos) {
+  const shape = (id, name, color, binding) => ({ id, type: 'background', name, visible: true, fill: 'solid', color, color2: color, opacity: 100, angle: 0, radius: 0, pos, ...(binding ? { binding } : {}) });
+  return [shape('bar-track', 'Progress track', '#ffffff'), shape('bar-fill', 'Progress', '#3baa5c', 'svc-progress')];
+}
+function serviceHeader() {
+  return [
+    monitorCanvas(),
+    monitorText('title', 'Title', 'custom', { x: 96, y: 56, w: 900, h: 50 }, 34, { weight: 600, spacing: 6, opacity: 55, text: 'ORDER OF SERVICE' }),
+    monitorText('clock', 'Time', 'mon-clock', { x: 1124, y: 44, w: 700, h: 80 }, 64, { weight: 700, opacity: 75, align: 'right' }),
+    ...monitorProgressBar({ x: 96, y: 150, w: 1728, h: 26 }),
+  ];
+}
+DEFAULT_LOOKS.push(
+  { id: 'monitor-service-focus', name: 'Monitor — Order of service, focus', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
+    layers: [
+      ...serviceHeader(),
+      monitorText('now-label', 'Now or next up', 'svc-now-label', { x: 96, y: 270, w: 800, h: 50 }, 40, { weight: 700, spacing: 5, color: '#f5421a' }),
+      monitorText('now', 'Segment running', 'svc-now', { x: 96, y: 330, w: 800, h: 300 }, 110, { weight: 700, lineHeight: 1.02 }),
+      monitorText('now-sub', 'Its line', 'svc-now-sub', { x: 96, y: 650, w: 800, h: 60 }, 46, { weight: 500, color: SVC_GREY }),
+      monitorText('time', 'Countdown', 'svc-time', { x: 900, y: 320, w: 924, h: 360 }, 250, { weight: 700, align: 'right', lineHeight: 0.9 }),
+      monitorText('next-label', 'Next and its time', 'svc-next-label', { x: 1020, y: 870, w: 804, h: 44 }, 36, { weight: 600, spacing: 4, color: MONITOR_NEXT_YELLOW, opacity: 75, align: 'right' }),
+      monitorText('next', 'Next segment', 'svc-next', { x: 1020, y: 920, w: 804, h: 110 }, 86, { weight: 700, color: MONITOR_NEXT_YELLOW, align: 'right' }),
+    ] },
+  { id: 'monitor-service-stacked', name: 'Monitor — Order of service, stacked', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
+    layers: [
+      ...serviceHeader(),
+      monitorText('now-label', 'Now or next up', 'svc-now-label', { x: 96, y: 240, w: 800, h: 50 }, 40, { weight: 700, spacing: 5, color: '#f5421a' }),
+      monitorText('now', 'Segment running', 'svc-now', { x: 96, y: 295, w: 1050, h: 200 }, 92, { weight: 700, lineHeight: 1.02 }),
+      monitorText('now-sub', 'Its line', 'svc-now-sub', { x: 96, y: 505, w: 1100, h: 60 }, 46, { weight: 500, color: SVC_GREY }),
+      monitorText('time', 'Countdown', 'svc-time', { x: 1200, y: 270, w: 624, h: 280 }, 190, { weight: 700, align: 'right', lineHeight: 0.9 }),
+      monitorText('next-label', 'Next and its time', 'svc-next-label', { x: 96, y: 650, w: 1100, h: 44 }, 36, { weight: 600, spacing: 4, color: MONITOR_NEXT_YELLOW, opacity: 75 }),
+      monitorText('next', 'Next segment', 'svc-next', { x: 96, y: 700, w: 1100, h: 130 }, 96, { weight: 700, color: MONITOR_NEXT_YELLOW }),
+      monitorText('next-in', 'When the next one starts', 'svc-next-in', { x: 1200, y: 720, w: 624, h: 100 }, 70, { weight: 600, color: MONITOR_NEXT_YELLOW, opacity: 80, align: 'right' }),
+      monitorText('later', 'The ones after', 'svc-later', { x: 96, y: 950, w: 1728, h: 60 }, 42, { weight: 500, color: '#737373' }),
     ] },
 );
 
@@ -1063,9 +1104,14 @@ function burstTheme(c) {
     ] };
 }
 DEFAULT_LOOKS.push(...BURST_SETS.map(burstTheme));
+// The theme an output uses until one is picked for it (owner, 2026-12-04: the orange Burst).
+const DEFAULT_THEME_ID = 'burst-brand';
+function defaultLook() { return looks.find(l => l.id === DEFAULT_THEME_ID) || looks[0]; }
 
 // Sample words for the Monitor-only bindings, in Theme Studio and thumbnails.
-const MONITOR_SAMPLES = { 'mon-next': 'And the next slide waits here', 'mon-next-ref': 'Next · Verse 2', 'mon-clock': '10:42', 'mon-message': 'Five minutes left' };
+const MONITOR_SAMPLES = { 'mon-next': 'And the next slide waits here', 'mon-next-ref': 'Next · Verse 2', 'mon-clock': '10:42', 'mon-message': 'Five minutes left',
+  'svc-now-label': 'NOW', 'svc-now': 'Welcome and worship', 'svc-now-sub': 'left · ends 7:35 PM', 'svc-time': '12:34',
+  'svc-next-label': 'NEXT · 7:35 PM · 20 min', 'svc-next': 'The message', 'svc-next-in': 'in 12:34', 'svc-later': 'Then: Offering · Closing song' };
 window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -1103,6 +1149,7 @@ let looks = (function loadLooks() {
       // The Golden Bokeh picture was removed from Kairo (owner, 19 Nov 2026): a layer still pointing at it would show nothing.
       if (Array.isArray(l.layers)) l.layers = l.layers.filter(ly => !String((ly && ly.src) || '').includes('backgrounds/golden-bokeh'));
       if (l.id === 'lyrics-collage') { l.id = 'lyrics-bold-caption'; l.name = 'Lyrics — Bold Caption'; }
+      if (l.groupId === 'grp-monitor') l.groupName = 'Monitor themes';   // was "Monitor layouts"
       // The keying splits say what they are for (2026-10-18); a name the user changed stays.
       if (l.id === 'split-left' && l.name === 'Split — Left') l.name = 'Split — Left, for keying';
       if (l.id === 'split-right' && l.name === 'Split — Right') l.name = 'Split — Right, for keying';

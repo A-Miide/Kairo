@@ -196,20 +196,6 @@
     S.menu && S.menu.remove(); S.menu = null;
     if (S.off) { document.removeEventListener('mousedown', S.off, true); S.off = null; }
   }
-  function placeUnder(el, anchor, right) {
-    const r = anchor.getBoundingClientRect();
-    el.style.top = (r.bottom + 4) + 'px';
-    const w = el.offsetWidth;
-    el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, right ? r.right - w : r.left)) + 'px';
-  }
-  function openOverlay(anchor, el) {
-    const S = L.sends;
-    closePop();
-    document.body.appendChild(el);
-    placeUnder(el, anchor, true);
-    S.off = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) closePop(); };
-    document.addEventListener('mousedown', S.off, true);
-  }
 
   // A small popover holding one of the app's own controls, put back when it closes.
   function closeNodePop() {

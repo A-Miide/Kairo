@@ -1,5 +1,11 @@
 'use strict';
 
+// Songs found online are offered only when the worship pack holds them (song_lookup.js, setPackCheck).
+window.KairoSongLookup?.setPackCheck(async (songs) => {
+  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ songs }) }).then((x) => x.json());
+  return r && r.pack ? new Set(songs.filter((_, i) => r.held && r.held[i]).map((s) => s.id)) : null;
+});
+
 // ── Recently used (Songs/Media pickers) ─────────────────────────────────
 // Small localStorage-backed MRU list per content kind — same idiom as
 // `kairo-output-themes` (app.js). Stores enough of the item to re-render
@@ -169,13 +175,14 @@ function buildHymnRow(h) {
 // A typed title, or a line of a song's words, is also looked up (song_lookup.js, the worship pack): worship songs only, one version of each, each with one button to
 // save it to the library. It searches by itself half a second after typing stops, unless the church switched "Look up
 // unknown worship songs online" off (Settings → Integrations): then nothing is searched.
-const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 600;
+const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 150;
 const onlineSearch = { query: '', state: 'idle', results: [], seq: 0, timer: null };
 
-// A typed line of a song's words ("anywhere your name is glorified") is found in the worship pack, an index of the lines of
-// thousands of worship songs kept by the server (no network for that part); the words of the few best are then fetched by id.
+// A typed line of a song's words ("anywhere your name is glorified"), or a song's title ("Oluwatosin"), is found in the worship
+// pack, an index of the lines and titles of thousands of worship songs kept by the server (no network for that part); the words of
+// the few best are then fetched by id.
 async function packSongsFor(q) {
-  if (q.split(/\s+/).length < 3) return [];
+  if (q.trim().length < 3) return [];
   try {
     const r = await fetchWithTimeout(`${SERVER}/api/songs/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q }) }, 6000);
     const hits = (await r.json()).results || [];
@@ -190,25 +197,32 @@ async function runOnlineSearch(q) {
   const SL = window.KairoSongLookup;
   const seq = ++onlineSearch.seq;
   onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = [];
-  renderHymnList(hymnListQuery);
   const fetchJson = async (url) => { const r = await window.__kairoRawFetch(url); if (!r.ok) throw new Error(`lyrics search ${r.status}`); return r.json(); };
-  let byTitle = null, titleFailed = false;
-  const [fromPack] = await Promise.all([
-    packSongsFor(q),
-    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r; }).catch(() => { titleFailed = true; }),
+  // Both lookups start together and each shows as soon as it lands: the pack's songs first, then the ones found online that are
+  // not the same song (same title and artist: two songs can share a title).
+  let fromPack = [], byTitle = [], titleFailed = false;
+  const key = (r) => `${window.KairoSongIdentify.normTitle(r.title)}|${String(r.author || '').trim().toLowerCase()}`;
+  const show = () => {
+    if (seq !== onlineSearch.seq) return;
+    const seen = new Set(fromPack.map(key));
+    onlineSearch.results = [...fromPack, ...byTitle.filter((r) => !seen.has(key(r)))];
+    renderHymnList(hymnListQuery);
+  };
+  await Promise.all([
+    packSongsFor(q).then((r) => { fromPack = r; show(); }),
+    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch(() => { titleFailed = true; }),
   ]);
   if (seq !== onlineSearch.seq) return;
-  // The songs found by their words first, then the ones found by title that are not the same song.
-  const seen = new Set(fromPack.map((r) => window.KairoSongIdentify.normTitle(r.title)));
-  const results = [...fromPack, ...(byTitle || []).filter((r) => !seen.has(window.KairoSongIdentify.normTitle(r.title)))];
-  onlineSearch.results = results;
-  onlineSearch.state = titleFailed && !results.length ? 'error' : 'done';
+  onlineSearch.state = titleFailed && !onlineSearch.results.length ? 'error' : 'done';
   renderHymnList(hymnListQuery);
 }
 
+// Runs alongside the library search, waiting only long enough to skip the keystrokes of a word still being typed.
 function scheduleOnlineSearch(q) {
-  clearTimeout(onlineSearch.timer);
   if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS || settings.songLookupOnline === false || onlineSearch.query === q) return;
+  clearTimeout(onlineSearch.timer);
+  onlineSearch.seq++;
+  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = [];
   onlineSearch.timer = setTimeout(() => { if (String(hymnListQuery || '').trim() === q) runOnlineSearch(q); }, ONLINE_DELAY_MS);
 }
 
@@ -256,11 +270,11 @@ function buildOnlineResult(r) {
 function appendOnlineBlock(host, q) {
   if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS) return;
   scheduleOnlineSearch(q);
-  if (onlineSearch.query !== q) return;                         // the search starts in a moment
-  if (onlineSearch.state === 'busy') host.appendChild(onlineRow('Searching online…'));
+  if (onlineSearch.query !== q) return;                         // online lookup is off
+  if (onlineSearch.state === 'busy' && !onlineSearch.results.length) host.appendChild(onlineRow('Searching online…'));
   else if (onlineSearch.state === 'error') host.appendChild(onlineRow('Couldn’t reach the lyrics database.'));
-  else if (!onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
-  else {
+  else if (onlineSearch.state === 'done' && !onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
+  if (onlineSearch.results.length) {
     // Not the ones the library already holds.
     const have = new Set((window.allHymns?.() || []).map((h) => String(h.title || '').trim().toLowerCase()));
     const fresh = onlineSearch.results.filter((r) => !have.has(r.title.trim().toLowerCase()));
@@ -303,9 +317,13 @@ function renderHymnList(query) {
   }
 
   if (!results.length) {
-    host.insertAdjacentHTML('beforeend', '<div class="svc-empty">No songs match that search</div>');
-    // The sites added under Settings → Integrations, in order: a web link opens in the computer's browser (app.js).
     const q = String(hymnListQuery || '').trim();
+    scheduleOnlineSearch(q);
+    // Said only when the online lookup has nothing to show either.
+    if (onlineSearch.query !== q || (onlineSearch.state !== 'busy' && !onlineSearch.results.length)) {
+      host.insertAdjacentHTML('beforeend', '<div class="svc-empty">No songs match that search</div>');
+    }
+    // The sites added under Settings → Integrations, in order: a web link opens in the computer's browser (app.js).
     if (q && window.KairoLyricSources) {
       window.KairoLyricSources.links(q + ' lyrics').forEach((l) => {
         const a = document.createElement('a');

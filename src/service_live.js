@@ -106,6 +106,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
   if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
   liveSlideKey = `${item.id}:${index}`;
+  if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
   // Keep the follower in step with what's actually on screen.
   if (item.type === 'song') {
     const blockIdx = slide.blockIndex ?? 0;
@@ -290,4 +291,43 @@ function advanceLiveSlide(delta, { direct = false } = {}) {
   if (next === idx) return;   // already at the edge
   // A live song steps live; so does a remote command.
   sendSlide(item, next, { source: 'next', direct: direct || (item.type === 'song' && !staged && liveSlideKey.startsWith(item.id + ':')) }); // also refreshes Flow's "live" highlight if it's open
+}
+
+// ── MIDI note map ──────────────────────────────────────────────────────────
+// A note of the MIDI note map (kairo-server midi.rs) with its velocity as the number, 1-based, as the
+// operator's own click. The choose notes only choose what the
+// put-up note acts on (choose playlist 2, choose item 4, put up slide 1), numbered as the playlist
+// switcher and the playlist list them; with no item chosen, put up acts on the item open. The clears
+// arrive as remote actions.
+let midiChosenItemId = null;
+function onMidiMap(msg) {
+  const n = Math.round(Number(msg && msg.n)) || 0;
+  const miss = (what) => debugLog('midi-map-miss', { action: msg && msg.action, n, what });
+  switch (msg && msg.action) {
+    case 'select-playlist': {
+      const p = playlists[n - 1];
+      if (!p) return miss('playlist');
+      midiChosenItemId = null;
+      switchPlaylist(p.id);
+      return;
+    }
+    case 'select-item': {
+      const item = ((service && service.items) || [])[n - 1];
+      if (!item) return miss('item');
+      midiChosenItemId = item.id;
+      focusInStack(item.id);
+      return;
+    }
+    case 'trigger-slide': {
+      const items = allItems();
+      const item = items.find(i => i.id === midiChosenItemId) || items.find(i => i.id === activeItemId);
+      if (!item) return miss('chosen item');
+      if (!slidesFor(item)[n - 1]) return miss('slide');
+      sendSlide(item, n - 1, { direct: true });
+      return;
+    }
+    case 'trigger-macro':
+      window.KairoMacros?.runIndex?.(n);
+      return;
+  }
 }

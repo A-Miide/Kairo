@@ -1,0 +1,287 @@
+// Lighting (Settings → Lighting): fixtures patched to DMX channels, scenes that fade the lights to a
+// look, and what calls them. The server (kairo-server lighting.rs) holds the state and sends Art-Net or
+// sACN; this page edits the setup and calls scenes.
+//
+// Settings → Lighting holds the setup only (where to send, the lights and their groups). Looks are made
+// in the Lights workspace (lights_studio.js), opened from the top bar's Lights tab. A look is called
+// from that button, from a song section going live (Verse, Chorus …, in the workspace's Song sections),
+// from a slide or an item going live (right-click → Lights), from a macro step or OSC
+// (/kairo/light-1 … light-9, blackout-on, blackout-off).
+//
+// Saved by the server in settings.lighting. On a service item: item.light (a scene id, called when
+// the item goes live) and item.slideLights ({ [slideIndex]: scene id }, called when that slide goes live).
+'use strict';
+(function () {
+  const { el, headSwitch } = window.KairoUI;
+  const KINDS = [['dimmer', 'Dimmer (1 channel)'], ['rgb', 'RGB (3 channels)'], ['rgbw', 'RGBW (4 channels)']];
+  const CHANNELS = { dimmer: 1, rgb: 3, rgbw: 4 };
+  let cfg = { enabled: false, protocol: 'artnet', address: '255.255.255.255', cueHost: '127.0.0.1', cuePort: 21600, fixtures: [], scenes: [], sections: {}, swatches: [] };
+  let status = {};
+  let error = '';
+  let saveTimer = null;
+
+  const uid = (p) => p + '-' + Math.random().toString(36).slice(2, 8);
+  const api = (path, body) => fetch(`${SERVER}/api/lighting${path}`, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) })).catch(() => ({ ok: false, data: { message: 'Kairo could not be reached.' } }));
+
+  // The page's own copy of the setup is the one being edited; the server's is only read at the start.
+  function take(data) {
+    if (data.status) status = data.status;
+    renderWhere();
+  }
+  async function load() {
+    const r = await api('');
+    if (r.ok) { cfg = r.data.config; take(r.data); }
+    render();
+  }
+
+  // The Room menu's Lights item says where the lights run when another linked PC is involved (link/live.rs).
+  function renderWhere() {
+    const btn = document.getElementById('lights-btn');
+    if (!btn) return;
+    const r = status.remote;
+    const text = !r ? '' : r.runsFor ? `for ${r.runsFor}` : `on ${r.runsOn}`;
+    let tag = btn.querySelector('.tb-room-where');
+    if (!text) { tag?.remove(); return; }
+    if (!tag) { tag = el('span', 'tb-room-where'); btn.appendChild(tag); }
+    tag.textContent = text;
+  }
+
+  // ── Calling scenes ──
+  async function go(sceneId, opts = {}) {
+    const r = await api('/go', { scene: sceneId, ...(opts.fade != null ? { fade: opts.fade } : {}) });
+    if (!r.ok) { window.kairoProblem?.(r.data.message || 'The lights did not change.', 'lighting-go'); return false; }
+    take(r.data);
+    window.kairoProblemCleared?.('lighting-go');
+    if (status.cueError) window.kairoProblem?.(status.cueError, 'lighting-cue');
+    render();
+    return true;
+  }
+  async function blackout(on) {
+    const r = await api('/blackout', { on });
+    if (r.ok) { take(r.data); render(); }
+  }
+  async function master(level) {
+    const r = await api('/master', { level });
+    if (r.ok) status = r.data.status;
+  }
+  const sceneAt = (n) => cfg.scenes[n - 1];
+  function callNumber(n) {
+    const s = sceneAt(n);
+    if (!s) { window.kairoProblem?.(`There is no scene ${n} in Settings → Lighting.`, 'lighting-go'); return; }
+    go(s.id);
+  }
+
+  // ── From a slide or an item going live (service_live.js sendSlide) ──
+  // A slide's own scene is called each time it goes live; the item's scene once, when the item
+  // comes up (not on every slide of it).
+  // Then a song's section: the look set for Verse, Chorus … in the workspace, whatever the song, called
+  // only when it isn't already up (the slides of one chorus don't call it again).
+  const SECTION_NAMES = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-Chorus', chorus: 'Chorus', refrain: 'Chorus', bridge: 'Bridge', tag: 'Tag', solo: 'Solo', outro: 'Outro' };
+  function sectionOf(item, index) {
+    if (item.type !== 'song') return null;
+    const slide = (typeof slidesFor === 'function' ? slidesFor(item) : [])[index];
+    const cls = slide && typeof sectionTypeClass === 'function' ? sectionTypeClass(slide.label) : null;
+    return cls ? SECTION_NAMES[cls.replace('sec-', '')] || null : null;
+  }
+  function onSlide(item, index, previousKey) {
+    if (!cfg.enabled) return;
+    const own = item.slideLights && item.slideLights[index];
+    const cameUp = String(previousKey || '').split(':')[0] !== item.id;
+    const section = sectionOf(item, index);
+    const bySection = section && cfg.sections ? cfg.sections[section] : null;
+    const id = own || (cameUp && item.light) || (bySection && bySection !== status.scene ? bySection : null);
+    if (id && cfg.scenes.some(s => s.id === id)) go(id);
+  }
+
+  // The "Lights" submenu of an item's or a slide's right-click menu: None, then each scene.
+  function menuItems(item, index) {
+    const chosen = index == null ? item.light : (item.slideLights || {})[index];
+    const set = (id) => {
+      if (index == null) { if (id) item.light = id; else delete item.light; }
+      else {
+        const m = Object.assign({}, item.slideLights);
+        if (id) m[index] = id; else delete m[index];
+        if (Object.keys(m).length) item.slideLights = m; else delete item.slideLights;
+      }
+      window.KairoService?.saveService?.();
+    };
+    return [{ label: 'None', selected: !chosen, onClick: () => set(null) },
+      ...cfg.scenes.map(s => ({ label: s.name, selected: chosen === s.id, onClick: () => set(s.id) }))];
+  }
+  const available = () => cfg.enabled && cfg.scenes.length > 0;
+
+  // ── Saving the setup ──
+  // Resolves to true once the server has kept the setup (it checks every change), false with `error` set when it refused.
+  function save(now) {
+    clearTimeout(saveTimer);
+    const run = async () => {
+      const r = await api('/config', cfg);
+      if (r.ok) { error = ''; take(r.data); }
+      else {
+        // Refused: say why, and go back to what the server kept so nothing on screen is out of step with the lights.
+        error = r.data.message || 'The lighting setup was not saved.';
+        window.kairoProblem?.(error, 'lighting-save');
+        await load();
+        window.KairoLightsStudio?.render();
+      }
+      renderStatus();
+      return r.ok;
+    };
+    if (now) return run();
+    saveTimer = setTimeout(run, 500);
+    return Promise.resolve(true);
+  }
+
+  // The guided setup asks the server to change the setup (add a light, make the moods); the answer carries the new one.
+  function adopt(data) {
+    if (data && data.config) cfg = data.config;
+    take(data || {});
+    render();
+    window.KairoLightsStudio?.render();
+  }
+
+  // ── Settings → Lighting ──
+  const host = () => document.getElementById('lighting-panel');
+  const field = (label, ...nodes) => { const g = el('div', 'lt-field'); g.append(el('label', 'setting-label', label), ...nodes); return g; };
+  const input = (value, onInput, attrs = {}) => {
+    const i = el('input', 'setting-input'); Object.assign(i, attrs); i.value = value ?? '';
+    i.addEventListener('input', () => onInput(i.value));
+    return i;
+  };
+  const select = (options, value, onChange) => {
+    const s = el('select', 'setting-input');
+    options.forEach(([v, l]) => s.appendChild(Object.assign(document.createElement('option'), { value: v, textContent: l, selected: v === value })));
+    s.addEventListener('change', () => onChange(s.value));
+    return s;
+  };
+  const button = (label, cls, fn, title) => { const b = el('button', 'modal-btn ' + cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
+  const section = (title, action, ...body) => {
+    const card = el('div', 'settings-section');
+    const head = el('div', 'settings-section-head');
+    head.appendChild(el('div', 'settings-section-label', title));
+    if (action) head.appendChild(action);
+    card.appendChild(head);
+    card.append(...body);
+    return card;
+  };
+
+
+  function outputCard() {
+    const proto = select([['artnet', 'Art-Net'], ['sacn', 'sACN (E1.31)']], cfg.protocol, v => { cfg.protocol = v; if (v === 'artnet' && cfg.address === 'multicast') cfg.address = '255.255.255.255'; render(); save(); });
+    const addr = input(cfg.address, v => { cfg.address = v.trim(); save(); }, { placeholder: '192.168.1.50', spellcheck: false });
+    const cueHost = input(cfg.cueHost, v => { cfg.cueHost = v.trim(); save(); }, { spellcheck: false });
+    const cuePort = input(cfg.cuePort, v => { cfg.cuePort = Number(v) || 0; save(); }, { type: 'number', min: 1024, max: 65535 });
+    const hint = cfg.protocol === 'sacn'
+      ? 'The lighting node’s address, or "multicast" to send to each universe’s own group.'
+      : 'The lighting node’s address, or 255.255.255.255 to reach every node on this network.';
+    const on = headSwitch('Send lighting', cfg.enabled, v => { cfg.enabled = v; save(true); });
+    return section('Output', on,
+      field('Protocol', proto), field('Send to', addr, el('span', 'setting-hint', hint)),
+      field('Lighting program', cueHost, cuePort),
+      el('p', 'setting-hint', 'The lighting program is only for looks that name a cue (page and name); its address is usually this computer, port 21600.'),
+      Object.assign(el('p', 'setting-hint lt-state'), { id: 'lt-state' }));
+  }
+
+  function fixturesCard() {
+    const add = button('+ Add fixture', 'primary', () => {
+      const universe = cfg.fixtures.length ? cfg.fixtures[cfg.fixtures.length - 1].universe : 1;
+      const last = cfg.fixtures.filter(f => f.universe === universe).reduce((m, f) => Math.max(m, f.address + CHANNELS[f.kind] - 1), 0);
+      const group = cfg.fixtures.length ? cfg.fixtures[cfg.fixtures.length - 1].group || '' : '';
+      cfg.fixtures.push({ id: uid('fx'), name: `Light ${cfg.fixtures.length + 1}`, kind: 'rgb', universe, address: Math.min(last + 1, 510), group });
+      render(); save(true);
+    });
+    const rows = cfg.fixtures.map((f, i) => {
+      const r = el('div', 'lt-fixture');
+      const group = input(f.group || '', v => { f.group = v.trim(); save(); }, { maxLength: 40, placeholder: 'Front wash' });
+      group.setAttribute('list', 'lt-groups');
+      group.setAttribute('aria-label', 'Group');
+      const kind = select(KINDS, f.kind, v => { f.kind = v; render(); save(); });
+      kind.setAttribute('aria-label', 'Type');
+      r.append(
+        input(f.name, v => { f.name = v; save(); }, { maxLength: 40, ariaLabel: 'Name' }),
+        group,
+        kind,
+        input(f.universe, v => { f.universe = Number(v) || 0; save(); }, { type: 'number', min: 1, ariaLabel: 'Universe' }),
+        input(f.address, v => { f.address = Number(v) || 0; save(); }, { type: 'number', min: 1, max: 512, ariaLabel: 'First channel' }),
+        Object.assign(button('×', 'secondary lt-remove', () => { cfg.fixtures.splice(i, 1); cfg.scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); render(); save(true); }), { title: `Remove ${f.name}` }));
+      r.lastChild.setAttribute('aria-label', `Remove ${f.name}`);
+      return r;
+    });
+    if (rows.length) {
+      const cols = el('div', 'lt-fixture lt-cols');
+      cols.setAttribute('aria-hidden', 'true');
+      ['Name', 'Group', 'Type', 'Universe', 'Channel', ''].forEach(t => cols.appendChild(el('span', '', t)));
+      rows.unshift(cols);
+    }
+    const body = rows.length ? rows : [el('p', 'setting-hint', 'Add each light you want to control, with the universe and first channel set on the light itself.')];
+    // Groups already named, offered as you type one.
+    const groups = el('datalist'); groups.id = 'lt-groups';
+    [...new Set(cfg.fixtures.map(f => f.group).filter(Boolean))].forEach(g => groups.appendChild(Object.assign(document.createElement('option'), { value: g })));
+    body.push(groups, el('p', 'setting-hint', 'Lights in the same group are set together when you make a look: name groups by place, such as Front wash, Stage, Audience.'));
+    return section('Fixtures', add, ...body);
+  }
+
+  // The way in for someone who has never set up lights: the Add lights scan in the Lights view.
+  function guidedCard() {
+    const open = button('Find my lights', 'primary', () => window.KairoLightsStudio?.open('add'));
+    return section('Find my lights', open,
+      el('p', 'setting-hint', 'Kairo scans the network for lighting boxes and the lights behind them, and adds what it finds. Nothing is sent to the lights until you turn on Send lighting. The sections below are for people who already know their way around.'));
+  }
+
+  // Looks are made in the Lights workspace; Settings only points there.
+  function looksCard() {
+    const open = button('Open Lights', 'primary', () => window.KairoLightsStudio?.open());
+    const n = cfg.scenes.length;
+    return section('Looks', open,
+      el('p', 'setting-hint', n ? `${n} look${n === 1 ? '' : 's'}. Make and change them in the Lights workspace (the Lights tab in the top bar).` : 'Make your first look in the Lights workspace (the Lights tab in the top bar).'),
+      el('p', 'setting-hint', 'OSC and macros call the first nine looks as /kairo/light-1 to /kairo/light-9, in the order listed there.'));
+  }
+
+  function renderStatus() {
+    const n = document.getElementById('lt-state');
+    if (!n) return;
+    n.classList.toggle('lt-bad', !!(error || status.error));
+    n.textContent = error || status.error || status.cueError
+      || (!cfg.enabled ? 'Lighting is off. Turn on Send lighting under Output.'
+        : status.blackout ? 'Blackout: the lights are dark.'
+        : status.scene ? `Live: ${(cfg.scenes.find(s => s.id === status.scene) || {}).name || ''}${status.fading ? ' (fading)' : ''}` : 'Waiting for a scene.');
+  }
+
+  function render() {
+    const h = host();
+    if (!h) return;
+    // A page being typed in keeps its place: only redraw from the structure, never while a field is focused for a status refresh.
+    h.innerHTML = '';
+    // Fixtures and looks side by side: the lights on the left, what they make on the right.
+    const pair = el('div', 'lt-pair');
+    pair.append(fixturesCard(), looksCard());
+    h.append(guidedCard(), outputCard(), pair);
+    renderStatus();
+  }
+
+  const style = document.createElement('style');
+  style.textContent = `
+    #lighting-panel { display: flex; flex-direction: column; gap: 10px; }
+    .lt-field { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+    .lt-field > .setting-label { width: 140px; margin: 0; flex: none; }
+    .lt-field .setting-input { flex: 0 1 220px; min-width: 0; }
+    .lt-field .setting-hint { flex: 1 1 100%; margin: 0 0 0 150px; }
+    .lt-fixture { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 112px 60px 60px 32px; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .lt-fixture .setting-input { width: 100%; min-width: 0; padding-left: 8px; padding-right: 8px; }
+    .lt-fixture .cs-select-trigger { padding-left: 8px; padding-right: 24px; }
+    .lt-fixture .modal-btn { width: 100%; padding-left: 0; padding-right: 0; }
+    .lt-fixture .lt-remove { font-size: 16px; line-height: 1; }
+    .lt-fixture.lt-cols { border: none; padding: 4px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
+    .lt-state.lt-bad { color: var(--brand); }
+    .lt-pair { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 10px; align-items: start; }
+    .lt-pair > * { margin: 0 !important; min-width: 0; }
+    @container (max-width: 760px) { .lt-pair { grid-template-columns: 1fr; } }
+  `;
+  document.head.appendChild(style);
+
+  window.KairoLighting = { adopt, api, reload: load, lastError: () => error, master, config: () => cfg, status: () => status, save: (now) => { const p = save(now); render(); window.KairoLightsStudio?.render(); return p; }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onLive: (m) => { status = Object.assign(status, { follow: m.follow }); window.KairoLightsStudio?.onStatus(); }, onStatus: (s) => { status = Object.assign(status, s); renderWhere(); if (s.faders && JSON.stringify(s.faders) !== JSON.stringify(cfg.faders || [])) cfg.faders = s.faders; const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); } else render(); window.KairoLightsStudio?.onStatus(); } };
+  const start = () => load();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-pane="lighting"]')) load(); });
+})();

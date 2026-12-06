@@ -445,6 +445,8 @@ function flowRow(item, slide, i, total) {
         item.type === 'slides' ? splitFlowSlideAtCaretAt(item, i, content, rel) : splitSlideAtCaretAt(item, slide, content, rel) }]);
     }
     if (slide.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
+    if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
+    if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     if (refsBox) sections.push([{ label: (item.blocks[i].gen.refs || []).length ? 'Edit scriptures' : 'Add scriptures', onClick: () => refsBox.edit() }]);
     // Duplicate/Copy/Paste are omitted (not just disabled) when they don't apply: this slide
     // can't be duplicated, or nothing's been copied yet, or this item type can't take a paste.

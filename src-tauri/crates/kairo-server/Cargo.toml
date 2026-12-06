@@ -8,6 +8,7 @@ edition.workspace = true
 kairo-bible = { path = "../kairo-bible" }
 kairo-detect = { path = "../kairo-detect" }
 kairo-semantic = { path = "../kairo-semantic" }
+kairo-lighting = { path = "../kairo-lighting" }
 ort = "=2.0.0-rc.13"
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 serde.workspace = true
@@ -22,6 +23,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 bytes = "1.12.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 getrandom = "0.3"
+socket2 = { version = "0.6", features = ["all"] }
 tower = { version = "0.5", features = ["util"] }
 base64 = "0.22"
 sha2 = "0.10"
@@ -33,8 +35,15 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 regex = "1.13.1"
 sherpa-onnx = "=2.0.1"
 cpal = "0.15"
+midir = "0.10"
+# USB DMX adapters are serial ports (lighting_usb.rs). MPL-2.0. No libudev: port names come from the system without it.
+serialport = { version = "4.10", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 qrcode = { version = "0.14", default-features = false }
+# Linked PCs (docs/LINKED_PCS.md): the pairing code is checked with a password-authenticated key exchange, and
+# PCs on the same network are found with mDNS (_kairo._tcp).
+spake2 = "0.4"
+mdns-sd = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

@@ -521,6 +521,15 @@
     .spot li { font-size: 15px; color: #ddd; padding-left: 26px; position: relative; }
     .spot li::before { content: ""; position: absolute; left: 0; top: 0.45em; width: 14px; height: 8px; border-left: 2px solid var(--red); border-bottom: 2px solid var(--red); transform: rotate(-45deg); }
     .spot-shot { position: relative; }
+    /* The order of service with what each segment brings up: drawn in HTML like the bento, not a picture. */
+    .room-viz { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 16px; padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,0.55); font-size: 12px; }
+    .room-row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+    .room-row:first-of-type { border-top: none; }
+    .room-row b { font-size: 14px; }
+    .room-row.live b { color: var(--red); }
+    .room-cues { display: flex; flex-wrap: wrap; gap: 6px; }
+    .room-cues span { border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; color: #bbb; }
+    .room-row.live .room-cues span { border-color: rgba(245,48,26,0.5); color: #eee; }
     .spot-shot img { width: 100%; display: block; border-radius: 16px; border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
     .spot-shot .spot-inset { position: absolute; width: 46%; right: -18px; bottom: -36px; border-radius: 12px; }
     /* A wide shot (Director mode's whole screen): the text above it, the shot across the page. */
@@ -737,7 +746,31 @@
 
     </div>
 
-    <p class="bento-more">Also in KAIRO: slides, songs, timers and media &middot; Theme Studio &middot; works with any app that reads NDI, Syphon or Spout</p>
+    <p class="bento-more">Also in KAIRO: slides, songs, timers and media &middot; Theme Studio &middot; lights &middot; linked PCs &middot; works with any app that reads NDI, Syphon or Spout</p>
+  </section>
+
+  <!-- ── Spotlight: the order of service runs the room ── -->
+  <section class="spot flip" id="room">
+    <div class="spot-text">
+      <div class="section-label">The whole room</div>
+      <h2>The order of service runs the service</h2>
+      <p>When a segment starts, KAIRO brings up its screens, lights and sound together. Your team follows the service instead of chasing buttons.</p>
+      <ul>
+        <li>Every screen in the room to scale: projectors, LED walls, stage monitors, feeds</li>
+        <li>One picture across several screens, blended projectors, odd-shaped walls</li>
+        <li>Lights looks over Art-Net, sACN or a USB adapter</li>
+        <li>Other PCs prepare the next service while one runs this one</li>
+      </ul>
+    </div>
+    <div class="spot-shot">
+      <div class="room-viz" role="img" aria-label="An order of service: each segment brings up its own screens, lights and sound">
+        <div class="vz-label">Order of service</div>
+        <div class="room-row"><b>Walk in</b><div class="room-cues"><span>Wall: countdown loop</span><span>Lights: Welcome</span><span>Music</span></div></div>
+        <div class="room-row live"><b>Worship</b><div class="room-cues"><span>Lyrics on every screen</span><span>Lights: Worship</span><span>Click track</span></div></div>
+        <div class="room-row"><b>The Word</b><div class="room-cues"><span>Verses as they&rsquo;re preached</span><span>Lights: Preaching</span></div></div>
+        <div class="room-row"><b>Prayer</b><div class="room-cues"><span>Wall: soft loop</span><span>Lights: Prayer</span></div></div>
+      </div>
+    </div>
   </section>
 
   <!-- ── Spotlight: outputs ── -->
@@ -750,6 +783,7 @@
         <li>Screens, NDI, Syphon or Spout, and Blackmagic DeckLink</li>
         <li>A monitor of every output: what&rsquo;s live, what&rsquo;s next</li>
         <li>A screen you saved comes back when it&rsquo;s plugged in again</li>
+        <li>A test pattern on any screen, to line up projectors</li>
       </ul>
     </div>
     <div class="spot-shot">
@@ -781,7 +815,7 @@
       <div class="req-row"><h4>A computer</h4><p>A Mac with macOS 12 or later (offline listening on Apple Silicon needs macOS 14), Windows 10 or 11, or Ubuntu, Debian or Fedora. An ordinary office PC with 8 GB of memory is plenty.</p></div>
       <div class="req-row"><h4>The preacher&rsquo;s sound</h4><p>A feed from your sound desk or a USB audio interface. The computer&rsquo;s own microphone is fine for trying it.</p></div>
       <div class="req-row"><h4>Internet</h4><p>Only to download KAIRO and its offline speech model. After that, services run without it.</p></div>
-      <div class="req-row"><h4>Optional</h4><p>A screen or projector per output, a Deepgram key for cloud listening, NDI Tools for NDI outputs, a DeckLink card, cameras for Director mode.</p></div>
+      <div class="req-row"><h4>Optional</h4><p>A screen or projector per output, a Deepgram key for cloud listening, NDI Tools for NDI outputs, a DeckLink card, cameras for Director mode, lights on Art-Net or sACN or a USB DMX adapter, more PCs on the same network.</p></div>
     </div>
   </section>
 

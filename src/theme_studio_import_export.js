@@ -196,7 +196,7 @@ newLookBtn?.addEventListener('click', (e) => {
     const r = newLookBtn.getBoundingClientRect();
     window.KairoService.openContextMenu(r.left, r.bottom + 4, [[
       { label: 'New theme', onClick: () => createNewLook(false) },
-      { label: 'New monitor layout', onClick: () => createNewLook('monitor') },
+      { label: 'New monitor theme', onClick: () => createNewLook('monitor') },
       ...(isDirectorOn() ? [{ label: 'New Director theme', onClick: () => createNewLook(true) }] : []),
     ]]);
     return;
@@ -208,7 +208,7 @@ function createNewLook(screen) {
   const starter = monitor ? 'monitor-classic' : screen ? 'screen-split-left' : null;
   const base = deepClone((starter && DEFAULT_LOOKS.find(d => d.id === starter)) || DEFAULT_LOOKS[0]);
   base.id   = 'look-' + Date.now();
-  base.name = monitor ? 'New Monitor Layout' : screen ? 'New Screen' : 'New Theme';
+  base.name = monitor ? 'New Monitor Theme' : screen ? 'New Screen' : 'New Theme';
   // A new theme's canvas starts transparent, with nothing behind the
   // content; Background picks a picture, a colour or a gradient for it.
   const canvasFill = screen ? null : base.layers.find(l => l.type === 'background' && !l.pos);

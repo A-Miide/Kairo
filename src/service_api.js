@@ -188,7 +188,7 @@ window.KairoService = {
   hasLiveTimer: () => segmentList.some(x => x.status === 'live'),
   startTimer: async (seg) => { const r = await startSegmentNow(seg); if (!r.ok) flashCardError(seg, r.error || 'Could not start'); return r.ok; },
   showTimerLibrary, refreshTimerView, onTimerAction, onClockAction, getTimerItem, updateSegmentParams, saveTimerScenes, saveScenePace,
-  onTranscript, onEngineSlideFollow, onSongHeard, syncSongsToEngine, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
+  onTranscript, onEngineSlideFollow, onSectionCall, onMidiMap, onSongHeard, syncSongsToEngine, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
   planStart, planNext, planExtend, loadSegments, getSegments: () => segmentList, refreshTimerGrid: () => { try { renderTimerGrid(); } catch (err) { debugLog('render-failed', { where: 'timer-grid', msg: String((err && err.message) || err).slice(0, 200) }); } },
   noteBibleVerse, onLayerState,
   themeLookFor, deckLevelLook, keepThemeVersion, themeUsage, updateToCurrentTheme,

@@ -292,7 +292,6 @@ function buildSegmentCard(seg) {
   status.className = 'timer-card-status' + (seg.status === 'live' ? ' is-live' : '');
   status.textContent = statusLabel(seg.status);
   preview.appendChild(status);
-
   const readout = document.createElement('div');
   readout.className = 'timer-card-readout';
   readout.id = `timer-readout-${seg.id}`;

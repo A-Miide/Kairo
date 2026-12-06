@@ -42,15 +42,25 @@ function wireRangeSliders() {
 // Usage: call initCustomSelects() after DOM is ready.
 function buildCustomSelect(nativeSelect) {
   if (!nativeSelect || nativeSelect.dataset.customized) return;
+  // A hidden select only holds a value for code; it is never drawn.
+  if (nativeSelect.hidden || nativeSelect.classList.contains('hidden-el') || nativeSelect.getAttribute('aria-hidden') === 'true') return;
   nativeSelect.dataset.customized = '1';
   nativeSelect.style.display = 'none';
+  // A select with its own small style (the toolbar's translation, the media folder) keeps it: its classes go on the
+  // button. Form selects (no class, .setting-input, .ts-select) take the standard field.
+  const own = nativeSelect.className.trim();
+  const compact = !!own && !nativeSelect.classList.contains('setting-input') && !nativeSelect.classList.contains('ts-select');
+  const triggerClass = () => 'cs-select-trigger ' + (compact ? 'cs-compact ' + nativeSelect.className : 'setting-input');
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'cs-select-wrapper';
+  wrapper.className = 'cs-select-wrapper' + (compact ? ' cs-compact-wrap' : '');
 
   const trigger = document.createElement('button');
   trigger.type = 'button';
-  trigger.className = 'cs-select-trigger setting-input';
+  trigger.className = triggerClass();
+  if (nativeSelect.title) trigger.title = nativeSelect.title;
+  const label = nativeSelect.getAttribute('aria-label');
+  if (label) trigger.setAttribute('aria-label', label);
 
   const triggerLabel = document.createElement('span');
   triggerLabel.className = 'cs-select-value';
@@ -83,7 +93,10 @@ function buildCustomSelect(nativeSelect) {
       dropdown.appendChild(item);
     });
     const sel = nativeSelect.options[nativeSelect.selectedIndex];
-    if (sel) triggerLabel.textContent = sel.textContent;
+    triggerLabel.textContent = sel ? sel.textContent : '';
+    const isOpen = trigger.classList.contains('open');
+    trigger.className = triggerClass() + (isOpen ? ' open' : '');   // follows class changes (the translation flash)
+    trigger.disabled = nativeSelect.disabled;
   }
 
   function open() {
@@ -104,7 +117,9 @@ function buildCustomSelect(nativeSelect) {
     dropdown.classList.contains('open') ? close() : open();
   });
 
-  document.addEventListener('click', close);
+  // A panel that redraws drops its dropdowns: the next click anywhere lets go of a dropdown that is gone.
+  const outside = () => { if (!wrapper.isConnected) { document.removeEventListener('click', outside); observer.disconnect(); return; } close(); };
+  document.addEventListener('click', outside);
 
   wrapper.appendChild(trigger);
   wrapper.appendChild(dropdown);
@@ -212,6 +227,8 @@ async function loadSettings() {
     applyOutputLayers();
     applyOutputKeying();
     applyOutputFit();
+    applyOutputCanvases();
+    applyOutputShapes();
     if (typeof applyOutputFrames === "function") applyOutputFrames();
     if (typeof applyMonitorLooks === "function") applyMonitorLooks();
     applyOutputModes();
@@ -538,7 +555,9 @@ function finishOnboardingThen(then) {
   onboardingThen = then;
   document.getElementById('first-run-save')?.click();
 }
+// "Add a screen" opens Room → Screens, where every screen is added and set up; Settings → Outputs if it is missing.
 document.getElementById('ob-add-screen')?.addEventListener('click', () => finishOnboardingThen(() => {
+  if (window.KairoShow) { window.KairoShow.open(); return; }
   settingsModal?.classList.remove('hidden');
   showSettingsPane('outputs');
 }));
@@ -573,6 +592,29 @@ document.getElementById('replay-onboarding-btn')?.addEventListener('click', () =
       s.appendChild(span);
     }
   });
+  // What people say when they need each section, in their own words (the first word of its title is the key).
+  const HELP_ASKS = {
+    getting: 'start begin first time set up setup how to begin listening',
+    live: 'verse detected wrong verse preacher reads quotes listening detection accuracy confidence queue',
+    finding: 'search type look up reference scripture find verse manually',
+    searching: 'search find anything songs slides command f global',
+    building: 'service order playlist plan run sequence songs slides schedule lyrics song',
+    importing: 'import bring powerpoint pdf slides files lyrics bible songs add',
+    theme: 'theme font text size colour color background style look design slide appearance bigger',
+    sending: 'projector screen display second monitor hdmi output ndi obs show put up words picture send',
+    background: 'music background audio track play overlay lower third logo sound',
+    director: 'camera cameras layout live video switch record',
+    streaming: 'stream youtube facebook live broadcast record recording upload',
+    macros: 'macro automate button one click multiple actions',
+    multi: 'language translation translate second language yoruba spanish french',
+    keyboard: 'keyboard shortcut hotkey key keys',
+    midi: 'midi note controller keyboard tracks section marker clock tempo ableton',
+    screens: 'projector projectors led wall blend overlap edge canvas stage monitor tv screens cue',
+    lights: 'lights lighting dmx fixture colour look stage wash moving head',
+    linked: 'linked second computer pc another laptop worker director network pair',
+    troubleshooting: 'problem not working error fix broken nothing showing mic quiet no sound delay lag wrong help stuck',
+    about: 'version licence credits update about',
+  };
   const STOP = new Set(['a', 'an', 'and', 'are', 'be', 'can', 'do', 'does', 'for', 'how', 'i', 'if', 'in',
     'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'why', 'with', 'you', 'your']);
   const openBefore = new Map();
@@ -643,8 +685,17 @@ document.getElementById('replay-onboarding-btn')?.addEventListener('click', () =
       g.open = hit;
       if (hit) { shown++; mark(g, re); }
     }
+    // Nothing says it in those words: look for what is meant. The same everyday phrasings Settings search uses
+    // ("put the words on screen", "mic is quiet") rank the sections; the closest few stay, opened.
+    let byMeaning = false;
+    if (!shown && window.KairoSettingsSearch) {
+      const entries = groups.map((g) => { const name = g.querySelector('summary')?.textContent.trim() || ''; return { g, name, hint: (textOf.get(g) || '').slice(0, 300) + ' ' + (HELP_ASKS[name.toLowerCase().split(/\s|&/)[0]] || ''), section: '', pageName: '', page: 'help' }; });
+      const hits = new Set(window.KairoSettingsSearch.rank(entries, q, 4).map((e) => e.g));
+      groups.forEach((g) => { const hit = hits.has(g); g.hidden = !hit; g.open = hit; if (hit) shown++; });
+      byMeaning = shown > 0;
+    }
     marks = [...groupsEl.querySelectorAll('mark.help-hit')];
-    countEl.textContent = shown ? `${shown} ${shown === 1 ? 'section' : 'sections'}` : '';
+    countEl.textContent = shown ? (byMeaning ? `${shown} closest in meaning` : `${shown} ${shown === 1 ? 'section' : 'sections'}`) : '';
     noneEl.hidden = shown > 0;
   }
   function step(dir) {

@@ -263,7 +263,7 @@ window.KairoSlideOffer = function (o) {
 // it to the playlist, or adds it and puts it up; nothing is sent by itself.
 window.KairoSongOffer = function (o) {
   if (!queueList || !o) return;
-  const ref = `song:${window.KairoSongIdentify ? window.KairoSongIdentify.normTitle(o.title) : o.title}`;   // one card per song, whichever copy matched
+  const ref = `song:${(window.KairoSongIdentify ? window.KairoSongIdentify.normTitle(o.title) : o.title).replace(/\s+/g, '')}`;   // one card per song, whichever copy matched ("Waymaker", "Way Maker")
   if (queueList.querySelector(`[data-ref="${CSS.escape(ref)}"]`)) return;
   queueList.querySelector('.display-empty')?.remove();
   // One song at a time: what is being sung now takes the place of the song offered before it (a list of guesses is decision fatigue).
@@ -275,21 +275,36 @@ window.KairoSongOffer = function (o) {
   card.dataset.at = String(Date.now());
   // Found online is a coloured globe, found in the library is the plain tag; one button does the whole job.
   const GLOBE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
-  card.innerHTML = `
+  const versions = Array.isArray(o.versions) && o.versions.length > 1 ? o.versions : null;
+  const tag = (isOnline) => isOnline
+    ? `<span class="cand-globe" role="img" aria-label="Found online" title="Found online, in a free lyrics database. Check the words before they go up.">${GLOBE}</span>`
+    : '<span class="cand-badge conf-good" title="This song is in your library">In library</span>';
+  card.innerHTML = versions ? `
+    <div class="cand-row">
+      <span class="cand-ref">${escapeHtml(`${o.title} · ${versions.length} versions`)}</span>
+    </div>
+    <div class="cand-text">${escapeHtml(String(o.line || '').replace(/\s+/g, ' ').trim())}</div>
+    <div class="cand-versions">
+      ${versions.map((v, i) => `
+        <div class="cand-version">
+          <span class="cand-version-artist">${escapeHtml(v.artist || 'Unknown artist')}</span>
+          ${tag(v.online)}
+          <button class="cand-send cand-add" data-version="${i}" title="${v.online ? 'Save this version to the library and add it to the playlist' : 'Add this version to the playlist'}">Add</button>
+        </div>`).join('')}
+    </div>
+  ` : `
     <div class="cand-row">
       <span class="cand-ref">${escapeHtml(`${o.title}${o.artist ? ` · ${o.artist}` : ' · Song'}`)}</span>
-      ${online
-        ? `<span class="cand-globe" role="img" aria-label="Found online" title="Found online, in a free lyrics database. Check the words before they go up.">${GLOBE}</span>`
-        : '<span class="cand-badge conf-good" title="This song is in your library">In library</span>'}
+      ${tag(online)}
     </div>
     <div class="cand-text">${escapeHtml(String(o.line || '').replace(/\s+/g, ' ').trim())}</div>
     <div class="cand-actions">
       <button class="cand-send cand-primary cand-add" title="${online ? 'Save this song to the library and add it to the playlist' : 'Add this song to the playlist'}">${online ? 'Add to library and playlist' : 'Add to playlist'}</button>
     </div>
   `;
-  const done = async (andSend) => {
+  const done = async (andSend, add) => {
     card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    try { await o.add?.(andSend); } catch (err) {
+    try { await add?.(andSend); } catch (err) {
       window.kairoProblem?.(`Couldn’t add ${o.title}.`);
       card.querySelectorAll('button').forEach((b) => { b.disabled = false; });   // the card stays, to try again
       return;
@@ -297,7 +312,7 @@ window.KairoSongOffer = function (o) {
     card.remove();
     updateSuggestionCount();
   };
-  card.querySelector('.cand-add')?.addEventListener('click', () => done(false));
+  card.querySelectorAll('.cand-add').forEach((b) => b.addEventListener('click', () => done(false, versions ? versions[Number(b.dataset.version)].add : o.add)));
   queueList.insertBefore(card, queueList.firstChild);
   updateSuggestionCount();
 };

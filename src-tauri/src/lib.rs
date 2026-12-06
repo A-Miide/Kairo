@@ -84,7 +84,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     let import_item = MenuItemBuilder::with_id("menu-import", "Import…")
         .accelerator("CmdOrCtrl+O")
         .build(app)?;
-    let export_notes_item = MenuItemBuilder::with_id("menu-export-notes", "Sermon Notes (PDF)…")
+    let export_notes_item = MenuItemBuilder::with_id("menu-export-notes", "Recap (PDF)…")
         .accelerator("CmdOrCtrl+E")
         .build(app)?;
     let export_menu = SubmenuBuilder::new(app, "Export")

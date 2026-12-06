@@ -78,7 +78,7 @@ pub fn base_name(name: &str) -> String {
 
 /// The input to open: the one named (as the page showed it, or as it was before Windows renamed
 /// it), else the system's default.
-fn pick(host: &cpal::Host, want: &str) -> Option<cpal::Device> {
+pub(crate) fn pick(host: &cpal::Host, want: &str) -> Option<cpal::Device> {
     let want = base_name(want);
     if !want.is_empty() {
         if let Ok(devs) = host.input_devices() {
@@ -391,6 +391,7 @@ fn usb_selective_suspend() -> Option<bool> {
 
 /// From `powercfg /query`'s output for the setting: on when the current mains (AC) or battery (DC) value is 1. The last two
 /// hexadecimal values are those two, whatever language Windows prints the labels in.
+#[cfg(any(windows, test))]
 fn selective_suspend_on(text: &str) -> Option<bool> {
     let values: Vec<u32> = text.split_whitespace().filter_map(|w| w.strip_prefix("0x")).filter_map(|h| u32::from_str_radix(h, 16).ok()).collect();
     match values.as_slice() {
@@ -467,6 +468,59 @@ fn open_cpal(host: &cpal::Host, want: &str) -> Result<Opened, String> {
     Ok(Opened { name, rate, channels, format, rx, failed, why, muted: None, volume: None, _stream: Keep::Cpal(stream) })
 }
 
+/// One channel of an input, for the guide track: 1-based, 0 mixes them all (a channel the input
+/// doesn't have mixes them too). Kept open by `stream`; its blocks arrive on `rx` at `rate`.
+pub(crate) struct ChannelInput {
+    pub name: String,
+    pub rate: u32,
+    pub rx: mpsc::Receiver<Vec<f32>>,
+    pub failed: Arc<AtomicBool>,
+    _stream: cpal::Stream,
+}
+
+pub(crate) fn open_channel(want: &str, channel: usize) -> Result<ChannelInput, String> {
+    let host = cpal::default_host();
+    let Some(dev) = pick(&host, want) else { return Err(format!("no input named {want}")) };
+    let name = dev.name().unwrap_or_else(|_| "Input".into());
+    let cfg = dev.default_input_config().map_err(|e| format!("{name}: {e}"))?;
+    let channels = cfg.channels() as usize;
+    let rate = cfg.sample_rate().0;
+    let (tx, rx) = mpsc::channel::<Vec<f32>>();
+    let failed = Arc::new(AtomicBool::new(false));
+    let f2 = failed.clone();
+    let err_fn = move |e: cpal::StreamError| {
+        eprintln!("[Guide] capture error: {e}");
+        f2.store(true, Ordering::Relaxed);
+    };
+    let sc: cpal::StreamConfig = cfg.clone().into();
+    let stream = match cfg.sample_format() {
+        cpal::SampleFormat::F32 => dev.build_input_stream(&sc, move |d: &[f32], _: &_| { let _ = tx.send(one_channel(d, channels, channel, |s| s)); }, err_fn, None),
+        cpal::SampleFormat::I16 => dev.build_input_stream(&sc, move |d: &[i16], _: &_| { let _ = tx.send(one_channel(d, channels, channel, |s| s as f32 / 32768.0)); }, err_fn, None),
+        cpal::SampleFormat::I32 => dev.build_input_stream(&sc, move |d: &[i32], _: &_| { let _ = tx.send(one_channel(d, channels, channel, |s| s as f32 / 2_147_483_648.0)); }, err_fn, None),
+        cpal::SampleFormat::U16 => dev.build_input_stream(&sc, move |d: &[u16], _: &_| { let _ = tx.send(one_channel(d, channels, channel, |s| (s as f32 - 32768.0) / 32768.0)); }, err_fn, None),
+        other => return Err(format!("{name}: unsupported sample format {other:?}")),
+    }
+    .map_err(|e| format!("{name}: {e}"))?;
+    stream.play().map_err(|e| format!("{name}: {e}"))?;
+    Ok(ChannelInput { name, rate, rx, failed, _stream: stream })
+}
+
+/// The inputs with how many channels each has, for choosing the guide's channel.
+pub fn inputs_with_channels() -> Vec<(String, u16)> {
+    let host = cpal::default_host();
+    host.input_devices()
+        .map(|ds| ds.filter_map(|d| Some((d.name().ok()?, d.default_input_config().ok()?.channels()))).collect())
+        .unwrap_or_default()
+}
+
+/// Channel `channel` (1-based) of interleaved samples, or all of them mixed (0, or one it hasn't).
+pub(crate) fn one_channel<T: Copy>(data: &[T], channels: usize, channel: usize, f: impl Fn(T) -> f32) -> Vec<f32> {
+    if channel == 0 || channel > channels || channels <= 1 {
+        return mono(data, channels, f);
+    }
+    data.chunks(channels).filter_map(|c| c.get(channel - 1).map(|&s| f(s))).collect()
+}
+
 pub(crate) fn mono<T: Copy>(data: &[T], channels: usize, f: impl Fn(T) -> f32) -> Vec<f32> {
     if channels <= 1 {
         return data.iter().map(|&s| f(s)).collect();
@@ -475,17 +529,17 @@ pub(crate) fn mono<T: Copy>(data: &[T], channels: usize, f: impl Fn(T) -> f32) -
 }
 
 /// Linear resampling, its position carried from block to block.
-struct Resampler {
+pub(crate) struct Resampler {
     step: f64,
     pos: f64,
     buf: Vec<f32>,
 }
 
 impl Resampler {
-    fn new(from: u32, to: u32) -> Self {
+    pub(crate) fn new(from: u32, to: u32) -> Self {
         Resampler { step: from as f64 / to as f64, pos: 0.0, buf: Vec::new() }
     }
-    fn push(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    pub(crate) fn push(&mut self, input: &[f32], out: &mut Vec<f32>) {
         if (self.step - 1.0).abs() < 1e-9 {
             out.extend_from_slice(input);
             return;
@@ -504,7 +558,7 @@ impl Resampler {
 }
 
 /// A low-pass ahead of the resampler, so nothing above 8 kHz folds into speech.
-struct Biquad {
+pub(crate) struct Biquad {
     b0: f32,
     b1: f32,
     b2: f32,
@@ -515,14 +569,14 @@ struct Biquad {
 }
 
 impl Biquad {
-    fn lowpass(rate: f32, cutoff: f32) -> Self {
+    pub(crate) fn lowpass(rate: f32, cutoff: f32) -> Self {
         let w = 2.0 * std::f32::consts::PI * cutoff.min(rate * 0.45) / rate;
         let (s, c) = w.sin_cos();
         let alpha = s / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
         let a0 = 1.0 + alpha;
         Biquad { b0: (1.0 - c) / 2.0 / a0, b1: (1.0 - c) / a0, b2: (1.0 - c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
     }
-    fn run(&mut self, x: f32) -> f32 {
+    pub(crate) fn run(&mut self, x: f32) -> f32 {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
@@ -532,7 +586,7 @@ impl Biquad {
 
 /// audio_level.js's LevelControl, the same rules and numbers (see its notes for
 /// the measurements behind them), at 16 kHz.
-struct LevelControl {
+pub(crate) struct LevelControl {
     segs: Vec<f32>,
     seg_idx: usize,
     seg_fill: usize,
@@ -557,7 +611,7 @@ fn db_to_gain(db: f32) -> f32 {
 }
 
 impl LevelControl {
-    fn new(digital: bool) -> Self {
+    pub(crate) fn new(digital: bool) -> Self {
         LevelControl {
             segs: vec![0.0; 50],
             seg_idx: 0,
@@ -593,7 +647,7 @@ impl LevelControl {
         w >= self.gate || (w >= GATE_DIGITAL && self.seg_count >= 20 && w >= SPEECH_SWING * self.quiet)
     }
     /// Level-controls `block` in place; returns its raw peak and whether it reached full scale.
-    fn apply(&mut self, block: &mut [f32]) -> (f32, bool) {
+    pub(crate) fn apply(&mut self, block: &mut [f32]) -> (f32, bool) {
         let n = block.len();
         let peak = block.iter().fold(0f32, |m, s| m.max(s.abs()));
         self.note(peak, n);
@@ -658,6 +712,15 @@ mod tests {
         }
     }
     use super::*;
+
+    #[test]
+    fn one_channel_takes_that_channel_or_mixes() {
+        let d = [0.1f32, 0.5, 0.3, 0.7];
+        assert_eq!(one_channel(&d, 2, 2, |s| s), vec![0.5, 0.7]);
+        assert_eq!(one_channel(&d, 2, 1, |s| s), vec![0.1, 0.3]);
+        assert_eq!(one_channel(&d, 2, 0, |s| s), mono(&d, 2, |s| s));
+        assert_eq!(one_channel(&d, 2, 5, |s| s), mono(&d, 2, |s| s));
+    }
 
     #[test]
     fn an_input_windows_renamed_is_the_same_input() {

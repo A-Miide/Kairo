@@ -26,6 +26,8 @@ pub mod meaning_multi;
 pub mod interpretation;
 mod clock;
 mod learned;
+mod lab;
+mod lab_qwen3;
 mod library;
 mod media;
 mod inbox;
@@ -66,7 +68,17 @@ pub mod settings;
 mod spoken;
 mod video;
 mod ndi_runtime;
+mod lighting;
+mod mood;
+mod lighting_discovery;
+mod lighting_library;
+mod lighting_usb;
+pub mod link;
 mod osc;
+mod guide;
+mod midi;
+mod midi_out;
+mod midi_rules;
 mod overlays;
 mod playlists;
 pub mod mcp;
@@ -117,6 +129,8 @@ pub struct App {
     pub(crate) translator: translate::Translator,
     pub(crate) meaning: std::sync::RwLock<Option<Arc<kairo_semantic::MeaningService>>>,
     pub(crate) log: detect::Log,
+    /// Linked PCs: one director, workers that prepare for it (link/mod.rs).
+    pub link: link::Link,
 }
 
 /// The speech engine that's listening.
@@ -236,6 +250,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         translator: translate::Translator::default(),
         meaning: std::sync::RwLock::new(None),
         log: Default::default(),
+        link: link::Link::open(&cfg.app_data_dir, link::Link::default_port()),
         hub,
         bible: OnceLock::new(),
         detector: OnceLock::new(),
@@ -247,9 +262,15 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         keep_awake: std::sync::Mutex::new(None),
     });
     let _ = RUNNING.set(app.clone());
+    link::Link::start(&app);
     app.refresh_presentation().await;
     tokio::spawn(osc::run(app.clone()));
+    tokio::spawn(guide::run(app.clone()));
+    tokio::spawn(midi::run(app.clone()));
+    lighting::load(&app).await;
+    tokio::spawn(lighting::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
+    lab::load(&app).await;
     offline::prepare_at_launch(app.clone());
     // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
     installer::migrate_to_whisper(&app);
@@ -328,7 +349,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(routes_misc::router()).merge(playlists::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

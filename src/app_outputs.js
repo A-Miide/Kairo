@@ -74,7 +74,7 @@ function switchOffDisplay(id) {
   const label = `kairo-${id}`;
   if (typeof closeDisplayWindow === 'function') closeDisplayWindow(label);
   else logDisplayLifecycleFallback('switchOffDisplay', { outputId: id, reason: 'closeDisplayWindow not a function' });
-  if (typeof renderOutputsList === 'function') { renderOutputsList(); if (selectedOutputId === id && typeof renderOutputsDetail === 'function') renderOutputsDetail(); }
+  if (typeof renderOutputsList === 'function') { renderOutputsList(); if (outputShown(id) && typeof renderOutputsDetail === 'function') renderOutputsDetail(); }
 }
 
 // An output on the screen the app itself is on covers the app. Which outputs those are is published for
@@ -280,7 +280,7 @@ function buildScreenSelect(outputId) {
         window.kairoProblem?.(`${d.name || 'Another output'} was on that screen, so it is now off. Pick a screen for it under Outputs.`, `screen-taken-${d.id}`);
       }
     }
-    setOutputScreen(outputId, s ? { width: s.width, height: s.height, left: s.left, top: s.top } : null);
+    setOutputScreen(outputId, s ? { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top } : null);
     const label = `kairo-${outputId}`;
     if (s) {
       if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: outputId, name: outputId });
@@ -291,7 +291,7 @@ function buildScreenSelect(outputId) {
     }
     // The list's on/off switch and the panel's own header follow the pick.
     renderOutputsList();
-    if (selectedOutputId === outputId) renderOutputsDetail();
+    if (outputShown(outputId)) renderOutputsDetail();
   });
   return sel;
 }
@@ -303,7 +303,18 @@ function buildScreenSelect(outputId) {
 // try to change it to none, it never works"). A screen list only changes when
 // a display is plugged in or out, and a control under the operator's hand is
 // left alone even then.
+// A display's resolution: the connected screen's size as the system reports it now. With no screen picked the output
+// page lays out for 1920 × 1080; a screen that is assigned but not connected keeps its last size, marked.
+function displayResolutionOf(id) {
+  const assigned = outputScreenMap()[id];
+  if (!assigned) return { text: '1920 × 1080', why: 'The default: no screen is picked for this output.' };
+  const live = liveScreenFor(assigned, id);
+  if (live && live.width && live.height) return { text: `${live.width} × ${live.height}`, why: 'Read from the screen now.' };
+  return { text: `${assigned.width} × ${assigned.height} (off)`, why: 'The screen is not connected: this is its last size.' };
+}
+
 function refreshDisplayDetailInPlace() {
+  document.querySelectorAll('input[data-resolution-for]').forEach(el => { const r = displayResolutionOf(el.dataset.resolutionFor); el.value = r.text; el.title = r.why; });
   const connected = cachedScreens.length > 1;
   document.getElementById('external-detail-dot')?.classList.toggle('connected', connected);
   const status = document.getElementById('external-detail-status');
@@ -312,7 +323,8 @@ function refreshDisplayDetailInPlace() {
   }
   document.querySelectorAll('[data-display-status]').forEach(el => {
     const t = displayStatusFor(el.dataset.displayStatus);
-    if (t) el.textContent = t;
+    const dot = el.querySelector('.bs-dot');
+    if (t) { el.textContent = t; if (dot) el.prepend(dot); }
   });
   const sig = screensSignature();
   document.querySelectorAll('select.output-screen-select').forEach(sel => {
@@ -360,7 +372,7 @@ function outputThemeMap() {
   if (map.external && !map['display-1']) map['display-1'] = map.external;
   // Any output without a valid choice falls back to the first theme.
   for (const key of allOutputKeys()) {
-    if (!map[key] || !looks.some(l => l.id === map[key])) map[key] = looks[0]?.id;
+    if (!map[key] || !looks.some(l => l.id === map[key])) map[key] = defaultLook()?.id;
   }
   return map;
 }
@@ -634,7 +646,7 @@ function autoResumeNativeOutputs() {
           if (o.lastError) updateNativeOutput(kind, o.id, { lastError: null });
           window.kairoProblemCleared?.(`native-${o.id}`);
           window.KairoNativeOutputs?.pushToOne?.(kind, o.id);
-          renderOutputsList(); if (selectedOutputId === o.id) renderOutputsDetail();
+          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
         })
         .catch(err => {
           // It stays switched on (it is tried again next launch), but it isn't sending: say so
@@ -643,7 +655,7 @@ function autoResumeNativeOutputs() {
           const msg = String(err && err.message || err || 'unknown error').replace(/^Error:\s*/, '');
           updateNativeOutput(kind, o.id, { lastError: msg });
           window.kairoProblem?.(`${o.name || kind.toUpperCase()} isn't sending: ${msg}`, `native-${o.id}`);
-          renderOutputsList(); if (selectedOutputId === o.id) renderOutputsDetail();
+          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
         });
     }
   }
@@ -756,7 +768,7 @@ function buildOutputRowToggle(o) {
       settings.obsEnabled = input.checked;
       saveSettingsPatch({ obsEnabled: input.checked });
       renderOutputsList();
-      if (selectedOutputId === o.id) renderOutputsDetail();
+      if (outputShown(o.id)) renderOutputsDetail();
     });
     return label;
   }
@@ -792,13 +804,13 @@ function buildOutputRowToggle(o) {
           renderOutputsDetail();
           return;
         }
-        setOutputScreen(o.id, { width: s.width, height: s.height, left: s.left, top: s.top });
+        setOutputScreen(o.id, { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top });
         if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: o.id, name: o.id });
       } else {
         switchOffDisplay(o.id);
       }
       renderOutputsList();
-      if (selectedOutputId === o.id) renderOutputsDetail();
+      if (outputShown(o.id)) renderOutputsDetail();
     });
     return label;
   }
@@ -836,7 +848,7 @@ function buildOutputRowToggle(o) {
       updateNativeOutput(kind, o.id, { enabled: false });
     }
     renderOutputsList();
-    if (selectedOutputId === o.id) renderOutputsDetail();
+    if (outputShown(o.id)) renderOutputsDetail();
   });
   return label;
 }
@@ -1058,16 +1070,27 @@ function renderAudioOutputDetail(host) {
   fill();
 }
 
+// Every output is shown at once, one card each, so a change to any of them redraws the stack.
+function outputShown() { return true; }
+
 function renderOutputsDetail() {
   const host = document.getElementById('outputs-detail');
   if (!host) return;
   host.innerHTML = '';
-  const o = allConfiguredOutputs().find(x => x.id === selectedOutputId);
-  if (!o) { host.textContent = 'Select an output.'; return; }
-  if (o.type === 'display') renderDisplayDetail(host, o);
-  else if (o.type === 'obs') renderObsDetail(host, o);
-  else if (o.type === 'decklink') renderDeckLinkDetail(host, o);
-  else renderNativeOutputDetail(host, o); // ndi/syphon
+  const all = allConfiguredOutputs();
+  if (!all.length) { host.textContent = 'No outputs yet.'; return; }
+  all.forEach((o) => {
+    const card = document.createElement('section');
+    card.className = 'out-card';
+    card.dataset.outputId = o.id;
+    card.dataset.type = o.type;
+    host.appendChild(card);
+    if (o.type === 'display') renderDisplayDetail(card, o);
+    else if (o.type === 'obs') renderObsDetail(card, o);
+    else if (o.type === 'decklink') renderDeckLinkDetail(card, o);
+    else renderNativeOutputDetail(card, o); // ndi/syphon
+  });
+  if (typeof renderOutputControlMatrix === 'function') renderOutputControlMatrix();
 }
 
 // Small local helpers shared by every detail-panel builder below — keeps
@@ -1130,7 +1153,7 @@ function buildThemeSelect(outputId) {
   return buildThemeDropdown({
     value: () => {
       const id = outputThemeMap()[outputId];
-      return (looks.find(l => l.id === id) || looks[0])?.id;
+      return (looks.find(l => l.id === id) || defaultLook())?.id;
     },
     onPick: (id) => {
       settings.outputThemes = { ...outputThemeMap(), [outputId]: id };
@@ -1145,12 +1168,9 @@ function buildThemeSelect(outputId) {
 // theme id; `onPick(id)` applies a choice; `defaultLabel` adds a first row meaning "no theme of its
 // own" (id ''). The button's refresh() repaints it after the value changes elsewhere.
 const THEME_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="13.5" r="2.5"/><circle cx="8.5" cy="13.5" r="2.5"/><path d="M12 21a9 9 0 1 1 0-18"/></svg>';
-// A Monitor's built-in order-of-service boards (display.html, the service board): picked like a layout, drawn by the
-// output page itself.
-const SERVICE_BOARDS = [
-  { id: 'builtin:service-focus', label: 'Order of service: focus' },
-  { id: 'builtin:service-stacked', label: 'Order of service: stacked' },
-];
+// The order-of-service boards were built into the output page; they are Monitor themes now. A Monitor still pointing at one
+// is read as its theme.
+const SERVICE_BOARD_THEMES = { 'builtin:service-focus': 'monitor-service-focus', 'builtin:service-stacked': 'monitor-service-stacked' };
 function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [] }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
@@ -1222,7 +1242,7 @@ function renderDisplayDetail(host, o) {
     const dot = document.createElement('span');
     dot.className = 'bs-dot';
     dot.id = 'external-detail-dot';
-    dot.classList.toggle('connected', cachedScreens.length > 1);
+    dot.classList.toggle('connected', cachedScreens.length > 1 || !!outputScreenMap()[o.id]);
     statusEl.id = 'external-detail-status';
     statusEl.textContent = displayStatusFor(o.id) || (cachedScreens.length > 1 ? 'External display connected' : 'No external display connected');
     statusEl.prepend(dot);
@@ -1231,6 +1251,11 @@ function renderDisplayDetail(host, o) {
     statusEl.textContent = assigned ? (displayStatusFor(o.id) || 'Assigned') : 'Not assigned';
     statusEl.dataset.displayStatus = o.id;
     statusEl.classList.toggle('is-active', assigned);
+    const dot = document.createElement('span');
+    dot.className = 'bs-dot';
+    dot.dataset.assignedDot = o.id;
+    dot.classList.toggle('connected', assigned);
+    statusEl.prepend(dot);
   }
   host.appendChild(detailTitle(o.name, statusEl, buildOutputRowToggle(o)));
 
@@ -1270,6 +1295,20 @@ function renderDisplayDetail(host, o) {
   screenGroup.appendChild(screenSel);
   host.appendChild(screenGroup);
 
+  // What the screen is running at now, read from the system on every display check.
+  const resGroup = detailGroup('Resolution');
+  const resInput = document.createElement('input');
+  resInput.type = 'text';
+  resInput.readOnly = true;
+  resInput.className = 'setting-input';
+  resInput.dataset.resolutionFor = o.id;
+  const res = displayResolutionOf(o.id);
+  resInput.value = res.text;
+  resInput.title = res.why;
+  resInput.setAttribute('aria-label', `Resolution of ${o.name}`);
+  resGroup.appendChild(resInput);
+  host.appendChild(resGroup);
+
   const identifyBtn = document.createElement('button');
   identifyBtn.type = 'button';
   identifyBtn.className = 'modal-btn secondary';
@@ -1289,7 +1328,7 @@ function renderDisplayDetail(host, o) {
     layoutRow.className = 'outputs-detail-inline-row outputs-theme-row';
     host.appendChild(layoutRow);
     layoutRow.appendChild(buildThemeDropdown({
-      value: () => (settings.monitorLooks || {})[o.id] || '',
+      value: () => { const v = (settings.monitorLooks || {})[o.id] || ''; return SERVICE_BOARD_THEMES[v] || v; },
       onPick: (id) => {
         settings.monitorLooks = { ...(settings.monitorLooks || {}), [o.id]: id || null };
         saveSettingsPatch({ monitorLooks: settings.monitorLooks });
@@ -1297,12 +1336,11 @@ function renderDisplayDetail(host, o) {
       },
       defaultLabel: 'Built-in',
       monitor: true,
-      label: 'Layout',
-      extra: SERVICE_BOARDS,
+      label: 'Theme',
     }));
     const how = document.createElement('p');
     how.className = 'setting-hint';
-    how.textContent = 'Make your own in Theme Studio: New → New monitor layout.';
+    how.textContent = 'Make your own in Theme Studio: New → New monitor theme.';
     host.appendChild(how);
   } else {
     // The Theme button (it says Theme itself) on the keying row.
@@ -1310,10 +1348,9 @@ function renderDisplayDetail(host, o) {
     looksRow.prepend(buildThemeSelect(o.id));
     looksRow.classList.add('outputs-theme-row');
     host.appendChild(looksRow);
-    host.appendChild(fitRow(o.id));
-  }
+    host.appendChild(fitRow(o.id, 'Scaling'));
+    }
   appendOutputLayersSection(host, o.id);
-  appendObsLinkSection(host, o.id);
 
   // The last Monitor is the basic one (see seedMonitorOutput): it stays.
   if (!o.primary && !(o.monitor && monitorOutputs().length <= 1)) {
@@ -1502,7 +1539,7 @@ function buildNdiRuntimeOffer(o, invokeFn) {
       note.textContent = String(e?.message || e).replace(/^Error:\s*/, '');
     }
     renderOutputsList();
-    if (selectedOutputId === o.id) renderOutputsDetail();
+    if (outputShown(o.id)) renderOutputsDetail();
   });
   return box;
 }
@@ -1603,15 +1640,13 @@ function renderNativeOutputDetail(host, o) {
   hInput.addEventListener('change', scheduleRestart);
 
   host.appendChild(themeRow(o.id));
-  host.appendChild(fitRow(o.id));
+  host.appendChild(fitRow(o.id, 'Scaling'));
 
   appendOutputLayersSection(host, o.id);
-  appendObsLinkSection(host, o.id);
 
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'modal-btn secondary display-output-del';
-  del.style.marginTop = '4px';
   del.textContent = `Remove this ${outputTypeLabel(kind)} output`;
   del.addEventListener('click', async () => {
     if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, kind, o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind, id: o.id })(err); } }
@@ -1747,13 +1782,12 @@ function renderDeckLinkDetail(host, o) {
   });
 
   host.appendChild(themeRow(o.id));
-  host.appendChild(fitRow(o.id));
+  host.appendChild(fitRow(o.id, 'Scaling'));
   appendOutputLayersSection(host, o.id);
 
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'modal-btn secondary display-output-del';
-  del.style.marginTop = '4px';
   del.textContent = 'Remove this DeckLink output';
   del.addEventListener('click', async () => {
     if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, 'decklink', o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind: 'decklink', id: o.id })(err); } }
@@ -1922,6 +1956,13 @@ function liveScreenFor(assigned, forId) {
   const live = cachedScreens;
   if (!live.length) return assigned;   // nothing known (a plain browser): as saved
   const same = (a, b) => a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+  // A screen saved with its name is found by name and size, wherever the OS lists it now (screens_logic.js); with the
+  // name known and no such screen connected, it is not connected, and no other screen is guessed.
+  if (assigned.name && window.KairoScreens) {
+    const m0 = outputScreenMap();
+    const takenElsewhere = new Set(displayOutputs().filter(d => d.id !== forId && m0[d.id]).map(d => { const t = m0[d.id].name ? window.KairoScreens.matchDisplay(m0[d.id], live) : live.find(s => same(s, m0[d.id])); return t ? t.index : -1; }));
+    return window.KairoScreens.matchDisplay(assigned, live, takenElsewhere);
+  }
   const exact = live.find(s => same(s, assigned));
   if (exact) return exact;
   const map = outputScreenMap();
@@ -1960,7 +2001,7 @@ async function openDisplayOutput(d) {
     scr = hit;
     // The screen is somewhere else now: the assignment follows it.
     if (hit !== assigned && (hit.left !== assigned.left || hit.top !== assigned.top || hit.width !== assigned.width || hit.height !== assigned.height)) {
-      setOutputScreen(d.id, { width: hit.width, height: hit.height, left: hit.left, top: hit.top });
+      setOutputScreen(d.id, { name: hit.name || assigned.name || '', width: hit.width, height: hit.height, left: hit.left, top: hit.top });
     }
   }
   const w = scr.width  || window.screen.width;
@@ -2227,12 +2268,55 @@ function buildKeyingSelect(outputId) {
   return sel;
 }
 
+// ── Canvases — one picture across several screens (screens_logic.js) ─────
+// Each output is told the part of its canvas it shows and the canvas's own media, or null to show its own media. A canvas
+// with no media of its own that does not follow the cue's background shows nothing.
+function outputCanvasMap() {
+  const S = window.KairoScreens;
+  const setup = S.cleanSetup(settings.screenSetup), canvases = S.cleanCanvases(settings.screenCanvases);
+  const map = {};
+  for (const o of allConfiguredOutputs()) {
+    if (o.type === 'obs') continue;
+    const c = S.mediaCanvas(canvases, setup[o.id] || null);
+    map[o.id] = c ? { part: setup[o.id].canvas.part, media: c.media, empty: !c.media && !c.followsMain } : null;
+  }
+  return map;
+}
+async function applyOutputCanvases() {
+  const map = outputCanvasMap();
+  storeLocal('kairo-output-canvases', JSON.stringify(map));
+  try {
+    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvases: map }) });
+  } catch (err) {
+    console.warn('[Look] per-output canvas broadcast failed:', err.message);
+  }
+}
+
+// ── Shapes — corners, a mask picture and edge blends per screen (screens_logic.js) ─────
+// Each output page masks itself with its screen's shape; a flat screen gets null.
+function outputShapeMap() {
+  const S = window.KairoScreens;
+  const setup = S.cleanSetup(settings.screenSetup);
+  const map = {};
+  for (const o of allConfiguredOutputs()) if (o.type !== 'obs') map[o.id] = setup[o.id] && !S.isFlat(setup[o.id].shape) ? setup[o.id].shape : null;
+  return map;
+}
+async function applyOutputShapes() {
+  const map = outputShapeMap();
+  storeLocal('kairo-output-shapes', JSON.stringify(map));
+  try {
+    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shapes: map }) });
+  } catch (err) {
+    console.warn('[Look] per-output shape broadcast failed:', err.message);
+  }
+}
+
 // ── Fit — how a design whose shape differs from the output's meets it ──────
 // Each output's own choice, like keying: Contain shows the whole design with bands where the shapes
 // differ; Cover fills the output and crops the design's edges. A design is never stretched.
 const FIT_OPTIONS = [
-  ['contain', 'Contain — whole design, bands at the edges'],
-  ['cover', 'Cover — fill the screen, crop the edges'],
+  ['contain', 'Fit — show it all, bands at the edges'],
+  ['cover', 'Fill — cover the screen, crop the edges'],
 ];
 function outputFitMap() {
   const src = settings.outputFit && typeof settings.outputFit === 'object' ? settings.outputFit : {};
@@ -2249,7 +2333,7 @@ async function applyOutputFit() {
     console.warn('[Look] per-output fit broadcast failed:', err.message);
   }
 }
-function fitRow(outputId) {
+function fitRow(outputId, label = 'Resolution') {
   const sel = document.createElement('select');
   sel.className = 'setting-input';
   sel.title = 'For a design whose shape is not this screen\'s, such as a portrait slide on a wide screen.';
@@ -2260,7 +2344,19 @@ function fitRow(outputId) {
     saveSettingsPatch({ outputFit: settings.outputFit });
     applyOutputFit();
   });
-  return detailInlineGroup('Fit', sel);
+  const row = detailInlineGroup(label, sel);
+  // The screen's own size, so the choice is made knowing what it is for.
+  const scr = (typeof outputScreenMap === 'function' ? outputScreenMap() : {})[outputId];
+  if (scr && scr.width && scr.height) {
+    const r = scr.width / scr.height;
+    const near = (a, b) => Math.abs(r - a / b) < 0.02;
+    const shape = near(16, 9) ? '16:9' : near(16, 10) ? '16:10' : near(4, 3) ? '4:3' : near(21, 9) ? '21:9' : r.toFixed(2) + ':1';
+    const note = document.createElement('p');
+    note.className = 'setting-hint out-fit-note';
+    note.textContent = `Screen ${scr.width} × ${scr.height} (${shape}). ` + (near(16, 9) ? 'Matches the designs.' : 'Designs are 16:9.');
+    row.appendChild(note);
+  }
+  return row;
 }
 
 // A layout's frame (Director mode): a screen theme drawn around the slide or verse, set per
@@ -2294,9 +2390,8 @@ async function applyMonitorLooks() {
   const src = settings.monitorLooks && typeof settings.monitorLooks === 'object' ? settings.monitorLooks : {};
   const monitors = {};
   for (const d of monitorOutputs()) {
-    const board = SERVICE_BOARDS.find(b => b.id === src[d.id]);
-    const look = !board && src[d.id] && looks.find(l => l.id === src[d.id] && l.groupId === 'grp-monitor');
-    monitors[d.id] = board ? { builtin: board.id.slice('builtin:service-'.length) } : look || null;
+    const id = SERVICE_BOARD_THEMES[src[d.id]] || src[d.id];
+    monitors[d.id] = (id && looks.find(l => l.id === id && l.groupId === 'grp-monitor')) || null;
   }
   storeLocal('kairo-monitor-looks', JSON.stringify(monitors));
   try {
@@ -2579,10 +2674,7 @@ function buildLayerChecksRow(outputId, map) {
   return row;
 }
 
-// Was copy-pasted (identical 4 lines + identical comment) between
-// renderDisplayDetail and renderNativeOutputDetail — one helper instead,
-// called from both.
-// A link for OBS: its Browser Source shows this output, with no plugin or password. The link keeps
+// A link for OBS, in the one OBS section (a screen's own card has none; owner 2026-12-04): its Browser Source shows this output, with no plugin or password. The link keeps
 // working after Kairo restarts; Reset link makes a new one and the old one stops (kairo-server
 // output_links.rs).
 // `output`: the output's id, or a function giving it (the OBS panel's picker). `label` and `control`
@@ -2649,10 +2741,7 @@ function appendObsLinkSection(host, output, { label: title = 'OBS', control = nu
 function appendOutputLayersSection(host, outputId, map) {
   // What an output shows is set once, in Output Control below; a second copy of the
   // same switches here is what made the two read as different settings.
-  const hint = document.createElement('p');
-  hint.className = 'setting-hint';
-  hint.textContent = 'What this output shows is set under Output Control, below.';
-  host.appendChild(hint);
+  // The switches sit right under this output's settings, so no pointer is needed.
 }
 
 // "create a new subsection called output control, this will have a
@@ -2703,7 +2792,7 @@ function setRowForOutputs(row, ids, value) {
   renderOutputsList();
 }
 
-// A Layout applied to ONE display (owner, 2026-10-17: layouts at an individual display level): the layers it
+// A Look applied to ONE display (owner, 2026-10-17: layouts at an individual display level): the layers it
 // switches on or off, its screen theme (frame) and its video input, for this output only. Switches this
 // display cannot take (media on a Monitor, video outside Director mode) are left as they are.
 function applyLayoutToDisplay(look, o, map, textOnly) {
@@ -2732,7 +2821,7 @@ function applyLayoutToDisplay(look, o, map, textOnly) {
   saveSettingsPatch({ outputLayouts: settings.outputLayouts });
 }
 
-// A display follows the Director's Layout (nothing saved for it, the default), has a Layout of its own
+// A display follows the Director's Look (nothing saved for it, the default), has a Look of its own
 // (its id), or none ('@none': its own theme, whatever the Director sends). Owner, 2026-10-18: "every
 // connected display can then decide if they want to follow that set structure or customize".
 // mode: 'follow' or 'none'. The display's layer switches stay as they are: set them on the card.
@@ -2741,7 +2830,7 @@ function clearLayoutFromDisplay(o, mode) {
   if (mode === 'none') layoutsMap[o.id] = '@none'; else delete layoutsMap[o.id];
   settings.outputLayouts = layoutsMap;
   saveSettingsPatch({ outputLayouts: layoutsMap });
-  // The frame it had (its own Layout's, or the Director's) comes off; following, the Director puts its own back.
+  // The frame it had (its own Look's, or the Director's) comes off; following, the Director puts its own back.
   const frames = { ...(settings.outputFrames && typeof settings.outputFrames === 'object' ? settings.outputFrames : {}) };
   if (frames[o.id]) {
     delete frames[o.id];
@@ -2751,6 +2840,9 @@ function clearLayoutFromDisplay(o, mode) {
   }
   if (mode !== 'none') window.KairoVideoDirector?.reapplyLayout?.();
 }
+
+// Director mode on or off changes what a card offers (the layout picker, the video switch).
+if (typeof onDirectorChange === 'function') onDirectorChange(() => renderOutputControlMatrix());
 
 function renderOutputControlMatrix() {
   const host = document.getElementById('output-control-matrix');
@@ -2771,24 +2863,27 @@ function renderOutputControlMatrix() {
 
   outputs.forEach((o) => {
     const card = mk('div', 'oc-card');
+    card.dataset.outputId = o.id;
     const head = mk('div', 'oc-card-head');
+    head.appendChild(mk('span', 'oc-card-title', 'Shown on this screen'));
     head.appendChild(mk('span', 'oc-card-name', o.name));
     head.appendChild(mk('span', 'oc-card-type', o.monitor ? 'Monitor' : outputTypeLabel(o.type)));
-    // A Layout for this display alone: which layers it shows, its theme and its video input. Its theme
+    // A Look for this display alone: which layers it shows, its theme and its video input. Its theme
     // takes over from the display's own theme while it is set; None gives the display its own back.
     // ("Copy from" another output was removed, owner 2026-10-18: a display is set up here, directly.)
-    // The Director's own Layouts: the same list, seeded with the starters if Director mode has not made it yet.
-    const layouts = (window.KairoVideoLooks && window.KairoVideoLooks.load && window.KairoVideoLooks.load()) || [];
+    // The Director's own Looks: the same list, seeded with the starters if Director mode has not made it yet.
+    // Only where it can apply: Director mode is on, and not on a Monitor (it has its own layout).
+    const layouts = isDirectorOn() && !o.monitor ? (window.KairoVideoLooks && window.KairoVideoLooks.load && window.KairoVideoLooks.load()) || [] : [];
     if (layouts.length) {
       const pick = document.createElement('select');
       pick.className = 'setting-input oc-copy';
-      pick.title = 'Follow the Director\u2019s Layout, give this display one of its own, or None to keep its own theme.';
-      pick.setAttribute('aria-label', `Layout for ${o.name}`);
+      pick.title = 'Use the Look picked in Director mode, give this screen one of its own, or None to keep its own theme.';
+      pick.setAttribute('aria-label', `Look for ${o.name}`);
       const known = (settings.outputLayouts || {})[o.id];
       const current = layouts.find(l => l.id === known);
-      pick.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: 'Layout: Follow Director' }));
-      pick.appendChild(Object.assign(document.createElement('option'), { value: '@none', textContent: 'Layout: None (its own theme)' }));
-      layouts.forEach(l => pick.appendChild(Object.assign(document.createElement('option'), { value: l.id, textContent: `Layout: ${l.name}` })));
+      pick.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: 'Look: same as Director mode' }));
+      pick.appendChild(Object.assign(document.createElement('option'), { value: '@none', textContent: 'Look: None (its own theme)' }));
+      layouts.forEach(l => pick.appendChild(Object.assign(document.createElement('option'), { value: l.id, textContent: `Look: ${l.name}` })));
       pick.value = current ? current.id : known === '@none' ? '@none' : '';
       pick.addEventListener('change', () => {
         const look = layouts.find(l => l.id === pick.value);

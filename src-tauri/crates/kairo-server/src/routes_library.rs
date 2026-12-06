@@ -15,6 +15,7 @@ pub fn router() -> Router<Shared> {
     Router::new()
         .route("/api/songs", get(songs).post(add_song))
         .route("/api/songs/find", post(find_songs))
+        .route("/api/songs/in-pack", post(songs_in_pack))
         .route("/api/songs/{id}", put(update_song).delete(remove_song))
         .route("/api/triggers", get(triggers).post(add_trigger))
         .route("/api/triggers/{id}", put(update_trigger).delete(remove_trigger))
@@ -214,6 +215,17 @@ async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
     Json(json!({ "ok": true, "results": results }))
 }
 
+/// POST /api/songs/in-pack {songs: [{id, title}]}: which songs found online the worship pack holds (song_lookup.js offers only those).
+/// `pack: false` when there is none, and then nothing is left out.
+async fn songs_in_pack(Json(b): Json<Value>) -> Json<Value> {
+    // {songs: [{id, title}]}; each held when the pack has that recording or a song of that title.
+    let songs: Vec<(&str, &str)> = b["songs"].as_array().map(|a| a.iter().take(200).map(|x| (x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+    match crate::detect::song_pack() {
+        Some(p) if p.song_count() > 0 => Json(json!({ "ok": true, "pack": true, "held": p.holds(&songs) })),
+        _ => Json(json!({ "ok": true, "pack": false })),
+    }
+}
+
 async fn update_song(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     match app.songs.update(&id, &body_or_empty(b)) {
         Some(song) => Json(json!({ "ok": true, "song": song })).into_response(),
@@ -250,6 +262,9 @@ async fn remove_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Js
     Json(json!({ "ok": app.triggers.remove(&id) }))
 }
 async fn fire_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    if let Some(why) = app.link.live_refusal() {
+        return crate::util::error(StatusCode::CONFLICT, "worker", why);
+    }
     let r = app.triggers.fire(&id);
     answer(r, not_found)
 }
@@ -282,9 +297,65 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
     let ids = body_or_empty(b)["orderedIds"].as_array().cloned().unwrap_or_default();
     Json(json!({ "ok": true, "segments": app.segments.reorder(&ids) }))
 }
+/// The lights look a Show-grid moment calls, from the saved grid.
+fn moment_light(grid: &Value, id: &str) -> Option<String> {
+    grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["light"].as_str().filter(|l| !l.is_empty()).map(str::to_string)
+}
+/// The MIDI cue a Show-grid moment sends, from the saved grid and the saved MIDI cues: None when the moment sends none,
+/// Err (said to the operator) when it names a MIDI cue that no longer exists.
+fn moment_midi(grid: &Value, midi_cues: &Value, id: &str) -> Option<Result<Value, String>> {
+    let want = grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["midiCue"].as_str().filter(|m| !m.is_empty())?;
+    Some(midi_cues.as_array().and_then(|l| l.iter().find(|c| c["id"] == want)).cloned().ok_or_else(|| "The MIDI cue this segment's cue sends no longer exists.".to_string()))
+}
+
+/// A cue's MIDI goes out from here when its segment starts, so it does not depend on a window being open.
+async fn send_moment_midi(app: &Shared, moment: &str) {
+    let (Some(grid), midi_cues) = (app.settings.get("clipGrid").await, app.settings.get("midiCues").await.unwrap_or(Value::Null)) else { return };
+    let Some(found) = moment_midi(&grid, &midi_cues, moment) else { return };
+    let said = match found {
+        Err(e) => Err(e),
+        Ok(v) => match crate::midi_out::Cue::from_json(&v) {
+            Err(e) => Err(e),
+            Ok(cue) => {
+                let out = app.settings.str("midiOutput").await.unwrap_or_default();
+                match tokio::task::spawn_blocking(move || crate::midi_out::send(&out, cue)).await {
+                    Ok(r) => r,
+                    Err(_) => Err("The MIDI cue wasn't sent.".to_string()),
+                }
+            }
+        },
+    };
+    if let Err(e) = said {
+        eprintln!("[MIDI] The segment's cue didn't send its MIDI: {e}");
+        app.hub.broadcast(json!({ "type": "cue-problem", "message": format!("The cue's MIDI wasn't sent. {e}") }));
+    }
+}
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
+    if let Some(why) = app.link.live_refusal() {
+        return crate::util::error(StatusCode::CONFLICT, "worker", why);
+    }
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
+    // A segment with a lighting look calls it as it starts, whatever started it. A segment that names a moment in
+    // the Show grid also tells the page to put that moment's layers up, and uses the moment's lights look unless
+    // the segment has its own.
+    if r.get("error").is_none() {
+        let seg = app.segments.get(&id);
+        let text = |k: &str| seg.as_ref().and_then(|s| s[k].as_str()).filter(|v| !v.is_empty()).map(str::to_string);
+        let mut look = text("light");
+        if let Some(moment) = text("column") {
+            if look.is_none() {
+                look = app.settings.get("clipGrid").await.and_then(|g| moment_light(&g, &moment));
+            }
+            app.hub.broadcast(json!({ "type": "column-call", "id": moment }));
+            send_moment_midi(&app, &moment).await;
+        }
+        if let Some(look) = look {
+            if let Err(e) = crate::lighting::call(&app, &look, None).await {
+                eprintln!("[Lighting] The segment's look wasn't called: {e}");
+            }
+        }
+    }
     answer(r, bad_request)
 }
 async fn stop_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
@@ -510,6 +581,35 @@ async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, 
         }
         Some(crate::media::FolderFile::Downloading) => (StatusCode::ACCEPTED, Json(json!({ "ok": true, "downloading": true }))).into_response(),
         None => not_found("No such file"),
+    }
+}
+
+#[cfg(test)]
+mod moment_tests {
+    use super::moment_light;
+    use serde_json::json;
+
+    #[test]
+    fn a_moment_gives_its_lights_look_and_nothing_when_it_has_none_or_is_missing() {
+        let grid = json!({ "columns": [{ "id": "a", "light": "mood-worship" }, { "id": "b", "light": null }, { "id": "c", "light": "" }] });
+        assert_eq!(moment_light(&grid, "a").as_deref(), Some("mood-worship"));
+        assert_eq!(moment_light(&grid, "b"), None);
+        assert_eq!(moment_light(&grid, "c"), None);
+        assert_eq!(moment_light(&grid, "zzz"), None);
+        assert_eq!(moment_light(&json!({}), "a"), None);
+    }
+
+    #[test]
+    fn a_moments_midi_cue_is_found_or_said_missing() {
+        use super::moment_midi;
+        let grid = json!({ "columns": [{ "id": "a", "midiCue": "m1" }, { "id": "b", "midiCue": "gone" }, { "id": "c", "midiCue": "" }, { "id": "d" }] });
+        let cues = json!([{ "id": "m1", "kind": "note", "channel": 2, "number": 60 }]);
+        assert_eq!(moment_midi(&grid, &cues, "a"), Some(Ok(cues[0].clone())));
+        assert!(matches!(moment_midi(&grid, &cues, "b"), Some(Err(_))));
+        assert_eq!(moment_midi(&grid, &cues, "c"), None);
+        assert_eq!(moment_midi(&grid, &cues, "d"), None);
+        assert_eq!(moment_midi(&grid, &cues, "zzz"), None);
+        assert!(matches!(moment_midi(&grid, &json!(null), "a"), Some(Err(_))));
     }
 }
 

@@ -171,10 +171,9 @@
   window.__TAURI__.event.listen('menu-clear-timer',      () => clickDirect('clear-timer-layer-btn'));
   window.__TAURI__.event.listen('menu-clear-all',        () => clickDirect('clear-all-layers-btn'));
 
-  // File — a new playlist, and the service's exports (the toolbar's Export
-  // menu, whose items do the work).
+  // File — a new playlist, and the service's downloads (as in Settings → Downloads).
   window.__TAURI__.event.listen('menu-new-playlist', () => clickDirect('svc-add-menu-btn'));
-  const exportItem = (kind) => document.querySelector(`#download-menu [data-download="${kind}"]`)?.click();
+  const exportItem = (kind) => downloadSession(kind);
   window.__TAURI__.event.listen('menu-export-notes',      () => exportItem('notes'));
   window.__TAURI__.event.listen('menu-export-transcript', () => exportItem('transcript'));
   window.__TAURI__.event.listen('menu-export-verses',     () => exportItem('verses'));
@@ -221,6 +220,11 @@ const REMOTE_ACTIONS = [
   { id: 'listen-stop',  label: 'Stop Listening',  run: () => { if (isListening) document.getElementById('listen-btn')?.click(); } },
   { id: 'slide-next',   label: 'Next slide',      run: () => window.KairoService?.advanceLiveSlide?.(1, { direct: true }) },
   { id: 'slide-prev',   label: 'Previous slide',  run: () => window.KairoService?.advanceLiveSlide?.(-1, { direct: true }) },
+  // The order of service: the segment after the live one starts (with its cue and lights); at the last one, the service finishes.
+  { id: 'segment-next', label: 'Order of service: next segment', run: async () => {
+      const r = await window.KairoService?.planNext?.();
+      if (r && !r.ok) window.kairoProblem?.(r.error || 'The next segment did not start.', 'segment-next');
+    } },
   { id: 'audio-play',     label: 'Audio: play',            run: () => window.KairoAudioLane?.play() },
   { id: 'audio-pause',    label: 'Audio: pause',           run: () => window.KairoAudioLane?.pause() },
   { id: 'audio-stop',     label: 'Audio: stop',            run: () => window.KairoAudioLane?.stop({ fade: false }) },
@@ -239,8 +243,14 @@ const REMOTE_ACTIONS = [
   { id: 'record-stop',            label: 'Recording: stop',                      run: () => window.KairoStreaming?.stopRecording(false) },
   { id: 'auto-send-on',           label: 'Auto-send verses: on',                 run: () => setAutoSend(true) },
   { id: 'auto-send-off',          label: 'Auto-send verses: off',                run: () => setAutoSend(false) },
-  ...Array.from({ length: 9 }, (_, i) => ({ id: `director-layout-${i + 1}`, label: `Director: Layout ${i + 1} to Preview`, run: () => directorDo('loadLayout', i + 1) })),
+  ...Array.from({ length: 9 }, (_, i) => ({ id: `director-layout-${i + 1}`, label: `Director: Look ${i + 1} to Preview`, run: () => directorDo('loadLayout', i + 1) })),
   ...Array.from({ length: 9 }, (_, i) => ({ id: `director-input-${i + 1}`,  label: `Director: Input ${i + 1} to the screen`, run: () => directorDo('sendInput', i + 1) })),
+  // Lighting (lighting.js): scene N in Settings → Lighting, in the order listed there.
+  ...Array.from({ length: 9 }, (_, i) => ({ id: `light-${i + 1}`, get label() { const n = window.KairoLighting?.sceneNameAt?.(i + 1); return n ? `Lights: ${n}` : `Lights: scene ${i + 1}`; }, run: () => window.KairoLighting?.callNumber(i + 1) })),
+  // Show (show_studio.js): moment N in the Show grid, its layers and its lights look together.
+  ...Array.from({ length: 9 }, (_, i) => ({ id: `column-${i + 1}`, label: `Show: moment ${i + 1}`, run: () => window.KairoShow?.fireAt(i + 1) })),
+  { id: 'blackout-on',  label: 'Lights: blackout',      run: () => window.KairoLighting?.blackout(true) },
+  { id: 'blackout-off', label: 'Lights: back on',       run: () => window.KairoLighting?.blackout(false) },
   ...Array.from({ length: 9 }, (_, i) => ({ id: `macro-${i + 1}`,           label: `Run macro ${i + 1}`,                    run: () => window.KairoMacros?.runIndex(i + 1) })),
 ];
 function directorDo(fn, ...args) {
@@ -259,6 +269,8 @@ function setAutoSend(on) {
 }
 
 function runRemoteAction(id) {
+  // A cue called by its name: OSC /kairo/cue/<name> or a macro step; the Screens tab says which cues exist.
+  if (typeof id === 'string' && id.startsWith('cue-')) { window.KairoShow?.fireByName(id.slice(4)); return; }
   const action = REMOTE_ACTIONS.find(a => a.id === id);
   if (!action) return;
   if (action.run) action.run();

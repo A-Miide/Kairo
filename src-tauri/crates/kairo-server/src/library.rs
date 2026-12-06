@@ -485,8 +485,10 @@ impl Segments {
         let trigger = self.triggers.add(&json!({ "typeId": "stage-timer", "label": name }));
         let mut items = crate::util::lock(&self.items);
         let or = |k: &str, d: Value| if opts[k].is_null() { d } else { opts[k].clone() };
+        // A segment made for a linked PC's change keeps the id the other PC knows it by (link/areas.rs).
+        let id = opts["id"].as_str().filter(|i| !i.is_empty()).map_or_else(new_id, str::to_string);
         let mut seg = json!({
-            "id": new_id(), "name": name, "order": items.len(), "triggerId": trigger["id"], "status": "pending",
+            "id": id, "name": name, "order": items.len(), "triggerId": trigger["id"], "status": "pending",
             "themeId": or("themeId", Value::Null), "slideStyles": or("slideStyles", json!({})),
             "scenes": or("scenes", json!([])), "scenePace": or("scenePace", Value::Null),
         });
@@ -507,6 +509,12 @@ impl Segments {
         items.iter().map(|s| self.with_trigger(s)).collect()
     }
 
+    /// One segment, with its timer. (`start_segment` reads its look from it.)
+    pub fn get(&self, id: &str) -> Option<Value> {
+        let seg = crate::util::lock(&self.items).iter().find(|s| s["id"] == id).cloned()?;
+        Some(self.with_trigger(&seg))
+    }
+
     pub fn update(&self, id: &str, r: &Value) -> Option<Value> {
         let mut items = crate::util::lock(&self.items);
         let s = items.iter_mut().find(|s| s["id"] == id)?;
@@ -518,7 +526,7 @@ impl Segments {
         if let Some(p) = r.get("params") {
             self.triggers.update(&trigger_id, &json!({ "params": p }));
         }
-        for k in ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId"] {
+        for k in ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId", "light", "column"] {
             if let Some(v) = r.get(k) {
                 s[k] = v.clone();
             }

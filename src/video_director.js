@@ -153,10 +153,9 @@
   // staged it shows what the Output shows (the live layout frame, slide or verse and the live input).
   const liveFrameTheme = () => themeById(frameMap()[PRIMARY_DISPLAY]);
   const hasZone = (t) => !!(t && (t.layers || []).some(l => l && l.type === 'videozone'));
-  // What a Layout has room for (owner, 2026-10-19): a Layout constrains what shows, and a kind it has no place
+  // What a Look has room for (owner, 2026-10-19): a Look constrains what shows, and a kind it has no place
   // for does not show at all. The countdown needs a content zone (a lower third has none); video needs a video zone.
-  // `which`: 'pvw' (the Layout on Preview) or 'pgm' (the one on the Output). No Layout: everything fits.
-  const hasContentZone = (t) => !!(t && (t.layers || []).some(l => l && l.type === 'contentzone' && l.visible !== false));
+  // `which`: 'pvw' (the Look on Preview) or 'pgm' (the one on the Output). No Look: everything fits.
   function layoutAllows(kind, which) {
     if (!D.active) return true;
     const t = which === 'pgm' ? liveFrameTheme() : pvwFrameTheme();
@@ -165,19 +164,19 @@
     if (kind === 'video') return hasZone(t);
     if (kind === 'timer') return zoneFor('timer');
     if (kind === 'media') return zoneFor('media');
-    // Words (slides): a Layout that styles the verse text itself (a lower third) needs no area for them.
+    // Words (slides): a Look that styles the verse text itself (a lower third) needs no area for them.
     if (kind === 'words') return zoneFor('slide') || (t.layers || []).some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse');
     return true;
   }
-  // Why something did not go to Preview: the Layout has no area for it.
+  // Why something did not go to Preview: the Look has no area for it.
   function layoutNote(kind) {
     const names = { media: 'media', words: 'slides', timer: 'the timer' };
-    window.kairoProblem?.(`This Layout has no area for ${names[kind] || kind}. Pick another Layout or add one in Theme Studio.`, 'vd-layout');
+    window.kairoProblem?.(`This Look has no area for ${names[kind] || kind}. Pick another Look or add one in Theme Studio.`, 'vd-layout');
     setTimeout(() => window.kairoProblemCleared?.('vd-layout'), 6000);
   }
-  // Clicking something turns its layer on (owner, 2026-10-19): a Layout with that layer off
-  // gets it on for this Preview, and the Send puts it on the Output too. A kind the Layout has no area for
-  // stays blocked (layoutAllows): that is the Layout's rule, not an off switch.
+  // Clicking something turns its layer on (owner, 2026-10-19): a Look with that layer off
+  // gets it on for this Preview, and the Send puts it on the Output too. A kind the Look has no area for
+  // stays blocked (layoutAllows): that is the Look's rule, not an off switch.
   const effLayers = (look) => ({ ...(look.layers || {}), ...(D.layerOn || {}) });
   function turnOnLayer(kind) {
     const look = D.pendingLook;
@@ -255,7 +254,7 @@
   }
 
   // ── Staging ──────────────────────────────────────────────────────────────
-  // Undo of a verse-only send takes back just that verse. Inside one Send that also moves video or a Layout
+  // Undo of a verse-only send takes back just that verse. Inside one Send that also moves video or a Look
   // (D.composite) the verse joins that step's snapshot, so a single Undo reverses the whole Send.
   //
   // Undo takes a verse or slide back with the app's Back, which steps back the server's latest screen
@@ -397,7 +396,7 @@
         b.disabled = !can[k];
         const name = LAYER_NAMES[k];
         const blocked = (verbPvw ? blkPvw : blkPgm)[k];
-        b.title = blocked ? `${name}: not in this Layout`
+        b.title = blocked ? `${name}: not in this Look`
           : k === 'overlay' ? (has[k] ? 'Overlay: on. Switch overlays in Settings' : 'Overlay: off. Switch overlays in Settings')
           : !has[k] ? `${name}: nothing`
           : can[k] ? (verbPvw ? `Take ${name.toLowerCase()} out of Preview` : `Clear ${name.toLowerCase()} on the Output`)
@@ -408,15 +407,15 @@
     if (D.ui.layers.pvw) paint(D.ui.layers.pvw, pvwHas, pvwCan, true);
     if (D.ui.layers.pgm) paint(D.ui.layers.pgm, outHas, outCan, false);
   }
-  // The Layout on/off switch above Preview (owner, 2026-10-19: a Layout can be turned on or off). Off: Preview drops
-  // its Layout and Send takes it off the Output. On: the Layout last used comes back on Preview (the Layouts
+  // The Look on/off switch above Preview (owner, 2026-10-19: a Look can be turned on or off). Off: Preview drops
+  // its Look and Send takes it off the Output. On: the Look last used comes back on Preview (the Looks
   // dialog opens when none has been used yet).
   const layoutOn = () => !D.noLayoutPending && !!(D.pendingLook || D.liveLookId);
   function toggleLayout() {
     if (!D.active) return;
     if (layoutOn()) {
       D.pendingLook = null; D.previewLookId = null; D.lookSent = false;
-      D.noLayoutPending = !!D.liveLookId;   // nothing on the Output to take off when no Layout is live
+      D.noLayoutPending = !!D.liveLookId;   // nothing on the Output to take off when no Look is live
       if (settings.directorPreviewLook) { settings.directorPreviewLook = null; saveSettingsPatch({ directorPreviewLook: null }); }
       post('pvw', { type: 'vd-layers', layers: null });
       syncPreviewFrame(); refresh();
@@ -426,7 +425,7 @@
     if (look) { loadLookToPreview(look); refresh(); }
     else if (D.looks) D.looks.open();
   }
-  // Clear everything from Preview, as the normal screen's clear-all does for the Output (owner, 2026-10-19). The Layout
+  // Clear everything from Preview, as the normal screen's clear-all does for the Output (owner, 2026-10-19). The Look
   // stays: it is the canvas. Preview stays empty until something is staged or the Bible puts a verse up.
   function clearPreviewAll() {
     D.staged = null; D.stageKey = null; D.sentKey = null; D.timer = null; D.heldViewer = null; D.detected = null;
@@ -630,11 +629,11 @@
     for (const o of videoOutputs()) layers[o.id] = { ...(ly[o.id] || {}) };
     D.last = { live: { ...videoLiveMap() }, preview: D.previewId, layers, screen: screenSnapshot() };
   }
-  // ── Screen themes: a Layout's screen theme is a FRAME drawn around the output (settings.outputFrames). ──
+  // ── Screen themes: a Look's screen theme is a FRAME drawn around the output (settings.outputFrames). ──
   // The normal theme (Bible theme, slide themes) stays assigned and untouched; the slide or verse keeps
   // its own branding inside the frame's content zone. Leaving Director mode clears the frames.
-  // The displays that follow the Director's Layout: those with no choice of their own under Outputs
-  // (a Layout of their own, or None). The others are left as they are set there.
+  // The displays that follow the Director's Look: those with no choice of their own under Outputs
+  // (a Look of their own, or None). The others are left as they are set there.
   const followsDirector = (o) => !((settings.outputLayouts || {})[o.id]);
   const layoutTargets = () => videoOutputs().filter(followsDirector);
   const themeTargets = () => layoutTargets().filter(o => !o.monitor).map(o => o.id);
@@ -733,7 +732,7 @@
     if (timer && window.KairoService && window.KairoService.startTimer) window.KairoService.startTimer(timer.seg);
     const hadLook = D.pendingLook && !D.lookSent ? D.pendingLook : null;
     if (D.noLayoutPending) {
-      // The Layout was switched off on Preview: Send takes it off the screens too.
+      // The Look was switched off on Preview: Send takes it off the screens too.
       D.noLayoutPending = false;
       snapshot(); applyScreenTheme(null); D.liveLookId = null; noteLiveLayout(null);
     }
@@ -778,7 +777,7 @@
     return { videoId: ps.mixed ? null : ps.id, layers, overlays, themeId: cur && cur.groupId === 'grp-screen' ? cur.id : null };
   }
   // Take: the Look's layers and overlays go onto the real outputs. Its video goes with the ordinary take.
-  // What a Layout changed on the outputs, put back when Director mode ends (only where it still shows
+  // What a Look changed on the outputs, put back when Director mode ends (only where it still shows
   // what Director set). Kept in settings by video_director_boot.js, so it survives a crash.
   const recordChanges = (changes) => window.KairoDirectorBaseline?.record(changes);
   function restoreBaseline() { window.KairoDirectorBaseline?.restore().catch((err) => console.warn('[Video] could not put the outputs back:', err.message)); }
@@ -796,7 +795,7 @@
       setOutputLayerIf(o.id, 'video', look.layers.video, changed);
     }
     recordChanges({ layers: changed });
-    // The outputs whose Scripture this Layout turned off: only those come back on for a verse (showVerseOverLayout).
+    // The outputs whose Scripture this Look turned off: only those come back on for a verse (showVerseOverLayout).
     D.layoutBibleOff = new Set(changed.filter(c => c[1] === 'bible' && c[3] === false).map(c => c[0]));
     if (Array.isArray(look.overlays) && window.KairoOverlays && window.KairoOverlays.load) {
       window.KairoOverlays.load().then(items => {
@@ -804,7 +803,7 @@
         if (step) step.overlays = prev;                      // Undo puts the overlays back too (this step's, even if another came since)
         return items;
       }).then(items => {
-        // Only the overlays this Layout changes are put back when the mode ends.
+        // Only the overlays this Look changes are put back when the mode ends.
         recordChanges({ overlays: items.filter(it => !!it.live !== look.overlays.includes(it.id)).map(it => [it.id, !!it.live, look.overlays.includes(it.id)]) });
         return items;
       }).then(items => items.forEach(it => {
@@ -815,22 +814,23 @@
     }
     applyScreenTheme(look.themeId || null);
     D.lookSent = true;   // Preview keeps holding the layout: it now matches the Output
+    window.KairoShow?.layoutSent?.(look.id);   // a Look that is a cue also does the rest of the cue (lights, MIDI, sound)
   }
-  // ── The default Layout (Settings → Director mode) ────────────────────────
-  // Director mode starts from one Layout that every verse, slide and media item on the outputs with video
-  // obeys (owner, 2026-10-18), until another Layout is sent. The Layout live on the outputs is remembered
+  // ── The default Look (Settings → Director mode) ────────────────────────
+  // Director mode starts from one Look that every verse, slide and media item on the outputs with video
+  // obeys (owner, 2026-10-18), until another Look is sent. The Look live on the outputs is remembered
   // (settings.directorLiveLayout), so reopening the Director screen (the top bar's video button) never
-  // puts the default back over a Layout that was sent; it is forgotten when Director mode really ends.
-  // The Layout the outputs have and Settings → Director mode → Layout are one and the same (owner,
+  // puts the default back over a Look that was sent; it is forgotten when Director mode really ends.
+  // The Look the outputs have and Settings → Director mode → Look are one and the same (owner,
   // 2026-10-18: "the one in settings and the one in the control section need to be in sync"): sending a
-  // Layout here sets it there, and choosing one there puts it on here (useLayout below).
+  // Look here sets it there, and choosing one there puts it on here (useLayout below).
   function noteLiveLayout(id) {
     const patch = {};
     if ((settings.directorLiveLayout || null) !== (id || null)) { settings.directorLiveLayout = id || null; patch.directorLiveLayout = id || null; }
     if (id && settings.directorDefaultLayout !== id) { settings.directorDefaultLayout = id; patch.directorDefaultLayout = id; }
     if (Object.keys(patch).length) saveSettingsPatch(patch);
   }
-  // Settings chose a Layout (or None) while Director mode is on: it goes on the outputs and Preview now.
+  // Settings chose a Look (or None) while Director mode is on: it goes on the outputs and Preview now.
   function useLayout(id) {
     if (!D.active || !D.looks) return false;
     if (!id) { D.liveLookId = null; noteLiveLayout(null); applyScreenTheme(null); refresh(); return true; }
@@ -847,14 +847,14 @@
   function defaultLayout() {
     if (!D.looks) return null;
     const id = settings.directorDefaultLayout;
-    // Never chosen, or chosen: None. A Layout is a setup of Preview, so none is on until the operator has used one
+    // Never chosen, or chosen: None. A Look is a setup of Preview, so none is on until the operator has used one
     // (owner, 2026-10-19); after that the last one used comes back.
     if (id === null || id === undefined) return null;
     if (id !== '@lower-third') { const l = D.looks.byId(id); if (l) return l; }
     return D.looks.all().find(l => l.themeId === 'screen-lower-third') || null;   // '@lower-third' chosen in Settings (or the saved one is gone)
   }
-  // The app has just opened (owner, 2026-10-19): the Output is empty — no camera on air, no Layout on
-  // the screens — and the default Layout waits on Preview for the operator to send. Only the first start
+  // The app has just opened (owner, 2026-10-19): the Output is empty — no camera on air, no Look on
+  // the screens — and the default Look waits on Preview for the operator to send. Only the first start
   // per app run does this; reopening the Director screen later keeps what is on air.
   function emptyOutputsOnOpen() {
     vdStep('video-off', () => setVideoLiveFor(videoOutputs().map(o => o.id), null));
@@ -871,7 +871,7 @@
       return true;
     }
     const live = settings.directorLiveLayout && D.looks ? D.looks.byId(settings.directorLiveLayout) : null;
-    // Preview starts on the Layout the outputs have (owner, 2026-10-18: Lower third set, Preview showed
+    // Preview starts on the Look the outputs have (owner, 2026-10-18: Lower third set, Preview showed
     // the split left over from last time): nothing staged, so Preview and Output agree.
     const showOnPreview = (l) => { loadLookToPreview(l); D.lookSent = true; refresh(); };
     if (live) { D.liveLookId = live.id; showOnPreview(live); return true; }   // already on the outputs (the Director screen was only reopened)
@@ -890,10 +890,10 @@
     return true;
   }
 
-  // A verse went to the screen (detected, or sent) while the live Layout keeps scripture off ("Video
+  // A verse went to the screen (detected, or sent) while the live Look keeps scripture off ("Video
   // only"): it is an instant hit, not hidden until the next Send (owner, 2026-10-18). The Bible layer
-  // comes back on where that Layout turned it off. A Bible layer switched off under Outputs, not by a
-  // Layout, stays off: what goes to a screen is set there (it used to come back on for every output: review
+  // comes back on where that Look turned it off. A Bible layer switched off under Outputs, not by a
+  // Look, stays off: what goes to a screen is set there (it used to come back on for every output: review
   // of the outputs, 19 Nov 2026).
   function showVerseOverLayout(msg) {
     const v = msg.verses[0];
@@ -903,7 +903,7 @@
     const changed = [];
     const offByLayout = D.layoutBibleOff || new Set();
     for (const o of layoutTargets()) {
-      if (o.monitor || !offByLayout.has(o.id)) continue;   // switched off by hand (or before this Layout): stays off
+      if (o.monitor || !offByLayout.has(o.id)) continue;   // switched off by hand (or before this Look): stays off
       offByLayout.delete(o.id);   // once back on, a later switch-off is the operator's
       setOutputLayerIf(o.id, 'bible', true, changed);
     }
@@ -952,7 +952,7 @@
   }
   // Fade to black, as on a vision mixer: every program output fades to black over the fade length
   // (display.html applyFadeToBlack), with what is on screen kept underneath; pressed again, it fades
-  // back up. It used to clear the layers and drop the video, which left a Layout's theme on screen
+  // back up. It used to clear the layers and drop the video, which left a Look's theme on screen
   // (owner, 2026-10-18: "fade to black doesn't really FTB").
   const isBlack = () => { try { return !!(JSON.parse(localStorage.getItem('kairo-ftb') || 'null') || {}).on; } catch { return false; } };
   function fadeToBlack(on = !isBlack()) {
@@ -1011,7 +1011,7 @@
     refresh();
   }
 
-  // ── Layout: three columns over a bottom half, with draggable splits ───────
+  // ── Look: three columns over a bottom half, with draggable splits ───────
   // Only widths the operator set by dragging are kept; the rest follow these defaults.
   const LAYOUT_KEY = 'kairo-vd-layout2';
   const layoutDefaults = { c1: 0.22, c2: 0.56, bl: 0.21 };
@@ -1093,7 +1093,7 @@
   // ── The "?" popover: the Director keys. ──
   const KEY_HELP = [
     ['1 to 9', 'Stage input on Preview'],
-    ['Alt + 1 to 9', 'Load Layout into Preview'],
+    ['Alt + 1 to 9', 'Load Look into Preview'],
     ['Space', 'Send Preview to the Output'],
     ['Double-click', 'Send a camera, slide, verse or media straight out'],
     ['Esc', 'Clear what is staged'],
@@ -1229,8 +1229,8 @@
     pvwHead.appendChild(vEl('span', 'vd-tag vd-tag-pvw', 'Preview'));
     D.ui.pvwRef = vEl('span', 'vd-ref');
     // Drops only the staged verse or slide: the Preview camera and a waiting
-    // Layout stay (Esc clears all of them).
-    D.ui.clearStage = vBtn('', 'Clear everything from Preview (the Layout stays)', clearPreviewAll, 'vd-mini vd-icon-btn vd-clear-stage');
+    // Look stay (Esc clears all of them).
+    D.ui.clearStage = vBtn('', 'Clear everything from Preview (the Look stays)', clearPreviewAll, 'vd-mini vd-icon-btn vd-clear-stage');
     D.ui.clearStage.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
     D.ui.clearStage.setAttribute('aria-label', 'Clear everything from Preview');
     pvwHead.append(D.ui.pvwRef, layerStrip('pvw'), D.ui.clearStage);   // Preview's clear-everything sits at the right end
@@ -1290,7 +1290,7 @@
     D.ui.fade = bare(vBtn('Fade', '', () => { setTransition('fade'); refresh(); }, 'vd-take'), 'Camera: fade');
     const seg2 = vEl('div', 'vd-seg2');
     seg2.setAttribute('role', 'group'); seg2.setAttribute('aria-label', 'Camera transition');
-    // In the Displays header with Record and Layouts (owner, 2026-10-18); under the displays only Send.
+    // In the Displays header with Record and Looks (owner, 2026-10-18); under the displays only Send.
     D.ui.black = bare(vBtn('Fade to black', '', () => fadeToBlack(), 'vd-mini vd-ftb'), 'Fade to black: no video, and the verse, slide and timer come down');
     // An icon, to keep the Output's header quiet (owner, 2026-10-19: visual clutter); its name is in the tooltip.
     D.ui.black.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>';
@@ -1337,7 +1337,7 @@
     dhead.appendChild(vEl('span', 'vd-label vd-gh-title', 'Displays'));
     // Looks (a dialog) sits beside the title.
     const dctl = vEl('div', 'vd-gh-ctl');
-    const LK = (window.KairoVideoLooks && window.KairoVideoLooks.LABEL) || { many: 'Layouts', one: 'Layout' };
+    const LK = (window.KairoVideoLooks && window.KairoVideoLooks.LABEL) || { many: 'Looks', one: 'Look' };
     const looksBtn = vBtn('', `Saved Preview setups`, () => D.looks && D.looks.open(), 'vd-mini vd-looks-btn');
     looksBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>';
     looksBtn.append(vEl('span', null, LK.many));
@@ -1454,11 +1454,6 @@
     D.ui.ready.classList.toggle('has-issues', n > 0);
   }
 
-  function openSources() {
-    document.getElementById('settings-modal')?.classList.remove('hidden');
-    if (typeof showSettingsPane === 'function') showSettingsPane('sources');
-  }
-
   // Something is on air: a live source, or a verse marked live in the queue.
   function isOnAir() {
     const ps = D.programState;
@@ -1508,7 +1503,7 @@
     markStaged();
     drawLayers(ps);
     if (D.ui.inputToggle) { const off = inputsOff(); D.ui.inputToggle.checked = !off; if (D.grid && D.grid.el) D.grid.el.classList.toggle('vd-inputs-off', off); }
-    if (D.ui.looksBtn) D.ui.looksBtn.classList.toggle('is-active', layoutOn());   // the Layouts button is lit while a Layout is on
+    if (D.ui.looksBtn) D.ui.looksBtn.classList.toggle('is-active', layoutOn());   // the Looks button is lit while a Look is on
     D.ui.pvwRef.textContent = screenNames;
     if (D.ui.clearStage) D.ui.clearStage.hidden = false;
     dockTopButtons(true);
@@ -1684,8 +1679,8 @@
     const firstOpen = !D.openedOnce;
     if (firstOpen) { D.openedOnce = true; emptyOutputsOnOpen(); }
     const started = startFromDefaultLayout({ stage: firstOpen });
-    // The Layout that was on Preview when the app last closed comes back (staged, not sent), only when
-    // no Layout is on the outputs: otherwise Preview shows that one.
+    // The Look that was on Preview when the app last closed comes back (staged, not sent), only when
+    // no Look is on the outputs: otherwise Preview shows that one.
     if (!started && D.restoreLook && D.looks) {
       const l = D.looks.byId(D.restoreLook);
       if (l) loadLookToPreview(l);
@@ -1698,7 +1693,7 @@
   // Mode off: the verse on screen stays; the video goes to nothing with a
   // fade, every capture is released and the screen is the normal one again.
   // stop({ keepVideo: true }) only puts the normal screen back (the top bar's video button,
-  // owner 2026-10-17: "only a ui toggle"): the cameras stay on air, Layouts stay applied and
+  // owner 2026-10-17: "only a ui toggle"): the cameras stay on air, Looks stay applied and
   // the Video Sources page stays. Video itself is turned off in Settings -> Director mode.
   function stop(opts = {}) {
     if (!D.active) return;
@@ -1733,7 +1728,7 @@
     if (!keep) {
       vdStep('screen-theme-off', () => applyScreenTheme(null));
       vdStep('restore-baseline', restoreBaseline);
-      noteLiveLayout(null);   // the outputs are their own again: the next start begins from the default Layout
+      noteLiveLayout(null);   // the outputs are their own again: the next start begins from the default Look
       if (isBlack()) fadeToBlack(false);
     }
     closeKeyHelp();
@@ -1749,7 +1744,7 @@
     D.root = null; D.main = null; D.top = null; D.bottomWrap = null;
     D.lastPub = null;
     if (keep) return;   // the outputs carry on exactly as they are
-    try { localStorage.setItem('kairo-video-live', '{}'); localStorage.removeItem('kairo-video-tbar'); localStorage.removeItem('kairo-video-director'); } catch {}
+    try { localStorage.setItem('kairo-video-live', '{}'); localStorage.removeItem('kairo-video-director'); } catch {}
     KairoTransitions.videoFade(null);
     // The display chosen for the multiview goes back to its normal mode (the Monitor gets its confidence view back).
     if (typeof applyOutputModes === 'function') applyOutputModes();
@@ -1766,7 +1761,7 @@
     window.KairoVideoHub?.releaseAll();
     vdStep('screen-theme-off', () => applyScreenTheme(null));
     vdStep('restore-baseline', restoreBaseline);
-    try { localStorage.setItem('kairo-video-live', '{}'); localStorage.removeItem('kairo-video-tbar'); localStorage.removeItem('kairo-video-director'); } catch {}
+    try { localStorage.setItem('kairo-video-live', '{}'); localStorage.removeItem('kairo-video-director'); } catch {}
     KairoTransitions.videoFade(null);
     if (typeof applyOutputModes === 'function') applyOutputModes();
   }
@@ -1786,7 +1781,8 @@
     send() { return vdAction('send', () => { if (!D.active) return false; if (D.ui.take && D.ui.take.disabled) return false; takeStaged(); return true; }); },
     fadeToBlack() { return vdAction('fade-to-black', () => { if (!D.active) return false; fadeToBlack(); return true; }); },
     useLayout(id) { return vdAction('use-layout', () => useLayout(id)); },
-    // A display went back to following the Director (Outputs): it takes the live Layout now.
+    reloadLayouts() { if (D.looks) D.looks.reload(); },
+    // A display went back to following the Director (Outputs): it takes the live Look now.
     reapplyLayout() { return vdAction('reapply-layout', () => { if (!D.active || !D.looks || !D.liveLookId) return false; const l = D.looks.byId(D.liveLookId); if (!l) return false; applyLook(l); D.lookSnap = null; refresh(); return true; }); },
     undo() { return vdAction('undo', () => { if (!D.active || !D.last) return false; undo(); return true; }); },
     loadLayout(n) { return vdAction('load-layout', () => !!(D.active && D.looks && D.looks.loadIndex(Number(n) - 1))); },
@@ -1801,7 +1797,7 @@
     },
     // A detected verse held back by Auto-send off: staged in Preview, never sent.
     // A verse the server held back (Auto-send off). It never replaces something the operator staged by hand:
-    // then it waits behind a "Detected" chip beside the Layouts button.
+    // then it waits behind a "Detected" chip beside the Looks button.
     holdViewer,
     stageDetected: (verse, look) => {
       if (!D.active || !verse) return;
@@ -1817,12 +1813,12 @@
   // was unplugged): the tile still says On air, so say what the screen really
   // shows. display_video.js reports it under kairo-video-showing:<output>.
   // Director mode: Record sits with Preview and Output (owner, 2026-10-17), in the
-  // Displays header beside Layouts; back in the top bar when Director mode ends. The button
+  // Displays header beside Looks; back in the top bar when Director mode ends. The button
   // is made by its own module on first use, so this runs again on every refresh until it is in.
   function dockTopButtons(on) {
     const btns = [document.getElementById('record-btn')].filter(Boolean);
     if (on && D.active && D.ui.dctl) {
-      const before = D.ui.looksBtn || null;   // Record, then Layouts (Fade to black is on the Output's header)
+      const before = D.ui.looksBtn || null;   // Record, then Looks (Fade to black is on the Output's header)
       btns.forEach(b => { if (b.parentNode !== D.ui.dctl) D.ui.dctl.insertBefore(b, before); b.classList.add('vd-docked'); });
       return;
     }

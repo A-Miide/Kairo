@@ -103,6 +103,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, style)) return;   // a clear canvas paints no full-screen background
       const d = document.createElement('div');
       d.style.position = 'absolute';
+      if (layer.binding === 'svc-progress') { d.dataset.binding = layer.binding; d.style.transformOrigin = 'left center'; d.style.transform = 'scaleX(0.6)'; }   // a Monitor's progress bar: the editor shows it part filled
       if (layer.pos) {
         d.style.left = (layer.pos.x / DESIGN_W * 100) + '%';
         d.style.top = (layer.pos.y / DESIGN_H * 100) + '%';

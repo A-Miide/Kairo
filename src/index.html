@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KAIRO</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="settings_redesign.css">
     <!-- Every font the app shows (Manrope for the interface, the slide creator's and the timer templates' faces) is
          kept in fonts/, so nothing waits on the network: offline, the app paints the same as online. -->
     <link rel="stylesheet" href="fonts/fonts.css">
@@ -156,6 +157,25 @@
                     </svg>
                     <span>Theme Studio</span>
                 </button>
+                <!-- Room: the Lights and Screens workspaces (lights_studio.js, show_studio.js) under one button. The two buttons keep
+                     their ids; room_menu.js only opens and closes this menu and lights the Room button while one of them is open. -->
+                <div class="tb-room">
+                    <button id="room-btn" class="tb-room-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Room — lights and screens">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                        <span>Room</span>
+                        <svg class="tb-room-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div id="room-menu" class="tb-room-menu" role="menu" hidden>
+                        <button id="lights-btn" class="tb-studio-btn" title="Lights — looks, your stage, blackout">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
+                    <span>Lights</span>
+                </button>
+                        <button id="show-btn" class="tb-studio-btn" title="Screens — every screen in the room, and the cues that run them">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                    <span>Screens</span>
+                </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -170,26 +190,6 @@
                 <span class="listen-text">Start Listening</span>
             </button>
             <div class="tb-divider"></div>
-            <div class="tb-download-wrap">
-                <button id="export-btn" class="tb-studio-btn tb-icon-only" title="Export" aria-label="Export" aria-haspopup="menu" aria-expanded="false">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                </button>
-                <div id="download-menu" class="tb-menu hidden" role="menu">
-                    <div class="tb-menu-label">Live session</div>
-                    <button class="tb-menu-item" data-download="notes" role="menuitem">
-                        <span class="tb-menu-item-name">Sermon notes</span>
-                        <span class="tb-menu-item-fmt">PDF</span>
-                    </button>
-                    <button class="tb-menu-item" data-download="transcript" role="menuitem">
-                        <span class="tb-menu-item-name">Transcript</span>
-                        <span class="tb-menu-item-fmt">TXT</span>
-                    </button>
-                    <button class="tb-menu-item" data-download="verses"     role="menuitem">
-                        <span class="tb-menu-item-name">Verses</span>
-                        <span class="tb-menu-item-fmt">TXT</span>
-                    </button>
-                </div>
-            </div>
             <!-- Always-reachable toggle, independent of the bin's own
                  collapsed state and of which of Bible/Slides/Timer is
                  active — the one place to bring it back once hidden. -->
@@ -198,6 +198,12 @@
                 <span>Media Bin</span>
             </button>
             <!-- The count of new files in the cloud folder: its own button on the corner, opening Received (received.js). -->
+            <span class="tb-count-wrap">
+            <span class="tb-count" id="notices-count" aria-hidden="true" hidden></span>
+            <button id="notices-btn" class="tb-studio-btn tb-icon-only" title="Notifications" aria-label="Notifications" hidden>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </button>
+            </span>
             <span class="tb-count-wrap">
             <button type="button" class="tb-count" id="settings-count" hidden></button>
             <button id="settings-btn" class="tb-studio-btn tb-icon-only" title="Settings" aria-label="Settings">
@@ -795,7 +801,7 @@
         <div class="modal-overlay"></div>
         <div class="modal-content" style="width:420px;">
             <div class="modal-header">
-                <h2>Sermon notes</h2>
+                <h2>Recap</h2>
                 <button id="close-sermon-notes" class="modal-close-btn">
                     <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                     <span>Close</span>
@@ -1334,9 +1340,21 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
                     <span>Integrations</span>
                 </button>
+                <button class="settings-nav-item" data-pane="midi">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v8M12 5v14M16 5v8"/></svg>
+                    <span>MIDI</span>
+                </button>
+                <button class="settings-nav-item" data-pane="linked">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="8" height="6" rx="1"/><rect x="14" y="14" width="8" height="6" rx="1"/><path d="M6 10v3a2 2 0 0 0 2 2h6"/></svg>
+                    <span>Linked PCs</span>
+                </button>
                 <button class="settings-nav-item" data-pane="macros">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h7M4 18h10"/><path d="M17 9l4 3-4 3z"/></svg>
                     <span>Macros</span>
+                </button>
+                <button class="settings-nav-item" data-pane="lighting">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>
+                    <span>Lighting</span>
                 </button>
                 <button class="settings-nav-item" data-pane="overlays">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg>
@@ -1429,6 +1447,45 @@
                 <div class="settings-section" id="audio-out-section">
                     <div class="settings-section-label lang-step">Sound output</div>
                     <div id="audio-out-host"></div>
+                </div>
+
+                <!-- Guide track (kairo-server guide.rs, guide_track.js): the band's tracks speak each
+                     section before it ("Chorus, two, three, four"); Kairo hears that channel with its own
+                     speech engine and puts the section of the current song up as it starts
+                     (section_cues.js). Off by default. -->
+                <div class="settings-section" id="guide-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Guide track</div>
+                        <label class="output-toggle" title="Follow the guide track"><input type="checkbox" id="guide-enabled" aria-label="Follow the guide track"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <p class="setting-hint">When your tracks call a section (&ldquo;Chorus, two, three, four&rdquo;), that section of the current song goes up as it starts. Bring the guide into this computer on its own channel.</p>
+                    <div class="setting-group">
+                        <label class="setting-label" for="guide-device">Input</label>
+                        <select id="guide-device" class="setting-input"></select>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="guide-channel">Channel</label>
+                        <select id="guide-channel" class="setting-input"></select>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="guide-timing">Section starts</label>
+                        <select id="guide-timing" class="setting-input">
+                            <option value="count">After the count</option>
+                            <option value="bars">Bars after the call</option>
+                            <option value="seconds">Seconds after the call</option>
+                            <option value="call">On the call</option>
+                        </select>
+                    </div>
+                    <div class="setting-group" id="guide-amount-group">
+                        <label class="setting-label" for="guide-amount" id="guide-amount-label">Seconds</label>
+                        <input type="number" id="guide-amount" class="setting-input" min="0" max="16" step="0.25">
+                    </div>
+                    <div class="input-level" id="guide-level" data-state="idle">
+                        <span class="input-level-label">Guide level</span>
+                        <span class="input-level-meter" title="Guide level"><i></i></span>
+                        <span class="input-level-status" id="guide-status">Off</span>
+                    </div>
+                    <div class="dl-list guide-calls" id="guide-calls"></div>
                 </div>
 
             </section>
@@ -1629,17 +1686,16 @@
                 </div>
 
                 <div class="settings-section" id="mcp-section">
-                    <div class="settings-section-label">MCP</div>
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">MCP</div>
+                        <span class="mcp-state" id="mcp-status" role="status" hidden></span>
+                    </div>
                     <div class="setting-switch-row">
                         <div class="setting-switch-text">
                             <label class="setting-label" for="mcp-enabled">Let an AI assistant help (MCP)</label>
                             <p class="setting-hint">It can prepare songs, scripture and playlists. It never changes what&rsquo;s on screen.</p>
                         </div>
                         <label class="output-toggle"><input type="checkbox" id="mcp-enabled"><span class="output-toggle-track"></span></label>
-                    </div>
-                    <div class="setting-group" id="mcp-status-row" hidden>
-                        <label class="setting-label">Status</label>
-                        <span class="setting-status" id="mcp-status"></span>
                     </div>
                     <div class="setting-group" id="mcp-setup-row" hidden>
                         <label class="setting-label" for="mcp-copy">Set up</label>
@@ -1743,8 +1799,82 @@
                 </div>
             </section>
 
+            <section class="settings-pane" data-pane="midi">
+                <!-- MIDI in (kairo-server midi.rs, midi_settings.js): a track app's section markers move the
+                     current song (section_cues.js), its clock gives the tempo, and the note map runs
+                     Kairo's actions. Off by default. MIDI out (midi_out.js, kairo-server midi_out.rs): named
+                     cues sent when a slide or an item goes live. Lighting faders are learned in the Lights view. -->
+                <div class="midi-cols">
+                <div class="settings-section" id="midi-section">
+                    <div class="settings-section-label">MIDI in</div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-source">Listen to</label>
+                        <select id="midi-source" class="setting-input"></select>
+                        <span class="setting-hint" id="midi-status"></span>
+                    </div>
+                </div>
+                <div class="settings-section" id="midi-out-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">MIDI out</div>
+                        <button type="button" class="modal-btn primary" id="midi-out-add">+ Add cue</button>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-output">Send to</label>
+                        <select id="midi-output" class="setting-input"></select>
+                        <span class="setting-hint" id="midi-out-status"></span>
+                    </div>
+                    <div id="midi-out-cues"></div>
+                    <p class="setting-hint">Right-click a slide or an item in the service and choose MIDI. An item&rsquo;s cue is sent once when it goes live (start its tracks); a slide&rsquo;s cue each time that slide goes live.</p>
+                </div>
+                </div>
+                <div class="midi-cols">
+                <div class="settings-section" id="midi-sections-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Section markers</div>
+                        <div class="kui-head-switch"><label for="midi-sections-enabled">Follow markers</label><label class="output-toggle"><input type="checkbox" id="midi-sections-enabled"><span class="output-toggle-track"></span></label></div>
+                    </div>
+                    <p class="setting-hint">Your tracks send a note or program change at each section; that section of the current song goes up. MIDI clock sets the tempo for the guide track.</p>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-section-channel">Channel</label>
+                        <select id="midi-section-channel" class="setting-input"></select>
+                    </div>
+                    <details class="int-advanced"><summary>Marker numbers</summary><div id="midi-section-names" class="dl-list midi-table"></div></details>
+                </div>
+                <div class="settings-section" id="midi-map-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Note map</div>
+                        <div class="kui-head-switch"><label for="midi-map-enabled">Run actions</label><label class="output-toggle"><input type="checkbox" id="midi-map-enabled"><span class="output-toggle-track"></span></label></div>
+                    </div>
+                    <p class="setting-hint">Notes clear layers, choose a playlist or item, put up a slide and run macros. For the numbered ones, the note&rsquo;s velocity is the number.</p>
+                    <div class="setting-group">
+                        <label class="setting-label" for="midi-map-channel">Channel</label>
+                        <select id="midi-map-channel" class="setting-input"></select>
+                    </div>
+                    <details class="int-advanced"><summary>Notes</summary><div id="midi-map-notes" class="dl-list midi-table"></div></details>
+                </div>
+                </div>
+                <div class="settings-section" id="midi-faders-section">
+                    <div class="settings-section-head">
+                        <div class="settings-section-label">Lighting faders</div>
+                        <button type="button" class="modal-btn primary" id="midi-faders-open">Open faders</button>
+                    </div>
+                    <p class="setting-hint">Move a slider on your controller to set a look or a light. Faders are learned in the Lights view.</p>
+                </div>
+            </section>
+
+            <section class="settings-pane" data-pane="linked">
+                <!-- ── LINKED PCs ── (link.js, kairo-server link/, docs/LINKED_PCS.md)
+                     One PC is the director and goes live. Workers prepare things for it and never put
+                     anything on screen. Drawn by link.js from /api/link/status. -->
+                <div id="link-root"></div>
+            </section>
+
             <section class="settings-pane" data-pane="macros">
                 <div id="macros-panel"></div>
+            </section>
+
+            <section class="settings-pane" data-pane="lighting">
+                <div id="lighting-panel"></div>
             </section>
 
             <section class="settings-pane" data-pane="overlays">
@@ -1850,7 +1980,7 @@
                                 <p>The left sidebar is your run-of-show — a playlist of items in the order they'll go out. Each top tab is a different kind of content to add:</p>
                                 <ul>
                                     <li><strong>Bible</strong> — search and add specific verses directly; also where Live Status, the transcript log, and Possible Matches live during a service.</li>
-                                    <li><strong>Slides</strong> — your own slide decks (announcements, sermon notes, anything not scripture).</li>
+                                    <li><strong>Slides</strong> — your own slide decks (announcements, recaps, anything not scripture).</li>
                                     <li><strong>Songs</strong> — hymns and lyrics, with section labels (Verse/Chorus/Bridge) and line-by-line/section navigation.</li>
                                     <li><strong>Timer</strong> — countdowns for service segments, sent to the output's own timer layer independently of whatever slide/verse is showing.</li>
                                     <li><strong>Media</strong> — images and video, sent to their own independent media layer (doesn't interrupt or get interrupted by slides/verses).</li>
@@ -1889,7 +2019,7 @@
                                 <p>A ProPresenter-imported slide is the one exception: it carries its own preserved layout directly (see Importing above), independent of whichever theme is assigned to the rest of the item — editing it in Full-Scale Edit adjusts that one slide's own layers, not a shared theme.</p>
                                 <p><strong>QR codes.</strong> The <strong>QR</strong> tool (beside Image) turns a link or some text, such as a giving page or a sign-up form, into a QR code on the slide or theme, sharp at any size. Choose square, rounded or dot-shaped dots and corners, the code's colour, a background (or none), a border or a border with words ("SCAN ME", "GIVE HERE"), and a logo in the middle. Double-click it to change it in the same window, or select it and use <strong>Style</strong> to change just the link. Kairo warns when the colours are too close for phones to read it.</p>
                                 <p>The Multi-Language theme is a special split layout — the verse's own language on one side, a translated version on the other (see Multi-Language below).</p>
-                                <p><strong>Monitor layouts</strong> design what a Monitor output shows for whoever is up front. Start from <strong>New → New monitor layout</strong> or edit one of the two under <strong>Monitor layouts</strong>. A text layer's <strong>Shows</strong> can be what is on screen now, its reference, the next slide, the time of day, the countdown or the message from the booth; add backgrounds, logos and shapes like any theme. Pick it for a Monitor under <strong>Settings → Outputs</strong> (Layout); <strong>Built-in</strong> keeps the standard view. Monitor layouts never show up as themes for slides or verses.</p>
+                                <p><strong>Monitor themes</strong> design what a Monitor output shows for whoever is up front. Start from <strong>New → New monitor theme</strong> or edit one under <strong>Monitor themes</strong>, including the two order-of-service ones (focus and stacked). A text layer's <strong>Shows</strong> can be what is on screen now, its reference, the next slide, the time of day, the countdown, the message from the booth, or the order of service (the segment running, its countdown, what is next and what comes after). A shape can fill with the running segment's progress. Add backgrounds, logos and shapes like any theme. Pick it for a Monitor under <strong>Settings → Outputs</strong> (Theme); <strong>Built-in</strong> keeps the standard view. Monitor themes never show up as themes for slides or verses.</p>
                                 <p><strong>Director themes</strong> (Director mode only, under <strong>Screens</strong>) are whole-screen designs for layouts: a background, frames and logos, a <strong>Video zone</strong> where the camera shows and a <strong>Content zone</strong> where slides and Bible verses show, each in its own theme. Add the zones with the two tools next to Image, or start from <strong>New → New Director theme</strong>. Put a verse text layer in a Director theme and it styles the verse itself instead of using a content zone.</p>
                                 <p><strong>Showing scripture by layer name.</strong> Besides choosing what a text layer shows under <strong>Shows</strong>, you can name it: a text layer named <strong>Verse</strong>, <strong>Reference</strong>, <strong>Translation</strong> or <strong>Countdown</strong> shows that. A layer of typed text offers the three names under its name, one click each. Rename it to anything else and it goes back to typed text.</p>
                                 <p><strong>Locking layers.</strong> Click the padlock beside a layer's eye in Layers (or right-click it, or press <kbd>⇧⌘L</kbd>) to lock it. A locked layer can't be clicked, dragged, resized, nudged, deleted or box-selected on the canvas, so you can work on what's above it without moving it; clicks go straight through to what's underneath. Choose it in Layers to change its settings in the panel. Click the padlock again to unlock.</p>
@@ -1911,6 +2041,7 @@
                                 </ul>
                                 <p>The <strong>Monitor</strong> (right side, under Clear Bible) shows exactly what each output is showing right now. Pick <strong>Main</strong> or any output that's on from its list, or use the grid button to see them all side by side — click a tile to watch just that one. The arrow button opens the monitor in its own window, about the size of Settings: resize or move it as you like; it stays above Kairo while you keep working.</p>
                                 <p>Each NDI/Syphon output also has its own configurable resolution and network/source name, editable any time under its detail panel.</p>
+                                <p>The same outputs are the screens in <strong>Room → Screens</strong>, drawn to scale, with canvases, shapes and cues (see Screens below).</p>
                                 <p><strong>Output Control</strong> (further down the same page) has one card per output with a switch for each kind of content: Scripture, Slides and songs, Timer, Media, Overlays, and Words only. Each card ends with one sentence saying what that output shows and what is hidden. <em>Layout</em> gives one display a Layout of its own; its theme takes over from the display's, and None gives the display its own theme back. A Monitor always shows words only, so Media is dimmed there.</p>
                                 <p><strong>Output layers</strong>, bottom to top: the background (the theme's, or a layout's in Director mode), <strong>Media</strong> (background image or video), <strong>Slide</strong>, <strong>Bible</strong>, the timer, and <strong>Overlays</strong> always on top. Output Control shows this order too. A <strong>Words only</strong> or keyed output shows the words alone: no media, overlays or layout frame. When a scripture goes up — called by the preacher or sent by you — it covers the live slide without ending it, and your view stays where it is. Slides that follow along while listening keep the slide underneath up to date. <strong>Clear Bible</strong> (lit while a scripture covers a slide) brings that slide back; <strong>Clear Slide</strong> removes only the slide; clicking a slide yourself sends it straight out.</p>
                             </div>
@@ -1925,21 +2056,76 @@
                         </details>
 
                         <details class="help-group">
+                            <summary>Following the band's tracks</summary>
+                            <div class="help-body">
+                                <p>If your band plays to backing tracks with a <strong>guide</strong> (the voice that calls &ldquo;Chorus, two, three, four&rdquo; before each section), Kairo can hear it and put that section of the song up as the band gets there.</p>
+                                <ol>
+                                    <li>Send the guide output from your tracks computer or mixer into this computer, on its own channel of an audio interface.</li>
+                                    <li>In <strong>Settings → Audio → Guide track</strong>, switch it on and pick the <strong>Input</strong> and <strong>Channel</strong>. The <em>Guide level</em> bar moves when the guide speaks.</li>
+                                    <li>Choose when a section starts: <strong>After the count</strong> (right for guides that count the bar in), a number of <strong>bars</strong> or <strong>seconds</strong> after the call, or <strong>On the call</strong>.</li>
+                                </ol>
+                                <p>The song is the one open in your playlist, else the one on screen. A call puts up that section's first slide; &ldquo;Chorus&rdquo; goes to the next chorus after the slide on screen. The last calls and what each did are listed under the switch. It works with or without Start Listening, uses the offline speech model, and follows the Bible tab's Auto-Deploy switch: off, nothing moves.</p>
+                                <p><strong>MIDI instead.</strong> If your tracks app sends MIDI section markers, turn on <strong>Settings → MIDI → Section markers</strong>. Markers on channel 16 name sections by number (6 is Chorus); <strong>Marker numbers</strong> shows each number and can rename it. MIDI clock from the tracks gives Kairo the tempo for &ldquo;bars after the call&rdquo;. The <strong>Note map</strong> (channel 2) lets a keyboard or controller clear layers, choose a playlist or item, put up a slide or run a macro, on the same notes show controllers commonly use (100 clears all). For the numbered ones the note's velocity is the number: choose playlist 2, choose item 4, then put up slide 1.</p>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
                             <summary>Director mode</summary>
                             <div class="help-body">
                                 <p>Turn on <strong>Settings → Director mode</strong> to switch Kairo to a screen for cameras and inputs. The normal screen comes back when you turn it off.</p>
                                 <ul>
                                     <li><strong>Inputs</strong> — your cameras and capture cards, as a grid of tiles or a list. Add them under <strong>Settings → Video Sources</strong>; an input can be a named placeholder before the device is connected. Click an input to stage it on Preview; double-click puts it on air.</li>
                                     <li><strong>Preview and Output</strong> — Preview is what is staged, Output is what is live. Under them: <strong>Send</strong> (Space), Cut or Fade with the fade length, Fade to black and Undo.</li>
-                                    <li><strong>Layouts</strong> — saved setups for Preview: the input, which layers are on, the overlays and a theme. Click one to load it into Preview, then Send. Alt+1 to 9 load the first nine. A Layout's theme is drawn around the slide or verse: the slide or Bible verse keeps its own theme and branding inside it, unless that theme has its own verse text. Customize a Layout's theme in Theme Studio (Video zone and Content zone tools) from the menu on a Layout.</li>
-                                    <li><strong>Remote</strong> — a control surface or OSC can drive Send, Fade to black, Undo, Layouts 1 to 9 and Inputs 1 to 9.</li>
-                                    <li><strong>Menus</strong> — the <strong>Director</strong> menu has Send to Screen (⌘Return), Fade to Black (⌘⇧B), Undo Last Send, Inputs and Layouts 1 to 9 (Inputs 1 to 4 on ⌘⌥1–4). The <strong>Production</strong> menu has Go Live, Recording, Run Macro and Auto-send.</li>
+                                    <li><strong>Looks</strong> — saved setups for Preview: the input, which layers are on, the overlays and a theme. Click one to load it into Preview, then Send. Alt+1 to 9 load the first nine. A Look's theme is drawn around the slide or verse: the slide or Bible verse keeps its own theme and branding inside it, unless that theme has its own verse text. Customize a Look's theme in Theme Studio (Video zone and Content zone tools) from the menu on a Look.</li>
+                                    <li><strong>Remote</strong> — a control surface or OSC can drive Send, Fade to black, Undo, Looks 1 to 9 and Inputs 1 to 9.</li>
+                                    <li><strong>Menus</strong> — the <strong>Director</strong> menu has Send to Screen (⌘Return), Fade to Black (⌘⇧B), Undo Last Send, Inputs and Looks 1 to 9 (Inputs 1 to 4 on ⌘⌥1–4). The <strong>Production</strong> menu has Go Live, Recording, Run Macro and Auto-send.</li>
                                     <li><strong>Keys</strong> — 1 to 9 put an input on air, Shift + 1 to 9 stage one on Preview, Alt + 1 to 9 load a layout, Space sends, Esc clears what is staged, ⌘Z (Ctrl+Z) undoes the last send. The <strong>?</strong> button lists them all. <strong>Ready check</strong> lists anything not ready (an input with no device, a missing camera) before the service.</li>
                                     <li><strong>Leaving Director mode</strong> puts the normal screen back as it was: the outputs' layers and overlays a layout changed are restored, the layout frame goes, and every camera is released.</li>
                                     <li><strong>Scripture sends</strong> — search, the Bible, Theme, the verse transition and the Live Queue in one place. The <strong>Auto</strong> switch decides whether detected verses go straight to the screen or wait on Preview for Send.</li>
                                     <li><strong>Top menu</strong> — Media, Songs, Timer and Slides open as a card over Director, with a Done button (Esc or a click outside also closes it). The cameras keep running.</li>
                                     <li><strong>Bottom half</strong> — the playlist, and the media bin with toggles for Slides, Songs and one for each media folder. A click stages a slide or media item on Preview; Send (or a double-click) puts it on the screen. Right-click a slide to edit it.</li>
                                 </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Screens</summary>
+                            <div class="help-body">
+                                <p>Open it from <strong>Room → Screens</strong>. Every screen in the room is there: projectors, TVs, LED walls, stage monitors and video feeds, drawn to scale.</p>
+                                <ul>
+                                    <li><strong>A screen</strong> — click it to set its kind, what it shows, where it goes, and a test pattern.</li>
+                                    <li><strong>Canvases</strong> — one picture across several screens. <strong>Join</strong> puts them side by side at their real sizes. A canvas plays the cue's background, nothing, or its own video or picture.</li>
+                                    <li><strong>Overlapping projectors</strong> — put them on one canvas and set <strong>Overlap</strong>. The shared edges fade so the light is even; raise <strong>Gamma</strong> under Shape if the overlap looks dark.</li>
+                                    <li><strong>Odd-shaped LED walls</strong> — under <strong>Shape</strong>, pick a mask picture from the Media Bin: white shows the picture, black hides it. <strong>Corners</strong> rounds the edges.</li>
+                                    <li><strong>Cues</strong> — a cue changes backgrounds, screens, canvases, lights, MIDI and sound in one go. Click to preview, double-click or <strong>Send to screens</strong> to put it up. Tick a segment under <strong>Comes up when</strong> and it fires when that segment starts.</li>
+                                </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Lights</summary>
+                            <div class="help-body">
+                                <p>Open it from <strong>Room → Lights</strong>. Turn on <strong>Send lighting</strong> in <strong>Settings → Lighting</strong> first.</p>
+                                <ul>
+                                    <li><strong>Add lights</strong> — finds lights on the network or a USB adapter, or add them by hand. Addresses and the adapter type are under <strong>Output and addresses</strong>.</li>
+                                    <li><strong>Looks</strong> — how the lights are set for a moment. Pick lights on the stage (drag a box for several), then set colour and level on the right. <strong>Make starter looks</strong> gives Welcome, Worship, Prayer, Preaching and Off.</li>
+                                    <li><strong>Buttons, Cue list, Triggers</strong> — fire looks by hand, step through them, or tie them to the order of service.</li>
+                                    <li><strong>GO</strong> puts the picked look up; press again to turn it off. Blackout and the master fader sit beside it.</li>
+                                    <li><strong>Controls</strong> — follow the screen's colours, chases, MIDI faders.</li>
+                                </ul>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>Linked PCs</summary>
+                            <div class="help-body">
+                                <p>Several Kairo PCs on one network. One <strong>director</strong> runs the service and goes live. <strong>Workers</strong> prepare the order of service, lights and setlists; nothing a worker does goes on screen.</p>
+                                <ol>
+                                    <li>On the director: <strong>Settings → Linked PCs → Make this PC the director</strong>, then <strong>Show pairing code</strong>.</li>
+                                    <li>On each worker: pick the director from the list (or type its address) and enter the code.</li>
+                                    <li>Turn on what may sync: <strong>Send</strong> on the worker and <strong>Accept</strong> on the director, for each area. Everything starts off.</li>
+                                </ol>
+                                <p>If the director drops, workers keep working and reconnect on their own. The microphone and speech are never shared.</p>
                             </div>
                         </details>
 
@@ -2154,10 +2340,22 @@
             <!-- ── DOWNLOADS ── everything Kairo can download, per language, in one list
                  (owner, 2026-11-05). Each is also offered where it's needed. settings_language.js. -->
             <div class="dl-top"><p class="setting-hint">Everything Kairo can download. Each works offline once it&rsquo;s here.</p><span class="setting-hint" id="dl-space"></span></div>
+            <div class="settings-section" id="dl-service">
+                <div class="settings-section-label">This service <span class="lang-step-hint">Saved to your Downloads folder.</span></div>
+                <div class="setting-group"><div class="set-rows">
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Recap</span><span class="set-row-sub">Each part of the sermon with its scriptures, then the prayer points.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">PDF</span><button type="button" class="modal-btn primary set-btn" data-download="notes">Download</button></div></div>
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Transcript</span><span class="set-row-sub">Everything heard so far.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="transcript">Download</button></div></div>
+                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Verses</span><span class="set-row-sub">Every verse shown so far.</span></div>
+                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="verses">Download</button></div></div>
+                </div></div>
+            </div>
             <div class="settings-section">
                 <div class="settings-section-label">Listening <span class="lang-step-hint">Hears the preacher without internet. Not needed with Deepgram.</span></div>
                 <div class="setting-group"><div class="set-rows" id="dl-listening"></div></div>
             </div>
+            <div class="dl-cols">
             <div class="settings-section">
                 <div class="settings-section-label">Slide translation <span class="lang-step-hint">One download per language, picked in Language &rarr; Slide translation. Verses don&rsquo;t need it.</span></div>
                 <div class="setting-group"><div class="set-rows" id="dl-translation"></div></div>
@@ -2165,6 +2363,7 @@
             <div class="settings-section">
                 <div class="settings-section-label">Bibles <span class="lang-step-hint">Nine languages come with the app. Nothing to download.</span></div>
                 <div class="setting-group"><div class="set-rows" id="dl-bibles"></div></div>
+            </div>
             </div>
             </section>
 
@@ -2331,9 +2530,9 @@
                                 <div class="obr-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
                             </div>
                             <!-- 5 · sermon notes -->
-                            <div class="obr-scene obr-s6" data-title="Sermon notes, written for you" data-sub="The points, the quotable lines and every scripture &mdash; ready when the sermon ends.">
+                            <div class="obr-scene obr-s6" data-title="A recap, written for you" data-sub="The points, the quotable lines and every scripture &mdash; ready when the sermon ends.">
                                 <div class="obr-card obr-doc">
-                                    <span class="obr-kind">Sermon notes</span>
+                                    <span class="obr-kind">Recap</span>
                                     <h4>So loved the world</h4>
                                     <p class="obr-pt">1 &middot; Love that gives <b>John 3:16</b><b>Romans 5:8</b></p>
                                     <p class="obr-q">&ldquo;Love is proven by what it gives.&rdquo;</p>
@@ -2420,10 +2619,10 @@
                     <div class="ob-copy">
                         <p class="ob-eyebrow">Screens <span class="ob-need">Set up any time</span></p>
                         <h2 class="ob-title">One verse. Every screen. Its own look.</h2>
-                        <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Watch them all at once from the Monitor.</p>
+                        <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Spread one picture across several screens, from blended projectors to odd-shaped LED walls.</p>
                         <div class="ob-chips"><span>HDMI</span><span>NDI</span><span>Syphon</span><span>Spout</span><span>DeckLink</span><span>OBS link</span></div>
                         <button type="button" id="ob-add-screen" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Add a screen</button>
-                        <p class="ob-hint">Or later, in Settings &rarr; Outputs.</p>
+                        <p class="ob-hint">Or later, in Room &rarr; Screens.</p>
                     </div>
                     <div class="ob-visual ob-stack">
                         <img class="ob-pic ob-pic-a" src="tour/tour-outputs.jpg" alt="The theme picker for an output, each theme with a small preview" loading="lazy">
@@ -2436,7 +2635,7 @@
                     <div class="ob-copy">
                         <p class="ob-eyebrow">Songs and slides <span class="ob-need">Optional</span></p>
                         <h2 class="ob-title">Bring what you already have.</h2>
-                        <p class="ob-lede">Songs, schedules and slides come in looking as they did. 286 hymns are built in, and sermon notes are ready when the sermon ends.</p>
+                        <p class="ob-lede">Songs, schedules and slides come in looking as they did. 286 hymns are built in, and a recap is ready when the sermon ends.</p>
                         <div class="ob-chips ob-files"><span><b>.pro</b>ProPresenter</span><span><b>.ewsx</b>EasyWorship</span><span><b>.pptx</b>PowerPoint</span><span><b>.docx</b>Word</span><span><b>&#9835;</b>286 hymns</span></div>
                         <button type="button" id="ob-import-now" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Import now</button>
                         <p class="ob-hint">Or later, from + Add content.</p>
@@ -2450,12 +2649,15 @@
                 <section class="onboarding-step ob-step ob-feature hidden" data-step="5">
                     <div class="ob-copy">
                         <p class="ob-eyebrow">Production <span class="ob-need">For when you&rsquo;re ready</span></p>
-                        <h2 class="ob-title">Cameras, the live stream and the extras.</h2>
+                        <h2 class="ob-title">Cameras, lights, the live stream and the extras.</h2>
                         <p class="ob-lede">All of these stay off until you turn them on, so the screen stays simple on your first Sunday.</p>
+                        <p class="ob-hint">Settings &rarr; Help has a <strong>Show me</strong> for Screens, Lights and Linked PCs.</p>
                     </div>
                     <div class="ob-visual ob-rows">
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></span><div><b>Director mode</b><p>Cameras and inputs with Preview and Output, and layouts that put the verse beside the camera.</p></div><span class="ob-row-where">In Settings</span></div>
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></svg></span><div><b>Go live</b><p>Stream what the screen shows to YouTube, Facebook or any RTMP server, with the sound from your desk.</p></div><span class="ob-row-where">In Settings</span></div>
+                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.5 1 2.5h6c0-1 .4-1.9 1-2.5A6 6 0 0 0 12 3z"/></svg></span><div><b>Lights</b><p>Looks for each part of the service, called by the order of service, over the network or a USB adapter.</p></div><span class="ob-row-where">In Room</span></div>
+                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="8" height="7" rx="1"/><rect x="14" y="13" width="8" height="7" rx="1"/><path d="M6 11v3a2 2 0 0 0 2 2h6"/></svg></span><div><b>Linked PCs</b><p>Other PCs prepare the order of service, lights and setlists while this one runs the service.</p></div><span class="ob-row-where">In Settings</span></div>
                         <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><div><b>Overlays and background music</b><p>A logo over every screen, and music that keeps playing while slides change.</p></div><span class="ob-row-where">In Settings</span></div>
                     </div>
                 </section>
@@ -2778,6 +2980,7 @@
     <script src="problems.js"></script>
     <script src="interpreter.js"></script>
     <script src="ui_kit.js"></script>
+    <script src="notices.js"></script>
     <script src="audio_lane.js"></script>
     <script src="overlay_layer.js"></script>
     <script src="overlay_panel.js"></script>
@@ -2786,7 +2989,18 @@
     <script src="sound_mixer.js"></script>
     <script src="media_transition.js"></script>
     <script src="macros.js"></script>
+    <script src="lights_setup_logic.js"></script>
+    <script src="lighting.js"></script>
+    <script src="lights_setup.js"></script>
+    <script src="lights_studio.js"></script>
+    <script src="screens_logic.js"></script>
+    <script src="test_patterns.js"></script>
+    <script src="clip_grid_logic.js"></script>
+    <script src="show_studio.js"></script>
+    <script src="room_menu.js"></script>
     <script src="settings_layout.js"></script>
+    <script src="settings_redesign.js"></script>
+    <script src="kairo_tours.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
     <script src="word_split.js"></script>
@@ -2820,6 +3034,11 @@
     <script src="service_state.js"></script>
     <script src="service_playlists.js"></script>
     <script src="service_slides_model.js"></script>
+    <script src="section_cues.js"></script>
+    <script src="guide_track.js"></script>
+    <script src="midi_settings.js"></script>
+    <script src="midi_out.js"></script>
+    <script src="link.js"></script>
     <script src="service_follower.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>
@@ -2884,6 +3103,7 @@
     <script src="onboarding_reel.js"></script>
     <script src="bible_import.js"></script>
     <script src="settings_language.js"></script>
+    <script src="lab.js"></script>
     <script src="dev_reload.js"></script>
 </body>
 </html>

@@ -195,7 +195,7 @@
   const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
   // The segments the Timer tab holds, as an order of service.
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '' }));
+    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '' }));
 
   function openEditor() {
     if ($('svp-editor')) return;
@@ -209,10 +209,15 @@
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
     const active = () => list.find((x) => x.id === activeId);
 
+    // With lighting set up, each segment can call a look as it starts.
+    const lightCfg = window.KairoLighting?.config?.();
+    const looks = lightCfg && lightCfg.enabled ? (lightCfg.scenes || []) : null;
+    const lookSelect = (light) => !looks ? '' : `<select class="svp-light" aria-label="Lights when it starts"><option value="">No lights</option>${looks.map((l) => `<option value="${escapeHtml(l.id)}"${light === l.id ? ' selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}${light && !looks.some((l) => l.id === light) ? `<option value="${escapeHtml(light)}" selected>(deleted look)</option>` : ''}</select>`;
+
     const wrap = document.createElement('div');
     wrap.id = 'svp-editor';
     wrap.className = 'svp-editor-back';
-    wrap.innerHTML = `<div class="svp-editor oos" role="dialog" aria-label="Order of service">
+    wrap.innerHTML = `<div class="svp-editor oos${looks ? ' with-lights' : ''}" role="dialog" aria-label="Order of service">
       <div class="oos-head">
         <div><h3>Order of service</h3>
           <div class="oos-pick"><button type="button" id="oos-pick" class="oos-pickbtn" aria-haspopup="listbox"><span id="oos-pickname"></span>${SVG('<polyline points="6 9 12 15 18 9"/>')}</button>
@@ -220,7 +225,7 @@
         <div class="oos-now"><span>Now</span><b id="svp-now"></b></div>
       </div>
       <div class="oos-startbar" id="oos-startbar"></div>
-      <div class="oos-cols"><span>In</span><span></span><span>Segment</span><span>Length (min)</span><span>Starts</span><span></span></div>
+      <div class="oos-cols"><span>In</span><span></span><span>Segment</span><span>Length (min)</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
       <div class="svp-rows" id="svp-rows"></div>
       <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add segment</button></div>
       <div class="oos-foot"><span id="oos-end"></span>
@@ -243,6 +248,7 @@
         <span class="oos-grip" title="Drag to move" aria-hidden="true">${SVG('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>')}</span>
         <input type="text" class="oos-name" aria-label="Segment name" maxlength="60" placeholder="Segment name" value="${escapeHtml(r.name || '')}">
         <input type="number" min="1" step="1" class="svp-len" aria-label="Length in minutes" value="${r.len > 0 ? escapeHtml(String(r.len)) : ''}" placeholder="min">
+        ${lookSelect(r.light !== undefined ? r.light : (seg && seg.light) || '')}
         <span class="svp-ewhen"></span>
         <span class="oos-more"><button type="button" class="oos-dots" aria-label="More for this segment">${SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</button>
           <span class="oos-rowmenu" hidden><button type="button" data-rowact="pin"></button><input type="time" class="oos-pintime" aria-label="Pinned start time" hidden>
@@ -251,7 +257,7 @@
     }
     const allRows = () => [...rowsEl.querySelectorAll('.oos-row')];
     const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
-      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '' });
+      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', light: d.querySelector('.svp-light')?.value ?? null });
     const startInput = () => $('oos-start');
 
     function loadPreset() {
@@ -302,7 +308,7 @@
     // What is on screen goes back into the order of service being edited (before switching to another, or saving).
     const keep = () => {
       const pr = active();
-      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, len, include, fixed }) => ({ name, len, include, fixed }));
+      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, len, include, fixed, light }) => ({ name, len, include, fixed, ...(light !== null ? { light } : {}) }));
       pr.start = startInput().value || '';
     };
 
@@ -450,6 +456,7 @@
         await fetch(`${SERVER}/api/segments/reorder`, { method: 'POST', headers: json, body: JSON.stringify({ orderedIds: rows.map((r) => r.id).filter(Boolean) }) });
         for (const r of rows.filter((x) => x.id)) {
           const body = { name: r.name, fixedAt: r.fixed || null, included: r.include };
+          if (r.light !== null) body.light = r.light || null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: r.len * 60 };
           await fetch(`${SERVER}/api/segments/${r.id}`, { method: 'PUT', headers: json, body: JSON.stringify(body) });
         }

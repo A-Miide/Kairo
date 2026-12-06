@@ -104,6 +104,7 @@ impl Hub {
         Hub { tx, live: Mutex::new(Live { connection_state: "disconnected".into(), ..Default::default() }), reports: Default::default() }
     }
 
+
     /// Keeps a window's `state-report` ({ key, ... }), replacing its last one. False when refused:
     /// no key, too big, or a new key past MAX_REPORTS.
     pub fn report_state(&self, report: Value, size: usize) -> bool {
@@ -309,6 +310,24 @@ mod look_cache_tests {
         let k = kept(&hub);
         assert_eq!(k["layers"]["monitor-1"]["bible"], false);
         assert_eq!(k["keying"]["ndi-1"], "alpha");
+    }
+
+    #[test]
+    fn a_theme_push_keeps_the_clip_layers_for_a_window_that_opens_later() {
+        let hub = Hub::new();
+        hub.remember_look_part("clips", &json!({ "*": { "background": { "kind": "file", "src": "/api/media/bin/file/a.mp4" } } }));
+        hub.remember_looks(json!({ "type": "look-update", "themes": { "display-1": {} }, "look": null, "layers": null }));
+        assert_eq!(kept(&hub)["clips"]["*"]["background"]["src"], "/api/media/bin/file/a.mp4");
+    }
+
+    #[test]
+    fn a_test_pattern_is_kept_for_a_window_that_opens_later() {
+        let hub = Hub::new();
+        hub.remember_look_part("patterns", &json!({ "display-1": "grid" }));
+        hub.remember_looks(json!({ "type": "look-update", "themes": { "display-1": {} }, "look": null, "layers": null }));
+        assert_eq!(kept(&hub)["patterns"]["display-1"], "grid");
+        hub.remember_look_part("patterns", &json!({ "display-1": null }));
+        assert!(kept(&hub)["patterns"]["display-1"].is_null(), "taking it down is kept too");
     }
 
     #[test]

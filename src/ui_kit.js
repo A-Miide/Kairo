@@ -3,6 +3,11 @@
 // el(tag, cls, text)          an element; text 0 or '' shows as given (null/undefined: none)
 // toggle(checked, title, onChange, { stopClicks })
 //                             the pill switch (same look as the output switches)
+// headSwitch(label, checked, onChange)
+//                             a section's main on/off switch with its label, for the top right of
+//                             .settings-section-head (primary functions sit top right)
+// ownSelects(root)            every <select> under root, now and drawn later, becomes Kairo's own dropdown
+//                             (buildCustomSelect, app_settings.js), never the system one
 // popover(anchor, content, { cls, label, role, width, onClose })
 //                             a panel under a button (above it when there is no room below):
 //                             closes on a click outside or Escape (focus goes back to the
@@ -29,6 +34,12 @@
     wrap.append(input, el('span', 'output-toggle-track'));
     // Inside a clickable row the switch is its own control, not a click on the row.
     if (opts.stopClicks) wrap.addEventListener('click', (e) => e.stopPropagation());
+    return wrap;
+  }
+
+  function headSwitch(label, checked, onChange) {
+    const wrap = el('div', 'kui-head-switch');
+    wrap.append(el('span', '', label), toggle(checked, label, onChange));
     return wrap;
   }
 
@@ -76,9 +87,24 @@
 
   const style = document.createElement('style');
   style.textContent = `
+    .kui-head-switch { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-secondary); }
     .kui-pop { position: fixed; z-index: 2000; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-elevated, #1b1b1f); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
   `;
   document.head.appendChild(style);
 
-  window.KairoUI = { el, toggle, popover };
+  // One rule for the whole app: every <select>, now and drawn later, becomes Kairo's own dropdown.
+  function ownSelects(root) {
+    let queued = false;
+    const run = () => {
+      queued = false;
+      if (typeof buildCustomSelect !== 'function') return;
+      root.querySelectorAll('select:not([data-customized])').forEach(buildCustomSelect);
+    };
+    run();
+    new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(run); } }).observe(root, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => ownSelects(document.body));
+  else ownSelects(document.body);
+
+  window.KairoUI = { el, toggle, headSwitch, popover, ownSelects };
 })();

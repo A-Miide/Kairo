@@ -29,7 +29,7 @@
           l.id = 'video-director-css'; l.rel = 'stylesheet'; l.href = 'video_director.css';
           document.head.appendChild(l);
         }
-        // video_looks.js is loaded with the page (the Layout picker under Outputs reads it); not twice.
+        // video_looks.js is loaded with the page (the Look picker under Outputs reads it); not twice.
         for (const f of FILES) { if (f === 'video_looks.js' && window.KairoVideoLooks) continue; await loadScript(f); }
       })().catch((err) => { loading = null; throw err; });
     }
@@ -77,15 +77,15 @@
         <div class="setting-switch-row">
           <div class="setting-switch-text">
             <label class="setting-label" id="dm-name" for="dm-toggle">Video director mode</label>
-            <p class="setting-hint">Cameras and inputs on your outputs, with a screen for directing them: Preview and Output, saved Layouts, the playlist and media bin. Scripture and lower-thirds draw over the video. The video button in the top bar only shows or hides the Director screen; the cameras stay on air.</p>
+            <p class="setting-hint">Cameras and inputs on your outputs, with a screen for directing them: Preview and Output, saved Looks, the playlist and media bin. Scripture and lower-thirds draw over the video. The video button in the top bar only shows or hides the Director screen; the cameras stay on air.</p>
           </div>
           <label class="output-toggle"><input type="checkbox" id="dm-toggle" aria-labelledby="dm-name"><span class="output-toggle-track"></span></label>
         </div>
         <p class="dm-armed" id="dm-armed" role="status" hidden></p>
         <div class="setting-switch-row">
           <div class="setting-switch-text">
-            <label class="setting-label" for="dm-default-layout">Layout</label>
-            <p class="setting-hint">What outputs with video show in Director mode; every verse, slide and media item follows it. The same as the Layout sent from the Director screen: change either and the other follows.</p>
+            <label class="setting-label" for="dm-default-layout">Look</label>
+            <p class="setting-hint">What outputs with video show in Director mode; every verse, slide and media item follows it. The same as the Look sent from the Director screen: change either and the other follows.</p>
           </div>
           <select class="setting-input bp-version" id="dm-default-layout"></select>
         </div>
@@ -100,12 +100,12 @@
     panes.appendChild(pane);
     dmToggle = pane.querySelector('#dm-toggle');
     dmArmed = pane.querySelector('#dm-armed');
-    // Default Layout: the saved Layouts, or None. Never chosen: None (video_director.js defaultLayout).
+    // Default Look: the saved Looks, or None. Never chosen: None (video_director.js defaultLayout).
     const defSel = pane.querySelector('#dm-default-layout');
     const fillDefault = () => {
       if (!defSel || defSel === document.activeElement) return;
       // Read straight from settings: video_looks.js only loads with Director mode, and before the first
-      // start there are no saved Layouts yet (the Lower third is made then).
+      // start there are no saved Looks yet (the Lower third is made then).
       const list = (Array.isArray(settings.directorLooks) ? settings.directorLooks : []).filter(l => l && typeof l.id === 'string' && l.name);
       defSel.replaceChildren();
       const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; defSel.appendChild(o); };
@@ -123,7 +123,7 @@
         const v = defSel.value === '' ? null : defSel.value;
         settings.directorDefaultLayout = v;
         saveSettingsPatch({ directorDefaultLayout: v });
-        // One Layout: with Director mode on it goes on the outputs and Preview at once.
+        // One Look: with Director mode on it goes on the outputs and Preview at once.
         window.KairoVideoDirector?.useLayout?.(v);
       });
       document.querySelector('.settings-nav-item[data-pane="director"]')?.addEventListener('click', fillDefault);
@@ -289,10 +289,10 @@
     window.__TAURI__.event.listen('menu-video-director', toggle);
   }
 
-  // ── What a Layout changed on the outputs during a Director session ──
-  // Kept in settings (not only in memory), so a crash or a quit with a Layout applied can't
+  // ── What a Look changed on the outputs during a Director session ──
+  // Kept in settings (not only in memory), so a crash or a quit with a Look applied can't
   // leave the normal screen with, say, the Bible layer off: it is put back when the mode
-  // ends, or at the next start with the mode off. Only what a Layout (or Director turning
+  // ends, or at the next start with the mode off. Only what a Look (or Director turning
   // video on by itself) changed is listed, each with the value it had before (`was`) and the
   // value Director set (`set`). Putting back touches a layer or overlay only while it still
   // shows what Director set: one the operator changed by hand afterwards is theirs and stays.
@@ -308,7 +308,7 @@
   const isEntry = (e) => !!e && typeof e === 'object' && typeof e.was === 'boolean' && typeof e.set === 'boolean';
   window.KairoDirectorBaseline = {
     // changes: { layers: [[outputId, key, was, set]], overlays: [[overlayId, was, set]] }.
-    // The first `was` wins (the state from before any Layout); `set` follows the latest change.
+    // The first `was` wins (the state from before any Look); `set` follows the latest change.
     record(changes) {
       const L = (changes && changes.layers) || [], O = (changes && changes.overlays) || [];
       if (!L.length && !O.length) return;
@@ -362,8 +362,8 @@
     // Video on with the Director screen hidden last time: the normal screen, cameras as they were.
     if (isDirectorOn() && settings.directorView === false) { paint(true, false); return; }
     if (isDirectorOn()) { await enable(false); return; }
-    // Mode off: a Layout's layer and overlay changes left by a crash go back as they were.
-    window.KairoDirectorBaseline.restore().catch((err) => console.warn('[Video] could not restore the outputs from before a Layout:', err.message));
+    // Mode off: a Look's layer and overlay changes left by a crash go back as they were.
+    window.KairoDirectorBaseline.restore().catch((err) => console.warn('[Video] could not restore the outputs from before a Look:', err.message));
     // Mode off: no screen frame may be left around an output (a crash could have left one).
     try {
       if (settings.outputFrames && Object.keys(settings.outputFrames).length) { settings.outputFrames = {}; saveSettingsPatch({ outputFrames: {} }); if (typeof applyOutputFrames === 'function') applyOutputFrames(); }
