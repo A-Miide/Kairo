@@ -1037,7 +1037,8 @@
     }
     const again = () => setTimeout(() => { if (overlay) { readRoom(); render(); } }, 120);
     box.addEventListener('change', (e) => { if (e.target.closest('.ss-part')) again(); });
-    box.addEventListener('click', (e) => { if (e.target.closest('.ss-part button')) again(); });
+    // A picker only opens its list on click (its pick redraws on its own); redrawing here would replace the button the open list hangs from.
+    box.addEventListener('click', (e) => { if (e.target.closest('.ss-part button:not(.theme-pick)')) again(); });
 
     const kind = el('select', 'ts-select'); kind.setAttribute('aria-label', 'What kind of screen');
     S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
@@ -1490,7 +1491,8 @@
     .ss-props .ts-labeled-field .cs-select-value { font-weight: 700; }
     .ss-props .ts-labeled-field .cs-select-dropdown { left: -1px; right: -1px; max-height: 280px; overflow-y: auto; }
     .ss-props .ts-labeled-field > .theme-pick.theme-pick { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); padding: 0 4px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 700; }
-    .ss-props .theme-pick > svg, .ss-props .theme-pick > span:not([class]) { display: none; }
+    .ss-props .theme-pick > svg { flex: none; color: var(--text-2); }
+    .ss-props .theme-pick > span:not([class]) { display: none; }
     .ss-props .theme-pick > .ts-theme-thumb { flex: none; }
     .ss-theme-name { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ss-props .ts-field-row.ss-row { grid-template-columns: 1fr 1fr; }
