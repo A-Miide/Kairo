@@ -1,0 +1,127 @@
+# African gospel (29 Nov 2026), searched with a wider spread of title words and the African worship words (collect.py).
+# Nigeria
+PV Idemudia|af
+Paul Chisom|af
+Jahdiel|af
+Eno Michael|af
+Pat Uwaje King|af
+Dr Ipsalm|af
+Chidinma Ekile|af
+Deborah Paul Enenche|af
+EmmaOMG|af
+Ayo Vincent|af
+Austin Adigwe|af
+Sam Ibozi|af
+Protek Illasheva|af
+Aghogho|af
+Jeremiah Gyang|af
+Gil Joe|af
+Lawrence and DeCovenant|af
+Apostle Joshua Selman Koinonia|af
+Koinonia|af
+Dunamis Voices|af
+The Gratitude COZA|af
+COZA City Music|af
+Tehillah City|af
+Spirit Life Choir|af
+LGC Worship|af
+Isaac Ogunjimi|af
+Eddie James|af
+# Yoruba
+Baba Ara|yo
+Yinka Alaseyori|yo
+Good Women Choir|yo
+CAC Good Women|yo
+Lanre Teriba Atorise|yo
+Bisi Alawiye|yo
+Evangelist Dunni Olanrewaju Opelope Anointing|yo
+# Igbo
+Prince Gozie Okeke|ig
+Gozie Okeke|ig
+Chinyere Udoma|ig
+Paul Nwokocha|ig
+Voice of the Cross|ig
+Princess Njideka Okeke|ig
+Ejyk Nwamba|ig
+# Ghana
+Jack Alolome|gh
+Efe Grace|gh
+Cindy Thompson|gh
+Bethel Revival Choir|gh
+Carl Clottey|gh
+Isaiah Fosu-Kwakye|gh
+Elder Mireku|gh
+Kwaku Gyasi|gh
+Tagoe Sisters|gh
+Yaw Sarpong|gh
+SP Kofi Sarpong|gh
+Harmonious Chorale|gh
+Perez Musik|gh
+Mabel Okyere|gh
+Ceccy Twum|gh
+Evangelist Diana Asamoah|gh
+# East Africa
+Martha Mwaipaja|sw
+Essence of Worship|sw
+Solomon Mukubwa|sw
+Zabron Singers|sw
+Ambwene Mwasongwe|sw
+Sarah K|sw
+Alarm Ministries|sw
+James and Daniella|sw
+Aline Gahongayire|sw
+Obby Alpha|sw
+Bony Mwaitege|sw
+# Southern Africa
+Lundi Tyamara|za
+Zaza Mokhethi|za
+Andile KaMajola|za
+Michael Mahendere|za
+Omega Khunou|za
+Tshwane Gospel Choir|za
+Soweto Gospel Choir|za
+# Congo and francophone Africa
+Athoms Mbuma|cd
+Marie Misamu|cd
+Alain Moloto|cd
+Gael Music|cd
+Henri Papa Mulaja|cd
+Michel Bakenda|cd
+Nadege Mbuma|cd
+# Listed in artists*.txt already; searched again, since the first search stops at 20 results a word and the filter missed songs
+Nathaniel Bassey|af
+Dunsin Oyekan|af
+Mercy Chinwo|af
+Moses Bliss|af
+Sinach|af
+Frank Edwards|af
+Tim Godfrey|af
+Ada Ehi|af
+Eben|af
+Victoria Orenze|af
+Steve Crown|af
+Judikay|af
+Prospa Ochimana|af
+Chioma Jesus|af
+Minister GUC|af
+Lawrence Oyor|af
+Theophilus Sunday|af
+Paul Enenche|af
+Bukola Bekes|af
+Folabi Nuel|af
+Limoblaze|af
+Samsong|af
+Tope Alabi|yo
+Esther Igbekele|yo
+Osinachi Nwachukwu|ig
+Joe Mettle|gh
+Sonnie Badu|gh
+Diana Hamilton|gh
+Joyce Blessing|gh
+Ohemaa Mercy|gh
+Piesie Esther|gh
+Rose Muhando|sw
+Benjamin Dube|za
+Joyous Celebration|za
+Spirit of Praise|za
+Dena Mwana|cd

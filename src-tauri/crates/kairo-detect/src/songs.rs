@@ -628,6 +628,14 @@ impl Pack {
         self.songs.len()
     }
 
+    /// Which of these songs (id "lrclib:123", title) the pack holds: that recording, or a song of the same title (the pack keeps
+    /// one recording of a song, and the lyrics source may answer with another).
+    pub fn holds(&self, songs: &[(&str, &str)]) -> Vec<bool> {
+        let ids: std::collections::HashSet<&str> = self.songs.iter().map(|s| s.id.as_str()).collect();
+        let titles: std::collections::HashSet<String> = self.songs.iter().map(|s| norm_title(&s.title)).collect();
+        songs.iter().map(|(id, title)| ids.contains(id) || (!title.is_empty() && titles.contains(&norm_title(title)))).collect()
+    }
+
     /// Reads the file the pack builder writes: a JSON header, the fixed arrays, then the gram lists as delta varints.
     pub fn parse(buf: &[u8]) -> Result<Pack, String> {
         let u32_at = |o: usize| -> Result<u32, String> {
@@ -726,16 +734,38 @@ impl Pack {
                 }
             }
         }
+        // A typed title, or the start of one, is that song, above a line of its words: a title is often not sung
+        // ("Oluwatosin" found nothing by its title, owner, 30 Nov 2026).
+        let typed = norm_title(text);
+        if typed.chars().count() >= 3 {
+            let start = format!("{typed} ");
+            for (si, song) in self.songs.iter().enumerate() {
+                let title = norm_title(&song.title);
+                let score = if title == typed {
+                    TITLE_SCORE
+                } else if title.starts_with(&start) || (typed.chars().count() >= 5 && title.starts_with(&typed)) {
+                    TITLE_START_SCORE
+                } else {
+                    continue;
+                };
+                match best.iter_mut().find(|b| b.0 == si) {
+                    Some(b) => b.1 = b.1.max(score),
+                    None => best.push((si, score)),
+                }
+            }
+        }
         best.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
-        let mut seen: Vec<String> = Vec::new();
+        // One result per song: per title and artist ("Oluwatosin" is two different songs, by Greatman Takit and by TKeyz).
+        let mut seen: Vec<(String, String)> = Vec::new();
         let mut out = Vec::new();
         for (si, score) in best {
             let title = self.song_title(si).to_string();
             let n = norm_title(&title);
-            if seen.iter().any(|x| x == &n || x.starts_with(&format!("{n} ")) || n.starts_with(&format!("{x} "))) {
+            let by = self.song_author(si).trim().to_lowercase();
+            if seen.iter().any(|(x, a)| a == &by && (x == &n || x.starts_with(&format!("{n} ")) || n.starts_with(&format!("{x} ")))) {
                 continue;
             }
-            seen.push(n);
+            seen.push((n, by));
             out.push(Match { id: self.song_id(si).to_string(), title, author: self.song_author(si).to_string(), score, lines: 1, line: String::new() });
             if out.len() >= max {
                 break;
@@ -744,6 +774,11 @@ impl Pack {
         out
     }
 }
+
+/// Where a song whose title was typed ranks: above any line of words (a whole line typed scores about 0.86), the start of a
+/// title just below the whole title.
+const TITLE_SCORE: f64 = 1.0;
+const TITLE_START_SCORE: f64 = 0.9;
 
 /// A typed phrase that a song holds anywhere, in any order, must cover this share of the phrase's letter-runs (by rarity)…
 const ANYWHERE_COVER: f64 = 0.9;
