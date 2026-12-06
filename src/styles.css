@@ -7623,11 +7623,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .input-level-label {
   flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text);   /* same as every other setting name */
   white-space: nowrap;
 }
 .input-level-meter {
@@ -8617,6 +8617,16 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
    its control on the right, grouped in a card under a section title. Narrow
    panes stack the same pieces. Help keeps its own look. */
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) { container-type: inline-size; --setting-label-w: 156px; --setting-label-gap: 16px; }
+/* Audio's names are short ("Input", "Output device"): a narrow name column keeps each name beside its field. */
+.settings-pane[data-pane="audio"]:not([data-pane="help"]):not([data-pane="outputs"]) { --setting-label-w: 104px; }
+/* The level meter's name sits in the same column as "Input", and its bar starts where the dropdown starts. */
+@container (min-width: 600px) {
+  .settings-pane[data-pane="audio"] .setting-group[data-arranged] .input-level-label {
+    width: var(--setting-label-w);
+    margin-left: calc(-1 * (var(--setting-label-w) + var(--setting-label-gap)));
+    margin-right: calc(var(--setting-label-gap) - 10px);
+  }
+}
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -8662,6 +8672,34 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .setting-control { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 /* The hint sits right under the control it explains, quiet and short. */
 .setting-control > .setting-hint { margin: -2px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-3, #8b8b96); }
+
+/* ── Settings, shared field widths, pairs, flat panels ──────────────────
+   One rule for every Settings page, so a new panel gets it without its own CSS.
+   1. A short field (dropdown, number, name) stops at a sensible width instead of stretching across the
+      pane. Long free text opts out with .field-wide. Rules with their own width (the input row, bp-version)
+      are more specific and still win.
+   2. settings_layout.js marks runs of single-field rows .is-half, and their container .has-pairs. On a pane
+      wide enough, two such rows sit side by side with the name above its field; narrower, they stack as before.
+   3. A section is the one titled panel: the boxes that used to sit inside it become plain dividers. */
+:where(.settings-pane) :is(select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])).setting-input { max-width: var(--field-max, 360px); }
+:where(.settings-pane) .setting-input.field-wide { max-width: none; }
+/* Dropdowns are swapped for .cs-select-wrapper (app_settings.js), so it carries the same cap. */
+:where(.settings-pane) .cs-select-wrapper { max-width: var(--field-max, 360px); }
+.au-input-row .cs-select-wrapper { flex: 1; min-width: 0; max-width: 520px; }
+.setting-switch-row > :is(select.setting-input, .cs-select-wrapper) { flex: none; width: min(100%, 280px); }
+@container (min-width: 560px) {
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > * { grid-column: 1 / -1; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > :is(.setting-group, .st-row).is-half { grid-column: auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > .setting-copy .setting-label,
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > .st-text .st-name { padding-top: 0; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half > :is(.setting-control, .st-control) { width: auto; }
+  .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .has-pairs > .is-half :is(.setting-input, .cs-select-wrapper) { max-width: none; }
+}
+.settings-section .bi-api-card, .settings-section .bi-file-card { border: 0; border-top: 1px solid var(--border); border-radius: 0; padding-left: 0; padding-right: 0; }
+.settings-section .set-rows { border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.settings-section .outputs-list, .settings-section .outputs-detail-col { border: 0; }
+.settings-section .outputs-detail-col { padding: 0 0 0 14px; border-left: 1px solid var(--border); border-radius: 0; }
 
 #audio-out-host .setting-group { padding: 14px 0; border-top: 1px solid var(--border); }
 #audio-out-host > .setting-group:first-child { border-top: none; }
@@ -8993,7 +9031,7 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 /* Settings → Audio */
 .au-input-row { display: flex; gap: 8px; align-items: center; }
 .au-input-row select { flex: 1; min-width: 0; max-width: 520px; }
-.toggle-group.au-engines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; padding: 0; background: none; border: 0; margin-top: 10px; align-items: stretch; }
+.toggle-group.au-engines { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; padding: 0; background: none; border: 0; margin-top: 10px; align-items: stretch; }
 .au-engine { display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid var(--border-md); border-radius: 12px; cursor: pointer; min-width: 0; }
 .au-engine:has(.toggle-btn.active) { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
 .au-engine:hover:not(:has(.toggle-btn.active)) { border-color: var(--text-2); }
