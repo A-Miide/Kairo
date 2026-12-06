@@ -8585,6 +8585,27 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 
 /* Every native control follows the brand colour, never the system blue. */
 input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter { accent-color: var(--brand); }
+/* A tick box is brand orange with a white check on every system (the native one picks a black check on some). Zero specificity:
+   any control that draws its own box keeps it. */
+:where(input[type="checkbox"]) {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; margin: 0; flex: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.38); border-radius: 4px; background: rgba(255, 255, 255, 0.04);
+  cursor: pointer; vertical-align: middle;
+  transition: background var(--trans), border-color var(--trans);
+}
+:where(input[type="checkbox"]:checked) {
+  background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  border-color: var(--brand);
+}
+:where(input[type="checkbox"]:disabled) { opacity: .5; cursor: default; }
+/* Inside a boxed field (.ts-field) the field's own input rules would stretch and clear it. */
+.ts-field input[type="checkbox"] {
+  flex: none; width: 15px; min-width: 15px; height: 15px; padding: 0; margin-left: auto;
+  border: 1.5px solid rgba(255, 255, 255, 0.38); border-radius: 4px; background-color: rgba(255, 255, 255, 0.04);
+}
+.ts-field input[type="checkbox"]:checked { background-color: var(--brand); border-color: var(--brand); }
+:where(input[type="checkbox"]:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* Output Control: one card per output */
 #output-control-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
