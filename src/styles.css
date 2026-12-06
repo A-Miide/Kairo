@@ -9379,7 +9379,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .svp-btns button, .svp-foot button, .svp-go, .svp-ebtns button { font: 600 11px/1.2 var(--font); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); cursor: pointer; }
 .svp-btns button { flex: 1; }
 .svp-btns button:hover, .svp-foot button:hover, .svp-go:hover, .svp-ebtns button:hover { background: var(--bg-input); }
-.svp-go { flex: none; }
 .svp-skip { flex: none; width: 24px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-md); border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; }
 .svp-skip:hover { background: var(--bg-input); color: var(--text); }
 .svp-plan { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60; max-height: 55vh; overflow: auto; padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45); }
@@ -9392,31 +9391,10 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .svp-foot button { flex: none; padding: 3px 12px; }
 .svp-editor-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.5); }
 .svp-editor { width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 20px 22px 0; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 14px; color: var(--text); overflow: hidden; }
-.svp-etop { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .svp-editor h3 { margin: 0; font-size: 16px; }
-.svp-field { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.svp-help { margin: 8px 0 12px; font-size: 12px; color: var(--text-3); }
-.svp-cols, .svp-erow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 100px 110px 118px 28px 28px 58px; gap: 8px; align-items: center; }
-.svp-cols { padding: 0 0 6px; font-size: 11px; color: var(--text-3); text-transform: none; border-bottom: 1px solid var(--border-md); }
 .svp-rows { flex: 1; min-height: 0; overflow: auto; }
-.svp-erow { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 13px; }
-.svp-erow input, .svp-field input { font: 13px var(--font); padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; width: 100%; box-sizing: border-box; }
-.svp-field input { width: auto; }
-.svp-erow input[type="checkbox"] { width: auto; }
-.svp-ename { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svp-ewhen { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.svp-erow button { flex: none; padding: 4px 0; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); cursor: pointer; }
-.svp-erow button:disabled { opacity: 0.3; cursor: default; }
-.svp-ebtns { display: flex; justify-content: flex-end; gap: 8px; margin: 0 -22px; padding: 12px 22px; border-top: 1px solid var(--border-md); background: var(--bg-card); }
-.svp-ebtns button { flex: none; padding: 7px 16px; }
-.svp-ebtns button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 
-.svp-erow.out .svp-ename, .svp-erow.out .svp-ewhen { opacity: 0.45; }
-.svp-erow.gone { opacity: 0.4; }
-.svp-erow.gone .svp-ename { text-decoration: line-through; }
-.svp-inc { display: flex; align-items: center; }
-.svp-newname { grid-column: auto; min-width: 0; }
-.svp-erow .svp-del { width: auto; padding: 4px 6px; font-size: 11px; color: var(--text-2); }
 .svp-addbtn { flex: none; padding: 6px 12px; font: 600 12px/1.2 var(--font); border-radius: 6px; border: 1px dashed var(--border-md); background: transparent; color: var(--text); cursor: pointer; }
 .svp-addbtn:hover { background: var(--bg-input); }
 
@@ -9424,21 +9402,85 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 #timer-view .svc-header-right { display: flex; align-items: center; gap: 8px; }
 #timer-view .svc-header-right .svc-edit-btn { height: 34px; display: inline-flex; align-items: center; }
 
-.svp-opts { display: grid; gap: 6px; margin: 10px 0 2px; }
-.svp-opts label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text); }
-.svp-opts input { margin-top: 2px; flex: none; }
 
-.svp-clockrow { margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
-.svp-devtime b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; margin-left: 4px; }
-.svp-field label { display: flex; align-items: center; gap: 10px; }
 .svp-field .svp-addbtn { padding: 5px 10px; }
 .svp-startnote { font-size: 12px; color: var(--text-2); }
 .svp-startnote.late { color: var(--red, #ed1c24); }
-.svp-erow .svp-fixed.past { border-color: var(--red, #ed1c24); }
 
-.svp-field { margin-bottom: 8px; }
-.svp-field .svp-devtime { margin-left: auto; font-size: 12px; color: var(--text-3); }
-.svp-opt { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 13px; cursor: pointer; width: fit-content; }
+/* The strip's progress bar starts white and fills green, like the stage monitor's; the last half minute and the
+   overtime prompt get the next segment's button. */
+.svp-bar { background: #fff; }
+.svp-strip.cue { border-color: var(--brand); }
+.svp-cue { margin-top: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brand); }
+.svp-btns button.svp-main { flex: 2; background: var(--brand); border-color: var(--brand); color: #fff; }
+.svp-btns button.svp-main:hover { background: var(--brand-hover); }
+.svp-late { margin-top: 6px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* The order of service editor: the title and the saved order of service on the left, the time now large on the
+   right; one start bar with Start service; rows of in, drag, name, length, worked-out start and a "…" menu. */
+.svp-editor.oos { width: min(820px, 94vw); }
+.oos-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.oos-head h3 { font-size: 22px; font-weight: 600; }
+.oos-now { text-align: right; }
+.oos-now span { display: block; font-size: 12px; color: var(--text-3); }
+.oos-now b { font-size: 30px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.oos-pick { position: relative; margin-top: 10px; }
+.oos-pickbtn { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: 500 14px var(--font); cursor: pointer; }
+.oos-pickbtn:hover { background: var(--bg-input); }
+.oos-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; width: 260px; padding: 6px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.oos-menu[hidden] { display: none; }
+.oos-mrow { display: flex; align-items: center; gap: 4px; border-radius: 6px; }
+.oos-mrow.on { background: var(--brand-dim); }
+.oos-mpick { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 0; background: transparent; color: var(--text); font: 14px var(--font); text-align: left; cursor: pointer; border-radius: 6px; }
+.oos-mpick .svp-svg { color: var(--brand); }
+.oos-mname { width: 100%; font: 14px var(--font); padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); }
+.oos-dots { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+.oos-dots:hover { background: var(--bg-input); color: var(--text); }
+.oos-msub { display: grid; margin: 2px 0 6px 14px; padding-left: 8px; border-left: 1px solid var(--border-md); }
+.oos-msub[hidden] { display: none; }
+.oos-msub button, .oos-mnew { padding: 6px 8px; border: 0; background: transparent; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; border-radius: 6px; }
+.oos-msub button:hover, .oos-mnew:hover { background: var(--bg-input); }
+.oos-msub button:disabled { opacity: 0.4; cursor: default; }
+.oos-msub .oos-danger { color: var(--red, #ed1c24); }
+.oos-msep { height: 1px; margin: 6px 0; background: var(--border-md); }
+.oos-mnew { width: 100%; }
+.oos-startbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px; background: var(--bg-input); font-size: 14px; }
+.oos-startbar label { display: flex; align-items: center; gap: 10px; }
+.oos-startbar input[type="time"] { font: 14px var(--font); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); }
+.oos-dim { color: var(--text-2); }
+.oos-dim.late { color: var(--red, #ed1c24); }
+.oos-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green, #34c759); }
+.oos-startbtn, .oos-endbtn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px; font: 600 14px var(--font); cursor: pointer; }
+.oos-startbtn { border: 1px solid var(--brand); background: var(--brand); color: #fff; }
+.oos-startbtn:hover { background: var(--brand-hover); }
+.oos-endbtn { border: 1px solid var(--border-md); background: transparent; color: var(--text); }
+.oos-endbtn:hover { background: var(--bg-card); }
+.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) 110px 96px 30px; gap: 10px; align-items: center; }
+.oos-cols { margin-top: 16px; padding-bottom: 6px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border-md); }
+.oos-row { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 14px; }
+.oos-row.dragging { opacity: 0.4; }
+.oos-row.out .oos-name, .oos-row.out .svp-len, .oos-row.out .svp-ewhen { opacity: 0.45; }
+.oos-in { display: inline-flex; }
+.oos-grip { color: var(--text-3); cursor: grab; display: inline-flex; }
+.oos-row .oos-name { font: 600 14px var(--font); padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); min-width: 0; }
+.oos-row .oos-name:hover, .oos-row .oos-name:focus { border-color: var(--border-md); background: var(--bg-input); }
+.oos-row .svp-len { font: 14px var(--font); padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; }
+.oos-row .svp-ewhen { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.oos-more { position: relative; }
+.oos-rowmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: grid; min-width: 160px; padding: 6px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.oos-rowmenu[hidden] { display: none; }
+.oos-rowmenu button { padding: 6px 8px; border: 0; background: transparent; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; border-radius: 6px; }
+.oos-rowmenu button:hover { background: var(--bg-input); }
+.oos-rowmenu [data-rowact="delete"] { color: var(--red, #ed1c24); }
+.oos-pintime { font: 13px var(--font); margin: 4px 0; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); }
+.oos-pintime[hidden] { display: none; }
+.oos-addrow { padding: 10px 0 0; }
+.oos-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px -22px 0; padding: 12px 22px; border-top: 1px solid var(--border-md); }
+.oos-foot #oos-end { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.oos-auto { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.oos-footbtns { display: flex; gap: 8px; }
+.oos-footbtns button { padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: 600 13px var(--font); cursor: pointer; }
+.oos-footbtns #svp-save { background: var(--bg-input); }
+.oos-footbtns button:hover { background: var(--bg-input); }
 
 /* Timer cards: black, with the time large in the middle (the name sits small at the bottom). A designed segment (one with
    scenes, the Preservice ones) keeps its thumbnail and the small time chip. */
