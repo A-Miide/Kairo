@@ -8,6 +8,8 @@ node_modules/
 
 # Sensitive config — never commit API keys
 databases/settings.json
+databases/output-links.json
+databases/mcp-key
 
 # Large binary / model files
 databases/bibles/ivf.faiss

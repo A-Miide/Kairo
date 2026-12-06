@@ -428,6 +428,7 @@ pub(crate) mod test_util {
             overlays: crate::overlays::Overlays::open(dir),
             video: crate::video::Video::open(dir, &cfg.ui_dir),
             obs: crate::obs::Obs::new(),
+            links: crate::output_links::Links::open(dir),
             translator: Default::default(),
             meaning: RwLock::new(None),
             log: Default::default(),
