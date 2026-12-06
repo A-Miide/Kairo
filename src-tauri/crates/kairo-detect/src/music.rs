@@ -16,6 +16,17 @@ const ON_SPEECH_MAX: f32 = 0.15;
 const OFF_MUSIC: f32 = 0.3;
 const OFF_SPEECH: f32 = 0.3;
 
+/// Music playing, singing or not (the offline engine's watchdog, kairo-server music.rs): the music score averaged
+/// over the last `MUSIC_FRAMES` frames (about 5 s) is past `MUSIC_ON`. Looser than singing, which also needs speech
+/// low: a loud choir with a lead singer, or a band through a clipping input, keeps the speech score up.
+pub const MUSIC_FRAMES: usize = 11;
+pub const MUSIC_ON: f32 = 0.3;
+
+/// Whether these music scores (the last few seconds, oldest first) say music is playing.
+pub fn music_heard(scores: &std::collections::VecDeque<f32>) -> bool {
+    scores.len() >= MUSIC_FRAMES / 2 && scores.iter().sum::<f32>() / scores.len() as f32 > MUSIC_ON
+}
+
 #[derive(Default)]
 pub struct MusicGate {
     frames: VecDeque<(f32, f32)>,
@@ -75,5 +86,14 @@ mod tests {
         let mut g = MusicGate::default();
         run(&mut g, 0.4, 0.7, 60);
         assert!(!g.singing());
+    }
+
+    #[test]
+    fn music_is_heard_from_a_few_seconds_of_music_score_whatever_the_speech() {
+        let q = |v: &[f32]| v.iter().copied().collect::<std::collections::VecDeque<f32>>();
+        assert!(!music_heard(&q(&[0.9, 0.9])), "two frames are too few to say");
+        assert!(music_heard(&q(&[0.5; 6])));
+        assert!(!music_heard(&q(&[0.1; 11])), "preaching scores music near 0.1 at most");
+        assert!(music_heard(&q(&[0.6, 0.2, 0.5, 0.4, 0.3, 0.5, 0.4, 0.2, 0.6, 0.5, 0.3])));
     }
 }
