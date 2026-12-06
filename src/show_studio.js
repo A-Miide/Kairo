@@ -1155,6 +1155,7 @@
     for (let i = 0; i < kids.length; i++) {
       const k = kids[i];
       if (k.classList.contains('theme-pick')) {
+        if (typeof k.refresh === 'function') k.refresh();
         const chosen = (k.getAttribute('aria-label') || '').replace(/^Theme:\s*/, '');
         if (chosen) k.appendChild(el('span', 'ss-theme-name', chosen));
         out.push(prop('Theme', k));

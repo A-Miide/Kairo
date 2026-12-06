@@ -1206,7 +1206,13 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     const lbl = document.createElement('span');
     lbl.textContent = label;
     b.append(thumb, lbl);
-    b.addEventListener('click', () => { onPick(id); paint(); window.KairoService.closePopover(); });
+    b.addEventListener('click', () => {
+      onPick(id);
+      // The same output's picker can be on the page twice (Settings → Outputs and the Screens inspector, which borrows it).
+      document.querySelectorAll('.theme-pick').forEach(t => t.refresh && t.refresh());
+      paint();
+      window.KairoService.closePopover();
+    });
     return b;
   };
   trigger.addEventListener('click', () => {
