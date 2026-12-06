@@ -1133,7 +1133,7 @@ impl Songs {
                 }
             };
             let run = self.anywhere_run.map_or(0, |r| r.2);
-            let k = norm_title(&title);
+            let k = song_key(&title);
             let fresh = !self.offered_at.get(&k).is_some_and(|at| now.saturating_sub(*at) < OFFER_AGAIN_MS);
             if out.offers.is_empty() && run >= SINGING_ANYWHERE_RUN && fresh {
                 self.offered_at.insert(k, now);
