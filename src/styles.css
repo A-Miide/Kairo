@@ -2534,6 +2534,9 @@ input.svc-item-title {
 /* Context-menu additions — destructive actions and submenu rows. */
 .svc-popover-item.danger { color: var(--red); }
 .svc-popover-item.danger:hover { background: var(--red-dim); }
+/* A Theme entry is purple, like the Theme buttons (.svc-card-theme-btn). */
+.svc-popover-item.theme { color: var(--purple); }
+.svc-popover-item.theme:hover { background: rgba(139, 92, 246, 0.16); }
 .svc-popover-item.has-submenu { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 /* Add-output menu (Outputs settings pane) — NDI/Syphon each carry a real
    external requirement (a separate runtime install, a single-platform

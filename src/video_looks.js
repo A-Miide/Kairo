@@ -302,7 +302,7 @@
       item('Rename', () => { closeMenu(); renaming = look.id; render(); const i = modal.querySelector('.vd-card-input'); if (i) { i.focus(); i.select(); } });
       item('Update from current', () => { closeMenu(); updateFromCurrent(look.id); });
       item('Duplicate', () => { closeMenu(); duplicate(look.id); });
-      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor));
+      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor), 'is-theme');
       menu.appendChild(el('div', 'vd-lk-sep'));
       item('Delete', () => { closeMenu(); remove(look.id); }, 'is-danger');
       modal.querySelector('.modal-content').appendChild(menu);

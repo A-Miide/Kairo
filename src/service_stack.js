@@ -498,7 +498,7 @@ function slideCard(item, s, i, prev) {
         // one theme for the whole item.
         const many = hasSlideThemes(item) && selectedSlideIndices.size > 1 && selectedSlideIndices.has(i);
         const idx = many ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
-        return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
+        return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', theme: true, onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
       })(),
     ]);
     if (s.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);

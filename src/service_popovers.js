@@ -147,6 +147,7 @@ function buildContextMenu(pop, sections, topSections) {
       const b = document.createElement('button');
       b.className = 'svc-popover-item'
         + (mi.danger ? ' danger' : '')
+        + (mi.theme ? ' theme' : '') // purple, like the Theme buttons
         + (mi.submenu ? ' has-submenu' : '')
         + (mi.selected ? ' active' : ''); // e.g. Fit Mode's current value — marked, still clickable
       b.textContent = mi.label;
@@ -178,7 +179,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
     [
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
-      { label: 'Change Theme', onClick: () => openThemePopover(anchorEl, item) },
+      { label: 'Change Theme', theme: true, onClick: () => openThemePopover(anchorEl, item) },
       ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchorEl, item) }] : []),
       ...(onOlderTheme(item) ? [{ label: 'Update to the current theme', onClick: () => updateToCurrentTheme(item) }] : []),
       { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
