@@ -353,6 +353,19 @@ function searchHymns(query) {
     ].join(' ').toLowerCase().replace(/[^a-z0-9\s]/g, '');
     return hay.includes(q);
   });
+  // Words remembered from different lines ("zion king kadosh": "you ancient Zion's king" is one line, "Kadosh" another) find
+  // the song that holds every one of them, anywhere in its title or words; a typed word may be the start of a sung one
+  // ("zion" for "Zion's"). One remembers a few words of a song, not its title (owner, 29 Nov 2026).
+  const typed = q.split(/\s+/).filter(w => w.length >= 2);
+  if (typed.length >= 3) {
+    const have = new Set(exact.map(h => h.id));
+    const holds = pool.filter(h => {
+      if (have.has(h.id)) return false;
+      const words = [h.title, h.author, ...h.blocks.flatMap(b => b.lines || [])].join(' ').toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/);
+      return typed.every(t => words.some(w => w.startsWith(t)));
+    });
+    exact.push(...holds);
+  }
   // The exact matches come first, in the pool's order; a search with few of them is filled with the songs it resembles.
   if (q.length < 4) return exact;
   const index = fuzzyIndex(pool);
