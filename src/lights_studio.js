@@ -21,7 +21,7 @@
   const groupLabel = (name) => name || 'Lights';   // lights in no group are listed under "Lights"
 
   let lookFilter = '';
-  let controlOpen = null; // which control panel is showing over the workspace: faders, chases, follow, pulse, desk
+  let controlOpen = null; // which control panel is showing over the workspace: faders, chases, follow, words
   let addOpen = false; // the Add lights panel (scan the network) is showing over the workspace
   let lookId = null;
   let sel = new Set();     // ids of the picked lights
@@ -144,12 +144,13 @@
     cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => { f.group = name; });
     save(); closeMenu(); render();
   }
-  // Renaming keeps Follow the screen and Pulse with the music pointed at the same lights.
+  // Renaming keeps Follow the screen pointed at the same lights.
   function renameGroup(from, to) {
     to = to.trim();
     if (!to || to === from) return;
     cfg().fixtures.forEach(f => { if (groupOf(f) === from) f.group = to; });
-    ['follow', 'pulse'].forEach(k => { const o = cfg()[k]; if (o && Array.isArray(o.groups)) o.groups = [...new Set(o.groups.map(g => (g === from ? to : g)))]; });
+    const fo = cfg().follow;
+    if (fo && Array.isArray(fo.groups)) fo.groups = [...new Set(fo.groups.map(g => (g === from ? to : g)))];
     if (closedGroups.delete(from)) closedGroups.add(to);
     save(); closeMenu(); render();
   }
@@ -259,9 +260,6 @@
     ['faders', 'MIDI faders', 'Move a slider on your controller to set a look or a light.', () => (cfg().faders || []).length],
     ['chases', 'Chases', 'Go through looks one after another.', () => (cfg().chases || []).length],
     ['follow', 'Follow the screen', 'Lights take the colour of the slide on screen.', () => ((cfg().follow || {}).groups || []).length],
-    ['pulse', 'Pulse with the music', 'Lights breathe with the sound coming in.', () => ((cfg().pulse || {}).groups || []).length],
-    ['desk', 'Learn from my desk', 'Save what a lighting desk is showing as a look.', () => 0],
-    ['words', 'Send slide words', 'Each slide’s words go out as plain text.', () => ((cfg().slideText || {}).enabled ? 1 : 0)],
   ];
   function controlsList() {
     const box = el('div', 'ls-lights');
@@ -1015,7 +1013,9 @@
       inner.appendChild(none);
     }
     // The stage fills the middle; the live dock floats over its bottom, like Theme Studio's tools.
-    if (!cfg().enabled) inner.prepend(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
+    const away = remoteBar();
+    if (away) inner.prepend(away);
+    else if (!cfg().enabled) inner.prepend(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
     center.append(inner, liveStrip());
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
     else body.append(looksColumn(), center, props);
@@ -1026,11 +1026,29 @@
     else if (addOpen) { panel.appendChild(addPanel()); const m = panel.querySelector('.ls-modal-card'); if (m) m.scrollTop = scrolled; }
   }
 
+  // Linked PCs (link/live.rs): where the lights run when another PC is involved. On the director, what is pressed
+  // here goes to the PC that runs them and the live look shown is that PC's; on that PC, a line says so.
+  function remoteBar() {
+    const r = L().status().remote;
+    if (!r) return null;
+    const bar = el('div', 'ls-remote');
+    if (r.runsFor) {
+      bar.append(el('span', '', `This PC runs the lights for ${r.runsFor}. Its cues play here, and you can change them by hand.`));
+    } else if ('state' in r) {
+      const st = r.state;
+      const now = !st ? '' : st.blackout ? ' Now: blackout.' : st.look ? ` Now: ${st.look}.` : '';
+      bar.append(el('span', '', `Lights run on ${r.runsOn}. What you press here goes there.${now}`));
+    } else {
+      bar.append(el('span', '', `${r.runsOn} runs the lights. You can make and try looks here with Send lighting off.`));
+    }
+    return bar;
+  }
+
   // The live look, blackout and master follow the lights. Only a change to those redraws, and not while a slider or
-  // a Flash button is held (it redraws when let go). Follow and pulse updates change nothing drawn here.
+  // a Flash button is held (it redraws when let go). Follow updates change nothing drawn here.
   let shown = '';
   let sliding = false;
-  const statusKey = () => { const st = L().status(); return JSON.stringify([st.scene, st.blackout, st.master]); };
+  const statusKey = () => { const st = L().status(); return JSON.stringify([st.scene, st.blackout, st.master, st.remote]); };
   function onStatus() {
     if (!overlay || busy || sliding || holding) return;
     const k = statusKey();
@@ -1052,7 +1070,10 @@
   function open(view) {
     if (overlay) { if (view === 'add') openAdd(); return; }
     addOpen = false; busy = false; sliding = false; holding = false;
-    if (view === 'add' || !cfg().fixtures.length) window.KairoLightsSetup.rescan(), addOpen = true;
+    if (view === 'faders') controlOpen = 'faders';
+    // No lights here opens the scan, unless another linked PC runs them (its lights aren't here to find).
+    const elsewhere = !!(L().status().remote || {}).runsOn;
+    if (view === 'add' || (!cfg().fixtures.length && !elsewhere)) window.KairoLightsSetup.rescan(), addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -1260,6 +1281,7 @@
     .ls-seg-btn { padding: 7px var(--space-3); background: none; border: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
     .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
     .ls-seg-btn.on { background: var(--brand); color: #fff; }
+    .ls-remote { flex: none; align-self: center; display: flex; align-items: center; gap: 14px; margin: 0; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--brand); font-size: var(--fs-xs); color: var(--text); }
     .ls-off { flex: none; align-self: center; margin: 0; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border-md); font-size: var(--fs-xs); color: var(--notice); }
     @media (max-width: 1100px) {
       .ls-body { grid-template-columns: 220px minmax(0, 1fr) 290px; }
@@ -1271,6 +1293,9 @@
     }
   `;
   document.head.appendChild(style);
+
+  // Settings → MIDI → Lighting faders.
+  document.getElementById('midi-faders-open')?.addEventListener('click', () => open('faders'));
 
   window.KairoLightsStudio = { open, close: close$, render, onStatus };
 })();

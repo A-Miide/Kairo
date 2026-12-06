@@ -158,7 +158,7 @@ function flashCardError(seg, msg) {
 function stageSegment(seg, anchorEl) {
   const dir = window.KairoVideoDirector;
   if (!dir || !dir.stageTimer || !dir.isShown() || seg.status === 'live') return false;
-  if (!dir.layoutAllows('timer', 'pvw')) { flashCardError(seg, 'Not in this Layout'); return true; }
+  if (!dir.layoutAllows('timer', 'pvw')) { flashCardError(seg, 'Not in this Look'); return true; }
   const p = seg.trigger?.params || {};
   const hasTarget = p.mode === 'duration' ? Number(p.durationSec) > 0 : !!p.endAtTime;
   if (!hasTarget) { openSegmentTimePopover(anchorEl, seg, { autoStart: true, stage: true }); return true; }
@@ -176,8 +176,8 @@ async function toggleSegment(seg, anchorEl) {
       if (!r.ok) flashCardError(seg, 'Could not stop');
       return;
     }
-    // A Layout with no place for a countdown (a lower third) shows none, so none is started.
-    if (window.KairoVideoDirector?.isShown?.() && !window.KairoVideoDirector.layoutAllows('timer', 'pgm')) { flashCardError(seg, 'Not in this Layout'); return; }
+    // A Look with no place for a countdown (a lower third) shows none, so none is started.
+    if (window.KairoVideoDirector?.isShown?.() && !window.KairoVideoDirector.layoutAllows('timer', 'pgm')) { flashCardError(seg, 'Not in this Look'); return; }
     if (window.KairoVideoDirector?.isShown?.()) window.KairoVideoDirector.ensureLayer('timer');   // clicking turns the layer on
     const p = seg.trigger?.params || {};
     const hasTarget = p.mode === 'duration' ? Number(p.durationSec) > 0 : !!p.endAtTime;

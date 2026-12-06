@@ -1,5 +1,5 @@
 // KAIRO — the Lights workspace's panels: Add lights (scan the network, add by hand, output and addresses) and the
-// Controls (MIDI faders, chases, follow the screen, pulse, learn from a desk, slide words). Drawn inside the
+// Controls (MIDI faders, chases, follow the screen). Drawn inside the
 // Lights workspace (lights_studio.js). The server does the work that must be right (a free address for each light,
 // checking every change); this page asks and shows. Rules that need no page are in lights_setup_logic.js.
 'use strict';
@@ -399,40 +399,6 @@
     return wrap;
   }
 
-  // ── Pulse with the music ──
-  function pulseBlock() {
-    const wrap = el('div', 'lsu-rows');
-    wrap.appendChild(heading('Pulse with the music'));
-    wrap.appendChild(hint('Ticked groups breathe with the sound coming in. They never go fully dark.'));
-    const groups = Logic.groupsOf(cfg());
-    if (!groups.length) { wrap.appendChild(hint('Add lights first.')); return wrap; }
-    const pulse = () => (cfg().pulse = Logic.pulseOf(cfg()));
-    const row = el('div', 'lsu-row');
-    groups.forEach(g => {
-      const label = el('label', 'lsu-loop');
-      const box = el('input'); box.type = 'checkbox'; box.checked = Logic.pulsesGroup(cfg(), g.id);
-      box.setAttribute('aria-label', `${g.label} pulses with the music`);
-      box.addEventListener('change', () => { const p = pulse(); p.groups = Logic.toggleGroup(p.groups, g.id, box.checked); keep(); });
-      label.append(box, document.createTextNode(' ' + g.label));
-      row.appendChild(label);
-    });
-    wrap.appendChild(row);
-    const range = el('div', 'lsu-row');
-    const field = (key, label) => {
-      const i = el('input', 'setting-input lsu-secs'); i.type = 'number'; i.min = '10'; i.max = '100'; i.step = '5'; i.value = Logic.pulseOf(cfg())[key];
-      i.setAttribute('aria-label', `${label} brightness, percent`);
-      i.addEventListener('change', () => { pulse()[key] = Logic.percent(i.value); keep(); });
-      return [el('span', 'lsu-meta lsu-unit', label), i, el('span', 'lsu-meta lsu-unit', '%')];
-    };
-    const songs = el('label', 'lsu-loop');
-    const sb = el('input'); sb.type = 'checkbox'; sb.checked = Logic.pulseOf(cfg()).songsOnly;
-    sb.addEventListener('change', () => { pulse().songsOnly = sb.checked; keep(); });
-    songs.append(sb, document.createTextNode(' Only while there is singing'));
-    range.append(...field('floor', 'Dimmest'), ...field('ceiling', 'Brightest'), songs);
-    wrap.appendChild(range);
-    return wrap;
-  }
-
   // ── Physical sliders ──
   const learn = (target) => L().api('/fader/learn', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
   const clearFader = (target) => L().api('/fader/clear', target).then(r => { if (r.ok) L().adopt(r.data); else message = r.data.message || 'That didn’t work.'; redraw(); });
@@ -457,47 +423,8 @@
     return wrap;
   }
 
-  // ── Learn from my desk ──
-  let deskName = '';
-  let captured = null;        // { id, name }: the look just saved from the desk, drawn on the stage below
-  let capturing = false;
-
-  async function capture() {
-    capturing = true; message = ''; redraw();
-    const r = await L().api('/capture', { name: deskName });
-    capturing = false;
-    if (r.ok) {
-      L().adopt(r.data);
-      captured = { id: r.data.scene.id, name: r.data.scene.name };
-      deskName = '';
-      await L().go(captured.id, { fade: 0 });
-    } else message = r.data.message || 'Nothing was saved.';
-    redraw();
-  }
-
-  function deskBlock() {
-    const wrap = el('div', 'lsu-rows');
-    wrap.appendChild(heading('Learn from my desk'));
-    const why = Logic.deskLine(cfg());
-    if (why) { wrap.appendChild(hint(why)); return wrap; }
-    wrap.appendChild(hint('Set your desk to the look you want, name it, then Capture.'));
-    const name = el('input', 'setting-input');
-    name.type = 'text'; name.maxLength = 40; name.placeholder = 'Name of the look'; name.value = deskName; name.setAttribute('aria-label', 'Name of the look');
-    name.addEventListener('input', () => { deskName = name.value; go.disabled = !deskName.trim() || capturing; });
-    const go = button(capturing ? 'Listening…' : 'Capture', 'secondary', capture);
-    go.disabled = !deskName.trim() || capturing;
-    const row = el('div', 'lsu-row');
-    row.append(name, go);
-    wrap.appendChild(row);
-    if (captured && cfg().scenes.some(s => s.id === captured.id)) {
-      wrap.appendChild(hint(`Saved “${captured.name}”. This is how it looks on your stage:`, 'lsu-ok'));
-      wrap.appendChild(stage((f) => Logic.preview(cfg(), captured.id, f.id, false, L().status().gains)));
-    }
-    return wrap;
-  }
-
   // One control on its own, for the Lights workspace's Controls section. Its heading is the panel's title.
-  const CONTROL_BLOCKS = { faders: slidersBlock, chases: chasesBlock, follow: followBlock, pulse: pulseBlock, desk: deskBlock, words: slideTextBlock };
+  const CONTROL_BLOCKS = { faders: slidersBlock, chases: chasesBlock, follow: followBlock };
   function controlView(kind, again) {
     redraw = again;
     const root = el('div', 'lsu-add');
@@ -544,28 +471,6 @@
       d.appendChild(hint('Change these only to match what is set on the light.'));
     }
     return d;
-  }
-
-  // The words of each slide, sent out as plain text when it goes up (only while the lights are on).
-  function slideTextBlock() {
-    const wrap = el('div', 'lsu-rows');
-    wrap.appendChild(heading('Send slide words'));
-    wrap.appendChild(hint('Each slide’s words go out as plain text while the lights are on.'));
-    const t = () => (cfg().slideText = Logic.slideTextOf(cfg()));
-    const on = el('label', 'lsu-loop');
-    const box = el('input'); box.type = 'checkbox'; box.checked = Logic.slideTextOf(cfg()).enabled;
-    box.addEventListener('change', () => { t().enabled = box.checked; keep(); });
-    on.append(box, document.createTextNode(' Send the words of each slide'));
-    const row = el('div', 'lsu-row');
-    const addr = el('input', 'setting-input'); addr.value = Logic.slideTextOf(cfg()).address; addr.spellcheck = false; addr.placeholder = '192.168.1.60';
-    addr.setAttribute('aria-label', 'Send slide words to this address');
-    addr.addEventListener('change', () => { t().address = addr.value.trim(); keep(); });
-    const port = el('input', 'setting-input lsu-secs'); port.type = 'number'; port.min = '1'; port.max = '65535'; port.value = Logic.slideTextOf(cfg()).port;
-    port.setAttribute('aria-label', 'Send slide words to this port');
-    port.addEventListener('change', () => { t().port = Logic.port(port.value); keep(); });
-    row.append(el('span', 'lsu-meta lsu-unit', 'Address'), addr, el('span', 'lsu-meta lsu-unit', 'Port'), port);
-    wrap.append(on, row);
-    return wrap;
   }
 
   const style = document.createElement('style');

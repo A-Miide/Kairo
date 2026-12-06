@@ -29,6 +29,9 @@
     const mk = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html) d.innerHTML = html; return d; };
     const field = (g) => { const f = mk('so-field'); const l = g.querySelector('.setting-label'); if (l) f.append(l); [...g.querySelectorAll('.audio-out-row, .setting-hint')].forEach((x) => f.append(x)); return f; };
     const video = mk('so-sub'); const vh = mk('so-head', '<div class="so-title">Video</div>'); if (test) vh.append(test); video.append(vh);
+    // Under the Video heading the labels need no "Video" of their own.
+    const ol = gOn.querySelector('.setting-label'); if (ol) ol.textContent = 'Output';
+    const vl = gVol.querySelector('.setting-label'); if (vl) vl.textContent = 'Volume';
     const vg = mk('so-grid'); vg.append(field(gOn), field(gVol)); video.append(vg);
     const music = mk('so-sub'); const mh = mk('so-head', '<div class="so-title">Background music</div>');
     const add = gMu.querySelector('button.modal-btn'); if (add) mh.append(add); music.append(mh);
@@ -40,7 +43,6 @@
     const pick = (t) => rowsM.find((r) => r.querySelector('span')?.textContent.trim() === t);
     ['After a track', 'Fade (seconds)', 'Play on', 'Lower under video', 'Start when Kairo opens'].forEach((t) => { const r = pick(t); if (r) { if (t === 'Play on') r.querySelector('span').textContent = 'Output'; mg.append(r); } });
     box.append(mg); music.append(box);
-    const ol = gOn.querySelector('.setting-label'); if (ol) ol.textContent = 'Output';
     host.innerHTML = ''; host.append(video, music);
     if (typeof initCustomSelects === 'function') initCustomSelects();
   }
@@ -88,6 +90,10 @@
   hint('#lang-more-versions'.replace('#lang-more-versions', '#lang-screen-section .setting-hint'), 'Shown on screen and used to match verses. ');
   hint('#second-lang-hint', 'Show a second language on screen.');
   const src = document.querySelector('.lang-sources'); if (src) src.open = false;
+  // "What this gives you" sits beside the first choice, which it describes, instead of under everything.
+  const gives = document.querySelector('.lang-layout > .lang-preview');
+  const first = document.querySelector('.lang-chain > .settings-section');
+  if (gives && first) first.after(gives);
 
   // Outputs: every output is its own card with its settings and what it shows; the routing diagram is one button away.
   (function outputsStack() {
@@ -137,43 +143,78 @@
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(open)); } catch { /* the cards still work */ } };
     const base = () => (typeof SERVER !== 'undefined' ? SERVER : '');
     const chev = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-    // A picture of the output: its theme, in the shape of its screen. Fit shows the whole design with bands,
-    // Fill crops it, exactly as the screen will.
-    const MAXW = 224, MAXH = 140;
-    const keyOf = (o) => { const r = monitorResolution(o); return [(typeof outputThemeMap === 'function' ? outputThemeMap()[o.id] : ''), r.w + 'x' + r.h, outputFitMap()[o.id]].join('|'); };
+    // A live picture of the output, in the shape of its screen: the real page, scaled down, minus video.
+    const MAXW = 314, MAXH = 196;
+    const lookIdOf = (o) => (o.monitor ? (settings.monitorLooks || {})[o.id] : (typeof outputThemeMap === 'function' ? outputThemeMap()[o.id] : '')) || '';
+    // An OBS link shows another output's page, so its picture is that output's.
+    const shownOf = (o) => {
+      if (o.type !== 'obs') return o;
+      const ds = typeof displayOutputs === 'function' ? displayOutputs() : [];
+      return ds.find((d) => d.id === settings.obsLinkOutput) || ds.find((d) => d.id === PRIMARY_DISPLAY) || ds[0] || o;
+    };
+    const keyOf = (o) => { const t = shownOf(o), r = monitorResolution(t); return [t.id, lookIdOf(t), r.w + 'x' + r.h, outputFitMap()[t.id]].join('|'); };
     const paintPreview = (card) => {
       const box = card.querySelector(':scope > .out-preview');
       const o = (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : []).find((x) => x.id === card.dataset.outputId);
       if (!box || !o) return;
-      const { w, h } = monitorResolution(o);
-      const look = looks.find((l) => l.id === outputThemeMap()[o.id]) || looks[0];
+      const shown = shownOf(o);
+      const { w, h } = monitorResolution(shown);
       const r = w / h;
       const bw = r >= MAXW / MAXH ? MAXW : Math.round(MAXH * r);
       const bh = Math.round(bw / r);
-      const cover = outputFitMap()[o.id] === 'cover';
-      const sw = cover ? Math.max(bw, bh * 16 / 9) : Math.min(bw, bh * 16 / 9);
       box.dataset.key = keyOf(o);
+      // Identify sits under the picture of the screen it numbers.
+      const identify = box.querySelector('.out-identify') || [...card.querySelectorAll(':scope > button.modal-btn')].find((b) => /identify/i.test(b.textContent));
+      // Theme and Identify sit together under the picture; both are kept across repaints.
+      let actions = box.querySelector(':scope > .out-actions');
+      if (!actions) {
+        actions = document.createElement('div');
+        actions.className = 'out-actions';
+        const row = card.querySelector(':scope > .outputs-theme-row');
+        const pick = row && row.querySelector(':scope > .theme-pick');
+        if (pick) { actions.append(pick); row.classList.add('theme-moved'); }
+      }
       box.textContent = '';
       const shot = document.createElement('div');
       shot.className = 'out-shot';
       shot.style.cssText = 'width:' + bw + 'px;height:' + bh + 'px';
-      const stage = document.createElement('div');
-      stage.style.cssText = 'position:absolute;left:50%;top:50%;width:' + sw + 'px;height:' + (sw * 9 / 16) + 'px;transform:translate(-50%,-50%);overflow:hidden';
-      const inner = document.createElement('div');
-      inner.style.cssText = 'position:absolute;left:0;top:0;width:' + DESIGN_W + 'px;height:' + DESIGN_H + 'px;transform:scale(' + (sw / DESIGN_W) + ');transform-origin:top left';
-      stage.appendChild(inner);
-      shot.appendChild(stage);
-      if (look) paintLookLayers(inner, look, {}, { verseText: 'For God so loved the world', referenceText: 'John 3:16', translatedText: '' }, { still: true });
-      if (inner.classList.contains('is-alpha')) shot.classList.add('is-alpha');
+      // A still picture of this output's real page: it is loaded once off to the side, given a moment to
+      // draw, copied as it stands (no scripts, no video) and thrown away, so nothing keeps running here.
+      const fs = Math.min(bw / w, bh / h);
+      const still = document.createElement('iframe');
+      still.title = o.name;
+      still.setAttribute('tabindex', '-1');
+      still.setAttribute('sandbox', '');
+      still.style.cssText = 'position:absolute;left:0;top:0;border:0;visibility:hidden;width:' + w + 'px;height:' + h + 'px;transform:scale(' + fs + ');transform-origin:top left;pointer-events:none';
+      shot.appendChild(still);
+      const live = document.createElement('iframe');
+      live.setAttribute('tabindex', '-1');
+      live.style.cssText = 'position:fixed;left:-99999px;top:0;border:0;width:' + w + 'px;height:' + h + 'px';
+      live.src = '/display.html?output=' + encodeURIComponent(monitorPageKey(shown)) + '&monitor=1&novideo=1';
+      live.addEventListener('load', () => setTimeout(() => {
+        try {
+          const root = live.contentDocument.documentElement.cloneNode(true);
+          root.querySelectorAll('script,video,iframe').forEach((n) => n.remove());
+          const base = document.createElement('base');
+          base.href = location.origin + '/';
+          root.querySelector('head').prepend(base);
+          still.srcdoc = '<!doctype html>' + root.outerHTML;
+          still.style.visibility = '';
+        } catch { /* the picture stays blank; the settings still work */ }
+        live.remove();
+      }, 3000));
+      document.body.appendChild(live);
       const cap = document.createElement('div');
       cap.className = 'out-shot-cap';
       cap.textContent = w + ' × ' + h;
+      if (identify) { identify.classList.add('out-identify'); identify.style.marginBottom = ''; actions.append(identify); }
       box.append(shot, cap);
+      if (actions.childElementCount) box.append(actions);
     };
     const previewFor = (card) => {
-      if (card.dataset.type === 'obs' || card.querySelector(':scope > .out-preview')) return;
+      if (card.querySelector(':scope > .out-preview')) return;
       const o = (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : []).find((x) => x.id === card.dataset.outputId);
-      if (!o || o.monitor || typeof paintLookLayers !== 'function') return;
+      if (!o || typeof monitorPageKey !== 'function') return;
       const box = document.createElement('div');
       box.className = 'out-preview';
       box.setAttribute('aria-hidden', 'true');
@@ -190,7 +231,15 @@
       card.classList.toggle('is-collapsed', !on);
       const head = card.querySelector(':scope > .outputs-detail-header');
       head?.setAttribute('aria-expanded', String(on));
-      if (on) previewFor(card); else card.querySelector(':scope > .out-preview')?.remove();
+      const box = card.querySelector(':scope > .out-preview');
+      if (on) previewFor(card);
+      else if (box) {
+        // Hand Theme and Identify back to the card before the picture goes.
+        const id = box.querySelector('.out-identify'); if (id) card.append(id);
+        const pick = box.querySelector('.out-actions > .theme-pick'), row = card.querySelector(':scope > .outputs-theme-row');
+        if (pick && row) { row.append(pick); row.classList.remove('theme-moved'); }
+        box.remove();
+      }
     };
     const decorate = () => {
       const cards = [...det.querySelectorAll(':scope > .out-card')];

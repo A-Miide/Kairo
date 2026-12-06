@@ -169,6 +169,7 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     let gen = link.inner.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     lock(&link.inner.conns).insert(peer.clone(), Conn { tx: ftx, gen });
     lock(&link.inner.sent_live).remove(&peer);
+    lock(&link.inner.sent_state).clear();
     let mut sealer = Sealer::new(key.clone(), me);
     let writer = tokio::spawn(async move {
         let mut tick = tokio::time::interval(PING_EVERY);
@@ -186,6 +187,8 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     link.send(&peer, "hello", json!({ "role": link.role().word(), "name": link.name() }));
     link.send_policy(&peer);
     link.log("info", format!("Connected to {peer_name}."));
+    // A PC that runs the lights is back: the cues go there again.
+    link.announce_lights();
     let mut opener = Opener::new(key, me.other());
     loop {
         match tokio::time::timeout(IDLE, rx.recv()).await {
@@ -212,6 +215,7 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     writer.abort();
     lock(&link.inner.inflight).clear();
     link.log("info", format!("{peer_name} is not connected. This PC carries on alone."));
+    super::live::on_drop(&link, &peer, &peer_name);
 }
 
 /// One frame from the other PC. False ends the connection.
@@ -261,6 +265,8 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
         "policy" => super::sync::on_policy(link, d),
         "copy" => super::sync::on_copy(app, d).await,
         "ack" => super::sync::on_ack(link, d),
+        "cue" => super::live::on_cue(app, d).await,
+        "state" => super::live::on_state(link, peer, d),
         "nack" => super::sync::on_nack(link, d),
         "status" => {
             if !link.paused() {

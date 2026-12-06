@@ -27,14 +27,13 @@ pub struct AudioStats {
 
 pub static STATS: std::sync::LazyLock<AudioStats> = std::sync::LazyLock::new(AudioStats::default);
 
-/// A frame from the app: counted, its level noted.
+/// A frame from the app: counted, its peak noted.
 pub fn note_frame(pcm: &[u8]) {
     let mut peak = 0u64;
     for s in pcm.chunks_exact(2) {
         let v = i16::from_le_bytes([s[0], s[1]]).unsigned_abs() as u64;
         if v > peak { peak = v; }
     }
-    crate::lighting::note_level(peak as f32 / 32768.0);
     STATS.frames_in.fetch_add(1, Relaxed);
     STATS.peak_in.fetch_max(peak, Relaxed);
     if peak == 0 { STATS.zero_frames.fetch_add(1, Relaxed); }

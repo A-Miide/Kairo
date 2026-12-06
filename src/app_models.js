@@ -455,32 +455,6 @@ async function refreshBibleAvailability() {
   if ((notReady || !codes.length) && _bibleAvailTries++ < 12) setTimeout(refreshBibleAvailability, 2500);
 }
 
-async function streamBibleInstall(code, { onProgress, onStep, onComplete } = {}) {
-  let res;
-  try { res = await fetch(`${SERVER}/api/bible-packs/install?lang=${encodeURIComponent(code)}`, { method: 'POST' }); }
-  catch (err) { onComplete?.(false, err.message); return; }
-  if (!res.ok || !res.body) { onComplete?.(false, `HTTP ${res.status}`); return; }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  let finished = false;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop();
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      let evt; try { evt = JSON.parse(line); } catch { continue; }
-      if (evt.phase === 'download' && typeof evt.pct === 'number') onProgress?.(evt.pct);
-      else if (evt.phase === 'verify') onStep?.('verify');
-      else if (evt.phase === 'complete') { finished = true; onComplete?.(!!evt.ok, evt.error); }
-    }
-  }
-  if (!finished) onComplete?.(false, 'The download stopped.');
-}
-
 // ── Inline "you need this translation pack" upsell ─────────────────────
 // Point-of-use counterpart to the Settings row above — same backend
 // (/api/translate-model/status + /install), heavier .osp-family styling

@@ -2,8 +2,8 @@
 // screens, calls its lights look, and the order of service can name it. Rules are in clip_grid_logic.js; the plan is
 // docs/CLIP_GRID_AND_LED_SCREENS.md.
 //
-// The grid starts as the Director's saved Layouts, one column each. Until "Use these as my Layouts" is on, the Layouts
-// are untouched and only columns that came from a Layout can put layers on the screens.
+// The grid starts as the Director's saved Looks, one column each. Until "Use these as my Looks" is on, the Looks
+// are untouched and only columns that came from a Look can put layers on the screens.
 'use strict';
 (function () {
   const G = window.KairoClipGridLogic;
@@ -40,7 +40,7 @@
   }
   function setGrid(next) { grid = next; persist(); render(); }
 
-  // Turning it on: every Layout already saved becomes a column first, so none is lost, then the Layouts follow the grid.
+  // Turning it on: every Look already saved becomes a column first, so none is lost, then the Looks follow the grid.
   function useAsLayouts(on) {
     settings.clipGridOn = on;
     if (on) { grid = G.addNewLayouts(grid, settings.directorLooks); settings.directorLooks = G.mirrorLayouts(grid); settings.clipGrid = grid; window.KairoVideoDirector?.reloadLayouts(); saveSettingsPatch({ clipGridOn: true, clipGrid: grid, directorLooks: settings.directorLooks }); }
@@ -48,7 +48,7 @@
     render();
   }
 
-  // Firing: layers through the Director's Layout, then the lights look. What cannot happen is said in one line.
+  // Firing: layers through the Director's Look, then the lights look. What cannot happen is said in one line.
   // The clip rows go to every output page; the whole current state is sent each time, so a window that opens later gets it all.
   // Each new video carries the time it started, so the screens of a canvas hold it in step.
   function sendClips(changes) {
@@ -92,7 +92,7 @@
   // A cue's per-screen switches: only a layer that really changes is written, so the settings are not rewritten on every GO.
   // Like turning the layer on or off by hand in Settings → Outputs, the screen keeps it until another cue or the operator changes it.
   function applyScreenLayers(screens, msgs) {
-    const list = S() ? S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null) : [];
+    const list = S() ? S().fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null) : [];
     Object.keys(screens).forEach((id) => {
       const sc = list.find(x => x.id === id);
       if (!sc) { msgs.push('A screen this cue sets is no longer in the room.'); return; }
@@ -101,8 +101,205 @@
       });
     });
   }
+  // ── Looks across the room ──
+  // One list: the Director's Looks (video_looks.js). Here a Look goes to every screen at once; each screen follows it unless its
+  // own row under Looks says otherwise (screens_logic.js). With Director mode on, the Director puts it up too, so its Preview,
+  // camera, overlays and frames stay in step; the room's own rows are applied after, so a screen's exception wins.
+  // A Look made for a camera (it names a video input) is left out while the room has no video input: it would show nothing new.
+  const layouts = () => {
+    const all = window.KairoVideoLooks ? window.KairoVideoLooks.normalize(settings.directorLooks) || [] : [];
+    return sources().length ? all : all.filter(l => !l.videoId);
+  };
+  const liveLayoutId = () => settings.screenLiveLayout || settings.directorLiveLayout || null;
+  // Puts a set of layer changes on every screen in the room: a screen following does what `layers` says (only the layers named),
+  // a screen with its own row under Looks does that instead, a screen that keeps its own is left. `themeId` (undefined: leave
+  // the frames) frames the screens that follow; `overlays` (an array) is the overlays that are up after.
+  function roomApply(id, layers, themeId, overlays) {
+    const map = settings.screenLayouts;
+    const frames = Object.assign({}, settings.outputFrames || {});
+    let framesChanged = false;
+    // Read now, not the tab's copy: a segment or a MIDI note can fire this while the tab is closed.
+    const room = S().fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
+    room.forEach(sc => {
+      const preset = S().presetFor(map, id, sc);
+      if (preset === 'keep') return;
+      const want = preset === 'follow' ? layers : S().layoutLayers(preset);
+      Object.keys(want).forEach(k => { if (typeof want[k] === 'boolean' && sc.shows.layers[k] !== want[k]) setOutputLayer(sc.id, k, want[k]); });
+      if (themeId === undefined || sc.kind === 'stage') return;
+      const frame = preset === 'follow' ? (themeId || null) : null;
+      if ((frames[sc.id] || null) !== frame) { if (frame) frames[sc.id] = frame; else delete frames[sc.id]; framesChanged = true; }
+    });
+    if (framesChanged) { settings.outputFrames = frames; saveSettingsPatch({ outputFrames: frames }); if (typeof applyOutputFrames === 'function') applyOutputFrames(); }
+    if (Array.isArray(overlays) && window.KairoOverlays && window.KairoOverlays.load) {
+      // Not caught per request: the app's request watcher (problems.js) reports a change the server refused.
+      window.KairoOverlays.load().then(items => items.forEach(o => {
+        const want = overlays.includes(o.id);
+        if (!!o.live !== want) fetch(`${SERVER}/api/overlays/${o.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ live: want }) });
+      })).catch(kairoLogFailure('show-overlays-failed'));
+    }
+  }
+  function useLayout(l) {
+    if (!l) return;
+    const d = window.KairoVideoDirector;
+    const director = !!(d && d.isShown && d.isShown());
+    if (director) { firing = true; try { d.useLayout(l.id); } finally { firing = false; } }
+    roomApply(l.id, l.layers, l.themeId || null, director ? undefined : l.overlays);
+    settings.screenLiveLayout = l.id;
+    saveSettingsPatch({ screenLiveLayout: l.id });
+    readRoom(); render();
+  }
+  function setScreenPreset(sc, layoutId, preset) {
+    const next = S().withPreset(settings.screenLayouts, layoutId, sc, preset);
+    settings.screenLayouts = next;
+    saveSettingsPatch({ screenLayouts: next });
+    render();
+  }
+
+  // ── Looks (a modal, as the reference's looks window): a row per look, a column per screen, each cell a sketch of what
+  // that screen shows in that look and the choice that sets it. Clicking a look's name puts it on every screen.
+  let looksModal = null;
+  const LOOK_KEYS = [['bible', 'Scripture'], ['slide', 'Slides and songs'], ['media', 'Media'], ['timer', 'Timer'], ['video', 'Camera']];
+  const themeName = (id) => { const t = id && typeof looks !== 'undefined' && Array.isArray(looks) ? looks.find(x => x.id === id) : null; return t ? t.name : ''; };
+  function layerDots(layers) {
+    const d = el('div', 'ss-lk-dots');
+    // The same colours as the layer buttons on the home screen (ROUTE_COLORS, output_routing.js): a filled box = that layer is on.
+    LOOK_KEYS.forEach(([k, n]) => {
+      const on = !!(layers && layers[k]);
+      const i = el('i', on ? 'on' : '');
+      const c = typeof ROUTE_COLORS !== 'undefined' ? ROUTE_COLORS[k] : '';
+      if (c) i.style.setProperty('--layer-c', c);
+      i.title = `${n}: ${on ? 'on' : 'off'}`;
+      d.appendChild(i);
+    });
+    return d;
+  }
+  function lookSketch(layers, l) {
+    const sk = el('div', 'ss-sk' + (layers ? '' : ' keep'));
+    if (!layers) { sk.appendChild(el('span', 'ss-sk-note', 'Stays as it is')); return sk; }
+    if (layers.media) sk.appendChild(el('div', 'ss-sk-media'));
+    if (layers.media && (layers.bible || layers.slide)) sk.appendChild(el('div', 'ss-sk-box'));
+    if (layers.video && l && l.videoId) sk.appendChild(el('span', 'ss-sk-cam', 'Camera'));
+    if (layers.bible || layers.slide) { const w = el('div', 'ss-sk-words'); w.append(el('i'), el('i')); sk.appendChild(w); }
+    if (layers.timer) sk.appendChild(el('span', 'ss-sk-timer', '0:00'));
+    if (!sk.childElementCount) sk.appendChild(el('span', 'ss-sk-note', 'Nothing'));
+    return sk;
+  }
+  // The saved Looks, edited here as the Director's editor does (one list, settings.directorLooks). While the cues are the
+  // looks, the cues are the list: edit them under Cues and this window only shows them.
+  const savedLooks = () => (window.KairoVideoLooks.normalize(settings.directorLooks) || []);
+  function saveLooks(list) {
+    settings.directorLooks = list;
+    saveSettingsPatch({ directorLooks: list });
+    window.KairoVideoDirector?.reloadLayouts();
+    readRoom(); render(); looksModal?.draw();
+  }
+  const editLook = (id, change) => saveLooks(savedLooks().map(l => (l.id === id ? Object.assign({}, l, change) : l)));
+  const uniqueLookName = (base) => { const taken = new Set(savedLooks().map(l => l.name.toLowerCase())); let n = base, i = 2; while (taken.has(n.toLowerCase())) n = `${base} ${i++}`; return n; };
+  function addLook(from) {
+    const base = from || { name: 'Look', videoId: null, layers: { bible: true, slide: true, media: true, timer: true, video: false }, overlays: null, themeId: null };
+    const made = window.KairoVideoLooks.normalize([Object.assign({}, base, { id: undefined, name: uniqueLookName(from ? `${from.name} copy` : 'New look') })])[0];
+    lookToName = made.id;   // the new look's name is selected to type over
+    saveLooks(savedLooks().concat(made));
+  }
+  let lookToDelete = null, lookToName = null;
+  let previewLookId = null;   // a look being looked at on the stage (Preview) before it goes live
+  function lookCard(l, liveId) {
+    const on = l.id === liveId, locked = mine();
+    const card = el('section', 'ss-lk-card' + (on ? ' on' : ''));
+    const head = el('div', 'ss-lk-head');
+    const name = el('input', 'setting-input ss-lk-nameinput'); name.type = 'text'; name.value = l.name; name.maxLength = 40; name.disabled = locked;
+    name.setAttribute('aria-label', 'Look name');
+    if (lookToName === l.id) { lookToName = null; setTimeout(() => { name.focus(); name.select(); }, 0); }
+    name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== l.name) editLook(l.id, { name: n }); else name.value = l.name; });
+    const state = on ? el('span', 'ss-lk-live', 'Live') : button('Go live', 'modal-btn primary ss-lk-take', () => { useLayout(l); looksModal?.draw(); }, `Every screen to ${l.name}`);
+    const right = el('div', 'ss-lk-headr');
+    head.append(name, right);
+    card.appendChild(head);
+
+    // What this look turns on: one coloured box per layer, the colours of the layer buttons on the home screen.
+    const chips = el('div', 'ss-lk-chips');
+    LOOK_KEYS.filter(([k]) => k !== 'video' || l.videoId).forEach(([k, n]) => {
+      const onK = !!l.layers[k];
+      const c = el('button', 'ss-lk-chip' + (onK ? ' on' : '')); c.type = 'button'; c.disabled = locked;
+      c.setAttribute('aria-pressed', String(onK)); c.title = `${n}: ${onK ? 'on' : 'off'} in this look`;
+      if (typeof ROUTE_COLORS !== 'undefined' && ROUTE_COLORS[k]) c.style.setProperty('--layer-c', ROUTE_COLORS[k]);
+      c.append(el('i', ''), document.createTextNode(n));
+      c.addEventListener('click', () => editLook(l.id, { layers: Object.assign({}, l.layers, { [k]: !onK }) }));
+      chips.appendChild(c);
+    });
+    const seeIt = on ? null : button('Preview', 'modal-btn secondary ss-lk-take', () => { previewLookId = l.id; stageMode = 'preview'; looksModal?.close(); render(); }, 'See it on the screens before it goes live');
+    right.append(...(seeIt ? [seeIt] : []), state);
+    card.appendChild(chips);
+
+    // How each screen shows in it.
+    const row = el('div', 'ss-lk-screens');
+    screens.forEach(sc => {
+      const preset = S().presetFor(settings.screenLayouts, l.id, sc);
+      const layers = S().layoutLayers(preset, l);
+      const cell = el('div', 'ss-lk-cell');
+      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${sc.name} in ${l.name}`);
+      S().PRESETS.forEach(p => sel.appendChild(new Option(p.id === 'follow' ? `As the look: ${S().layersText(S().layoutLayers('follow', l))}` : p.name, p.id)));
+      sel.value = preset;
+      sel.addEventListener('change', () => { setScreenPreset(sc, l.id, sel.value); looksModal?.draw(); });
+      const foot = el('div', 'ss-lk-foot');
+      foot.append(layerDots(layers), el('span', 'ss-lk-theme', sc.kind === 'stage' ? '' : preset === 'keep' ? 'Its own' : (themeName(l.themeId) || 'Screen’s theme')));
+      cell.append(lookSketch(layers, l), el('b', 'ss-lk-sname', sc.name), foot, sel);
+      row.appendChild(cell);
+    });
+    card.appendChild(row);
+
+    if (!locked) {
+      const acts = el('div', 'ss-lk-acts');
+      acts.append(
+        button('Duplicate', 'ts-field-btn', () => addLook(l), 'Make a copy to change'),
+        button(lookToDelete === l.id ? 'Really delete?' : 'Delete', 'ts-field-btn', () => {
+          if (lookToDelete !== l.id) { lookToDelete = l.id; looksModal?.draw(); return; }
+          lookToDelete = null;
+          if (settings.screenLiveLayout === l.id) { settings.screenLiveLayout = null; saveSettingsPatch({ screenLiveLayout: null }); }
+          saveLooks(savedLooks().filter(x => x.id !== l.id));
+        }),
+      );
+      card.appendChild(acts);
+    }
+    return card;
+  }
+  function looksGrid() {
+    const wrap = el('div', 'ss-lk-list');
+    if (mine()) wrap.appendChild(el('p', 'ts-props-hint', 'Cues are your looks. Change them under Cues; the screens below follow.'));
+    layouts().forEach(l => wrap.appendChild(lookCard(l, liveLayoutId())));
+    if (!layouts().length) wrap.appendChild(el('p', 'ts-props-hint', 'No looks yet. Make one with New look.'));
+    return wrap;
+  }
+  function openLooks() {
+    if (looksModal) return;
+    const prev = document.activeElement;
+    const modal = el('div', 'modal ss-looks-modal');
+    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Looks');
+    const shade = el('div', 'modal-overlay');
+    const box = el('div', 'modal-content ss-looks');
+    const head = el('div', 'modal-header');
+    const x = button('Close', 'modal-btn secondary', () => close());
+    const titles = el('div', 'ss-lk-title');
+    titles.append(el('h2', '', 'Looks'));
+    const add = button('New look', 'modal-btn secondary', () => addLook(), 'A look of your own: pick what it turns on and its theme');
+    add.disabled = mine();
+    const right = el('div', 'ss-lk-headbtns'); right.append(add, x);
+    head.append(titles, right);
+    const body = el('div', 'modal-body ss-lk-body');
+    box.append(head, body);
+    modal.append(shade, box);
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    function close() { modal.remove(); document.removeEventListener('keydown', onKey, true); looksModal = null; if (prev && prev.isConnected) prev.focus({ preventScroll: true }); }
+    shade.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey, true);
+    looksModal = { draw: () => body.replaceChildren(looksGrid()), close };
+    looksModal.draw();
+    document.body.appendChild(modal);
+    x.focus({ preventScroll: true });
+  }
+
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
-  let firing = false;   // the cue's own Layout is being put up: the Director's "a Layout was sent" must not fire the cue again
+  let firing = false;   // the cue's own Look is being put up: the Director's "a Look was sent" must not fire the cue again
   // A cue's canvas steps: each canvas plays what the cue says from now on (kept, so it survives a restart).
   function applyCanvasPlays(map) {
     const list = canvases().map(cv => {
@@ -118,31 +315,41 @@
     if (!c) return;
     const msgs = [];
     const plan = G.columnPlan(c);
-    // Clips go straight to the screens; words, overlays and the camera go through the Director.
-    const throughDirector = G.ROW_IDS.some(r => c.cells[r] && !(G.CLIP_ROWS.includes(r) && ['file', 'picture'].includes(c.cells[r].kind)) && !(r === 'motion'));
     if (Object.keys(plan.clips).length) sendClips(plan.clips);
-    if (throughDirector && !layersDone) {
-      const d = window.KairoVideoDirector;
-      const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
-      if (!d || !d.isShown()) msgs.push('Turn on Director mode to put the layers on the screens.');
-      else if (!onFile) msgs.push('This cue is not one of your Layouts yet. Turn on “Use these as my Layouts”.');
-      else { firing = true; try { d.useLayout(c.id); } finally { firing = false; } }
+    // Words, overlays and the theme reach every screen from here, Director mode or not. Only the camera needs the Director.
+    const d = window.KairoVideoDirector;
+    const director = !!(d && d.isShown && d.isShown());
+    const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
+    const camera = plan.patch.videoId !== undefined;
+    if (layersDone) { /* the Director has just put this cue's Look up */ }
+    else if (director && onFile) { firing = true; try { d.useLayout(c.id); } finally { firing = false; } }
+    else if (camera) msgs.push(director ? 'The camera in this cue goes up once the cues are your Looks.' : 'Turn on Director mode for the camera in this cue.');
+    if (Object.keys(plan.patch.layers).length || plan.patch.overlays || c.themeId) {
+      roomApply(c.id, plan.patch.layers, c.themeId ? c.themeId : undefined, director && onFile ? undefined : plan.patch.overlays);
     }
     if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
     if (Object.keys(plan.canvases).length) applyCanvasPlays(plan.canvases);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
-    if (!layersOnly && c.light && window.KairoLighting) window.KairoLighting.go(c.light);
+    if (!layersOnly && c.light && window.KairoLighting) {
+      const L = lights();
+      if (L && !(L.scenes || []).some(x => x.id === c.light)) msgs.push('The lights look this cue calls no longer exists.');
+      else window.KairoLighting.go(c.light);
+    }
     // The cue's sound goes from here whoever fired it (the tab, a segment, OSC, a macro). When a segment starts the cue the server
     // already called the lights and sent the MIDI, so a window that is open does not send it twice.
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
     firedId = c.id;
     note = msgs.join(' ');
+    // Fired from outside the tab (a segment, a MIDI note, OSC, a macro): what could not happen is said where the operator is.
+    if (!overlay && note) window.kairoProblem?.(note, 'show-cue');
     render();
   }
-  // The Director sent a Layout (Alt+1 to 9 stages one, Space or Send puts it up). While the cues are the Layouts, a Layout that is a
+  // The Director sent a Look (Alt+1 to 9 stages one, Space or Send puts it up). While the cues are the Looks, a Look that is a
   // cue also does the rest of the cue: lights, MIDI, sound, clips, per-screen switches. Its layers are already up.
   function layoutSent(id) {
+    // The row beside Send shows the Look the Director put up too, not one Screens sent earlier.
+    if (settings.screenLiveLayout !== id) { settings.screenLiveLayout = id; saveSettingsPatch({ screenLiveLayout: id }); if (overlay) render(); }
     if (firing || !settings.clipGridOn) return;
     const c = cues().columns.find(x => x.id === id);
     if (c) fire(c, false, true);
@@ -216,7 +423,7 @@
     return box;
   }
   const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
-  const pickMoment = (id, row) => { colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
+  const pickMoment = (id, row) => { previewLookId = null; colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
 
   // ── Canvases: one picture across several screens (screens_logic.js, ported from the reference app) ──
   let canvasId = null;   // the canvas picked in the room list
@@ -287,7 +494,7 @@
     return h;
   }
   function leftColumn() {
-    const col$ = el('div', 'ls-col');
+    const col$ = el('div', 'ls-col ss-col');
     col$.appendChild(listHead(`Screens (${screens.length})`, button('Add a screen', 'modal-btn secondary', () => { addOpen = !addOpen; render(); }, 'Add a display, a monitor or a sender')));
     if (addOpen) col$.appendChild(addChooser());
     const list = el('div', 'ls-looks');
@@ -315,16 +522,13 @@
     });
     const wall = S().wallFrom(screens);
     if (wall) cl.appendChild(button(`Join ${wall.ids.length} screens into one picture`, 'ls-look ss-suggest', joinScreens, 'Make one canvas across them, each showing its part'));
-    else if (!cs.length) cl.appendChild(el('p', 'setting-hint', 'One picture across several screens.'));
     col$.appendChild(cl);
 
-    col$.appendChild(listHead('Layouts', el('span'), true));
-    const sw = el('label', 'ss-switch');
-    const cb = el('input'); cb.type = 'checkbox'; cb.checked = mine();
-    cb.addEventListener('change', () => useAsLayouts(cb.checked));
-    sw.append(cb, el('span', '', 'Cues are my Layouts'));
-    sw.title = 'The Director’s Layouts follow the cues. Alt+1 to 9 load cues 1 to 9.';
-    col$.append(sw, button('More output settings', 'ss-link', openOutputs, 'Settings → Outputs'));
+    col$.appendChild(listHead('Looks', button('Outputs', 'modal-btn secondary', openOutputs, 'More output settings: Settings → Outputs'), true));
+    const sw = el('div', 'ls-look ss-switchrow');
+    sw.title = 'When on, the Director’s Looks follow the cues and Alt+1 to 9 load cues 1 to 9.';
+    sw.append(el('span', 'ls-look-name', 'Cues are my looks'), window.KairoUI.toggle(mine(), 'Cues are my looks', useAsLayouts));
+    col$.appendChild(sw);
     return col$;
   }
 
@@ -367,6 +571,17 @@
     });
     return box;
   }
+  // A look on one screen, as a sketch of what that screen would show in it.
+  function lookPicture(l, sc) {
+    const box = el('div', 'ss-pic ss-lookpic');
+    box.appendChild(lookSketch(S().layoutLayers(S().presetFor(settings.screenLayouts, l.id, sc), l), l));
+    return box;
+  }
+  function airPicture(layers, l) {
+    const box = el('div', 'ss-pic ss-lookpic');
+    box.appendChild(lookSketch(layers, l));
+    return box;
+  }
   function screenBox(sc) {
     const b = el('div', 'ss-scr');
     b.setAttribute('role', 'button'); b.tabIndex = 0;
@@ -378,8 +593,10 @@
   function updateBox(b, sc, part, c) {
     b.classList.toggle('sel', sc.id === screenId && focus === 'screen');
     b.classList.toggle('off', !onAir(sc));
-    b.title = sc.name;
-    b.querySelector('.ss-tag').textContent = sc.name;
+    // The picture keeps its true colours; a screen not sent anywhere says so under it.
+    const live = onAir(sc);
+    b.title = live ? sc.name : `${sc.name}: not connected`;
+    b.querySelector('.ss-tag').textContent = live ? sc.name : `${sc.name} · not connected`;
     // The live copy: made once, again only when the output's size changes.
     const o = outputOf(sc);
     const z = sizeOf(sc), key = o ? `${o.id}|${z.w}x${z.h}` : '';
@@ -390,10 +607,14 @@
       b.dataset.shape = '';
     }
     const own = part ? (S().mediaCanvas(canvases(), sc) || {}).media : null;
-    const sig = stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part, own, sc.shape]) : '';
+    const pl = stageMode === 'preview' && previewLookId ? layouts().find(x => x.id === previewLookId) : null;
+    // On air: each thumbnail is the look as that screen shows it now (the layers it has switched on); Preview: the look or cue picked.
+    const air = stageMode === 'program' && sc.shows && sc.shows.layers ? sc.shows.layers : null;
+    const cur = air ? layouts().find(x => x.id === liveLayoutId()) : null;
+    const sig = air ? JSON.stringify(['air', air, cur && cur.videoId, sc.shape]) : pl ? JSON.stringify(['look', pl.id, pl.layers, S().presetFor(settings.screenLayouts, pl.id, sc), sc.shape]) : stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part, own, sc.shape]) : '';
     if (b.dataset.pic !== sig) {
       b.querySelector(':scope > .ss-pic')?.remove();
-      if (sig) { const pic = previewPicture(c, sc, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
+      if (sig) { const pic = air ? airPicture(air, cur) : pl ? lookPicture(pl, sc) : previewPicture(c, sc, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
       b.dataset.pic = sig;
       b.dataset.shape = '';
     }
@@ -472,15 +693,28 @@
     const seg = el('div', 'ls-seg');
     seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'What the stage shows');
     [['program', 'On air'], ['preview', 'Preview']].forEach(([id, name]) => {
-      const b = button(name, 'ls-seg-btn' + (stageMode === id ? ' on' : ''), () => { stageMode = id; render(); }, id === 'program' ? 'What the screens show now' : 'The cue picked, before it goes up');
+      const b = button(name, 'ls-seg-btn' + (stageMode === id ? ' on' : ''), () => { stageMode = id; if (id === 'program') previewLookId = null; render(); }, id === 'program' ? 'What the screens show now' : 'The cue picked, before it goes up');
       b.setAttribute('aria-pressed', String(stageMode === id));
       seg.appendChild(b);
     });
     const c = col();
-    const live = !!c && c.id === firedId;
-    const go = button(live ? 'On air' : 'Send to screens', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : 'Pick a cue first');
-    go.disabled = !c || live;
-    bar.append(seg, go);
+    const pl = stageMode === 'preview' && previewLookId ? layouts().find(x => x.id === previewLookId) : null;
+    const live = pl ? pl.id === liveLayoutId() : !!c && c.id === firedId;
+    const go = pl
+      ? button(live ? 'Live' : 'Go live', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => { useLayout(pl); previewLookId = null; render(); }, `Every screen to ${pl.name}`)
+      : button(live ? 'Live' : 'Go live', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : 'Pick a cue first');
+    go.disabled = pl ? live : !c || live;
+    // One button names the look on the screens and opens all looks (a modal), so the bar stays short.
+    const right = el('div', 'ss-bar-right');
+    if (layouts().length) {
+      const now = layouts().find(l => l.id === liveLayoutId());
+      const pick = button('', 'modal-btn secondary ss-look-btn', openLooks, 'Choose the look: what every screen shows');
+      pick.setAttribute('aria-haspopup', 'dialog');
+      pick.append(el('span', 'ss-look-cap', 'Look'), el('span', 'ss-look-now', now ? now.name : 'None'));
+      right.appendChild(pick);
+    }
+    right.appendChild(go);
+    bar.append(seg, right);
     return bar;
   }
   // The cues, as the Lights cue buttons: click picks one (Preview and its settings), double-click sends it.
@@ -491,8 +725,10 @@
     grid.columns.forEach((c, i) => {
       const t = el('button', 'ls-cue-btn' + (c.id === firedId ? ' on' : '') + (c.id === colId && focus === 'moment' ? ' editing' : ''));
       t.type = 'button';
-      t.title = (i < 9 ? `Alt+${i + 1}. ` : '') + 'Double-click to send';
-      t.append(el('span', 'ls-cue-name', c.name), el('span', 'ls-cue-mode', c.id === firedId ? 'On air' : i < 9 ? `Alt+${i + 1}` : ''));
+      // Alt+number reaches a cue only while the cues are the Looks (the Director's Alt+1 to 9 load Looks).
+      const alt = mine() && i < 9 ? `Alt+${i + 1}` : '';
+      t.title = (alt ? `${alt}. ` : '') + 'Double-click to send';
+      t.append(el('span', 'ls-cue-name', c.name), el('span', 'ls-cue-mode', c.id === firedId ? 'On air' : alt));
       t.addEventListener('click', () => { stageMode = 'preview'; pickMoment(c.id); });
       t.addEventListener('dblclick', () => fire(c));
       tiles.appendChild(t);
@@ -513,8 +749,7 @@
   function screenCellEditor(c, id) {
     const box = el('div', 'ss-edit');
     const sc = (screens || []).find(x => x.id === id);
-    box.appendChild(el('div', 'ls-title ls-sub', sc ? sc.name : 'Screen'));
-    if (!sc) { box.appendChild(el('p', 'setting-hint', 'This screen is no longer in the room.')); return box; }
+    if (!sc) { box.appendChild(el('p', 'ts-props-hint ss-hint', 'This screen is no longer in the room.')); return box; }
     const cur = c.screens && c.screens[id] ? c.screens[id].layers : {};
     const change = (k, v) => {
       const layers = Object.assign({}, cur);
@@ -524,15 +759,13 @@
       persist(); render();
     };
     S().LAYERS.forEach((l) => {
-      const r = el('div', 'ls-row');
-      const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', `${l.name} on ${sc.name}`);
+      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${l.name} on ${sc.name}`);
       [['', 'Leave as it is'], ['on', 'On'], ['off', 'Off']].forEach(([v, t]) => sel.appendChild(new Option(t, v)));
       sel.value = typeof cur[l.id] === 'boolean' ? (cur[l.id] ? 'on' : 'off') : '';
       sel.addEventListener('change', () => change(l.id, sel.value));
-      r.append(el('span', 'ls-label', l.name), sel);
-      box.appendChild(r);
+      box.appendChild(prop(l.name, sel));
     });
-    box.appendChild(el('p', 'setting-hint', 'When this cue goes to Program, the screen keeps these switches until another cue or you change them.'));
+    box.title = 'The screen keeps these until another cue or you change them';
     return box;
   }
 
@@ -541,16 +774,16 @@
   function canvasCellEditor(c, id) {
     const box = el('div', 'ss-edit');
     const cv = canvases().find(x => x.id === id);
-    box.appendChild(el('div', 'ls-title ls-sub', cv ? cv.name : 'Canvas'));
-    if (!cv) { box.appendChild(el('p', 'setting-hint', 'This canvas is no longer in the room.')); return box; }
+    if (!cv) { box.appendChild(el('p', 'ts-props-hint ss-hint', 'This canvas is no longer in the room.')); return box; }
     const cur = c.canvases && c.canvases[id];
     const change = (p) => {
       const next = Object.assign({}, c.canvases); if (p) next[id] = p; else delete next[id];
       grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { canvases: next }) : x)) }));
       persist(); render();
     };
-    box.appendChild(playsSelect(!cur ? 'leave' : cur.plays === 'media' ? 'm:' + cur.media.src : cur.plays,
-      (v) => change(!v ? null : v.media ? { plays: 'media', media: v.media } : { plays: v.followsMain ? 'main' : 'none' }), `What ${cv.name} plays`, true));
+    const plays = playsSelect(!cur ? 'leave' : cur.plays === 'media' ? 'm:' + cur.media.src : cur.plays,
+      (v) => change(!v ? null : v.media ? { plays: 'media', media: v.media } : { plays: v.followsMain ? 'main' : 'none' }), `What ${cv.name} plays`, true);
+        box.appendChild(prop('Plays', plays));
     return box;
   }
   function cellEditor(c, row) {
@@ -558,7 +791,6 @@
     if (row.startsWith('canvas:')) return canvasCellEditor(c, row.slice(7));
     const box = el('div', 'ss-edit');
     const name = G.ROWS.find(r => r.id === row).name;
-    box.appendChild(el('div', 'ls-title ls-sub', name));
     const clip = c.cells[row];
     // Editing the cue that is live changes the screens at once; any other cue waits for its GO.
     const set = (v) => {
@@ -571,7 +803,7 @@
     };
     if (row === 'background' || row === 'motion') {
       const bg = row === 'background';
-      const sel = el('select', 'setting-input');
+      const sel = el('select', 'ts-select');
       sel.setAttribute('aria-label', name);
       sel.appendChild(new Option('Leave as it is', ''));
       sel.appendChild(new Option(bg ? 'No video or clip' : 'Clear this layer', 'off'));
@@ -588,29 +820,29 @@
         if (!first) { note = `There is no ${v === 'file' ? 'video' : 'picture'} in the Media Bin yet.`; return render(); }
         set({ kind: v, path: first.url, name: first.name });
       });
-      box.appendChild(sel);
+      box.appendChild(prop('Plays', sel));
       if (clip && (clip.kind === 'file' || clip.kind === 'picture')) {
-        const pick = el('select', 'setting-input'); pick.setAttribute('aria-label', 'File');
+        const pick = el('select', 'ts-select'); pick.setAttribute('aria-label', 'File');
         mediaItems.filter(m => (clip.kind === 'file' ? m.kind === 'video' : m.kind === 'image')).forEach(m => pick.appendChild(new Option(m.name, m.url)));
         if (!mediaItems.some(m => m.url === clip.path)) pick.appendChild(new Option(clip.name || 'Missing file', clip.path));
         pick.value = clip.path;
         pick.addEventListener('change', () => { const m = mediaItems.find(x => x.url === pick.value); set(Object.assign({}, clip, { path: pick.value, name: m ? m.name : clip.name })); });
-        box.appendChild(pick);
+        box.appendChild(prop('File', pick));
         const slider = (label, min, max, step, val, fmt, apply) => {
-          const r = el('div', 'ls-row');
+          const r = el('div', 'ts-prop-row');
           const inp = el('input'); inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(val); inp.setAttribute('aria-label', label);
-          const out = el('span', 'ls-pct', fmt(val));
+          const out = el('span', 'ts-prop-unit ss-pct', fmt(val));
           inp.addEventListener('input', () => { out.textContent = fmt(Number(inp.value)); });
           inp.addEventListener('change', () => set(Object.assign({}, clip, apply(Number(inp.value)))));
-          r.append(el('span', 'ls-label', label), inp, out);
+          r.append(el('span', 'ts-prop-label', label), inp, out);
           return r;
         };
         box.appendChild(slider('Opacity', 0, 100, 1, clip.opacity, v => `${v}%`, v => ({ opacity: v })));
-        const bl = el('select', 'setting-input'); bl.setAttribute('aria-label', 'Blend');
+        const bl = el('select', 'ts-select'); bl.setAttribute('aria-label', 'Blend');
         [['normal', 'Normal'], ['add', 'Add (glow)'], ['multiply', 'Multiply (darken)'], ['screen', 'Screen (lighten)']].forEach(([k, l]) => bl.appendChild(new Option(l, k)));
         bl.value = clip.blend;
         bl.addEventListener('change', () => set(Object.assign({}, clip, { blend: bl.value })));
-        box.appendChild(bl);
+        box.appendChild(prop('Blend', bl));
         if (clip.kind === 'file') {
           box.appendChild(slider('Speed', 0.25, 4, 0.25, clip.speed, v => `${v}×`, v => ({ speed: v })));
           const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = clip.loop;
@@ -625,17 +857,17 @@
         cb.addEventListener('change', () => { const layers = Object.assign({}, cur || { bible: true, slide: true, media: true, timer: true }, { [k]: cb.checked }); set({ kind: 'words', layers }); });
         l.append(cb, el('span', '', k[0].toUpperCase() + k.slice(1))); box.appendChild(l);
       });
-      if (clip) box.appendChild(button('Leave as it is', 'ss-link', () => set(null)));
-      else box.appendChild(el('p', 'setting-hint', 'Empty: the words layers stay as they were. Tick or untick to set them.'));
+      if (clip) box.appendChild(button('Leave as it is', 'ts-field-btn', () => set(null)));
+      else box.appendChild(el('p', 'ts-props-hint ss-hint', 'Not set: the words stay as they were.'));
     } else if (row === 'overlay') {
       const cur = clip && clip.ids ? clip.ids : [];
-      if (!overlayList.length) box.appendChild(el('p', 'setting-hint', 'No overlays yet. Make them in the Overlays panel.'));
+      if (!overlayList.length) box.appendChild(el('p', 'ts-props-hint ss-hint', 'No overlays yet.'));
       overlayList.forEach(o => {
         const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = cur.includes(o.id);
         cb.addEventListener('change', () => set({ kind: 'overlays', ids: cb.checked ? [...cur, o.id] : cur.filter(x => x !== o.id) }));
         l.append(cb, el('span', '', o.name || o.id)); box.appendChild(l);
       });
-      if (clip) box.appendChild(button('Leave as it is', 'ss-link', () => set(null)));
+      if (clip) box.appendChild(button('Leave as it is', 'ts-field-btn', () => set(null)));
     }
     return box;
   }
@@ -669,64 +901,67 @@
   }
   function triggerRow(c, edit) {
     const wrap = el('div', 'ss-trigger');
-    wrap.appendChild(el('div', 'ls-title ls-sub', 'Starts from a note'));
-    const row = el('div', 'ls-row');
+    const row = el('div', 'ts-prop-row');
     const on = learning === c.id;
     row.append(
-      el('span', 'ss-dim', on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'None'),
-      button(on ? 'Cancel' : 'Learn', 'modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it. Kairo listens while a cue has a note.'),
+      el('span', 'ts-prop-label ss-grow', on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'No note'),
+      button(on ? 'Cancel' : 'Learn', 'set-btn modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it. Kairo listens while a cue has a note.'),
     );
-    if (c.midiTrigger && !on) row.appendChild(button('Clear', 'ss-link', () => edit({ midiTrigger: null })));
+    if (c.midiTrigger && !on) row.appendChild(button('Clear', 'set-btn modal-btn secondary', () => edit({ midiTrigger: null })));
     wrap.appendChild(row);
     const clash = G.triggerClash(grid, c);
-    if (clash) wrap.appendChild(el('p', 'setting-hint ss-warn', `“${clash.name}” listens for this note too. The first cue in the list answers.`));
+    if (clash) wrap.appendChild(el('p', 'ts-props-hint ss-hint', `“${clash.name}” listens for this note too. The first cue in the list answers.`));
+    const taken = G.triggerSettingsClash(c.midiTrigger, settings, window.KairoMidiNotes);
+    if (taken) wrap.appendChild(el('p', 'ts-props-hint ss-hint', `This note is also ${/^the /.test(taken) ? taken : `“${taken}”`} in Settings → MIDI. The cue answers instead.`));
     return wrap;
   }
 
   // The settings column, as in the Lights workspace: a bar with the name and Delete, then the cue's settings.
   function momentInspector() {
-    const box = el('div', 'ls-props');
+    const box = el('div', 'ls-props ss-props');
     const c = col();
     if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a cue to set what it does.')); return box; }
-    const bar = el('div', 'ls-bar');
-    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Cue name');
+    const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Cue name');
     name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { name: n }) : x)) })); persist(); render(); } });
-    bar.append(name, button(confirmDelete ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => {
+    const del = button(confirmDelete ? 'Really delete?' : 'Delete cue', 'ts-field-btn', () => {
       if (!confirmDelete) { confirmDelete = true; render(); return; }
       confirmDelete = false;
       const next = G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== c.id) }));
       colId = next.columns[0] ? next.columns[0].id : null; cellRow = null; setGrid(next);
-    }));
-    box.appendChild(bar);
+      unlinkSegments(c.id);
+    });
+    box.appendChild(section('Cue', prop('Name', name), del));
     const edit = (change) => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, change) : x)) })); persist(); render(); };
     // What the cue changes first: each layer and each screen, one row each; the row picked opens under it.
-    box.appendChild(el('div', 'ls-title ls-sub', 'What it changes'));
     const list = el('div', 'ls-looks');
-    const row = (id, name, value) => {
+    const row = (id, label, value) => {
       const r = button('', 'ls-look' + (cellRow === id ? ' active' : ''), () => { cellRow = cellRow === id ? null : id; render(); });
-      r.append(el('span', 'ls-look-name', name), el('span', 'ss-dim', value || 'No change'));
+      r.append(el('span', 'ls-look-name', label), el('span', 'ss-dim', value || 'No change'));
       list.appendChild(r);
       if (cellRow === id) list.appendChild(cellEditor(c, id));
     };
     rows().forEach(r => row(r.id, r.name, c.cells[r.id] ? cellText(c.cells[r.id]) : ''));
     screens.forEach(sc => { const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null; row('screen:' + sc.id, sc.name, set ? screenCellText(set) : ''); });
     canvases().forEach(cv => row('canvas:' + cv.id, cv.name, canvasPlaysText(c.canvases && c.canvases[cv.id])));
-    box.appendChild(list);
-    box.appendChild(startsWith(c));
+    box.appendChild(section('What it changes', list));
+    const starts = startsWith(c);
+    if (starts.childElementCount) box.appendChild(section('Comes up when', starts));
+
+    const also = [];
     const L = lights();
     if (L && (L.fixtures || []).length) {
-      box.appendChild(el('div', 'ls-title ls-sub', 'Lights'));
-      const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', 'Lights look');
+      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', 'Lights look');
       sel.appendChild(new Option('No change', ''));
       (L.scenes || []).forEach(s => sel.appendChild(new Option(s.name, s.id)));
-      sel.value = (L.scenes || []).some(s => s.id === c.light) ? c.light : '';
+      // A look deleted in Lights stays named, so the cue doesn't quietly read as "No change".
+      if (c.light && !(L.scenes || []).some(s => s.id === c.light)) sel.appendChild(new Option('Missing look (deleted)', c.light));
+      sel.value = c.light || '';
       sel.addEventListener('change', () => edit({ light: sel.value || null }));
-      box.appendChild(sel);
+      also.push(prop('Lights', sel));
     }
-    box.appendChild(el('div', 'ls-title ls-sub', 'Sound'));
     const lane = window.KairoAudioLane;
     const tracks = lane ? lane.tracks : [];
-    const act = el('select', 'setting-input'); act.setAttribute('aria-label', 'Sound');
+    const act = el('select', 'ts-select'); act.setAttribute('aria-label', 'Sound');
     [['', 'No change'], ['play', 'Play a track'], ['stop', 'Fade the music out']].forEach(([v, l]) => act.appendChild(new Option(l, v)));
     act.options[1].disabled = !tracks.length;
     if (!tracks.length) act.title = 'Add music in the audio lane (Media tab) first';
@@ -736,18 +971,17 @@
       else if (act.value === 'play') edit({ sound: tracks[0] ? { do: 'play', track: tracks[0].name } : null });
       else edit({ sound: null });
     });
-    box.appendChild(act);
+    also.push(prop('Sound', act));
     if (c.sound && c.sound.do === 'play' && lane) {
-      const t = el('select', 'setting-input'); t.setAttribute('aria-label', 'Track');
+      const t = el('select', 'ts-select'); t.setAttribute('aria-label', 'Track');
       tracks.forEach(x => t.appendChild(new Option(x.label || x.name, x.name)));
       if (!tracks.some(x => x.name === c.sound.track)) t.appendChild(new Option('Missing track', c.sound.track));
       t.value = c.sound.track;
       t.addEventListener('change', () => edit({ sound: { do: 'play', track: t.value } }));
-      box.appendChild(t);
+      also.push(prop('Track', t));
     }
-    box.appendChild(el('div', 'ls-title ls-sub', 'MIDI'));
     const midiList = Array.isArray(settings.midiCues) ? settings.midiCues : [];
-    const m = el('select', 'setting-input'); m.setAttribute('aria-label', 'MIDI cue');
+    const m = el('select', 'ts-select'); m.setAttribute('aria-label', 'MIDI cue');
     m.appendChild(new Option(midiList.length ? 'None' : 'Not set up', ''));
     midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
     if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
@@ -755,22 +989,23 @@
     m.title = settings.midiOutput && midiList.length ? 'Sent when this cue goes up' : 'Set up MIDI out under Settings → Integrations';
     m.value = c.midiCue || '';
     m.addEventListener('change', () => edit({ midiCue: m.value || null }));
-    box.appendChild(m);
-    box.appendChild(triggerRow(c, edit));
+    also.push(prop('MIDI out', m));
+    box.appendChild(section('Also', ...also));
+    box.appendChild(section('Starts from a note', triggerRow(c, edit)));
     return box;
   }
 
   // The picked screen, in the Lights inspector's order: what it is, its canvas, what it shows, where it goes, test pattern.
   // The output editor is the one Settings → Outputs uses; its parts are sorted under these headings.
   function screenInspector() {
-    const box = el('div', 'ls-props');
+    const box = el('div', 'ls-props ss-props');
     const sc = screen();
     if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen.')); return box; }
-    const title = (t) => box.appendChild(el('div', 'ls-title ls-sub', t));
 
     const host = el('div', 'ss-embed');
     const o = outputOf(sc);
-    const name = [], where = [], looks = [];
+    const parts = { name: [], where: [], looks: [] };
+    let identify = null;
     if (o) {
       selectedOutputId = o.id;
       try {
@@ -780,34 +1015,34 @@
       } catch (err) { kairoLogFailure('screens-editor-failed')(err); host.textContent = 'This screen cannot be edited here. Use Settings → Outputs.'; }
       host.querySelectorAll('p.setting-hint').forEach(p => { if (/set under Output Control/.test(p.textContent)) p.remove(); });
       [...host.children].forEach(ch => {
-        ch.classList.add('ss-part');
-        if (ch.classList.contains('outputs-detail-inline-row')) looks.push(ch);
-        else if (ch.classList.contains('setting-group') && /^(Name|Label)/.test(ch.textContent.trim())) name.push(ch);
-        else if (!ch.classList.contains('outputs-detail-header')) where.push(ch);
+        if (ch.classList.contains('outputs-detail-header')) return;
+        if (ch.tagName === 'BUTTON' && /^Identify/.test(ch.textContent.trim())) { identify = ch; return; }
+        const rows = ch.classList.contains('outputs-detail-inline-row') ? inlineRows(ch) : [groupRow(ch)];
+        rows.forEach(r => r.classList.add('ss-part'));
+        const bucket = ch.classList.contains('outputs-detail-inline-row') ? 'looks'
+          : (ch.classList.contains('setting-group') && /^(Name|Label)/.test(ch.textContent.trim())) ? 'name' : 'where';
+        parts[bucket].push(...rows);
       });
     }
     const again = () => setTimeout(() => { if (overlay) { readRoom(); render(); } }, 120);
     box.addEventListener('change', (e) => { if (e.target.closest('.ss-part')) again(); });
     box.addEventListener('click', (e) => { if (e.target.closest('.ss-part button')) again(); });
 
-    box.append(...name);
-    const kind = el('select', 'setting-input'); kind.setAttribute('aria-label', 'What kind of screen');
+    const kind = el('select', 'ts-select'); kind.setAttribute('aria-label', 'What kind of screen');
     S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
     kind.value = sc.kind;
     kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
-    const kindRow = el('div', 'ls-row'); kindRow.append(kind, el('span', 'ss-dim ss-nowrap', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · ')));
-    box.appendChild(kindRow);
-
-    title('Canvas');
-    const cv = el('select', 'setting-input'); cv.setAttribute('aria-label', 'Canvas');
-    cv.appendChild(new Option('None: its own picture', ''));
+    const cv = el('select', 'ts-select'); cv.setAttribute('aria-label', 'Canvas');
+    cv.title = 'One picture across several screens';
+    cv.appendChild(new Option('None', ''));
     canvases().forEach(c => cv.appendChild(new Option(c.name, c.id)));
     cv.value = sc.canvas ? sc.canvas.id : '';
     cv.addEventListener('change', () => setScreenCanvas(sc.id, cv.value || null));
-    box.appendChild(cv);
-    box.appendChild(shapeEditor(sc));
+    const size = el('p', 'ts-props-hint ss-hint', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · '));
+    box.appendChild(section('Screen', ...parts.name, prop('Kind', kind), size, prop('Canvas', cv)));
 
-    title('Shows');
+    box.appendChild(section('Shape', ...shapeRows(sc)));
+
     const layers = el('div', 'ss-checks');
     S().LAYERS.forEach(l => {
       const r = el('label', 'ss-check');
@@ -816,26 +1051,111 @@
       r.append(cb, el('span', '', l.name));
       layers.appendChild(r);
     });
-    box.append(layers, ...looks);
+    box.appendChild(section('Shows', layers, ...parts.looks));
 
-    title('Goes to');
-    box.append(...where);
-    S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => box.appendChild(el('p', 'setting-hint ss-warn', p)));
+    const ls = layouts();
+    if (ls.length) {
+      const rowsL = ls.map(l => {
+        const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${sc.name} in ${l.name}`);
+        S().PRESETS.forEach(p => sel.appendChild(new Option(p.id === 'follow' ? `As the look: ${S().layersText(S().layoutLayers('follow', l))}` : p.name, p.id)));
+        sel.value = S().presetFor(settings.screenLayouts, l.id, sc);
+        sel.addEventListener('change', () => setScreenPreset(sc, l.id, sel.value));
+        const f = prop(l.name, sel);
+        if (l.id === liveLayoutId()) f.classList.add('ss-live-row');
+        f.title = sel.value === 'follow' ? 'Follows the look' : '';
+        return f;
+      });
+      box.appendChild(section('Looks', ...rowsL));
+    }
+    const out = section('Goes to', ...parts.where);
+    const body = out.querySelector('.ts-props-section-body');
+    if (identify) {
+      identify.removeAttribute('style');
+      identify.className = 'ts-field-btn ss-part';
+      identify.textContent = 'Identify screens';
+      identify.title = 'Number every screen for a moment';
+      body.appendChild(identify);
+    }
+    S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => body.appendChild(el('p', 'ts-props-hint ss-hint', p)));
+    box.appendChild(out);
 
-    title('Test pattern');
-    const pat = el('select', 'setting-input'); pat.setAttribute('aria-label', 'Test pattern on this screen');
+    const pat = el('select', 'ts-select'); pat.setAttribute('aria-label', 'Test pattern on this screen');
     pat.appendChild(new Option('Off', ''));
     window.KairoTestPatterns.PATTERNS.forEach(p => pat.appendChild(new Option(p.name, p.id)));
     pat.value = (patternState[sc.id] && patternState[sc.id].kind) || '';
     pat.title = 'Over everything on this screen, until Off or Screens closes';
     pat.addEventListener('change', () => setPattern(sc.id, pat.value || null));
-    box.appendChild(pat);
+    box.appendChild(section('Test', prop('Pattern', pat)));
     return box;
   }
 
-  // A screen's shape: corners, a mask picture for an odd-shaped wall, and edge blends where projectors overlap.
-  function shapeEditor(sc) {
-    const box = el('div', 'ss-shape');
+  // The inspector the way Theme Studio's is: sections that fold under a title, each control in a quiet box with its
+  // name inside ("Kind  Audience screen"). Same classes as theme_studio_fields.js, so the two panels look alike.
+  const closedSections = new Set();
+  function section(title, ...children) {
+    const s = el('div', 'ts-props-section');
+    const head = el('button', 'ts-props-section-label'); head.type = 'button';
+    const chev = el('span', 'ts-props-chevron'); chev.setAttribute('aria-hidden', 'true');
+    head.append(el('span', '', title), chev);
+    const body = el('div', 'ts-props-section-body');
+    children.forEach(c => c && body.appendChild(c));
+    const key = title.replace(/\s*\(\d+\)$/, '');
+    const closed = closedSections.has(key);
+    s.classList.toggle('closed', closed);
+    head.setAttribute('aria-expanded', String(!closed));
+    head.addEventListener('click', () => {
+      const now = !s.classList.contains('closed');
+      s.classList.toggle('closed', now); head.setAttribute('aria-expanded', String(!now));
+      if (now) closedSections.add(key); else closedSections.delete(key);
+    });
+    s.append(head, body);
+    return s;
+  }
+  function prop(label, control) {
+    // A dropdown's box is not a <label>: a click on its list would also reach the hidden <select>.
+    const f = el(control.tagName === 'SELECT' ? 'div' : 'label', 'ts-field ts-labeled-field');
+    f.append(el('span', 'ts-field-label', label), control);
+    return f;
+  }
+  // A number box with its name inside ("Left 0 %"); saved on change, not on every key, as the panel redraws on save.
+  function numBox(label, value, { min, max, step = 1, unit = '', title = '', onChange }) {
+    const f = el('label', 'ts-field');
+    if (title) f.title = title;
+    const i = el('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(value);
+    i.setAttribute('aria-label', title || label);
+    i.addEventListener('change', () => { const v = Number(i.value); if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v))); });
+    f.append(el('span', 'ts-field-label', label), i);
+    if (unit) f.appendChild(el('span', 'ts-field-unit', unit));
+    return f;
+  }
+  function pair(...fields) { const r = el('div', 'ts-field-row ss-row'); r.append(...fields); return r; }
+
+  // The Settings → Outputs editor's parts, redrawn as inspector boxes. Its controls are moved, not copied, so the
+  // outputs code that updates them by class or data attribute keeps working.
+  function groupRow(group) {
+    const label = group.querySelector(':scope > .setting-label');
+    const control = group.querySelector(':scope > select, :scope > input');
+    if (!label || !control) return group;
+    return prop(label.textContent.trim(), control);
+  }
+  function inlineRows(row) {
+    const out = [];
+    const kids = [...row.children];
+    for (let i = 0; i < kids.length; i++) {
+      const k = kids[i];
+      if (k.classList.contains('theme-pick')) {
+        const chosen = (k.getAttribute('aria-label') || '').replace(/^Theme:\s*/, '');
+        if (chosen) k.appendChild(el('span', 'ss-theme-name', chosen));
+        out.push(prop('Theme', k));
+      }
+      else if (k.classList.contains('setting-label') && kids[i + 1]) { out.push(prop(k.textContent.trim(), kids[i + 1])); i++; }
+      else out.push(k);
+    }
+    return out;
+  }
+
+  // A screen's shape: corners, edge blends where projectors overlap, and a mask picture for an odd-shaped wall.
+  function shapeRows(sc) {
     const sh = sc.shape;
     const set = (change) => {
       const next = S().withSetup(settings, sc.id, { shape: S().cleanShape(Object.assign({}, sh, change)) });
@@ -843,50 +1163,37 @@
       if (typeof applyOutputShapes === 'function') applyOutputShapes();
       readRoom(); render();
     };
-    box.appendChild(el('div', 'ls-title ls-sub', 'Shape'));
-    const corners = el('div', 'ls-row');
+    const rows = [];
+    const corners = el('div', 'ts-prop-row');
     const r = el('input'); r.type = 'range'; r.min = '0'; r.max = '50'; r.step = '1'; r.value = String(Math.round(sh.radius * 100)); r.setAttribute('aria-label', 'Rounded corners');
-    const rv = el('span', 'ls-pct', `${r.value}%`);
+    const rv = el('span', 'ts-prop-unit ss-pct', `${r.value}%`);
     r.addEventListener('input', () => { rv.textContent = `${r.value}%`; });
     r.addEventListener('change', () => set({ radius: Number(r.value) / 100 }));
-    corners.append(el('span', 'ls-label', 'Corners'), r, rv);
-    box.appendChild(corners);
+    corners.append(el('span', 'ts-prop-label', 'Corners'), r, rv);
+    rows.push(corners);
 
-    box.appendChild(el('span', 'ls-label', 'Edge blend, %'));
-    const blend = el('div', 'ss-blend');
-    blend.title = 'How far each edge fades where projectors overlap';
-    [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']].forEach(([k, t]) => {
-      const cell = el('label', 'ss-blend-cell');
-      const i = el('input', 'setting-input ss-num-in'); i.type = 'number'; i.min = '0'; i.max = '50'; i.step = '1';
-      i.value = String(Math.round(sh.blend[k] * 100)); i.setAttribute('aria-label', `${t} edge blend, percent`);
-      i.addEventListener('change', () => set({ blend: Object.assign({}, sh.blend, { [k]: Number(i.value) / 100 }) }));
-      cell.append(i, el('span', 'ss-dim', t));
-      blend.appendChild(cell);
-    });
-    box.appendChild(blend);
+    const blend = (k, t) => numBox(t, Math.round(sh.blend[k] * 100), { min: 0, max: 50, unit: '%', title: `${t} edge blend, percent`, onChange: (v) => set({ blend: Object.assign({}, sh.blend, { [k]: v / 100 }) }) });
+    const head = el('div', 'ts-props-section-label ss-sublabel', 'Edge blend');
+    head.title = 'How far each edge fades where projectors overlap';
+    rows.push(head, pair(blend('left', 'Left'), blend('right', 'Right')), pair(blend('top', 'Top'), blend('bottom', 'Bottom')));
     if (Object.values(sh.blend).some(v => v > 0)) {
-      const g = el('div', 'ls-row');
-      const gi = el('input', 'setting-input ss-num-in'); gi.type = 'number'; gi.min = '0.5'; gi.max = '4'; gi.step = '0.1'; gi.value = String(sh.gamma);
-      gi.setAttribute('aria-label', 'Projector gamma'); gi.title = 'Raise it if the overlap looks dark, lower it if it looks bright';
-      gi.addEventListener('change', () => set({ gamma: Number(gi.value) }));
-      g.append(el('span', 'ls-label', 'Gamma'), gi);
-      box.appendChild(g);
+      rows.push(pair(numBox('Gamma', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
     }
-    const mask = el('select', 'setting-input'); mask.setAttribute('aria-label', 'Mask picture');
+    const mask = el('select', 'ts-select'); mask.setAttribute('aria-label', 'Mask picture');
     mask.title = 'For an odd-shaped wall: white shows the picture, black or clear hides it';
-    mask.appendChild(new Option('No mask', ''));
-    mediaItems.filter(m => m.kind === 'image').forEach(m => mask.appendChild(new Option(`Mask: ${m.name}`, m.url)));
-    if (sh.mask && !mediaItems.some(m => m.url === sh.mask)) mask.appendChild(new Option('Mask: missing picture', sh.mask));
+    mask.appendChild(new Option('None', ''));
+    mediaItems.filter(m => m.kind === 'image').forEach(m => mask.appendChild(new Option(m.name, m.url)));
+    if (sh.mask && !mediaItems.some(m => m.url === sh.mask)) mask.appendChild(new Option('Missing picture', sh.mask));
     mask.value = sh.mask || '';
     mask.addEventListener('change', () => set({ mask: mask.value || null }));
-    box.appendChild(mask);
-    return box;
+    rows.push(prop('Mask', mask));
+    return rows;
   }
 
   // What a canvas plays: the cue's background, nothing, or its own video or picture from the Media Bin.
   // With `leave`, the first choice is "Leave as it is" and picks null.
   function playsSelect(value, onPick, label, leave) {
-    const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', label);
+    const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', label);
     if (leave) sel.appendChild(new Option('Leave as it is', 'leave'));
     sel.appendChild(new Option('The cue’s background', 'main'));
     sel.appendChild(new Option('Nothing', 'none'));
@@ -905,23 +1212,16 @@
 
   // The picked canvas: its name, size, the two switches the reference has, and its screens drawn on it.
   function canvasInspector() {
-    const box = el('div', 'ls-props');
+    const box = el('div', 'ls-props ss-props');
     const c = canvas();
     if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a canvas.')); return box; }
-    const bar = el('div', 'ls-bar');
-    const name = el('input', 'setting-input ls-name'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Canvas name');
+    const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Canvas name');
     name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) editCanvas(c.id, { name: n }); });
-    bar.append(name, button(confirmDelete ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); }));
-    box.appendChild(bar);
-
-    const size = el('div', 'ls-row');
-    const num = (v, label, key) => { const i = el('input', 'setting-input ss-num-in'); i.type = 'number'; i.min = '16'; i.max = '16384'; i.value = String(v); i.setAttribute('aria-label', label); i.addEventListener('change', () => editCanvas(c.id, { [key]: Number(i.value) })); return i; };
-    size.append(num(c.width, 'Width in pixels', 'width'), el('span', 'ss-dim', '×'), num(c.height, 'Height in pixels', 'height'));
-    box.append(el('div', 'ls-title ls-sub', 'Size in pixels'), size);
+    const del = button(confirmDelete ? 'Really delete?' : 'Delete canvas', 'ts-field-btn', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); });
+    const px = (v, label, key) => numBox(label, v, { min: 16, max: 16384, unit: 'px', title: `${label === 'W' ? 'Width' : 'Height'} in pixels`, onChange: (n) => editCanvas(c.id, { [key]: n }) });
+    box.appendChild(section('Canvas', prop('Name', name), pair(px(c.width, 'W', 'width'), px(c.height, 'H', 'height')), del));
 
     const members = onCanvas(c.id);
-    box.appendChild(el('div', 'ls-title ls-sub', `Screens on it (${members.length})`));
-    box.appendChild(canvasMap(c, members));
     const list = el('div', 'ss-checks ss-checks-one');
     screens.filter(sc => sc.kind !== 'stage').forEach(sc => {
       const r = el('label', 'ss-check');
@@ -930,22 +1230,18 @@
       r.append(cb, el('span', '', sc.name));
       list.appendChild(r);
     });
-    box.appendChild(list);
+    const on = [canvasMap(c, members), list];
     if (members.length > 1) {
-      box.appendChild(button('Split equally', 'modal-btn secondary ss-split', () => (c.overlap ? setOverlap(c, c.overlap) : saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id))), 'Each screen an equal part, left to right'));
-      const ov = el('div', 'ls-row');
-      ov.title = 'Projectors that overlap: how much of a screen each pair shares. The shared edges fade so the light is even.';
-      const oi = el('input', 'setting-input ss-num-in'); oi.type = 'number'; oi.min = '0'; oi.max = '50'; oi.step = '1'; oi.value = String(Math.round(c.overlap * 100));
-      oi.setAttribute('aria-label', 'Projector overlap, percent');
-      oi.addEventListener('change', () => setOverlap(c, Math.max(0, Math.min(50, Number(oi.value) || 0)) / 100));
-      ov.append(el('span', 'ls-label', 'Overlap'), oi, el('span', 'ss-dim', '%'));
-      box.appendChild(ov);
+      on.push(button('Split equally', 'ts-field-btn', () => (c.overlap ? setOverlap(c, c.overlap) : saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id))), 'Each screen an equal part, left to right'));
+      on.push(pair(numBox('Overlap', Math.round(c.overlap * 100), { min: 0, max: 50, unit: '%', title: 'Projectors that overlap: how much of a screen each pair shares. The shared edges fade so the light is even.', onChange: (v) => setOverlap(c, v / 100) })));
     }
+    box.appendChild(section(`Screens on it (${members.length})`, ...on));
 
-    box.appendChild(el('div', 'ls-title ls-sub', 'Plays'));
-    box.appendChild(playsSelect(playsValue(c), (change) => editCanvas(c.id, change), 'What this canvas plays'));
-    const sw = (label, on, key, tip) => { const r = el('div', 'ls-row ss-switchrow'); r.title = tip; r.append(el('span', 'ss-grow', label), window.KairoUI.toggle(on, label, (v) => editCanvas(c.id, { [key]: v }))); box.appendChild(r); };
-    sw('Across its screens', c.spans, 'spans', 'Off: each screen shows its own media, as if on no canvas');
+    const across = el('div', 'ts-prop-row ss-switchrow');
+    across.title = 'Off: each screen shows its own media, as if on no canvas';
+    across.append(el('span', 'ts-prop-label ss-grow', 'Across its screens'), window.KairoUI.toggle(c.spans, 'Across its screens', (v) => editCanvas(c.id, { spans: v })));
+    const plays = playsSelect(playsValue(c), (change) => editCanvas(c.id, change), 'What this canvas plays');
+        box.appendChild(section('Plays', prop('Plays', plays), across));
     return box;
   }
   // The canvas with each screen's part on it (the reference's canvas map).
@@ -962,13 +1258,23 @@
   }
   const inspector = () => (focus === 'canvas' && canvas() ? canvasInspector() : focus === 'screen' && screen() ? screenInspector() : momentInspector());
 
+  // A deleted cue leaves no segment pointing at it (the server would call a cue that no longer exists).
+  function unlinkSegments(id) {
+    const list = typeof segmentList !== 'undefined' ? segmentList : [];
+    list.filter(seg => seg.column === id).forEach(seg => {
+      seg.column = null;
+      fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ column: null }) })
+        .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+        .catch(kairoLogFailure('segment-column-clear-failed'));
+    });
+  }
+
   // Order of service: tick a segment and this cue comes up when that segment starts (the server does it, so Next and
   // Auto-Start do too). A segment starts one cue.
   function startsWith(c) {
     const box = el('div', 'ss-edit');
     const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
     if (!segs.length) return box;
-    box.appendChild(el('div', 'ls-title ls-sub', 'Comes up when'));
     segs.forEach(seg => {
       const l = el('label', 'ss-check');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = seg.column === c.id;
@@ -1015,13 +1321,14 @@
     right.replaceWith(inspector());
   }
 
+  // The workspace draws at once from what is known; the display list, overlays and media library load behind it and it
+  // redraws when they arrive (the media library alone can take seconds on a church's drive).
   async function open() {
     if (overlay) return;
     grid = G.gridFor(settings);
     colId = grid.columns[0] ? grid.columns[0].id : null; cellRow = null; note = ''; focus = 'screen';
-    try { if (typeof refreshDisplayStatus === 'function') await refreshDisplayStatus(); } catch { /* the room is read from what is known */ }
-    try { overlayList = window.KairoOverlays && window.KairoOverlays.load ? await window.KairoOverlays.load() : []; } catch { overlayList = []; }
-    try { mediaItems = typeof fetchAllMediaItemsForPicker === 'function' ? (await fetchAllMediaItemsForPicker()).filter(m => m && m.url && (m.kind === 'video' || m.kind === 'image')) : []; } catch { mediaItems = []; }
+    // The Looks list with its starters (a room that never opened the Director has none saved yet).
+    if (window.KairoVideoLooks) { const before = (settings.directorLooks || []).length; window.KairoVideoLooks.load(); if ((settings.directorLooks || []).length !== before) window.KairoVideoDirector?.reloadLayouts?.(); }
     overlay = el('div', 'ls-overlay');
     overlay.appendChild(el('div', 'ls-panel'));
     overlay.setAttribute('role', 'region');
@@ -1029,6 +1336,17 @@
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('show-btn')?.classList.add('active');
+    render();
+    const mine = overlay;
+    const settle = (p, fallback) => Promise.resolve(p).catch(() => fallback);
+    const [, overlays, media] = await Promise.all([
+      settle(typeof refreshDisplayStatus === 'function' ? refreshDisplayStatus() : null, null),   // the room is read from what is known if it fails
+      settle(window.KairoOverlays && window.KairoOverlays.load ? window.KairoOverlays.load() : [], []),
+      settle(typeof fetchAllMediaItemsForPicker === 'function' ? fetchAllMediaItemsForPicker() : [], []),
+    ]);
+    if (overlay !== mine) return;   // closed while loading
+    overlayList = Array.isArray(overlays) ? overlays : [];
+    mediaItems = (Array.isArray(media) ? media : []).filter(m => m && m.url && (m.kind === 'video' || m.kind === 'image'));
     render();
   }
   function close() {
@@ -1059,7 +1377,8 @@
     .ss-scr iframe { pointer-events: none; }
     .ss-scr:hover { border-color: var(--text-3); }
     .ss-scr.sel, .ss-scr:focus-visible { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-    .ss-scr.off > .ss-pic, .ss-scr.off > .monitor-frame-fit { filter: brightness(.5); }
+    .ss-scr.off { border-style: dashed; }
+    .ss-scr.off .ss-tag { color: var(--text-3); }
     .ss-tag { position: absolute; left: 0; right: 0; top: 100%; padding-top: 6px; font-size: var(--fs-xs); color: var(--text-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
     .ss-wall { border-radius: var(--radius-sm); outline: 1px dashed var(--border-md); outline-offset: 4px; }
     .ss-wall.sel { outline: 1px solid var(--text); }
@@ -1069,6 +1388,7 @@
     .ss-walltag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); padding: 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
     .ss-walltag:hover, .ss-wall.sel .ss-walltag { color: var(--text); }
     .ss-pic { background: #000; }
+    .ss-lookpic > .ss-sk { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
     .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .ss-cues { flex: none; display: flex; flex-direction: column; gap: var(--space-2); max-height: 30%; min-height: 0; overflow: auto; }
     .ss-cues .setting-hint { margin: 0; }
@@ -1077,22 +1397,92 @@
     .ss-dot.on { background: var(--brand); }
     .ls-look.ss-suggest { justify-content: center; border: 1px dashed var(--border-md); color: var(--text-2); }
     .ls-look.ss-suggest:hover { color: var(--text); }
-    .ss-group { padding: var(--space-2) 2px 2px; font-size: var(--fs-xs); color: var(--text-3); }
-    .ss-dim { font-size: var(--fs-xs); color: var(--text-3); }
+    /* The left column reads like the properties column: headings as its section titles, groups as its sub-labels. */
+    .ss-col .ls-title, .ss-cues .ls-title { font-size: var(--fs-md); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
+    .ss-group { padding: var(--space-2) 2px 2px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
+    .ss-dim { font-size: var(--fs-sm); color: var(--text-3); }
     .ss-nowrap { white-space: nowrap; }
     .ss-grow { flex: 1; min-width: 0; }
-    .ss-link { align-self: flex-start; padding: var(--space-1) 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
-    .ss-link:hover { color: var(--text); }
-    .ss-switch, .ss-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); color: var(--text); cursor: pointer; }
+    .ss-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); color: var(--text); cursor: pointer; }
     .ss-check .ss-dim { margin-left: auto; }
     .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
     .ss-checks.ss-checks-one { grid-template-columns: 1fr; }
     .ss-switchrow { align-items: center; }
-    .ss-num-in { width: 88px; }
-    .ss-shape { display: flex; flex-direction: column; gap: var(--space-2); }
-    .ss-blend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
-    .ss-blend-cell { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-xs); }
-    .ss-blend .ss-num-in { width: 100%; box-sizing: border-box; padding-right: var(--space-1); }
+    .ss-props { padding: 0; }
+    .ss-bar > .ls-seg { flex: none; }
+    .ss-bar-right { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); min-width: 0; }
+    .ss-bar-right > .modal-btn { flex: none; white-space: nowrap; }
+    .ss-look-btn { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 220px; }
+    .ss-look-btn::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); opacity: .6; }
+    .ss-look-cap { font-size: var(--fs-xs); font-weight: 700; color: var(--text-3); }
+    .ss-look-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Looks modal */
+    .ss-looks { width: min(1100px, 96vw); max-height: 88vh; display: flex; flex-direction: column; }
+    .ss-lk-title { display: flex; align-items: center; gap: var(--space-5); }
+    .ss-lk-title h2 { margin: 0; font-size: var(--fs-lg); }
+    .ss-lk-body { display: block; overflow: auto; }
+    .ss-sk { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: var(--bg-input); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .ss-sk.keep { background: none; border: 1px dashed var(--border-md); }
+    .ss-sk-note { font-size: var(--fs-xs); color: var(--text-3); }
+    /* A sketch of a picture, not interface colour: media reads as a photo behind the words. */
+    .ss-sk-media { position: absolute; inset: 0; background: linear-gradient(100deg, #6b4a32 0%, #4d6676 50%, #263f6a 100%); }
+    .ss-sk-box { position: absolute; inset: 18% 12%; border-radius: 3px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.35); }
+    .ss-lk-dots { display: flex; gap: 4px; }
+    .ss-lk-dots i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border-md); }
+    .ss-lk-dots i { border-color: var(--layer-c, var(--border-md)); opacity: .55; }
+    .ss-lk-dots i.on { background: var(--layer-c, var(--text)); border-color: var(--layer-c, var(--text)); opacity: 1; }
+    .ss-lk-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; min-height: 20px; }
+    .ss-lk-cell > .cs-select-wrapper { margin-top: auto; }   /* every screen's dropdown sits on one line, whatever is above it */
+    .ss-lk-list { display: flex; flex-direction: column; gap: var(--space-5); }
+    .ss-lk-headbtns { display: flex; gap: var(--space-2); align-items: center; }
+    .ss-lk-card { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+    .ss-lk-card.on { border-color: var(--brand); }
+    .ss-lk-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    .ss-lk-nameinput { flex: 1; min-width: 0; max-width: 320px; font-size: var(--fs-base); font-weight: 700; }
+    .ss-lk-live, .ss-lk-take { box-sizing: border-box; height: 32px; padding: 0 var(--space-4); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
+    .ss-lk-live { font-size: var(--fs-sm); font-weight: 700; color: var(--text); background: var(--brand); }
+    .ss-lk-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-2); }
+    .ss-lk-headr { display: flex; align-items: center; gap: var(--space-3); flex: none; }
+    .ss-lk-headr .cs-select-wrapper { flex: none; width: 220px; }
+    .ss-lk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: none; color: var(--text-3); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+    .ss-lk-chip i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--layer-c, var(--border-md)); }
+    .ss-lk-chip.on { color: var(--text); border-color: var(--layer-c, var(--border-md)); }
+    .ss-lk-chip.on i { background: var(--layer-c, var(--text)); }
+    .ss-lk-chip:disabled, .ss-lk-nameinput:disabled { opacity: .6; cursor: default; }
+        .ss-lk-screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-6) var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+    .ss-lk-cell { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+    .ss-lk-sname { margin-top: var(--space-1); font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ss-lk-acts { display: flex; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-1); }
+    .ss-lk-acts .ts-field-btn { flex: none; width: auto; padding: 0 var(--space-4); }
+    .ss-lk-theme { font-size: var(--fs-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ss-sk-words { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+    .ss-sk-words i { display: block; height: 4px; border-radius: 2px; background: var(--text); width: 62%; }
+    .ss-sk-words i + i { width: 44%; }
+    .ss-sk-timer { z-index: 1; position: absolute; top: 5px; right: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--text); background: rgba(255,255,255,.14); border-radius: 3px; padding: 1px 4px; }
+    .ss-sk-cam { z-index: 1; position: absolute; left: 6px; bottom: 5px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
+    .ss-props .ss-live-row .ts-field-label { color: var(--text); }
+    .ss-props .ss-live-row .ts-field-label::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: middle; }
+    .ss-props .ts-labeled-field > select, .ss-props .ts-labeled-field > input {
+      flex: 1; min-width: 0; height: 30px; padding: 0 16px 0 4px; border: 0; border-radius: 0; outline: none;
+      background-color: transparent; background-position: right 0 center; color: var(--text);
+      font-size: 12px; font-weight: 700; font-family: inherit; text-overflow: ellipsis;
+    }
+    .ss-props .ts-labeled-field > input { padding-right: 0; }
+    .ss-props .ts-labeled-field > .cs-select-wrapper { flex: 1; min-width: 0; position: static; }
+    .ss-props .ts-labeled-field { position: relative; }
+    .ss-props .ts-labeled-field .cs-select-trigger { height: 30px; padding: 0 0 0 4px; border: 0; background: transparent; }
+    .ss-props .ts-labeled-field .cs-select-value { font-weight: 700; }
+    .ss-props .ts-labeled-field .cs-select-dropdown { left: -1px; right: -1px; max-height: 280px; overflow-y: auto; }
+    .ss-props .ts-labeled-field > .theme-pick.theme-pick { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); padding: 0 4px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 700; }
+    .ss-props .theme-pick > svg, .ss-props .theme-pick > span:not([class]) { display: none; }
+    .ss-props .theme-pick > .ts-theme-thumb { flex: none; }
+    .ss-theme-name { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ss-props .ts-field-row.ss-row { grid-template-columns: 1fr 1fr; }
+    .ss-props .ts-prop-row input[type=range] { flex: 1; min-width: 0; }
+    .ss-props .ss-pct { width: 32px; text-align: right; }
+    .ss-props .ss-hint { padding: 0; margin: -6px 0 0; }
+    .ss-props .ss-sublabel { padding: 4px 0 0; font-size: 11px; color: var(--text-2); }
+    .ss-props .ts-field-btn { height: 30px; }
     .ss-split { align-self: flex-start; }
     .ss-map { position: relative; width: 100%; background: #08080a; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
     .ss-map-part { position: absolute; box-sizing: border-box; padding: 2px; border: 1px solid var(--border-md); background: var(--bg-hover); color: var(--text-2); font: inherit; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -1103,6 +1493,7 @@
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-part { margin: 0; }
     .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: var(--space-2); }
+    .ls-looks > .ss-edit { padding: var(--space-2) 0 var(--space-3) var(--space-2); }
     .ss-warn { color: var(--text-2); }
   `;
   document.head.appendChild(style);

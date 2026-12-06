@@ -1083,7 +1083,7 @@ pub fn build(k: &Knowledge, session: &Session, meaning: Option<&dyn Meaning>) ->
     sections.retain(|s| !matches!(s.kind, Kind::Opening | Kind::Whole) || !s.quotes.is_empty() || !s.scriptures.is_empty());
 
     Notes {
-        title: Some(session.name.trim().to_string()).filter(|n| !n.is_empty()).or_else(|| detect_title(&units)).unwrap_or_else(|| "Sermon Notes".into()),
+        title: Some(session.name.trim().to_string()).filter(|n| !n.is_empty()).or_else(|| detect_title(&units)).unwrap_or_else(|| "Recap".into()),
         started_at: first,
         minutes,
         passage_count: passages.len(),

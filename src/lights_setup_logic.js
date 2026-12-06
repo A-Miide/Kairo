@@ -29,10 +29,8 @@
     const level = Math.max(0, Math.min(100, lv.level)) * part(g.lights, fixtureId) * part(g.scenes, sceneId);
     let color = lv.color || '#ffffff';
     const fx = cfg.fixtures.find(f => f.id === fixtureId);
-    let shown = level;
-    if (live && Number.isFinite(live.pulse) && fx && pulsesGroup(cfg, fx.group)) shown = level * live.pulse / 100;
     if (live && live.follow && fx && followsGroup(cfg, fx.group)) color = live.follow;
-    return { on: shown > 0, color, level: shown };
+    return { on: level > 0, color, level };
   }
 
   // The light groups there are, in the order they first appear; the unnamed one is '' and shows as "Lights".
@@ -41,16 +39,7 @@
     for (const f of cfg.fixtures) { const g = (f.group || '').trim(); if (!seen.includes(g)) seen.push(g); }
     return seen.map(g => ({ id: g, label: g || 'Lights' }));
   }
-  const pulsesGroup = (cfg, group) => ((cfg.pulse || {}).groups || []).includes((group || '').trim());
   const followsGroup = (cfg, group) => ((cfg.follow || {}).groups || []).includes((group || '').trim());
-  // The pulse's settings as saved, with the defaults for a setup that has none.
-  const pulseOf = (cfg) => Object.assign({ groups: [], floor: 40, ceiling: 100, songsOnly: true }, cfg.pulse || {});
-  // A brightness typed in the page, kept to 10 to 100 (the lights never go fully dark).
-  const percent = (v) => Math.max(10, Math.min(100, Math.round(Number(v) || 0)));
-  // The slide-words settings as saved, with the defaults for a setup that has none.
-  const slideTextOf = (cfg) => Object.assign({ enabled: false, address: '127.0.0.1', port: 9000 }, cfg.slideText || {});
-  // A port typed in the page, kept to 1 to 65535 (the server checks it again).
-  const port = (v) => Math.max(1, Math.min(65535, Math.round(Number(v) || 0)));
   // Turns one group's "follow the screen" on or off, returning the new list (the others untouched).
   function toggleGroup(list, group, on) {
     const rest = (list || []).filter(g => g !== group);
@@ -147,15 +136,6 @@
   // Is a found light already in the setup?
   const isAdded = (cfg, light) => cfg.fixtures.some(f => f.rdm && f.rdm.uid === light.uid && f.rdm.node === light.node);
 
-  // The USB adapter line of the Find step. `adapters` is the server's list, `current` the output in use
-  // (`{port, family}` or null). One line, plain words; the kind of adapter is not shown here.
-  function usbWords(adapters, current) {
-    if (!adapters.length) return { tone: 'none', text: current ? 'The USB adapter in use isn’t plugged in right now.' : '' };
-    const inUse = current && adapters.some(a => a.port === current.port);
-    if (inUse) return { tone: 'found', text: 'USB DMX adapter found and in use.' };
-    return { tone: 'found', text: adapters.length === 1 ? 'USB DMX adapter found.' : `${adapters.length} USB DMX adapters found.` };
-  }
-
   // What the library line says: how many lights are kept, or how to get some.
   function libraryWords(count, makers) {
     if (!count) return 'No library yet. Choose the library’s zip, a folder of light files, or one file.';
@@ -180,13 +160,6 @@
   // A mode's label in the picker: its name, as the library wrote it.
   const modeLabel = (m) => m.name;
 
-  // The one line that says whether the desk can be learned from, or '' when it can.
-  function deskLine(cfg) {
-    if (cfg.protocol !== 'usb' || !cfg.usb || !cfg.usb.port) return 'Learning from your desk needs a USB adapter that can listen. Choose one under Find.';
-    if (cfg.usb.family !== 'pro') return 'This adapter can only send, not listen. A Pro-type adapter can.';
-    return '';
-  }
-
   // A new chase over the looks there are: the moods in order when they exist, else the first looks.
   function newChase(cfg, id) {
     const n = (cfg.chases || []).length + 1;
@@ -202,7 +175,7 @@
     return 'Stopped';
   }
 
-  const api = { slideTextOf, port, pulsesGroup, pulseOf, percent, groupsOf, followsGroup, toggleGroup, newChase, chaseWords, deskLine, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, usbWords, MOOD_IDS, placed, unplaced, hasMoods, preview, placeFromPoint, lineUp, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
+  const api = { groupsOf, followsGroup, toggleGroup, newChase, chaseWords, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, MOOD_IDS, placed, unplaced, hasMoods, preview, placeFromPoint, lineUp, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -66,7 +66,6 @@
     if (!/^rtmps?:\/\/[^/\s:]+(:\d+)?(\/|$)/i.test(u)) return 'That address has no server name.';
     return '';
   }
-  const hostOf = (url) => (String(url).match(/^rtmps?:\/\/([^/\s:]+)/i) || [])[1] || '';
   const mask = (key) => (key ? '•'.repeat(Math.min(12, Math.max(6, key.length))) : 'No key');
   function presetOf(d) { return PRESETS.find(p => p.id === d.preset) || PRESETS[PRESETS.length - 1]; }
 

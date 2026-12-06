@@ -1,16 +1,11 @@
-//! The room's mood: the colours of what is on screen, shared so the lights and the other screens can follow.
+//! The room's mood: the colours of what is on screen, kept so the director can share them with linked PCs.
 //!
-//! The PC that puts a slide up works the palette out of its look (`kairo_lighting::live::screen_palette`) and
-//! publishes it here. The output pages tint their clips to it (display.html), the lights ease to its colour, and
-//! another PC can send one in (`POST /api/mood`). The last mood is kept, so a window that opens later gets it.
+//! The PC that puts a slide up works the palette out of its look (`kairo_lighting::live::screen_palette`) and keeps it
+//! here. The director's status carries it to workers (link/sync.rs), whose lights follow it if set to (`moodLights`).
 
-use axum::extract::State;
-use axum::routing::get;
-use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 
-use crate::util::bad_request;
 use crate::Shared;
 
 static LAST: Mutex<Option<Value>> = Mutex::new(None);
@@ -33,25 +28,21 @@ pub fn clean(raw: &Value) -> Option<Value> {
     Some(Value::Object(m))
 }
 
-/// Keeps a mood and tells the output pages. Returns false when it is the one already kept (nothing is sent).
-pub fn set(app: &Shared, mood: Value) -> bool {
-    {
-        let mut last = crate::util::lock(&LAST);
-        if last.as_ref() == Some(&mood) {
-            return false;
-        }
-        *last = Some(mood.clone());
+/// Keeps a mood. Returns false when it is the one already kept.
+pub fn set(mood: Value) -> bool {
+    let mut last = crate::util::lock(&LAST);
+    if last.as_ref() == Some(&mood) {
+        return false;
     }
-    app.hub.remember_look_part("mood", &mood);
-    app.hub.broadcast(json!({ "type": "look-update", "mood": mood }));
+    *last = Some(mood);
     true
 }
 
 /// A slide has gone up with this look: its palette becomes the room's mood. A look with no colour to read leaves it.
-pub fn from_look(app: &Shared, look: &Value) {
+pub fn from_look(look: &Value) {
     if let Some(p) = kairo_lighting::live::screen_palette(look) {
         if let Ok(v) = serde_json::to_value(p) {
-            set(app, v);
+            set(v);
         }
     }
 }
@@ -61,8 +52,8 @@ pub fn kept() -> Option<Value> {
     crate::util::lock(&LAST).clone()
 }
 
-/// The director's mood has reached this PC (it rides the director's status, link/sync.rs). The screens tint to it by
-/// their own strength; the lights follow it only if this PC has been set to (`moodLights`).
+/// The director's mood has reached this PC (it rides the director's status, link/sync.rs). The lights follow it only
+/// if this PC has been set to (`moodLights`).
 pub async fn from_director(app: &Shared, raw: &Value) {
     let Some(mood) = clean(raw) else { return };
     if app.settings.get("moodLights").await == Some(json!(true)) {
@@ -70,26 +61,7 @@ pub async fn from_director(app: &Shared, raw: &Value) {
             crate::lighting::follow(c);
         }
     }
-    set(app, mood);
-}
-
-async fn current() -> Json<Value> {
-    Json(json!({ "mood": kept() }))
-}
-
-/// Another PC (or a test) sets the mood: the screens tint to it and the lights follow its primary colour.
-async fn receive(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let Some(mood) = clean(&body) else { return bad_request("A mood needs a primary colour like #336699.") };
-    if let Some(c) = mood["primary"].as_str().and_then(kairo_lighting::model::parse_color) {
-        crate::lighting::follow(c);
-    }
-    let changed = set(&app, mood);
-    Json(json!({ "ok": true, "changed": changed })).into_response()
-}
-
-pub fn router() -> Router<Shared> {
-    Router::new().route("/api/mood", get(current).post(receive))
+    set(mood);
 }
 
 #[cfg(test)]

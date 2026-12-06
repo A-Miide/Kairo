@@ -38,7 +38,6 @@ test('the per-output switches come along unchanged, so the id still finds them',
 test('a new screen goes nowhere until it is patched', () => {
   const list = S.fromSettings(base(), [mon(0, 'Built-in', 1440, 900, 0, 0)], 'display-1');
   assert.strictEqual(list[0].goes.type, 'none');
-  assert.match(S.goesText(list[0]), /Not patched/);
 });
 
 test('a display is recognised by name and size, so swapping two monitors keeps each picture', () => {
@@ -81,7 +80,6 @@ test('a display that is unplugged is said so, and check() reports it', () => {
   const list = S.fromSettings(st, [mon(0, 'LG TV', 1920, 1080, 0, 0)], 'display-1');
   const side = S.byId(list, 'display-2');
   assert.strictEqual(side.goes.connected, false);
-  assert.match(S.goesText(side), /not connected/);
   assert.ok(S.check(list).some(p => /not connected/.test(p)));
 });
 
@@ -150,8 +148,6 @@ test('nothing in the settings breaks it', () => {
 
 test('describing where a screen goes covers every kind', () => {
   const list = S.fromSettings(base(), [], 'display-1');
-  assert.match(S.goesText(S.byId(list, 'ndi-1')), /^NDI: KAIRO/);
-  assert.match(S.goesText(S.byId(list, 'dl-1')), /^DeckLink: Quad/);
   assert.strictEqual(S.kindName('wall'), 'LED wall');
   assert.strictEqual(S.byId(list, 'dl-1').goes.fps, 30);
 });
@@ -161,20 +157,7 @@ test('what a screen shows follows the app\'s own defaults: video input off, aler
   const main = S.byId(list, 'display-1'), stage = S.byId(list, 'monitor-1');
   assert.deepStrictEqual(main.shows.layers, { bible: true, slide: true, timer: true, media: true, overlay: true, message: false, video: false });
   assert.strictEqual(stage.shows.layers.message, true);
-  assert.strictEqual(S.layersText(main), '5 of 7 layers');
-  assert.strictEqual(S.layersText(stage), '6 of 7 layers');
   assert.deepStrictEqual(S.layersOn(main).map(l => l.id), ['bible', 'slide', 'timer', 'media', 'overlay']);
-});
-
-test('switched-on alerts and video input count, and "words only" is said as such', () => {
-  const st = base();
-  st.outputLayers = { 'display-1': { message: true, video: true } };
-  st.outputTextOnly = { 'monitor-1': true };
-  const list = S.fromSettings(st, [], 'display-1');
-  assert.strictEqual(S.layersText(S.byId(list, 'display-1')), 'All layers');
-  assert.strictEqual(S.layersText(S.byId(list, 'monitor-1')), 'Words only');
-  st.outputLayers = { 'display-1': { bible: false, slide: false, timer: false, media: false, overlay: false } };
-  assert.strictEqual(S.layersText(S.byId(S.fromSettings(st, [], 'display-1'), 'display-1')), 'Nothing');
 });
 
 test('stageLayout keeps true proportions on one scale and fits the box', () => {
@@ -213,7 +196,6 @@ test('a canvas decodes with the reference defaults', () => {
 
 test('14.canvasPart.partial: a part given in pieces keeps the rest whole', () => {
   assert.deepStrictEqual(S.cleanPart({ w: 0.5 }), { x: 0, y: 0, w: 0.5, h: 1 });
-  assert.ok(S.isWhole(S.cleanPart(null)));
 });
 
 test('slices are equal parts left to right, and an index past the end is the last', () => {
@@ -336,4 +318,29 @@ test('every window holds a looping video to the time it started', () => {
   assert.strictEqual(S.phaseAt(1000, 13000, 10, 1), 2);
   assert.strictEqual(S.phaseAt(1000, 5000, 10, 2), 8);
   assert.strictEqual(S.phaseAt(9000, 5000, 10, 1), 0, 'a clock a little behind starts at the beginning');
+});
+
+test('a Layout reaches every screen by default; a stage monitor keeps its own', () => {
+  const front = { id: 'a', kind: 'audience' }, stage = { id: 's', kind: 'stage' };
+  const layout = { id: 'L', layers: { bible: true, slide: true, media: false, timer: true, video: false } };
+  assert.strictEqual(S.presetFor({}, 'L', front), 'follow');
+  assert.strictEqual(S.presetFor(undefined, 'L', stage), 'keep');
+  assert.deepStrictEqual(S.layoutLayers('follow', layout), layout.layers);
+  assert.strictEqual(S.layoutLayers('keep', layout), null);
+  assert.strictEqual(S.layersText(S.layoutLayers('follow', layout)), 'Words only');
+  assert.strictEqual(S.layersText(S.layoutLayers('off', layout)), 'Nothing');
+  assert.strictEqual(S.layersText({ bible: true, video: true }), 'Scripture, Video');
+});
+
+test('only the exceptions are kept', () => {
+  const front = { id: 'a', kind: 'audience' }, stage = { id: 's', kind: 'stage' };
+  let m = S.withPreset({}, 'L', front, 'media');
+  assert.deepStrictEqual(m, { L: { a: 'media' } });
+  assert.strictEqual(S.presetFor(m, 'L', front), 'media');
+  m = S.withPreset(m, 'L', stage, 'follow');
+  assert.deepStrictEqual(m, { L: { a: 'media', s: 'follow' } });
+  m = S.withPreset(m, 'L', front, 'follow');
+  m = S.withPreset(m, 'L', stage, 'keep');
+  assert.deepStrictEqual(m, {});
+  assert.strictEqual(S.presetFor({ L: { a: 'nonsense' } }, 'L', front), 'follow');
 });

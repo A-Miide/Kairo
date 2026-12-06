@@ -58,24 +58,6 @@ struct Status {
     announce: bool,
 }
 
-/// The loudest the input has been since the lighting last looked, in millionths (0 to 1_000_000).
-static AUDIO_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// The audio input's level for a frame (0.0 to 1.0), from either way audio arrives. Cheap: it only notes the peak.
-pub fn note_level(peak: f32) {
-    if peak.is_finite() {
-        AUDIO_PEAK.fetch_max((peak.clamp(0.0, 1.0) * 1_000_000.0) as u32, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// A song slide is on the screen: for a pulse that is only for singing.
-static SONG_SLIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// A song slide has gone up, or something else has (a verse, say).
-pub fn song_up(up: bool) {
-    SONG_SLIDE.store(up, std::sync::atomic::Ordering::Relaxed);
-}
-
 fn with_engine<T>(f: impl FnOnce(&mut Engine) -> T) -> T {
     let mut g = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     f(g.get_or_insert_with(Engine::default))
@@ -112,14 +94,29 @@ fn snapshot() -> Value {
                 "learning": learning,
                 "chase": chase_status(),
                 "follow": e.follow_color(),
-                "pulse": e.pulse_percent(),
             }
         })
     })
 }
 
 fn announce(app: &Shared) {
-    app.hub.broadcast(json!({ "type": "lighting", "status": snapshot()["status"] }));
+    app.hub.broadcast(json!({ "type": "lighting", "status": status_with(&app.link) }));
+}
+
+/// The status the pages show, with where the lights run (`remote`, link/live.rs). While another PC runs them, the
+/// look, blackout and master are that PC's, as it last reported them: what the room sees.
+pub(crate) fn status_with(link: &crate::link::Link) -> Value {
+    let mut st = snapshot()["status"].take();
+    let remote = link.lights_view();
+    if let Some(r) = remote.get("state").filter(|r| r.is_object()) {
+        let name = r["look"].as_str().unwrap_or("");
+        st["scene"] = json!(with_engine(|e| e.config().scenes.iter().find(|s| !name.is_empty() && s.name.eq_ignore_ascii_case(name)).map(|s| s.id.clone())));
+        st["blackout"] = r["blackout"].clone();
+        st["master"] = r["master"].clone();
+        st["fading"] = json!(false);
+    }
+    st["remote"] = remote;
+    st
 }
 
 /// Reads the saved setup at launch. A saved setup that no longer validates is left out, not used.
@@ -220,8 +217,6 @@ pub async fn run(app: Shared) {
         }
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
-            e.set_song_up(SONG_SLIDE.load(std::sync::atomic::Ordering::Relaxed) || crate::music::SINGING.load(std::sync::atomic::Ordering::Relaxed));
-            e.set_pulse_level(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed) as f32 / 1_000_000.0);
             let was = e.fading();
             let moved = e.tick(dt);
             (e.config().clone(), outgoing(e), moved, was)
@@ -282,7 +277,7 @@ pub async fn run(app: Shared) {
 
 /// What the page's stage picture needs between status messages: the colour the followed lights are at now.
 fn live_state() -> Value {
-    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color(), "pulse": e.pulse_percent() }))
+    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color() }))
 }
 
 /// A slide has gone up on the output with this look: the lights that follow the screen ease to its colour.
@@ -298,37 +293,6 @@ pub fn follow(color: [u8; 3]) {
     with_engine(|e| e.set_follow_color(Some(color)));
 }
 
-/// Where a slide's words go and what is sent, or nothing: not in Practice (sending off), not with the
-/// option off, not for a slide with no words.
-fn text_to_send(cfg: &Config, slide: &Value) -> Option<(std::net::SocketAddrV4, Vec<u8>)> {
-    if !cfg.enabled || !cfg.slide_text.enabled {
-        return None;
-    }
-    Some((cfg.slide_text.destination()?, kairo_lighting::live::slide_text(slide)?))
-}
-
-static TEXT_SOCKET: tokio::sync::OnceCell<Option<UdpSocket>> = tokio::sync::OnceCell::const_new();
-
-/// A slide has gone up: its words go out as one UDP datagram when the setup says so.
-pub async fn slide_text(slide: &Value) {
-    let Some((to, bytes)) = with_engine(|e| text_to_send(e.config(), slide)) else { return };
-    let socket = TEXT_SOCKET
-        .get_or_init(|| async {
-            let s = UdpSocket::bind("0.0.0.0:0").await.ok()?;
-            let _ = s.set_broadcast(true);
-            Some(s)
-        })
-        .await;
-    match socket {
-        Some(s) => {
-            if let Err(e) = s.send_to(&bytes, to).await {
-                eprintln!("[Lighting] The slide text didn't go out: {e}");
-            }
-        }
-        None => eprintln!("[Lighting] The slide text didn't go out: no network socket"),
-    }
-}
-
 /// What goes out now. With sending on, every light's levels. With it off (Practice), nothing, except a
 /// light being blinked by hand, alone on its own universe.
 fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
@@ -339,7 +303,7 @@ fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
 
 pub fn router() -> Router<Shared> {
     let r = Router::new()
-        .route("/api/lighting", get(|| async { Json(snapshot()) }))
+        .route("/api/lighting", get(|State(app): State<Shared>| async move { answer(&app) }))
         .route("/api/lighting/config", post(set_config))
         .route("/api/lighting/go", post(go))
         .route("/api/lighting/blackout", post(blackout))
@@ -352,7 +316,6 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting/blink", post(blink))
         .route("/api/lighting/fader/learn", post(fader_learn))
         .route("/api/lighting/fader/clear", post(fader_clear))
-        .route("/api/lighting/capture", post(capture))
         .route("/api/lighting/chase", post(chase))
         .route("/api/lighting/usb", get(usb_list))
         .route("/api/lighting/usb/use", post(usb_use));
@@ -381,19 +344,91 @@ async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::respons
     let Some(id) = body.get("scene").and_then(Value::as_str) else { return bad_request("Say which scene.") };
     let fade = body.get("fade").and_then(Value::as_f64).map(|f| f as f32);
     match call(&app, id, fade).await {
-        Ok(()) => Json(snapshot()).into_response(),
-        Err(e) => not_found(e),
+        Ok(()) => answer(&app).into_response(),
+        Err(e) => crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
     }
 }
 
 /// Calls a look and sends its cue to the lighting program: from the page, or from an order-of-service
-/// segment starting. The error is a look that isn't there.
+/// segment starting. On linked PCs it runs on the PC that runs Lights. The error is a look that isn't
+/// there, or a worker that doesn't run the lights.
 pub async fn call(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
+    let name = with_engine(|e| e.config().scenes.iter().find(|s| s.id == id).map(|s| s.name.clone()));
+    if let Some(r) = elsewhere(app, json!({ "kind": "look", "id": id, "name": name, "fade": fade })) {
+        return r;
+    }
+    call_here(app, id, fade).await
+}
+
+async fn call_here(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
     // Anyone else calling a look takes over from a running chase.
     if with_chase(|c| c.take().is_some_and(|(_, p)| p.running())) {
         announce(app);
     }
     call_look(app, id, fade).await
+}
+
+// ── Linked PCs: the PC that runs the lights (docs/LINKED_PCS.md, live areas) ──
+
+/// Where a live action goes. None: run it here. Some(Ok): sent to the PC that runs Lights. Some(Err): this
+/// is a worker that doesn't run them, with sending on (in Practice a worker may still try its looks).
+fn elsewhere(app: &Shared, cue: Value) -> Option<Result<(), String>> {
+    use crate::link::LightsRoute;
+    match app.link.lights_route() {
+        LightsRoute::Here => None,
+        // A frame that can't be queued is run here: the service carries on.
+        LightsRoute::Forward(peer) => app.link.send(&peer, "cue", cue).then_some(Ok(())),
+        LightsRoute::Refuse(why) => with_engine(|e| e.config().enabled).then_some(Err(why)),
+    }
+}
+
+/// The page's answer: this PC's lights, and which PC runs them when it isn't this one.
+fn answer(app: &Shared) -> Json<Value> {
+    let mut s = snapshot();
+    s["status"] = status_with(&app.link);
+    Json(s)
+}
+
+/// A live action from the director, on the PC that runs the lights (link/live.rs). A look is found by id,
+/// else by name (a look made on each PC separately). The error says what wasn't there.
+pub(crate) async fn run_cue(app: &Shared, d: &Value) -> Result<String, String> {
+    match d["kind"].as_str().unwrap_or("") {
+        "look" => {
+            let id = d["id"].as_str().unwrap_or("");
+            let name = d["name"].as_str().unwrap_or("");
+            let found = with_engine(|e| {
+                let s = &e.config().scenes;
+                s.iter().find(|s| s.id == id).or_else(|| s.iter().find(|s| !name.is_empty() && s.name.eq_ignore_ascii_case(name))).map(|s| (s.id.clone(), s.name.clone()))
+            });
+            let Some((id, name)) = found else { return Err(format!("the look {} isn't on this PC", if name.is_empty() { id } else { name })) };
+            call_here(app, &id, d["fade"].as_f64().map(|f| f as f32)).await?;
+            Ok(name)
+        }
+        "blackout" => {
+            let on = d["on"].as_bool().unwrap_or(true);
+            set_blackout(app, on);
+            Ok(if on { "Blackout".into() } else { "Blackout off".into() })
+        }
+        "master" => {
+            let level = d["level"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0);
+            set_master(app, level as f32 / 100.0);
+            Ok(format!("Master {level:.0}%"))
+        }
+        "chase" => {
+            let (id, action) = (d["id"].as_str().unwrap_or(""), d["action"].as_str().unwrap_or(""));
+            run_chase(app, id, action).await?;
+            Ok(format!("Chase {action}"))
+        }
+        k => Err(format!("an unknown lighting action ({k})")),
+    }
+}
+
+/// What the PC that runs the lights reports to the director: the look up, blackout and master.
+pub(crate) fn report() -> Value {
+    with_engine(|e| {
+        let look = e.live_scene().and_then(|id| e.config().scenes.iter().find(|s| s.id == id).map(|s| s.name.clone()));
+        json!({ "look": look, "blackout": e.blackout(), "master": (e.master() * 100.0).round() })
+    })
 }
 
 async fn call_look(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
@@ -416,7 +451,19 @@ async fn call_look(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), Stri
 
 /// The looks, for a linked PC's preparation (link/areas.rs).
 pub(crate) fn scenes() -> Vec<Value> {
-    with_engine(|e| e.config().scenes.iter().filter_map(|s| serde_json::to_value(s).ok()).collect())
+    with_engine(|e| {
+        let cfg = e.config();
+        cfg.scenes
+            .iter()
+            .filter_map(|s| {
+                let mut v = serde_json::to_value(s).ok()?;
+                // The lights the look names travel with it: another PC may not have them yet.
+                let rig: Vec<&kairo_lighting::Fixture> = cfg.fixtures.iter().filter(|f| s.levels.iter().any(|l| l.fixture == f.id)).collect();
+                v["rig"] = serde_json::to_value(rig).ok()?;
+                Some(v)
+            })
+            .collect()
+    })
 }
 
 /// The look up now, if one is.
@@ -430,20 +477,22 @@ pub(crate) fn live_scene_name() -> Option<String> {
 }
 
 /// Adds a look or replaces the one with the same id, keeping the rest of the setup. Nothing is called.
-pub(crate) async fn put_scene(app: &Shared, scene: Value) -> Result<(), String> {
+/// Lights the look names that this PC doesn't have (its `rig`) are added; one that would share a channel
+/// with a light already here refuses the look.
+pub(crate) async fn put_scene(app: &Shared, mut scene: Value) -> Result<(), String> {
+    let rig: Vec<kairo_lighting::Fixture> = scene.as_object_mut().and_then(|o| o.remove("rig")).map_or(Ok(Vec::new()), serde_json::from_value).map_err(|_| "That look's lights aren't in a form Kairo understands.".to_string())?;
     let scene: kairo_lighting::Scene = serde_json::from_value(scene).map_err(|_| "That look isn't in a form Kairo understands.".to_string())?;
     let mut cfg = with_engine(|e| e.config().clone());
+    for f in rig {
+        if !cfg.fixtures.iter().any(|have| have.id == f.id) {
+            cfg.fixtures.push(f);
+        }
+    }
     match cfg.scenes.iter_mut().find(|s| s.id == scene.id) {
         Some(s) => *s = scene,
         None => cfg.scenes.push(scene),
     }
     cfg.validate()?;
-    save_config(app, cfg).await
-}
-
-pub(crate) async fn remove_scene(app: &Shared, id: &str) -> Result<(), String> {
-    let mut cfg = with_engine(|e| e.config().clone());
-    cfg.scenes.retain(|s| s.id != id);
     save_config(app, cfg).await
 }
 
@@ -748,7 +797,21 @@ async fn step_chase(app: &Shared, dt: f32) {
 async fn chase(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let (Some(id), Some(action)) = (body.get("id").and_then(Value::as_str), body.get("action").and_then(Value::as_str)) else { return bad_request("Say which chase and what to do.") };
-    let Some(chase) = with_engine(|e| e.config().chases.iter().find(|c| c.id == id).cloned()) else { return not_found("That chase isn't there any more.") };
+    if !["start", "stop", "tap"].contains(&action) {
+        return bad_request("A chase can be started, stopped or tapped.");
+    }
+    match elsewhere(&app, json!({ "kind": "chase", "id": id, "action": action })) {
+        Some(Err(e)) => crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
+        Some(Ok(())) => answer(&app).into_response(),
+        None => match run_chase(&app, id, action).await {
+            Ok(()) => answer(&app).into_response(),
+            Err(e) => not_found(e),
+        },
+    }
+}
+
+async fn run_chase(app: &Shared, id: &str, action: &str) -> Result<(), String> {
+    let Some(chase) = with_engine(|e| e.config().chases.iter().find(|c| c.id == id).cloned()) else { return Err("That chase isn't there any more.".into()) };
     let step = match action {
         "start" => with_chase(|c| {
             let mut p = Player::default();
@@ -773,65 +836,13 @@ async fn chase(State(app): State<Shared>, Json(body): Json<Value>) -> axum::resp
             });
             None
         }
-        _ => return bad_request("A chase can be started, stopped or tapped."),
+        _ => return Err("A chase can be started, stopped or tapped.".into()),
     };
     if let Some(s) = step.and_then(|i| chase.steps.get(i)) {
-        if let Err(e) = call_look(&app, &s.scene, Some(s.fade)).await {
-            return not_found(e);
-        }
+        call_look(app, &s.scene, Some(s.fade)).await?;
     }
-    announce(&app);
-    Json(snapshot()).into_response()
-}
-
-// ── Learn from my desk ───────────────────────────────────────────────────
-
-/// What a capture needs from the setup: the adapter's port and family and the universe it listens to. The
-/// error says, in one plain line, why it can't be done.
-fn capture_source(cfg: &Config) -> Result<(String, kairo_lighting::usb::Family, u16), String> {
-    if cfg.protocol != Protocol::Usb || cfg.usb.port.is_empty() {
-        return Err("Learning from your desk needs a USB adapter that can listen. Choose it under Find.".into());
-    }
-    if !cfg.usb.family.can_receive() {
-        return Err("This adapter can only send, not listen. A Pro-type adapter can.".into());
-    }
-    Ok((cfg.usb.port.clone(), cfg.usb.family, cfg.usb.universe))
-}
-
-/// `{name}`: listens to the desk through the adapter for a moment, and saves what its lights are showing as a
-/// new look of that name. The look is returned as `scene`. It sends no levels to the lights.
-async fn capture(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let Some(name) = body.get("name").and_then(Value::as_str).map(str::to_string) else { return bad_request("Give the look a name.") };
-    let cfg = with_engine(|e| e.config().clone());
-    let (port, family, universe) = match capture_source(&cfg) {
-        Ok(s) => s,
-        Err(e) => return bad_request(e),
-    };
-    let levels = match crate::util::blocking(move || usb::with_output(&port, family, |o| o.capture(usb::LISTEN_FOR))).await {
-        Ok(Ok(l)) => l,
-        Ok(Err(e)) | Err(e) => return bad_request(e),
-    };
-    let id = new_scene_id();
-    let scene = match kairo_lighting::capture::look_from_levels(&cfg, universe, &levels, &id, &name) {
-        Ok(s) => s,
-        Err(e) => return bad_request(e),
-    };
-    let mut next = cfg;
-    next.scenes.push(scene.clone());
-    let kept = keep(&app, next).await;
-    if !kept.status().is_success() {
-        return kept;
-    }
-    let mut v = serde_json::to_value(snapshot()).unwrap_or(Value::Null);
-    v["scene"] = serde_json::to_value(&scene).unwrap_or(Value::Null);
-    Json(v).into_response()
-}
-
-fn new_scene_id() -> String {
-    let mut b = [0u8; 4];
-    let _ = getrandom::fill(&mut b);
-    format!("look-{:08x}", u32::from_be_bytes(b))
+    announce(app);
+    Ok(())
 }
 
 /// The USB adapters on this computer and the one in use now.
@@ -886,20 +897,38 @@ async fn usb_use(State(app): State<Shared>, Json(body): Json<Value>) -> axum::re
     keep(&app, cfg).await
 }
 
-async fn blackout(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
+async fn blackout(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
     let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
-    with_engine(|e| e.set_blackout(on));
-    mark_dirty();
-    announce(&app);
-    Json(snapshot())
+    match elsewhere(&app, json!({ "kind": "blackout", "on": on })) {
+        Some(Err(e)) => return crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
+        Some(Ok(())) => {}
+        None => set_blackout(&app, on),
+    }
+    answer(&app).into_response()
 }
 
-async fn master(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
-    let level = body.get("level").and_then(Value::as_f64).unwrap_or(100.0) as f32 / 100.0;
+async fn master(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let level = body.get("level").and_then(Value::as_f64).unwrap_or(100.0);
+    match elsewhere(&app, json!({ "kind": "master", "level": level })) {
+        Some(Err(e)) => return crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
+        Some(Ok(())) => {}
+        None => set_master(&app, level as f32 / 100.0),
+    }
+    answer(&app).into_response()
+}
+
+fn set_blackout(app: &Shared, on: bool) {
+    with_engine(|e| e.set_blackout(on));
+    mark_dirty();
+    announce(app);
+}
+
+fn set_master(app: &Shared, level: f32) {
     with_engine(|e| e.set_master(level));
     mark_dirty();
-    announce(&app);
-    Json(snapshot())
+    announce(app);
 }
 
 #[cfg(test)]
@@ -1050,19 +1079,6 @@ mod tests {
     }
 
     #[test]
-    fn learning_from_the_desk_needs_a_usb_adapter_that_can_listen_and_says_so_plainly() {
-        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
-        assert!(capture_source(&c).unwrap_err().contains("needs a USB adapter"));
-        c.protocol = Protocol::Usb;
-        assert!(capture_source(&c).is_err(), "no adapter chosen");
-        c.usb.port = "COM3".into();
-        assert_eq!(capture_source(&c).unwrap_err(), "This adapter can only send, not listen. A Pro-type adapter can.");
-        c.usb.family = kairo_lighting::usb::Family::Pro;
-        c.usb.universe = 2;
-        assert_eq!(capture_source(&c), Ok(("COM3".into(), kairo_lighting::usb::Family::Pro, 2)));
-    }
-
-    #[test]
     fn faders_move_levels_in_practice_but_nothing_is_sent() {
         let mut c = cfg(Protocol::Artnet, "127.0.0.1");
         c.enabled = false;
@@ -1096,68 +1112,6 @@ mod tests {
         e.tick(10.0);
         e.tick(10.0);
         assert_eq!(outgoing(&e), vec![(3, vec![0, 255, 0])], "with sending on the light goes green");
-    }
-
-    #[test]
-    fn the_input_level_keeps_its_peak_until_it_is_read_and_ignores_nonsense() {
-        AUDIO_PEAK.store(0, std::sync::atomic::Ordering::Relaxed);
-        note_level(0.2);
-        note_level(0.7);
-        note_level(0.4);
-        note_level(f32::NAN);
-        note_level(9.0);
-        assert_eq!(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed), 1_000_000, "clamped to 1");
-        note_level(0.25);
-        assert_eq!(AUDIO_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed), 250_000);
-    }
-
-    #[test]
-    fn pulsing_with_the_music_in_practice_shows_on_the_stage_and_sends_nothing() {
-        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
-        c.enabled = false;
-        c.pulse = kairo_lighting::Pulse { groups: vec![String::new()], floor: 40, ceiling: 100, songs_only: false };
-        let mut e = Engine::default();
-        e.set_config(c.clone());
-        e.go("a", Some(0.0)).unwrap();
-        e.set_pulse_level(1.0);
-        e.tick(1.0);
-        assert_eq!(e.pulse_percent(), Some(100), "the stage picture can show it");
-        e.set_pulse_level(0.0);
-        e.tick(20.0);
-        assert_eq!(e.pulse_percent(), Some(40));
-        assert!(outgoing(&e).is_empty(), "practice sends nothing");
-        c.enabled = true;
-        e.set_config(c);
-        e.go("a", Some(0.0)).unwrap();
-        e.tick(20.0);
-        assert_eq!(outgoing(&e), vec![(3, vec![0, 51, 102])], "the quiet floor, not dark: 40% of 0, 128, 255");
-    }
-
-    #[test]
-    fn slide_text_goes_only_with_sending_on_the_option_on_and_words_to_send() {
-        let slide = json!({ "text": "Amazing grace" });
-        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
-        assert_eq!(text_to_send(&c, &slide), None, "off by default");
-        c.slide_text.enabled = true;
-        c.slide_text.port = 9100;
-        c.enabled = false;
-        assert_eq!(text_to_send(&c, &slide), None, "nothing is sent in practice");
-        c.enabled = true;
-        let (to, bytes) = text_to_send(&c, &slide).unwrap();
-        assert_eq!((to.to_string(), bytes), ("127.0.0.1:9100".into(), b"Amazing grace".to_vec()));
-        assert_eq!(text_to_send(&c, &json!({ "text": "  " })), None, "no words, nothing to send");
-    }
-
-    #[tokio::test]
-    async fn slide_text_arrives_as_one_utf8_datagram() {
-        let (l, port) = listener().await;
-        let mut c = cfg(Protocol::Artnet, "127.0.0.1");
-        c.slide_text.enabled = true;
-        c.slide_text.port = port;
-        let (to, bytes) = text_to_send(&c, &json!({ "text": "Grâce\n恩典" })).unwrap();
-        let s = UdpSocket::bind("0.0.0.0:0").await.unwrap();
-        s.send_to(&bytes, to).await.unwrap();
-        assert_eq!(String::from_utf8(recv(&l).await).unwrap(), "Grâce\n恩典");
     }
 
     #[test]

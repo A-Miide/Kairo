@@ -8,14 +8,16 @@
 //!
 //! - `proto`: signed frames. `guard`: the one guard, and what a worker may say.
 //! - `pairing`: the six-digit code. `store`: what is kept on disk.
-//! - `areas`: the data each area prepares. `sync`: versions, staged newer versions, undo.
+//! - `areas`: the data each area prepares. `sync`: versions, changes taken or refused, the director's copy.
 //! - `net`: the listener, the worker's connection and its reconnecting. `discovery`: mDNS.
+//! - `live`: live areas, the PC that runs each part of the service (lights for now).
 //! - `api`: what Kairo's own pages call.
 
 mod api;
 mod areas;
 mod discovery;
 mod guard;
+mod live;
 mod net;
 mod pairing;
 mod proto;
@@ -36,6 +38,7 @@ use crate::util::lock;
 use crate::Shared;
 
 pub(crate) use api::router;
+pub use live::LightsRoute;
 pub use store::Role;
 use store::{Data, Store};
 
@@ -44,7 +47,7 @@ const LOG_MAX: usize = 60;
 
 pub(crate) struct LogEntry {
     pub at: u64,
-    /// info, applied, staged, ignored or rejected.
+    /// info, applied, ignored or rejected.
     pub kind: &'static str,
     pub text: String,
 }
@@ -96,6 +99,12 @@ pub(crate) struct Inner {
     /// On a worker: the token each area had at its last read.
     pub scanned: Mutex<HashMap<String, String>>,
     pub gen: AtomicU64,
+    /// The page's live socket, set at start: each log line also goes to the notification list.
+    pub hub: std::sync::OnceLock<Arc<crate::hub::Hub>>,
+    /// On a worker: the last state reported for each area it runs.
+    pub sent_state: Mutex<HashMap<String, String>>,
+    /// On a director: what the PC running each live area reports.
+    pub area_state: Mutex<HashMap<String, Value>>,
 }
 
 #[derive(Clone)]
@@ -132,31 +141,26 @@ impl Link {
                 inflight: Default::default(),
                 scanned: Default::default(),
                 gen: AtomicU64::new(1),
+                hub: Default::default(),
+                sent_state: Default::default(),
+                area_state: Default::default(),
             }),
         }
     }
 
     /// The port a director listens on: `KAIRO_LINK_PORT`, else 7788.
-    /// On a worker: the ids of this area's items that differ from the director's copy (edited, moved or deleted here).
-    pub async fn differing(app: &crate::Shared, area: &str) -> Vec<String> {
-        if app.link.role() != Role::Worker {
-            return Vec::new();
-        }
-        sync::differs(app).await.into_iter().filter(|d| d["area"] == area).filter_map(|d| d["item"].as_str().map(str::to_string)).collect()
-    }
-
-    /// What a list of this area's items should flag on the director: `newer` (how many newer versions wait, and who from)
-    /// and `ready` (who filled an empty slot). Empty on any other PC.
-    pub fn item_flags(&self, area: &str) -> std::collections::BTreeMap<String, Value> {
-        if self.role() == Role::Director { sync::flags(self, area) } else { Default::default() }
-    }
-
     pub fn default_port() -> u16 {
         std::env::var("KAIRO_LINK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7788)
     }
 
     pub fn role(&self) -> Role {
         lock(&self.inner.store).role
+    }
+
+    /// Why this PC may not go live, or None when it may. A worker prepares for its director and never
+    /// starts anything itself (docs/LINKED_PCS.md).
+    pub fn live_refusal(&self) -> Option<String> {
+        (self.role() == Role::Worker).then(|| format!("This PC is a worker of {}. Only the director starts segments.", sync::director_name(self)))
     }
 
     pub(crate) fn self_id(&self) -> String {
@@ -188,10 +192,16 @@ impl Link {
     }
 
     pub(crate) fn log(&self, kind: &'static str, text: impl Into<String>) {
-        let mut l = lock(&self.inner.log);
-        l.push_back(LogEntry { at: crate::util::epoch_ms(), kind, text: text.into() });
-        while l.len() > LOG_MAX {
-            l.pop_front();
+        let (at, text) = (crate::util::epoch_ms(), text.into());
+        {
+            let mut l = lock(&self.inner.log);
+            l.push_back(LogEntry { at, kind, text: text.clone() });
+            while l.len() > LOG_MAX {
+                l.pop_front();
+            }
+        }
+        if let Some(hub) = self.inner.hub.get() {
+            hub.broadcast(serde_json::json!({ "type": "notice", "source": "link", "kind": kind, "text": text, "at": at }));
         }
     }
 
@@ -255,6 +265,7 @@ impl Link {
             let mut s = lock(&self.inner.store);
             let i = s.peers.iter().position(|p| p.id == id)?;
             let gone = s.peers.remove(i);
+            s.owners.retain(|_, p| p != id);
             if s.role == Role::Worker && s.peers.is_empty() {
                 s.role = Role::Standalone;
             }
@@ -268,8 +279,6 @@ impl Link {
             *lock(&self.inner.policy) = None;
             *lock(&self.inner.live) = Value::Null;
         }
-        lock(&self.inner.data).staged.retain(|h| h.from_id != id);
-        self.save_data();
         self.log("info", format!("Unlinked from {name}."));
         Some(name)
     }
@@ -348,7 +357,8 @@ impl Link {
                 return;
             }
             let Some(p) = s.peer(peer) else { return };
-            serde_json::json!({ "areas": p.areas, "status": p.status, "share": p.share })
+            let runs: Vec<&String> = s.owners.iter().filter(|(_, id)| *id == peer).map(|(a, _)| a).collect();
+            serde_json::json!({ "areas": p.areas, "status": p.status, "share": p.share, "runs": runs })
         };
         self.send(peer, "policy", d);
     }
@@ -356,6 +366,7 @@ impl Link {
     /// Starts what runs for the life of the server: a worker's connection to its director, and the
     /// housekeeping of both. A director listens from launch; nothing else opens a door.
     pub fn start(app: &Shared) {
+        let _ = app.link.inner.hub.set(app.hub.clone());
         tokio::spawn(net::worker_loop(app.clone()));
         tokio::spawn(sync::tick_loop(app.clone()));
         if app.link.role() == Role::Director {
@@ -378,8 +389,13 @@ fn normalize(s: &mut Store) -> bool {
         Role::Worker => s.peers.len() == 1 && s.peers[0].role == Role::Director,
     };
     if ok {
-        return false;
+        // A live area can only be given to one of this director's workers.
+        let before = s.owners.len();
+        let keep: Vec<String> = if s.role == Role::Director { s.peers.iter().map(|p| p.id.clone()).collect() } else { Vec::new() };
+        s.owners.retain(|area, p| keep.contains(p) && live::LIVE_AREAS.iter().any(|(id, _)| *id == area));
+        return s.owners.len() != before;
     }
+    s.owners.clear();
     s.peers.clear();
     s.role = Role::Standalone;
     true
@@ -396,12 +412,20 @@ mod normalize_tests {
 
     #[test]
     fn a_setup_with_two_directors_is_cut_back() {
-        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Director)] };
+        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Director)], owners: Default::default() };
         assert!(normalize(&mut s));
         assert_eq!((s.role, s.peers.len()), (Role::Standalone, 0));
-        let mut ok = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director)] };
+        let mut ok = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director)], owners: Default::default() };
         assert!(!normalize(&mut ok));
-        let mut two = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director), peer(Role::Director)] };
+        let mut two = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director), peer(Role::Director)], owners: Default::default() };
         assert!(normalize(&mut two));
+    }
+
+    #[test]
+    fn an_area_that_isnt_there_is_never_given_away() {
+        let owners = [("lights", "p"), ("timer", "p"), ("screens", "p")].into_iter().map(|(a, p)| (a.to_string(), p.to_string())).collect();
+        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Worker)], owners };
+        assert!(normalize(&mut s));
+        assert_eq!(s.owners.keys().collect::<Vec<_>>(), ["lights"]);
     }
 }

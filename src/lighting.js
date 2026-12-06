@@ -12,7 +12,7 @@
 // the item goes live) and item.slideLights ({ [slideIndex]: scene id }, called when that slide goes live).
 'use strict';
 (function () {
-  const { el, toggle } = window.KairoUI;
+  const { el, headSwitch } = window.KairoUI;
   const KINDS = [['dimmer', 'Dimmer (1 channel)'], ['rgb', 'RGB (3 channels)'], ['rgbw', 'RGBW (4 channels)']];
   const CHANNELS = { dimmer: 1, rgb: 3, rgbw: 4 };
   let cfg = { enabled: false, protocol: 'artnet', address: '255.255.255.255', cueHost: '127.0.0.1', cuePort: 21600, fixtures: [], scenes: [], sections: {}, swatches: [] };
@@ -27,11 +27,24 @@
   // The page's own copy of the setup is the one being edited; the server's is only read at the start.
   function take(data) {
     if (data.status) status = data.status;
+    renderWhere();
   }
   async function load() {
     const r = await api('');
     if (r.ok) { cfg = r.data.config; take(r.data); }
     render();
+  }
+
+  // The Room menu's Lights item says where the lights run when another linked PC is involved (link/live.rs).
+  function renderWhere() {
+    const btn = document.getElementById('lights-btn');
+    if (!btn) return;
+    const r = status.remote;
+    const text = !r ? '' : r.runsFor ? `for ${r.runsFor}` : `on ${r.runsOn}`;
+    let tag = btn.querySelector('.tb-room-where');
+    if (!text) { tag?.remove(); return; }
+    if (!tag) { tag = el('span', 'tb-room-where'); btn.appendChild(tag); }
+    tag.textContent = text;
   }
 
   // ── Calling scenes ──
@@ -113,7 +126,6 @@
         window.KairoLightsStudio?.render();
       }
       renderStatus();
-      renderTab();
       return r.ok;
     };
     if (now) return run();
@@ -163,10 +175,9 @@
     const hint = cfg.protocol === 'sacn'
       ? 'The lighting node’s address, or "multicast" to send to each universe’s own group.'
       : 'The lighting node’s address, or 255.255.255.255 to reach every node on this network.';
-    const on = toggle(cfg.enabled, 'Send lighting', v => { cfg.enabled = v; save(true); });
-    const enable = el('div', 'lt-field'); enable.append(el('label', 'setting-label', 'Send lighting'), on);
-    return section('Output', null,
-      enable, field('Protocol', proto), field('Send to', addr, el('span', 'setting-hint', hint)),
+    const on = headSwitch('Send lighting', cfg.enabled, v => { cfg.enabled = v; save(true); });
+    return section('Output', on,
+      field('Protocol', proto), field('Send to', addr, el('span', 'setting-hint', hint)),
       field('Lighting program', cueHost, cuePort),
       el('p', 'setting-hint', 'The lighting program is only for looks that name a cue (page and name); its address is usually this computer, port 21600.'),
       Object.assign(el('p', 'setting-hint lt-state'), { id: 'lt-state' }));
@@ -193,7 +204,8 @@
         kind,
         input(f.universe, v => { f.universe = Number(v) || 0; save(); }, { type: 'number', min: 1, ariaLabel: 'Universe' }),
         input(f.address, v => { f.address = Number(v) || 0; save(); }, { type: 'number', min: 1, max: 512, ariaLabel: 'First channel' }),
-        button('Remove', 'secondary', () => { cfg.fixtures.splice(i, 1); cfg.scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); render(); save(true); }));
+        Object.assign(button('×', 'secondary lt-remove', () => { cfg.fixtures.splice(i, 1); cfg.scenes.forEach(s => { s.levels = s.levels.filter(l => l.fixture !== f.id); }); render(); save(true); }), { title: `Remove ${f.name}` }));
+      r.lastChild.setAttribute('aria-label', `Remove ${f.name}`);
       return r;
     });
     if (rows.length) {
@@ -237,20 +249,15 @@
   }
 
   function render() {
-    renderTab();
     const h = host();
     if (!h) return;
     // A page being typed in keeps its place: only redraw from the structure, never while a field is focused for a status refresh.
     h.innerHTML = '';
-    h.append(guidedCard(), outputCard(), fixturesCard(), looksCard());
+    // Fixtures and looks side by side: the lights on the left, what they make on the right.
+    const pair = el('div', 'lt-pair');
+    pair.append(fixturesCard(), looksCard());
+    h.append(guidedCard(), outputCard(), pair);
     renderStatus();
-  }
-
-  // The top bar's Lights tab shows once there are lights or lighting is on (its workspace is lights_studio.js).
-  function renderTab() {
-    const btn = document.getElementById('lights-btn');
-    if (!btn) return;
-    btn.hidden = !(cfg.enabled || cfg.fixtures.length);
   }
 
   const style = document.createElement('style');
@@ -260,15 +267,20 @@
     .lt-field > .setting-label { width: 140px; margin: 0; flex: none; }
     .lt-field .setting-input { flex: 0 1 220px; min-width: 0; }
     .lt-field .setting-hint { flex: 1 1 100%; margin: 0 0 0 150px; }
-    .lt-fixture { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(90px, 1fr) 150px 76px 76px 80px; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-    .lt-fixture .setting-input { width: 100%; min-width: 0; }
+    .lt-fixture { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 112px 60px 60px 32px; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .lt-fixture .setting-input { width: 100%; min-width: 0; padding-left: 8px; padding-right: 8px; }
+    .lt-fixture .cs-select-trigger { padding-left: 8px; padding-right: 24px; }
     .lt-fixture .modal-btn { width: 100%; padding-left: 0; padding-right: 0; }
+    .lt-fixture .lt-remove { font-size: 16px; line-height: 1; }
     .lt-fixture.lt-cols { border: none; padding: 4px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
     .lt-state.lt-bad { color: var(--brand); }
+    .lt-pair { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 10px; align-items: start; }
+    .lt-pair > * { margin: 0 !important; min-width: 0; }
+    @container (max-width: 760px) { .lt-pair { grid-template-columns: 1fr; } }
   `;
   document.head.appendChild(style);
 
-  window.KairoLighting = { adopt, api, reload: load, lastError: () => error, master, config: () => cfg, status: () => status, save: (now) => { const p = save(now); render(); window.KairoLightsStudio?.render(); return p; }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onLive: (m) => { status = Object.assign(status, { follow: m.follow, pulse: m.pulse }); window.KairoLightsStudio?.onStatus(); }, onStatus: (s) => { status = Object.assign(status, s); if (s.faders && JSON.stringify(s.faders) !== JSON.stringify(cfg.faders || [])) cfg.faders = s.faders; const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); renderTab(); } else render(); window.KairoLightsStudio?.onStatus(); } };
+  window.KairoLighting = { adopt, api, reload: load, lastError: () => error, master, config: () => cfg, status: () => status, save: (now) => { const p = save(now); render(); window.KairoLightsStudio?.render(); return p; }, sectionNames: () => [...new Set(Object.values(SECTION_NAMES))], go, callNumber, blackout, onSlide, menuItems, available, sceneNameAt: (n) => (sceneAt(n) || {}).name || '', sceneName: (id) => (cfg.scenes.find(s => s.id === id) || {}).name || '', onLive: (m) => { status = Object.assign(status, { follow: m.follow }); window.KairoLightsStudio?.onStatus(); }, onStatus: (s) => { status = Object.assign(status, s); renderWhere(); if (s.faders && JSON.stringify(s.faders) !== JSON.stringify(cfg.faders || [])) cfg.faders = s.faders; const h = host(); if (h && h.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderStatus(); } else render(); window.KairoLightsStudio?.onStatus(); } };
   const start = () => load();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-pane="lighting"]')) load(); });

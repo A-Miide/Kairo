@@ -715,7 +715,6 @@
   // own font, size and colour, and shapes (background layers with a box). So a sermon slide is
   // edited exactly like one built by hand: retype, restyle, move; nothing is drawn again over it.
   const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
-  const withAlpha = (hex, a) => `#${String(hex).replace('#', '').slice(0, 6)}${hex2(a * 255)}`;
   function textLayer(id, name, pos, text, o) {
     return {
       id, type: 'text', name, visible: true, binding: 'custom', customText: text, pos,
@@ -1475,7 +1474,6 @@
     const g = { ...gen, kit: kit.id, style, footer };
     return { label: gen.label || (gen.lines || [])[0] || 'Slide', canvasSize: { w: W, h: H }, layers: layersFor(g, kit, style, footer), text: serialize(g), gen: g, ...extra };
   }
-  const deckKit = (gen) => kitById(gen && gen.kit);
 
   // Everything the document holds, in its order, each a part the operator keeps or leaves out.
   // What makes a slide by default is on; notes, typed verses and other lines are off but listed,

@@ -65,15 +65,6 @@ test('a found light is named by its label, else its model, and known once added'
   assert.equal(L.isAdded(cfg([fx('a')]), light), false);
 });
 
-test('the USB adapter line says what was found and whether it is in use', () => {
-  const a = { port: 'COM3', name: 'USB DMX adapter (Open type)', family: 'open' };
-  assert.deepEqual(L.usbWords([], null), { tone: 'none', text: '' });
-  assert.match(L.usbWords([], { port: 'COM3' }).text, /isn’t plugged in/);
-  assert.equal(L.usbWords([a], null).text, 'USB DMX adapter found.');
-  assert.equal(L.usbWords([a, { ...a, port: 'COM4' }], null).text, '2 USB DMX adapters found.');
-  assert.equal(L.usbWords([a], { port: 'COM3' }).text, 'USB DMX adapter found and in use.');
-});
-
 test('the library line says how many lights are kept or how to get some', () => {
   assert.match(L.libraryWords(0, 0), /^No library yet/);
   assert.equal(L.libraryWords(1, 1), '1 light in your library from 1 maker.');
@@ -103,13 +94,6 @@ test('a light or look knows which fader it has', () => {
   assert.equal(L.faderFor(c, 'scene', 'a').controller, 8);
   assert.equal(L.faderFor(c, 'light', 'b'), null);
   assert.equal(L.faderFor(cfg(), 'light', 'a'), null);
-});
-
-test('learning from the desk says in one line why it can not be done', () => {
-  assert.match(L.deskLine({ protocol: 'artnet' }), /needs a USB adapter that can listen/);
-  assert.match(L.deskLine({ protocol: 'usb', usb: { port: '' } }), /needs a USB adapter/);
-  assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'open' } }), 'This adapter can only send, not listen. A Pro-type adapter can.');
-  assert.equal(L.deskLine({ protocol: 'usb', usb: { port: 'COM3', family: 'pro' } }), '');
 });
 
 test('a new chase runs through the moods, leaving Off out', () => {
@@ -151,29 +135,6 @@ test('groups are listed once, the unnamed one as Lights, and switched on and off
   assert.deepEqual(L.toggleGroup(['x', 'Front'], 'Front', false), ['x']);
   assert.equal(L.followsGroup({ follow: { groups: [''] } }, undefined), true);
   assert.equal(L.followsGroup({}, 'Front'), false);
-});
-
-test('the stage dims the lights that pulse by the music, and a pulse is never typed below 10', () => {
-  const c = cfg([{ id: 'a', group: 'Front', kind: 'rgb' }, { id: 'b', group: '', kind: 'rgb' }], [{ id: 's', name: 'S', levels: [{ fixture: 'a', level: 80, color: '#ff0000' }, { fixture: 'b', level: 80, color: '#ff0000' }] }]);
-  c.pulse = { groups: ['Front'], floor: 40, ceiling: 100, songsOnly: true };
-  assert.equal(L.preview(c, 's', 'a', false, null, { pulse: 50 }).level, 40);
-  assert.equal(L.preview(c, 's', 'b', false, null, { pulse: 50 }).level, 80);
-  assert.equal(L.preview(c, 's', 'a', false, null, {}).level, 80);
-  assert.equal(L.preview(c, 's', 'a', false, null, { pulse: null }).level, 80);
-  assert.deepEqual(L.pulseOf(cfg()), { groups: [], floor: 40, ceiling: 100, songsOnly: true });
-  assert.equal(L.percent(3), 10);
-  assert.equal(L.percent('x'), 10);
-  assert.equal(L.percent(250), 100);
-  assert.equal(L.percent('55.4'), 55);
-});
-
-test('the slide words settings have defaults and a port stays in range', () => {
-  assert.deepEqual(L.slideTextOf(cfg()), { enabled: false, address: '127.0.0.1', port: 9000 });
-  assert.deepEqual(L.slideTextOf(cfg([], [], { slideText: { enabled: true, address: '10.0.0.4', port: 7 } })), { enabled: true, address: '10.0.0.4', port: 7 });
-  assert.equal(L.port(0), 1);
-  assert.equal(L.port('abc'), 1);
-  assert.equal(L.port(99999), 65535);
-  assert.equal(L.port('8000'), 8000);
 });
 
 test('each stage view shows two of a light’s three places, and all of them together', () => {

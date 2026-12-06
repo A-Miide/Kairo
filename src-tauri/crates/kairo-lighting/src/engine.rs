@@ -54,15 +54,11 @@ pub struct Engine {
     follow_mix: f32,
     /// Each light in the live look: its level and the spot a head points at.
     live: BTreeMap<String, (u8, Option<[f32; 2]>)>,
-    /// Pulse with the music: the latest input level (0.0 to 1.0), the smoothed level, and whether singing is going on.
-    pulse_in: f32,
-    pulse_now: f32,
-    song_up: bool,
 }
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new(), follow_to: None, follow_now: [0.0; 3], follow_mix: 0.0, live: BTreeMap::new(), pulse_in: 0.0, pulse_now: 0.0, song_up: false }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new(), follow_to: None, follow_now: [0.0; 3], follow_mix: 0.0, live: BTreeMap::new() }
     }
 }
 
@@ -155,33 +151,6 @@ impl Engine {
         self.follow_to = Some(c);
     }
 
-    /// The loudest the input has been since the last call, 0.0 to 1.0. The brightness follows it, smoothed.
-    pub fn set_pulse_level(&mut self, level: f32) {
-        self.pulse_in = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
-    }
-
-    /// Singing is going on (a song slide is up, or singing is heard), for a pulse that is only for singing.
-    pub fn set_song_up(&mut self, up: bool) {
-        self.song_up = up;
-    }
-
-    /// True when some light is set to pulse.
-    pub fn pulses(&self) -> bool {
-        !self.cfg.pulse.groups.is_empty()
-    }
-
-    /// How bright the pulsing lights are now, in percent of their look: between the floor and the ceiling.
-    /// `None` when none pulse.
-    pub fn pulse_percent(&self) -> Option<u8> {
-        self.pulse_gain().map(|g| (g * 100.0).round() as u8)
-    }
-
-    fn pulse_gain(&self) -> Option<f32> {
-        if !self.pulses() { return None; }
-        let level = if self.cfg.pulse.songs_only && !self.song_up { 0.0 } else { self.pulse_now };
-        Some(self.cfg.pulse.gain(level))
-    }
-
     /// True when some light is set to follow the screen.
     pub fn follows(&self) -> bool {
         !self.cfg.follow.groups.is_empty()
@@ -238,11 +207,9 @@ impl Engine {
     fn channel_gains(&self, u: u16, top: usize) -> Vec<f32> {
         let mut g = vec![1.0f32; top];
         let scene = self.scene.as_ref().and_then(|s| self.scene_gain.get(s)).copied().unwrap_or(1.0);
-        let pulse = self.pulse_gain();
-        if scene >= 1.0 && self.light_gain.is_empty() && pulse.is_none() { return g; }
+        if scene >= 1.0 && self.light_gain.is_empty() { return g; }
         for f in self.cfg.fixtures.iter().filter(|f| f.universe == u) {
-            let beat = pulse.filter(|_| self.cfg.pulse.groups.iter().any(|x| x == &f.group)).unwrap_or(1.0);
-            let k = self.light_gain.get(&f.id).copied().unwrap_or(1.0) * scene * beat;
+            let k = self.light_gain.get(&f.id).copied().unwrap_or(1.0) * scene;
             if k >= 1.0 { continue; }
             for c in level_channels(f) {
                 if let Some(slot) = g.get_mut(f.address as usize - 1 + c) { *slot = k; }
@@ -365,7 +332,7 @@ impl Engine {
             if *t >= BLINK_SECS { self.blink = None; }
         }
         let blinking = self.blink.is_some();
-        let following = self.ease_follow(dt) | self.ease_pulse(dt);
+        let following = self.ease_follow(dt);
         if self.animating() {
             self.clock += dt.max(0.0);
         }
@@ -380,15 +347,6 @@ impl Engine {
             }
         }
         true
-    }
-
-    /// Moves the smoothed input level on by `dt`. True while the pulsing lights are still changing.
-    fn ease_pulse(&mut self, dt: f32) -> bool {
-        if !self.pulses() { return false; }
-        let before = self.pulse_gain();
-        self.pulse_now = crate::live::smooth(self.pulse_now, self.pulse_in, dt);
-        if (self.pulse_now - self.pulse_in).abs() < 0.002 { self.pulse_now = self.pulse_in; }
-        before != self.pulse_gain()
     }
 
     /// Eases the followed colour and its weight on by `dt`. True while either is still moving.
@@ -770,84 +728,6 @@ mod tests {
         e.go("red", Some(0.0)).unwrap();
         settle(&mut e, 4.0);
         assert_eq!(frame(&e, 1)[..3], [255, 0, 0]);
-    }
-
-    fn pulsing(songs_only: bool) -> Engine {
-        let mut c = engine().config().clone();
-        c.pulse = crate::live::Pulse { groups: vec![String::new()], floor: 40, ceiling: 100, songs_only };
-        let mut e = Engine::default();
-        e.set_config(c);
-        e.go("red", Some(0.0)).unwrap();
-        e
-    }
-
-    #[test]
-    fn nothing_pulses_unless_a_group_is_chosen() {
-        let mut e = engine();
-        e.go("red", Some(0.0)).unwrap();
-        let before = e.frames();
-        e.set_pulse_level(1.0);
-        settle(&mut e, 2.0);
-        assert_eq!(e.frames(), before);
-        assert_eq!(e.pulse_percent(), None);
-    }
-
-    #[test]
-    fn a_pulse_follows_the_level_between_its_floor_and_ceiling_and_never_goes_dark() {
-        let mut e = pulsing(false);
-        settle(&mut e, 3.0);
-        assert_eq!(e.pulse_percent(), Some(40), "silence is the floor, not dark");
-        assert_eq!(frame(&e, 1)[0], 102, "40% of full red");
-        e.set_pulse_level(1.0);
-        settle(&mut e, 1.0);
-        assert_eq!(e.pulse_percent(), Some(100));
-        assert_eq!(frame(&e, 1)[0], 255);
-        e.set_pulse_level(0.5);
-        settle(&mut e, 8.0);
-        assert_eq!(e.pulse_percent(), Some(70));
-        e.set_pulse_level(f32::NAN);
-        settle(&mut e, 8.0);
-        assert_eq!(e.pulse_percent(), Some(40));
-    }
-
-    #[test]
-    fn a_pulse_rises_quicker_than_it_falls() {
-        let mut e = pulsing(false);
-        e.set_pulse_level(1.0);
-        settle(&mut e, 0.2);
-        let up = e.pulse_percent().unwrap();
-        settle(&mut e, 1.0);
-        e.set_pulse_level(0.0);
-        settle(&mut e, 0.2);
-        let down = e.pulse_percent().unwrap();
-        assert!(up > 80, "{up}");
-        assert!(down > 85, "{down}: it falls slowly");
-    }
-
-    #[test]
-    fn a_pulse_for_songs_waits_for_a_song() {
-        let mut e = pulsing(true);
-        e.set_pulse_level(1.0);
-        settle(&mut e, 2.0);
-        assert_eq!(e.pulse_percent(), Some(40), "speaking does not move the lights");
-        e.set_song_up(true);
-        settle(&mut e, 1.0);
-        assert_eq!(e.pulse_percent(), Some(100));
-    }
-
-    #[test]
-    fn a_pulse_only_moves_its_own_group_and_sits_with_the_faders() {
-        let mut c = engine().config().clone();
-        c.fixtures[0].group = "Front".into();
-        c.pulse = crate::live::Pulse { groups: vec!["Front".into()], floor: 50, ceiling: 100, songs_only: false };
-        let mut e = Engine::default();
-        e.set_config(c);
-        e.go("red", Some(0.0)).unwrap();
-        settle(&mut e, 3.0);
-        assert_eq!(frame(&e, 1)[0], 128);
-        assert_eq!(frame(&e, 2)[9], 128, "the spot is in another group and keeps the look's level");
-        e.set_light_gain("wash", 0.5).unwrap();
-        assert_eq!(frame(&e, 1)[0], 64, "a fader scales the pulse too");
     }
 
     #[test]

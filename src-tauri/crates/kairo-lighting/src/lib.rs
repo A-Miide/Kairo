@@ -5,7 +5,6 @@
 //! and every fade is tested here without a network.
 
 pub mod artnet;
-pub mod capture;
 pub mod catalog;
 pub mod chase;
 pub mod discovery;
@@ -23,7 +22,7 @@ pub use engine::Engine;
 pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel, UsbOutput};
 pub use model::{Fader, FaderTarget};
 pub use chase::Chase;
-pub use live::{Follow, Pulse, SlideText};
+pub use live::Follow;
 
 /// Channels in one DMX universe.
 pub const CHANNELS: usize = 512;

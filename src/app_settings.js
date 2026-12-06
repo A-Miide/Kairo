@@ -42,15 +42,25 @@ function wireRangeSliders() {
 // Usage: call initCustomSelects() after DOM is ready.
 function buildCustomSelect(nativeSelect) {
   if (!nativeSelect || nativeSelect.dataset.customized) return;
+  // A hidden select only holds a value for code; it is never drawn.
+  if (nativeSelect.hidden || nativeSelect.classList.contains('hidden-el') || nativeSelect.getAttribute('aria-hidden') === 'true') return;
   nativeSelect.dataset.customized = '1';
   nativeSelect.style.display = 'none';
+  // A select with its own small style (the toolbar's translation, the media folder) keeps it: its classes go on the
+  // button. Form selects (no class, .setting-input, .ts-select) take the standard field.
+  const own = nativeSelect.className.trim();
+  const compact = !!own && !nativeSelect.classList.contains('setting-input') && !nativeSelect.classList.contains('ts-select');
+  const triggerClass = () => 'cs-select-trigger ' + (compact ? 'cs-compact ' + nativeSelect.className : 'setting-input');
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'cs-select-wrapper';
+  wrapper.className = 'cs-select-wrapper' + (compact ? ' cs-compact-wrap' : '');
 
   const trigger = document.createElement('button');
   trigger.type = 'button';
-  trigger.className = 'cs-select-trigger setting-input';
+  trigger.className = triggerClass();
+  if (nativeSelect.title) trigger.title = nativeSelect.title;
+  const label = nativeSelect.getAttribute('aria-label');
+  if (label) trigger.setAttribute('aria-label', label);
 
   const triggerLabel = document.createElement('span');
   triggerLabel.className = 'cs-select-value';
@@ -83,7 +93,10 @@ function buildCustomSelect(nativeSelect) {
       dropdown.appendChild(item);
     });
     const sel = nativeSelect.options[nativeSelect.selectedIndex];
-    if (sel) triggerLabel.textContent = sel.textContent;
+    triggerLabel.textContent = sel ? sel.textContent : '';
+    const isOpen = trigger.classList.contains('open');
+    trigger.className = triggerClass() + (isOpen ? ' open' : '');   // follows class changes (the translation flash)
+    trigger.disabled = nativeSelect.disabled;
   }
 
   function open() {
@@ -104,7 +117,9 @@ function buildCustomSelect(nativeSelect) {
     dropdown.classList.contains('open') ? close() : open();
   });
 
-  document.addEventListener('click', close);
+  // A panel that redraws drops its dropdowns: the next click anywhere lets go of a dropdown that is gone.
+  const outside = () => { if (!wrapper.isConnected) { document.removeEventListener('click', outside); observer.disconnect(); return; } close(); };
+  document.addEventListener('click', outside);
 
   wrapper.appendChild(trigger);
   wrapper.appendChild(dropdown);
@@ -212,7 +227,6 @@ async function loadSettings() {
     applyOutputLayers();
     applyOutputKeying();
     applyOutputFit();
-    applyOutputMood();
     applyOutputCanvases();
     applyOutputShapes();
     if (typeof applyOutputFrames === "function") applyOutputFrames();

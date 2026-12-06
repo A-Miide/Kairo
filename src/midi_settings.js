@@ -1,4 +1,4 @@
-// KAIRO — Settings → Integrations → MIDI: which input is heard, section markers (their channel and
+// KAIRO — Settings → MIDI: which input is heard, section markers (their channel and
 // what each number means) and the note map (its channel and each action's note). The listening is
 // the server's (kairo-server midi.rs); a marker goes up through onSectionCall (service_follower.js),
 // a note through onMidiMap (service_live.js) or the remote actions (app_startup.js).
@@ -16,6 +16,8 @@
     ['select-playlist', 'Choose playlist (number)', 117], ['select-item', 'Choose item (number)', 118],
     ['trigger-slide', 'Put up slide (number)', 119], ['trigger-macro', 'Run macro (number)', 127],
   ];
+
+  window.KairoMidiNotes = { map: MAP, sections: DEFAULT_SECTIONS };   // for the cue editor's clash warning
 
   function channels(sel, value, any) {
     sel.innerHTML = '';
@@ -132,8 +134,8 @@
     renderStatus();
     clearInterval(timer);
     timer = setInterval(() => {
-      if (document.querySelector('.settings-pane[data-pane="integrations"].active')) renderStatus(); else clearInterval(timer);
+      if (document.querySelector('.settings-pane[data-pane="midi"].active')) renderStatus(); else clearInterval(timer);
     }, 3000);
   }
-  document.querySelector('.settings-nav-item[data-pane="integrations"]')?.addEventListener('click', refresh);
+  document.querySelector('.settings-nav-item[data-pane="midi"]')?.addEventListener('click', refresh);
 })();

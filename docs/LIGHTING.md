@@ -93,11 +93,9 @@ serial port) and `kairo-server/src/lighting_usb.rs` (the port, the output logic,
 - **Open type** (a plain serial chip): 250000 baud, 8 data bits, 2 stop bits. Kairo holds the line low for
   120 microseconds (the break), releases it for 20, then writes the start code 0 and 512 levels. It has no
   chip to repeat the frame, so Kairo sends all the time (every 33 ms) while this kind is in use.
-  It cannot receive.
 - **Pro type** (the adapter's own chip): framed messages, `0x7E`, label, length (low byte first), data,
   `0xE7`. Label 6 sends a frame (start code 0, then the levels, at least 25 bytes of data). The adapter
-  repeats the last frame itself, so Kairo sends on a change and once a second. It can receive (step
-  "Learn from my desk" below: label 8 asks it to report, label 5 is the frame it reports).
+  repeats the last frame itself, so Kairo sends on a change and once a second.
 - **Recognising.** The common adapters share one chip maker's ids, so the product name decides: a name that says
   Pro is Pro; "OPEN DMX", or the bare FTDI serial chip's own name, is
   Open; anything else is not offered. If an adapter is not recognised, nothing is offered and the output is not
@@ -151,31 +149,10 @@ and `set_scene_gain`, `lighting::on_control` (fed by `midi.rs`, which now also p
 - **Does not fight Practice or live.** A slider only changes levels. Whether anything is sent is still the one
   setting (`enabled`); with Practice on a moved slider sends nothing (a test holds this). Sliders do not
   turn lights on, change the look, or touch blackout or the master.
-- The MIDI input is opened while any slider is mapped or one is being learned (Settings → Integrations → MIDI's
+- The MIDI input is opened while any slider is mapped or one is being learned (Settings → MIDI's
   "listen to" choice still picks the input). A slider's first move jumps the level to where the slider is.
 - Trying Learn with no controller: debug builds have `POST /api/lighting/fader/test-input {channel, controller, value}`,
   a stand-in controller.
-
-### Learn from my desk
-
-*Pick moods*, *Learn from my desk*. With a **Pro-type USB adapter** in use, **Capture** listens to the
-hardware desk for up to 3 seconds and saves what its lights are showing as a look with the name typed. Code:
-`Output::capture` (`lighting_usb.rs`: asks the adapter to report what arrives on its input, label 8, and reads the
-first good frame, label 5), `kairo_lighting::capture::look_from_levels` (turns 512 levels into a look) and
-`POST /api/lighting/capture {name}`.
-
-- Each placed or unplaced light reads its own channels, by its address in the adapter's universe: a single-colour
-  light gives a level; a colour light a colour (scaled up to full) and a level (its brightest part; RGBW adds its white back);
-  a moving head the same, with its dimmer as the level when it has one, and where it points (worked back from pan and
-  tilt through its two set aim spots; none until those are set). Lights that are out are left out, so they go dark
-  when the look is called, like any look. Lights in other universes are not in it.
-- The look fades in 2 s, has the typed name (up to 40 characters) and appears with the other looks; the page shows it on the stage.
-- Capture sends **no levels to the lights**. It sends the adapter one command, to report what it hears.
-- If the adapter in use is an Open type (or none is chosen) the line under the heading says so in plain words:
-  "This adapter can only send, not listen. A Pro-type adapter can."
-- Connect the desk's DMX out to the adapter's **input** socket. The adapter should not also be the thing sending to the same lights.
-- Debug builds have a stand-in desk: set the output to a USB adapter on the port `kairo-test-desk` and Capture
-  answers with a canned frame (blue, orange, one single-colour light at 200).
 
 ### Chases (looks one after another)
 
@@ -209,34 +186,6 @@ Off for every group until ticked (`config.follow.groups`; the unnamed group is `
   moves, `lighting-live`) and nothing is sent.
 - Checked by `Config::validate`: at most 64 groups, names up to 40 characters, no control characters.
 
-### Pulse with the music
-
-Lights in the groups you tick (Moods step, "Pulse with the music") get brighter and dimmer with the sound coming in.
-Off for every group until ticked (`config.pulse`: `groups`, `floor`, `ceiling`, `songsOnly`).
-
-- The level is the peak of each audio frame Kairo already reads (`audio_stats::note_frame`, which both the page's audio
-  and the server's own capture pass through, after its level control). The lighting loop takes the loudest since it last looked.
-- The brightness is a share of the look's own level, between the dimmest (`floor`, default 40%) and the brightest
-  (`ceiling`, default 100%). Quiet is the floor, never dark: the floor can't be set below 10%. Checked by
-  `Config::validate` (10 to 100, dimmest not above brightest).
-- It rises in about a tenth of a second and falls over about a second, so it moves with the music without flicker.
-- "Only while there is singing" (on by default): the pulse moves only while the sound classifier hears singing
-  (`music::SINGING`) or a song slide is up; speaking leaves the lights at the floor. Untick it to pulse to anything heard.
-- A fader still scales a pulsing light; a light outside the ticked groups is untouched.
-- In Practice the stage picture shows it and nothing is sent.
-
-### Slide words out (UDP text)
-
-When a slide goes up on the output, its words can be sent as plain text to a screen or app on the network.
-Go live step, "Send slide words". Off by default (`config.slideText`: `enabled`, `address`, `port`; default `127.0.0.1:9000`).
-
-- One UDP datagram of UTF-8 text per slide: the slide's own text with tags removed, lines kept, blank runs
-  and trailing spaces trimmed, cut on a letter boundary at 1400 bytes so it never splits. A slide with no words sends nothing.
-- It uses the same "sending on" setting as the lights: with the lights off (Practice) nothing is sent.
-- The address must be an IPv4 address (255.255.255.255 reaches the whole network) and the port 1 to 65535;
-  `Config::validate` refuses anything else before it is kept.
-- It goes out from `send_service_slide`, so every slide put up (by hand, by Next, by the follower) sends it. Verses the
-  Bible detector puts up do not go through this path and send nothing.
 
 ### Routes the guided setup uses
 
@@ -250,7 +199,6 @@ All checked by `Config::validate` before anything is kept.
 | `POST /api/lighting/discover` | Scans (one at a time). Returns `{boxes: [{name, ip, universes, lists_lights, lights}]}`. |
 | `POST /api/lighting/blink` | `{fixture, on?}`. |
 | `GET /api/lighting/usb` | `{adapters: [{port, name, family}], current}`: USB adapters seen. |
-| `POST /api/lighting/capture` | `{name}` saves what the desk shows, as a look. Returns `{..., scene}`. |
 | `POST /api/lighting/chase` | `{id, action: start\|stop\|tap}` runs a chase from `config.chases`. |
 | `POST /api/lighting/usb/use` | `{port, family?, universe?}` sends the lights through that adapter. |
 
@@ -268,13 +216,10 @@ are held by byte-level tests. Not tried on a real box or light:
   (pan 0.25 to 0.75, tilt 0.30 to 0.70 across the stage) is a guess; a head may point somewhere else until its
   aim is set in the workspace's data. Treat head moods as unverified.
 - USB adapters, both families (open and pro): the break timing (especially on Windows), driver
-  names in the Find step, the refresh rates, and receiving on a pro adapter. Only byte-level tests and a fake port.
+  names in the Find step, and the refresh rates. Only byte-level tests and a fake port.
 - Imported fixture definitions from real Open Fixture Library files and zips of the whole library.
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
-- Learn from my desk with a real desk and adapter.
 - Chases timing over a long run on a real rig.
-- Slide words out: a real receiving screen or app on the network (tested with a loopback listener only).
-- Pulse with the music on real audio and lights: the feel of the rise and fall, and how the singing gate behaves in a real service.
 - Follow the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).
 

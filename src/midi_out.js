@@ -1,4 +1,4 @@
-// KAIRO — MIDI out (Settings → Integrations → MIDI out): named cues (a note, a program change or a
+// KAIRO — MIDI out (Settings → MIDI → MIDI out): named cues (a note, a program change or a
 // control change on a channel) sent to one MIDI output when a slide or an item goes live, to start a
 // song's tracks, change a keyboard's sound or move a lighting desk. The server sends them
 // (kairo-server midi_out.rs).
@@ -144,11 +144,10 @@
     renderCues(true);
     $('midi-out-cues')?.querySelector('.midi-cue:last-child .midi-cue-name')?.select();
   });
-  document.querySelector('.settings-nav-item[data-pane="integrations"]')?.addEventListener('click', () => { renderCues(); loadOutputs(); });
+  document.querySelector('.settings-nav-item[data-pane="midi"]')?.addEventListener('click', () => { renderCues(); loadOutputs(); });
 
   const style = document.createElement('style');
   style.textContent = `
-    .midi-out-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     #midi-out-cues .midi-cue, #midi-out-cues .midi-cue-cols { display: grid; grid-template-columns: minmax(90px, 1fr) 140px 84px 70px 70px 64px 76px; align-items: center; gap: 8px; }
     #midi-out-cues .midi-cue { padding: 6px 0; border-bottom: 1px solid var(--border); }
     #midi-out-cues .midi-cue-cols { padding-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }

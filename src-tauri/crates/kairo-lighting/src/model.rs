@@ -410,12 +410,6 @@ pub struct Config {
     /// Light groups that take the colour of what is on the screen.
     #[serde(default)]
     pub follow: crate::live::Follow,
-    /// Light groups that pulse with the music.
-    #[serde(default)]
-    pub pulse: crate::live::Pulse,
-    /// The words of each slide, sent as UDP text when it goes up.
-    #[serde(default)]
-    pub slide_text: crate::live::SlideText,
 }
 
 fn broadcast() -> String {
@@ -430,7 +424,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], cue_list: vec![], chases: vec![], follow: Default::default(), pulse: Default::default(), slide_text: Default::default() }
+        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], cue_list: vec![], chases: vec![], follow: Default::default() }
     }
 }
 
@@ -551,8 +545,6 @@ impl Config {
             if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
         }
         crate::live::validate_groups("Follow the screen", &self.follow.groups)?;
-        self.pulse.validate()?;
-        self.slide_text.validate()?;
         if self.chases.len() > crate::chase::MAX_CHASES { return Err(format!("At most {} chases.", crate::chase::MAX_CHASES)); }
         let mut chase_ids = HashSet::new();
         for c in &self.chases {
@@ -696,21 +688,13 @@ mod tests {
     fn the_extras_are_checked_with_the_setup_and_an_old_setup_still_loads() {
         let mut c = config();
         assert_eq!(c.validate(), Ok(()));
-        c.slide_text.address = "not an ip".into();
-        assert!(c.validate().unwrap_err().contains("Slide text"));
-        c.slide_text = Default::default();
-        c.slide_text.port = 0;
-        assert!(c.validate().is_err());
-        c.slide_text = Default::default();
-        c.pulse.floor = 0;
-        assert!(c.validate().is_err());
-        c.pulse = Default::default();
         c.follow.groups = vec!["x\ny".into()];
         assert!(c.validate().is_err());
         let old: Config = serde_json::from_str("{\"protocol\":\"artnet\"}").unwrap();
-        assert!(old.follow.groups.is_empty() && old.pulse.groups.is_empty() && !old.slide_text.enabled, "all off");
-        let json = serde_json::to_value(&old).unwrap();
-        assert!(json["slideText"]["enabled"] == false && json["pulse"]["songsOnly"] == true);
+        assert!(old.follow.groups.is_empty(), "all off");
+        let saved: Config = serde_json::from_str("{\"protocol\":\"artnet\",\"pulse\":{\"groups\":[\"Front\"]},\"slideText\":{\"enabled\":true}}").unwrap();
+        let json = serde_json::to_value(&saved).unwrap();
+        assert!(json.get("pulse").is_none() && json.get("slideText").is_none(), "a setup saved with cut options still loads, without them");
     }
 
     #[test]

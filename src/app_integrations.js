@@ -191,14 +191,16 @@ renderOscSettings();
     const on = !!m.enabled;
     if ($('mcp-enabled')) $('mcp-enabled').checked = on;
     // Status, set up and the key only while it is on.
-    ['mcp-status-row', 'mcp-setup-row', 'mcp-advanced-row'].forEach(id => $(id)?.toggleAttribute('hidden', !on));
+    ['mcp-setup-row', 'mcp-advanced-row'].forEach(id => $(id)?.toggleAttribute('hidden', !on));
+    // The status sits in the section's header: a dot and one short line, only while it is on.
     const status = $('mcp-status');
     if (!status) return;
     const seen = (m.clients || []).length;
+    status.hidden = !on;
     status.classList.toggle('is-on', on && !!m.lastRequestAt);
     status.textContent = !on ? ''
-      : !m.lastRequestAt ? 'On. No assistant has connected yet.'
-      : `${seen > 1 ? `${seen} assistants connected. ` : 'Connected. '}Last used ${ago(m.lastRequestAt)}.`;
+      : !m.lastRequestAt ? 'Waiting for an assistant'
+      : `${seen > 1 ? `${seen} assistants connected` : 'Connected'} · used ${ago(m.lastRequestAt)}`;
   }
 
   $('mcp-enabled')?.addEventListener('change', async (e) => {

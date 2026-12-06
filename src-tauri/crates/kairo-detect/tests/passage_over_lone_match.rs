@@ -18,8 +18,6 @@ static K: LazyLock<Arc<Knowledge>> = LazyLock::new(|| {
     Arc::new(Knowledge::build(Corpus::load(&dir).unwrap(), Wordings { own: None, also: vec![] }))
 });
 
-const MS_PER_WORD: u64 = 380;
-
 fn label(v: VerseId) -> String {
     let r = K.verse_ref(v);
     format!("{} {}:{}", r.book.name(), r.chapter, r.verse)

@@ -214,7 +214,7 @@ and 5 need real hardware and a second PC.
   after the live one starts, with its cue and lights, and the one before is finished with its real length recorded. At the last
   segment the service finishes. With nothing running or left it says so.
 - It is in the page's action list, so a **macro** step can use it; **OSC** `/kairo/segment-next`; and the **MIDI note map** has
-  "Next segment" on note 115 (move it in Settings → Integrations → MIDI like the others).
+  "Next segment" on note 115 (move it in Settings → MIDI like the others).
 - There is no "previous segment": the plan has no meaning for going back to a segment already marked done.
 
 ### Phase 3, slice 6: what is built (server-side MIDI)

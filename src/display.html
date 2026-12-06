@@ -35,7 +35,6 @@
            slide and timer, so scripture and slides draw over the picture. */
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-        #mood-tint { position: absolute; inset: 0; z-index: 99; pointer-events: none; mix-blend-mode: color; transition: background-color 1.2s ease, opacity .6s ease; }
         #test-pattern { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2147483000; pointer-events: none; }
         #clip-layer > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #video-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -184,6 +183,7 @@
            overlapping it. */
         #clock-badge { top: 72px; }
         #timer-badge.hidden, #clock-badge.hidden { display: none; }
+        body.verse-live #timer-badge, body.verse-live #timer-layer { visibility: hidden; }
         /* Overtime — past the segment's end time but still running until
            explicitly stopped, so it reads as "running long," not broken. */
         #timer-badge.is-overtime { color: #ed1c24; text-shadow: 0 1px 6px rgba(237,28,36,0.35); }
@@ -226,53 +226,11 @@
         body[data-mode="confidence"] #confidence-view { display: flex; }
         /* A Monitor layout from Theme Studio instead of the built-in view. */
         #monitor-look { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #000; }
-        /* A Monitor's order-of-service board (owner, 29 Nov 2026: "an airport screen showing what's going on and what
-           is next"): the segment running, its countdown as the main thing, and the next one. Two layouts, focus and
-           stacked. Sized by the screen's width (cqw), so nothing is cut off at any resolution. */
-        #service-board { display: none; position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #000; color: #fff;
-            container-type: inline-size; font-family: 'Manrope', system-ui, -apple-system, sans-serif; }
-        body[data-mode="confidence"].has-service-board #service-board { display: flex; }
-        body[data-mode="confidence"].has-service-board #confidence-view,
-        body[data-mode="confidence"].has-service-board #monitor-look { display: none; }
-        #service-board .sb-screen { flex: 1; display: flex; flex-direction: column; padding: 4cqw 5cqw; box-sizing: border-box; min-width: 0; }
-        #service-board .sb-top { display: flex; justify-content: space-between; align-items: baseline; }
-        #service-board .sb-title { font-size: 2cqw; letter-spacing: 0.16em; color: rgba(255, 255, 255, 0.55); font-weight: 600; }
-        #service-board .sb-clock { font-size: 3.6cqw; font-weight: 700; color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }
-        #service-board .sb-bar { height: 1.4cqw; background: #fff; position: relative; overflow: hidden; margin-top: 2.6cqw; }
-        #service-board .sb-bar[hidden] { display: block; visibility: hidden; }
-        #service-board .sb-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: #3baa5c; }
-        #service-board.is-over .sb-fill { width: 100% !important; background: #ed1c24; }
-        #service-board .sb-now-label { font-size: 2.2cqw; letter-spacing: 0.14em; color: #f5421a; font-weight: 700; }
-        #service-board .sb-name { font-weight: 700; line-height: 1; overflow-wrap: normal; }
-        #service-board .sb-sub { font-size: 2.4cqw; color: rgba(255, 255, 255, 0.55); margin-top: 1.4cqw; white-space: nowrap; }
-        #service-board .sb-time { font-weight: 700; line-height: 0.85; font-variant-numeric: tabular-nums; white-space: nowrap; }
-        #service-board.is-over .sb-time { color: #ed1c24; }
-        #service-board .sb-next-label { font-size: 2cqw; letter-spacing: 0.14em; color: rgba(255, 210, 63, 0.75); font-weight: 600; }
-        #service-board .sb-next-name { font-weight: 700; color: #ffd23f; margin-top: 0.5cqw; overflow-wrap: normal; }
-        #service-board .sb-empty { margin: auto; font-size: 4cqw; color: rgba(255, 255, 255, 0.45); text-align: center; }
-        /* Focus: the countdown is the main thing, beside the segment; next small in the bottom right corner. */
-        #service-board .sb-focus-main { flex: 1; display: flex; align-items: center; min-width: 0; }
-        #service-board .sb-focus-group { display: flex; align-items: flex-end; gap: 4cqw; min-width: 0; }
-        #service-board .sb-focus-group { max-width: 100%; }
-        #service-board .sb-focus-group > div:first-child { min-width: 30cqw; flex: 0 1 auto; }
-        #service-board .sb-time { flex: 0 0 auto; }
-        #service-board[data-board="focus"] .sb-name { font-size: 8cqw; margin-top: 0.8cqw; }
-        #service-board[data-board="focus"] .sb-time { font-size: 21cqw; padding-left: 4cqw; border-left: 1px solid rgba(255, 255, 255, 0.18); }
-        #service-board .sb-focus-next { align-self: flex-end; text-align: right; border-top: 1px solid rgba(255, 210, 63, 0.35); padding-top: 1.6cqw; min-width: 34%; max-width: 60%; }
-        #service-board[data-board="focus"] .sb-next-name { font-size: 4.6cqw; }
-        /* Stacked: now and next as two rows, like a departures board, the rest of the service on one quiet line. */
-        #service-board .sb-rows { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5cqw; }
-        #service-board .sb-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 3cqw; min-width: 0; }
-        #service-board[data-board="stacked"] .sb-name { font-size: 7cqw; margin-top: 0.6cqw; }
-        #service-board[data-board="stacked"] .sb-time { font-size: 14cqw; }
-        #service-board[data-board="stacked"] .sb-next-name { font-size: 5cqw; }
-        #service-board .sb-next-in { font-size: 3.6cqw; color: rgba(255, 210, 63, 0.8); font-variant-numeric: tabular-nums; white-space: nowrap; }
-        #service-board .sb-then { font-size: 2.2cqw; color: rgba(255, 255, 255, 0.45); border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 1.8cqw;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         body[data-mode="confidence"].has-monitor-look #monitor-look { display: block; }
         body[data-mode="confidence"].has-monitor-look #confidence-view { display: none; }
         #monitor-look [data-binding="timer"].is-warning { color: #ff9130 !important; }
         #monitor-look [data-binding="timer"].is-overtime { color: #ed1c24 !important; }
+        #monitor-look :is([data-binding="svc-time"], [data-binding="svc-next-in"]).is-overtime { color: #ed1c24 !important; }
         /* Multiview (Video director mode): the input grid full screen, read-only. */
         #multiview-view { display: none; }
         body[data-mode="multiview"] { background: #000 !important; }
@@ -383,7 +341,7 @@
 <body>
     <div id="video-layer" aria-hidden="true"></div>
     <!-- Clips from the Show grid (Background and Motion rows): looping videos or pictures behind the words. -->
-    <div id="clip-layer" aria-hidden="true"><div id="mood-tint" hidden></div></div>
+    <div id="clip-layer" aria-hidden="true"></div>
     <canvas id="test-pattern" aria-hidden="true" hidden></canvas>
     <div id="stage">
         <div id="screen-layer"></div>
@@ -402,7 +360,6 @@
     <!-- A Monitor output: the confidence monitor (renderConfidenceView). -->
     <div id="multiview-view" aria-label="Multiview"></div>
     <div id="monitor-look" aria-label="Monitor"></div>
-    <div id="service-board" aria-label="Order of service"></div>
     <div id="confidence-view">
         <div class="cv-top">
             <div class="cv-clock" id="cv-clock"></div>
@@ -499,6 +456,8 @@
     const PREVIEW     = params.get('preview') === '1';
     const SHARED      = PREVIEW || params.get('shared') === '1';
     const MONITOR     = params.get('monitor') === '1' || PREVIEW;
+    // A settings thumbnail shows everything except moving pictures (they stay a still frame's worth of dark).
+    if (params.get('novideo') === '1') document.head.appendChild(Object.assign(document.createElement('style'), { textContent: 'video{visibility:hidden!important}' }));
     // The hidden window behind an NDI / Syphon output (see "Capture mode" below).
     const CAPTURE     = params.get('capture') === '1';
     // A capture window feeding the live stream (src-tauri stream.rs): the camera is put under
@@ -759,7 +718,6 @@
     let frameDictates = false;  // the screen theme styles the text itself
     const screenLayerEl = document.getElementById('screen-layer');
     const frameHasText = (look) => (look.layers || []).some(l => (l.type === 'text' || l.type === 'pp') && l.visible !== false && l.binding === 'verse');
-    const frameContentZone = (look) => (look.layers || []).find(l => l.type === 'contentzone' && l.visible !== false) || null;
     function frameBaseLook() { return frameLook && frameDictates ? frameLook : assignedLook; }
     // The layout's content zone holds everything that is not the camera: the slide, the media and the
     // countdown are each laid out as a whole 16:9 screen and shrunk into it (owner, 2026-10-19: a layout
@@ -1137,6 +1095,7 @@
                 const div = document.createElement('div');
                 div.className = 'display-layer';
                 div.style.cssText = 'position:absolute;inset:0;z-index:0;';
+                if (layer.binding === 'svc-progress') div.dataset.binding = layer.binding;   // a Monitor's progress bar: filled by refreshMonitorLook
 
                 if (layer.fill === 'solid') {
                     div.style.background = hexOpacity(layer.color, layer.opacity);
@@ -1767,17 +1726,6 @@
         if (!videoLayer) videoLayer = createVideoLayer();
         videoLayer.sync(args);
     }
-    // The director's T-bar: a source fades in over what is showing, by hand.
-    async function tbarSync() {
-        if (CAPTURE || PREVIEW || (MONITOR && !SHARED)) return;
-        const v = readJson('kairo-video-tbar', null);
-        if (!v || typeof v.t !== 'number') return;
-        if (!outputLayers.video) return;
-        const sources = readJson('kairo-video-sources', []);
-        if (!(await videoModulesReady())) return;
-        if (!videoLayer) videoLayer = createVideoLayer();
-        videoLayer.manual({ layers: outputLayers, sources, sourceId: v.sourceId || null, t: v.t });
-    }
     function createVideoLayer() {
         return window.KairoDisplayVideo.create({
             host: document.getElementById('video-layer'),
@@ -1963,7 +1911,6 @@
         host.style.visibility = canvasPart && canvasPart.empty ? 'hidden' : '';
         const f = canvasPart && S ? S.partFrame(window.innerWidth, window.innerHeight, canvasPart.part) : null;
         [...host.children].forEach(el => {
-            if (el.id === 'mood-tint') return;
             el.style.left = f ? `${f.left}px` : '';
             el.style.top = f ? `${f.top}px` : '';
             el.style.width = f ? `${f.width}px` : '';
@@ -1992,29 +1939,6 @@
     window.addEventListener('resize', () => { if (shapeNow) applyShape(shapeNow); });
     try { applyCanvasPart((JSON.parse(localStorage.getItem('kairo-output-canvases') || 'null') || {})[OUTPUT_KEY]); } catch { /* none */ }
     window.addEventListener('resize', placeClips);
-    // The room's mood (the colour of what is up, shared by the PC running the slides): the clips are tinted toward it by
-    // this output's own strength, 0 = off. Colour blend keeps the picture's light and dark and takes the mood's hue.
-    let roomMood = null, moodStrength = 0;
-    function moodStrengthOf(map) {
-        const n = Number(map && map[OUTPUT_KEY]);
-        return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-    }
-    function drawMood() {
-        const tint = document.getElementById('mood-tint');
-        if (!tint) return;
-        const on = !!roomMood && moodStrength > 0 && Object.keys(clipSlots).length > 0;
-        tint.hidden = !on;
-        if (!on) return;
-        tint.style.backgroundColor = roomMood.primary;
-        tint.style.opacity = String(moodStrength / 100);
-    }
-    function applyMood(m) {
-        const ok = m && typeof m === 'object' && /^#[0-9a-f]{6}$/i.test(m.primary || '');
-        roomMood = ok ? m : null;
-        drawMood();
-    }
-    function applyMoodFollow(map) { moodStrength = moodStrengthOf(map); drawMood(); }
-    try { moodStrength = moodStrengthOf(JSON.parse(localStorage.getItem('kairo-output-mood') || 'null')); } catch { /* off */ }
     // A looping video on a canvas is held to the time it started, so every screen of the canvas shows the same frame.
     function holdInStep(el) {
         const S = window.KairoScreens;
@@ -2636,6 +2560,9 @@
         return layers.some(l => l && l.type === 'pp' && l.visible !== false && l.binding && l.binding !== 'none');
     }
 
+    // Scripture supersedes the countdown on a screen the congregation sees: while words are up, the timer
+    // stays out of the way (the CSS on body.verse-live). A confidence monitor keeps its own timer.
+    function syncVerseLive() { document.body.classList.toggle('verse-live', !!(currentVerseText || currentVerseRef)); }
     function showVerse(text, ref, isRangeActive = false, translatedText = '', styleByLayerId = {}, timerText = '') {
         const wasEmpty = !currentVerseText && !currentVerseRef && !currentTimerText;
         // Also compare the style override — the exact same slide re-sent
@@ -2648,6 +2575,7 @@
         shownVersion = currentVersion;
         currentVerseText = text;
         currentVerseRef  = ref;
+        syncVerseLive();
         currentTranslatedText = translatedText;
         currentStyleByLayerId = styleByLayerId || {};
         currentTimerText = timerText;
@@ -2753,6 +2681,7 @@
         currentImageSlide = null;
         currentVerseText = '';
         currentVerseRef  = '';
+        syncVerseLive();
         currentTranslatedText = '';
         currentStyleByLayerId = {};
         renderStage('', '', true); // renderStage itself leaves the layer empty for blank text
@@ -2798,9 +2727,8 @@
         if (e.key === 'kairo-output-keying' && e.newValue) {
             drawStep('storage-keying', () => applyOutputKeying((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         }
-        if (e.key === 'kairo-output-canvases' && e.newValue) drawStep('storage-canvas', () => { applyCanvasPart((JSON.parse(e.newValue) || {})[OUTPUT_KEY]); drawMood(); });
+        if (e.key === 'kairo-output-canvases' && e.newValue) drawStep('storage-canvas', () => { applyCanvasPart((JSON.parse(e.newValue) || {})[OUTPUT_KEY]); });
         if (e.key === 'kairo-output-shapes' && e.newValue) drawStep('storage-shape', () => applyShape((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
-        if (e.key === 'kairo-output-mood' && e.newValue) drawStep('storage-mood', () => applyMoodFollow(JSON.parse(e.newValue)));
         if (e.key === 'kairo-output-fit' && e.newValue) {
             drawStep('storage-fit', () => applyOutputFit((JSON.parse(e.newValue) || {})[OUTPUT_KEY]));
         }
@@ -2981,6 +2909,7 @@
                         // verse text to bind, just the picture, full-frame.
                         currentVerseText = '';
                         currentVerseRef  = verse.reference || verse.ref || '';
+                        syncVerseLive();
                         renderImageStage(verse.image, true, verse.fit || 'contain');
                     } else {
                         showVerse(verse.text || verse.verse || '', verse.reference || verse.ref || '', false, verse.translatedText || '', verse.slideStyle || {}, verse.timerText || '');
@@ -3152,11 +3081,9 @@
             if (myLayers) drawStep('layers', () => applyOutputLayers(myLayers));
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
             if (msg.monitors && typeof msg.monitors === 'object') drawStep('monitor-look', () => setMonitorLook(msg.monitors[OUTPUT_KEY] || null));
-            if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => { applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']); placeClips(); drawMood(); });
-            if (msg.canvases && typeof msg.canvases === 'object' && !PREVIEW) drawStep('canvas', () => { applyCanvasPart(msg.canvases[OUTPUT_KEY]); drawMood(); });
+            if (msg.clips && typeof msg.clips === 'object') drawStep('clips', () => { applyClips(msg.clips[OUTPUT_KEY] || msg.clips['*']); placeClips(); });
+            if (msg.canvases && typeof msg.canvases === 'object' && !PREVIEW) drawStep('canvas', () => { applyCanvasPart(msg.canvases[OUTPUT_KEY]); });
             if (msg.shapes && typeof msg.shapes === 'object' && !PREVIEW) drawStep('shape', () => applyShape(msg.shapes[OUTPUT_KEY]));
-            if (msg.mood && typeof msg.mood === 'object') drawStep('mood', () => applyMood(msg.mood));
-            if (msg.moodFollow && typeof msg.moodFollow === 'object') drawStep('mood-follow', () => applyMoodFollow(msg.moodFollow));
             if (msg.patterns && typeof msg.patterns === 'object' && !PREVIEW) drawStep('pattern', () => applyPattern(msg.patterns[OUTPUT_KEY]));
             if (msg.keying && typeof msg.keying === 'object') drawStep('keying', () => applyOutputKeying(msg.keying[OUTPUT_KEY]));
             if (msg.fit && typeof msg.fit === 'object') drawStep('fit', () => applyOutputFit(msg.fit[OUTPUT_KEY]));
@@ -3252,7 +3179,7 @@
     // ── A Monitor layout (Theme Studio's Monitor layouts) ──
     // Drawn by the same renderer as every theme; its own bindings (the next slide, the time,
     // the message) are filled from what the built-in view shows, and kept current.
-    function isMonitorBinding(b) { return b === 'mon-next' || b === 'mon-next-ref' || b === 'mon-clock' || b === 'mon-message'; }
+    function isMonitorBinding(b) { return b === 'mon-next' || b === 'mon-next-ref' || b === 'mon-clock' || b === 'mon-message' || (typeof b === 'string' && b.startsWith('svc-')); }
     const monitorLookEl = document.getElementById('monitor-look');
     let monitorLook = null;
     let monitorTimer = { text: '', warning: false, overtime: false };
@@ -3266,8 +3193,8 @@
         return '';
     }
     function setMonitorLook(look) {
-        setServiceBoard(look && typeof look.builtin === 'string' ? look.builtin : null);
         monitorLook = look && Array.isArray(look.layers) ? look : null;
+        syncBoardFeed(!!monitorLook && monitorLook.layers.some(l => typeof l.binding === 'string' && l.binding.startsWith('svc-')));
         document.body.classList.toggle('has-monitor-look', !!monitorLook);
         renderMonitorLook();
     }
@@ -3283,9 +3210,21 @@
     // The parts that change by themselves (the time, the countdown, the message) without a redraw.
     function refreshMonitorLook() {
         if (!monitorLook || outputMode !== 'confidence') return;
+        const svc = boardPoll ? serviceView() : null;
         monitorLookEl.querySelectorAll('[data-binding]').forEach(el => {
             const b = el.dataset.binding;
-            if (isMonitorBinding(b)) { const t = monitorBindingText(b); if (el.textContent !== t) el.textContent = t; }
+            if (b === 'svc-progress') {
+                // A shape that fills with the running segment's progress: from the left, red once over time.
+                el.style.transformOrigin = 'left center';
+                el.style.transform = 'scaleX(' + (svc && svc.over ? 1 : svc && svc.progress != null ? svc.progress : 0) + ')';
+                if (svc && svc.over) el.style.background = '#ed1c24';
+            }
+            else if (b && b.startsWith('svc-')) {
+                const t = svc ? svc.text[b] || '' : '';
+                if (el.textContent !== t) el.textContent = t;
+                if (b === 'svc-time' || b === 'svc-next-in') el.classList.toggle('is-overtime', !!(svc && svc.over));
+            }
+            else if (isMonitorBinding(b)) { const t = monitorBindingText(b); if (el.textContent !== t) el.textContent = t; }
             else if (b === 'timer') { el.textContent = monitorTimer.text; el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
         });
         fitMonitorLook();
@@ -3391,13 +3330,12 @@
     function stopConfidenceClock() { clearInterval(confidenceClockTimer); confidenceClockTimer = null; }
     if (outputMode === 'confidence') { startConfidenceClock(); renderConfidenceView(); }
 
-    // ── A Monitor's order-of-service board ──
-    // Picked as a Monitor layout (Settings → Outputs: "Order of service: focus" or "stacked"). It reads the order of
-    // service the Timer tab's plan keeps (segments, their lengths and the service start time) and works the times out
-    // with service_plan.js, the same arithmetic as the operator's strip, so both always agree. It never starts or
-    // stops anything: moving on is the operator's (Next, +5 min, Keep going in the strip).
-    const boardEl = document.getElementById('service-board');
-    let boardKind = null;           // 'focus' | 'stacked' | null
+    // ── The order of service, for a Monitor theme ──
+    // A Monitor theme's text can show the segment running, its countdown, what is next and what comes after
+    // (the svc- bindings), and a shape can fill with the segment's progress. All of it reads the order of service
+    // the Timer tab's plan keeps (segments, their lengths and the service start time) and works the times out with
+    // service_plan.js, the same arithmetic as the operator's strip, so both always agree. It never starts or stops
+    // anything: moving on is the operator's (Next, +5 min, Keep going in the strip).
     let boardSegments = [];
     let boardStart = '';            // 'HH:MM', the plan's service start
     let boardPoll = null, boardTick = null;
@@ -3407,19 +3345,17 @@
             if (Array.isArray(segs && segs.segments)) boardSegments = segs.segments;
             boardStart = st && typeof st.serviceStart === 'string' ? st.serviceStart : '';
         } catch (err) { outLog('service-board-load-failed', { msg: String((err && err.message) || err).slice(0, 200) }); }
-        renderServiceBoard();
+        refreshMonitorLook();
     }
-    function setServiceBoard(kind) {
-        boardKind = kind === 'focus' || kind === 'stacked' ? kind : null;
-        document.body.classList.toggle('has-service-board', !!boardKind);
+    // Reads the plan only while the Monitor's theme asks for it.
+    function syncBoardFeed(needed) {
         clearInterval(boardPoll); clearInterval(boardTick); boardPoll = boardTick = null;
-        if (!boardKind) { boardEl.innerHTML = ''; return; }
-        boardEl.dataset.board = boardKind;
+        if (!needed) return;
         loadBoardPlan();
         boardPoll = setInterval(loadBoardPlan, 4000);
-        boardTick = setInterval(renderServiceBoard, 1000);
+        boardTick = setInterval(refreshMonitorLook, 1000);
     }
-    // What the board shows now: { now: row|null, next: row|null, later: [names], startMs, plan }.
+    // What the plan says now: { now: row|null, next: row|null, later: [names], startMs, plan }.
     function boardState(nowMs) {
         const SP = window.KairoServicePlan;
         if (!SP || !boardSegments.length) return null;
@@ -3433,9 +3369,8 @@
     }
     // Times of day as the board's clock writes them ("7:35 PM" or "19:35", by the computer's own setting).
     const boardTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-    // The countdown, the progress bar and the line under the name, for the segment running.
-    function boardNowParts(row, nowMs) {
+    // The countdown, the progress and the line under the name, for the segment running.
+    function boardNowParts(row) {
         const SP = window.KairoServicePlan;
         const timed = row.remainingSec != null && !row.unplanned;
         const over = timed && row.remainingSec < 0;
@@ -3445,95 +3380,39 @@
         const sub = !timed ? 'running' : over ? 'over · was due ' + boardTime(row.projEndMs - row.overSec * 1000) : 'left · ends ' + boardTime(row.projEndMs);
         return { timed, over, progress, time, sub };
     }
-    function renderServiceBoard() {
-        if (!boardKind) return;
+    // Every svc- value in one go: the texts by binding, whether the segment is over time, and the progress (0 to 1, or null when untimed).
+    function serviceView() {
         const SP = window.KairoServicePlan;
         const nowMs = Date.now();
         const st = boardState(nowMs);
-        boardEl.innerHTML = '';
-        const screen = el('div', 'sb-screen');
-        boardEl.appendChild(screen);
-        const top = el('div', 'sb-top');
-        top.append(el('span', 'sb-title', 'ORDER OF SERVICE'), el('span', 'sb-clock', boardTime(nowMs)));
-        screen.appendChild(top);
-        if (!st || !SP) { screen.appendChild(el('div', 'sb-empty', 'No order of service yet')); boardEl.classList.remove('is-over'); return; }
-        // Before the service: what comes first and when; once everything is done, that the service is over.
-        let now = st.now ? boardNowParts(st.now, nowMs) : null;
+        const v = { text: {}, over: false, progress: null };
+        const t = v.text;
+        ['svc-now-label', 'svc-now', 'svc-now-sub', 'svc-time', 'svc-next-label', 'svc-next', 'svc-next-in', 'svc-later'].forEach(k => { t[k] = ''; });
+        if (!st || !SP) { t['svc-now'] = 'No order of service yet'; return v; }
+        let now = st.now ? boardNowParts(st.now) : null;
         let nowName = st.now ? st.now.seg.name : '';
         if (!st.now) {
             const first = st.next;
-            if (!first) { screen.appendChild(el('div', 'sb-empty', 'The service is over')); boardEl.classList.remove('is-over'); return; }
+            if (!first) { t['svc-now'] = 'The service is over'; return v; }
             const secs = Math.round((first.projStartMs - nowMs) / 1000);
             nowName = 'Starting soon';
             now = { timed: false, over: false, progress: 0, time: secs > 0 ? SP.clockText(secs) : '0:00', sub: 'first: ' + first.seg.name + ' · ' + boardTime(first.projStartMs) };
         }
-        boardEl.classList.toggle('is-over', !!now.over);
-        const bar = el('div', 'sb-bar');
-        bar.hidden = !now.timed;
-        const fill = el('div', 'sb-fill');
-        fill.style.width = (now.progress * 100).toFixed(1) + '%';
-        bar.appendChild(fill);
-        screen.appendChild(bar);
-        const nowBlock = el('div');
-        nowBlock.append(el('div', 'sb-now-label', st.now ? 'NOW' : 'NEXT UP'), el('div', 'sb-name', nowName), el('div', 'sb-sub', now.sub));
+        v.over = !!now.over;
+        v.progress = now.timed ? now.progress : null;
+        t['svc-now-label'] = st.now ? 'NOW' : 'NEXT UP';
+        t['svc-now'] = nowName;
+        t['svc-now-sub'] = now.sub;
+        t['svc-time'] = now.time;
         const next = st.now ? st.next : null;
-        const nextWhen = next ? boardTime(next.projStartMs) : '';
-        if (boardKind === 'focus') {
-            const main = el('div', 'sb-focus-main');
-            const group = el('div', 'sb-focus-group');
-            group.append(nowBlock, el('div', 'sb-time', now.time));
-            main.appendChild(group);
-            screen.appendChild(main);
-            if (next) {
-                const corner = el('div', 'sb-focus-next');
-                corner.append(el('div', 'sb-next-label', 'NEXT · ' + nextWhen), el('div', 'sb-next-name', next.seg.name));
-                screen.appendChild(corner);
-            }
-        } else {
-            const rows = el('div', 'sb-rows');
-            const nowRow = el('div', 'sb-row');
-            nowRow.append(nowBlock, el('div', 'sb-time', now.time));
-            rows.appendChild(nowRow);
-            if (next) {
-                const nextRow = el('div', 'sb-row');
-                const left = el('div');
-                const len = next.lengthSec ? ' · ' + Math.round(next.lengthSec / 60) + ' min' : '';
-                left.append(el('div', 'sb-next-label', 'NEXT · ' + nextWhen + len), el('div', 'sb-next-name', next.seg.name));
-                const inSecs = Math.round((next.projStartMs - nowMs) / 1000);
-                nextRow.append(left, el('div', 'sb-next-in', now.over ? 'waiting' : 'in ' + SP.clockText(Math.max(0, inSecs))));
-                rows.appendChild(nextRow);
-            }
-            screen.appendChild(rows);
-            if (st.now && st.later.length) screen.appendChild(el('div', 'sb-then', 'Then: ' + st.later.join(' · ')));
+        if (next) {
+            const len = next.lengthSec ? ' · ' + Math.round(next.lengthSec / 60) + ' min' : '';
+            t['svc-next-label'] = 'NEXT · ' + boardTime(next.projStartMs) + len;
+            t['svc-next'] = next.seg.name;
+            t['svc-next-in'] = now.over ? 'waiting' : 'in ' + SP.clockText(Math.max(0, Math.round((next.projStartMs - nowMs) / 1000)));
         }
-        fitBoardNames();
-    }
-    // A long segment name gets smaller rather than pushing the countdown off the screen.
-    function fitBoardNames() {
-        // A long name may wrap to two lines and shrink, but no smaller than this share of the width; past it the
-        // countdown gives a little room instead.
-        const minName = boardEl.clientWidth * 0.045;
-        const time = boardEl.querySelector('.sb-time');
-        if (time) time.style.fontSize = '';
-        boardEl.querySelectorAll('.sb-name, .sb-next-name').forEach(n => {
-            n.style.fontSize = '';
-            const box = n.parentElement;
-            let size = parseFloat(getComputedStyle(n).fontSize) || 40;
-            let guard = 30;
-            // Too wide for its box (a word that would have to break), more than two lines, or the screen overflowing.
-            const floor = n.classList.contains('sb-name') ? minName : 12;
-            while (guard-- > 0 && size > floor && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > size * 2.3 || box.scrollWidth > box.clientWidth + 1 || boardEl.scrollHeight > boardEl.clientHeight + 1)) {
-                size *= 0.92;
-                n.style.fontSize = size + 'px';
-            }
-        });
-        const row = time && time.parentElement;
-        let t = time ? parseFloat(getComputedStyle(time).fontSize) : 0;
-        let guard = 30;
-        while (time && guard-- > 0 && t > 20 && (row.scrollWidth > row.clientWidth + 1 || boardEl.scrollWidth > boardEl.clientWidth + 1)) {
-            t *= 0.94;
-            time.style.fontSize = t + 'px';
-        }
+        if (st.now && st.later.length) t['svc-later'] = 'Then: ' + st.later.join(' · ');
+        return v;
     }
 
     const timerBadgeEl = document.getElementById('timer-badge');

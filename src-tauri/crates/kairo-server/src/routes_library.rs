@@ -262,6 +262,9 @@ async fn remove_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Js
     Json(json!({ "ok": app.triggers.remove(&id) }))
 }
 async fn fire_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    if let Some(why) = app.link.live_refusal() {
+        return crate::util::error(StatusCode::CONFLICT, "worker", why);
+    }
     let r = app.triggers.fire(&id);
     answer(r, not_found)
 }
@@ -273,22 +276,7 @@ async fn stop_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Json
 // ── Segments ────────────────────────────────────────────────────────────────
 
 async fn segments(State(app): State<Shared>) -> Json<Value> {
-    let mut flags = app.link.item_flags("service");
-    for id in crate::link::Link::differing(&app, "service").await {
-        flags.insert(id, json!({ "newer": 0, "differs": true }));
-    }
-    let list: Vec<Value> = app
-        .segments
-        .list()
-        .into_iter()
-        .map(|mut s| {
-            if let Some(f) = s["id"].as_str().and_then(|id| flags.get(id)) {
-                s["link"] = f.clone();
-            }
-            s
-        })
-        .collect();
-    Json(json!({ "ok": true, "segments": list }))
+    Json(json!({ "ok": true, "segments": app.segments.list() }))
 }
 async fn add_segment(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     let b = body_or_empty(b);
@@ -343,6 +331,9 @@ async fn send_moment_midi(app: &Shared, moment: &str) {
     }
 }
 async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
+    if let Some(why) = app.link.live_refusal() {
+        return crate::util::error(StatusCode::CONFLICT, "worker", why);
+    }
     let b = body_or_empty(b);
     let r = app.segments.start(&id, b.get("endAtTime"));
     // A segment with a lighting look calls it as it starts, whatever started it. A segment that names a moment in

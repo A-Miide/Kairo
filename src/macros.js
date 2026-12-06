@@ -1,4 +1,4 @@
-// Macros (Settings → Macros): one cue that does several things in order — load a Layout,
+// Macros (Settings → Macros): one cue that does several things in order — load a Look,
 // switch an overlay on, start the music, show a message, wait, Send. Run from the top bar's
 // Macros button, a control surface or OSC (/kairo/macro-1 … macro-9, in the order listed here).
 //
@@ -62,7 +62,7 @@
         } } catch (err) {
           window.kairoProblem?.(`Macro “${macro.name || 'Macro'}”, step ${i + 1} (${describe(s)}) didn't work: ${err && err.message ? err.message : err}`);
         }
-        // A beat between steps, so each lands before the next (a Layout before its Send).
+        // A beat between steps, so each lands before the next (a Look before its Send).
         await new Promise(r => setTimeout(r, 120));
       }
     } finally {
@@ -167,7 +167,7 @@
     card.appendChild(head);
     const body = el('div', 'st-card-body');
     const all = list();
-    if (!all.length && !editing) body.appendChild(el('p', 'setting-hint mc-empty', 'A macro does several things with one press: for example load Layout 2, switch the welcome overlay on, start the music and Send. Run it from the Macros button in the top bar, a Stream Deck or OSC.'));
+    if (!all.length && !editing) body.appendChild(el('p', 'setting-hint mc-empty', 'A macro does several things with one press: for example load Look 2, switch the welcome overlay on, start the music and Send. Run it from the Macros button in the top bar, a Stream Deck or OSC.'));
     all.forEach((m, i) => {
       if (editing && editing.id === m.id) { body.appendChild(editor()); return; }
       const row = el('div', 'mc-row');

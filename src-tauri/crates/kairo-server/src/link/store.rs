@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -68,6 +67,9 @@ pub(crate) struct Store {
     pub paused: bool,
     #[serde(default)]
     pub peers: Vec<Peer>,
+    /// On a director: the live areas given to a worker ("lights" to its id). Missing means the director runs it.
+    #[serde(default)]
+    pub owners: BTreeMap<String, String>,
 }
 
 pub(crate) const MAX_PEERS: usize = 8;
@@ -101,7 +103,7 @@ fn make_private_dir(d: &Path) {
 impl Store {
     pub(crate) fn load(app_data: &Path) -> Store {
         let path = dir(app_data).join("peers.json");
-        crate::util::read_store(&path, |b| serde_json::from_slice::<Store>(b).ok()).unwrap_or_else(|| Store { id: crate::util::random_hex(16), name: default_name(), role: Role::Standalone, paused: false, peers: Vec::new() })
+        crate::util::read_store(&path, |b| serde_json::from_slice::<Store>(b).ok()).unwrap_or_else(|| Store { id: crate::util::random_hex(16), name: default_name(), role: Role::Standalone, paused: false, peers: Vec::new(), owners: BTreeMap::new() })
     }
 
     pub(crate) fn save(&self, app_data: &Path) {
@@ -133,56 +135,6 @@ pub(crate) struct Version {
     pub hash: String,
     pub by: String,
     pub at: u64,
-    /// The item's name when this version was taken (for showing it).
-    #[serde(default)]
-    pub name: String,
-    /// A worker filled an empty slot or made a new item: shown as "ready", with who, until the director looks or edits it.
-    #[serde(default)]
-    pub ready: bool,
-}
-
-/// One change to the director's data, kept so it can be read and undone.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Change {
-    pub id: u64,
-    pub area: String,
-    pub item: String,
-    pub name: String,
-    /// The PC that made it (its name then).
-    pub by: String,
-    pub at: u64,
-    pub version: u64,
-    /// applied, held, rejected or reverted.
-    pub state: String,
-    #[serde(default)]
-    pub note: String,
-    /// The change made an item that was not there.
-    #[serde(default)]
-    pub created: bool,
-    /// The item before (None when it was new or too big to keep) and after, for reading and for undoing.
-    #[serde(default)]
-    pub before: Option<Value>,
-    #[serde(default)]
-    pub after: Option<Value>,
-}
-
-/// A worker's newer version of an item, kept beside the director's own until the director picks one.
-/// Nothing in it has touched the director's data.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Staged {
-    pub id: u64,
-    pub area: String,
-    pub item: String,
-    pub name: String,
-    pub from_id: String,
-    pub from_name: String,
-    /// The director's version the worker started from.
-    pub base: u64,
-    pub hash: String,
-    pub content: Value,
-    pub at: u64,
-    /// Why it was not applied: "edited" (the director changed it meanwhile), "live" (on now), "started" or "passed" (its segment has begun or is over).
-    pub why: String,
 }
 
 /// A worker's record of one item it sent: what the director has, and what is in the way.
@@ -193,26 +145,9 @@ pub(crate) struct Known {
     pub v: u64,
     /// The fingerprint of the content the director has (or this PC started from).
     pub hash: String,
-    /// Set when the director edited the item meanwhile: its version now.
-    #[serde(default)]
-    pub conflict: Option<u64>,
-    /// A fingerprint the director refused for a reason other than a conflict; not sent again until the item changes.
+    /// A fingerprint the director refused; not sent again until the item changes.
     #[serde(default)]
     pub refused: Option<String>,
-    /// Sent as a newer version: waiting for the director to pick.
-    #[serde(default)]
-    pub pending: bool,
-}
-
-/// On a worker: what the director's copy of an item last said (not its content: that went into this PC's own item).
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct DirItem {
-    pub name: String,
-    pub v: u64,
-    pub hash: String,
-    /// Its place in the director's list.
-    #[serde(default)]
-    pub pos: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -220,22 +155,11 @@ pub(crate) struct Data {
     #[serde(default)]
     pub versions: BTreeMap<String, Version>,
     #[serde(default)]
-    pub history: Vec<Change>,
-    #[serde(default)]
-    pub staged: Vec<Staged>,
-    #[serde(default)]
     pub known: BTreeMap<String, Known>,
     /// Areas whose starting point a worker has noted: what existed then is not sent.
     #[serde(default)]
     pub baselined: Vec<String>,
-    /// On a worker: the director's copies seen, by `area/item`. An item that differs from this here is shown as differing.
-    #[serde(default)]
-    pub dir_copy: BTreeMap<String, DirItem>,
-    #[serde(default)]
-    pub next_id: u64,
 }
-
-pub(crate) const MAX_HISTORY: usize = 300;
 
 impl Data {
     pub(crate) fn load(app_data: &Path) -> Data {
@@ -249,19 +173,6 @@ impl Data {
             if let Err(e) = crate::util::write_atomic(&d.join("data.json"), &b) {
                 eprintln!("[Link] The link's changes couldn't be saved: {e}");
             }
-        }
-    }
-
-    pub(crate) fn next(&mut self) -> u64 {
-        self.next_id += 1;
-        self.next_id
-    }
-
-    pub(crate) fn push_change(&mut self, c: Change) {
-        self.history.push(c);
-        if self.history.len() > MAX_HISTORY {
-            let over = self.history.len() - MAX_HISTORY;
-            self.history.drain(..over);
         }
     }
 }

@@ -101,8 +101,6 @@ test('a camera as background clears the background clip, and a column never fire
   const plan = G.columnPlan(grid.columns[0]);
   assert.equal(plan.clips.background, null);
   assert.equal(plan.patch.layers.video, false);
-  assert.equal(G.canPlay('background', { kind: 'file' }), true);
-  assert.equal(G.canPlay('overlay', { kind: 'file' }), false);
 });
 
 test('stored junk is cleaned: unknown kinds, wrong rows, long names, duplicate ids, too many columns', () => {
@@ -125,10 +123,6 @@ test('stored junk is cleaned: unknown kinds, wrong rows, long names, duplicate i
 test('every grid has the normal screen and no LED wall unless one is added on purpose', () => {
   const g = G.normalize(null);
   assert.deepEqual(g.screens.map(s => s.kind), ['screen']);
-  assert.equal(G.hasWall(g), false);
-  const w = G.addWall(g, 'Main wall');
-  assert.equal(G.hasWall(w), true);
-  assert.equal(w.screens.length, 2);
   assert.equal(G.normalize({ screens: [{ id: 'main', kind: 'wall' }] }).screens.length, 1);
 });
 
@@ -141,12 +135,14 @@ test('Layouts saved later appear as new columns; existing columns are left alone
   assert.equal(G.addNewLayouts(edited, [layout('a')]), edited);
 });
 
-test('the app’s grid is the saved one, or the Layouts the first time, and nothing breaks with neither', () => {
-  assert.equal(G.gridFor({ directorLooks: [layout('a')] }).columns.length, 1);
+test('the app’s grid is the saved one; Layouts become cues only while the cues are the Layouts', () => {
+  assert.equal(G.gridFor({ directorLooks: [layout('a')] }).columns.length, 0);
+  assert.equal(G.gridFor({ clipGridOn: true, directorLooks: [layout('a')] }).columns.length, 1);
   assert.equal(G.gridFor({}).columns.length, 0);
   assert.equal(G.gridFor(null).columns.length, 0);
   const saved = G.fromLayouts([layout('a')]);
-  assert.equal(G.gridFor({ clipGrid: saved, directorLooks: [layout('a'), layout('z')] }).columns.length, 2);
+  assert.equal(G.gridFor({ clipGrid: saved, directorLooks: [layout('a'), layout('z')] }).columns.length, 1);
+  assert.equal(G.gridFor({ clipGridOn: true, clipGrid: saved, directorLooks: [layout('a'), layout('z')] }).columns.length, 2);
 });
 
 test('Alt+number and OSC reach the nth column, one to nine, and nothing past the end', () => {
@@ -252,4 +248,17 @@ test('a cue sets what a canvas plays: its own Media Bin file, the cue background
     bad: { media: { kind: 'file', src: 'http://elsewhere/x.mp4' } }, odd: 7 } }] });
   const plan = G.columnPlan(g.columns[0]);
   assert.deepStrictEqual(plan.canvases, { wall: { plays: 'media', media: { kind: 'file', src: '/api/media/loop.mp4', name: 'Loop' } }, side: { plays: 'none' }, back: { plays: 'main' } });
+});
+
+test('a cue note that Settings → MIDI also uses is named, on overlapping channels only', () => {
+  const midi = { map: [['clear-all', 'Clear all', 100], ['slide-next', 'Next slide', 112]], sections: ['Intro', 'Verse 1', '', 'Chorus'] };
+  const s = { midiMapEnabled: true, midiSectionsEnabled: true };
+  assert.equal(G.triggerSettingsClash({ note: 112, channel: 0 }, s, midi), 'Next slide');
+  assert.equal(G.triggerSettingsClash({ note: 112, channel: 2 }, s, midi), 'Next slide');
+  assert.equal(G.triggerSettingsClash({ note: 112, channel: 5 }, s, midi), null);               // map listens on channel 2
+  assert.equal(G.triggerSettingsClash({ note: 112, channel: 2 }, { ...s, midiMapNotes: { 'slide-next': null } }, midi), null);
+  assert.equal(G.triggerSettingsClash({ note: 3, channel: 16 }, s, midi), 'the “Chorus” section marker');
+  assert.equal(G.triggerSettingsClash({ note: 2, channel: 16 }, s, midi), null);                // a blank section name is no marker
+  assert.equal(G.triggerSettingsClash({ note: 3, channel: 16 }, { midiMapEnabled: true }, midi), null);
+  assert.equal(G.triggerSettingsClash(null, s, midi), null);
 });

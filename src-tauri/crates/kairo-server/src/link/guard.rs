@@ -145,15 +145,16 @@ pub(crate) enum Admit {
 }
 
 /// Names a worker might use for something live. Only used to say why a message was refused.
-const LIVE_NAMES: [&str; 12] = ["start", "stop", "go", "show", "clear", "lights", "message", "timer", "segment", "screen", "action", "live"];
+const LIVE_NAMES: [&str; 13] = ["start", "stop", "go", "show", "clear", "lights", "message", "timer", "segment", "screen", "action", "live", "cue"];
 
 /// What the PC in role `local` accepts from the PC on the other end.
 pub(crate) fn admit(local: Role, t: &str) -> Admit {
     let allowed: &[&str] = match local {
         // From a worker: preparation and housekeeping only.
-        Role::Director => &["hello", "ping", "unlink", "change"],
-        // From the director: housekeeping, answers to changes, and read-only live status and a read-only copy of its items.
-        Role::Worker => &["hello", "ping", "unlink", "policy", "ack", "nack", "status", "copy"],
+        Role::Director => &["hello", "ping", "unlink", "change", super::live::STATE],
+        // From the director: housekeeping, answers to changes, read-only live status, a read-only copy of its items,
+        // and live actions for an area it gave this PC (live.rs takes them only for such an area).
+        Role::Worker => &["hello", "ping", "unlink", "policy", "ack", "nack", "status", "copy", super::live::CUE],
         Role::Standalone => &[],
     };
     if allowed.contains(&t) {
@@ -204,13 +205,15 @@ mod tests {
     fn a_worker_can_prepare_but_never_go_live() {
         assert_eq!(admit(Role::Director, "change"), Admit::Ok);
         assert_eq!(admit(Role::Director, "hello"), Admit::Ok);
-        for live in ["start", "stop", "lights", "segment-start", "screen", "message", "live-event", "go", "timer", "action"] {
+        for live in ["start", "stop", "lights", "segment-start", "screen", "message", "live-event", "go", "timer", "action", "cue"] {
             assert_eq!(admit(Role::Director, live), Admit::LiveFromWorker, "{live}");
         }
         assert_eq!(admit(Role::Director, "status"), Admit::Unknown, "status flows only from the director");
         assert_eq!(admit(Role::Director, "ack"), Admit::Unknown);
         assert_eq!(admit(Role::Worker, "change"), Admit::Unknown, "the director never sends changes");
         assert_eq!(admit(Role::Worker, "status"), Admit::Ok);
+        assert_eq!(admit(Role::Worker, "cue"), Admit::Ok, "the director's live action for an area it gave");
+        assert_eq!(admit(Role::Director, "state"), Admit::Ok, "what the PC running an area reports");
         assert_eq!(admit(Role::Standalone, "hello"), Admit::Unknown);
     }
 }

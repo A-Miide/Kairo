@@ -839,8 +839,7 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
     }
     app.hub.broadcast(slide_message(&verse, &look, &next, epoch_ms()));
     crate::lighting::screen_live(&look);
-    crate::mood::from_look(&app, &look);
-    crate::lighting::slide_text(&verse).await;
+    crate::mood::from_look(&look);
     "sent"
 }
 
@@ -1027,8 +1026,7 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
     //   patterns   a test pattern, drawn by the output page over everything: "grid" | null
     //   canvases   the output's part of its canvas and the canvas's own media (screens_logic.js): { part, media, empty } | null
     //   shapes     the screen's corners, mask picture and edge blends (screens_logic.js): { radius, mask, blend, gamma } | null
-    //   moodFollow how far the output follows the room's mood, 0 to 100
-    for part in ["monitors", "frames", "fit", "clips", "patterns", "canvases", "shapes", "moodFollow"] {
+    for part in ["monitors", "frames", "fit", "clips", "patterns", "canvases", "shapes"] {
         let v = &b[part];
         if v.is_object() && look.is_null() && themes.is_null() {
             app.hub.remember_look_part(part, v);
@@ -1119,7 +1117,6 @@ async fn debug_log(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Valu
 
 /// A song (or other non-scripture) slide going up or coming down: an interpreter is not expected while it plays.
 fn song_live(app: &Shared, live: bool) {
-    crate::lighting::song_up(live);
     if let Some(change) = crate::interpretation::with(|i| i.set_song_live(live)) {
         crate::detect::announce_interpretation(&app.hub, change);
     }

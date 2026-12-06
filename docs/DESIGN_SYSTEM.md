@@ -20,6 +20,9 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
 ## Components
 - **Buttons** `.modal-btn.primary` (solid brand, one per panel) and `.modal-btn.secondary` (outline). Small row button: `.set-btn`.
 - **Fields** `.setting-input` (inputs and selects), named by `.setting-label`, explained by `.setting-hint`, grouped in `.setting-group`.
+- **Dropdowns** are always Kairo's own, never the system menu. `KairoUI.ownSelects` (ui_kit.js) turns every `<select>` in the
+  app into one (`buildCustomSelect`, app_settings.js), including ones drawn later. A select with its own small class (the
+  toolbar's translation) keeps that size; hidden value-holder selects are left alone. Just write a `<select>`.
 - **Switch** `KairoUI.toggle()` (the pill, `.output-toggle`). Checkboxes only for lists of options.
 - **Popover** `KairoUI.popover()`; elements with `KairoUI.el()`.
 - **Section** `.settings-section` with a heading `.settings-section-label` (brand caps). A section's main action goes top right in
@@ -28,6 +31,14 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
   control right, one row each, one border around the group. `.set-ok` for a green "done".
 - **Workspaces** (Lights, Screens) use the Lights shell `ls-*`: left list column, centre stage, right properties (`ls-props`),
   `ls-title` headings, `ls-look` list rows, `ls-live` for on-air.
+
+- **Inspector panels** (the right column in Screens, Theme Studio): collapsible sections with `ts-props-section`, labelled rows
+  `ts-prop-row`, fields `ts-field`, selects `ts-select`, small buttons `ts-field-btn`. No bare caps headings.
+- **Layer colours**: a layer is always drawn in its `ROUTE_COLORS` colour (output_routing.js), the colours of the home screen's
+  Clear buttons. A filled box = that layer is on. Use them for layer boxes and chips, not for anything else.
+- **Looks** (Screens → Look button): a window of look cards, one per look: name, layer chips, optional theme, then a sketch and a
+  choice for each screen. A look decides which layers show; its optional theme overrides the screens' own while it is live, and
+  clears when it has none. While the cues are the looks, the window is read-only.
 
 ## Rules the owner has set
 - Everything needing input on a screen sits in one titled group; no box inside a box inside a box.

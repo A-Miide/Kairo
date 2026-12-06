@@ -2,9 +2,7 @@
 //! read one, write one, remove one, and whether one is live now. The link itself (sync.rs) knows
 //! nothing else about the data.
 //!
-//! Wired: the order of service (segments), the lights' looks, and the setlists (playlists file).
-//! Not built yet: slides and decks, themes and setup. Their switches exist and are kept; a change in
-//! them is answered "not built yet".
+//! The areas: the order of service (segments), the lights' looks, and the setlists (playlists file).
 
 use serde_json::{json, Map, Value};
 
@@ -14,12 +12,10 @@ use crate::Shared;
 pub(crate) enum Area {
     Service,
     Lights,
-    Slides,
     Setlists,
-    Themes,
 }
 
-pub(crate) const AREAS: [Area; 5] = [Area::Service, Area::Lights, Area::Slides, Area::Setlists, Area::Themes];
+pub(crate) const AREAS: [Area; 3] = [Area::Service, Area::Lights, Area::Setlists];
 
 /// A change this big is not sent (it would be a deck with its pictures).
 pub(crate) const MAX_CONTENT: usize = 200 * 1024;
@@ -93,9 +89,7 @@ impl Area {
         match self {
             Area::Service => "service",
             Area::Lights => "lights",
-            Area::Slides => "slides",
             Area::Setlists => "setlists",
-            Area::Themes => "themes",
         }
     }
 
@@ -103,19 +97,12 @@ impl Area {
         match self {
             Area::Service => "Order of service",
             Area::Lights => "Lights",
-            Area::Slides => "Slides and decks",
             Area::Setlists => "Setlists",
-            Area::Themes => "Themes and setup",
         }
     }
 
     pub(crate) fn from_id(id: &str) -> Option<Area> {
         AREAS.into_iter().find(|a| a.id() == id)
-    }
-
-    /// False for an area whose changes are not carried yet.
-    pub(crate) fn wired(self) -> bool {
-        matches!(self, Area::Service | Area::Lights | Area::Setlists)
     }
 
     /// Something cheap that changes when the area's data does, where reading it all is costly; None: always read.
@@ -135,7 +122,6 @@ impl Area {
             Area::Service => app.segments.list().iter().filter_map(segment_item).collect(),
             Area::Lights => crate::lighting::scenes().into_iter().filter_map(|s| Some(Item { id: s["id"].as_str()?.to_string(), name: s["name"].as_str().unwrap_or("Look").to_string(), content: s })).collect(),
             Area::Setlists => playlists_read(app).await.into_iter().filter_map(|p| Some(Item { id: id_of(&p)?, name: p["name"].as_str().unwrap_or("Setlist").to_string(), content: p })).collect(),
-            Area::Slides | Area::Themes => Vec::new(),
         }
     }
 
@@ -183,23 +169,6 @@ impl Area {
                 })
                 .await
             }
-            Area::Slides => Err("Slide changes aren't carried between PCs yet.".into()),
-            Area::Themes => Err("Theme changes aren't carried between PCs yet.".into()),
-        }
-    }
-
-    pub(crate) async fn remove(self, app: &Shared, id: &str) -> Result<(), String> {
-        match self {
-            Area::Service => {
-                app.segments.remove(id);
-                Ok(())
-            }
-            Area::Lights => crate::lighting::remove_scene(app, id).await,
-            Area::Setlists => {
-                let id = id.to_string();
-                playlists_change(app, move |list| list.retain(|p| id_of(p).as_deref() != Some(id.as_str()))).await
-            }
-            Area::Slides | Area::Themes => Err("Not carried between PCs yet.".into()),
         }
     }
 
@@ -232,7 +201,6 @@ impl Area {
             Area::Service => all_blank(&["themeId", "slideStyles", "scenes", "included", "templateId", "light"]),
             Area::Setlists => all_blank(&["items"]),
             Area::Lights => all_blank(&["levels", "effect"]),
-            Area::Slides | Area::Themes => false,
         }
     }
 
@@ -273,7 +241,7 @@ mod tests {
         let it = Area::Service.get(&app, "seg-1").await.unwrap();
         assert_eq!((it.name.as_str(), it.content["light"].as_str()), ("Worship set", Some("blue")));
         assert!(!Area::Service.is_live(&app, "seg-1").await, "writing never starts a segment");
-        Area::Service.remove(&app, "seg-1").await.unwrap();
+        app.segments.remove("seg-1");
         assert!(Area::Service.get(&app, "seg-1").await.is_none());
     }
 
@@ -285,8 +253,6 @@ mod tests {
         Area::Setlists.put(&app, "a", "Sunday", &json!({ "id": "a", "name": "Sunday 2", "items": [] })).await.unwrap();
         let items = Area::Setlists.items(&app).await;
         assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Sunday 2", "Midweek"]);
-        Area::Setlists.remove(&app, "b").await.unwrap();
-        assert_eq!(Area::Setlists.items(&app).await.len(), 1);
         assert!(Area::Setlists.token(&app).is_some());
     }
 
@@ -301,15 +267,6 @@ mod tests {
         assert!(!Area::Service.is_empty(&json!({ "name": "Worship", "light": "warm" })));
         assert!(Area::Setlists.is_empty(&json!({ "name": "Sunday", "items": [] })));
         assert!(!Area::Setlists.is_empty(&json!({ "items": [1] })));
-        assert!(!Area::Slides.is_empty(&json!({})));
-    }
-
-    #[tokio::test]
-    async fn the_areas_not_built_yet_say_so() {
-        let app = app();
-        assert!(!Area::Slides.wired() && !Area::Themes.wired());
-        assert!(Area::Slides.put(&app, "x", "x", &json!({})).await.is_err());
-        assert!(Area::Themes.items(&app).await.is_empty());
     }
 
     #[tokio::test]
@@ -319,7 +276,30 @@ mod tests {
         Area::Lights.put(&app, "link-test-look", "Warm", &scene).await.unwrap();
         assert!(Area::Lights.get(&app, "link-test-look").await.is_some());
         assert!(!Area::Lights.is_live(&app, "link-test-look").await);
-        Area::Lights.remove(&app, "link-test-look").await.unwrap();
-        assert!(Area::Lights.get(&app, "link-test-look").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_look_brings_the_lights_it_names_and_a_clash_is_refused() {
+        let app = app();
+        let light = |id: &str| json!({ "id": id, "name": "Wash", "kind": "rgb", "model": "rgb-wash", "address": 500, "universe": 9, "group": "", "placed": true, "x": 0.5, "y": 0.5, "z": 0.7, "profile": null, "rdm": null });
+        let look = |id: &str, fx: &str| json!({ "id": id, "name": "Blue", "fade": 1.0, "effect": {}, "levels": [{ "fixture": fx, "level": 60, "color": "#3355ff" }], "rig": [light(fx)] });
+        Area::Lights.put(&app, "link-rig-look", "Blue", &look("link-rig-look", "fx-link-rig")).await.unwrap();
+        let got = Area::Lights.get(&app, "link-rig-look").await.unwrap();
+        assert_eq!(got.content["rig"][0]["id"], "fx-link-rig");
+        // Another light on the same channels can't come in with a look: the look is refused, nothing changes.
+        let e = Area::Lights.put(&app, "link-rig-clash", "Blue", &look("link-rig-clash", "fx-link-other")).await.unwrap_err();
+        assert!(e.contains("share a channel"), "{e}");
+        assert!(Area::Lights.get(&app, "link-rig-clash").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_look_keeps_its_fingerprint_over_the_wire() {
+        let app = app();
+        let light = json!({ "id": "fx-link-wire", "name": "Wash", "kind": "rgb", "model": "rgb-wash", "address": 480, "universe": 9, "group": "", "placed": true, "x": 0.12, "y": 0.3, "z": 0.7, "profile": null, "rdm": null });
+        let look = json!({ "id": "link-wire-look", "name": "Blue", "fade": 1.0, "effect": {}, "levels": [{ "fixture": "fx-link-wire", "level": 60, "color": "#3355ff" }], "rig": [light] });
+        Area::Lights.put(&app, "link-wire-look", "Blue", &look).await.unwrap();
+        let here = Area::Lights.get(&app, "link-wire-look").await.unwrap().content;
+        let there: Value = serde_json::from_str(&serde_json::to_string(&here).unwrap()).unwrap();
+        assert_eq!(super::super::proto::fingerprint(&here), super::super::proto::fingerprint(&there));
     }
 }

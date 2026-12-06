@@ -2,8 +2,8 @@
 //
 // A grid is columns (a cue: a moment in the service) by rows (a layer). A cell is a clip. Firing a column puts each
 // layer's clip up, calls the column's lights look, sends its MIDI cue and starts or stops its sound; an empty cell leaves that layer as it was.
-// The saved Director Layouts (settings.directorLooks) convert to columns without losing anything, and a column
-// converts back to a Layout so the existing Director can still load it while both exist.
+// The saved Director Looks (settings.directorLooks) convert to columns without losing anything, and a column
+// converts back to a Look so the existing Director can still load it while both exist.
 // See docs/CLIP_GRID_AND_LED_SCREENS.md.
 
 (function (root) {
@@ -19,7 +19,6 @@
   // Clips the Director can play today. The rest are kept in the grid and shown, and fire nothing until they are built.
   // A file is a video from the Media Bin, a picture a still; both are looked up by their Media Bin address.
   const KINDS = ['off', 'input', 'words', 'overlays', 'file', 'picture'];
-  const PLAYABLE = { background: ['off', 'input', 'file', 'picture'], motion: ['off', 'file', 'picture'], words: ['words'], overlay: ['overlays'] };
   const CLIP_ROWS = ['background', 'motion'];
   const BLENDS = ['normal', 'add', 'multiply', 'screen'];
   const MEDIA_URL = /^\/api\/media\//;
@@ -73,6 +72,23 @@
   }
   const triggerText = (t) => (t ? `Note ${t.note}, ${t.channel ? 'channel ' + t.channel : 'any channel'}` : '');
   // Another cue that listens for the same note on an overlapping channel (the first in the list answers).
+  // A cue's note is heard before Settings → MIDI (midi.rs), so it silently takes over a section marker or a
+  // note-map action on the same note and channel. `midi` = { map: [[id, label, def]], sections: [names] }.
+  const sameChannel = (a, b) => !a || !b || a === b;
+  const triggerSettingsClash = (t, s, midi) => {
+    if (!t || !s || !midi) return null;
+    if (s.midiMapEnabled && sameChannel(t.channel, s.midiMapChannel ?? 2)) {
+      const notes = s.midiMapNotes || {};
+      const hit = (midi.map || []).find(([id, , def]) => (Object.prototype.hasOwnProperty.call(notes, id) ? notes[id] : def) === t.note);
+      if (hit) return hit[1];
+    }
+    if (s.midiSectionsEnabled && sameChannel(t.channel, s.midiSectionChannel ?? 16)) {
+      const names = Array.isArray(s.midiSectionNames) ? s.midiSectionNames : midi.sections || [];
+      const name = String(names[t.note] || '').trim();
+      if (name) return `the “${name}” section marker`;
+    }
+    return null;
+  };
   const triggerClash = (grid, c) => (c.midiTrigger ? grid.columns.find(x => x.id !== c.id && x.midiTrigger && x.midiTrigger.note === c.midiTrigger.note && (!x.midiTrigger.channel || !c.midiTrigger.channel || x.midiTrigger.channel === c.midiTrigger.channel)) || null : null);
 
   // What a cue says about single screens: for each screen id, the layers it switches on or off when the cue fires.
@@ -126,8 +142,8 @@
     return { version: 1, rows: ROWS.map(r => Object.assign({}, r)), screens, columns };
   }
 
-  // A saved Layout (id, name, videoId, layers {bible slide media timer video}, overlays, themeId) → a column.
-  // Everything the Layout set is kept: video on or off, each words layer, the overlays and the theme.
+  // A saved Look (id, name, videoId, layers {bible slide media timer video}, overlays, themeId) → a column.
+  // Everything the Look set is kept: video on or off, each words layer, the overlays and the theme.
   function columnFromLayout(l) {
     const cells = {};
     cells.background = l.layers && l.layers.video === false ? { kind: 'off' } : { kind: 'input', videoId: l.videoId === undefined ? null : str(l.videoId) };
@@ -139,26 +155,25 @@
   }
   const fromLayouts = (layouts) => normalize({ columns: (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l === 'object').map(columnFromLayout) });
 
-  // Layouts saved after the grid was made show up as new columns at the end; existing columns are left as they are.
+  // Looks saved after the grid was made show up as new columns at the end; existing columns are left as they are.
   function addNewLayouts(grid, layouts) {
     const have = new Set(grid.columns.map(c => c.id));
     const fresh = (Array.isArray(layouts) ? layouts : []).filter(l => l && typeof l.id === 'string' && !have.has(l.id));
     return fresh.length ? normalize(Object.assign({}, grid, { columns: grid.columns.concat(fresh.map(columnFromLayout)) })) : grid;
   }
 
-  // What one clip does to the screen, as a change to a Layout: null when the Director cannot play it yet.
+  // What one clip does to the screen, as a change to a Look: null when the Director cannot play it yet.
   function clipPatch(row, clip) {
     if (!clip) return {};
     if (row === 'background' && clip.kind === 'off') return { layers: { video: false } };
     if (row === 'background' && clip.kind === 'input') return { videoId: clip.videoId, layers: { video: true } };
     if (row === 'words' && clip.kind === 'words') return { layers: Object.assign({}, clip.layers) };
     if (row === 'overlay' && clip.kind === 'overlays') return { overlays: clip.ids };
-    if (CLIP_ROWS.includes(row) && (clip.kind === 'off' || clip.kind === 'file' || clip.kind === 'picture')) return {};   // clips go to the output page, not through a Layout
+    if (CLIP_ROWS.includes(row) && (clip.kind === 'off' || clip.kind === 'file' || clip.kind === 'picture')) return {};   // clips go to the output page, not through a Look
     return null;
   }
-  const canPlay = (row, clip) => !clip || (PLAYABLE[row] || []).includes(clip.kind);
 
-  // Firing a whole column: the Layout-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
+  // Firing a whole column: the Look-shaped change, the lights look and MIDI to send, and the clips that cannot play yet.
   function columnPlan(column) {
     const plan = { patch: { layers: {} }, clips: {}, themeId: column.themeId || null, light: column.light || null, midiCue: column.midiCue || null, sound: column.sound || null, screens: cleanScreens(column.screens), canvases: cleanCanvasCues(column.canvases), skipped: [] };
     ROW_IDS.forEach(row => {
@@ -175,7 +190,7 @@
     return plan;
   }
 
-  // A column back to a full Layout, as the Director's loader wants it.
+  // A column back to a full Look, as the Director's loader wants it.
   function toLayout(column) {
     const { patch, themeId } = columnPlan(column);
     const layers = {};
@@ -183,8 +198,8 @@
     return { id: column.id, name: column.name, videoId: patch.videoId === undefined ? null : patch.videoId, layers, overlays: patch.overlays === undefined ? null : patch.overlays, themeId };
   }
 
-  // While the grid is the master, the Director's Layouts are these, in column order (so Alt+1 to 9, OSC and macros that
-  // load "Layout N" load column N).
+  // While the grid is the master, the Director's Looks are these, in column order (so Alt+1 to 9, OSC and macros that
+  // load "Look N" load column N).
   const mirrorLayouts = (grid) => grid.columns.map(toLayout);
 
   // A cue called by name: "Sunday Worship!" answers to cue-sunday-worship (OSC /kairo/cue/sunday-worship, a macro step).
@@ -202,9 +217,10 @@
   // The nth column (1 to 9) for Alt+number and OSC /kairo/column-N.
   const columnAt = (grid, n) => (Number.isInteger(n) && n >= 1 ? grid.columns[n - 1] || null : null);
 
-  // The grid the app shows: the saved one, or the Layouts converted the first time; new Layouts are added as columns.
+  // The grid the app shows: the saved one, or empty the first time. The Looks have their own row in the Screens tab, so they
+  // become columns only while the cues are the Looks (clipGridOn): then a new Look is added as a column.
   function gridFor(settings) {
-    const layouts = settings && settings.directorLooks;
+    const layouts = settings && settings.clipGridOn === true ? settings.directorLooks : null;
     if (settings && settings.clipGrid && typeof settings.clipGrid === 'object') return addNewLayouts(normalize(settings.clipGrid), layouts);
     return fromLayouts(layouts);
   }
@@ -223,12 +239,8 @@
       return Object.assign({}, c, { cells });
     }) }));
   }
-  function addWall(grid, name) {
-    return normalize(Object.assign({}, grid, { screens: grid.screens.concat([{ id: uid('wall'), name: tidy(name, 'LED wall'), kind: 'wall' }]) }));
-  }
-  const hasWall = (grid) => grid.screens.some(s => s.kind === 'wall');
 
-  const api = { cleanTrigger, triggerText, triggerClash, cueSlug, cueBySlug, cueActions, cleanSound, cleanScreens, cleanCanvasCues, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, canPlay, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip, addWall, hasWall };
+  const api = { cleanTrigger, triggerText, triggerClash, triggerSettingsClash, cueSlug, cueBySlug, cueActions, cleanSound, cleanScreens, cleanCanvasCues, SCREEN_LAYERS, ROWS, ROW_IDS, KINDS, CLIP_ROWS, BLENDS, WORD_LAYERS, MAX_COLUMNS, normalize, columnFromLayout, fromLayouts, addNewLayouts, clipPatch, columnPlan, toLayout, mirrorLayouts, columnAt, gridFor, newColumn, setClip };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoClipGridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

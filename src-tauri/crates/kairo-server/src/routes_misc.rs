@@ -314,7 +314,7 @@ async fn sermon_notes(app: &Shared, b: &Value, date: &str) -> Result<(String, Ve
             .unwrap_or_default();
         let pdf = crate::notes::render_pdf(&bible.k(), &notes, &when);
         let title = safe_file_name(&notes.title);
-        (format!("{} — {date}.pdf", if title.is_empty() { "Sermon Notes".to_string() } else { title }), pdf)
+        (format!("{} — {date}.pdf", if title.is_empty() { "Recap".to_string() } else { title }), pdf)
     })
     .await
     .map_err(|e| e.to_string())

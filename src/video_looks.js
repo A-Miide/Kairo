@@ -7,14 +7,14 @@
 // sent to the screen. Looks persist in settings.directorLooks. They live in a
 // dialog opened from the Displays header: a grid of tiles, each a 16:9 picture of
 // the screen with the name and Alt+number under it and one row of layer icons.
-// Click loads it into Preview and keeps the dialog open (the Layout switch and Save are in it);
+// Click loads it into Preview and keeps the dialog open (the Look switch and Save are in it);
 // the "..." menu (or right-click) renames, updates from the current output,
 // duplicates, picks the screen theme and deletes (with an undo). Tiles drag to
 // reorder. Alt+1-9 load the nth Look without opening the dialog.
 'use strict';
 (function () {
   // What this feature is called, in one place: a rename is a one-line change.
-  const LABEL = { many: 'Layouts', one: 'Layout' };
+  const LABEL = { many: 'Looks', one: 'Look' };
   // Shown in the order the layers stack, bottom to top, left to right (as the Preview strip and the clear buttons).
   const LAYER_KEYS = ['video', 'media', 'slide', 'timer', 'bible'];
   // Over live video the words are a lower third or a split (owner, 2026-10-18). "Scripture over video"
@@ -29,6 +29,12 @@
   const SPLIT_STARTERS = [
     { name: 'Split, video left', videoId: '@first', layers: ALL_ON, overlays: null, themeId: 'screen-split-left' },
     { name: 'Split, video right', videoId: '@first', layers: ALL_ON, overlays: null, themeId: 'screen-split-right' },
+  ];
+  // Looks for a room without a camera (the Screens tab's row): the whole service, the words alone, and before the service.
+  const ROOM_STARTERS = [
+    { name: 'Service', videoId: null, layers: { bible: true, slide: true, media: true, timer: true, video: false }, overlays: null },
+    { name: 'Words only', videoId: null, layers: { bible: true, slide: true, media: false, timer: true, video: false }, overlays: null },
+    { name: 'Pre-service', videoId: null, layers: { bible: false, slide: false, media: true, timer: true, video: false }, overlays: null },
   ];
   const uid = () => 'look-' + Math.random().toString(36).slice(2, 8);
 
@@ -70,9 +76,9 @@
   // ctx: { loadToPreview(look), capture() → Promise<{videoId, layers, overlays, themeId}>,
   //        previewLookId(), liveLookId(), videoName(look), onChange(),
   //        screenThemes() → [theme], renderThumb(el, theme), editTheme(id) }
-  // The saved Layouts (settings.directorLooks), with the starters the first time and the one-time additions
-  // for older lists. The Director's Layouts and the Layout picker on each display under Outputs both read this
-  // one list, so they are always the same Layouts (owner, 2026-10-18).
+  // The saved Looks (settings.directorLooks), with the starters the first time and the one-time additions
+  // for older lists. The Director's Looks and the Look picker on each display under Outputs both read this
+  // one list, so they are always the same Looks (owner, 2026-10-18).
   function load() {
     const save = () => { settings.directorLooks = looks; if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ directorLooks: looks }); };
     let looks = normalize(settings.directorLooks);
@@ -84,7 +90,14 @@
       if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ directorLooksSplit: true });
       save();
     }
-    // Layouts saved before the Lower third existed get it once, first in the list.
+    // Lists saved before the room starters existed get them once, at the end.
+    if (settings.directorLooksRoom !== true) {
+      const add = normalize(ROOM_STARTERS).filter(n => !looks.some(l => l.name === n.name));
+      if (add.length) { looks.push(...add); save(); }
+      settings.directorLooksRoom = true;
+      if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ directorLooksRoom: true });
+    }
+    // Looks saved before the Lower third existed get it once, first in the list.
     if (settings.directorLooksLowerThird !== true) {
       if (!looks.some(l => l.themeId === 'screen-lower-third' || l.name === LOWER_THIRD.name)) { looks.unshift(...normalize([LOWER_THIRD])); save(); }
       settings.directorLooksLowerThird = true;
@@ -244,7 +257,7 @@
       const info = infoLine(look);
       if (info) c.appendChild(el('div', 'vd-lk-info', info));
 
-      // Choosing a Layout turns it on and keeps the dialog open: the switch above says so and can turn it off;
+      // Choosing a Look turns it on and keeps the dialog open: the switch above says so and can turn it off;
       // Save closes (owner, 2026-10-19).
       const load = () => { ctx.loadToPreview(look); render(); };
       c.addEventListener('click', load);
@@ -361,17 +374,17 @@
       const title = el('div', 'vd-lk-title'); title.append(el('h2', null, LABEL.many), el('span', 'vd-lk-sub', 'Loads into Preview. Nothing goes out until you send it. Layers apply to the display screens; NDI, Syphon and DeckLink keep their own.'));
       const x = el('button', 'modal-close-btn'); x.type = 'button'; x.textContent = 'Close';
       x.addEventListener('click', close);
-      // The Layout on/off switch (owner, 2026-10-19): on while a Layout is on Preview or the Output; off drops it
-      // (Send takes it off the Output). The Layouts button above lights while it is on.
+      // The Look on/off switch (owner, 2026-10-19): on while a Look is on Preview or the Output; off drops it
+      // (Send takes it off the Output). The Looks button above lights while it is on.
       const sw = el('label', 'vd-lk-switch');
       const swBox = el('label', 'output-toggle');
-      const swIn = el('input'); swIn.type = 'checkbox'; swIn.setAttribute('aria-label', 'Layout');
+      const swIn = el('input'); swIn.type = 'checkbox'; swIn.setAttribute('aria-label', 'Look');
       swBox.append(swIn, el('span', 'output-toggle-track'));
-      sw.append(el('span', 'vd-lk-switch-text', 'Layout'), swBox);
+      sw.append(el('span', 'vd-lk-switch-text', 'Look'), swBox);
       paintSwitch = () => {
         const on = !!(ctx.layoutOn && ctx.layoutOn());
         swIn.checked = on;
-        sw.title = on ? 'A Layout is on. Switch it off to take it off Preview (Send takes it off the Output)' : 'No Layout is on. Switch on to bring back the last one';
+        sw.title = on ? 'A Look is on. Switch it off to take it off Preview (Send takes it off the Output)' : 'No Look is on. Switch on to bring back the last one';
       };
       swIn.addEventListener('change', () => { if (ctx.toggleLayout) ctx.toggleLayout(); render(); });
       paintSwitch();
@@ -408,9 +421,9 @@
         window.KairoOverlays.load().then(items => { overlayNames = Object.fromEntries((items || []).map(i => [i.id, i.name || i.label || ''])); if (modal) render(); }).catch(() => {});
       }
     }
-    // ── The Layout editor: everything a Layout is, in one card (owner, 2026-10-18: Edit on a
-    // Layout opened Theme Studio, but a Layout is not a theme). Each change is kept at once, and
-    // Preview follows when it is showing this Layout. Theme Studio is one click away for the theme.
+    // ── The Look editor: everything a Look is, in one card (owner, 2026-10-18: Edit on a
+    // Look opened Theme Studio, but a Look is not a theme). Each change is kept at once, and
+    // Preview follows when it is showing this Look. Theme Studio is one click away for the theme.
     let editor = null;
     function closeEditor() {
       if (!editor) return;
@@ -510,7 +523,7 @@
       if (prevFocus && prevFocus.focus && prevFocus.isConnected) prevFocus.focus();
     }
 
-    // Edit the Layout's screen in Theme Studio, where every element is editable: the video frame, the content
+    // Edit the Look's screen in Theme Studio, where every element is editable: the video frame, the content
     // frame, lower-third bands, backgrounds, logos (owner, 2026-10-19). A built-in screen theme is copied first.
     function editInStudio(id) {
       const look = byId(id);
@@ -525,7 +538,7 @@
     return {
       open, close, render, edit, editInStudio,
       all: () => looks,
-      // The Layouts were changed in settings by something else (the Show grid): read them again.
+      // The Looks were changed in settings by something else (the Show grid): read them again.
       reload() { looks = normalize(settings.directorLooks) || looks; if (modal) render(); },
       byId,
       loadIndex(n) { const l = looks[n]; if (l) ctx.loadToPreview(l); return !!l; },

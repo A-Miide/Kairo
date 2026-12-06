@@ -104,6 +104,7 @@ impl Hub {
         Hub { tx, live: Mutex::new(Live { connection_state: "disconnected".into(), ..Default::default() }), reports: Default::default() }
     }
 
+
     /// Keeps a window's `state-report` ({ key, ... }), replacing its last one. False when refused:
     /// no key, too big, or a new key past MAX_REPORTS.
     pub fn report_state(&self, report: Value, size: usize) -> bool {

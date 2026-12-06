@@ -154,7 +154,6 @@
     const v = (k, d) => (Number.isFinite(Number(p[k])) ? Math.max(0, Math.min(1, Number(p[k]))) : d);
     return { x: v('x', 0), y: v('y', 0), w: v('w', 1), h: v('h', 1) };
   }
-  const isWhole = (p) => p.x === 0 && p.y === 0 && p.w === 1 && p.h === 1;
   // The n-th of `count` equal slices across.
   function slice(i, count) {
     const n = Math.max(1, count);
@@ -256,7 +255,6 @@
   const keyOf = (d) => `${String(d.name || '').trim().toLowerCase()}|${d.width}x${d.height}`;
 
   // What to remember when a screen is pointed at a detected display.
-  const rememberDisplay = (d) => ({ key: keyOf(d), name: String(d.name || ''), width: d.width, height: d.height, left: d.left, top: d.top });
 
   // The detected display a saved choice means, or null when it is not connected. `taken` are indexes already given to
   // another screen in this pass.
@@ -283,11 +281,6 @@
     return { bible: e.bible !== false, slide: e.slide !== false, timer: e.timer !== false, media: e.media !== false, overlay: e.overlay !== false, message: stage ? e.message !== false : e.message === true, video: e.video === true };
   }
   const layersOn = (screen) => LAYERS.filter(l => screen.shows.layers[l.id]);
-  function layersText(screen) {
-    if (screen.shows.textOnly) return 'Words only';
-    const n = layersOn(screen).length;
-    return n === LAYERS.length ? 'All layers' : n ? `${n} of ${LAYERS.length} layers` : 'Nothing';
-  }
 
   // ── Reading today's settings into one list ──
 
@@ -351,15 +344,6 @@
     if (!w || !h) return '';
     const g = gcd(w, h), a = w / g, b = h / g;
     return a <= 64 && b <= 64 ? `${a}:${b}` : `${(w / h).toFixed(2)}:1`;
-  }
-  // One line for where a screen goes.
-  function goesText(screen) {
-    const g = screen && screen.goes ? screen.goes : { type: 'none' };
-    if (g.type === 'none') return 'Not patched: shows nowhere yet';
-    if (g.type === 'display') return g.connected ? `Display: ${(g.display && g.display.name) || 'connected'}` : 'Display not connected';
-    if (g.type === 'ndi') return `NDI: ${g.sourceName || 'Kairo'}`;
-    if (g.type === 'syphon') return `Syphon or Spout: ${g.sourceName || 'Kairo'}`;
-    return `DeckLink: ${g.deviceName || g.device || 'card'}`;
   }
 
   // Problems an operator should hear about before service, one line each.
@@ -437,7 +421,59 @@
     return out;
   }
 
-  const api = { cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, isWhole, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, layersText, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, rememberDisplay, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, goesText, check, withSetup };
+  // ── Looks across the room ──
+  // A Look (the Director's Looks, settings.directorLooks) says which layers are on. Every screen follows it unless its
+  // own row says otherwise; a stage monitor keeps its own unless told. settings.screenLayouts holds only the exceptions:
+  // { [layoutId]: { [screenId]: preset } }.
+  const LAYOUT_KEYS = ['bible', 'slide', 'media', 'timer', 'video'];
+  const PRESETS = [
+    { id: 'follow', name: 'Follows the look' },
+    { id: 'keep', name: 'Keeps its own' },
+    { id: 'all', name: 'Everything' },
+    { id: 'words', name: 'Words only' },
+    { id: 'media', name: 'Media only' },
+    { id: 'off', name: 'Nothing' },
+  ];
+  const PRESET_IDS = PRESETS.map(p => p.id);
+  const ON = {
+    all: { bible: true, slide: true, media: true, timer: true, video: true },
+    words: { bible: true, slide: true, media: false, timer: true, video: false },
+    media: { bible: false, slide: false, media: true, timer: false, video: false },
+    off: { bible: false, slide: false, media: false, timer: false, video: false },
+  };
+  const presetDefault = (screen) => (screen && screen.kind === 'stage' ? 'keep' : 'follow');
+  function presetFor(map, layoutId, screen) {
+    const p = map && map[layoutId] && map[layoutId][screen.id];
+    return PRESET_IDS.includes(p) ? p : presetDefault(screen);
+  }
+  // The layers a screen gets from a Look, or null: the screen is left as it is.
+  function layoutLayers(preset, layout) {
+    if (preset === 'keep') return null;
+    if (preset === 'follow') {
+      const l = (layout && layout.layers) || {};
+      const out = {}; LAYOUT_KEYS.forEach(k => { out[k] = l[k] !== false; }); return out;
+    }
+    return Object.assign({}, ON[preset] || ON.all);
+  }
+  // In words, for the row: "Everything", "Words only", "Scripture, Media"...
+  function layersText(layers) {
+    if (!layers) return 'Kept as it is';
+    const hit = Object.keys(ON).find(k => LAYOUT_KEYS.every(x => !!layers[x] === ON[k][x]));
+    if (hit) return PRESETS.find(p => p.id === hit).name;
+    const names = { bible: 'Scripture', slide: 'Slides', media: 'Media', timer: 'Timer', video: 'Video' };
+    return LAYOUT_KEYS.filter(k => layers[k]).map(k => names[k]).join(', ');
+  }
+  // The exceptions map with one row changed: the default is not stored, a Look with no exceptions is dropped.
+  function withPreset(map, layoutId, screen, preset) {
+    const next = {};
+    Object.keys(obj(map)).forEach(id => { next[id] = Object.assign({}, map[id]); });
+    const row = next[layoutId] || {};
+    if (!PRESET_IDS.includes(preset) || preset === presetDefault(screen)) delete row[screen.id]; else row[screen.id] = preset;
+    if (Object.keys(row).length) next[layoutId] = row; else delete next[layoutId];
+    return next;
+  }
+
+  const api = { cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

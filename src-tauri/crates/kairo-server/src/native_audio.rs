@@ -391,6 +391,7 @@ fn usb_selective_suspend() -> Option<bool> {
 
 /// From `powercfg /query`'s output for the setting: on when the current mains (AC) or battery (DC) value is 1. The last two
 /// hexadecimal values are those two, whatever language Windows prints the labels in.
+#[cfg(any(windows, test))]
 fn selective_suspend_on(text: &str) -> Option<bool> {
     let values: Vec<u32> = text.split_whitespace().filter_map(|w| w.strip_prefix("0x")).filter_map(|h| u32::from_str_radix(h, 16).ok()).collect();
     match values.as_slice() {

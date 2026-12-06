@@ -29,7 +29,7 @@ async function load() {
     },
   };
   sandbox.window = sandbox;
-  sandbox.window.KairoUI = { el: () => node(), toggle: () => node() };
+  sandbox.window.KairoUI = { el: () => node(), toggle: () => node(), headSwitch: () => node() };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(require.resolve('./lighting.js'), 'utf8'), sandbox);
   await new Promise(r => setTimeout(r, 10)); // the setup loads

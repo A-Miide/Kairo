@@ -14,9 +14,7 @@
   let draftAddr = '';
   let draftCode = '';
   let timer = null;
-  let comparing = null;   // the newer version being compared: { id, ...both sides }
-  let pickNote = '';      // why a pick was refused (a live segment), shown in the compare panel
-  let wantItem = null;    // an item the person opened from a card: its newer version is shown once the list is in
+  let drawn = '';         // the state last drawn: the pane is only rebuilt when it changes (rebuilding every poll flickered)
 
   async function call(method, path, body) {
     try {
@@ -102,7 +100,7 @@
 
   const hint = (text) => el('p', 'setting-hint', text);
   const dot = (on) => el('span', `link-dot${on ? ' on' : ''}`);
-  const when = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const mins = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return `${m} minute${m === 1 ? '' : 's'}`; };
   const ROLE = { standalone: 'Not linked', director: 'Director', worker: 'Worker' };
 
   // ── Sections ──
@@ -123,7 +121,7 @@
     } else if (me.role === 'director') {
       action = button('Show pairing code', 'primary', async () => { await call('POST', '/code'); refresh(true); });
     }
-    const roleText = { standalone: 'Not linked to any PC.', director: 'This PC goes live. Workers prepare things for it.', worker: `Prepares things for ${directorName()}. Nothing here goes on screen.` }[me.role];
+    const roleText = { standalone: 'Not linked to any PC.', director: 'This PC goes live. Workers prepare things for it.', worker: (state.liveAreas || []).length ? `Prepares things for ${directorName()} and runs ${state.liveAreas.map((a) => a.label.toLowerCase()).join(' and ')}.` : `Prepares things for ${directorName()}. Nothing here goes on screen.` }[me.role];
     const rest = [row('Name', 'How other PCs see this one.', name), row('Role', roleText, el('span', `link-badge${me.role === 'director' ? ' strong' : ''}`, ROLE[me.role]))];
     if (me.role !== 'standalone') {
       rest.push(row('Pause linking', 'Stops changes and live status. Pairing stays.', toggle(state.paused, 'Pause linking', async (on) => { await call('POST', '/pause', { paused: on }); refresh(true); })));
@@ -143,7 +141,7 @@
     if (state.self.role !== 'director' || !state.code) return null;
     const code = el('div', 'link-code', state.code.code);
     return section('Pairing code', null, [button('Cancel', 'secondary', async () => { await call('DELETE', '/code'); refresh(true); })],
-      rows([row('Type this on the other PC', `Works once, for about ${state.code.expiresIn} seconds.${state.listening ? ` This PC listens on port ${state.listening}.` : ''}`, code)]));
+      rows([row('Type this on the other PC', `Works once, for about ${mins(state.code.expiresIn)}.${state.listening ? ` This PC listens on port ${state.listening}.` : ''}`, code)]));
   }
 
   function joinPanel() {
@@ -178,17 +176,16 @@
     const policy = state.policy && state.policy.areas;
     return state.areas.map((a) => {
       let sub = '';
-      if (!a.wired) sub = 'Not built yet.';
-      else if (mode === 'accept') sub = `Accept changes from ${peer.name}.`;
+      if (mode === 'accept') sub = `Accept changes from ${peer.name}.`;
       else sub = policy && policy[a.id] ? `Send changes to ${peer.name}.` : `${peer.name} isn’t accepting this from this PC yet.`;
       const side = [];
-      if (mode === 'send' && a.wired && peer.areas[a.id] && policy && policy[a.id]) {
+      if (mode === 'send' && peer.areas[a.id] && policy && policy[a.id]) {
         side.push(button('Send everything', 'secondary', async () => { await call('POST', '/push', { area: a.id }); refresh(true); }));
       }
-      if (mode === 'accept' && a.wired) {
+      if (mode === 'accept') {
         side.push(el('span', 'set-row-sub', 'Send my copy'), toggle(peer.share && peer.share[a.id], `Send my copy of ${a.label} to ${peer.name}`, async (on) => { await call('PUT', `/peers/${peer.id}`, { area: a.id, share: true, on }); refresh(true); }));
       }
-      if (mode === 'accept' && a.wired) side.push(el('span', 'set-row-sub', 'Accept'));
+      if (mode === 'accept') side.push(el('span', 'set-row-sub', 'Accept'));
       side.push(toggle(peer.areas[a.id], `${mode === 'accept' ? 'Accept' : 'Send'} ${a.label}`, async (on) => { await call('PUT', `/peers/${peer.id}`, { area: a.id, on }); refresh(true); }));
       return row(a.label, sub, ...side);
     });
@@ -196,9 +193,9 @@
 
   function peerHeader(peer) {
     const unlink = confirmButton('Unlink', 'secondary', 'Click again to unlink', async () => { await call('DELETE', `/peers/${peer.id}`); refresh(true); });
-    const status = el('span', 'set-row-sub', peer.connected ? 'Connected' : 'Not connected');
+    const status = el('span', 'set-row-sub link-status', peer.connected ? 'Connected' : 'Not connected');
+    status.prepend(dot(peer.connected));
     const r = row(peer.name, ROLE[peer.role], status, unlink);
-    r.querySelector('.set-row-text').prepend(dot(peer.connected));
     r.classList.add('link-peer-head');
     return r;
   }
@@ -220,9 +217,39 @@
     if (!d) return null;
     const shared = state.areas.filter((a) => state.policy && state.policy.share && state.policy.share[a.id]).map((a) => a.label);
     return section('Your director', null, [],
-      hint(`These changes go to ${d.name}. Nothing you do here goes on screen.`),
+      hint(`These changes go to ${d.name}. They change its plan, not what is live.`),
       shared.length ? hint(`${d.name} sends its copy of: ${shared.join(', ')}. You edit from it; it never changes ${d.name} by itself.`) : null,
       rows([peerHeader(d), ...areaRows(d, 'send')]));
+  }
+
+  // Live areas: which PC runs each part of the service (link/live.rs). Only Lights can be given out yet.
+  function liveAreas() {
+    const list = state.liveAreas || [];
+    if (state.self.role === 'director') {
+      const ws = state.peers.filter((p) => p.role === 'worker');
+      if (!ws.length) return null;
+      const nameOf = (id) => (ws.find((w) => w.id === id) || {}).name || 'a PC';
+      const now = (a) => {
+        if (!a.owner) return 'Runs on this PC.';
+        if (!a.connected) return `${nameOf(a.owner)} isn’t connected, so they run here for now.`;
+        const s = a.state;
+        if (!s) return `Runs on ${nameOf(a.owner)}.`;
+        const what = s.blackout ? 'Blackout' : s.look || 'No look yet';
+        return `${what}.`;
+      };
+      const pick = (a) => {
+        const sel = el('select', 'setting-input link-runs');
+        sel.setAttribute('aria-label', `${a.label} run on`);
+        sel.append(new Option('This PC', ''), ...ws.map((w) => new Option(w.name, w.id)));
+        sel.value = a.owner || '';
+        sel.addEventListener('change', async () => { await call('PUT', '/owner', { area: a.id, peer: sel.value || null }); refresh(true); });
+        return sel;
+      };
+      return section('Live areas', null, [],
+        hint('Give a part of the service to another PC. The order of service still leads: each segment’s cue goes to the PC that runs it. Pick This PC to take it back.'),
+        rows(list.map((a) => row(a.label, now(a), pick(a)))));
+    }
+    return null;
   }
 
   function live() {
@@ -232,105 +259,9 @@
     if (!l || typeof l !== 'object') return section('Live on the director', null, [], hint(`Ask ${d} to switch on “Show what is live” for this PC to see it here.`));
     const item = (title, v) => row(title, null, el('span', 'set-row-sub', v || 'Nothing'));
     const swatch = (m) => { const s = el('span', 'set-row-sub', m && m.primary ? m.primary : 'None yet'); if (m && m.primary) { s.style.borderLeft = `14px solid ${m.primary}`; s.style.paddingLeft = '8px'; } return s; };
-    const follow = row('Lights follow the room’s colour', 'This PC’s lights ease to the colour of what is on the director’s screen. Its screens follow it by the Room colour setting of each screen.',
+    const follow = row('Lights follow the room’s colour', 'This PC’s lights ease to the colour of what is on the director’s screen.',
       toggle(!!settings.moodLights, 'Lights follow the room’s colour', (on) => { settings.moodLights = on; saveSettingsPatch({ moodLights: on }); }));
     return section('Live on the director', null, [], rows([item('Segment', l.segment), item('On screen', l.screen), item('Message', l.message), item('Lights', l.lights), row('Room colour', null, swatch(l.mood)), follow]));
-  }
-
-  function conflicts() {
-    if (!(state.conflicts || []).length) return null;
-    const d = directorName();
-    return section('Not applied', null, [], rows(state.conflicts.map((c) => row(c.name, `${c.areaLabel}: ${d} removed it. Nothing was changed there.`,
-      button('Send mine again', 'secondary', async () => { await call('POST', '/conflicts', { area: c.area, item: c.item, choice: 'mine' }); refresh(true); }),
-      button('Leave it removed', 'secondary', async () => { await call('POST', '/conflicts', { area: c.area, item: c.item, choice: 'dismiss' }); refresh(true); })))));
-  }
-
-  const WHY = { edited: 'You edited it meanwhile.', live: 'It is live now.', passed: 'Its segment is over.' };
-
-  async function compare(id) {
-    const r = await call('GET', `/staged/${id}`);
-    comparing = r.ok ? r.data : null;
-    render(true);
-    $('link-root')?.querySelector('[data-compare]')?.scrollIntoView({ block: 'nearest' });
-  }
-
-  const show = (v) => {
-    if (v === undefined || v === null || v === '') return 'Nothing';
-    const t = typeof v === 'string' ? v : JSON.stringify(v);
-    return t.length > 90 ? `${t.slice(0, 90)}…` : t;
-  };
-
-  // The director's copy and the newer one, only what differs.
-  function comparePanel() {
-    const c = comparing;
-    if (!c || !(state.staged || []).some((s) => s.id === c.id)) return null;
-    const cur = c.current || {};
-    const keys = [...new Set([...Object.keys(cur), ...Object.keys(c.newer || {})])].filter((k) => JSON.stringify(cur[k]) !== JSON.stringify(c.newer[k]));
-    const pick = (choice) => async () => {
-      const r = await call('POST', `/staged/${c.id}`, { choice });
-      pickNote = r.ok ? '' : (r.data.message || 'That didn’t work.');
-      if (r.ok) comparing = null;
-      refresh(true);
-    };
-    const body = keys.length ? keys.map((k) => {
-      const r = row(k, null);
-      const d = el('div', 'link-diff');
-      d.append(el('div', 'link-diff-side', `Now: ${show(cur[k])}`), el('div', 'link-diff-side newer', `Newer: ${show(c.newer[k])}`));
-      r.appendChild(d);
-      return r;
-    }) : [row('Nothing differs', 'The two versions have the same content.')];
-    const panel = section(`Compare: ${c.name}`, null,
-      [confirmButton('Use newer', 'primary', 'Click again to use it', pick('use')), button('Keep mine', 'secondary', pick('keep')), button('Close', 'secondary', () => { comparing = null; pickNote = ''; render(true); })],
-      hint(`${c.areaLabel}. A newer version from ${c.from}. ${WHY[c.why] || ''} Nothing changes until you pick.`),
-      pickNote ? hint(pickNote) : null,
-      rows(body));
-    panel.dataset.compare = '1';
-    return panel;
-  }
-
-  function newer() {
-    if (state.self.role !== 'director' || !(state.staged || []).length) return null;
-    return section('Newer versions', String(state.staged.length), [], rows(state.staged.map((s) => row(s.name,
-      `${s.areaLabel} · from ${s.from} · ${when(s.at)} · ${WHY[s.why] || ''}`,
-      button('Compare', 'secondary', () => compare(s.id))))));
-  }
-
-  function ready() {
-    if (state.self.role !== 'director' || !(state.ready || []).length) return null;
-    return section('Ready', String(state.ready.length), [], rows(state.ready.map((r) => row(r.name,
-      `${r.areaLabel} · filled in by ${r.by} · ${when(r.at)}`,
-      button('Seen', 'secondary', async () => { await call('POST', '/ready', { area: r.area, item: r.item }); refresh(true); })))));
-  }
-
-  const DIFF = { changed: 'Changed here', moved: 'Moved here', deleted: 'Deleted here' };
-
-  // Edits, moves and deletions made here stay here. The director's copy wins; this shows where this PC differs from it.
-  function differs() {
-    if (state.self.role !== 'worker' || !(state.differs || []).length) return null;
-    const d = directorName();
-    return section('Differs from the director', String(state.differs.length), [], hint(`${d}’s copy wins. Deleting or moving things here doesn’t change ${d}.`),
-      rows(state.differs.map((x) => row(x.name, `${x.areaLabel} · ${DIFF[x.state] || x.state}`))));
-  }
-
-  function waiting() {
-    if (state.self.role !== 'worker' || !(state.waiting || []).length) return null;
-    const d = directorName();
-    return section('Waiting for the director', null, [], rows(state.waiting.map((w) => row(w.name, `${w.areaLabel}. Sent as a newer version. ${d} picks which to keep.`))));
-  }
-
-  function changes() {
-    if (state.self.role !== 'director') return null;
-    const done = (state.changes || []).filter((c) => c.state !== 'staged').slice(0, 15).map((c) => row(`${c.areaLabel}: ${c.name}`,
-      `${{ applied: 'Applied', rejected: 'Not applied', reverted: 'Undone' }[c.state] || c.state} · ${c.by} · ${when(c.at)}${c.note && c.note !== 'ready' ? ` · ${c.note}` : ''}`,
-      c.revertable ? button('Undo', 'secondary', async () => { await call('POST', `/changes/${c.id}/revert`); refresh(true); }) : null));
-    if (!done.length) return null;
-    return section('Changes from workers', null, [], rows(done));
-  }
-
-  function recent() {
-    const log = (state.log || []).slice(0, 12);
-    if (!log.length) return null;
-    return section('Recent', null, [], rows(log.map((e) => row(e.text, null, el('span', 'set-row-sub', when(e.at))))));
   }
 
   function render(force) {
@@ -339,16 +270,14 @@
     const typing = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
     // A field being typed in, or a button waiting for its second click, keeps its place.
     if ((typing || root.querySelector('[data-sure]')) && !force) return;
-    if (wantItem && state.staged) {
-      const s = state.staged.find((x) => x.item === wantItem);
-      wantItem = null;
-      if (s) { compare(s.id); return; }
-    }
-    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), comparePanel(), newer(), ready(), waiting(), differs(), workers(), director(), live(), conflicts(), changes(), recent()].filter(Boolean));
+    // The code's countdown ticks every poll; it is not a change worth redrawing for.
+    const key = JSON.stringify({ ...state, code: state.code && state.code.code, log: undefined });
+    if (key === drawn && !force) return;
+    drawn = key;
+    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), workers(), director(), liveAreas(), live()].filter(Boolean));
   }
 
-  function open(item) {
-    wantItem = typeof item === 'string' ? item : null;
+  function open() {
     call('POST', '/scan');
     refresh(true);
     if (timer) return;
