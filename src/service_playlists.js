@@ -293,7 +293,9 @@ function switchPlaylist(id) {
 }
 
 function createPlaylist(name) {
-  const p = { id: uid('pl'), name: name || 'New Playlist', items: [] };
+  let fresh = 'New Playlist';
+  for (let n = 2; playlists.some(x => x.name === fresh); n++) fresh = `New Playlist ${n}`;
+  const p = { id: uid('pl'), name: name || fresh, items: [] };
   playlists.push(p);
   saveAll();
   return p;

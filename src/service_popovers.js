@@ -200,7 +200,12 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       // every Copy/Duplicate/Paste item elsewhere in this menu (see the
       // file header), which reads as a broken button rather than an
       // absent one.
-      ...(otherPlaylists.length ? [{
+      // Add keeps the item here and puts a copy in another playlist (or a new one); Default only collects imports.
+      { label: 'Add to Playlist', submenu: [
+        ...otherPlaylists.filter(p => !p.isDefault).map(p => ({ label: p.name, onClick: () => copyItemToPlaylist(item.id, p.id) })),
+        { label: '+ New playlist', onClick: () => copyItemToPlaylist(item.id, createPlaylist().id) },
+      ] },
+      ...(otherPlaylists.length && !service?.isDefault ? [{
         label: 'Move to Playlist',
         submenu: otherPlaylists.map(p => ({
           label: p.name + (p.isDefault ? ' 📌' : ''),

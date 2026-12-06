@@ -386,6 +386,22 @@ function defaultCopyId(id) {
 // moving INTO Default isn't a legal destination (Default is populated only
 // by the import pipeline — see archiveImportToDefault); moving between two
 // ordinary playlists is a true move.
+// A copy of the item at the end of another playlist; it stays where it is. A copy taken from Default stays linked to it
+// (libraryId), as a move out of Default does; a copy of a linked item keeps the same link. Default only collects imports.
+function copyItemToPlaylist(itemId, destPlaylistId) {
+  const source = playlists.find(p => p.items.some(i => i.id === itemId));
+  const dest = playlists.find(p => p.id === destPlaylistId);
+  if (!source || !dest || source.id === dest.id || dest.isDefault) return false;
+  const item = source.items.find(i => i.id === itemId);
+  const copy = JSON.parse(JSON.stringify(item));
+  copy.id = uid(item.type);
+  if (source.isDefault) copy.libraryId = item.id;
+  dest.items.push(copy);
+  saveService(); renderSidebar(); renderPlaylistSwitcher();
+  if (typeof toast === 'function') toast(`Added to ${dest.name}`);
+  return true;
+}
+
 function moveItemToPlaylist(itemId, destPlaylistId) {
   const source = playlists.find(p => p.items.some(i => i.id === itemId));
   const dest = playlists.find(p => p.id === destPlaylistId);
