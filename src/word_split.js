@@ -143,7 +143,7 @@ function buildTypewriterSpans(container, text, speedMultiplier = 1) {
   return wrap.querySelectorAll('.kairo-char');
 }
 
-// "Impact" — the "Hormozi preset"/CapCut-style dynamic caption: most words
+// "Impact" — the fast word-by-word dynamic caption: most words
 // pop in at normal size, but a handful of "hit" words are enlarged,
 // bolder, and highlight-colored, same visual language as the keyword-
 // highlight captions that have dominated short-form video since ~2023.

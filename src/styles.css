@@ -3500,7 +3500,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   animation-delay: var(--kairo-word-delay, 0ms), var(--kairo-word-delay, 0ms);
 }
 
-/* "Impact" transition (buildImpactSpans) — the "Hormozi preset"/CapCut-style
+/* "Impact" transition (buildImpactSpans) — the fast word-by-word
    dynamic caption: most words pop in at normal size on the same overshoot
    entrance as the plain Word transition, but words picked out by
    isImpactHit() (long words, Capitalized proper nouns) run bigger, bolder,

@@ -542,7 +542,7 @@ const DEFAULT_LOOKS = [
   {
     // LED-wall preset, same full-bleed geometry again, paired with 'impact'
     // (see @keyframes kairo-word-in / .kairo-word-impact-hit in styles.css)
-    // — the "Hormozi preset"/CapCut dynamic-caption look: most words pop in
+    // — the fast word-by-word dynamic-caption look: most words pop in
     // at normal size, a handful of keyword words (picked by isImpactHit in
     // word_split.js) run bigger, bolder, and gold. Base size is smaller
     // than the other Lyrics — * presets since hit words scale up ~1.22×

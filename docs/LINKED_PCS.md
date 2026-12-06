@@ -160,7 +160,7 @@ Director and worker say who owns the **plan**. Live areas say who **runs** each 
 
 **Timer: not built on purpose** (4 Dec 2026). A stage countdown is one more output on the director's PC (monitor outputs, Alerts to monitors), and once Screens exists the countdown goes wherever the screens are. A separate Timer area was built, judged not worth its weight, and removed. Revisit only if a church needs a stage manager to add time from their own PC.
 
-**Before building Screens:** read `~/Downloads/Projects/churchfront-screens` for the screens, LED and show-control parts and port its logic; our work is the UX.
+**Before building Screens:** the screens, LED and show-control logic is ported from an open-source reference (Apache 2.0); our work is the UX.
 
 ## Not built
 

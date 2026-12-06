@@ -118,7 +118,7 @@
   }
 
   // ── Canvases ──
-  // Ported from the reference app (Churchfront Screens, Engine/Canvases.swift, Apache 2.0). A canvas is one picture of any
+  // Ported from an open-source reference (Apache 2.0). A canvas is one picture of any
   // size across several screens (LED walls side by side, blended projectors). Each screen on it shows its part, 0 to 1 of
   // the canvas across and down. Only the media layer comes from the canvas; words, overlays and alerts stay per screen.
   // A canvas follows the main media (the cue's background) and spans its screens; with spanning off each screen shows its

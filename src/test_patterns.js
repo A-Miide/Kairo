@@ -1,5 +1,4 @@
-// KAIRO — test patterns for a screen, ported from the open-source reference app (Churchfront Screens,
-// Render/TestPatterns.swift, Apache 2.0). Same kinds and the same drawing: it is drawn in the 1920 by 1080 picture
+// KAIRO — test patterns for a screen, ported from an open-source reference (Apache 2.0). Same kinds and the same drawing: it is drawn in the 1920 by 1080 picture
 // every screen shows and stretched to the screen, over everything on it, so a display, NDI, Syphon and DeckLink
 // all carry it. This file is the geometry only, so it can be tested in Node; display.html draws the plan.
 

@@ -542,6 +542,7 @@
   const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
   function disposeStage() {
     if (!stage) return;
+    clearInterval(stage.liveTimer);
     stage.ro.disconnect();
     stage.nodes.forEach(n => { try { disposeMonitorFrames(n); } catch { /* already gone */ } });
     stage = null;
@@ -577,8 +578,16 @@
     box.appendChild(lookSketch(S().layoutLayers(S().presetFor(settings.screenLayouts, l.id, sc), l), l));
     return box;
   }
+  // Words or a picture on the output page itself (same origin, so its document can be read).
+  function hasLiveContent(frame) {
+    let doc = null;
+    try { doc = frame && frame.contentDocument; } catch { return false; }
+    if (!doc || !doc.body) return false;
+    if ([...doc.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]')].some(n => n.textContent.trim())) return true;
+    return [...doc.querySelectorAll('video, img')].some(m => m.offsetWidth > 0 && (m.currentSrc || m.src));
+  }
   function airPicture(layers, l) {
-    const box = el('div', 'ss-pic ss-lookpic');
+    const box = el('div', 'ss-pic ss-lookpic ss-air');
     box.appendChild(lookSketch(layers, l));
     return box;
   }
@@ -643,6 +652,8 @@
       stage.place = place;
       stage.ro = new ResizeObserver(place);
       stage.ro.observe(host);
+      // A screen with something up shows it for real (the live copy of its output); one with nothing up shows the look's sketch.
+      stage.liveTimer = setInterval(() => stage.nodes.forEach(b => { if (b.classList) b.classList.toggle('ss-live-up', hasLiveContent(b.querySelector('iframe'))); }), 1000);
     }
     const { host, nodes } = stage;
     host.querySelector(':scope > .ls-hint')?.remove();
@@ -1388,6 +1399,7 @@
     .ss-walltag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); padding: 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
     .ss-walltag:hover, .ss-wall.sel .ss-walltag { color: var(--text); }
     .ss-pic { background: #000; }
+    .ss-scr.ss-live-up > .ss-pic.ss-air { display: none; }
     .ss-lookpic > .ss-sk { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
     .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .ss-cues { flex: none; display: flex; flex-direction: column; gap: var(--space-2); max-height: 30%; min-height: 0; overflow: auto; }
