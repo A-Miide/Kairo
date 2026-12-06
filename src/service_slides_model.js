@@ -57,6 +57,28 @@ function bindDeckSlideStyles(item) {
   });
 }
 
+// The English of each line of a song's blocks, [[line, ...], ...], when the translations file holds the song and the church has
+// not turned English off for it; else null. A line edited since it was added has no English: it is matched by its words.
+function songEnglish(item) {
+  const ST = window.KairoSongTranslations;
+  if (!ST || item.showEnglish === false) return null;
+  const store = ST.store(), id = ST.transIdOf(item);
+  if (!store || !id) return null;
+  // slidesFor runs on every repaint: the work is kept until the song's words or the file change.
+  const sig = `${id}\u0001${(item.blocks || []).map((b) => (b.lines || []).join('\n')).join('\u0002')}`;
+  const hit = englishCache.get(item);
+  if (hit && hit.store === store && hit.sig === sig) return hit.value;
+  const blocks = (item.blocks || []).map((b) => ST.englishFor(store, id, b.lines || []));
+  const value = blocks.some(Boolean) ? { blocks } : null;
+  englishCache.set(item, { store, sig, value });
+  return value;
+}
+const englishCache = new WeakMap();
+// What a slide shows on screen: for a song with English, each line followed by its English (marked, so a look can set it smaller).
+function shownText(slide) {
+  return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && slide.text) || '';
+}
+
 function slidesFor(item) {
   if (!item) return [];
   bindDeckSlideStyles(item);
@@ -86,10 +108,13 @@ function slidesFor(item) {
           // something that isn't a real section name. A real song's
           // genuine stanza label (e.g. "Verse 1") is untouched.
           const hasRealLabel = b.label && b.label.trim().toLowerCase() !== String(item.title || '').trim().toLowerCase();
+          const english = songEnglish(item);
           out.push({
             label: parts.length > 1 ? (hasRealLabel ? `${b.label} · ${i + 1}` : `${i + 1}`) : (hasRealLabel ? b.label : ''),
             // No title under the words: the church knows which song it is singing.
             lines, text: lines.join('\n'), reference: '',
+            // English under each line, for a song of the translations file (docs/SONG_TRANSLATIONS.md); '' where a line has none.
+            ...(english ? { sub: english.blocks[bi] ? lines.map((_, k) => english.blocks[bi][start + k] || '') : null } : {}),
             blockIndex: bi, lineStart: start, lineEnd: start + lines.length,
             themeId: (item.slideThemes && item.slideThemes[out.length]) || null,
           });

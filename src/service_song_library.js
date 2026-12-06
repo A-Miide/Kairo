@@ -256,6 +256,7 @@ function buildOnlineResult(r) {
   add.addEventListener('click', async () => {
     add.disabled = true;
     const record = { title: r.title, author: r.author, year: null, themeId: null, category: activeSongCategory || null, blocks: window.KairoSongLookup.lyricsToBlocks(r.lyrics) };
+    await window.KairoSongTranslations?.tag(record.blocks, r.id);
     const saved = await addLibrarySong(record).catch(() => null);
     if (!saved) { add.disabled = false; window.kairoProblem?.(`${r.title} couldn’t be saved to the library.`); return; }
     onlineSearch.results = onlineSearch.results.filter((x) => x !== r);

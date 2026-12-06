@@ -449,6 +449,7 @@
     <script src="test_patterns.js"></script>
     <script src="screens_logic.js"></script>
     <script src="layer_geometry.js"></script>
+    <script src="song_translations.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
     <script src="slide_markers.js"></script>
@@ -1485,8 +1486,10 @@
                     span.style.animation = `kairo-marquee ${Math.max(1, layer.scroll.speed || 15)}s linear infinite`;
                     span.textContent = content;
                     div.appendChild(span);
-                } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor })) {
+                } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content) : content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor })) {
                     // handled
+                } else if (layer.binding === 'verse' && window.KairoSongTranslations?.hasMarks(content)) {
+                    div.innerHTML = window.KairoSongTranslations.subHtml(content);   // a song with English under each line
                 } else if (hasAccentMarkup(content, layer.accentColor)) {
                     // "*word*" in the accent colour — a two-tone headline in one layer.
                     div.innerHTML = accentHtml(content, layer.accentColor);
@@ -2597,8 +2600,9 @@
         const showCaptions = !hasVerseLayer || !!String(verseText || '').trim();
         // Use data-binding attributes to target the right divs
         slideLayer.querySelectorAll('[data-binding="verse"]').forEach(el => {
-            if (!window.KairoWordSplit?.applyMotionText(el, activeLook?.textAnimation, verseText, activeLook?.textAnimationSpeed || 1, { color: activeLook?.textHighlightColor, intensity: activeLook?.textAnimationIntensity })) {
-                el.textContent = verseText;
+            if (!window.KairoWordSplit?.applyMotionText(el, activeLook?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(verseText) : verseText, activeLook?.textAnimationSpeed || 1, { color: activeLook?.textHighlightColor, intensity: activeLook?.textAnimationIntensity })) {
+                if (window.KairoSongTranslations?.hasMarks(verseText)) el.innerHTML = window.KairoSongTranslations.subHtml(verseText);
+                else el.textContent = verseText;
             }
         });
         slideLayer.querySelectorAll('[data-binding="verse_translated"]').forEach(el => {

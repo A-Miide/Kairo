@@ -239,7 +239,7 @@
           const before = this.offered.get(key);
           if (this.inLibrary(cand.title) || (before !== undefined && now - before < 5 * 60 * 1000)) continue;
           this.offered.set(key, now);
-          this.onOffer({ title: cand.title, artist: cand.author, lyrics: cand.lyrics, hook: p });
+          this.onOffer({ id: cand.id, title: cand.title, artist: cand.author, lyrics: cand.lyrics, hook: p });
           return cand;
         }
         await new Promise((r) => setTimeout(r, c.gapMs));
