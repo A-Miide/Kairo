@@ -74,7 +74,7 @@ async function slideSendBody(item, index) {
     verse: {
       reference: slide.reference || '',
       label: item.type === 'song' ? (slide.label || '') : '',
-      text: slide.text || '',
+      text: shownText(slide),
       nlt_text: slide.text || '',
       translatedText,
       image: slide.image || null,

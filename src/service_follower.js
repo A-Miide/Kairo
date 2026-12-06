@@ -556,10 +556,10 @@ function onSongHeard(msg) {
 
 // Saves a song found online to the library and the playlist (the library save can fail: the playlist still gets it, and the
 // church is told), then puts it up if asked.
-async function addFoundSong(title0, artist0, lyrics, andSend) {
+async function addFoundSong(title0, artist0, lyrics, andSend, id) {
   const SL = window.KairoSongLookup;
   const { title, artist } = window.KairoSongIdentify.orientTitle(title0, artist0, lyrics);   // a title and artist filed the wrong way round
-  const record = { title, author: artist, year: null, themeId: null, category: null, blocks: SL.lyricsToBlocks(lyrics) };
+  const record = { title, author: artist, year: null, themeId: null, category: null, blocks: await window.KairoSongTranslations?.tag(SL.lyricsToBlocks(lyrics), id) || SL.lyricsToBlocks(lyrics) };
   const saved = await addLibrarySong(record).catch(() => null);
   if (!saved) window.kairoProblem?.(`${title} is in the playlist, but couldn’t be saved to the library.`);
   const item = addHymnToPlaylist(saved || record);
@@ -582,7 +582,7 @@ function offerPackMatch(m, heard) {
     add: async (andSend) => {
       const lyrics = await lrclibLyricsById(m.id);
       if (!lyrics.trim()) throw new Error('no lyrics');
-      return addFoundSong(title, artist, lyrics, andSend);
+      return addFoundSong(title, artist, lyrics, andSend, m.id);
     },
   });
 }
@@ -601,7 +601,7 @@ function feedSongLookup(text) {
       onOffer: (o) => window.KairoSongOffer?.({
         online: true, title: o.title, artist: o.artist,
         line: SL.previewLines(o.lyrics),
-        add: (andSend) => addFoundSong(o.title, o.artist, o.lyrics, andSend),
+        add: (andSend) => addFoundSong(o.title, o.artist, o.lyrics, andSend, o.id),
       }),
     });
   }
