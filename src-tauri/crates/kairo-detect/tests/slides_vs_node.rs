@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use kairo_detect::slides::{DeckEntry, DeckLookup, SlideEntry, SlideFinder};
+use kairo_detect::slides::{DeckEntry, DeckLookup, FinderConfig, SlideEntry, SlideFinder};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -18,7 +18,8 @@ fn slide_finder_and_deck_lookup_agree_with_the_page() {
     let slides: Vec<SlideEntry> = serde_json::from_value(raw["slides"].clone()).unwrap();
     let decks: Vec<DeckEntry> = serde_json::from_value(raw["decks"].clone()).unwrap();
     let exclude: Vec<String> = serde_json::from_value(raw["exclude"].clone()).unwrap();
-    let mut finder = SlideFinder::default();
+    // The page's own rule only: the run of words said in order came after it (tests/slide_entry_eval.rs measures that).
+    let mut finder = SlideFinder::with_config(FinderConfig { read_runs: false, ..Default::default() });
     finder.set_slides(&slides);
     finder.set_exclude(exclude);
     let mut lookup = DeckLookup::default();
