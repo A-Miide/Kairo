@@ -233,6 +233,9 @@ function cycleSectionLabel() {
 function clearLive({ keepFollower = false } = {}) {
   if (!liveSlideKey) return;
   liveSlideKey = null;
+  // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.
+  const followedItem = follower && service && service.items.find(i => i.id === followItemId);
+  if (followedItem && followedItem.type === 'slides') keepFollower = true;
   if (keepFollower && follower) renderFollowHud(follower.snapshot());
   else if (follower) stopFollower(); // already calls renderFollowHud(null) internally
   else renderFollowHud(null);
