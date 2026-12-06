@@ -116,7 +116,19 @@ struct Indexed {
     song: bool,
     item: String,
     keys: Vec<String>,
+    /// Every word of the slide, in order, for a stretch of it said word for word.
+    words: Vec<String>,
 }
+
+/// A slide is also found when a stretch of it is said word for word, the deck follower's rule for skipping ahead
+/// (engine/deck.rs `deck_by_content`), held to a higher bar for entering a deck from nothing (SLIDES_OUTPUT_FOUNDATIONS.md
+/// rule 2). Sermon slides are paraphrased around and quoted in part, so the share of a slide's words in one sentence
+/// (the finder's own rule) rarely reached 0.6: on 6 Dec 2026 (church PC) nothing was found all service.
+/// Measured on four sermons and their decks (tests/slide_entry_eval.rs, 238 slides): the share rule alone found 5 with
+/// 0 wrong; this run of 6 words (2 of them the slide's own) adds enough to find 52 with 5 wrong, the wrong ones mostly a
+/// Bible verse read that sits on another slide of the deck. 5/2 found 62 with 8 wrong; 8/4 found 21 with none.
+const ENTRY_RUN_WORDS: usize = 6;
+const ENTRY_RUN_OWN: usize = 2;
 
 #[derive(Default)]
 pub struct SlideFinder {
@@ -142,6 +154,7 @@ impl SlideFinder {
             if keys.len() < if s.song { self.cfg.min_title_keys } else { self.cfg.min_keys } {
                 continue;
             }
+            let words = crate::engine::evidence::plain_tokens(&s.text);
             let mut sig = keys.clone();
             sig.sort();
             if !seen.insert(sig.join(" ")) {
@@ -151,7 +164,7 @@ impl SlideFinder {
             for k in &keys {
                 self.by_key.entry(k.clone()).or_default().push(at);
             }
-            self.slides.push(Indexed { key: s.key.clone(), auto: s.auto, song: s.song, item: s.item.clone(), keys });
+            self.slides.push(Indexed { key: s.key.clone(), auto: s.auto, song: s.song, item: s.item.clone(), keys, words });
         }
     }
 
@@ -187,6 +200,7 @@ impl SlideFinder {
                 *shared.entry(*at).or_insert(0) += 1;
             }
         }
+        let said = crate::engine::evidence::plain_tokens(text);
         let (mut best, mut second): (Option<(usize, f64)>, Option<(usize, f64)>) = (None, None);
         for at in order {
             if shared[&at] < 2 {
@@ -197,11 +211,14 @@ impl SlideFinder {
                 continue;
             }
             let hits = s.keys.iter().filter(|k| heard.iter().any(|h| key_match(h, k))).count();
+            // A stretch of the slide said word for word finds it outright (a song's title is found by its words alone).
+            let (run, own) = if s.song { (0, 0) } else { crate::engine::ranges::read_run(&said, &s.words) };
+            let read = run >= ENTRY_RUN_WORDS && own >= ENTRY_RUN_OWN;
             // A song's title must be heard whole; a slide needs enough of its own words.
-            if hits < if s.song { s.keys.len() } else { self.cfg.min_hits } {
+            if !read && hits < if s.song { s.keys.len() } else { self.cfg.min_hits } {
                 continue;
             }
-            let score = hits as f64 / s.keys.len() as f64;
+            let score = if read { 1.0 } else { hits as f64 / s.keys.len() as f64 };
             if best.map_or(true, |b| score > b.1) {
                 second = best;
                 best = Some((at, score));

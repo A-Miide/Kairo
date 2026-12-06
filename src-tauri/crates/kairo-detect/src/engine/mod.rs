@@ -51,7 +51,7 @@ pub mod learned;
 mod meaning;
 mod named;
 mod paths;
-mod ranges;
+pub(crate) mod ranges;
 mod read_in;
 pub mod scoring;
 pub mod state;

@@ -774,7 +774,7 @@ pub(crate) fn read_to_end(heard: &[String], verse: &[String]) -> bool {
 /// The longest stretch of `verse` read nearly word for word in `said`: its words in order with at most
 /// RUN_GAP words missed or misheard between two of them, on either side. Returns the words matched
 /// and how many of them aren't everyday words.
-pub(super) fn read_run(said: &[String], verse: &[String]) -> (usize, usize) {
+pub(crate) fn read_run(said: &[String], verse: &[String]) -> (usize, usize) {
     let mut run = vec![vec![(0usize, 0usize); verse.len()]; said.len()];
     let mut best = (0, 0);
     for i in 0..said.len() {
