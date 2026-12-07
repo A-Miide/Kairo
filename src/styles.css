@@ -6291,6 +6291,20 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
 
+/* In the Output preview the checkerboard sits under everything (the box itself), so a picture or video sent to the media
+   layer shows over it; on the themed layer above, it hid the media completely. */
+.live-screen-themed.is-alpha { background: none; }
+.live-screen:has(> .live-screen-themed.is-alpha) {
+  background-color: #1b1b1d;
+  background-image:
+    linear-gradient(45deg, #2c2c30 25%, transparent 25%),
+    linear-gradient(-45deg, #2c2c30 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2c2c30 75%),
+    linear-gradient(-45deg, transparent 75%, #2c2c30 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
 /* ── Free-canvas selection ── */
 .ts-preview-stage .ts-el-selected {
   outline: 1.5px solid var(--selected-border);
