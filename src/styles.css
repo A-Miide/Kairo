@@ -9504,3 +9504,8 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 .ts-shape-flyout-item.active svg { color: var(--text); }
 .svc-playlist-row.active .svc-popover-item { background: var(--menu-selected); }
 select option:checked { background: var(--menu-selected); }
+.ssp-photo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ssp-photo-thumb { width: 48px; height: 27px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background-size: cover; background-position: center; background-color: var(--bg-input); }
+.ssp-photo-kind { font-size: var(--fs-xs); color: var(--text-3); }
+.ac-colours + .ac-choice { margin-top: 12px; }
+.ssp-photo .ts-field-btn { width: auto; flex: none; }
