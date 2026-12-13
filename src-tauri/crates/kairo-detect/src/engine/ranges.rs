@@ -481,6 +481,12 @@ impl Engine {
         if self.range.soft_quoted && matches!(c.method, Method::Semantic | Method::Paraphrase | Method::Fingerprint) {
             return RangeAdvance::No;
         }
+        // A meaning match only offered doesn't read on either: the screen takes a paraphrase only when
+        // it's the surest kind (owner, 2026-12-12). Ephesians 6:16 read, then "…the spirit of faith" put
+        // 6:17 up on a passage-scoped meaning search (Shiloh 2026 day 5).
+        if matches!(c.method, Method::Semantic | Method::Paraphrase) && c.intent == Target::Suggestions {
+            return RangeAdvance::No;
+        }
         if c.method.is_text_match() {
             let current: HashSet<String> = meaningful_words(self.verse_text(self.range.current.unwrap())).into_iter().collect();
             let next_only: HashSet<String> = meaningful_words(self.verse_text(next)).into_iter().filter(|w| !current.contains(w)).collect();

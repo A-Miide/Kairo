@@ -1001,6 +1001,21 @@ impl Engine {
                 }
             }
         }
+        // The passage in play, with the chapters either side: a chapter named lately, the range being
+        // read, a chapter waiting for its verse. Most paraphrases come from it (owner, 12 Dec 2026).
+        let mut in_play: Vec<(Book, u16)> = self.sermon.iter().filter(|c| c.named && now.saturating_sub(c.at) < super::core::CONTEXT_WINDOW_MS).filter_map(|c| Some((c.book, c.chapter?))).collect();
+        in_play.extend(self.range.all.iter().map(|v| {
+            let r = self.r(*v);
+            (r.book, r.chapter)
+        }));
+        in_play.extend(self.chapter_pending.as_ref().map(|p| (p.book, p.chapter)));
+        for (b, c) in in_play {
+            for c in [c.saturating_sub(1), c, c + 1] {
+                if c >= 1 && c <= self.k.corpus.chapter_count(b) {
+                    chapters.insert((b, c));
+                }
+            }
+        }
         if chapters.is_empty() {
             return None;
         }

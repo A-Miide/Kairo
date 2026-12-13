@@ -529,7 +529,11 @@ impl Engine {
         }
         let recent = self.paraphrase_recent_text();
         let words: Vec<&str> = recent.split_whitespace().collect();
-        let last = words[words.len().saturating_sub(25)..].join(" ");
+        // While meaning searches agree on this verse, back to where the run began: waiting for a later search to
+        // confirm must not carry "Jesus told them" out of reach (12 Dec 2026).
+        let heard = self.t.words_heard + self.t.interim.split_whitespace().count() as u64;
+        let since_run = self.meaning.first.filter(|f| f.0 == v).map_or(0, |f| heard.saturating_sub(f.1) as usize);
+        let last = words[words.len().saturating_sub(25 + since_run)..].join(" ");
         crate::reference::book_mentions(&last, self.k.books, self.cfg.lang).contains(&self.r(v).book) || self.quote_signalled(&last)
     }
 

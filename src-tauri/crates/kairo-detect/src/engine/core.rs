@@ -327,7 +327,7 @@ impl Engine {
             Event::Answer(Answer::Compare { id, scores }) => self.on_compare(id, &scores, now),
             Event::Answer(Answer::Paraphrase { id, candidates }) => self.on_paraphrase(id, candidates, now),
             Event::Answer(Answer::Scoped { id, hits }) => self.on_scoped(id, &hits, now),
-            Event::Timer(TimerId::SentenceBuffer) | Event::SecondarySpeech { .. } => {}
+            Event::Timer(TimerId::SentenceBuffer | TimerId::MeaningAnswer(_)) | Event::SecondarySpeech { .. } => {}
         }
         while let Some(c) = self.redo.pop() {
             self.decide(c, now);
@@ -739,8 +739,9 @@ impl Engine {
             self.t.sentence.flush();
             Some(text.clone())
         } else if seg.speech_final {
-            self.t.sentence.append(&text, now);
-            self.t.sentence.flush()
+            // Speech ended: the sentence goes now, whether or not its punctuation already closed it (a
+            // final ending "…set you free." was flushed by append and dropped, and never searched).
+            self.t.sentence.append(&text, now).or_else(|| self.t.sentence.flush())
         } else {
             self.t.sentence.append(&text, now).or_else(|| self.t.sentence.timed_out(now))
         };
