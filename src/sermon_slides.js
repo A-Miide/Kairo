@@ -1712,8 +1712,40 @@
     return { ...block, gen, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
   }
 
+  // An existing slide file in one of the generator's designs: `design` is { kit, layout, style, colors? } (one of
+  // DESIGNS), `indices` the slides to take it (default: every slide). Each slide keeps its own words, notes and
+  // order; a slide the generator made keeps its kind and label too. Chosen slides can differ from the rest, so each
+  // block carries its own design (block.gen) and the deck needs no outline behind it. Returns the item's new blocks.
+  function restyleSlides(item, design, indices) {
+    const blocks = item.blocks || [];
+    const targets = new Set(Array.isArray(indices) && indices.length ? indices : blocks.map((_, i) => i));
+    const kit = withColors(kitById(design.kit), design.colors);
+    const style = BACKGROUNDS.some(b => b.id === design.style) ? design.style : 'glow';
+    const layout = layoutOf(design.layout);
+    return blocks.map((b, i) => {
+      if (!targets.has(i) || b.image) return b;
+      const lines = String(b.text || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+      const old = b.gen;
+      let gen;
+      if (old) gen = { ...old, layout };
+      else {
+        const words = lines.join(' ');
+        const kind = i === 0 && lines.length <= 2 && wordCount(words) <= 14 ? 'title' : wordCount(words) <= SLIDE_WORDS.point ? 'point' : 'story';
+        gen = { kind, label: '', lines: kind === 'title' ? lines : [words], refs: [], layout };
+      }
+      const made = makeBlock(gen, kit, style, (old && old.footer) || '');
+      const { layers, canvasSize, gen: g, text, label } = made;
+      // A slide of several short lines (a verse, a lyric) keeps its line breaks in the headline.
+      const head = !old && gen.kind !== 'title' && lines.length > 1 && !layers.some(l => l.id === 'ss-script') && layers.find(l => l.id === 'ss-headline');
+      if (head) head.customText = lines.join('\n');
+      const next = { ...b, layers, canvasSize, gen: g, text, label: b.label || label };
+      delete next.themeId;
+      return next;
+    });
+  }
+
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, build, newDeck, regenerate, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -188,6 +188,40 @@ function accentHtml(text, color) {
     + '</span>';
 }
 
+// Call and response: a text layer with `roles` colours ({ caller, responder, both }) draws each line that starts with a
+// speaker ("Leader:", "People:", "All:"…) in that speaker's colour, the name small above it. Lines with no speaker
+// carry on the part above them. One slide holds the whole exchange, each voice told apart by colour.
+const ROLE_WORDS = {
+  caller: ['caller', 'leader', 'minister', 'pastor', 'reader', 'one', 'priest', 'celebrant'],
+  responder: ['responder', 'people', 'congregation', 'response', 'church', 'many'],
+  both: ['both', 'all', 'everyone', 'together', 'unison'],
+};
+function roleOfLine(line) {
+  const m = /^\s*([A-Za-z][A-Za-z ]{0,18}):\s*(.*)$/.exec(String(line));
+  if (!m) return null;
+  const word = m[1].trim().toLowerCase();
+  const role = Object.keys(ROLE_WORDS).find(r => ROLE_WORDS[r].includes(word));
+  return role ? { role, label: m[1].trim(), text: m[2] } : null;
+}
+function hasRoleLines(text, roles) {
+  return !!roles && typeof text === 'string' && text.split('\n').some(l => roleOfLine(l));
+}
+function rolesHtml(text, roles) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const colour = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : 'inherit');
+  const parts = [];
+  for (const line of String(text).split('\n')) {
+    const r = roleOfLine(line);
+    if (r) parts.push({ role: r.role, label: r.label, lines: r.text ? [r.text] : [] });
+    else if (line.trim()) (parts.length ? parts[parts.length - 1].lines : (parts.push({ role: null, label: '', lines: [] }), parts[0].lines)).push(line.trim());
+  }
+  return '<span class="kairo-rich kairo-roles" style="display:block">' + parts.map((p, i) => {
+    const c = colour(p.role && roles[p.role]);
+    const tag = p.label ? `<span class="kairo-role-tag" style="display:block;font-size:0.4em;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;line-height:1.4;margin-bottom:0.1em">${esc(p.label)}</span>` : '';
+    return `<span class="kairo-role kairo-role-${p.role || 'none'}" style="display:block;color:${c};${p.role === 'both' ? 'font-weight:800;' : ''}${i ? 'margin-top:0.45em' : ''}">${tag}${esc(p.lines.join('\n')).replace(/\n/g, '<br>')}</span>`;
+  }).join('') + '</span>';
+}
+
 // Photo treatments for image and image-cycle layers: black & white
 // (layer.grayscale, 0-100) and a soft fade into whatever is behind it from
 // one edge (layer.fade: { side: 'left'|'right'|'top'|'bottom', amount: 0-100,
@@ -419,3 +453,33 @@ function canvasFitRect(W, H, size, fit) {
   return { left: (W - w) / 2, top: (H - h) / 2, w, h, k: h / 1080, uw: 1080 * a, uh: 1080 };
 }
 window.canvasFitRect = canvasFitRect;
+
+// ── Changing a design's canvas size ──────────────────────────────────
+// The layer as it should be on a canvas `to` ({w, h}) when it was laid out on `from`: all of it scaled by one factor
+// (the largest that still fits, so nothing is stretched or cut off) and kept centred, boxes and the pixel sizes that
+// follow the canvas height alike (text, letter spacing, corners, shadow blur and drop, outline). A layer that filled the
+// whole old canvas (a background, a wash) fills the new one. Returns a copy; the layer given is not changed.
+function scaleLayerToCanvas(layer, from, to) {
+  const out = JSON.parse(JSON.stringify(layer));
+  const f = Math.min(to.w / from.w, to.h / from.h);
+  // Pixel sizes are drawn times (canvas height / 1080), so what is stored is what, at the new height, gives the scaled size.
+  const px = f * from.h / to.h;
+  const sc = (v, min) => (typeof v === 'number' ? Math.max(min, Math.round(v * px * 10) / 10) : v);
+  const p = out.pos;
+  if (p) {
+    if (p.x <= 2 && p.y <= 2 && p.x + p.w >= 1918 && p.y + p.h >= 1078) out.pos = { x: 0, y: 0, w: 1920, h: 1080 };
+    else {
+      const ox = from.w / 1920, oy = from.h / 1080;
+      const cx = to.w / 2 + ((p.x + p.w / 2) * ox - from.w / 2) * f;
+      const cy = to.h / 2 + ((p.y + p.h / 2) * oy - from.h / 2) * f;
+      const w = p.w * ox * f, h = p.h * oy * f;
+      out.pos = { ...p, x: Math.round((cx - w / 2) * 1920 / to.w), y: Math.round((cy - h / 2) * 1080 / to.h), w: Math.round(w * 1920 / to.w), h: Math.round(h * 1080 / to.h) };
+    }
+  }
+  if (out.font) { out.font.size = sc(out.font.size, 1); out.font.letterSpacing = sc(out.font.letterSpacing, -Infinity); }
+  if (typeof out.radius === 'number') out.radius = sc(out.radius, 0);
+  if (out.shadow) { out.shadow.blur = sc(out.shadow.blur, 0); out.shadow.y = sc(out.shadow.y, -Infinity); }
+  if (out.outline) out.outline.width = sc(out.outline.width, 0);
+  return out;
+}
+window.scaleLayerToCanvas = scaleLayerToCanvas;

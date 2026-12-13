@@ -500,6 +500,7 @@ function slideCard(item, s, i, prev) {
         const idx = many ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
         return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
       })(),
+      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? `Slide design (${selectedSlideIndices.size} slides)` : 'Slide design', onClick: () => openDesignPopover(card, item, { slideIndices: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i] }) }] : []),
     ]);
     if (s.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);

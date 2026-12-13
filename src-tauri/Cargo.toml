@@ -45,6 +45,9 @@ tauri-build = { version = "2", features = [] }
 cc = "1"
 
 [dependencies]
+# Installed fonts on Windows and Linux (fonts.rs): read each font file's family names without loading it whole.
+ttf-parser = "0.21"
+memmap2 = "0.9"
 # Kairo's backend, run inside the app (release builds).
 kairo-server = { path = "crates/kairo-server" }
 kairo-compositor = { path = "crates/kairo-compositor" }

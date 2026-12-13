@@ -6,18 +6,13 @@
 // click it on the canvas), the colours, the photo (Replace…), each line's
 // shape and colour, what arrives when, and how it moves.
 //
-// The same designs are used three ways:
-//   • Theme Studio lists each one as a built-in theme (the Announcements
-//     group), to use on a Slides item like any theme;
-//   • its Design picker offers them as templates (with the pre-service set
-//     below): a new theme from one, or a countdown's next slide;
-//   • the Timer tab's built-in Preservice is a countdown segment whose scenes
-//     are these slides, paced by the countdown (KairoMotion.sceneAt: the
-//     shorter the countdown, the faster they change), each carrying the
-//     countdown itself — a large, faded number up the right edge that the
-//     copy shines through. The last slide, Service Begins, holds the final
-//     minute with the countdown full size inside a progress ring. Preservice
-//     2 is the same with the pre-service set.
+// The Timer tab's built-in Preservice is a countdown segment whose scenes
+// are these slides, paced by the countdown (KairoMotion.sceneAt: the
+// shorter the countdown, the faster they change), each carrying the
+// countdown itself — a large, faded number up the right edge that the
+// copy shines through. The last slide, Service Begins, holds the final
+// minute with the countdown full size inside a progress ring. Preservice
+// 2 is the same with the pre-service set.
 (function (root) {
   'use strict';
 
@@ -275,21 +270,6 @@
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const slides = () => clone(SLIDES);
 
-  // Every design, in its set — what the Design picker offers as templates.
-  const designs = () => [
-    { id: 'pre-service', label: 'Pre-service', slides: clone(PRE_SLIDES) },
-    { id: 'announcements', label: 'Announcements', slides: clone(SLIDES) },
-  ];
-
-  // As built-in themes (Theme Studio's Announcements group).
-  function themes() {
-    return SLIDES.map(s => ({
-      id: 'ann-' + s.id, name: 'Announcement — ' + s.name, layout: 'fullscreen', animation: 'fade',
-      groupId: 'grp-announcements', groupName: 'Announcements',
-      layers: clone(s.layers),
-    }));
-  }
-
   // The countdown every pre-service slide carries: a large, faded number set
   // up the right edge, turned on its side, that the copy shines through — it
   // stays faded as it turns gold for the last minute. It floats gently.
@@ -337,7 +317,7 @@
   }
 
   // One design as a timer scene, its countdown included — for adding it to a
-  // countdown's slides one at a time (the Design picker from "+ Add Slide").
+  // countdown's slides one at a time ("+ Add Slide").
   // Added one at a time, none is the finale.
   function preserviceScene(id) {
     const i = SLIDES.findIndex(s => s.id === id);
@@ -353,7 +333,7 @@
   // and each change is a soft blur crossfade.
   const PACE = { mode: 'countdown', maxSec: 30, finaleSec: 60, transition: 'blur' };
 
-  const api = { slides, themes, designs, preserviceScenes, preservice2Scenes, preserviceScene, PACE, PALETTE: PAL };
+  const api = { slides, preserviceScenes, preservice2Scenes, preserviceScene, PACE, PALETTE: PAL };
   root.KairoAnnouncements = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1236,6 +1236,11 @@
                                 <button class="ts-tool-btn" id="ts-add-qr-btn" data-tool-name="QR code" title="Add a QR code — type a link, and it goes on the slide as a picture" aria-label="Add a QR code">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/></svg><span class="ts-tool-label">QR</span>
                                 </button>
+                                                                <!-- What a layer can SHOW (the verse, the next slide, the countdown…): opens a list by
+                                     category (theme_studio_content_menu.js). Hidden where there is none (a slide). -->
+                                <button class="ts-tool-btn hidden" id="ts-content-btn" data-tool-name="Content" title="Add what a layer shows — the verse, the next slide, the countdown, the clock" aria-label="Add content" aria-haspopup="menu">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.5v7M13.5 17h7"/></svg><span class="ts-tool-label">Content</span>
+                                </button>
                                 <!-- Editing a playlist item: its theme, the same Theme button as the Bible bar's. -->
                                 <span class="ts-tool-theme hidden" id="ts-item-theme-header">
                                     <span class="ts-tool-sep" aria-hidden="true"></span>
@@ -1265,12 +1270,15 @@
                          scroll included, not a separate Effects tab: they're
                          the same kind of thing, not a different one. A tab
                          with nothing to show for the selection hides itself. -->
+                    <!-- The selected layer's tabs (Position, Style, Animate), then its name and what it shows, the same
+                         whichever tab is open. -->
                     <div class="ts-props-tabs" id="ts-props-tabs">
                         <button class="ts-tab-btn hidden" data-tab="item" id="ts-props-tab-item">Theme</button>
                         <button class="ts-tab-btn active" data-tab="layout" id="ts-props-tab-layout">Position</button>
                         <button class="ts-tab-btn" data-tab="style" id="ts-props-tab-style">Style</button>
                         <button class="ts-tab-btn" data-tab="animate" id="ts-props-tab-animate">Animate</button>
                     </div>
+                    <div id="ts-props-layer"></div>
                     <div id="ts-props-item-pane">
                     <!-- Item mode only — lets an operator switch this item's
                          base theme without leaving Full-scale edit. Hidden in
@@ -3078,6 +3086,7 @@
     <script src="theme_studio_fields.js"></script>
     <script src="theme_studio_history.js"></script>
     <script src="theme_studio_props_layout.js"></script>
+    <script src="theme_studio_content_menu.js"></script>
     <script src="theme_studio_props_media.js"></script>
     <script src="theme_studio_props_text.js"></script>
     <script src="theme_studio_modal.js"></script>

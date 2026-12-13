@@ -2891,8 +2891,10 @@ select {
   padding: 8px 10px;
 }
 
-.cs-select-trigger.open {
-  border-color: var(--blue);
+.cs-select-trigger.open,
+.cs-select-trigger:focus-visible {
+  border-color: var(--field-focus);
+  outline: none;
 }
 
 .cs-select-value {
@@ -2919,7 +2921,7 @@ select {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  background: var(--bg-hover);
+  background: #232326;
   border: 1px solid var(--border-md);
   border-radius: var(--radius-sm);
   box-shadow: 0 8px 32px rgba(0,0,0,0.5);
@@ -2944,15 +2946,12 @@ select {
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--text);
   border-radius: 4px;
   cursor: pointer;
   transition: background var(--trans), color var(--trans);
 }
 
-.cs-select-option:hover { background: var(--bg-hover); color: var(--text); }
-.cs-select-option.selected { color: var(--selected-text); font-weight: 600; }
-.cs-select-option.selected::before { content: '✓  '; font-size: 10px; }
 
 .modal-footer {
   padding: 12px 20px;
@@ -6621,10 +6620,12 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
    to it. */
 .ts-tab-hidden { display: none !important; }
 
+/* The tabs of the layer selected stay at the top of the panel as it scrolls. */
 .ts-props-tabs {
+  flex: none;
   display: flex;
   gap: 4px;
-  padding: 10px 14px 8px;
+  padding: 0 14px;
   /* At the top of the panel, and staying there as it scrolls. */
   position: sticky;
   top: 0;
@@ -6634,18 +6635,19 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 .ts-props-tabs .ts-tab-btn {
   flex: 1;
-  padding: 6px 0;
+  padding: 9px 0 8px;
   border: none;
-  border-radius: 6px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   transition: background var(--trans), color var(--trans);
 }
-.ts-props-tabs .ts-tab-btn:hover { background: var(--bg-hover); color: var(--text); }
-.ts-props-tabs .ts-tab-btn.active { background: var(--selected-solid); color: var(--selected-text); }
+.ts-props-tabs .ts-tab-btn:hover { color: var(--text); }
+.ts-props-tabs .ts-tab-btn.active { background: transparent; color: var(--text); border-bottom-color: var(--selected-solid); }
 .ts-props-tabs.hidden { display: none; }
 
 .ts-props-section-label {
@@ -7070,7 +7072,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ts-font-picker-btn:hover, .ts-font-picker-btn:focus { border-color: var(--blue); }
+.ts-font-picker-btn:hover, .ts-font-picker-btn:focus { border-color: var(--field-focus); }
 .ts-font-picker-panel {
   position: fixed;
   z-index: 10000;
@@ -7110,20 +7112,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .ts-font-picker-row:hover { background: var(--bg-hover); }
 .ts-font-picker-row.active { background: var(--selected-dim); color: var(--selected-text); }
-/* A plain-UI-font label always sits above the styled specimen — a stylized
-   display/script font can render its own name illegibly at this size, and a
-   symbol/braille font doesn't draw recognizable Latin text at all; neither
-   is a bug, but the row still has to say what it is regardless. */
-.ts-font-picker-row-label {
-  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 10px;
-  color: var(--text-3);
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ts-font-picker-row.active .ts-font-picker-row-label { color: inherit; opacity: 0.75; }
 .ts-font-picker-row-sample {
   font-size: 16px;
   line-height: 1.3;
@@ -9439,7 +9427,7 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
   background-color: var(--field-bg);
   border-color: var(--field-line);
 }
-:is(.ls-overlay, .ss-looks) :is(.setting-input, .cs-select-trigger.open):focus { border-color: var(--brand); }
+:is(.ls-overlay, .ss-looks) :is(.setting-input, .cs-select-trigger.open):focus { border-color: var(--field-focus); }
 
 /* Dropdowns in the theme and slide editors' panels: the same quiet field as W/H and the buttons beside them.
    One that sits inside a named field ("Layout  Full screen") fills it, with no second box. */
@@ -9455,3 +9443,64 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
   height: 30px; padding: 0 0 0 4px; background: transparent; border: 0; border-radius: 0;
 }
 .ts-labeled-field > .cs-select-wrapper > .cs-select-trigger .cs-select-value { font-weight: 700; }
+
+/* The Content list in the dock: a category label, then what each adds with a sample of its words. */
+.ts-content-flyout { min-width: 220px; max-height: 70vh; overflow-y: auto; }
+.ts-content-cat { padding: 8px 10px 3px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.ts-content-cat:first-child { padding-top: 4px; }
+.ts-content-item { height: auto; min-height: 30px; padding: 5px 10px; justify-content: space-between; }
+.ts-content-sample { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--text-3); }
+
+/* Which dropdown has focus, or is open: its border lifts to a lighter grey, the same in every row of the inspector; no
+   coloured ring. A field that merely has the pointer over it keeps the quiet hover border. */
+.ts-select:focus,
+.ts-field-row > .ts-select:focus,
+.ts-select-btn:focus-visible,
+.ts-select-btn[aria-expanded="true"],
+.ts-font-picker-btn:focus-visible,
+.ts-field-row > .ts-font-picker .ts-font-picker-btn:focus-visible,
+.ts-font-picker-btn[aria-expanded="true"],
+.ts-field-row > .ts-font-picker .ts-font-picker-btn[aria-expanded="true"],
+.ts-field-row > .ts-field-btn[aria-haspopup]:focus-visible,
+.ts-field-row > .ts-field-btn[aria-expanded="true"] { border-color: var(--field-focus); }
+.ts-select:focus-visible,
+.ts-select-btn:focus-visible,
+.ts-font-picker-btn:focus-visible,
+.ts-field-row > .ts-field-btn:focus-visible { outline: none; }
+
+#ts-props-layer { flex: none; }
+#ts-props-layer:empty { display: none; }
+
+/* One look for every list a person picks from — a dropdown, a menu, a picker, the font list, a right-click menu: each
+   choice in full-strength text, the one under the pointer lifted, the chosen one in the app's neutral grey, bold, with
+   a tick where the row has room, so hover and chosen never read as the same thing. */
+:root {
+  --field-focus: rgba(255, 255, 255, 0.38);
+  --menu-hover: rgba(255, 255, 255, 0.11);
+  --menu-selected: var(--selected-solid);
+  --menu-selected-hover: #55555e;
+}
+.cs-select-option,
+.svc-popover-item,
+.ts-shape-flyout-item,
+.ts-font-picker-row { color: var(--text); }
+.cs-select-option:hover,
+.svc-popover-item:hover:not(:disabled),
+.ts-shape-flyout-item:hover,
+.ts-font-picker-row:hover { background: var(--menu-hover); color: var(--text); }
+.cs-select-option.selected,
+.svc-popover-item.active,
+.ts-shape-flyout-item.active,
+.ts-font-picker-row.active {
+  background: var(--menu-selected);
+  color: var(--text);
+  font-weight: 700;
+}
+.cs-select-option.selected:hover,
+.svc-popover-item.active:hover,
+.ts-shape-flyout-item.active:hover,
+.ts-font-picker-row.active:hover { background: var(--menu-selected-hover); }
+.cs-select-option.selected::before { content: '✓  '; font-size: 10px; color: var(--text); }
+.ts-shape-flyout-item.active svg { color: var(--text); }
+.svc-playlist-row.active .svc-popover-item { background: var(--menu-selected); }
+select option:checked { background: var(--menu-selected); }

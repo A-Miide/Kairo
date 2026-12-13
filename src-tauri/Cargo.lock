@@ -3030,6 +3030,7 @@ dependencies = [
  "kairo-compositor",
  "kairo-server",
  "libloading 0.8.9",
+ "memmap2",
  "objc2 0.5.2",
  "objc2 0.6.4",
  "objc2-app-kit",
@@ -3052,6 +3053,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tiny-skia",
  "tokio",
+ "ttf-parser 0.21.1",
  "webview2-com",
  "windows-core 0.61.2",
 ]
