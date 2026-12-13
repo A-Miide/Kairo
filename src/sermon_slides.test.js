@@ -426,3 +426,66 @@ test('a point is its shape, not its numbering: a mis-numbered point with its ver
   assert.deepEqual(points.slice(2), ['A revival is a spiritual awakening that causes the giant in us to rise', 'The fear of God', 'A genuine love for God']);
   assert.deepEqual(o.other, ['A sub-point with no verses of its own'], 'a real sub-point is still set aside');
 });
+
+// The church's own image on the opening and closing slides only.
+const PHOTO = { src: 'data:image/jpeg;base64,AAAA', w: 1600, h: 900, cutout: false };
+const CUTOUT = { src: 'data:image/png;base64,AAAA', w: 900, h: 1200, cutout: true };
+const ids = (b) => b.layers.map(l => l.id);
+
+test('a photo fills the opening and closing slides under a shade, below the grain and the words', () => {
+  const { sermon, blocks } = S.newDeck(S.readText(PASTED), { kit: 'midnight', layout: 'statement', photo: PHOTO });
+  assert.deepEqual(sermon.photo, { src: PHOTO.src, w: 1600, h: 900, cutout: false });
+  const own = blocks.filter(b => ['title', 'closing'].includes(b.gen.kind));
+  assert.ok(own.length >= 2, 'a title and a closing slide');
+  for (const b of own) {
+    const i = ids(b);
+    const photo = b.layers.find(l => l.id === 'ss-photo');
+    assert.equal(photo.type, 'image');
+    assert.equal(photo.fit, 'cover');
+    assert.ok(i.indexOf('ss-photo') < i.indexOf('ss-scrim') && i.indexOf('ss-scrim') < i.indexOf('ss-grain'), 'photo, shade, then grain');
+    assert.ok(i.indexOf('ss-grain') < i.indexOf('ss-headline'), 'words are above the grain');
+    assert.equal(b.gen.photo, true);
+    assert.ok(b.layers.find(l => l.id === 'ss-headline').customText, 'the headline stays a text layer');
+  }
+});
+
+test('points, sections and stories keep their layout when a deck has a photo', () => {
+  const o = S.readText(PASTED);
+  const plain = S.newDeck(o, { kit: 'midnight', layout: 'statement' }).blocks;
+  const withPhoto = S.newDeck(o, { kit: 'midnight', layout: 'statement', photo: PHOTO }).blocks;
+  assert.equal(plain.length, withPhoto.length);
+  plain.forEach((b, n) => {
+    if (['title', 'closing'].includes(b.gen.kind)) return;
+    assert.deepEqual(withPhoto[n].layers, b.layers, `${b.gen.kind} slide is unchanged`);
+    assert.ok(!withPhoto[n].gen.photo);
+  });
+});
+
+test('a transparent image is a cut-out: the headline sits between the background and the cut-out', () => {
+  const { blocks } = S.newDeck(S.readText(PASTED), { kit: 'midnight', layout: 'left', photo: CUTOUT });
+  const b = blocks.find(x => x.gen.kind === 'title');
+  const i = ids(b);
+  assert.ok(!i.includes('ss-scrim'), 'no shade over a cut-out');
+  assert.equal(b.layers.find(l => l.id === 'ss-photo').fit, 'contain');
+  assert.ok(i.indexOf('ss-headline') < i.indexOf('ss-photo'), 'cut-out is in front of the headline');
+  assert.ok(i.indexOf('ss-grain') < i.indexOf('ss-headline'), 'and the headline is in front of the background');
+});
+
+test('the photo survives a regenerate and goes when removed', () => {
+  const o = S.readText(PASTED);
+  const { sermon, blocks } = S.newDeck(o, { kit: 'ember', layout: 'left', photo: PHOTO });
+  const item = { sermon, blocks };
+  assert.ok(S.regenerate(item).find(b => b.gen.kind === 'title').layers.some(l => l.id === 'ss-photo'));
+  delete item.sermon.photo;
+  assert.ok(!S.regenerate(item).some(b => b.layers.some(l => l.id === 'ss-photo')));
+});
+
+test('a photo slide has no text outside the slide and the headline fits', () => {
+  const { blocks } = S.newDeck(S.readText(PASTED), { kit: 'graphite', layout: 'split', photo: PHOTO });
+  for (const b of blocks.filter(x => ['title', 'closing'].includes(x.gen.kind))) {
+    for (const l of b.layers.filter(x => x.type === 'text')) {
+      assert.ok(l.pos.x >= 0 && l.pos.y >= 0 && l.pos.x + l.pos.w <= S.W + 1 && l.pos.y + l.pos.h <= S.H + 1, `${l.name} is on the slide`);
+    }
+    assert.ok(!b.gen.tooLong);
+  }
+});

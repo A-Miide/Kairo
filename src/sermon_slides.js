@@ -823,8 +823,9 @@
   }
 
   // ── the five layouts ────────────────────────────────────────────────────────────────────────────
-  function layersFor(gen, kit, style, footer) {
+  function layersFor(gen, kit, style, footer, photo) {
     const layout = layoutOf(gen.layout);
+    if (photo && (gen.kind === 'title' || gen.kind === 'closing')) return photoSlide(gen, kit, style, footer, photo);
     if (layout === 'lower') return lowerThird(gen, kit, style, footer);
     if (layout === 'split') return split(gen, kit, style, footer);
     if (layout === 'editorial') return editorial(gen, kit, style, footer);
@@ -988,6 +989,30 @@
     if (gen.kind === 'title' && lines[1]) L.push(textLayer('ss-subtitle', 'Subtitle', { x: X, y: 830, w: 1300, h: 56 }, lines.slice(1).join(' '),
       { family: kit.body.family, size: 34, color: kit.text, opacity: 80, spacing: 6, transform: 'uppercase' }));
     else L.push(...refLine(kit, gen.refs || [], X, 850, 'left'));
+    return L;
+  }
+
+  // Photo: the church's own image on the opening and closing slides. A plain photo fills the slide under
+  // a dark shade (the words sit on its dark side); a transparent PNG is a cut-out, and the headline runs
+  // between the background and the cut-out. The shade and photo sit under the grain, like any background.
+  function photoSlide(gen, kit, style, footer, photo) {
+    const L = backgroundLayers(kit, style);
+    const lines = (gen.lines || []).filter(Boolean);
+    const cut = !!photo.cutout;
+    const picture = (pos) => ({ id: 'ss-photo', type: 'image', name: cut ? 'Cut-out' : 'Photo', visible: true, src: photo.src, fit: cut ? 'contain' : 'cover', opacity: 100, pos });
+    if (!cut) underGrain(L, picture({ x: 0, y: 0, w: W, h: H }),
+      { id: 'ss-scrim', type: 'image', name: 'Shade', visible: true, src: 'backgrounds/scrim.svg', fit: 'fill', opacity: 100, pos: { x: 0, y: 0, w: W, h: H } });
+    if (gen.label) L.push(labelLayer(kit, gen.label, { x: M, y: 250, w: 1000, h: 50 }, 'left'));
+    const h = headline(condensedKit(kit), gen, { x: M, y: 320, w: cut ? 1500 : 1080, h: 380 }, lines[0] || '', 170,
+      gen.kind === 'closing' ? kit.accent : kit.text, 'left', 0.98);
+    h.font.transform = 'uppercase';
+    L.push(h);
+    const sub = gen.kind === 'title' ? lines.slice(1).join(' ') : '';
+    if (sub) L.push(textLayer('ss-subtitle', 'Subtitle', { x: M, y: 730, w: 1100, h: 56 }, sub,
+      { family: kit.body.family, size: 34, color: kit.text, opacity: 85, spacing: 6, transform: 'uppercase' }));
+    else L.push(...chipLayers(kit, gen.refs || [], M, 750, 'left'));
+    L.push(...footerLayer(kit, footer));
+    if (cut) L.push(picture({ x: 960, y: 0, w: 960, h: H }));
     return L;
   }
 
@@ -1470,9 +1495,12 @@
     if ((gen.refs || []).some(r => !normaliseRef(r))) out.push('A scripture reference isn’t recognised.');
     return out;
   }
-  function makeBlock(gen, kit, style, footer, extra = {}) {
+  function makeBlock(gen, kit, style, footer, { photo, ...extra } = {}) {
     const g = { ...gen, kit: kit.id, style, footer };
-    return { label: gen.label || (gen.lines || [])[0] || 'Slide', canvasSize: { w: W, h: H }, layers: layersFor(g, kit, style, footer), text: serialize(g), gen: g, ...extra };
+    // Only the opening and closing slides take the deck's photo (the points, sections and verses keep their layout).
+    const ph = photo && photo.src && (gen.kind === 'title' || gen.kind === 'closing') ? photo : null;
+    if (ph) g.photo = true;
+    return { label: gen.label || (gen.lines || [])[0] || 'Slide', canvasSize: { w: W, h: H }, layers: layersFor(g, kit, style, footer, ph), text: serialize(g), gen: g, ...extra };
   }
 
   // Everything the document holds, in its order, each a part the operator keeps or leaves out.
@@ -1551,7 +1579,7 @@
     let n = 0;
     for (const p of parts) {
       if (!on(p)) continue;
-      const make = (gen, extra) => blocks.push(makeBlock({ ...gen, part: p.id, layout }, kit, style, footer, extra));
+      const make = (gen, extra) => blocks.push(makeBlock({ ...gen, part: p.id, layout }, kit, style, footer, { ...extra, photo: opts.photo }));
       if (p.kind === 'title') {
         const head = /:/.test(themeLine.text) ? afterColon(themeLine.text) : themeLine.text;
         const sub = seriesLine ? afterColon(seriesLine.text) || seriesLine.text : '';
@@ -1581,20 +1609,21 @@
   // A sermon deck made new from its choices (item.sermon: outline, include, kit, style, footer).
   // A slide the operator edited by hand (gen.edited) is kept as it is, so a look or contents change
   // never undoes their work; every other slide is drawn afresh.
-  function newDeck(outline, { kit, style, layout, colors, footer } = {}) {
+  function newDeck(outline, { kit, style, layout, colors, footer, photo } = {}) {
     const include = partsOf(outline).filter(p => p.on).map(p => p.id);
     const k = kitById(kit).id;
     const st = BACKGROUNDS.some(b => b.id === style) ? style : 'glow';
     const lay = layoutOf(layout);
     const own = colors && Object.keys(colors).length ? { ...colors } : undefined;
-    const blocks = build(outline, { kit: k, style: st, layout: lay, colors: own, footer, include: new Set(include) });
-    return { sermon: { outline, include, kit: k, style: st, layout: lay, colors: own, footer: blocks[0] ? blocks[0].gen.footer : (footer || '') }, blocks };
+    const ph = photo && photo.src ? { src: photo.src, w: photo.w, h: photo.h, cutout: !!photo.cutout } : undefined;
+    const blocks = build(outline, { kit: k, style: st, layout: lay, colors: own, footer, include: new Set(include), photo: ph });
+    return { sermon: { outline, include, kit: k, style: st, layout: lay, colors: own, ...(ph ? { photo: ph } : {}), footer: blocks[0] ? blocks[0].gen.footer : (footer || '') }, blocks };
   }
   // The deck made again from its choices. A slide changed by hand is kept as it is, unless
   // `restyleEdited`: then it takes the new look and layout too, keeping its own words.
   function regenerate(item, { restyleEdited = false } = {}) {
     const d = item.sermon;
-    const fresh = build(d.outline, { kit: d.kit, style: d.style, layout: d.layout, colors: d.colors, footer: d.footer, include: new Set(d.include), kinds: d.kinds });
+    const fresh = build(d.outline, { kit: d.kit, style: d.style, layout: d.layout, colors: d.colors, footer: d.footer, include: new Set(d.include), kinds: d.kinds, photo: d.photo });
     const kept = new Map((item.blocks || []).filter(b => b.gen && b.gen.edited).map(b => [b.gen.part, b]));
     const kit = withColors(kitById(d.kit), d.colors);
     return fresh.map(b => {
@@ -1602,7 +1631,7 @@
       if (k && !restyleEdited) return k;
       if (k) {
         const gen = { ...b.gen, label: k.gen.label, lines: k.gen.lines, refs: k.gen.refs, tooLong: false };
-        b = makeBlock(gen, kit, d.style, d.footer, { notes: k.notes ?? b.notes, presenterNote: k.presenterNote ?? b.presenterNote });
+        b = makeBlock(gen, kit, d.style, d.footer, { notes: k.notes ?? b.notes, presenterNote: k.presenterNote ?? b.presenterNote, photo: d.photo });
       }
       // What the operator applied to every slide stays on every new slide too.
       for (const [id, props] of Object.entries(d.common || {})) {

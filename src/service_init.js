@@ -525,11 +525,11 @@ function initService() {
   document.getElementById('ac-sermon-make')?.addEventListener('click', () => {
     if (!acDraft || !acDraft.outline) return;
     acDraft.onDone?.();
-    const { item, outline, layout, kit, colors, style } = acDraft;
+    const { item, outline, layout, kit, colors, style, photo } = acDraft;
     const title = document.getElementById('ac-title')?.value.trim() || item.title || 'Sermon slides';
     const target = chosenPlaylist();
     closeAddConfirm();
-    const { sermon, blocks } = window.KairoSermonSlides.newDeck(outline, { ...window.KairoSermonSlides.lastChoice(), layout, kit, colors, style });
+    const { sermon, blocks } = window.KairoSermonSlides.newDeck(outline, { ...window.KairoSermonSlides.lastChoice(), layout, kit, colors, style, photo });
     window.KairoSermonSlides.remember?.(sermon);
     item.title = title;
     item.type = 'slides';

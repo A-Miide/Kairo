@@ -9455,3 +9455,9 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
   height: 30px; padding: 0 0 0 4px; background: transparent; border: 0; border-radius: 0;
 }
 .ts-labeled-field > .cs-select-wrapper > .cs-select-trigger .cs-select-value { font-weight: 700; }
+
+.ssp-photo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ssp-photo-thumb { width: 48px; height: 27px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background-size: cover; background-position: center; background-color: var(--bg-input); }
+.ssp-photo-kind { font-size: var(--fs-xs); color: var(--text-3); }
+.ac-colours + .ac-choice { margin-top: 12px; }
+.ssp-photo .ts-field-btn { width: auto; flex: none; }
