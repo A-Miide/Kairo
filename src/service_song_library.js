@@ -196,7 +196,7 @@ async function packSongsFor(q) {
 async function runOnlineSearch(q) {
   const SL = window.KairoSongLookup;
   const seq = ++onlineSearch.seq;
-  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = [];
+  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = []; onlineSearch.why = '';
   const fetchJson = async (url) => { const r = await window.__kairoRawFetch(url); if (!r.ok) throw new Error(`lyrics search ${r.status}`); return r.json(); };
   // Both lookups start together and each shows as soon as it lands: the pack's songs first, then the ones found online that are
   // not the same song (same title and artist: two songs can share a title).
@@ -210,7 +210,7 @@ async function runOnlineSearch(q) {
   };
   await Promise.all([
     packSongsFor(q).then((r) => { fromPack = r; show(); }),
-    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch(() => { titleFailed = true; }),
+    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch((err) => { titleFailed = true; onlineSearch.why = String((err && err.message) || err || ''); if (typeof kairoLogFailure === 'function') kairoLogFailure('song-online-search')(err); }),
   ]);
   if (seq !== onlineSearch.seq) return;
   onlineSearch.state = titleFailed && !onlineSearch.results.length ? 'error' : 'done';
@@ -272,7 +272,7 @@ function appendOnlineBlock(host, q) {
   scheduleOnlineSearch(q);
   if (onlineSearch.query !== q) return;                         // online lookup is off
   if (onlineSearch.state === 'busy' && !onlineSearch.results.length) host.appendChild(onlineRow('Searching online…'));
-  else if (onlineSearch.state === 'error') host.appendChild(onlineRow('Couldn’t reach the lyrics database.'));
+  else if (onlineSearch.state === 'error') host.appendChild(onlineRow(`Couldn’t reach the lyrics database${onlineSearch.why ? ` (${onlineSearch.why.replace(/^TypeError:\s*/, '').slice(0, 80)})` : ''}.`));
   else if (onlineSearch.state === 'done' && !onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
   if (onlineSearch.results.length) {
     // Not the ones the library already holds.

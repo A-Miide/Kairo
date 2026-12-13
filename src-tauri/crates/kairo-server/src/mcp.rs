@@ -31,6 +31,9 @@ use serde_json::{json, Map, Value};
 
 use crate::Shared;
 
+#[path = "mcp_live.rs"]
+mod live;
+
 /// The protocol versions this server speaks, newest first (modelcontextprotocol.io/specification).
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// Largest message an assistant may send.
@@ -109,12 +112,31 @@ async fn status_json(app: &Shared) -> Value {
         "hasKey": read_key(&app.cfg.app_data_dir).is_some(),
         "clients": clients,
         "lastRequestAt": if last == 0 { Value::Null } else { json!(last) },
+        "access": live::access(app).await.as_str(),
     })
 }
 
-/// `{enabled: bool}`: turns assistant access on (making the key the first time) or off.
+/// `{enabled: bool}` turns assistant access on (making the key the first time) or off; `{access}` (prepare, suggest or
+/// control) sets what an assistant may do. Either or both.
 async fn set_enabled(State(app): State<Shared>, body: Option<Json<Value>>) -> Response {
-    let Some(on) = body.as_ref().and_then(|Json(b)| b["enabled"].as_bool()) else {
+    let b = body.map(|Json(b)| b).unwrap_or(Value::Null);
+    let access = match b.get("access").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => match v.as_str().filter(|a| ["prepare", "suggest", "control"].contains(a)) {
+            Some(a) => Some(a.to_string()),
+            None => return crate::util::bad_request("access must be prepare, suggest or control"),
+        },
+    };
+    if let Some(a) = access {
+        let (_, err) = app.settings.merge(Map::from_iter([("mcpAccess".to_string(), json!(a))])).await;
+        if let Some(e) = err {
+            return crate::util::internal(format!("The setting couldn't be saved ({e})"));
+        }
+    }
+    let Some(on) = b["enabled"].as_bool() else {
+        if b.get("access").is_some() {
+            return Json(status_json(&app).await).into_response();
+        }
         return crate::util::bad_request("enabled (true or false) required");
     };
     if on && read_key(&app.cfg.app_data_dir).is_none() {
@@ -259,7 +281,7 @@ async fn endpoint(State(app): State<Shared>, headers: HeaderMap, body: Bytes) ->
     let answer = match method {
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/list" => Ok(json!({ "tools": tools().into_iter().chain(live::tools()).collect::<Vec<_>>() })),
         "tools/call" => call(&app, &params).await,
         _ => Err((-32601, format!("Method not found: {method}"))),
     };
@@ -279,17 +301,25 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "kairo", "title": "Kairo", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Kairo is a church presentation app. These tools prepare services: find and add songs, look up \
-            scripture in the church's translation, build playlists and turn sermon outlines into slide decks. They never put \
-            anything on screen; the operator reviews and presents in Kairo. Add to playlists rather than recreating them, \
-            and look scripture up rather than writing verse text yourself.",
+        "instructions": "Kairo is a church presentation app. Its tools prepare services (find and add songs, look scripture up \
+            in the church's translation, build playlists, turn sermon outlines into slide decks) and, as far as the operator \
+            allows in Settings, follow and help run a service: read what is live and what was just said, offer verses, put \
+            scripture and playlist items on screen, call lights and cues, set the mood and message the stage. A tool beyond \
+            the access given says so; tell the person, don't retry. During a service, read get_live_state first, prefer \
+            offering to showing when unsure, and never undo what the operator just did. Add to playlists rather than \
+            recreating them, and look scripture up rather than writing verse text yourself.",
     })
 }
 
 async fn call(app: &Shared, params: &Value) -> Result<Value, (i64, String)> {
     let Some(name) = params["name"].as_str() else { return Err((-32602, "tools/call needs a tool name".into())) };
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
-    let outcome = match name {
+    let Some(need) = live::needs(name) else { return Err((-32602, format!("Unknown tool: {name}"))) };
+    let have = live::access(app).await;
+    if need > have {
+        return Ok(json!({ "content": [{ "type": "text", "text": live::refusal(name, need, have) }], "isError": true }));
+    }
+    let outcome = if let Some(done) = live::call(app, name, &args).await { done } else { match name {
         "search_songs" => search_songs(app, &args).await,
         "get_song" => get_song(app, &args).await,
         "add_song" => add_song(app, &args).await,
@@ -302,7 +332,7 @@ async fn call(app: &Shared, params: &Value) -> Result<Value, (i64, String)> {
         "add_to_playlist" => add_to_playlist(app, &args).await,
         "create_slides_deck" => create_slides_deck(app, &args).await,
         _ => return Err((-32602, format!("Unknown tool: {name}"))),
-    };
+    } };
     Ok(match outcome {
         Ok(v) => json!({
             "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }],
@@ -1198,6 +1228,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn live_tools_need_the_access_the_operator_gives() {
+        let app = test_app("access").await;
+        turn_on(&app).await;
+        // Prepare only, the default: a live tool says what it needs and does nothing.
+        let e = err(&tool_call(&app, "stage_message", json!({ "text": "Two minutes" })).await);
+        assert!(e.contains("Run the service") && e.contains("Prepare only"), "{e}");
+        assert!(crate::util::lock(&app.hub.live).monitor_message.is_empty(), "refused means nothing changed");
+        assert!(err(&tool_call(&app, "get_live_state", json!({})).await).contains("Watch and suggest"));
+        // Watch and suggest: it reads what's live, and still can't change it.
+        app.settings.merge(Map::from_iter([("mcpAccess".to_string(), json!("suggest"))])).await;
+        app.hub.broadcast(json!({ "type": "transcript", "text": "turn with me to John three", "isFinal": true }));
+        let state = tool_call(&app, "get_live_state", json!({})).await;
+        assert_eq!(ok(&state)["heard"][0]["words"], "turn with me to John three");
+        assert!(err(&tool_call(&app, "run_action", json!({ "action": "slide-next" })).await).contains("Run the service"));
+        // Run the service: it may, and the operator is told.
+        app.settings.merge(Map::from_iter([("mcpAccess".to_string(), json!("control"))])).await;
+        let mut seen = app.hub.subscribe();
+        ok(&tool_call(&app, "stage_message", json!({ "text": "Two  minutes", "to": "monitors" })).await);
+        assert_eq!(crate::util::lock(&app.hub.live).monitor_message, "Two minutes");
+        let mut told = false;
+        while let Ok(m) = seen.try_recv() {
+            told |= m.contains("\"notice\"") && m.contains("Assistant: sent the monitors");
+        }
+        assert!(told, "the change shows in the bell");
+        assert!(err(&tool_call(&app, "run_action", json!({ "action": "stream-stop" })).await).contains("isn't a control"));
+        // An unknown access is Prepare only.
+        app.settings.merge(Map::from_iter([("mcpAccess".to_string(), json!("everything"))])).await;
+        assert!(err(&tool_call(&app, "clear_screen", json!({ "layer": "all" })).await).contains("Prepare only"));
+    }
+
+    #[tokio::test]
     async fn the_handshake_and_the_tool_list() {
         let app = test_app("hello").await;
         turn_on(&app).await;
@@ -1212,10 +1273,16 @@ mod tests {
         assert_eq!(post(&app, Some(KEY), json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.0, StatusCode::ACCEPTED);
         let (_, b) = post(&app, Some(KEY), json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).await;
         let names: Vec<&str> = b["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["search_songs", "get_song", "add_song", "search_bible", "get_passage", "list_bible_translations", "list_playlists", "get_playlist", "create_playlist", "add_to_playlist", "create_slides_deck"]);
-        // Preparation only: nothing that sends, shows, clears, listens, changes settings or deletes.
+        assert_eq!(&names[..11], ["search_songs", "get_song", "add_song", "search_bible", "get_passage", "list_bible_translations", "list_playlists", "get_playlist", "create_playlist", "add_to_playlist", "create_slides_deck"]);
+        // What "Prepare only" allows changes nothing live: nothing that sends, shows, clears, listens, changes settings or deletes.
+        for n in names.iter().filter(|n| live::needs(n) == Some(live::Access::Prepare)) {
+            for word in ["send", "live", "show", "clear", "listen", "output", "screen", "setting", "delete", "remove", "present", "light", "cue", "mood", "stage"] {
+                assert!(!n.contains(word), "{n}");
+            }
+        }
+        // Nothing anywhere listens, streams, records, changes settings or deletes.
         for n in &names {
-            for word in ["send", "live", "show", "clear", "listen", "output", "screen", "setting", "delete", "remove", "present"] {
+            for word in ["listen", "stream", "record", "setting", "delete", "remove"] {
                 assert!(!n.contains(word), "{n}");
             }
         }
@@ -1403,7 +1470,7 @@ mod tests {
         assert_eq!(version.as_deref(), Some("2025-06-18"), "later requests carry the agreed version");
         assert!(forward(&client, &dir, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &mut version).await.is_none());
         let a = forward(&client, &dir, r#"{"jsonrpc":"2.0","id":"x","method":"tools/list"}"#, &mut version).await.unwrap();
-        assert_eq!((a["id"].as_str(), a["result"]["tools"].as_array().map(Vec::len)), (Some("x"), Some(11)));
+        assert_eq!((a["id"].as_str(), a["result"]["tools"].as_array().map(Vec::len)), (Some("x"), Some(tools().len() + live::tools().len())));
         assert!(!a.to_string().contains('\n'), "one line per message");
         let a = forward(&client, &dir, "not json", &mut version).await.unwrap();
         assert_eq!(a["error"]["code"], -32700);

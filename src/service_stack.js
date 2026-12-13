@@ -118,12 +118,15 @@ function renderStack() {
   const outerScroll = host.scrollTop;
   host.innerHTML = '';
 
-  if (!service || !service.items.length) {
-    host.innerHTML = '<div class="svc-empty">Nothing in this playlist yet.<br>Use “+ Add content” to plan the service.</div>';
+  const items = stackItems();
+  if (!items.length) {
+    host.innerHTML = stackPlaylist
+      ? '<div class="svc-empty">Add your church’s doxology, creed or call and response.<br>Press “+ New doxology”, type the words, and leave a blank line between slides.</div>'
+      : '<div class="svc-empty">Nothing in this playlist yet.<br>Use “+ Add content” to plan the service.</div>';
     return;
   }
 
-  service.items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
+  items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
   // Every card (and its .svc-slides-grid) is rebuilt from scratch above, so
   // a freshly-expanded card would otherwise render at the CSS default
   // (Grid, 190px) until the next unrelated Grid/List/slider interaction.
@@ -191,6 +194,14 @@ function sectionCard(item, idx) {
   head.appendChild(grip);
   head.appendChild(num);
   head.appendChild(title);
+  // The Doxology the sidebar line and ⇧⌘E bring up, when there is more than one.
+  if (stackPlaylist && stackPlaylist.items.length > 1 && pinnedDoxology() === item) {
+    const pin = document.createElement('span');
+    pin.className = 'svc-pin-tag';
+    pin.textContent = 'Pinned';
+    pin.title = 'The Doxology the sidebar line and ⇧⌘E bring up';
+    head.appendChild(pin);
+  }
 
   // Theme / Full-scale edit / Quick edit / Remove section used to
   // be four separate icon-only buttons crammed into this header. Right-
@@ -332,7 +343,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
 // small "×" shouldn't be able to drop a section with no way back.
 // `offerDefault`: the items have a copy in Default, so the operator is asked whether it goes too
 // (unticked: only this playlist's copy is deleted). onConfirm gets { alsoDefault }.
-function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false } = {}) {
+function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '' } = {}) {
   openPopover(anchor, (pop) => {
     pop.classList.add('svc-popover-wide');
     const msg = document.createElement('div');
@@ -340,12 +351,12 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     msg.textContent = message;
     pop.appendChild(msg);
     let also = null;
-    if (offerDefault) {
+    if (offerDefault || checkLabel) {
       const label = document.createElement('label');
       label.className = 'svc-popover-check';
       also = document.createElement('input');
       also.type = 'checkbox';
-      label.append(also, document.createTextNode(' Also delete from Default'));
+      label.append(also, document.createTextNode(` ${checkLabel || 'Also delete from Default'}`));
       pop.appendChild(label);
     }
 
@@ -360,7 +371,7 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     deleteBtn.className = 'modal-btn primary ts-danger-btn';
     deleteBtn.style.cssText = 'flex:1;justify-content:center;';
     deleteBtn.textContent = 'Delete';
-    deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault }); });
+    deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault, checked: alsoDefault }); });
     row.appendChild(cancelBtn); row.appendChild(deleteBtn);
     pop.appendChild(row);
   });
@@ -498,8 +509,9 @@ function slideCard(item, s, i, prev) {
         // one theme for the whole item.
         const many = hasSlideThemes(item) && selectedSlideIndices.size > 1 && selectedSlideIndices.has(i);
         const idx = many ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
-        return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
+        return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', theme: true, onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
       })(),
+      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? `Slide design (${selectedSlideIndices.size} slides)` : 'Slide design', onClick: () => openDesignPopover(card, item, { slideIndices: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i] }) }] : []),
     ]);
     if (s.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);

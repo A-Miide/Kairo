@@ -481,6 +481,12 @@ impl Engine {
         if self.range.soft_quoted && matches!(c.method, Method::Semantic | Method::Paraphrase | Method::Fingerprint) {
             return RangeAdvance::No;
         }
+        // A meaning match only offered doesn't read on either: the screen takes a paraphrase only when
+        // it's the surest kind (owner, 2026-12-12). Ephesians 6:16 read, then "…the spirit of faith" put
+        // 6:17 up on a passage-scoped meaning search (Shiloh 2026 day 5).
+        if matches!(c.method, Method::Semantic | Method::Paraphrase) && c.intent == Target::Suggestions {
+            return RangeAdvance::No;
+        }
         if c.method.is_text_match() {
             let current: HashSet<String> = meaningful_words(self.verse_text(self.range.current.unwrap())).into_iter().collect();
             let next_only: HashSet<String> = meaningful_words(self.verse_text(next)).into_iter().filter(|w| !current.contains(w)).collect();
@@ -774,7 +780,7 @@ pub(crate) fn read_to_end(heard: &[String], verse: &[String]) -> bool {
 /// The longest stretch of `verse` read nearly word for word in `said`: its words in order with at most
 /// RUN_GAP words missed or misheard between two of them, on either side. Returns the words matched
 /// and how many of them aren't everyday words.
-pub(super) fn read_run(said: &[String], verse: &[String]) -> (usize, usize) {
+pub(crate) fn read_run(said: &[String], verse: &[String]) -> (usize, usize) {
     let mut run = vec![vec![(0usize, 0usize); verse.len()]; said.len()];
     let mut best = (0, 0);
     for i in 0..said.len() {

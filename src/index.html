@@ -292,6 +292,14 @@
 
             <div class="ts-splitter" id="ls-splitter" title="Drag to resize"></div>
 
+            <!-- One line: the church's doxology. It opens the middle section with all its slides; each sends as a normal slide (doxology.js). -->
+            <button type="button" id="dox-line" class="ls-doxology-section dox-line" title="Doxology: open its slides">
+                <span class="dox-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M6 8h12"/><path d="M5 20h14"/></svg></span>
+                <span class="ls-section-label">Doxology</span>
+                <span id="dox-live" class="svc-live-tag dox-live" hidden>Live</span>
+                <svg class="dox-go" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+            </button>
+
             <div class="ls-transcript-section">
                 <div class="ls-transcript-header">
                     <span class="ls-section-label">Live Transcript Log</span>
@@ -1236,6 +1244,11 @@
                                 <button class="ts-tool-btn" id="ts-add-qr-btn" data-tool-name="QR code" title="Add a QR code — type a link, and it goes on the slide as a picture" aria-label="Add a QR code">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/></svg><span class="ts-tool-label">QR</span>
                                 </button>
+                                                                <!-- What a layer can SHOW (the verse, the next slide, the countdown…): opens a list by
+                                     category (theme_studio_content_menu.js). Hidden where there is none (a slide). -->
+                                <button class="ts-tool-btn hidden" id="ts-content-btn" data-tool-name="Content" title="Add what a layer shows — the verse, the next slide, the countdown, the clock" aria-label="Add content" aria-haspopup="menu">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.5v7M13.5 17h7"/></svg><span class="ts-tool-label">Content</span>
+                                </button>
                                 <!-- Editing a playlist item: its theme, the same Theme button as the Bible bar's. -->
                                 <span class="ts-tool-theme hidden" id="ts-item-theme-header">
                                     <span class="ts-tool-sep" aria-hidden="true"></span>
@@ -1265,12 +1278,15 @@
                          scroll included, not a separate Effects tab: they're
                          the same kind of thing, not a different one. A tab
                          with nothing to show for the selection hides itself. -->
+                    <!-- The selected layer's tabs (Position, Style, Animate), then its name and what it shows, the same
+                         whichever tab is open. -->
                     <div class="ts-props-tabs" id="ts-props-tabs">
                         <button class="ts-tab-btn hidden" data-tab="item" id="ts-props-tab-item">Theme</button>
                         <button class="ts-tab-btn active" data-tab="layout" id="ts-props-tab-layout">Position</button>
                         <button class="ts-tab-btn" data-tab="style" id="ts-props-tab-style">Style</button>
                         <button class="ts-tab-btn" data-tab="animate" id="ts-props-tab-animate">Animate</button>
                     </div>
+                    <div id="ts-props-layer"></div>
                     <div id="ts-props-item-pane">
                     <!-- Item mode only — lets an operator switch this item's
                          base theme without leaving Full-scale edit. Hidden in
@@ -1654,7 +1670,8 @@
                      1 Cloud folder: files volunteers drop in a shared, synced folder, listed under
                        Received to bring in with one click (inbox.rs, docs/CLOUD_FOLDER.md).
                      2 AI assistant: an assistant on this computer prepares songs, scripture and
-                       playlists, never what is on screen (mcp.rs, docs/MCP.md). The key is never shown.
+                       playlists and, as far as "What it may do" allows, follows and helps run the service
+                       (mcp.rs, mcp_live.rs, docs/MCP.md). The key is never shown.
                      3 Remote control (OSC). -->
                 <div class="settings-section" id="inbox-section">
                     <div class="settings-section-head">
@@ -1693,9 +1710,18 @@
                     <div class="setting-switch-row">
                         <div class="setting-switch-text">
                             <label class="setting-label" for="mcp-enabled">Let an AI assistant help (MCP)</label>
-                            <p class="setting-hint">It can prepare songs, scripture and playlists. It never changes what&rsquo;s on screen.</p>
+                            <p class="setting-hint">Claude or another assistant prepares services, and, if you let it, helps run them.</p>
                         </div>
                         <label class="output-toggle"><input type="checkbox" id="mcp-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group" id="mcp-access-row" hidden>
+                        <label class="setting-label" for="mcp-access">What it may do</label>
+                        <select id="mcp-access" class="setting-input">
+                            <option value="prepare">Prepare only</option>
+                            <option value="suggest">Watch and suggest</option>
+                            <option value="control">Run the service</option>
+                        </select>
+                        <p class="setting-hint" id="mcp-access-hint"></p>
                     </div>
                     <div class="setting-group" id="mcp-setup-row" hidden>
                         <label class="setting-label" for="mcp-copy">Set up</label>
@@ -2146,6 +2172,20 @@
                             <div class="help-body">
                                 <p>A macro does several things with one press. Make one under <strong>Settings → Macros</strong>: give it a name and add steps, for example load Layout 2, switch the welcome overlay on, start the music, wait 3 seconds, Send. A step can be anything a control surface or OSC can do, a message on the Monitors or the screens, an overlay on or off, or a wait.</p>
                                 <p>Run it from the <strong>Macros</strong> button in the top bar (it appears once there is a macro), or from a control surface or OSC: the first nine are <code>/kairo/macro-1</code> to <code>/kairo/macro-9</code>, in the order shown in Settings. Clicking a running macro stops it before its next step. A macro sends nothing a person couldn't: a Send step sends what is in Preview, as the Send button would.</p>
+                            </div>
+                        </details>
+
+                        <details class="help-group">
+                            <summary>AI assistant</summary>
+                            <div class="help-body">
+                                <p>Claude, or another assistant on this computer, can work with Kairo. Turn on <strong>Let an AI assistant help</strong> under <strong>Settings → Integrations</strong>, click <strong>Copy setup</strong> and paste it into the assistant&rsquo;s settings. Kairo must be open while it works.</p>
+                                <p><strong>What it may do</strong> sets how far it goes:</p>
+                                <ul>
+                                    <li><strong>Prepare only</strong> (the start): it finds and adds songs, looks up scripture in your translation, builds playlists and turns a sermon outline into slides. It can also tell you where to drop files it makes, such as a slide deck, so they show under <strong>Received</strong>.</li>
+                                    <li><strong>Watch and suggest</strong>: it also sees what&rsquo;s on screen, the Live Queue, the lights and the last words heard, and offers verses in <strong>Possible Matches</strong> for you to send or not.</li>
+                                    <li><strong>Run the service</strong>: it can also put a verse or a slide of the open playlist on screen, clear a layer, press the same controls a remote can (next slide, Back, macros, layouts), call lighting looks and cues, set the room&rsquo;s mood colours and message the stage.</li>
+                                </ul>
+                                <p>Whatever you choose, it never starts or stops listening, streaming or recording, never changes settings and never deletes anything. Everything it does live shows in the bell (<strong>Recent changes</strong>) as &ldquo;Assistant: &hellip;&rdquo;, and <strong>Back</strong> puts back what was up before. To stop it, set <strong>Prepare only</strong> or turn it off.</p>
                             </div>
                         </details>
 
@@ -3055,6 +3095,7 @@
     <script src="service_segment_cards.js"></script>
     <script src="service_import.js"></script>
     <script src="service_init.js"></script>
+    <script src="doxology.js"></script>
     <script src="service_api.js"></script>
     <script src="service_strip.js"></script>
     <script src="audio_level.js"></script>
@@ -3078,6 +3119,7 @@
     <script src="theme_studio_fields.js"></script>
     <script src="theme_studio_history.js"></script>
     <script src="theme_studio_props_layout.js"></script>
+    <script src="theme_studio_content_menu.js"></script>
     <script src="theme_studio_props_media.js"></script>
     <script src="theme_studio_props_text.js"></script>
     <script src="theme_studio_modal.js"></script>

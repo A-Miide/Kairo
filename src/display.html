@@ -1188,7 +1188,7 @@
                 // after, so this is just a zeroed placeholder either way.
                 else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = '00';
                 else if (hasTimerTemplate) content = layer.customText.replace('{timer}', timerText || '0:00');
-                else if (isMonitorBinding(layer.binding)) content = monitorBindingText(layer.binding);
+                else if (isMonitorBinding(layer.binding)) content = monitorBindingText(layer.binding, layer);
                 else content = layer.customText || '';
 
                 const div = document.createElement('div');
@@ -1445,6 +1445,8 @@
                     span.style.animation = `kairo-marquee ${Math.max(1, layer.scroll.speed || 15)}s linear infinite`;
                     span.textContent = content;
                     div.appendChild(span);
+                } else if (hasRoleLines(content, layer.roles)) {
+                    div.innerHTML = rolesHtml(content, layer.roles);   // call and response, each voice in its colour
                 } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content) : content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor })) {
                     // handled
                 } else if (layer.binding === 'verse' && window.KairoSongTranslations?.hasMarks(content)) {
@@ -1911,6 +1913,22 @@
         host.style.visibility = canvasPart && canvasPart.empty ? 'hidden' : '';
         const f = canvasPart && S ? S.partFrame(window.innerWidth, window.innerHeight, canvasPart.part) : null;
         [...host.children].forEach(el => {
+            el.style.left = f ? `${f.left}px` : '';
+            el.style.top = f ? `${f.top}px` : '';
+            el.style.width = f ? `${f.width}px` : '';
+            el.style.height = f ? `${f.height}px` : '';
+        });
+        placeMedia();
+    }
+    // The Media Bin's picture or video (the media layer) goes across the canvas the same way: drawn at the canvas's size and
+    // moved so this screen's part fills it, clipped to this screen. Without a canvas it fills the screen as before.
+    function placeMedia() {
+        const S = window.KairoScreens;
+        const W = mediaLayer.clientWidth || window.innerWidth, H = mediaLayer.clientHeight || window.innerHeight;
+        const f = canvasPart && S ? S.partFrame(W, H, canvasPart.part) : null;
+        mediaLayer.style.overflow = f ? 'hidden' : '';
+        [...mediaLayer.children].forEach(el => {
+            if (el.tagName !== 'IMG' && el.tagName !== 'VIDEO') return;
             el.style.left = f ? `${f.left}px` : '';
             el.style.top = f ? `${f.top}px` : '';
             el.style.width = f ? `${f.width}px` : '';
@@ -2464,6 +2482,7 @@
             // A file that won't load or decode shows black here: the operator is told.
             v.addEventListener('error', () => reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : ''));
             mediaLayer.appendChild(v);
+            placeMedia();
             // Belt-and-suspenders explicit play() alongside the declarative
             // `autoplay` attribute, called after the element is actually in
             // the document — caught, not awaited, so a rejection (e.g. the
@@ -2477,6 +2496,7 @@
             img.style.objectFit = objectFit;
             if (motion === 'kenburns') img.style.animation = 'kairo-kenburns 18s ease-in-out infinite alternate';
             mediaLayer.appendChild(img);
+            placeMedia();
             sendToServer({ type: 'media-status', kind: 'image', output: OUTPUT_KEY });
         }
     }
@@ -3165,6 +3185,7 @@
             image: !!verse.image,
             bible: !!isBible,
             book: verse.book, chapter: verse.chapter, verse: verse.verse,
+            group: isBible ? 'Scripture' : String(verse.group || ''),
         } : null;
         confNextSlide = verse && !isBible && next ? next : null;
         renderConfidenceView();
@@ -3179,16 +3200,24 @@
     // ── A Monitor layout (Theme Studio's Monitor layouts) ──
     // Drawn by the same renderer as every theme; its own bindings (the next slide, the time,
     // the message) are filled from what the built-in view shows, and kept current.
-    function isMonitorBinding(b) { return b === 'mon-next' || b === 'mon-next-ref' || b === 'mon-clock' || b === 'mon-message' || (typeof b === 'string' && b.startsWith('svc-')); }
+    function isMonitorBinding(b) { return b === 'mon-next' || b === 'mon-next-ref' || b === 'mon-clock' || b === 'mon-message' || b === 'mon-group' || b === 'mon-next-group' || b === 'mon-timer-label' || (typeof b === 'string' && b.startsWith('svc-')); }
     const monitorLookEl = document.getElementById('monitor-look');
     let monitorLook = null;
-    let monitorTimer = { text: '', warning: false, overtime: false };
-    function monitorBindingText(b) {
+    let monitorTimer = { text: '', warning: false, overtime: false, label: '' };
+    // The time of day on a Monitor theme's clock: hours and minutes, or with seconds, or on 24 hours (the layer's own choice).
+    function monitorClockText(format) {
+        const f = format || 'hm';
+        return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...(f.endsWith('s') ? { second: '2-digit' } : {}), ...(f.startsWith('h24') ? { hour12: false } : {}) });
+    }
+    function monitorBindingText(b, layer) {
         const cur = confCurrent;
         const next = confNext();
         if (b === 'mon-next') return next ? (next.text || next.verse || (next.image ? 'Picture' : '')) : '';
         if (b === 'mon-next-ref') return next ? `Next${confRefOf(next) ? ' · ' + confRefOf(next) : ''}` : '';
-        if (b === 'mon-clock') return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        if (b === 'mon-clock') return monitorClockText(layer && layer.clockFormat);
+        if (b === 'mon-group') return cur ? cur.group || '' : '';
+        if (b === 'mon-next-group') return next && next.group ? (layer && typeof layer.prefix === 'string' ? layer.prefix : '') + next.group : '';
+        if (b === 'mon-timer-label') return monitorTimer.label;
         if (b === 'mon-message') return cvMessage.hidden ? '' : cvMessage.textContent;
         return '';
     }
@@ -3224,7 +3253,7 @@
                 if (el.textContent !== t) el.textContent = t;
                 if (b === 'svc-time' || b === 'svc-next-in') el.classList.toggle('is-overtime', !!(svc && svc.over));
             }
-            else if (isMonitorBinding(b)) { const t = monitorBindingText(b); if (el.textContent !== t) el.textContent = t; }
+            else if (isMonitorBinding(b)) { const t = monitorBindingText(b, monitorLook.layers.find(l => l.id === el.dataset.layerId)); if (el.textContent !== t) el.textContent = t; }
             else if (b === 'timer') { el.textContent = monitorTimer.text; el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
         });
         fitMonitorLook();
@@ -3283,10 +3312,10 @@
     }
     function updateConfidenceTimer(p) {
         const { remainingMs, label, cleared } = p || {};
-        if (cleared || typeof remainingMs !== 'number') { cvTimer.hidden = true; monitorTimer = { text: '', warning: false, overtime: false }; refreshMonitorLook(); return; }
+        if (cleared || typeof remainingMs !== 'number') { cvTimer.hidden = true; monitorTimer = { text: '', warning: false, overtime: false, label: '' }; refreshMonitorLook(); return; }
         const overtime = remainingMs < 0;
         const warning = !overtime && remainingMs <= 60000;
-        monitorTimer = { text: (overtime ? '+' : '') + formatMs(Math.abs(remainingMs)), warning, overtime };
+        monitorTimer = { text: (overtime ? '+' : '') + formatMs(Math.abs(remainingMs)), warning, overtime, label: label || 'Timer' };
         refreshMonitorLook();
         cvTimer.hidden = false;
         cvTimerLabel.textContent = label || 'Timer';
@@ -3321,7 +3350,7 @@
     function tickConfidenceClock() {
         cvClock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         const clocks = monitorLook ? monitorLookEl.querySelectorAll('[data-binding="mon-clock"]') : [];
-        clocks.forEach(el => { if (el.textContent !== cvClock.textContent) el.textContent = cvClock.textContent; });
+        clocks.forEach(el => { const t = monitorClockText((monitorLook.layers.find(l => l.id === el.dataset.layerId) || {}).clockFormat); if (el.textContent !== t) el.textContent = t; });
     }
     function startConfidenceClock() {
         tickConfidenceClock();

@@ -1,6 +1,6 @@
 {
   "productName": "Kairo",
-  "version": "4.9.0",
+  "version": "4.9.1",
   "identifier": "com.kairo.scripture",
   "build": {
     "beforeDevCommand": "npm run server",
@@ -87,6 +87,9 @@
       "certificateThumbprint": null,
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   }

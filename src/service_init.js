@@ -389,7 +389,7 @@ function initService() {
   // Content-level "+": adding songs/slides/scripture/images only makes
   // sense once you're inside a playlist, so it lives on the stack view's
   // own toolbar rather than duplicated at the folder level.
-  document.getElementById('svc-add-section-btn')?.addEventListener('click', (e) => openAddContentPopover(e.currentTarget));
+  document.getElementById('svc-add-section-btn')?.addEventListener('click', (e) => (stackPlaylist ? window.KairoDoxology?.add() : openAddContentPopover(e.currentTarget)));
 
   // Keyword search across every slide's text in the current playlist —
   // see slideSearchQuery's own declaration and slideCard()'s use of it
@@ -525,11 +525,11 @@ function initService() {
   document.getElementById('ac-sermon-make')?.addEventListener('click', () => {
     if (!acDraft || !acDraft.outline) return;
     acDraft.onDone?.();
-    const { item, outline, layout, kit, colors, style } = acDraft;
+    const { item, outline, layout, kit, colors, style, photo } = acDraft;
     const title = document.getElementById('ac-title')?.value.trim() || item.title || 'Sermon slides';
     const target = chosenPlaylist();
     closeAddConfirm();
-    const { sermon, blocks } = window.KairoSermonSlides.newDeck(outline, { ...window.KairoSermonSlides.lastChoice(), layout, kit, colors, style });
+    const { sermon, blocks } = window.KairoSermonSlides.newDeck(outline, { ...window.KairoSermonSlides.lastChoice(), layout, kit, colors, style, photo });
     window.KairoSermonSlides.remember?.(sermon);
     item.title = title;
     item.type = 'slides';
@@ -639,7 +639,7 @@ function initService() {
     const fsOpen = !document.getElementById('svc-fullscreen')?.classList.contains('hidden');
     if (fsOpen) return activeItem();
     const stackOpen = !document.getElementById('svc-stack-view')?.classList.contains('hidden');
-    if (stackOpen && expanded.size) return service.items.find(it => expanded.has(it.id)) || null;
+    if (stackOpen && expanded.size) return stackItems().find(it => expanded.has(it.id)) || null;
     return null;
   }
   document.addEventListener('keydown', (e) => {

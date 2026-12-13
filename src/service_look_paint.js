@@ -387,6 +387,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       // "*word*" in the accent colour — not while the text is being typed
       // into in place, where the markup must stay visible.
       if (isVerse && !editable && window.KairoSongTranslations?.hasMarks(text)) d.innerHTML = window.KairoSongTranslations.subHtml(text);   // a song with English under each line
+      else if (!editable && hasRoleLines(text, layer.roles)) d.innerHTML = rolesHtml(text, layer.roles);   // call and response
       else if (!editable && !isTimer && !isTimerPart && !hasTimerTemplate && hasAccentMarkup(text, layer.accentColor)) d.innerHTML = accentHtml(text, layer.accentColor);
       else d.textContent = text;
       if (hasTimerTemplate) d.dataset.timerTemplate = layer.customText;
@@ -469,6 +470,15 @@ function paintLookThumbnail(container, look) {
 // chevron that opens its themes, each with its small preview. Themes that
 // belong to no group stay as plain rows. The group holding the current
 // theme starts open; the rest start closed.
+// The theme groups made for an item's kind of content (none: no limit).
+function themeSectionsFor(item) {
+  if (!item) return null;
+  if (item.type === 'timer') return ['grp-timer'];
+  if (item.type === 'song') return ['grp-lyrics'];
+  if (item.type === 'scripture') return ['grp-bible'];
+  if (item.type === 'slides') return doxologyPlaylist()?.items.some(i => i.id === item.id) ? ['grp-doxology'] : ['grp-slides', 'grp-announcements'];
+  return null;
+}
 function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
   // Screen themes (a video zone and the verse side by side) belong to Director mode's Layouts,
   // which pick them in their own list: as a slide's or an output's theme one stayed after
@@ -476,6 +486,24 @@ function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
   allLooks = allLooks.filter(l => l.groupId !== 'grp-screen');
   // Monitor layouts are only for Monitor outputs; everywhere else they aren't themes.
   allLooks = allLooks.filter(l => (l.groupId === 'grp-monitor') === !!opts.monitor);
+  // Picking a theme for one kind of content (opts.sections: its groups) lists that section's themes, open, and the
+  // church's own ungrouped ones; "Show more themes" adds the rest. Theme Studio itself always lists everything.
+  if (opts.sections && opts.sections.length) {
+    const inSection = (l) => !l.groupId || opts.sections.includes(l.groupId);
+    const mine = allLooks.filter(inSection);
+    const rest = allLooks.filter(l => !inSection(l));
+    // A deck already on a theme from another section shows everything, so its choice is never hidden.
+    if (mine.some(l => l.groupId) && rest.length && !rest.some(l => l.id === currentId)) {
+      const root = buildThemeTree(mine, buildRow, currentId, { ...opts, sections: null, openAll: true });
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'thm-more';
+      more.textContent = 'Show more themes';
+      more.addEventListener('click', (e) => { e.stopPropagation(); more.replaceWith(buildThemeTree(rest, buildRow, currentId, { ...opts, sections: null })); });
+      root.appendChild(more);
+      return root;
+    }
+  }
   const root = document.createElement('div');
   root.className = 'thm-tree';
   const seen = new Set();
@@ -489,7 +517,7 @@ function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 'thm-group-head';
-    const open = kids.some(k => k.id === currentId);
+    const open = !!opts.openAll || kids.some(k => k.id === currentId);
     head.setAttribute('aria-expanded', String(open));
     const thumb = document.createElement('div');
     thumb.className = 'ts-theme-thumb';

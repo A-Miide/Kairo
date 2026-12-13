@@ -394,7 +394,7 @@ function openFullEditActions(anchor) {
   }
   sections.push([
     ...(multi ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchor, item) }] : []),
-    { label: 'Theme', onClick: () => openThemePopover(anchor, item) },
+    { label: 'Theme', theme: true, onClick: () => openThemePopover(anchor, item) },
     { label: 'Edit design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
   ]);
   if (canExportPptx(item)) sections.push([{ label: 'Export…', onClick: () => openExportDialog(item) }]);

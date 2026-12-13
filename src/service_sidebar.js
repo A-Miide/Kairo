@@ -65,7 +65,7 @@ function openPlaylistSwitcherPopover(anchor) {
 
     const list = document.createElement('div');
     list.className = 'svc-popover-list';
-    playlists.forEach(p => {
+    playlists.filter(p => !p.hidden).forEach(p => {
       const row = document.createElement('div');
       row.className = 'svc-playlist-row' + (p.id === activePlaylistId ? ' active' : '');
 
@@ -117,8 +117,12 @@ function openPlaylistSwitcherPopover(anchor) {
         del.title = 'Delete playlist';
         del.addEventListener('click', (e) => {
           e.stopPropagation();
-          deletePlaylist(p.id);
-          openPlaylistSwitcherPopover(anchor);
+          const files = binFilesOnlyIn(p.id).length;
+          const items = (p.items || []).length;
+          confirmDeletePopover(del, `Delete "${p.name}"? Its ${items} ${items === 1 ? 'item' : 'items'} will be removed. This can't be undone.`, ({ checked }) => {
+            deletePlaylist(p.id, { deleteFiles: checked });
+            openPlaylistSwitcherPopover(anchor);
+          }, files ? { checkLabel: `Also delete its ${files} ${files === 1 ? 'file' : 'files'} from the Media Bin` } : {});
         });
         row.appendChild(del);
       }
@@ -359,7 +363,11 @@ function removeItem(id, { alsoDefault = false } = {}) {
       });
     });
   }
-  service.items = service.items.filter(i => i.id !== id);
+  const dox = doxologyPlaylist();
+  if (dox && dox.items.some(i => i.id === id)) {
+    dox.items = dox.items.filter(i => i.id !== id);
+    if (dox.pinnedId === id) delete dox.pinnedId;
+  } else service.items = service.items.filter(i => i.id !== id);
   expanded.delete(id);
   if (activeItemId === id) activeItemId = null;
   if (liveSlideKey && liveSlideKey.startsWith(id + ':')) liveSlideKey = null;
@@ -382,6 +390,22 @@ function defaultCopyId(id) {
 // moving INTO Default isn't a legal destination (Default is populated only
 // by the import pipeline — see archiveImportToDefault); moving between two
 // ordinary playlists is a true move.
+// A copy of the item at the end of another playlist; it stays where it is. A copy taken from Default stays linked to it
+// (libraryId), as a move out of Default does; a copy of a linked item keeps the same link. Default only collects imports.
+function copyItemToPlaylist(itemId, destPlaylistId) {
+  const source = playlists.find(p => p.items.some(i => i.id === itemId));
+  const dest = playlists.find(p => p.id === destPlaylistId);
+  if (!source || !dest || source.id === dest.id || dest.isDefault) return false;
+  const item = source.items.find(i => i.id === itemId);
+  const copy = JSON.parse(JSON.stringify(item));
+  copy.id = uid(item.type);
+  if (source.isDefault) copy.libraryId = item.id;
+  dest.items.push(copy);
+  saveService(); renderSidebar(); renderPlaylistSwitcher();
+  if (typeof toast === 'function') toast(`Added to ${dest.name}`);
+  return true;
+}
+
 function moveItemToPlaylist(itemId, destPlaylistId) {
   const source = playlists.find(p => p.items.some(i => i.id === itemId));
   const dest = playlists.find(p => p.id === destPlaylistId);

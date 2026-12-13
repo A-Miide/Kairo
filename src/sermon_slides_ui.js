@@ -48,6 +48,48 @@
     if (a.focused) row.querySelector('input')?.focus({ preventScroll: true });
   }
 
+  // The church's own image for the opening and closing slides: one button, the picture's small preview,
+  // and Remove. A transparent PNG is a cut-out (the headline runs behind it); any other image is a photo.
+  // photo: { src, w, h, cutout } or undefined; onPick(photo | undefined).
+  function hasTransparency(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onerror = () => resolve(false);
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = 96; c.height = Math.max(1, Math.round(96 * img.naturalHeight / img.naturalWidth));
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let clear = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] < 250) clear++;
+        resolve(clear > d.length / 4 * 0.02);
+      };
+      img.src = src;
+    });
+  }
+  function photoField(photo, onPick) {
+    const row = el('div', 'ssp-photo');
+    const btn = el('button', 'ts-field-btn', 'Choose image');
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      if (typeof pickImageFile !== 'function') return;
+      pickImageFile(async ({ src, w, h }) => onPick({ src, w, h, cutout: await hasTransparency(src) }));
+    });
+    row.append(btn);
+    if (photo && photo.src) {
+      const thumb = el('span', 'ssp-photo-thumb');
+      thumb.style.backgroundImage = `url("${photo.src}")`;
+      thumb.setAttribute('role', 'img');
+      thumb.setAttribute('aria-label', photo.cutout ? 'Cut-out image' : 'Photo');
+      const rm = el('button', 'ts-field-btn', 'Remove');
+      rm.type = 'button';
+      rm.addEventListener('click', () => onPick(undefined));
+      row.append(thumb, el('span', 'ssp-photo-kind', photo.cutout ? 'Cut-out' : 'Photo'), rm);
+    }
+    return row;
+  }
+
   // ctx: { item, slideIndex }, onChange(newSlideIndex): the editor draws the deck again.
   function mountPanel(host, ctx, onChange) {
     const api = S();
@@ -85,7 +127,7 @@
     };
 
     // ── the deck's style: one button and pop-out (styleButton, below); Apply changes the deck. ──
-    const styleBtn = styleButton({ outline: deck.outline, kit: deck.kit, colors: deck.colors, layout: deck.layout, style: deck.style, part: block?.gen?.part },
+    const styleBtn = styleButton({ outline: deck.outline, kit: deck.kit, colors: deck.colors, layout: deck.layout, style: deck.style, photo: deck.photo, part: block?.gen?.part },
       (c) => {
         if (c.kit) { deck.kit = c.kit; delete deck.colors; }   // a look brings its own colours
         if (c.layout) {
@@ -98,6 +140,10 @@
         apply(block?.gen?.part);
       });
     const deckSec = section('Deck look', styleBtn);
+    const photoSec = section('Opening and closing photo', photoField(deck.photo, (ph) => {
+      if (ph) deck.photo = ph; else delete deck.photo;
+      apply(block?.gen?.part);
+    }));
 
     // ── the deck's colours: the look's, or the operator's own ──
     const kit = api.withColors(api.kitById(deck.kit), deck.colors);
@@ -162,7 +208,7 @@
       li.append(box, lab);
       list.append(li);
     }
-    host.append(...[deckSec, colorSec, slideSec, section('In the deck', list)].filter(Boolean));
+    host.append(...[deckSec, photoSec, colorSec, slideSec, section('In the deck', list)].filter(Boolean));
     const current = block?.gen?.part || null;
     if (current && current !== shownPart && current !== touched) showRow(host, current);
     else restoreAnchor(host, anchor);
@@ -225,7 +271,7 @@
     const thumbOf = (host, o = {}) => {
       host.replaceChildren();
       const v = view();
-      const blocks = api.newDeck(state.outline, { kit: o.kit || v.kit, style: o.style || v.style, colors: 'colors' in o ? o.colors : v.colors, layout: o.layout || layoutIn(v).id }).blocks;
+      const blocks = api.newDeck(state.outline, { kit: o.kit || v.kit, style: o.style || v.style, colors: 'colors' in o ? o.colors : v.colors, layout: o.layout || layoutIn(v).id, photo: state.photo }).blocks;
       const b = blocks.find(x => x.gen.part === state.part) || blocks.find(x => x.gen.kind === 'point') || blocks[0];
       if (!b) return;
       // The preview uses the look's own faces (and a layout's script), so they're asked for here.
@@ -395,5 +441,5 @@
     try { return JSON.parse(localStorage.getItem('kairo-sermon-slides') || '{}'); } catch { return {}; }
   }
 
-  if (window.KairoSermonSlides) Object.assign(window.KairoSermonSlides, { mountPanel, lastChoice, remember, styleButton });
+  if (window.KairoSermonSlides) Object.assign(window.KairoSermonSlides, { mountPanel, lastChoice, remember, styleButton, photoField });
 })();

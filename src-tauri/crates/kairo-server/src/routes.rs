@@ -766,7 +766,7 @@ fn clean_next(next: &Value) -> Value {
         return Value::Null;
     }
     let s = |k: &str, n: usize| next[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
-    json!({ "text": s("text", 2000), "reference": s("reference", 200), "label": s("label", 60), "image": next["image"].as_bool().unwrap_or(false) })
+    json!({ "text": s("text", 2000), "reference": s("reference", 200), "label": s("label", 60), "group": s("group", 80), "image": next["image"].as_bool().unwrap_or(false) })
 }
 
 /// Is a Live Queue slide really a Bible passage — one the Bible layer should

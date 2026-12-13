@@ -30,8 +30,10 @@ const UNIQUE_PHRASE_RIVAL_WEIGHT: f32 = 0.75;
 /// The score a unique phrase is sent with.
 const UNIQUE_PHRASE_SCORE: f32 = 0.90;
 const VERBATIM_AUTOSEND_MIN: f32 = 0.95;
-/// A word this rare of a verse the reading passed, said again, means it's being read again.
+/// Words this rare of a verse the reading passed, this many of them said again, mean it's being read
+/// again: one alone is talk about it ("by this anointing" put James 5:14 back, church PC, 6 Dec 2026).
 const SAID_AGAIN_MIN_IDF: f32 = 5.0;
+const SAID_AGAIN_MIN_WORDS: usize = 2;
 /// said_whole: the shortest utterance, and the share of it found in the verse in order.
 const WHOLE_MIN_WORDS: usize = 6;
 const WHOLE_SHARE: f32 = 0.9;
@@ -934,7 +936,15 @@ impl Engine {
     /// don't make a verse the reading has passed being read again (Ezekiel 12:23 over 12:25).
     fn said_again(&self, v: VerseId, now: u64) -> bool {
         let newest: HashSet<String> = meaningful_words(&self.t.words.within(now, super::decide::NEWEST_SPEECH_MS)).iter().map(|w| stem_lite(w)).collect();
-        self.verse_wordings(v).into_iter().flat_map(meaningful_words).any(|w| self.k.lexicon.idf_of(&w) >= SAID_AGAIN_MIN_IDF && newest.contains(&stem_lite(&w)))
+        let again: HashSet<String> = self
+            .verse_wordings(v)
+            .into_iter()
+            .flat_map(meaningful_words)
+            .filter(|w| self.k.lexicon.idf_of(w) >= SAID_AGAIN_MIN_IDF)
+            .map(|w| stem_lite(&w))
+            .filter(|w| newest.contains(w))
+            .collect();
+        again.len() >= SAID_AGAIN_MIN_WORDS
     }
 
     /// The newest utterance (after any lead-in) is, nearly word for word, in `v`: at least
@@ -998,6 +1008,21 @@ impl Engine {
                     if c >= 1 {
                         chapters.insert((u.book, c));
                     }
+                }
+            }
+        }
+        // The passage in play, with the chapters either side: a chapter named lately, the range being
+        // read, a chapter waiting for its verse. Most paraphrases come from it (owner, 12 Dec 2026).
+        let mut in_play: Vec<(Book, u16)> = self.sermon.iter().filter(|c| c.named && now.saturating_sub(c.at) < super::core::CONTEXT_WINDOW_MS).filter_map(|c| Some((c.book, c.chapter?))).collect();
+        in_play.extend(self.range.all.iter().map(|v| {
+            let r = self.r(*v);
+            (r.book, r.chapter)
+        }));
+        in_play.extend(self.chapter_pending.as_ref().map(|p| (p.book, p.chapter)));
+        for (b, c) in in_play {
+            for c in [c.saturating_sub(1), c, c + 1] {
+                if c >= 1 && c <= self.k.corpus.chapter_count(b) {
+                    chapters.insert((b, c));
                 }
             }
         }

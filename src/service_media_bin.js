@@ -42,7 +42,9 @@ function showCenterView(view) {
   // there, since the Slides nav button itself just re-opens the current
   // playlist's stack (there's no separate library view to land on).
   const btnId = { bible: 'bible-btn', songs: 'songs-btn', media: 'media-btn', timer: 'timer-btn', stack: 'slides-btn', fullscreen: 'slides-btn' }[view];
-  if (btnId) document.getElementById(btnId)?.classList.add('active');
+  const inDoxology = !!stackPlaylist && (view === 'stack' || view === 'fullscreen');
+  if (btnId && !inDoxology) document.getElementById(btnId)?.classList.add('active');
+  document.getElementById('dox-line')?.classList.toggle('active', inDoxology);
   updateMediaBinVisibility();
 }
 
@@ -558,11 +560,40 @@ function initMediaBinResize() {
 }
 initMediaBinResize();
 
-function openStack() {
+function openStack(list = null) {
+  stackPlaylist = list;
+  paintStackMode();
   showCenterView('stack');
   renderStack();
 }
+// The stack's header says which list it shows: the open playlist's slides, or the Doxology's.
+function paintStackMode() {
+  const label = document.querySelector('#svc-stack-view .svc-header .cs-section-label');
+  if (label) label.textContent = stackPlaylist ? 'Doxology' : 'Slides';
+  const add = document.getElementById('svc-add-section-btn');
+  if (add) add.textContent = stackPlaylist ? '+ New doxology' : '+ Add content';
+  const back = document.querySelector('#svc-back-to-stack span');
+  if (back) back.textContent = stackPlaylist ? 'Doxology' : 'Slides';
+  document.getElementById('svc-back-to-stack')?.setAttribute('aria-label', stackPlaylist ? 'Back to Doxology' : 'Back to Slides');
+}
+// The Doxology's slides in the stack, the first one open if none is.
+function openDoxology() {
+  const list = doxologyPlaylist(true);
+  const first = pinnedDoxology();
+  if (first && !list.items.some(i => expanded.has(i.id))) { activeItemId = first.id; expandOnly(first.id); }
+  openStack(list);
+  renderSidebar();
+}
+// A blank doxology, opened in Quick edit's text view: type the words, a blank line starts the next slide.
+function newDoxology() {
+  const item = { id: uid('slides'), type: 'slides', title: 'Doxology', blocks: [], auto: true, themeId: 'dox-chapel' };
+  doxologyPlaylist(true).items.push(item);
+  saveService();
+  flowMode = 'text';
+  openFullEdit(item.id);
+}
 function closeStack() {
+  stackPlaylist = null;
   showCenterView('bible');
   activeItemId = null;
   renderSidebar();
@@ -575,11 +606,12 @@ function focusInStack(id) {
   // Already the open item: nothing to redraw, only to scroll back to. Redrawing here took the title
   // out from under a double-click's second click, so renaming from the playlist never started.
   const stack = document.getElementById('svc-stack-view');
-  const alreadyOpen = activeItemId === id && expanded.size === 1 && expanded.has(id) && stack && !stack.classList.contains('hidden');
+  const inDoxology = !!doxologyPlaylist()?.items.some(i => i.id === id);
+  const alreadyOpen = activeItemId === id && expanded.size === 1 && expanded.has(id) && stack && !stack.classList.contains('hidden') && !!stackPlaylist === inDoxology;
   if (!alreadyOpen) {
     activeItemId = id;
     expandOnly(id);
-    openStack();
+    openStack(inDoxology ? doxologyPlaylist() : null);
     renderSidebar();
   }
   // Confirmed root cause of the top-bar-disappearing bug: element.scrollIntoView()
@@ -607,6 +639,8 @@ function focusInStack(id) {
 
 function openFullEdit(id, slideIndex = 0) {
   activeItemId = id;
+  stackPlaylist = doxologyPlaylist()?.items.some(i => i.id === id) ? doxologyPlaylist() : null;
+  paintStackMode();
   showCenterView('fullscreen');
   renderFullEdit();
   renderSidebar();
@@ -619,5 +653,5 @@ function openFullEdit(id, slideIndex = 0) {
   }
 }
 function closeFullEdit() {
-  openStack();
+  if (activeItemId) focusInStack(activeItemId); else openStack();
 }

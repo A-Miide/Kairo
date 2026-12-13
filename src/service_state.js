@@ -74,6 +74,36 @@ let playlists = [];
 let activePlaylistId = null;
 let service = null;
 
+// The Doxology: the church's own slides for it, kept in a hidden playlist (not the service) and shown in the stack in
+// place of the open playlist's when its sidebar line is pressed. stackPlaylist is that playlist while it is shown.
+const DOXOLOGY_PLAYLIST = 'Doxology';
+let stackPlaylist = null;
+function doxologyPlaylist(make = false) {
+  let p = playlists.find(x => x.hidden && x.name === DOXOLOGY_PLAYLIST);
+  if (!p && make) { p = { id: uid('pl'), name: DOXOLOGY_PLAYLIST, items: [], hidden: true }; playlists.push(p); }
+  return p || null;
+}
+// What the stack lists: the Doxology while it is shown, else the open playlist.
+const stackItems = () => (stackPlaylist && playlists.includes(stackPlaylist) ? stackPlaylist.items : (service ? service.items : []));
+// An item by id, in the open playlist or the Doxology: everything that sends, steps or edits a slide looks it up here.
+function findItem(id) {
+  if (!id) return null;
+  return (service && service.items.find(i => i.id === id)) || (doxologyPlaylist()?.items.find(i => i.id === id)) || null;
+}
+// With more than one, the church pins the one the sidebar line and ⇧⌘E bring up; it is kept at the top of the list.
+const pinnedDoxology = () => { const p = doxologyPlaylist(); return p ? (p.items.find(i => i.id === p.pinnedId) || p.items[0] || null) : null; };
+const doxologyPinnable = (item) => { const p = doxologyPlaylist(); return !!p && p.items.length > 1 && p.items.some(i => i.id === item.id) && p.pinnedId !== item.id; };
+function pinDoxology(id) {
+  const p = doxologyPlaylist();
+  const item = p && p.items.find(i => i.id === id);
+  if (!item) return;
+  p.pinnedId = id;
+  p.items = [item, ...p.items.filter(i => i !== item)];
+  saveService(); renderStack();
+}
+// The list an item lives in (for moving or duplicating it in place).
+const itemList = (id) => (doxologyPlaylist()?.items.some(i => i.id === id) ? doxologyPlaylist().items : (service ? service.items : []));
+
 let activeItemId = null;     // section expanded in the stack / open in full-edit
 let selectedItemIds = new Set(); // multi-select in the sidebar (Cmd/Ctrl+Click, Shift+Click, Cmd/Ctrl+A)
 let lastClickedItemId = null;    // anchor for Shift+Click range-select

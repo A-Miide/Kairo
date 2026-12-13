@@ -218,8 +218,20 @@ mod tests {
 
 // ── Deciding on what meaning found ─────────────────────────────────────────
 
-/// Words of speech between meaning searches.
-const PARAPHRASE_EVERY_WORDS: u64 = 6;
+/// Words of speech between meaning searches while one is close: the cross-encoder gave some verse at
+/// least CLOSE_RERANK in the last search, or scripture was just introduced ("the Bible says").
+const CLOSE_EVERY_WORDS: u64 = 2;
+/// …and otherwise: most sermon speech is no verse, and searching it every two words cost twice the CPU.
+const QUIET_EVERY_WORDS: u64 = 6;
+/// The cross-encoder score that makes a verse close: more likely than not. Two searches in three on a
+/// real sermon (Shiloh 2026 day 5) have none.
+const CLOSE_RERANK: f32 = 0.5;
+/// Words said between a verse's first find and the search that confirms it.
+const CONFIRM_WORDS: u64 = 6;
+/// Searches out at once while words are still coming; a finished sentence is always searched.
+const MAX_IN_FLIGHT: usize = 3;
+/// When a search's answer is taken if no words come first.
+const ANSWER_DUE_MS: u64 = 500;
 /// The verse up counts as being read when this share of its words was heard in this long.
 const READING_NOW_MS: u64 = 8_000;
 const READING_NOW_SHARE: f32 = 0.3;
@@ -333,14 +345,20 @@ impl Default for MeaningThresholds {
 pub(crate) struct MeaningState {
     /// Words heard when meaning was last searched.
     last_count: u64,
-    /// The search in flight: its id, windows, and whether a citation had just been heard.
-    asked: Option<(u32, Vec<String>, bool)>,
+    /// The searches out, oldest first: id, windows, whether a citation had just been heard, and the words heard.
+    asked: Vec<(u32, Vec<String>, bool, u64)>,
+    /// The verse the searches have agreed on so far, and the words heard when it was first found.
+    pub(super) first: Option<(VerseId, u64)>,
+    /// The verse the last search chose over others saying the same thing (alike_pick).
+    picked: Option<VerseId>,
     /// The scoped search in flight, and the verses the full search already found.
     scoped: Option<(u32, Vec<VerseId>)>,
     /// The previous search's decision: a match must hold for two searches running.
     prev: Option<Decision>,
     /// The previous search's cross-encoder top, when it nearly made a decision.
     prev_near: Option<VerseId>,
+    /// The last search answered found a verse the cross-encoder gave CLOSE_RERANK, or made a decision.
+    close: bool,
     /// The newest search asked.
     last_asked: u32,
     /// The newest search's decision, not yet confirmed by a second search: its id, the decision, the
@@ -365,21 +383,35 @@ const NEAR_REPEAT_RR: f32 = 0.97;
 struct Weighed {
     hit: MeaningHit,
     lex: f32,
+    /// A phrase of this verse's own found in at most a few verses (a stream anchor) was said.
+    phrase: bool,
 }
 
+/// Identifying wording said beyond what a verse saying the same thing shares with it: about one telling word
+/// ("seek ye first": Matthew 6:33, not Luke 12:31).
+const ALIKE_WORDING_LEAD: f32 = 2.0;
+/// A verse close on the cross-encoder with under this share of the top verse's said wording is not in the race: the
+/// cross-encoder rates a whole theme alike ("seek ye first the kingdom": Isaiah 55:6, "seek ye the LORD", 0.98 to
+/// Matthew 6:33's 1.00, on "seek" alone); the words said tell them apart.
+const RIVAL_WORDING_SHARE: f32 = 0.5;
+
 impl Engine {
-    /// Every few words of speech, search the recent windows by meaning. Speech
-    /// in progress skips a round while a search is out; a finished sentence
-    /// always gets its own.
+    /// Search the recent windows by meaning every couple of words while a verse is close (every six
+    /// otherwise), while earlier searches are still out (up to MAX_IN_FLIGHT): a paraphrase is offered as
+    /// its words come in, not after
+    /// the sentence (owner, 12 Dec 2026: "suggest as the words come in, send when it confirms as
+    /// more words arrive"; under 3 s at most).
     pub(crate) fn maybe_search_meaning(&mut self, finished: bool, now: u64) {
         if !self.cfg.meaning {
             return;
         }
-        if self.meaning.asked.is_some() && !finished {
+        if self.meaning.asked.len() >= MAX_IN_FLIGHT && !finished {
             return;
         }
         let count = self.t.words_heard + self.t.interim.split_whitespace().count() as u64;
-        if count.saturating_sub(self.meaning.last_count) < PARAPHRASE_EVERY_WORDS {
+        // A sentence's end searches whatever is new: the paraphrase is whole now.
+        let every = if finished { 1 } else if self.meaning.close || self.signalled_lately() { CLOSE_EVERY_WORDS } else { QUIET_EVERY_WORDS };
+        if count.saturating_sub(self.meaning.last_count) < every {
             return;
         }
         // The verse up being read word for word: a search would only find it again, at 20 times the
@@ -396,10 +428,18 @@ impl Engine {
         let just_cited = now.saturating_sub(self.screen.last_citation_at) < JUST_CITED_MS;
         let id = self.next_request_id();
         self.out.requests.push(Request::Paraphrase { id, windows: windows.clone(), limit: PARAPHRASE_LIMIT, rerank_from: self.cfg.meaning_thresholds.rerank_from() });
-        self.meaning.asked = Some((id, windows, just_cited));
+        self.meaning.asked.push((id, windows, just_cited, count));
         self.meaning.last_asked = id;
         // If too little more is said for another search, none comes to confirm this one: a pause will.
         self.effect(Effect::WakeAt { id: TimerId::ParaphrasePause(id), at_ms: now + PAUSE_MS });
+        // Its answer is taken once due, not at the next words: in a pause there are none.
+        self.effect(Effect::WakeAt { id: TimerId::MeaningAnswer(id), at_ms: now + ANSWER_DUE_MS });
+    }
+
+    /// Scripture introduced ("the Bible says", "Paul wrote") within the words a search reads after it.
+    fn signalled_lately(&self) -> bool {
+        let normed: Vec<String> = self.paraphrase_recent_text().split_whitespace().map(norm_word).collect();
+        self.after_quote_signal(&normed).is_some_and(|end| normed.len().saturating_sub(end) <= AFTER_SIGNAL_WORDS)
     }
 
     /// The newest meaning search's decision, followed by a pause: no second search will come to confirm
@@ -433,6 +473,16 @@ impl Engine {
         self.shared_identifying_weight(text, v)
     }
 
+    /// `text` holds four words in a row that are `v`'s own and found in at most a few verses (ANCHOR_DF_MAX).
+    fn said_rare_phrase(&self, text: &str, v: VerseId) -> bool {
+        let lex = &self.k.lexicon;
+        let stems: Vec<_> = norm(text).split(' ').filter(|w| !w.is_empty()).map(|w| lex.vocab().id(&heal(w))).collect();
+        stems.windows(4).any(|g| match g {
+            [Some(a), Some(b), Some(c), Some(d)] => lex.anchor(&[*a, *b, *c, *d]).is_some_and(|id| lex.anchor_entries(id).iter().any(|e| e.verse == v)),
+            _ => false,
+        })
+    }
+
     /// Identifying weight (IDF sum) of the verse's words said in `text`, each stem once.
     fn shared_identifying_weight(&self, text: &str, v: VerseId) -> f32 {
         let said: HashSet<String> = norm(text).split(' ').filter(|w| w.len() >= 3 && !is_stop_word(w)).map(heal).collect();
@@ -455,24 +505,49 @@ impl Engine {
     }
 
     pub(crate) fn on_paraphrase(&mut self, id: u32, hits: Vec<MeaningHit>, now: u64) {
-        let Some((asked, windows, just_cited)) = self.meaning.asked.take() else { return };
-        if asked != id {
-            self.meaning.asked = Some((asked, windows, just_cited));
-            return;
-        }
+        let Some(i) = self.meaning.asked.iter().position(|a| a.0 == id) else { return };
+        let (_, windows, just_cited, words) = self.meaning.asked.remove(i);
         let found: Vec<VerseId> = hits.iter().map(|h| h.verse).collect();
-        let weighed: Vec<Weighed> = hits.into_iter().map(|hit| Weighed { lex: self.shared_identifying_weight(windows.get(hit.window).map_or("", String::as_str), hit.verse), hit }).collect();
+        let weighed: Vec<Weighed> = hits
+            .into_iter()
+            .map(|hit| {
+                let said = windows.get(hit.window).map_or("", String::as_str);
+                Weighed { lex: self.shared_identifying_weight(said, hit.verse), phrase: self.said_rare_phrase(said, hit.verse), hit }
+            })
+            .collect();
         let decision = self.decide_paraphrase(&weighed, now);
+        self.meaning.picked = self.alike_pick(&weighed).map(|w| w.hit.verse);
+        if let Some(d) = decision.filter(|d| d.1 == Target::Screen) {
+            let w = weighed.iter().find(|w| w.hit.verse == d.0);
+            let next = weighed.iter().filter(|w| w.hit.verse != d.0).filter_map(|w| w.hit.rerank).fold(0.0f32, f32::max);
+            self.note(|e| format!("meaning sure: {} rr {:.3} lead {:.3} cos {:.3} wording {:.1} phrase {}", e.label(d.0), d.3.unwrap_or(0.0), d.3.unwrap_or(0.0) - next, w.map_or(0.0, |w| w.hit.cos), d.4, w.is_some_and(|w| w.phrase)));
+        }
+        self.meaning.close = decision.is_some() || weighed.iter().any(|w| w.hit.rerank.is_some_and(|r| r >= CLOSE_RERANK));
         let near = self.near_top(&weighed);
         // Two searches running on the same verse, or on two verses worded alike: Deuteronomy 31:6 and
         // 1 Chronicles 28:20 ("be strong and of good courage… he will not fail thee") took turns at the
         // top, so neither held twice and nothing was offered (24 Sep clip, 14 Nov 2026). The verses
         // worded alike are offered together (apply_paraphrase).
         let same = |a: VerseId, b: VerseId| a == b || self.k.lexicon.twins(a).iter().any(|t| t.verse == b);
-        let held = match (decision, self.meaning.prev) {
+        let agreed = match (decision, self.meaning.prev) {
             (Some(d), prev) if prev.is_some_and(|p| same(p.0, d.0)) || self.meaning.prev_near.is_some_and(|n| same(n, d.0)) => Some(d),
             (None, Some(p)) if near.is_some_and(|n| same(n, p.0)) => Some(p),
             _ => None,
+        };
+        // The run of searches on one verse: where it began, in words heard.
+        self.meaning.first = match (agreed.or(decision), self.meaning.first) {
+            (Some(d), Some((f, at))) if agreed.is_some() && same(f, d.0) => Some((f, at)),
+            (Some(d), _) => Some((d.0, words)),
+            (None, _) => None,
+        };
+        // A second search confirms only with CONFIRM_WORDS more said: searches two words apart read nearly the
+        // same words, and agreeing put ordinary talk up as offers (12 Dec 2026).
+        let confirmed = agreed.filter(|_| self.meaning.first.is_some_and(|(_, at)| words.saturating_sub(at) >= CONFIRM_WORDS));
+        let held = match decision {
+            // The surest kind of match needs no second search (paraphrase cases, 12 Dec 2026: 10 more
+            // found, the same wrong offers, no wrong sends; where it goes is still decided as before).
+            Some(d) if d.2 >= SEND_SCORE => Some(d),
+            _ => confirmed,
         };
         self.meaning.prev = decision;
         self.meaning.prev_near = near;
@@ -483,6 +558,9 @@ impl Engine {
         };
         if let Some(d) = held {
             self.apply_paraphrase(d, &windows[0], just_cited, now);
+        } else if let Some(d) = decision.filter(|d| self.clear_at_once(d, &weighed, now)) {
+            // Offered at once; the screen waits for a second search or a pause to confirm it.
+            self.apply_paraphrase((d.0, Target::Suggestions, d.2, d.3, d.4), &windows[0], just_cited, now);
         }
         // Then within the chapters the sermon points at.
         if !just_cited {
@@ -518,6 +596,8 @@ impl Engine {
                     .evidence(Evidence { paraphrase_score: Some(score), rerank: rr, similarity: Some(score), matched_idf: Some(lex), ..Default::default() })
                     .from_text(window);
                 c.hold = (target == Target::Suggestions).then_some(Hold::ParaphraseUnsure);
+                // Already chosen over the verses saying the same thing by the words said (alike_pick).
+                c.twin_resolved = target == Target::Screen && self.meaning.picked == Some(v);
                 self.decide(c, now);
             }
         }
@@ -537,11 +617,43 @@ impl Engine {
         }
     }
 
+    /// A decision one search may offer before a second confirms it: in the passage in play, or a clear
+    /// winner (the screen's cross-encoder bar and lead over the next verse). Anything else waits for the next
+    /// search, two words on. Offering every first find put ordinary talk up as offers ("thank God victory is
+    /// here" as 1 Corinthians 15:57, 23 of 332 paraphrase cases, 12 Dec 2026).
+    fn clear_at_once(&self, d: &Decision, results: &[Weighed], now: u64) -> bool {
+        if self.passage_named_in_play(d.0, now) {
+            return true;
+        }
+        let (s_rr, _, _, s_margin) = self.cfg.meaning_thresholds.send;
+        let rr = d.3.unwrap_or(0.0);
+        let next = results.iter().filter(|w| w.hit.verse != d.0).filter_map(|w| w.hit.rerank).fold(0.0f32, f32::max);
+        rr >= s_rr && rr - next >= s_margin
+    }
+
     /// The cross-encoder's top verse, when it clears NEAR_REPEAT_RR and the offer's floors.
     fn near_top(&self, results: &[Weighed]) -> Option<VerseId> {
         let (_, cos, lex) = self.cfg.meaning_thresholds.offer;
         let top = results.iter().filter(|w| w.hit.rerank.is_some()).max_by(|a, b| a.hit.rerank.unwrap_or(0.0).total_cmp(&b.hit.rerank.unwrap_or(0.0)))?;
         (top.hit.rerank.unwrap_or(0.0) >= NEAR_REPEAT_RR && top.hit.cos >= cos && top.lex >= lex).then_some(top.hit.verse)
+    }
+
+    /// Of the verses at the top of a search that say the same thing (a gospel saying told twice, a verse
+    /// repeated), the one whose own words were said, when its wording is clearly ahead. The cross-encoder
+    /// scores such verses alike, so its lead can't part them; an operator goes by the words.
+    fn alike_pick<'a>(&self, results: &'a [Weighed]) -> Option<&'a Weighed> {
+        let rr_of = |w: &Weighed| w.hit.rerank.unwrap_or(-1.0);
+        let top = results.iter().filter(|w| w.hit.rerank.is_some()).max_by(|a, b| rr_of(a).total_cmp(&rr_of(b)))?;
+        let (_, _, _, s_margin) = self.cfg.meaning_thresholds.send;
+        let most = results.iter().filter(|w| w.hit.rerank.is_some() && rr_of(top) - rr_of(w) < s_margin).map(|w| w.lex).fold(0.0f32, f32::max);
+        let close: Vec<&Weighed> = results.iter().filter(|w| w.hit.rerank.is_some() && rr_of(top) - rr_of(w) < s_margin && w.lex >= most * RIVAL_WORDING_SHARE).collect();
+        // Every verse in the race must say the same as the top one; a different verse this close is still a race.
+        if !close.iter().all(|w| w.hit.verse == top.hit.verse || self.same_saying(top.hit.verse, w.hit.verse)) {
+            return None;
+        }
+        let best = close.iter().copied().max_by(|a, b| a.lex.total_cmp(&b.lex))?;
+        let runner = close.iter().filter(|w| w.hit.verse != best.hit.verse).map(|w| w.lex).fold(None, |m: Option<f32>, l| Some(m.map_or(l, |m| m.max(l))))?;
+        (best.lex - runner >= ALIKE_WORDING_LEAD).then_some(best)
     }
 
     /// The paraphrase decision, or nothing.
@@ -550,8 +662,12 @@ impl Engine {
         let rr_of = |w: &Weighed| w.hit.rerank.unwrap_or(-1.0);
         let mut ranked: Vec<&Weighed> = results.iter().collect();
         ranked.sort_by(|a, b| rr_of(b).total_cmp(&rr_of(a)).then(b.hit.cos.total_cmp(&a.hit.cos)));
-        let top = *ranked.first()?;
-        let second = ranked.iter().find(|r| r.hit.verse != top.hit.verse);
+        // Verses saying the same thing race as one, the one whose words were said (alike_pick).
+        let pick = self.alike_pick(results);
+        let top = pick.or(ranked.first().copied())?;
+        let second = ranked.iter().find(|r| r.hit.verse != top.hit.verse && !(pick.is_some() && self.same_saying(top.hit.verse, r.hit.verse)));
+        // The rival the screen's lead is measured against: one the words said don't rule out (RIVAL_WORDING_SHARE).
+        let rival = ranked.iter().find(|r| r.hit.verse != top.hit.verse && !(pick.is_some() && self.same_saying(top.hit.verse, r.hit.verse)) && r.lex >= top.lex * RIVAL_WORDING_SHARE);
         let named = book_mentions_recent(self);
         // A verse the church has had up time and again (learned.rs) is offered as readily as a
         // passage in play; only offered, never sent.
@@ -563,22 +679,22 @@ impl Engine {
         match top.hit.rerank {
             Some(rr) => {
                 let (s_rr, s_cos, s_lex, s_margin) = t.send;
-                let margin = second.map_or(1.0, |s| rr - rr_of(s).max(0.0));
+                let margin = rival.map_or(1.0, |s| rr - rr_of(s).max(0.0));
                 let sendable = rr >= s_rr && top.hit.cos >= s_cos && top.lex >= s_lex;
-                // Even the surest paraphrase is offered, never put up by itself: a paraphrase is
-                // the preacher's own words, not the verse cited or read, and the owner's rule is
-                // that only those go on screen unasked. Measured 2026-10-16 (replay, meaning on,
-                // dev): paraphrase-to-screen was 8 right and 2 wrong, and live a passing "thank God
-                // victory is here" put 1 Corinthians 15:57 up. Sure ones head Possible Matches.
-                // The surest paraphrase goes up when the sermon is in its passage (a chapter named or
-                // announced, the range being read, the chapter on screen): context makes it the verse
-                // meant. Anywhere else it heads Possible Matches. Sent anywhere, 8 were right and 2
-                // wrong (dev, 2026-10-16), and live a passing "thank God victory is here", with no
-                // passage in play, put 1 Corinthians 15:57 up (owner, 14 Nov 2026: natural language
-                // is knowing when to send and when to offer).
-                if sendable && margin >= s_margin {
-                    let target = if self.passage_named_in_play(top.hit.verse, now) { Target::Screen } else { Target::Suggestions };
-                    return out(target, SEND_SCORE);
+                // Measured 2026-10-16 (replay, meaning on, dev): paraphrase-to-screen was 8 right and 2 wrong, and live a
+                // passing "thank God victory is here", with no passage in play, put 1 Corinthians 15:57 up; so the
+                // screen took only the surest, in the passage in play (owner, 14 Nov 2026). The owner, 12 Dec 2026: "the
+                // beauty of paraphrase is putting the scripture on screen as he's speaking, not after"; when sure,
+                // anywhere. Sure is the cross-encoder at the screen's bar and lead with an offer's cosine, and a phrase
+                // only this verse has (said_rare_phrase): meaning alone put praise talk up ("stand to your feet" as
+                // Psalm 26:12), and a phrase alone names the wrong verse about as often as the right one. Both together
+                // (12 Dec 2026, dev sermons): paraphrase on screen 22 with 2 wrong, both right on reading, against 21
+                // with 10 on the meaning and wording rule. Sure without the phrase is offered at once instead.
+                if rr >= s_rr && margin >= s_margin && top.hit.cos >= t.offer.1 && top.phrase {
+                    return out(Target::Screen, SEND_SCORE);
+                }
+                if rr >= s_rr && margin >= s_margin && top.hit.cos >= t.offer.1 {
+                    return out(Target::Suggestions, OFFER_SCORE);
                 }
                 if sendable && second.is_some_and(|s| affinity(top.hit.verse) >= 2.0 && affinity(s.hit.verse) < 2.0) {
                     return out(Target::Suggestions, SEND_SCORE);

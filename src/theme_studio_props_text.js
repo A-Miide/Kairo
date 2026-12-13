@@ -183,31 +183,12 @@ function afterCanvasFill(bg) {
   up(); renderLayersList(); renderProps(); renderThemeCanvasSizeSelect();
 }
 
-// The gallery behind "Design" — one place for everything a slide can start
-// from: templates (whole slides — the pre-service set and the Announcements
-// pack, every layer editable), the bundled backgrounds, the operator's own
-// picture, or nothing behind the content. In Theme Studio a template starts a
-// new theme and a background fills this theme's canvas (in Full-scale edit,
-// this slide's, and templates aren't offered). From a countdown's "+ Add
-// Slide" every choice adds a slide: a template with the countdown on it, or a
-// background under a blank countdown.
+// The gallery of backgrounds: the bundled ones, the operator's own picture, or nothing behind the content. A background
+// fills the canvas of the theme (or slide) being edited. From a countdown's "+ Add Slide" each choice adds a slide: a
+// background under a blank countdown, or the countdown on its own.
 function openDesignGallery({ addSlideFor = null } = {}) {
-  const pack = window.KairoAnnouncements;
   const current = addSlideFor ? null : (activeLook?.layers.find(l => l.role === 'backdrop') || baseBgLayer());
-  const { group } = openGalleryShell(addSlideFor ? 'Add a slide' : 'Design');
-  if (pack && (addSlideFor || tsMode !== 'item')) {
-    pack.designs().forEach(set => {
-      const grid = group(set.label, addSlideFor ? 'Added with the countdown on it' : 'Starts a new theme from it — every part editable', 'ts-bg-gallery-grid');
-      set.slides.forEach(slide => galleryTile(grid, {
-        name: slide.name,
-        blurb: slide.own ? 'Add your church\'s own details' : 'Ready to use',
-        art: a => paintTemplateTile(a, slide.layers),
-        onPick: () => addSlideFor
-          ? addTimerSlide(addSlideFor, pack.preserviceScene(slide.id))
-          : newThemeFromTemplate(slide),
-      }));
-    });
-  }
+  const { group } = openGalleryShell(addSlideFor ? 'Add a slide' : 'Background');
   const pool = group('Backgrounds', addSlideFor ? 'A blank countdown slide on it' : 'Ship with Kairo — any theme or slide can use them', 'ts-bg-gallery-grid');
   (window.KairoBackgrounds || []).forEach(bg => galleryTile(pool, {
     name: bg.name,
@@ -251,21 +232,6 @@ function openDesignGallery({ addSlideFor = null } = {}) {
 // own width; the themes list's fixed-size thumbnail would sit in a corner).
 function paintTemplateTile(tile, layers) {
   window.KairoService.paintLookLayers(tile, { layers }, {}, { verseText: '', referenceText: '', translatedText: '', timerText: '10:00' });
-}
-// A new theme from a template — its own copy, every layer editable; the
-// template itself is never changed.
-function newThemeFromTemplate(slide) {
-  const look = { id: 'look-' + Date.now(), name: slide.name, layout: 'fullscreen', animation: 'fade', layers: deepClone(slide.layers) };
-  looks.push(look);
-  activeLook = look;
-  activeLayer = null; multiSelectedLayerIds.clear();
-  resetThemeHistory();
-  saveLooks();
-  renderLooksList();
-  renderLayersList();
-  renderThemeCanvasSizeSelect();
-  renderPreview();
-  renderProps();
 }
 // A countdown's blank slide, on one of the bundled backgrounds.
 function blankSceneOn(bg) {
@@ -333,7 +299,7 @@ function renderPPProps(panel, layer) {
   const note = document.createElement('p');
   note.className = 'setting-hint';
   note.textContent = 'Imported from ProPresenter and drawn as it was designed. Move, resize and rotate it here.';
-  panel.appendChild(section('layout', 'Layer', prop('Name', nameInp), note));
+  panel.appendChild(section('layer', 'Layer', prop('Name', nameInp), note));
   renderLayoutProps(panel, layer);
 }
 
@@ -352,7 +318,7 @@ function bindingForName(name) {
   return (NAME_BINDINGS.find(([re]) => re.test(n)) || [])[1] || null;
 }
 function applyNameBinding(layer) {
-  if (tsMode === 'item' || layer.type !== 'text') return false;
+  if (tsMode === 'item' || layer.type !== 'text' || (activeLook && activeLook.groupId === 'grp-monitor')) return false;
   const b = bindingForName(layer.name);
   if (b && layer.binding !== b) { layer.binding = b; layer.boundByName = true; return true; }
   if (!b && layer.boundByName) { layer.binding = 'custom'; delete layer.boundByName; return true; }
@@ -394,9 +360,9 @@ function renderTextProps(panel, layer) {
   const customRow = prop('Text', customInp);
   customRow.style.display = layer.binding === 'custom' ? '' : 'none';
 
-  panel.appendChild(section('layout', 'Layer', ...[
+  panel.appendChild(section('layer', 'Layer', ...[
     prop('Name', nameInp),
-    tsMode !== 'item' && layer.binding === 'custom' && nameBindingPrompt(layer, (name) => {
+    tsMode !== 'item' && layer.binding === 'custom' && !(activeLook && activeLook.groupId === 'grp-monitor') && nameBindingPrompt(layer, (name) => {
       layer.name = name;
       applyNameBinding(layer);
       up(); renderLayersList(); renderProps();
@@ -415,25 +381,23 @@ function renderTextProps(panel, layer) {
       { label: 'Countdown minutes', value: 'timer-m' },
       { label: 'Countdown seconds', value: 'timer-s' },
       { label: 'The verse, translated', value: 'verse_translated' },
-      // A Monitor layout's own things (see MONITOR_SAMPLES).
-      ...(activeLook && activeLook.groupId === 'grp-monitor' ? [
-        { label: 'The next slide', value: 'mon-next' },
-        { label: 'The next slide’s reference', value: 'mon-next-ref' },
-        { label: 'The time of day', value: 'mon-clock' },
-        { label: 'The message from the booth', value: 'mon-message' },
-        // The order of service (the Timer tab's plan): what is running, its countdown, what is next.
-        { label: 'Order of service: NOW or NEXT UP', value: 'svc-now-label' },
-        { label: 'Order of service: the segment running', value: 'svc-now' },
-        { label: 'Order of service: its line (left · ends 7:35 PM)', value: 'svc-now-sub' },
-        { label: 'Order of service: its countdown', value: 'svc-time' },
-        { label: 'Order of service: NEXT and its time', value: 'svc-next-label' },
-        { label: 'Order of service: the next segment', value: 'svc-next' },
-        { label: 'Order of service: when the next one starts', value: 'svc-next-in' },
-        { label: 'Order of service: the ones after', value: 'svc-later' },
-      ] : []),
+      // A Monitor theme's own things (see MONITOR_COMPONENTS).
+      ...(activeLook && activeLook.groupId === 'grp-monitor' ? MONITOR_COMPONENTS.filter(c => !c.base).map(c => ({ label: c.label, value: c.binding })) : []),
       { label: 'Text you type', value: 'custom' },
     ], layer.binding, v => { layer.binding = v; delete layer.boundByName; up(); renderProps(); })),
     customRow,
+    // What a Monitor's clock and next-group parts need beyond the choice itself.
+    layer.binding === 'mon-clock' && prop('Time format', makeSelect([
+      { label: 'Hours and minutes', value: 'hm' }, { label: 'With seconds', value: 'hms' },
+      { label: '24-hour', value: 'h24' }, { label: '24-hour with seconds', value: 'h24s' },
+    ], layer.clockFormat || 'hm', v => { if (v === 'hm') delete layer.clockFormat; else layer.clockFormat = v; up(); })),
+    layer.binding === 'mon-next-group' && prop('Before the name', (() => {
+      const i = document.createElement('input');
+      i.type = 'text'; i.className = 'ts-prop-input'; i.maxLength = 40; i.placeholder = 'Next: ';
+      i.value = layer.prefix || '';
+      i.addEventListener('input', () => { layer.prefix = i.value; up(); });
+      return i;
+    })()),
     // The language a translated verse shows in — the theme's, set on the
     // layer that shows it (a playlist item or the Bible tab can still pick
     // another). A whole-theme setting, so not in a slide's own editor.
@@ -554,20 +518,4 @@ function renderTextProps(panel, layer) {
       numField('Width', layer.outline.width, { min: 1, max: 10, unit: 'px', onChange: v => { layer.outline.width = v ?? 2; up(); } }),
     ]),
   ]));
-
-  // Scroll — continuous horizontal marquee (news-ticker / large-scroll
-  // layers, see the Ticker and Scroll — Fill Screen presets). Independent of
-  // layout: works on the Ticker preset's bottom strip or a free-canvas box
-  // just as well. Its speed is the seconds one full loop takes.
-  if (!layer.scroll) layer.scroll = { enabled: false, speed: 15 };
-  panel.appendChild(effectSection('Scroll', layer.scroll.enabled, v => { layer.scroll.enabled = v; }, [
-    fieldRow([numField('One loop', layer.scroll.speed, { min: 3, max: 60, unit: 's', title: 'Seconds for one full loop — lower is faster', onChange: v => { layer.scroll.speed = v ?? 15; up(); } })], { cols: 2 }),
-  ]));
-
-  // Entrance — the one-time fade + rise older themes used before build-ins
-  // (Animate → Arrives) existed. Shown only on a layer that still has it, so
-  // it can be switched off; new layers use Arrives.
-  if ((layer.entrance || 'none') !== 'none') {
-    panel.appendChild(effectSection('Entrance (fade + rise)', true, v => { layer.entrance = v ? 'fade-up' : 'none'; }, []));
-  }
 }

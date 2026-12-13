@@ -266,10 +266,20 @@ impl Engine {
         // Only for parallel passages, where the New Testament verse repeats the Old (Luke 4:18 and Isaiah 61:1 share half their
         // words). Verses that merely look alike (Habakkuk 2:14 and Colossians 1:9 share a sixth) are not decided by who is named
         // (Shiloh sermon, 26 Nov 2026: Colossians 1:9 went up for Habakkuk 2:14).
+        (self.word_share(a, b) >= PARALLEL_PASSAGE_SHARE).then(|| if na { a } else { b })
+    }
+
+    /// Two verses say the same thing: twins by their shared phrases, or parallel passages by their shared words
+    /// (Matthew 6:33 and Luke 12:31, a gospel saying told twice).
+    pub(crate) fn same_saying(&self, a: VerseId, b: VerseId) -> bool {
+        a != b && (self.k.lexicon.twins(a).iter().any(|t| t.verse == b) || self.word_share(a, b) >= PARALLEL_PASSAGE_SHARE)
+    }
+
+    /// The share of two verses' meaningful words they have in common.
+    fn word_share(&self, a: VerseId, b: VerseId) -> f32 {
         let words = |v: VerseId| -> HashSet<String> { meaningful_words(&self.match_text(v)).into_iter().map(|w| stem_lite(&w)).collect() };
         let (wa, wb) = (words(a), words(b));
-        let shared = wa.intersection(&wb).count() as f32 / wa.union(&wb).count().max(1) as f32;
-        (shared >= PARALLEL_PASSAGE_SHARE).then(|| if na { a } else { b })
+        wa.intersection(&wb).count() as f32 / wa.union(&wb).count().max(1) as f32
     }
 
     /// How strongly the sermon points at this verse's passage (0–3).

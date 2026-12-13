@@ -21,6 +21,11 @@ pub struct Final {
     pub has_ref: bool,
 }
 
+/// An engine that writes no punctuation and seldom ends an utterance never finishes a "sentence": only
+/// the newest words are kept. One had grown to 402 words, and Isaiah 9:8, read 107 s earlier, went up
+/// again at the hand-over (church PC, 6 Dec 2026).
+const SENTENCE_MAX_WORDS: usize = 60;
+
 /// Finished segments grouped into sentences before the slower text searches
 /// run on them: flushed at sentence-ending punctuation, at the end of an
 /// utterance, or after a quiet spell.
@@ -40,6 +45,9 @@ impl SentenceBuffer {
         }
         self.buf.push_str(text);
         self.last_append = now;
+        if let Some(over) = self.buf.split_whitespace().count().checked_sub(SENTENCE_MAX_WORDS).filter(|n| *n > 0) {
+            self.buf = self.buf.split_whitespace().skip(over).collect::<Vec<_>>().join(" ");
+        }
         let t = self.buf.trim_end();
         if t.ends_with(['.', '!', '?']) { self.flush() } else { None }
     }

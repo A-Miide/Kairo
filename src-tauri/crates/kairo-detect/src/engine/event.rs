@@ -75,6 +75,9 @@ pub enum TimerId {
     SentenceBuffer,
     /// A meaning search's words were followed by a pause (meaning.rs).
     ParaphrasePause(u32),
+    /// A meaning search's answer is due: nothing to do but take it (the app and the replays take
+    /// the answers owed before any timer).
+    MeaningAnswer(u32),
 }
 
 /// What the server shows or tells the UI.

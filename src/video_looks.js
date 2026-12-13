@@ -302,7 +302,7 @@
       item('Rename', () => { closeMenu(); renaming = look.id; render(); const i = modal.querySelector('.vd-card-input'); if (i) { i.focus(); i.select(); } });
       item('Update from current', () => { closeMenu(); updateFromCurrent(look.id); });
       item('Duplicate', () => { closeMenu(); duplicate(look.id); });
-      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor));
+      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor), 'is-theme');
       menu.appendChild(el('div', 'vd-lk-sep'));
       item('Delete', () => { closeMenu(); remove(look.id); }, 'is-danger');
       modal.querySelector('.modal-content').appendChild(menu);
@@ -476,12 +476,24 @@
 
       // Theme
       const themeBox = el('div', 'vd-lke-inline');
-      const themeSel = el('select', 'setting-input vd-lke-select'); themeSel.setAttribute('aria-label', 'Theme');
-      const addOpt = (sel, v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
-      addOpt(themeSel, '', 'None: the output keeps its own theme');
-      (ctx.screenThemes ? ctx.screenThemes() : []).forEach(t => addOpt(themeSel, t.id, t.name.replace(/^Screen\s*[—-]\s*/, '')));
-      themeSel.value = look.themeId || '';
-      themeSel.addEventListener('change', () => { look.themeId = themeSel.value || null; changed(); });
+      // The same Theme button as everywhere a theme is chosen (the Bible bar, Settings → Outputs); a plain list where it isn't loaded.
+      const themes = ctx.screenThemes ? ctx.screenThemes() : [];
+      let themeSel;
+      if (typeof buildThemeDropdown === 'function') {
+        themeSel = buildThemeDropdown({
+          value: () => look.themeId || '',
+          onPick: (id) => { look.themeId = id || null; changed(); },
+          defaultLabel: 'None: the output keeps its own theme',
+          pool: () => themes,
+        });
+      } else {
+        themeSel = el('select', 'setting-input vd-lke-select'); themeSel.setAttribute('aria-label', 'Theme');
+        const addOpt = (sel, v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
+        addOpt(themeSel, '', 'None: the output keeps its own theme');
+        themes.forEach(t => addOpt(themeSel, t.id, t.name.replace(/^Screen\s*[—-]\s*/, '')));
+        themeSel.value = look.themeId || '';
+        themeSel.addEventListener('change', () => { look.themeId = themeSel.value || null; changed(); });
+      }
       themeBox.appendChild(themeSel);
       if (ctx.customizeTheme) {
         const studio = el('button', 'vd-mini', 'Theme Studio'); studio.type = 'button';

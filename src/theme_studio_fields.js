@@ -26,19 +26,33 @@ let activePropsTab = 'layout';
 // every render.
 let lastPropsLayerId = null;
 
+// The panel follows what is selected, the same for every editor that uses it (a theme, a slide, a timer): a layer shows
+// its own Position, Style and Animate; nothing, or the Canvas, shows the whole thing — a theme's layout, design and size,
+// or a playlist item's Look / Timer.
+function propsIsDesignSelection() {
+  return !multiSelectedLayerIds.size && (!activeLayer || activeLayer === baseBgLayer());
+}
 function renderProps() {
   const empty = document.getElementById('ts-props-empty');
   const panel = document.getElementById('ts-props-panel');
   const tabs = document.getElementById('ts-props-tabs');
   const itemPane = document.getElementById('ts-props-item-pane');
   if (!panel || !empty) return;
-  // The tabs are always at the top, and nothing sits above them. Editing a
-  // playlist item or a countdown, the first names it (its theme, its timer
-  // and slides); the layer tabs follow.
   const inItem = tsMode === 'item';
-  const itemTab = document.getElementById('ts-props-tab-item');
-  if (itemTab) itemTab.textContent = inItem && tsItemCtx?.item?.type === 'timer' ? 'Timer' : 'Look';
-  if (!inItem && activePropsTab === 'item') activePropsTab = 'layout';
+  if (typeof tsContentMenu !== 'undefined') tsContentMenu.sync();
+  const designState = propsIsDesignSelection();
+  const layerHost = document.getElementById('ts-props-layer');
+  if (layerHost) layerHost.textContent = '';
+  const hideAll = () => {
+    tabs?.classList.add('hidden');
+    itemPane?.classList.add('ts-tab-hidden');
+    empty.style.display = 'none';
+    panel.style.display = 'none';
+    panel.innerHTML = '';
+  };
+
+  // The tabs are always there. With nothing selected (or the Canvas) the first holds the canvas — its size, and a
+  // playlist item's own Look / Timer — and the others say what to do.
   const showTabs = (available) => {
     tabs?.classList.remove('hidden');
     tabs?.querySelectorAll('.ts-tab-btn').forEach(btn => {
@@ -46,54 +60,30 @@ function renderProps() {
       btn.classList.toggle('active', btn.dataset.tab === activePropsTab);
     });
   };
-  const onItemTab = () => {
-    itemPane?.classList.toggle('ts-tab-hidden', activePropsTab !== 'item');
-    return activePropsTab === 'item';
-  };
-
-  // The slide itself — its Canvas selected, or nothing: where the text sits
-  // and how the background keys under Layout, the canvas's fill under Style.
-  // Same panel shape as any other layer's — Layout/Style/Animate, never a
-  // different one (the owner's call, 2026-09-30: "we don't have multiple
-  // sidebars, just the one") — Style gets the Text/Color a text layer would,
-  // greyed out (it isn't one), not just Fill on its own.
-  const canvas = baseBgLayer();
-  // The canvas selected in a slide or timer: the same canvas panel the theme editor has (its size), not a different editor.
-  if (inItem && canvas && activeLayer === canvas && !multiSelectedLayerIds.size) {
-    lastPropsLayerId = activeLayer.id;
-    if (!['item', 'layout'].includes(activePropsTab)) activePropsTab = 'layout';
-    showTabs(['item', 'layout']);
-    empty.style.display = 'none';
-    panel.innerHTML = '';
-    renderCanvasSize(panel);
-    panel.style.display = onItemTab() ? 'none' : 'block';
-    panel.querySelectorAll('[data-tab]').forEach(el => el.classList.toggle('ts-tab-hidden', el.dataset.tab !== activePropsTab));
-    return;
-  }
-  if (!inItem && !multiSelectedLayerIds.size && (!activeLayer || activeLayer === canvas)) {
-    lastPropsLayerId = activeLayer?.id ?? null;
-    activePropsTab = 'layout';
-    showTabs(['layout']);
-    itemPane?.classList.add('ts-tab-hidden');
-    empty.style.display = 'none';
-    panel.innerHTML = '';
+  if (designState) {
+    hideAll();
+    if (lastPropsLayerId !== null) activePropsTab = 'layout';
+    lastPropsLayerId = null;
+    if (activePropsTab === 'item') activePropsTab = 'layout';
     renderSlideLayout(panel);
+    const hint = (tab, text) => {
+      const p = document.createElement('div');
+      p.className = 'ts-props-hint';
+      p.textContent = text;
+      panel.appendChild(section(tab, null, p));
+    };
+    hint('style', 'Select a layer to style it.');
+    hint('animate', 'Select a layer to animate it.');
+    showTabs(['layout', 'style', 'animate']);
+    itemPane?.classList.toggle('ts-tab-hidden', !(inItem && activePropsTab === 'layout'));
     panel.style.display = 'block';
     panel.querySelectorAll('[data-tab]').forEach(el => el.classList.toggle('ts-tab-hidden', el.dataset.tab !== activePropsTab));
     return;
   }
 
-  if (!activeLayer) {
-    lastPropsLayerId = null;
-    if (!['item', 'layout', 'style', 'animate'].includes(activePropsTab)) activePropsTab = 'item';
-    showTabs(['item', 'layout', 'style', 'animate']);
-    const item = onItemTab();
-    empty.style.display = item ? 'none' : 'flex';
-    panel.style.display = 'none';
-    panel.innerHTML = '';
-    return;
-  }
-
+  // A layer is selected: the tabs belong to it, so they follow it.
+  if (activePropsTab === 'item') activePropsTab = 'layout';
+  itemPane?.classList.add('ts-tab-hidden');
   // Multiple layers selected (Shift/Cmd/Ctrl+click — multiSelectedLayerIds) —
   // show the Align toolbar instead of one layer's own props. Per-layer
   // editing (font, color, exact position) still only makes sense one at a
@@ -165,7 +155,7 @@ function renderProps() {
   // anywhere useful nearly every time; and a layer picked while the first
   // tab was showing opens on its own Style. Only fires on an actual NEW
   // selection, not every re-render of the panel for the layer already open.
-  if (activeLayer.id !== lastPropsLayerId && (activeLayer.type === 'text' || activePropsTab === 'item')) activePropsTab = 'style';
+  if (activeLayer.id !== lastPropsLayerId && activeLayer.type === 'text') activePropsTab = 'style';
   lastPropsLayerId = activeLayer.id;
 
   empty.style.display = 'none';
@@ -186,6 +176,8 @@ function renderProps() {
   } else {
     renderTextProps(panel, activeLayer);
   }
+  // The layer's name and what it shows sit under the tabs, not in one of them.
+  if (layerHost) panel.querySelectorAll('[data-tab="layer"]').forEach(s => layerHost.appendChild(s));
   // The canvas fill itself doesn't arrive or move — everything on it can.
   const isCanvasFill = activeLayer.type === 'background' && !activeLayer.pos;
   if (!isCanvasFill) renderAnimateProps(panel, activeLayer);
@@ -195,9 +187,9 @@ function renderProps() {
   if (isCanvasFill) available = available.filter(t => t !== 'animate' && t !== 'layout');
   // …and a tab with nothing in it for this layer isn't offered.
   available = available.filter(t => panel.querySelector(`[data-tab="${t}"]`));
-  if (activePropsTab !== 'item' && !available.includes(activePropsTab)) activePropsTab = available[0];
-  showTabs(inItem ? ['item', ...available] : available);
-  panel.style.display = onItemTab() ? 'none' : 'block';
+  if (!available.includes(activePropsTab)) activePropsTab = available[0];
+  showTabs(available);
+  panel.style.display = 'block';
   // A class, not a direct style write — see the .ts-tab-hidden comment in
   // styles.css for why this has to compose with, not clobber, each
   // section's own enabled/disabled inline display (Shadow/Outline/Scroll).
@@ -555,6 +547,8 @@ function makeFontSelect(current, onChange) {
     btn.style.fontFamily = value || '';
     btn.textContent = (FONTS.find(f => f.value === value)?.label) || value || 'Choose a font…';
   };
+  btn.setAttribute('aria-haspopup', 'listbox');
+  btn.setAttribute('aria-expanded', 'false');
   setBtnLabel(current);
   wrap.appendChild(btn);
 
@@ -562,6 +556,7 @@ function makeFontSelect(current, onChange) {
   function closePanel() {
     panel?.remove();
     panel = null;
+    btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('mousedown', onOutside, true);
   }
   function onOutside(e) {
@@ -571,6 +566,7 @@ function makeFontSelect(current, onChange) {
     if (panel) { closePanel(); return; }
     panel = document.createElement('div');
     panel.className = 'ts-font-picker-panel';
+    btn.setAttribute('aria-expanded', 'true');
     const rect = btn.getBoundingClientRect();
     panel.style.left = rect.left + 'px';
     panel.style.top = (rect.bottom + 4) + 'px';
@@ -601,28 +597,21 @@ function makeFontSelect(current, onChange) {
       if (current && !FONTS.some(f => f.value === current) && (!q || current.toLowerCase().includes(q))) {
         matches.unshift({ label: current, value: current, google: false });
       }
-      matches.slice(0, 300).forEach(f => {
+      // Every font on the device, drawn a screenful at a time: a long list is added to as the end comes into view.
+      const CHUNK = 120;
+      let shown = 0;
+      const addRow = (f) => {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'ts-font-picker-row' + (f.value === current ? ' active' : '');
-        // A decorative/display/script font (most of what a real "fonts I have
-        // way more than these" system list turns up — dafont.com-style
-        // installs) can render its OWN NAME completely illegibly at 14px, and
-        // a symbol/dingbat/braille font (Apple Braille, Wingdings-alikes)
-        // doesn't draw its name as recognizable Latin text at all — neither
-        // is a bug, that's genuinely how the font looks, but a picker that
-        // ONLY shows the styled specimen makes such a row impossible to
-        // identify. Always keep the plain, always-legible label alongside it
-        // (font pickers elsewhere do the same) rather than
-        // relying on the specimen alone to say what this row even is.
-        const label = document.createElement('span');
-        label.className = 'ts-font-picker-row-label';
-        label.textContent = f.label;
+        // Only the specimen: the name drawn in the font itself. The plain name stays as the row's tooltip and
+        // accessible name, for a symbol or display font whose specimen is not legible text.
         const sample = document.createElement('span');
         sample.className = 'ts-font-picker-row-sample';
         sample.style.fontFamily = f.value;
         sample.textContent = f.label;
-        row.appendChild(label);
+        row.title = f.label;
+        row.setAttribute('aria-label', f.label);
         row.appendChild(sample);
         // Fetched on hover, not for the whole list up front — only ever for
         // entries FONTS marked as a Google font; loadSystemFonts' entries
@@ -636,7 +625,10 @@ function makeFontSelect(current, onChange) {
           closePanel();
         });
         list.appendChild(row);
-      });
+      };
+      const more = () => { matches.slice(shown, shown + CHUNK).forEach(addRow); shown = Math.min(matches.length, shown + CHUNK); };
+      more();
+      list.onscroll = () => { if (shown < matches.length && list.scrollTop + list.clientHeight > list.scrollHeight - 200) more(); };
       if (!matches.length) {
         const empty = document.createElement('div');
         empty.className = 'ts-font-picker-empty';

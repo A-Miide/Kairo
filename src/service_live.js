@@ -5,7 +5,7 @@
 // confidence bar, and carries the master auto-follow toggle.
 function renderFollowHud(snap) {
   let el = document.getElementById('lyric-follow-hud');
-  const liveItem = liveSlideKey && service && service.items.find(i => i.id === liveSlideKey.split(':')[0]);
+  const liveItem = liveSlideKey && findItem(liveSlideKey.split(':')[0]);
   const followable = liveItem && ((liveItem.type === 'song' && liveItem.auto) || sermonFollowEligible(liveItem));
   if (!followable) { if (el) el.remove(); return; }
   if (!el) {
@@ -57,6 +57,7 @@ function nextSlideInfo(item, index) {
     text: slide.text || '',
     reference: slide.reference || '',
     label: from.type === 'song' ? (slide.label || '') : '',
+    group: from.title || '',
     image: !!slide.image,
   };
 }
@@ -74,6 +75,7 @@ async function slideSendBody(item, index) {
     verse: {
       reference: slide.reference || '',
       label: item.type === 'song' ? (slide.label || '') : '',
+      group: item.title || '',   // what a Monitor theme's group name shows
       text: shownText(slide),
       nlt_text: slide.text || '',
       translatedText,
@@ -233,6 +235,9 @@ function cycleSectionLabel() {
 function clearLive({ keepFollower = false } = {}) {
   if (!liveSlideKey) return;
   liveSlideKey = null;
+  // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.
+  const followedItem = follower && findItem(followItemId);
+  if (followedItem && followedItem.type === 'slides') keepFollower = true;
   if (keepFollower && follower) renderFollowHud(follower.snapshot());
   else if (follower) stopFollower(); // already calls renderFollowHud(null) internally
   else renderFollowHud(null);
@@ -283,7 +288,7 @@ function advanceLiveSlide(delta, { direct = false } = {}) {
   const sep = baseKey.lastIndexOf(':');
   const itemId = baseKey.slice(0, sep);
   const idx = parseInt(baseKey.slice(sep + 1), 10);
-  const item = service.items.find(i => i.id === itemId);
+  const item = findItem(itemId);
   if (!item) return;
   const slides = slidesFor(item);
   if (!slides.length) return;

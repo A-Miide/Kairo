@@ -1,0 +1,619 @@
+{
+ "videoId": "XytSMvo4Kak",
+ "title": "Shiloh 2026 day 5 (1:20:00-3:00:00)",
+ "transcript": "",
+ "groundTruth": [
+  {
+   "book": "Ephesians",
+   "chapter": 3,
+   "verse": 20,
+   "kind": "quote",
+   "startMs": 57720,
+   "endMs": 68400,
+   "addedBy": "read against the transcript (2026-12-12): \"Him that is able to do far more abundantly\""
+  },
+  {
+   "book": "John",
+   "chapter": 7,
+   "verse": 37,
+   "kind": "quote",
+   "startMs": 147360,
+   "endMs": 155760,
+   "addedBy": "read against the transcript (2026-12-12): \"Jesus Christ saying, if any man thirst\""
+  },
+  {
+   "book": "John",
+   "chapter": 7,
+   "verse": 38,
+   "kind": "paraphrase",
+   "startMs": 236400,
+   "endMs": 245280,
+   "addedBy": "read against the transcript (2026-12-12): \"He that believes as he comes out\""
+  },
+  {
+   "book": "Numbers",
+   "chapter": 11,
+   "verse": 17,
+   "kind": "paraphrase",
+   "startMs": 390360,
+   "endMs": 401640,
+   "addedBy": "read against the transcript (2026-12-12): \"take also upon Moses\""
+  },
+  {
+   "book": "Jeremiah",
+   "chapter": 17,
+   "verse": 9,
+   "kind": "paraphrase",
+   "startMs": 537120,
+   "endMs": 542760,
+   "addedBy": "read against the transcript (2026-12-12): \"The heart of man is deep and desperately wicked\""
+  },
+  {
+   "book": "Jeremiah",
+   "chapter": 17,
+   "verse": 10,
+   "kind": "paraphrase",
+   "startMs": 542760,
+   "endMs": 555120,
+   "addedBy": "read against the transcript (2026-12-12): \"I, the Lord inside the heart and I try the rains\""
+  },
+  {
+   "book": "1 Kings",
+   "chapter": 11,
+   "verse": 9,
+   "kind": "paraphrase",
+   "startMs": 709680,
+   "endMs": 713040,
+   "addedBy": "read against the transcript (2026-12-12): \"it I appear to you twice on this matter\""
+  },
+  {
+   "book": "John",
+   "chapter": 12,
+   "verse": 24,
+   "kind": "quote",
+   "startMs": 906360,
+   "endMs": 939960,
+   "addedBy": "read against the transcript (2026-12-12): \"Except a grain of wheat fall to the ground\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 1,
+   "verse": 8,
+   "kind": "paraphrase",
+   "startMs": 1008840,
+   "endMs": 1014480,
+   "addedBy": "read against the transcript (2026-12-12): \"You shall receive power and you shall be My witnesses\""
+  },
+  {
+   "book": "Isaiah",
+   "chapter": 43,
+   "verse": 21,
+   "kind": "paraphrase",
+   "startMs": 1090680,
+   "endMs": 1099680,
+   "addedBy": "read against the transcript (2026-12-12): \"This people are for my for myself they shall show forth\""
+  },
+  {
+   "book": "2 Peter",
+   "chapter": 1,
+   "verse": 3,
+   "kind": "paraphrase",
+   "startMs": 1111440,
+   "endMs": 1120920,
+   "addedBy": "read against the transcript (2026-12-12): \"all things that mean for life and goliness\""
+  },
+  {
+   "book": "Psalms",
+   "chapter": 89,
+   "verse": 20,
+   "kind": "paraphrase",
+   "startMs": 1194240,
+   "endMs": 1197120,
+   "addedBy": "read against the transcript (2026-12-12): \"found David my servant.\""
+  },
+  {
+   "book": "2 Chronicles",
+   "chapter": 16,
+   "verse": 9,
+   "kind": "paraphrase",
+   "startMs": 1202160,
+   "endMs": 1206000,
+   "addedBy": "read against the transcript (2026-12-12): \"His eyes run to and fro in all the\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 13,
+   "verse": 22,
+   "kind": "paraphrase",
+   "startMs": 1255920,
+   "endMs": 1267680,
+   "addedBy": "read against the transcript (2026-12-12): \"He liked I have found David a matter of my own heart\""
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 2,
+   "verse": 9,
+   "kind": "paraphrase",
+   "startMs": 1333800,
+   "endMs": 1341600,
+   "addedBy": "read against the transcript (2026-12-12): \"Eyes have not seen. No, yes, not what God has in store\""
+  },
+  {
+   "book": "John",
+   "chapter": 8,
+   "verse": 32,
+   "kind": "paraphrase",
+   "startMs": 1437360,
+   "endMs": 1441320,
+   "addedBy": "read against the transcript (2026-12-12): \"you shall know the truth\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 12,
+   "verse": 3,
+   "kind": "quote",
+   "startMs": 1502400,
+   "endMs": 1506840,
+   "addedBy": "read against the transcript (2026-12-12): \"They that be wise shall shine\""
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 12,
+   "verse": 31,
+   "kind": "paraphrase",
+   "startMs": 1571760,
+   "endMs": 1591920,
+   "addedBy": "read against the transcript (2026-12-12): \"the more excellent way is charity\""
+  },
+  {
+   "book": "John",
+   "chapter": 11,
+   "verse": 43,
+   "kind": "paraphrase",
+   "startMs": 1750560,
+   "endMs": 1754400,
+   "addedBy": "read against the transcript (2026-12-12): \"Lazarus come forth\""
+  },
+  {
+   "book": "Psalms",
+   "chapter": 89,
+   "verse": 20,
+   "kind": "quote",
+   "startMs": 1969560,
+   "endMs": 1986360,
+   "addedBy": "read against the transcript (2026-12-12): \"I have found David my servant with my holy oil have anointed him\""
+  },
+  {
+   "book": "John",
+   "chapter": 10,
+   "verse": 17,
+   "kind": "paraphrase",
+   "startMs": 2045160,
+   "endMs": 2054640,
+   "addedBy": "read against the transcript (2026-12-12): \"when it was my father loved me because I laid on my life\""
+  },
+  {
+   "book": "2 Chronicles",
+   "chapter": 16,
+   "verse": 9,
+   "kind": "quote",
+   "startMs": 2086080,
+   "endMs": 2094480,
+   "addedBy": "read against the transcript (2026-12-12): \"The eyes of the Lord running to and fro in all the earth\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 6,
+   "verse": 3,
+   "kind": "quote",
+   "startMs": 2174520,
+   "endMs": 2193600,
+   "addedBy": "read against the transcript (2026-12-12): \"Because an excellent spirit was in him\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 6,
+   "verse": 4,
+   "kind": "paraphrase",
+   "startMs": 2174520,
+   "endMs": 2193600,
+   "addedBy": "read against the transcript (2026-12-12): \"They thought of the way to nag him\""
+  },
+  {
+   "book": "Genesis",
+   "chapter": 18,
+   "verse": 17,
+   "kind": "paraphrase",
+   "startMs": 2348760,
+   "endMs": 2357160,
+   "addedBy": "read against the transcript (2026-12-12): \"will I do something and not reveal it to my friend Abraham\""
+  },
+  {
+   "book": "John",
+   "chapter": 14,
+   "verse": 21,
+   "kind": "paraphrase",
+   "startMs": 2389080,
+   "endMs": 2394720,
+   "addedBy": "read against the transcript (2026-12-12): \"Who that loves me will love my father\""
+  },
+  {
+   "book": "2 Timothy",
+   "chapter": 3,
+   "verse": 16,
+   "kind": "paraphrase",
+   "startMs": 2802360,
+   "endMs": 2808000,
+   "addedBy": "read against the transcript (2026-12-12): \"His word is designed to reprove, to correct and to instruct\""
+  },
+  {
+   "book": "Psalms",
+   "chapter": 112,
+   "verse": 1,
+   "kind": "quote",
+   "startMs": 2850600,
+   "endMs": 2856720,
+   "addedBy": "read against the transcript (2026-12-12): \"blessed is the man that feared the Lord that delights\""
+  },
+  {
+   "book": "Psalms",
+   "chapter": 112,
+   "verse": 2,
+   "kind": "quote",
+   "startMs": 2856720,
+   "endMs": 2864040,
+   "addedBy": "read against the transcript (2026-12-12): \"upon the earth, the generation of the upright shall be blessed\""
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 10,
+   "verse": 6,
+   "kind": "paraphrase",
+   "startMs": 2907720,
+   "endMs": 2920560,
+   "addedBy": "read against the transcript (2026-12-12): \"will avenge all disobedience\""
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 11,
+   "verse": 8,
+   "kind": "paraphrase",
+   "startMs": 2965320,
+   "endMs": 2974920,
+   "addedBy": "read against the transcript (2026-12-12): \"he left his house without a a definition\""
+  },
+  {
+   "book": "Genesis",
+   "chapter": 22,
+   "verse": 2,
+   "kind": "paraphrase",
+   "startMs": 3378600,
+   "endMs": 3381480,
+   "addedBy": "read against the transcript (2026-12-12): \"your only begotten son Isaac\""
+  },
+  {
+   "book": "Galatians",
+   "chapter": 1,
+   "verse": 16,
+   "kind": "paraphrase",
+   "startMs": 3448080,
+   "endMs": 3454800,
+   "addedBy": "read against the transcript (2026-12-12): \"immediately arose and I compound no with flesh and blood\""
+  },
+  {
+   "book": "Genesis",
+   "chapter": 26,
+   "verse": 2,
+   "kind": "quote",
+   "startMs": 3514800,
+   "endMs": 3518760,
+   "addedBy": "read against the transcript (2026-12-12): \"thou shalt not go down to Egypt\""
+  },
+  {
+   "book": "Genesis",
+   "chapter": 26,
+   "verse": 12,
+   "kind": "paraphrase",
+   "startMs": 3518760,
+   "endMs": 3533280,
+   "addedBy": "read against the transcript (2026-12-12): \"Isaac saw them that land in that year and reap in the same year\""
+  },
+  {
+   "book": "Isaiah",
+   "chapter": 1,
+   "verse": 19,
+   "kind": "quote",
+   "startMs": 3608280,
+   "endMs": 3624600,
+   "addedBy": "read against the transcript (2026-12-12): \"if you be willing and obedient you will eat\""
+  },
+  {
+   "book": "Romans",
+   "chapter": 14,
+   "verse": 23,
+   "kind": "quote",
+   "startMs": 3763560,
+   "endMs": 3769680,
+   "addedBy": "read against the transcript (2026-12-12): \"for whatever thing is not of faith is sin\""
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "verse": 33,
+   "kind": "paraphrase",
+   "startMs": 3817800,
+   "endMs": 3834120,
+   "addedBy": "read against the transcript (2026-12-12): \"if you will seek first my kingdom\""
+  },
+  {
+   "book": "Matthew",
+   "chapter": 10,
+   "verse": 27,
+   "kind": "paraphrase",
+   "startMs": 3946680,
+   "endMs": 3953400,
+   "addedBy": "read against the transcript (2026-12-12): \"whatever I show in secret shout on the house top\""
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 2,
+   "verse": 2,
+   "kind": "quote",
+   "startMs": 4049760,
+   "endMs": 4062600,
+   "addedBy": "read against the transcript (2026-12-12): \"and the spirit entered into me when he spake unto me\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 3,
+   "verse": 16,
+   "kind": "paraphrase",
+   "startMs": 4062600,
+   "endMs": 4067640,
+   "addedBy": "read against the transcript (2026-12-12): \"Because through faith in his name this man stood up\""
+  },
+  {
+   "book": "Romans",
+   "chapter": 10,
+   "verse": 17,
+   "kind": "quote",
+   "startMs": 4067640,
+   "endMs": 4089480,
+   "addedBy": "read against the transcript (2026-12-12): \"Faith comes by hearing and hearing from God\""
+  },
+  {
+   "book": "John",
+   "chapter": 6,
+   "verse": 63,
+   "kind": "paraphrase",
+   "startMs": 4111320,
+   "endMs": 4121400,
+   "addedBy": "read against the transcript (2026-12-12): \"The word I've spoken to you, they are spirit\""
+  },
+  {
+   "book": "Mark",
+   "chapter": 9,
+   "verse": 23,
+   "kind": "paraphrase",
+   "startMs": 4146120,
+   "endMs": 4161240,
+   "addedBy": "read against the transcript (2026-12-12): \"All things are possible to end unbeliever\""
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 11,
+   "verse": 33,
+   "kind": "paraphrase",
+   "startMs": 4168440,
+   "endMs": 4175760,
+   "addedBy": "read against the transcript (2026-12-12): \"Heroes of faith listed in scriptures subdued nations\""
+  },
+  {
+   "book": "2 Kings",
+   "chapter": 2,
+   "verse": 10,
+   "kind": "paraphrase",
+   "startMs": 4257000,
+   "endMs": 4268760,
+   "addedBy": "read against the transcript (2026-12-12): \"You have asked a hard thing\""
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 6,
+   "verse": 10,
+   "kind": "quote",
+   "startMs": 4328160,
+   "endMs": 4338840,
+   "addedBy": "read against the transcript (2026-12-12): \"Finally, my brethren, be strong in the Lord\""
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 6,
+   "verse": 11,
+   "kind": "quote",
+   "startMs": 4352280,
+   "endMs": 4359480,
+   "addedBy": "read against the transcript (2026-12-12): \"Put on the whole armor of God\""
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 11,
+   "verse": 34,
+   "kind": "quote",
+   "startMs": 4386360,
+   "endMs": 4390920,
+   "addedBy": "read against the transcript (2026-12-12): \"They turned the armies of the aliens to flight\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 3,
+   "verse": 28,
+   "kind": "paraphrase",
+   "startMs": 4454160,
+   "endMs": 4464840,
+   "addedBy": "read against the transcript (2026-12-12): \"God deliver them because they trusted in their God\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 3,
+   "verse": 27,
+   "kind": "paraphrase",
+   "startMs": 4472640,
+   "endMs": 4477080,
+   "addedBy": "read against the transcript (2026-12-12): \"There was no smell of fire on them\""
+  },
+  {
+   "book": "Philippians",
+   "chapter": 4,
+   "verse": 13,
+   "kind": "quote",
+   "startMs": 4580160,
+   "endMs": 4586880,
+   "addedBy": "read against the transcript (2026-12-12): \"I can do all things through Christ\""
+  },
+  {
+   "book": "Matthew",
+   "chapter": 8,
+   "verse": 26,
+   "kind": "quote",
+   "startMs": 4621560,
+   "endMs": 4627800,
+   "addedBy": "read against the transcript (2026-12-12): \"It allays all fear. Why are ye so fearful\""
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "verse": 15,
+   "kind": "paraphrase",
+   "startMs": 4659120,
+   "endMs": 4664760,
+   "addedBy": "read against the transcript (2026-12-12): \"The Spirit of fear is the spirit of bondage\""
+  },
+  {
+   "book": "Proverbs",
+   "chapter": 29,
+   "verse": 25,
+   "kind": "quote",
+   "startMs": 4664760,
+   "endMs": 4670280,
+   "addedBy": "read against the transcript (2026-12-12): \"The fear of a man brings him into a snare\""
+  },
+  {
+   "book": "Daniel",
+   "chapter": 6,
+   "verse": 23,
+   "kind": "paraphrase",
+   "startMs": 4903800,
+   "endMs": 4912800,
+   "addedBy": "read against the transcript (2026-12-12): \"came out unscratched because he believed in his God\""
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 4,
+   "verse": 3,
+   "kind": "paraphrase",
+   "startMs": 5083080,
+   "endMs": 5088120,
+   "addedBy": "read against the transcript (2026-12-12): \"They that believe to enter into rest\""
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 4,
+   "verse": 10,
+   "kind": "paraphrase",
+   "startMs": 5088120,
+   "endMs": 5090880,
+   "addedBy": "read against the transcript (2026-12-12): \"and cease from their own works\""
+  },
+  {
+   "book": "Exodus",
+   "chapter": 14,
+   "verse": 14,
+   "kind": "paraphrase",
+   "startMs": 5107080,
+   "endMs": 5115000,
+   "addedBy": "read against the transcript (2026-12-12): \"and the law will fight for you as you hold your peace\""
+  },
+  {
+   "book": "Mark",
+   "chapter": 4,
+   "verse": 38,
+   "kind": "paraphrase",
+   "startMs": 5133480,
+   "endMs": 5143560,
+   "addedBy": "read against the transcript (2026-12-12): \"Jesus was fast asleep on a pillow\""
+  },
+  {
+   "book": "Mark",
+   "chapter": 4,
+   "verse": 39,
+   "kind": "quote",
+   "startMs": 5146320,
+   "endMs": 5150280,
+   "addedBy": "read against the transcript (2026-12-12): \"Master, peace be still\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 3,
+   "verse": 6,
+   "kind": "quote",
+   "startMs": 5341800,
+   "endMs": 5349720,
+   "addedBy": "read against the transcript (2026-12-12): \"Peter said such as I have give eye unto you\""
+  },
+  {
+   "book": "John",
+   "chapter": 14,
+   "verse": 12,
+   "kind": "quote",
+   "startMs": 5458320,
+   "endMs": 5466120,
+   "addedBy": "read against the transcript (2026-12-12): \"if anyone believes in me the works that I do shall ye do also\""
+  },
+  {
+   "book": "Exodus",
+   "chapter": 13,
+   "verse": 21,
+   "kind": "paraphrase",
+   "startMs": 5538960,
+   "endMs": 5549640,
+   "addedBy": "read against the transcript (2026-12-12): \"a cloud goes before them and behind them a fire\""
+  },
+  {
+   "book": "Mark",
+   "chapter": 9,
+   "verse": 23,
+   "kind": "quote",
+   "startMs": 5559120,
+   "endMs": 5570880,
+   "addedBy": "read against the transcript (2026-12-12): \"if thou can believe aught is supposed to believeth\""
+  },
+  {
+   "book": "Romans",
+   "chapter": 6,
+   "verse": 23,
+   "kind": "quote",
+   "startMs": 5705400,
+   "endMs": 5717640,
+   "addedBy": "read against the transcript (2026-12-12): \"The wages of sin is death\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 2,
+   "verse": 38,
+   "kind": "paraphrase",
+   "startMs": 5839800,
+   "endMs": 5842560,
+   "addedBy": "read against the transcript (2026-12-12): \"Repent\""
+  },
+  {
+   "book": "Acts",
+   "chapter": 3,
+   "verse": 19,
+   "kind": "paraphrase",
+   "startMs": 5848200,
+   "endMs": 5856600,
+   "addedBy": "read against the transcript (2026-12-12): \"and a time of refresh will come from the Lord\""
+  }
+ ]
+}

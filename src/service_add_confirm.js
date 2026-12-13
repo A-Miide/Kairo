@@ -135,7 +135,7 @@ function openAddConfirm(item, opts = {}) {
       }
       // `playlistId`: the playlist chosen before the step opened (the cloud folder's Add to).
       const preset = !acNewPlaylistName && playlists.some(p => p.id === opts.playlistId) ? opts.playlistId : null;
-      playlists.forEach(p => {
+      playlists.filter(p => !p.hidden).forEach(p => {
         const o = document.createElement('option');
         o.value = p.id; o.textContent = p.name;
         if (!acNewPlaylistName && p.id === (preset || activePlaylistId)) o.selected = true;
@@ -238,17 +238,22 @@ function renderSermonLayouts(outline) {
   const styleGroup = document.createElement('div');
   styleGroup.className = 'ac-choice ac-style-group';
   styleGroup.append(Object.assign(document.createElement('span'), { className: 'ac-choice-label', textContent: 'Style' }), styleSlot);
+  const photoSlot = document.createElement('div');
+  const photoGroup = document.createElement('div');
+  photoGroup.className = 'ac-choice';
+  photoGroup.append(Object.assign(document.createElement('span'), { className: 'ac-choice-label', textContent: 'Opening and closing photo' }), photoSlot);
   const row = document.createElement('div');
   row.className = 'ac-colours';
   row.append(styleGroup, colourGroup);
-  host.append(row);
+  host.append(row, photoGroup);
 
   // The Style button for the current choices; Apply in its pop-out updates it in place.
   const draw = () => {
     if (!acDraft) return;
     const kit = S.withColors(S.kitById(acDraft.kit), acDraft.colors);
     inputs.forEach(([key, inp]) => { inp.value = kit[key]; inp.parentElement.style.background = kit[key]; });
-    const state = { outline, kit: acDraft.kit, colors: acDraft.colors, layout: acDraft.layout, style: acDraft.style };
+    const state = { outline, kit: acDraft.kit, colors: acDraft.colors, layout: acDraft.layout, style: acDraft.style, photo: acDraft.photo };
+    photoSlot.replaceChildren(S.photoField(acDraft.photo, (ph) => { acDraft.photo = ph; draw(); }));
     // The same button is given the new choices, so it is drawn once.
     if (styleSlot.firstElementChild?.update) { styleSlot.firstElementChild.update(state); return; }
     styleSlot.replaceChildren(S.styleButton(state,

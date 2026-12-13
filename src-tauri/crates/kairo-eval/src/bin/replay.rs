@@ -277,6 +277,17 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
         } else {
             !missed.iter().any(|m| std::ptr::eq(*m, g))
         };
+        // A paraphrase's delay: from when it was said to its first offer or send.
+        if g.paraphrase {
+            let first = decisions.iter().filter(|d| g.keys.contains(&d.verses[0]) && d.at_ms >= g.at_ms && d.at_ms - g.at_ms <= MATCH_WINDOW_MS).min_by_key(|d| d.at_ms);
+            if let Some(d) = first {
+                s.delays.entry("paraphrase-shown".into()).or_default().push(d.at_ms - g.at_ms);
+            }
+            // `PARA_LOG=1`: each paraphrase in the key, and when it was first offered or sent.
+            if std::env::var("PARA_LOG").is_ok() {
+                println!("    para {:>6.1}m {:<22} {}", g.at_ms as f64 / 60_000.0, label(k, g.keys[0]), first.map_or("not shown".into(), |d| format!("{:+.1}s {:?} {}", (d.at_ms - g.at_ms) as f64 / 1000.0, d.target, d.method)));
+            }
+        }
         if found {
             o.found += 1;
         } else if up_when(g.at_ms).is_some_and(|d| g.keys.contains(&d.verses[0])) {
@@ -711,6 +722,23 @@ fn main() {
                 let on = decisions.iter().filter(|d| d.target == Target::Screen).count();
                 let node_on = node.iter().filter(|d| d.target == Target::Screen).count();
                 println!("{name:<34} {on:>6} sent (no ground truth)              {node_on:>6} sent   ({secs:.2}s)");
+                // `DECISIONS=1`: every send and offer, with the words heard just before it (a recording with no answer key).
+                if std::env::var("DECISIONS").is_ok() {
+                    let inputs = golden["inputs"].as_array().cloned().unwrap_or_default();
+                    for d in &decisions {
+                        let heard = inputs.iter().rev().find(|x| x["audioMs"].as_i64().is_some_and(|t| t <= d.at_ms)).and_then(|x| x["text"].as_str()).unwrap_or("");
+                        let tail: Vec<&str> = heard.split_whitespace().collect();
+                        println!(
+                            "    {:>5.1}m {:<11} {:<15} {:.2} {:<24} «{}»",
+                            d.at_ms as f64 / 60_000.0,
+                            format!("{:?}", d.target),
+                            d.method,
+                            d.score,
+                            d.verses.iter().map(|v| label(&k, *v)).collect::<Vec<_>>().join(", "),
+                            tail[tail.len().saturating_sub(25)..].join(" ")
+                        );
+                    }
+                }
             }
         }
 

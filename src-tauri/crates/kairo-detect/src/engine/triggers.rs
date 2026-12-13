@@ -59,6 +59,8 @@ const ON_SCREEN_CONTEXT_MS: u64 = 600_000;
 
 static NEXT: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(next verse|following verse|verse after (that|this|it))\b"));
 static BACK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(previous verse|verse before|preceding verse)\b"));
+/// A verse spoken of, not called: "this is similar to the previous verse" (church PC, 6 Dec 2026).
+static COMPARED_WITH: LazyLock<regex::Regex> = LazyLock::new(|| re(r"\b(similar to|same as|just like|much like|compared (?:to|with))\W+(?:(?:the|that|this)\W+)?(previous verse|verse before|preceding verse|next verse|following verse|verse after)\b"));
 /// A preacher taking back the number just said: "Romans 8:28, sorry, verse 31".
 pub(crate) static CORRECTION_WORD: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)\b(sorry|i mean|i meant|rather|correction|pardon me|excuse me|my mistake)\b[\s,.;:!-]*"));
 static VERSE_OR_CHAPTER_NEXT: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)^(verses?|chapter)\b"));
@@ -91,6 +93,12 @@ impl Engine {
         let tail = localize(&tail[tail.len().saturating_sub(8)..].join(" "), self.cfg.lang).to_lowercase();
         let back = BACK.is_match(&tail);
         if !back && !NEXT.is_match(&tail) {
+            return;
+        }
+        // The comparing words may have come in the stretch of speech before this one.
+        let said = localize(&self.t.words.within(now, super::decide::NEWEST_SPEECH_MS), self.cfg.lang).to_lowercase();
+        let called = BACK.find_iter(&said).chain(NEXT.find_iter(&said)).map(|m| m.end()).max();
+        if called.is_some() && COMPARED_WITH.find_iter(&said).last().map(|m| m.end()) == called {
             return;
         }
         if now.saturating_sub(self.throttle.next_verse_at) < NEXT_VERSE_COOLDOWN_MS {
@@ -334,6 +342,11 @@ impl Engine {
         }
         let count = self.k.shape.verses(p.book, p.chapter as u32)? as i64;
         let from = at + chapter.consumed;
+        // "Psalm one of um, one…": the chapter said again, not its verse (church PC, 6 Dec 2026).
+        let mut after = words[from..].iter().filter(|w| !matches!(**w, "um" | "uh" | ""));
+        if after.next() == Some(&"of") && after.next().and_then(|w| consume_number(&[w], 0, None)).is_some_and(|n| n.value == chapter.value) {
+            return None;
+        }
         for i in from..words.len().min(from + NEXT_NUMBER_WITHIN_WORDS) {
             let w = words[i];
             if matches!(w, "verse" | "verses" | "chapter" | "chapters") || self.k.books.alias(w).is_some() {
