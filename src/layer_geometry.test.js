@@ -13,6 +13,8 @@ const vm = require('node:vm');
 const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'layer_geometry.js'), 'utf8'), sandbox);
 const { imageFillCss, withFillOverride } = sandbox.window;
+const { hasRoleLines, rolesHtml } = sandbox;
+const { scaleLayerToCanvas } = sandbox.window;
 
 test('a picture fill covers the box, over its loading colour', () => {
   const css = imageFillCss({ fill: 'image', src: 'backgrounds/midnight.jpg', color: '#1a2154' });
@@ -104,4 +106,49 @@ test('the layer\'s opacity reaches the glows as well as the stops', () => {
   const css = gradientCss({ gradientStops: [{ pos: 0, color: '#000000' }, { pos: 100, color: '#ffffff' }], gradientGlows: [{ x: 50, y: 50, rx: 10, ry: 10, color: '#ff0000' }] }, c => `${c}80`);
   assert.match(css, /#ff000080 0%, transparent 100%/);
   assert.match(css, /#00000080 0%, #ffffff80 100%/);
+});
+
+const ROLES = { caller: '#ffffff', responder: '#f2c46d', both: '#9fd3b6' };
+
+test('call-and-response lines are found by their speaker, any common name for it', () => {
+  assert.equal(hasRoleLines('Leader: The Lord be with you.\nPeople: And also with you.', ROLES), true);
+  assert.equal(hasRoleLines('Minister: Lift up your hearts.\nCongregation: We lift them up.', ROLES), true);
+  assert.equal(hasRoleLines('Praise God, from whom all blessings flow;', ROLES), false);
+  assert.equal(hasRoleLines('Note: this is not a speaker', ROLES), false);
+  assert.equal(hasRoleLines('Leader: hello', null), false);   // a layer with no role colours draws text as it is
+});
+
+test('each voice is drawn in its colour with its name above, and an unlabelled line stays with the part above it', () => {
+  const html = rolesHtml('Leader: Praise God\nPeople: 2026 is my year\nof open doors\nAll: Amen', ROLES);
+  assert.match(html, /color:#ffffff[^>]*><span class="kairo-role-tag"[^>]*>Leader<\/span>Praise God</);
+  assert.match(html, /color:#f2c46d[^>]*>.*People<\/span>2026 is my year<br>of open doors</);
+  assert.match(html, /color:#9fd3b6;font-weight:800;/);
+  assert.equal((html.match(/kairo-role kairo-role-/g) || []).length, 3);
+});
+
+test('the words are escaped, never read as markup', () => {
+  assert.doesNotMatch(rolesHtml('Leader: <b>x</b>', ROLES), /<b>/);
+});
+
+test('changing the canvas scales a layer by one factor and keeps it centred', () => {
+  const text = { pos: { x: 260, y: 200, w: 1400, h: 790 }, font: { size: 60, letterSpacing: 4 }, shadow: { blur: 8, y: 2 }, outline: { width: 2 } };
+  const square = scaleLayerToCanvas(text, { w: 1920, h: 1080 }, { w: 1080, h: 1080 });
+  // f = 1080/1920: a 1400-wide box is 787.5 px of a 1080-wide canvas, 1920/1080 of that in design units = 1400
+  assert.equal(square.pos.w, 1400);
+  assert.equal(square.pos.h, 444);   // 790 × 0.5625, on a canvas still 1080 high
+  assert.equal(square.pos.x, 260);   // its centre was the middle of the canvas, and still is
+  assert.equal(square.font.size, 33.8);
+  assert.equal(text.font.size, 60, 'the layer given is not changed');
+});
+
+test('a layer that fills the old canvas fills the new one', () => {
+  const bg = { pos: { x: 0, y: 0, w: 1920, h: 1080 } };
+  assert.equal(JSON.stringify(scaleLayerToCanvas(bg, { w: 1920, h: 1080 }, { w: 1080, h: 1920 }).pos), JSON.stringify({ x: 0, y: 0, w: 1920, h: 1080 }));
+});
+
+test('the same canvas leaves a layer as it was', () => {
+  const l = { pos: { x: 100, y: 120, w: 800, h: 300 }, font: { size: 48, letterSpacing: 0 } };
+  const same = scaleLayerToCanvas(l, { w: 1920, h: 1080 }, { w: 1920, h: 1080 });
+  assert.equal(JSON.stringify(same.pos), JSON.stringify(l.pos));
+  assert.equal(same.font.size, 48);
 });

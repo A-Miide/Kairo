@@ -157,13 +157,6 @@ function renderAnimateProps(panel, layer) {
   const M = window.KairoMotion;
   if (!M) return;
 
-  // Preview — replays the whole slide's Arrives, every layer in turn, same
-  // as a real transition onto it; not just this one layer's (was "Play", a
-  // bare icon lost in the tool bar under the canvas — one clearly-named
-  // button here instead, where the animation settings actually are).
-  const preview = fieldBtn('▶  Preview', () => tsPlayAnimations(), 'Replay this slide\'s animations, every layer in turn');
-  panel.appendChild(section('animate', null, fieldRow([preview])));
-
   const b = M.normalizeBuild(layer.build);
   const isText = layer.type === 'text';
   const builds = M.BUILDS.filter(x => !x.text || isText).map(x => ({ label: x.label, value: x.id }));
@@ -191,31 +184,48 @@ function renderAnimateProps(panel, layer) {
   const isPicture = layer.type === 'image' || layer.type === 'image-cycle';
   const motions = M.IDLES.map(x => ({ label: x.label, value: x.id }));
   if (isPicture) motions.splice(1, 0, { label: 'Slow zoom', value: 'kenburns' });
-  const current = isPicture && layer.motion === 'kenburns' ? 'kenburns' : m.type;
+  // A text layer can also scroll across its box like a news ticker (the Ticker and Scroll — Fill Screen presets use it,
+  // and it works on a free-canvas box just as well). It is one of the motions, not a switch of its own: choosing it
+  // turns the others off, and its speed is the seconds one full loop takes.
+  if (isText) motions.push({ label: 'Scroll', value: 'scroll' });
+  const scrolling = isText && !!layer.scroll?.enabled;
+  const current = scrolling ? 'scroll' : (isPicture && layer.motion === 'kenburns' ? 'kenburns' : m.type);
   const moving = [fieldRow([makeSelect(motions, current, v => {
+    if (isText) layer.scroll = { enabled: v === 'scroll', speed: layer.scroll?.speed || 15 };
     if (isPicture) layer.motion = v === 'kenburns' ? 'kenburns' : 'none';
-    setIdle({ type: v === 'kenburns' ? 'none' : v });
+    setIdle({ type: v === 'kenburns' || v === 'scroll' ? 'none' : v });
     renderProps();
   })])];
-  if (current !== 'none' && current !== 'kenburns') moving.push(fieldRow([
+  if (current === 'scroll') moving.push(fieldRow([
+    numField('One loop', layer.scroll.speed, { min: 3, max: 60, unit: 's', title: 'Seconds for one full loop — lower is faster', onChange: v => { layer.scroll.speed = v ?? 15; up(); } }),
+  ], { cols: 2 }));
+  else if (current !== 'none' && current !== 'kenburns') moving.push(fieldRow([
     numField('Amount', m.amount, { min: 1, max: 100, unit: '%', onChange: v => setIdle({ amount: v ?? 20 }) }),
     numField('Speed', m.speed, { min: 0.1, max: 3, step: 0.05, unit: '×', onChange: v => setIdle({ speed: v ?? 1 }) }),
   ]));
   panel.appendChild(section('animate', 'Keeps moving', ...moving));
+
+  // A theme from before build-ins may still carry the old fade-and-rise entrance, shown so it can be switched off.
+  if (isText && (layer.entrance || 'none') !== 'none') {
+    const header = document.createElement('div');
+    header.className = 'ts-prop-row ts-effect-header';
+    const label = document.createElement('span');
+    label.className = 'ts-props-section-label'; label.style.margin = '0'; label.textContent = 'Entrance (fade + rise)';
+    header.appendChild(label);
+    header.appendChild(makeToggle(true, () => { layer.entrance = 'none'; up(); renderProps(); }));
+    panel.appendChild(section('animate', null, header));
+  }
+
+  // Last, after every setting it plays: replays the whole slide's Arrives, every layer in turn, as a real transition onto it.
+  const preview = fieldBtn('▶  Preview', () => tsPlayAnimations(), 'Replay this slide\'s animations, every layer in turn');
+  panel.appendChild(section('animate', null, fieldRow([preview])));
 }
 
-// The slide as a whole — what its Canvas stands for, shown with the Canvas or
-// nothing selected: where the verse sits (the theme's layout). Keying the
-// background out for a video mixer is each output's (Settings → Outputs), not
-// the theme's: one theme serves the projector and the stream overlay alike.
-const THEME_LAYOUTS = [
-  { label: 'Full screen', value: 'fullscreen' },
-  { label: 'Lower third', value: 'lower-third' },
-  { label: 'Split, text left', value: 'split-left' },
-  { label: 'Split, text right', value: 'split-right' },
-];
 // The canvas's size — W/H and the connected displays, in the layout tab. The same panel in every editor (theme, slide,
 // timer): what the canvas is, not what any one design puts on it. Saved on the design itself.
+// The smallest and largest canvas a size can be typed as.
+const TS_CANVAS_MIN = 240, TS_CANVAS_MAX = 7680;
+let tsSizeBase = null;   // the layers as they were when the size began changing (see setSize)
 function renderCanvasSize(panel) {
   if (!activeLook) return;
   // Size — was a plain preset dropdown off in the tool bar under the canvas;
@@ -224,7 +234,23 @@ function renderCanvasSize(panel) {
   // synthesized "(Custom)" option nothing ever actually offered a way to
   // reach.
   const size = themeCanvasSize(activeLook);
-  const setSize = (w, h) => { activeLook.canvasSize = { w, h }; renderPreview(); tsSave(); };
+  // Changing the shape scales every layer with it (scaleLayerToCanvas) so nothing is stretched. Each change is worked out
+  // from the layers as they were when the size began changing, not from the last step: typing 2560 passes through 256,
+  // and scaling there and back would round the layers away from where they started.
+  const setSize = (w, h) => {
+    if (!tsSizeBase || tsSizeBase.look !== activeLook) {
+      tsSizeBase = { look: activeLook, size: { ...themeCanvasSize(activeLook) }, layers: new Map(activeLook.layers.map(l => [l, JSON.parse(JSON.stringify(l))])) };
+    }
+    const to = { w, h };
+    for (const layer of activeLook.layers) {
+      const was = tsSizeBase.layers.get(layer);
+      if (!was) continue;
+      const scaled = scaleLayerToCanvas(was, tsSizeBase.size, to);
+      for (const key of ['pos', 'font', 'radius', 'shadow', 'outline']) if (scaled[key] !== undefined) layer[key] = scaled[key];
+    }
+    activeLook.canvasSize = to;
+    renderPreview(); tsSave();
+  };
   const sizeOptions = [{ label: '1920 × 1080 (Default)', value: '1920x1080' }];
   if (typeof displayOutputs === 'function' && typeof outputScreenMap === 'function') {
     const screens = outputScreenMap();
@@ -237,31 +263,37 @@ function renderCanvasSize(panel) {
   if (!sizeOptions.some(o => o.value === wantValue)) sizeOptions.push({ label: `${size.w} × ${size.h} (Custom)`, value: wantValue });
   const sizeSel = makeSelect(sizeOptions, wantValue, v => {
     const [w, h] = v.split('x').map(Number);
-    if (w && h) { setSize(w, h); renderProps(); }
+    if (w && h) { setSize(w, h); tsSizeBase = null; renderProps(); }
   });
   sizeSel.title = 'A configured output\'s resolution — or type your own below';
-  panel.appendChild(section('layout', 'Size', fieldRow([sizeSel]), fieldRow([
-    numField('W', size.w, { min: 240, max: 7680, unit: 'px', onChange: v => { if (v) { setSize(v, themeCanvasSize(activeLook).h); renderProps(); } } }),
-    numField('H', size.h, { min: 240, max: 7680, unit: 'px', onChange: v => { if (v) { setSize(themeCanvasSize(activeLook).w, v); renderProps(); } } }),
-  ])));
+  // Typed digit by digit: a half-typed "2" of 2560 must not be forced up to the smallest size (numField would clamp it)
+  // or rebuild the panel under the cursor. So the fields take no limits of their own; a size in range is applied as it
+  // is typed, and the panel (the preset list's "Custom" entry) is refreshed, and a size out of range corrected, once the
+  // field is left.
+  const sizeField = (label, axis) => {
+    const f = numField(label, size[axis], { unit: 'px', onChange: v => {
+      if (!v || v < TS_CANVAS_MIN || v > TS_CANVAS_MAX) return;
+      const now = themeCanvasSize(activeLook);
+      setSize(axis === 'w' ? v : now.w, axis === 'h' ? v : now.h);
+    } });
+    f.querySelector('input').addEventListener('change', e => {
+      const v = Math.round(parseFloat(e.target.value));
+      const now = themeCanvasSize(activeLook);
+      const fixed = Number.isFinite(v) ? Math.max(TS_CANVAS_MIN, Math.min(TS_CANVAS_MAX, v)) : now[axis];
+      setSize(axis === 'w' ? fixed : now.w, axis === 'h' ? fixed : now.h);
+      tsSizeBase = null;
+      renderProps();
+    });
+    return f;
+  };
+  panel.appendChild(section('layout', 'Canvas', fieldRow([sizeSel]), fieldRow([sizeField('W', 'w'), sizeField('H', 'h')])));
 }
 
+// The theme as a whole, shown with the Canvas or nothing selected: a Layout's zones (Director mode) and the canvas size.
+// Keying the background out for a video mixer is each output's (Settings → Outputs), not the theme's: one theme serves
+// the projector and the stream overlay alike.
 function renderSlideLayout(panel) {
   if (!activeLook) return;
-  const layouts = [...THEME_LAYOUTS];
-  // A theme on a layout the list doesn't offer (a lower-third card, two
-  // languages…) shows it as it is rather than as something else.
-  if (activeLook.layout && !layouts.some(o => o.value === activeLook.layout)) {
-    layouts.push({ label: activeLook.layout.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), value: activeLook.layout });
-  }
-  const layoutSel = makeSelect(layouts, activeLook.layout || 'fullscreen', v => { activeLook.layout = v; renderPreview(); scheduleThemeAutosave(); });
-  layoutSel.title = 'Where the text sits on the screen';
-  // Design — templates, backgrounds, your own image, or none — used to be
-  // its own button in the tool bar under the canvas; that bar's gone now
-  // that Image sits with the tools, and Design was never a tool (nothing to
-  // drag on the canvas with it), it's a whole-slide choice, same as Layout
-  // right above it, so it moved in here with it (2026-09-30).
-  const designBtn = fieldBtn('Design…', () => { if (activeLook) openDesignGallery(); }, 'Templates to start from, backgrounds, your own image, or none');
   // A Layout's screen (Director mode): its zones are placed from here, not from the tools over the canvas
   // (owner, 2026-10-19). Each zone is optional; a Layout with none for something shows none of it.
   if (activeLook.groupId === 'grp-screen') {
@@ -283,13 +315,41 @@ function renderSlideLayout(panel) {
     });
     panel.appendChild(section('layout', 'Zones', ...rows));
   }
-  panel.appendChild(section('layout', 'Slide', prop('Layout', layoutSel), fieldRow([designBtn])));
-
   renderCanvasSize(panel);
+  if (tsMode !== 'item') renderThemeBackgroundAndText(panel);
 }
 
 // Background layer properties — a shape, or the canvas itself (always the
 // whole screen: its layout is the slide's, see renderSlideLayout).
+// What is behind everything, and the type: the two things most often changed on a whole theme, kept right under the
+// Canvas. The background is the theme's Background shape (a colour, or a picture chosen from the gallery); the type is
+// the typeface (every text layer) and the verse's size and colour. Anything finer is that layer's own Style.
+function renderThemeBackgroundAndText(panel) {
+  if (!activeLook) return;
+  const back = activeLook.layers.find(l => l.role === 'backdrop');
+  const pic = back && back.fill === 'image';
+  const bgRows = [];
+  if (back && back.fill === 'solid') {
+    bgRows.push(fieldRow([colorField(back.color, v => { back.color = v; back.color2 = v; up(); }, 'The background colour')], { cols: 2 }));
+  } else if (back && back.fill === 'gradient') {
+    bgRows.push(...gradientEditorRows(back, () => up()));
+  } else if (pic) {
+    bgRows.push(fieldRow([fieldBtn('Select the picture', () => { activeLayer = back; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); renderPreview(); }, 'Its crop, darkening and colour are in the layer\'s own Style')]));
+  }
+  bgRows.push(fieldRow([fieldBtn(pic ? 'Change background…' : 'Choose a background…', () => { if (activeLook) openDesignGallery(); }, 'The bundled backgrounds, your own picture, or none')]));
+  panel.appendChild(section('layout', 'Background', ...bgRows));
+
+  const texts = activeLook.layers.filter(l => l.type === 'text' && l.font);
+  const verse = texts.find(l => l.binding === 'verse');
+  if (!verse) return;
+  panel.appendChild(section('layout', 'Text',
+    fieldRow([makeFontSelect(verse.font.family, v => { texts.forEach(l => { l.font.family = v; }); up(); })]),
+    fieldRow([
+      numField('Size', verse.font.size, { min: 8, max: 300, unit: 'px', title: 'The verse\'s size', onChange: v => { verse.font.size = v ?? verse.font.size; up(); } }),
+      colorField(verse.color, v => { verse.color = v; up(); }, 'The verse\'s colour'),
+    ])));
+}
+
 function renderBgProps(panel, layer) {
   // The canvas has no panel: its eye in the layer list is the transparency switch. Its colour is the Background shape (splitCanvasFill).
   if (!layer.pos) return;

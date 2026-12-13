@@ -57,6 +57,7 @@ function nextSlideInfo(item, index) {
     text: slide.text || '',
     reference: slide.reference || '',
     label: from.type === 'song' ? (slide.label || '') : '',
+    group: from.title || '',
     image: !!slide.image,
   };
 }
@@ -74,6 +75,7 @@ async function slideSendBody(item, index) {
     verse: {
       reference: slide.reference || '',
       label: item.type === 'song' ? (slide.label || '') : '',
+      group: item.title || '',   // what a Monitor theme's group name shows
       text: shownText(slide),
       nlt_text: slide.text || '',
       translatedText,

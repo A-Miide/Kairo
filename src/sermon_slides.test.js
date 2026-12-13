@@ -426,3 +426,41 @@ test('a point is its shape, not its numbering: a mis-numbered point with its ver
   assert.deepEqual(points.slice(2), ['A revival is a spiritual awakening that causes the giant in us to rise', 'The fear of God', 'A genuine love for God']);
   assert.deepEqual(o.other, ['A sub-point with no verses of its own'], 'a real sub-point is still set aside');
 });
+
+test('an existing slide file takes a design, whole or a chosen slide, keeping its words and notes', () => {
+  const item = { type: 'slides', themeId: null, blocks: [
+    { text: 'Welcome to church\nSunday service' },
+    { text: 'Grace is not earned', notes: 'say it slowly', themeId: 'old' },
+    { text: 'We are loved', image: undefined },
+  ] };
+  const design = S.DESIGNS[0];
+  const all = S.restyleSlides(item, design);
+  assert.equal(all.length, 3);
+  all.forEach(b => assert.ok(Array.isArray(b.layers) && b.layers.length, 'drawn'));
+  assert.equal(all[1].notes, 'say it slowly');
+  assert.equal(all[1].themeId, undefined, 'its old theme comes off');
+  assert.equal(all[1].gen.kind, 'point');
+  assert.equal(all[0].gen.kind, 'title');
+  assert.equal(all[1].text, 'Grace is not earned');
+  const one = S.restyleSlides(item, S.DESIGNS[3], [2]);
+  assert.equal(one[0], item.blocks[0], 'an unchosen slide is untouched');
+  assert.equal(one[1], item.blocks[1]);
+  assert.equal(one[2].gen.kit, S.DESIGNS[3].kit);
+});
+
+test('a generated slide keeps its kind and words when a chosen design is applied', () => {
+  const o = S.readText(PASTED);
+  const { blocks } = S.newDeck(o, { kit: 'ember', layout: 'left', style: 'glow' });
+  const again = S.restyleSlides({ blocks }, S.DESIGNS[5], [1]);
+  assert.equal(again[1].gen.kind, blocks[1].gen.kind);
+  assert.deepEqual(again[1].gen.lines, blocks[1].gen.lines);
+  assert.equal(again[1].gen.layout, S.DESIGNS[5].layout);
+  assert.equal(again[0], blocks[0]);
+});
+
+test('a slide of several short lines keeps its line breaks under a chosen design', () => {
+  const item = { blocks: [{ text: 'Title slide' }, { text: 'Amazing grace\nhow sweet the sound\nthat saved a wretch like me' }] };
+  const out = S.restyleSlides(item, S.DESIGNS[0], [1]);
+  const head = out[1].layers.find(l => l.id === 'ss-headline');
+  assert.equal(head.customText, 'Amazing grace\nhow sweet the sound\nthat saved a wretch like me');
+});

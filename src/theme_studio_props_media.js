@@ -83,6 +83,7 @@ function gradientEditorRows(layer, onChange) {
       m.title = s.color + ' at ' + Math.round(s.pos) + '%';
       m.addEventListener('mousedown', (e) => {
         e.preventDefault(); e.stopPropagation();
+        bar.focus({ preventScroll: true });
         selected = i;
         paint(); renderFields();
         const startX = e.clientX;
@@ -121,6 +122,7 @@ function gradientEditorRows(layer, onChange) {
   };
   bar.addEventListener('mousedown', (e) => {
     if (e.target !== bar) return; // a stop's own handler already ran
+    bar.focus({ preventScroll: true });
     const r = bar.getBoundingClientRect();
     const pos = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
     const stops = gradientStops(layer);
@@ -129,6 +131,23 @@ function gradientEditorRows(layer, onChange) {
     selected = layer.gradientStops.findIndex(s => s.pos === pos && s.color === color);
     paint(); renderFields(); onChange();
   });
+
+  // With the bar focused (after clicking it or a stop), Delete takes off the selected stop — and only that,
+  // never the layer behind the panel.
+  bar.tabIndex = 0;
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    e.preventDefault(); e.stopPropagation();
+    removeSelected();
+  });
+  // A gradient keeps at least its two ends.
+  function removeSelected() {
+    const stops = gradientStops(layer);
+    if (stops.length <= 2) return;
+    layer.gradientStops = stops.filter((_, i) => i !== selected);
+    selected = Math.max(0, selected - 1);
+    paint(); renderFields(); onChange();
+  }
 
   const fieldsRow = document.createElement('div');
   fieldsRow.className = 'ts-field-row';
@@ -159,11 +178,7 @@ function gradientEditorRows(layer, onChange) {
     del.title = 'Remove this stop';
     del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
     del.disabled = stops.length <= 2;
-    del.addEventListener('click', () => {
-      layer.gradientStops = gradientStops(layer).filter((_, i) => i !== selected);
-      selected = Math.max(0, selected - 1);
-      paint(); renderFields(); onChange();
-    });
+    del.addEventListener('click', removeSelected);
     fieldsRow.appendChild(del);
   }
   // A mesh gradient's glows (the soft spots of colour over the base): each
@@ -293,7 +308,7 @@ function layerNameSection(panel, layer) {
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
   nameInp.value = layer.name; nameInp.placeholder = 'Layer name';
   nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); });
-  panel.appendChild(section('layout', 'Layer', prop('Name', nameInp)));
+  panel.appendChild(section('layer', 'Layer', prop('Name', nameInp)));
 }
 // A video zone: where the live picture shows inside a screen theme.
 function renderVideoZoneProps(panel, layer) {

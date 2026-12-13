@@ -179,6 +179,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
       { label: 'Change Theme', onClick: () => openThemePopover(anchorEl, item) },
+      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: 'Slide design', onClick: () => openDesignPopover(anchorEl, item) }] : []),
       ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchorEl, item) }] : []),
       ...(onOlderTheme(item) ? [{ label: 'Update to the current theme', onClick: () => updateToCurrentTheme(item) }] : []),
       { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
@@ -377,6 +378,62 @@ function openSongImportPopover(anchor) {
   });
 }
 
+// The generator's designs for an existing slides item: the words stay, the look (colours, layout, background) comes
+// from one of the designs Kairo makes sermon decks in. `opts.slideIndices` aims it at those slides, else the whole
+// deck. Each tile shows the first target slide's own words in that design.
+function openDesignPopover(anchor, item, opts = {}) {
+  const S = window.KairoSermonSlides;
+  if (!S || item.type !== 'slides' || !(item.blocks || []).length) return;
+  const idx = Array.isArray(opts.slideIndices) && opts.slideIndices.length ? opts.slideIndices : null;
+  const first = idx ? idx[0] : 0;
+  const apply = (design) => {
+    const keepTheme = item.themeId;
+    const blocks = S.restyleSlides(item, design, idx);
+    // A deck-wide theme would draw over the new slides; the slides left alone keep it as their own.
+    if (keepTheme) blocks.forEach((b, i) => { if (!b.layers || (idx && !idx.includes(i))) { if (!b.themeId) b.themeId = keepTheme; } });
+    item.blocks = blocks;
+    item.themeId = null;
+    delete item.slideThemes;
+    saveService(); renderStack(); refreshAfterSlideEdit(item);
+    window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+    closePopover();
+  };
+  openPopover(anchor, (pop) => {
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = idx ? (idx.length === 1 ? 'Design for this slide' : `Design for ${idx.length} slides`) : 'Design for the whole deck';
+    pop.appendChild(label);
+    const note = document.createElement('div');
+    note.className = 'svc-popover-hint';
+    note.textContent = 'Your words and notes stay; the look comes from the design.';
+    pop.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'ssp-pop-grid';
+    grid.setAttribute('role', 'listbox');
+    const sample = { ...item, blocks: [item.blocks[first]] };
+    S.DESIGNS.forEach((d) => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'ssp-pop-item';
+      tile.setAttribute('role', 'option');
+      const th = document.createElement('span');
+      th.className = 'ssp-layout-thumb';
+      th.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('span');
+      name.className = 'ssp-pop-name';
+      name.textContent = S.kitById(d.kit).name;
+      tile.setAttribute('aria-label', name.textContent);
+      tile.append(th, name);
+      tile.addEventListener('click', () => apply(d));
+      grid.appendChild(tile);
+      const [b] = S.restyleSlides(sample, d);
+      for (const f of new Set((b.layers || []).map(l => l.font && l.font.family).filter(Boolean))) if (typeof loadGoogleFont === 'function') loadGoogleFont(f);
+      requestAnimationFrame(() => paintLookLayers(th, { layers: b.layers }, {}, {}));
+    });
+    pop.appendChild(grid);
+  });
+}
+
 // `opts.slideIndices` aims the pick at those slides of a Slides deck (the
 // slide's own theme) instead of the whole item.
 function openThemePopover(anchor, item, opts = {}) {
@@ -444,6 +501,14 @@ function openThemePopover(anchor, item, opts = {}) {
       closePopover();
     });
     list.appendChild(dflt);
+    if (item.type === 'slides' && window.KairoSermonSlides) {
+      const design = document.createElement('button');
+      design.className = 'svc-popover-item';
+      design.textContent = 'Slide designs…';
+      design.title = "Kairo's own slide designs, with your words kept";
+      design.addEventListener('click', () => openDesignPopover(anchor, item, opts));
+      list.appendChild(design);
+    }
 
     const all = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks : [];
     // Same clustering as Theme Studio's own list (Bible/Lyrics/Slides,
