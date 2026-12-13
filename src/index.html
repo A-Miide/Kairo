@@ -292,6 +292,14 @@
 
             <div class="ts-splitter" id="ls-splitter" title="Drag to resize"></div>
 
+            <!-- One line: the church's doxology. It opens the middle section with all its slides; each sends as a normal slide (doxology.js). -->
+            <button type="button" id="dox-line" class="ls-doxology-section dox-line" title="Doxology: open its slides">
+                <span class="dox-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M6 8h12"/><path d="M5 20h14"/></svg></span>
+                <span class="ls-section-label">Doxology</span>
+                <span id="dox-live" class="svc-live-tag dox-live" hidden>Live</span>
+                <svg class="dox-go" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+            </button>
+
             <div class="ls-transcript-section">
                 <div class="ls-transcript-header">
                     <span class="ls-section-label">Live Transcript Log</span>
@@ -3063,6 +3071,7 @@
     <script src="service_segment_cards.js"></script>
     <script src="service_import.js"></script>
     <script src="service_init.js"></script>
+    <script src="doxology.js"></script>
     <script src="service_api.js"></script>
     <script src="service_strip.js"></script>
     <script src="audio_level.js"></script>

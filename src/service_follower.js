@@ -296,7 +296,7 @@ function resendLiveForThemeEdit(themeId) {
   let did = false;
   if (liveSlideKey) {
     const [id, idxStr] = liveSlideKey.split(':');
-    const item = service && service.items.find(i => i.id === id);
+    const item = findItem(id);
     if (item) {
       const eff = slideThemeLook(slidesFor(item)[Number(idxStr)], item) || itemLookOverride(item) || themeForItem(item);
       if (themeId == null || (eff && eff.id === themeId)) { sendSlide(item, Number(idxStr), { auto: true, source: 'refresh' }); did = true; }
@@ -341,7 +341,7 @@ function resendLiveForSlideStyleEdit(itemId, slideIndex) {
   const liveSeg = segmentList.find(s => s.id === itemId && s.status === 'live');
   if (liveSeg) { sendTimerSegment(liveSeg, { resend: true }); return true; }
   if (!liveSlideKey || liveSlideKey !== `${itemId}:${slideIndex}`) return false;
-  const item = service && service.items.find(i => i.id === itemId);
+  const item = findItem(itemId);
   if (!item) return false;
   sendSlide(item, slideIndex, { auto: true, source: 'refresh' });
   return true;
@@ -469,7 +469,7 @@ function syncSlidesToEngine(force) {
     }
   }
   // Staged decks of the current playlist whose Auto-Deploy switch is on (rule 5, docs/SLIDES_OUTPUT_FOUNDATIONS.md), not the live one.
-  const decks = service.items.filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
+  const decks = [...service.items, ...(doxologyPlaylist()?.items || [])].filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
     .map((i) => { const b = (i.blocks || [])[0]; return { id: i.id, opening: b ? (b.text || (b.image ? imageTriggerPhrase(b) : '')) : '' }; });
   fetchWithTimeout(`${SERVER}/api/detect/slides`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -481,7 +481,7 @@ function onSlideHeard(msg) {
   // A staged deck's opening was heard: brought up by itself only if its switch is on, and through the same gate as a slide found
   // from speech (the master, the cooldown, a verse just up). An Off deck is never sent.
   if (msg.deck) {
-    const item = service && service.items.find((i) => i.id === msg.deck.id);
+    const item = findItem(msg.deck.id);
     if (item && item.auto && autoEntryOk({ itemId: item.id, index: 0 })) {
       lastAutoShowAt = Date.now();
       debugLog('content-lookup-match', { itemId: item.id, itemType: item.type, confidence: msg.deck.confidence });
@@ -552,7 +552,7 @@ function syncSongsToEngine(force) {
 function onSongHeard(msg) {
   const now = Date.now();
   if (msg.matched) lastLibraryMatchAt = now;
-  const live = liveSlideKey && service ? service.items.find((i) => i.id === liveSlideKey.split(':')[0]) : null;
+  const live = liveSlideKey ? findItem(liveSlideKey.split(':')[0]) : null;
   const pool = window.allHymns?.() || [];
   for (const m of msg.offers || []) {
     if (live && live.type === 'song' && sameTitle(live.title, m.title)) continue;   // it is on screen already
@@ -682,7 +682,7 @@ function setAutoFollow(on) {
   if (!autoFollow) { stopFollower(); }
   else if (liveSlideKey) {
     const [id, idx] = liveSlideKey.split(':');
-    const live = service && service.items.find(i => i.id === id);
+    const live = findItem(id);
     if (live && (live.type === 'song' || sermonFollowEligible(live))) startFollower(live, Number(idx));
   }
   renderFollowHud(follower ? follower.snapshot() : null);

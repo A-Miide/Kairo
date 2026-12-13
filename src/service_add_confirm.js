@@ -135,7 +135,7 @@ function openAddConfirm(item, opts = {}) {
       }
       // `playlistId`: the playlist chosen before the step opened (the cloud folder's Add to).
       const preset = !acNewPlaylistName && playlists.some(p => p.id === opts.playlistId) ? opts.playlistId : null;
-      playlists.forEach(p => {
+      playlists.filter(p => !p.hidden).forEach(p => {
         const o = document.createElement('option');
         o.value = p.id; o.textContent = p.name;
         if (!acNewPlaylistName && p.id === (preset || activePlaylistId)) o.selected = true;

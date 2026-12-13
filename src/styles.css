@@ -2534,6 +2534,9 @@ input.svc-item-title {
 /* Context-menu additions — destructive actions and submenu rows. */
 .svc-popover-item.danger { color: var(--red); }
 .svc-popover-item.danger:hover { background: var(--red-dim); }
+/* A Theme entry is purple, like the Theme buttons (.svc-card-theme-btn). */
+.svc-popover-item.theme { color: var(--purple); }
+.svc-popover-item.theme:hover { background: rgba(139, 92, 246, 0.16); }
 .svc-popover-item.has-submenu { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 /* Add-output menu (Outputs settings pane) — NDI/Syphon each carry a real
    external requirement (a separate runtime install, a single-platform
@@ -5895,7 +5898,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 232px 1fr 310px;
+  grid-template-columns: 296px minmax(0, 1fr) 310px;
   min-height: 0;
   overflow: hidden;
 }
@@ -6003,14 +6006,13 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   margin-top: 4px;
   border-radius: 6px;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--fs-md);
   font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text-2);
+  color: var(--text);
   user-select: none;
   transition: all var(--trans);
 }
-.ts-theme-group-header:hover { background: var(--bg-hover); color: var(--text); }
+.ts-theme-group-header:hover { background: var(--bg-hover); }
 .ts-theme-group-chevron {
   flex-shrink: 0;
   font-size: 10px;
@@ -6026,12 +6028,9 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 .ts-theme-group-count {
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   color: var(--text-3);
-  background: var(--bg-input);
-  border-radius: 999px;
-  padding: 1px 6px;
 }
 .ts-theme-group-header .ts-theme-del { display: none; }
 .ts-theme-group-header:hover .ts-theme-del { display: flex; }
@@ -6277,6 +6276,20 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 /* The same checkerboard on thumbnails of a transparent design (paintLookLayers adds is-alpha). */
 .is-alpha {
+  background-color: #1b1b1d;
+  background-image:
+    linear-gradient(45deg, #2c2c30 25%, transparent 25%),
+    linear-gradient(-45deg, #2c2c30 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2c2c30 75%),
+    linear-gradient(-45deg, transparent 75%, #2c2c30 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+/* In the Output preview the checkerboard sits under everything (the box itself), so a picture or video sent to the media
+   layer shows over it; on the themed layer above, it hid the media completely. */
+.live-screen-themed.is-alpha { background: none; }
+.live-screen:has(> .live-screen-themed.is-alpha) {
   background-color: #1b1b1d;
   background-image:
     linear-gradient(45deg, #2c2c30 25%, transparent 25%),
@@ -8135,6 +8148,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .thm-group.is-open > .thm-group-head .thm-group-chev { transform: none; }
 .thm-group-body { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px 18px; border-left: 1px solid var(--border); margin-left: 16px; }
 .thm-group-body[hidden] { display: none; }
+.thm-more { margin-top: 4px; padding: 6px 8px; border: 0; background: none; color: var(--brand); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.thm-more:hover { background: var(--bg-hover); }
 
 .audio-out-row { display: flex; gap: 6px; }
 .audio-out-row select { flex: 1; min-width: 0; }
@@ -8573,6 +8588,27 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 
 /* Every native control follows the brand colour, never the system blue. */
 input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter { accent-color: var(--brand); }
+/* A tick box is brand orange with a white check on every system (the native one picks a black check on some). Zero specificity:
+   any control that draws its own box keeps it. */
+:where(input[type="checkbox"]) {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; margin: 0; flex: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.38); border-radius: 4px; background: rgba(255, 255, 255, 0.04);
+  cursor: pointer; vertical-align: middle;
+  transition: background var(--trans), border-color var(--trans);
+}
+:where(input[type="checkbox"]:checked) {
+  background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  border-color: var(--brand);
+}
+:where(input[type="checkbox"]:disabled) { opacity: .5; cursor: default; }
+/* Inside a boxed field (.ts-field) the field's own input rules would stretch and clear it. */
+.ts-field input[type="checkbox"] {
+  flex: none; width: 15px; min-width: 15px; height: 15px; padding: 0; margin-left: auto;
+  border: 1.5px solid rgba(255, 255, 255, 0.38); border-radius: 4px; background-color: rgba(255, 255, 255, 0.04);
+}
+.ts-field input[type="checkbox"]:checked { background-color: var(--brand); border-color: var(--brand); }
+:where(input[type="checkbox"]:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* Output Control: one card per output */
 #output-control-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -9509,3 +9545,15 @@ select option:checked { background: var(--menu-selected); }
 .ssp-photo-kind { font-size: var(--fs-xs); color: var(--text-3); }
 .ac-colours + .ac-choice { margin-top: 12px; }
 .ssp-photo .ts-field-btn { width: auto; flex: none; }
+/* ── Readings tab (reading_view.js) ─────────────────────────────────────── */
+/* The sidebar line: between the playlist and the transcript. It opens the slides in the middle section. */
+.ls-doxology-section { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex: none; width: 100%; padding: var(--space-3) var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-panel); box-shadow: var(--shadow-sm); font-family: var(--font); cursor: pointer; }
+.ls-doxology-section:hover { background: var(--bg-hover); }
+.ls-doxology-section.active { border-color: var(--brand); }
+.dox-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-sm); background: var(--brand); color: #fff; }
+.dox-go { color: var(--text-3); margin-left: auto; }
+.dox-live { position: static; flex: none; margin-left: auto; }
+.dox-live[hidden] { display: none; }
+.svc-pin-tag { flex: none; font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--brand); border: 1px solid var(--brand); border-radius: 20px; padding: 1px 8px; }
+.reading-pin { font-family: var(--font); font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--text); background: transparent; border: 1px solid var(--border-md); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading-pin:hover { background: var(--bg-hover); }

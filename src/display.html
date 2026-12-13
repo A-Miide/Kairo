@@ -1918,6 +1918,22 @@
             el.style.width = f ? `${f.width}px` : '';
             el.style.height = f ? `${f.height}px` : '';
         });
+        placeMedia();
+    }
+    // The Media Bin's picture or video (the media layer) goes across the canvas the same way: drawn at the canvas's size and
+    // moved so this screen's part fills it, clipped to this screen. Without a canvas it fills the screen as before.
+    function placeMedia() {
+        const S = window.KairoScreens;
+        const W = mediaLayer.clientWidth || window.innerWidth, H = mediaLayer.clientHeight || window.innerHeight;
+        const f = canvasPart && S ? S.partFrame(W, H, canvasPart.part) : null;
+        mediaLayer.style.overflow = f ? 'hidden' : '';
+        [...mediaLayer.children].forEach(el => {
+            if (el.tagName !== 'IMG' && el.tagName !== 'VIDEO') return;
+            el.style.left = f ? `${f.left}px` : '';
+            el.style.top = f ? `${f.top}px` : '';
+            el.style.width = f ? `${f.width}px` : '';
+            el.style.height = f ? `${f.height}px` : '';
+        });
     }
     // A canvas with media of its own plays it in place of the cue's background on every screen on it.
     function applyCanvasPart(v) {
@@ -2466,6 +2482,7 @@
             // A file that won't load or decode shows black here: the operator is told.
             v.addEventListener('error', () => reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : ''));
             mediaLayer.appendChild(v);
+            placeMedia();
             // Belt-and-suspenders explicit play() alongside the declarative
             // `autoplay` attribute, called after the element is actually in
             // the document — caught, not awaited, so a rejection (e.g. the
@@ -2479,6 +2496,7 @@
             img.style.objectFit = objectFit;
             if (motion === 'kenburns') img.style.animation = 'kairo-kenburns 18s ease-in-out infinite alternate';
             mediaLayer.appendChild(img);
+            placeMedia();
             sendToServer({ type: 'media-status', kind: 'image', output: OUTPUT_KEY });
         }
     }

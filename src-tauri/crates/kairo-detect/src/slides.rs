@@ -81,11 +81,14 @@ pub struct FinderConfig {
     pub sustain_ms: u64,
     pub miss_grace_ms: u64,
     pub repeat_ms: u64,
+    /// A run of a slide's words said in order also finds it (ENTRY_RUN_WORDS); off, only the share of its key words does
+    /// (the page's original rule, which tests/slides_vs_node.rs holds the port to).
+    pub read_runs: bool,
 }
 
 impl Default for FinderConfig {
     fn default() -> Self {
-        FinderConfig { tail_words: 40, min_keys: 5, min_title_keys: 2, min_hits: 5, conf_match: 0.6, lead_margin: 1.5, sustain_ms: 1500, miss_grace_ms: 800, repeat_ms: 120_000 }
+        FinderConfig { tail_words: 40, min_keys: 5, min_title_keys: 2, min_hits: 5, conf_match: 0.6, lead_margin: 1.5, sustain_ms: 1500, miss_grace_ms: 800, repeat_ms: 120_000, read_runs: true }
     }
 }
 
@@ -110,13 +113,36 @@ pub fn slide_keys(text: &str) -> Vec<String> {
     tokenize_keys(text, None).into_iter().filter(|k| k.chars().count() >= 3 && !stop.contains(k) && seen.insert(k.clone())).collect()
 }
 
+/// Every word of a text in order, for a stretch said word for word. A hyphen or slash parts words, so a slide's "end-time"
+/// and the speech's "end time" are the same two words.
+fn run_words(text: &str) -> Vec<String> {
+    crate::engine::evidence::plain_tokens(&text.replace(['-', '–', '—', '/'], " "))
+}
+
 struct Indexed {
     key: String,
     auto: bool,
     song: bool,
     item: String,
     keys: Vec<String>,
+    /// Every word of the slide, in order, for a stretch of it said word for word.
+    words: Vec<String>,
 }
+
+/// A slide is also found when a stretch of it is said word for word, the deck follower's rule for skipping ahead
+/// (engine/deck.rs `deck_by_content`), held to a higher bar for entering a deck from nothing (SLIDES_OUTPUT_FOUNDATIONS.md
+/// rule 2). Sermon slides are paraphrased around and quoted in part, so the share of a slide's words in one sentence
+/// (the finder's own rule) rarely reached 0.6: on 6 Dec 2026 (church PC) nothing was found all service.
+/// Measured on four sermons and their decks (tests/slide_entry_eval.rs, 238 slides): the share rule alone found 5 with
+/// 0 wrong; this run of 6 words (2 of them the slide's own) adds enough to find 52 with 5 wrong, the wrong ones mostly a
+/// Bible verse read that sits on another slide of the deck. 5/2 found 62 with 8 wrong; 8/4 found 21 with none. Short
+/// slides said whole (SHORT_SLIDE_KEYS) and the longest run winning among slides sharing an opening: 60 with 7 wrong.
+/// Offered at once rather than after the 1.5 s hold: 124 with 16 wrong, the wrong ones a verse, point or title of the
+/// deck said again at another moment.
+const ENTRY_RUN_WORDS: usize = 6;
+const ENTRY_RUN_OWN: usize = 2;
+/// A slide with fewer key words than `min_keys` (a sermon point, "Generational groundbreakers") is kept from this many.
+const SHORT_SLIDE_KEYS: usize = 2;
 
 #[derive(Default)]
 pub struct SlideFinder {
@@ -131,6 +157,10 @@ pub struct SlideFinder {
 }
 
 impl SlideFinder {
+    pub fn with_config(cfg: FinderConfig) -> SlideFinder {
+        SlideFinder { cfg, ..Default::default() }
+    }
+
     /// The slides to find, the live playlist's first. The same words in several places (a deck copied into two playlists) count
     /// once, where they come first.
     pub fn set_slides(&mut self, slides: &[SlideEntry]) {
@@ -139,9 +169,11 @@ impl SlideFinder {
         let mut seen = HashSet::new();
         for s in slides {
             let keys = slide_keys(&s.text);
-            if keys.len() < if s.song { self.cfg.min_title_keys } else { self.cfg.min_keys } {
+            // A short slide (a sermon point) is kept too: it is found only when said whole (`ingest`).
+            if keys.len() < if s.song { self.cfg.min_title_keys } else if self.cfg.read_runs { SHORT_SLIDE_KEYS } else { self.cfg.min_keys } {
                 continue;
             }
+            let words = run_words(&s.text);
             let mut sig = keys.clone();
             sig.sort();
             if !seen.insert(sig.join(" ")) {
@@ -151,7 +183,7 @@ impl SlideFinder {
             for k in &keys {
                 self.by_key.entry(k.clone()).or_default().push(at);
             }
-            self.slides.push(Indexed { key: s.key.clone(), auto: s.auto, song: s.song, item: s.item.clone(), keys });
+            self.slides.push(Indexed { key: s.key.clone(), auto: s.auto, song: s.song, item: s.item.clone(), keys, words });
         }
     }
 
@@ -187,7 +219,9 @@ impl SlideFinder {
                 *shared.entry(*at).or_insert(0) += 1;
             }
         }
-        let (mut best, mut second): (Option<(usize, f64)>, Option<(usize, f64)>) = (None, None);
+        let said = run_words(text);
+        // (slide, words of it said in order, whether that is enough to find it, its share of key words heard, short)
+        let mut seen = Vec::new();
         for at in order {
             if shared[&at] < 2 {
                 continue;
@@ -197,11 +231,43 @@ impl SlideFinder {
                 continue;
             }
             let hits = s.keys.iter().filter(|k| heard.iter().any(|h| key_match(h, k))).count();
-            // A song's title must be heard whole; a slide needs enough of its own words.
-            if hits < if s.song { s.keys.len() } else { self.cfg.min_hits } {
+            // A stretch of the slide said word for word finds it outright (a song's title is found by its words alone).
+            let (run, own) = if s.song || !self.cfg.read_runs { (0, 0) } else { crate::engine::ranges::read_run(&said, &s.words) };
+            let short = !s.song && s.keys.len() < self.cfg.min_keys;
+            let read = run >= if short { s.words.len().min(ENTRY_RUN_WORDS) } else { ENTRY_RUN_WORDS } && own >= ENTRY_RUN_OWN;
+            // A song's title must be heard whole; a slide needs enough of its own words, a short one all of them in order.
+            if !read && (short || hits < if s.song { s.keys.len() } else { self.cfg.min_hits }) {
                 continue;
             }
-            let score = hits as f64 / s.keys.len() as f64;
+            seen.push((at, run, read, hits as f64 / s.keys.len() as f64, short));
+        }
+        // Slides sharing an opening (a hymn's verses, "Breathe on me, breath of God") are all read by it: the one read
+        // furthest is found; the others count by their share of words, as any slide not read does.
+        let longest = seen.iter().filter(|c| c.2).map(|c| c.1).max().unwrap_or(0);
+        let (mut best, mut second): (Option<(usize, f64)>, Option<(usize, f64)>) = (None, None);
+        let mut shorts = Vec::new();
+        let mut reads = HashSet::new();
+        for (at, run, read, share, short) in seen {
+            let score = if read && run == longest { 1.0 } else { share };
+            if read && run == longest {
+                reads.insert(at);
+            }
+            if short {
+                shorts.push((at, score));
+                continue;
+            }
+            if best.map_or(true, |b| score > b.1) {
+                second = best;
+                best = Some((at, score));
+            } else if second.map_or(true, |x| score > x.1) {
+                second = Some((at, score));
+            }
+        }
+        // A short slide said inside a longer one found here (a point that is also a line of it) is no rival to it.
+        for (at, score) in shorts {
+            if best.is_some_and(|b| self.slides[at].keys.iter().all(|k| self.slides[b.0].keys.contains(k))) {
+                continue;
+            }
             if best.map_or(true, |b| score > b.1) {
                 second = best;
                 best = Some((at, score));
@@ -224,14 +290,17 @@ impl SlideFinder {
         }
         let group: Vec<(usize, f64)> = if ambiguous { vec![best.unwrap(), second.unwrap()] } else { vec![best.unwrap()] };
         let group_key = group.iter().map(|g| self.slides[g.0].key.as_str()).collect::<Vec<_>>().join("|");
-        if self.best_key.as_deref() != Some(group_key.as_str()) {
+        // Words of a slide said in order are their own proof: offered at once, with no hold (a point said at the end of a
+        // sentence is gone from the next one before the hold is over).
+        let read = !ambiguous && best.is_some_and(|b| reads.contains(&b.0));
+        if !read && self.best_key.as_deref() != Some(group_key.as_str()) {
             self.best_key = Some(group_key);
             self.best_since = now;
             self.best_last_seen_at = now;
             return Vec::new();
         }
         self.best_last_seen_at = now;
-        if now.saturating_sub(self.best_since) < self.cfg.sustain_ms {
+        if !read && now.saturating_sub(self.best_since) < self.cfg.sustain_ms {
             return Vec::new();
         }
         let fresh: Vec<(usize, f64)> = group

@@ -1171,7 +1171,8 @@ const THEME_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" 
 // The order-of-service boards were built into the output page; they are Monitor themes now. A Monitor still pointing at one
 // is read as its theme.
 const SERVICE_BOARD_THEMES = { 'builtin:service-focus': 'monitor-service-focus', 'builtin:service-stacked': 'monitor-service-stacked' };
-function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [] }) {
+// `pool`: the themes to list when it isn't all of them (a look's screen themes).
+function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [], pool = null }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'ls-icon-btn ls-icon-btn-labeled svc-card-theme-btn theme-pick';
@@ -1206,7 +1207,13 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     const lbl = document.createElement('span');
     lbl.textContent = label;
     b.append(thumb, lbl);
-    b.addEventListener('click', () => { onPick(id); paint(); window.KairoService.closePopover(); });
+    b.addEventListener('click', () => {
+      onPick(id);
+      // The same output's picker can be on the page twice (Settings → Outputs and the Screens inspector, which borrows it).
+      document.querySelectorAll('.theme-pick').forEach(t => t.refresh && t.refresh());
+      paint();
+      window.KairoService.closePopover();
+    });
     return b;
   };
   trigger.addEventListener('click', () => {
@@ -1217,7 +1224,7 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
       list.className = 'svc-popover-list';
       if (defaultLabel) list.appendChild(row(null, defaultLabel, '', !current && !extra.some(x => x.id === value())));
       extra.forEach(x => list.appendChild(row(null, x.label, x.id, value() === x.id)));
-      list.appendChild(S.buildThemeTree(looks, (l) => row(l, l.name, l.id, !!current && l.id === current.id), current && current.id, { monitor }));
+      list.appendChild(S.buildThemeTree(pool ? pool() : looks, (l) => row(l, l.name, l.id, !!current && l.id === current.id), current && current.id, { monitor }));
       pop.appendChild(list);
     });
   });
