@@ -1,5 +1,7 @@
 // ── Render preview ────────────────────────────────────────────────────────
 const PREVIEW_TEXT_SAMPLE = 'For God so loved the world, that he gave his only begotten Son.';
+// A call-and-response theme (a text layer with role colours) shows one exchange.
+const ROLES_SAMPLE = 'Leader: The Lord be with you.\nPeople: And also with you.\nAll: Amen.';
 const PREVIEW_REF_SAMPLE  = 'John 3:16 (KJV)';
 const PREVIEW_TIMER_SAMPLE = '12:34'; // static placeholder while editing — the real value only ever exists live on the actual output
 const SCALE = 0.14; // preview is ~14% of full display size
@@ -49,7 +51,7 @@ function layerTextContent(layer) {
     }
   }
   if (MONITOR_SAMPLES[layer.binding]) return MONITOR_SAMPLES[layer.binding];
-  if (layer.binding === 'verse')     return PREVIEW_TEXT_SAMPLE;
+  if (layer.binding === 'verse')     return layer.roles ? ROLES_SAMPLE : PREVIEW_TEXT_SAMPLE;
   if (layer.binding === 'reference') return referenceSample(layer);
   if (layer.binding === 'timer')     return PREVIEW_TIMER_SAMPLE;
   if (layer.binding === 'timer-h')   return '00';
@@ -526,6 +528,8 @@ function renderStage() {
         // the Live Preview panel/real output (see renderPreviewScreen/
         // buildLayerDOM), so a Motion theme actually shows the effect while
         // it's being designed, not just once sent live.
+      } else if (hasRoleLines(layerTextContent(layer), layer.roles)) {
+        div.innerHTML = rolesHtml(layerTextContent(layer), layer.roles);
       } else if (hasAccentMarkup(layerTextContent(layer), layer.accentColor)) {
         div.innerHTML = accentHtml(layerTextContent(layer), layer.accentColor);
       } else {

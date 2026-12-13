@@ -217,7 +217,7 @@ window.KairoService = {
   // The cloud folder's import (app_integrations.js): the import step, told when the operator adds it.
   beginImportResult: async (d, title, opts) => beginImportResult(await rehydrateMedia(d), title, opts),
   // …and several at once, straight into a playlist chosen there ({ playlistId } or { newPlaylistName }).
-  playlistList: () => playlists.map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
+  playlistList: () => playlists.filter(p => !p.hidden).map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
   get activePlaylistId() { return activePlaylistId; },
   playlistForChoice,
   addImportResult: async (d, title, target) => addImportResult(await rehydrateMedia(d), title, target),

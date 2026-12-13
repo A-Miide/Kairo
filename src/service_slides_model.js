@@ -156,7 +156,8 @@ function slidesFor(item) {
         : {
             label: b.label || `Slide ${i + 1}`,
             lines: (b.text || '').split('\n'),
-            text: b.text || '', reference: '', themeId: b.themeId || null,
+            // A Doxology deck's title is its header (the theme's reference line).
+            text: b.text || '', reference: (typeof doxologyPlaylist === 'function' && doxologyPlaylist()?.items.includes(item)) ? (item.title || '') : '', themeId: b.themeId || null,
           });
     case 'image':
       return [{ label: item.title, image: item.src, text: '', reference: item.title }];

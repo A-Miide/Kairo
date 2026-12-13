@@ -598,6 +598,43 @@ const DEFAULT_LOOKS = [
         outline: { ...NO_OUTLINE } },
     ],
   },
+  // ── Doxology themes ──────────────────────────────────────────────────
+  // A call and response on one slide (owner, 6 Dec 2026): the deck's title as a header, then each voice in its own
+  // colour with its name small above (the text layer's `roles`, layer_geometry.js). Behind it a real photograph under a
+  // dark wash, not a drawn gradient; Clear has none, for keying. Words at 60 px or more.
+  ...[
+    { id: 'dox-harbour', name: 'Doxology — Lake', photo: 'highlands-3', wash: '#050c18', washOpacity: 52, family: 'Manrope', weight: 600, size: 60,
+      roles: { caller: '#ffffff', responder: '#ffb38a', both: '#9fd0ff' } },
+    { id: 'dox-ridge', name: 'Doxology — Ridge', photo: 'highlands-4', wash: '#070a0e', washOpacity: 55, family: 'EB Garamond', weight: 600, size: 66,
+      roles: { caller: '#f5f1ea', responder: '#f0b48c', both: '#a9dcbc' } },
+    { id: 'dox-chapel', name: 'Doxology — Emerald', photo: 'emerald', wash: '#02100a', washOpacity: 30, family: 'Manrope', weight: 600, size: 60,
+      roles: { caller: '#ffffff', responder: '#ffc9a3', both: '#b5f0d0' } },
+    { id: 'dox-clear', name: 'Doxology — Clear', photo: null, family: 'Manrope', weight: 700, size: 60,
+      roles: { caller: '#ffffff', responder: '#ffb38a', both: '#9fd0ff' } },
+  ].map(t => ({
+    id: t.id, name: t.name, layout: 'fullscreen', animation: 'fade',
+    groupId: 'grp-doxology', groupName: 'Doxology',
+    layers: [
+      t.photo
+        ? { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'image', src: `backgrounds/${t.photo}.jpg`, color: t.wash, color2: t.wash, opacity: 100, angle: 0 }
+        : { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 0 },
+      ...(t.photo ? [{ id: 'wash', type: 'background', name: 'Wash', visible: true, fill: 'solid', color: t.wash, color2: t.wash, opacity: t.washOpacity, angle: 0, radius: 0, pos: { x: 0, y: 0, w: 1920, h: 1080 } }] : []),
+      { id: 'ref', type: 'text', name: 'Header', visible: true, binding: 'reference', customText: '',
+        pos: { x: 260, y: 96, w: 1400, h: 0 },
+        font: { family: 'Manrope', size: 30, weight: 800, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
+        color: t.roles.responder, opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'rule', type: 'background', name: 'Header rule', visible: true, fill: 'solid', color: t.roles.responder, color2: t.roles.responder, opacity: 80, angle: 0, radius: 2, pos: { x: 920, y: 150, w: 80, h: 4 } },
+      { id: 'verse', type: 'text', name: 'Words', visible: true, binding: 'verse', customText: '', roles: { ...t.roles },
+        pos: { x: 260, y: 200, w: 1400, h: 790 },
+        font: { family: t.family, size: t.size, weight: t.weight, italic: false, lineHeight: 1.25, letterSpacing: 0, transform: 'none' },
+        color: t.roles.caller, opacity: 100, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+    ],
+  })),
+  // ── Timer themes ──────────────────────────────────────────────────────
+  // No background (owner, 6 Dec 2026: "timers do not need bg, they just need to be tastefully done"): the canvas is
+  // empty, so a timer sends transparent over whatever is behind it. Only the clock itself is drawn.
   {
     // The default look every timer segment falls back to until an operator
     // assigns something else — the whole point is that opening "Edit" on a
@@ -609,104 +646,140 @@ const DEFAULT_LOOKS = [
     id: 'timer-big', name: 'Timer — Big Countdown', layout: 'fullscreen', animation: 'cut',
     groupId: 'grp-timer', groupName: 'Timer',
     layers: [
-      // Plain black: only the Preservice timer has a picture behind its time.
-      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 160 },
       { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
         pos: { x: 160, y: 380, w: 1600, h: 320 },
-        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
+        font: { family: 'Manrope', size: 200, weight: 700, italic: false, lineHeight: 1, letterSpacing: -4, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
         shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
     ],
   },
   {
-    // Each piece of the countdown as its OWN layer (timer-h/m/s bindings —
-    // see renderTextProps' "Binds to" chips) instead of one fixed "H:MM:SS"
-    // string, so they can be laid out however an operator wants — here,
-    // Minute stacked directly above Second with a plain separator between,
-    // rather than side by side. A layout variant available to any template
-    // the same way every other built-in theme is, not a one-off example.
-    id: 'timer-stacked-min-sec', name: 'Timer — Stacked Minute/Second', layout: 'fullscreen', animation: 'cut',
+    // A flip clock: minutes and seconds on two dark tiles, each split across its middle. Each piece is its own layer
+    // (timer-m / timer-s bindings), so the tiles, digits and labels move and recolour separately.
+    id: 'timer-stacked-min-sec', name: 'Timer — Flip', layout: 'fullscreen', animation: 'cut',
     groupId: 'grp-timer', groupName: 'Timer',
     layers: [
-      poolCanvas('ember'),
+      { id: 'tile-m', type: 'background', name: 'Minute tile', visible: true, fill: 'solid', color: '#111111', color2: '#111111', opacity: 100, angle: 0, radius: 36, pos: { x: 330, y: 290, w: 610, h: 500 } },
+      { id: 'tile-s', type: 'background', name: 'Second tile', visible: true, fill: 'solid', color: '#111111', color2: '#111111', opacity: 100, angle: 0, radius: 36, pos: { x: 980, y: 290, w: 610, h: 500 } },
       { id: 'minute', type: 'text', name: 'Minute', visible: true, binding: 'timer-m', customText: '',
-        pos: { x: 760, y: 340, w: 400, h: 220 },
-        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
-        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
-      // A plain 'custom' text layer — double-click it on the canvas to
-      // change it to anything (":", "MIN", etc.).
-      { id: 'sep', type: 'text', name: 'Separator', visible: true, binding: 'custom', customText: '..',
-        pos: { x: 760, y: 560, w: 400, h: 80 },
-        font: { family: 'Manrope', size: 60, weight: 700, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff88', opacity: 100, align: 'center',
-        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+        pos: { x: 330, y: 290, w: 610, h: 500 },
+        font: { family: 'Bebas Neue', size: 560, weight: 400, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#c4c4c4', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
       { id: 'second', type: 'text', name: 'Second', visible: true, binding: 'timer-s', customText: '',
-        pos: { x: 760, y: 640, w: 400, h: 220 },
-        font: { family: 'Manrope', size: 180, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
-        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+        pos: { x: 980, y: 290, w: 610, h: 500 },
+        font: { family: 'Bebas Neue', size: 560, weight: 400, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#c4c4c4', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'split-m', type: 'background', name: 'Minute split', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 0, radius: 0, pos: { x: 330, y: 538, w: 610, h: 4 } },
+      { id: 'split-s', type: 'background', name: 'Second split', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 0, radius: 0, pos: { x: 980, y: 538, w: 610, h: 4 } },
+      { id: 'label-m', type: 'text', name: 'Minute label', visible: true, binding: 'custom', customText: 'MIN',
+        pos: { x: 372, y: 326, w: 200, h: 44 },
+        font: { family: 'Manrope', size: 30, weight: 700, italic: false, lineHeight: 1, letterSpacing: 2, transform: 'uppercase' },
+        color: '#c4c4c4', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'label-s', type: 'text', name: 'Second label', visible: true, binding: 'custom', customText: 'SEC',
+        pos: { x: 1022, y: 326, w: 200, h: 44 },
+        font: { family: 'Manrope', size: 30, weight: 700, italic: false, lineHeight: 1, letterSpacing: 2, transform: 'uppercase' },
+        color: '#c4c4c4', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
     ],
-  },  // ── Motion themes (motion_graphics.js) ────────────────────────────────
-  // Every moving part is a 'motion' layer, so its colours, count, speed and
-  // placement are editable like anything else on the canvas.
+  },
   {
-    // The countdown inside a ring that runs down with it, over slow light.
-    id: 'timer-ring', name: 'Timer — Progress Ring', layout: 'fullscreen', animation: 'cut',
+    // A hairline ring that runs down with the countdown, light numerals inside it.
+    id: 'timer-ring', name: 'Timer — Thin Ring', layout: 'fullscreen', animation: 'cut',
     groupId: 'grp-timer', groupName: 'Timer',
     layers: [
-      poolCanvas('ocean'),
-      { id: 'light', type: 'motion', name: 'Aurora', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
-        graphic: { kind: 'aurora', colors: ['#4f46e5', '#0ea5e9', '#a855f7'], count: 3, size: 90, intensity: 38, speed: 0.5, blend: 'glow', seed: 42 } },
       { id: 'ring', type: 'motion', name: 'Progress Ring', visible: true, opacity: 100, pos: { x: 600, y: 180, w: 720, h: 720 },
-        graphic: { kind: 'ring', colors: ['#ffffff', '#ffffff', '#e8a64a', '#ed1c24'], thickness: 3, trackOpacity: 14, direction: 'deplete', caps: 'round', glow: 40, stateColors: true, seed: 1 } },
+        graphic: { kind: 'ring', colors: ['#ffffff', '#ffffff', '#ffd60a', '#ff453a'], thickness: 1.5, trackOpacity: 18, direction: 'deplete', caps: 'round', glow: 0, stateColors: true, seed: 1 } },
       { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
         pos: { x: 600, y: 440, w: 720, h: 200 },
-        font: { family: 'Manrope', size: 150, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
+        font: { family: 'Manrope', size: 150, weight: 300, italic: false, lineHeight: 1, letterSpacing: -2, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
         shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
     ],
   },
   {
-    // A broadcast studio clock: sixty dots, one going dark each second.
-    id: 'timer-studio-clock', name: 'Timer — Studio Clock', layout: 'fullscreen', animation: 'cut',
+    // Quiet pre-service: the time large on the left, a short heading and a line under it on the right.
+    id: 'timer-rays', name: 'Timer — Ambient', layout: 'fullscreen', animation: 'cut',
     groupId: 'grp-timer', groupName: 'Timer',
     layers: [
-      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
-        fill: 'solid', color: '#050507', opacity: 100, color2: '#050507', angle: 0 },
-      { id: 'dots', type: 'motion', name: 'Seconds Dots', visible: true, opacity: 100, pos: { x: 540, y: 120, w: 840, h: 840 },
-        graphic: { kind: 'dots', colors: ['#ff453a', '#ffffff', '#ffd60a', '#ffffff'], count: 60, size: 55, trackOpacity: 10, shape: 'circle', mode: 'seconds', glow: 45, stateColors: true, seed: 1 } },
       { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
-        pos: { x: 560, y: 420, w: 800, h: 240 },
-        font: { family: 'Bebas Neue', size: 220, weight: 400, italic: false, lineHeight: 1, letterSpacing: 6, transform: 'none' },
-        color: '#ff453a', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ffffff',
-        shadow: { enabled: true, color: '#ff453a', opacity: 45, blur: 24, x: 0, y: 0 }, outline: { ...NO_OUTLINE } },
+        pos: { x: 200, y: 400, w: 900, h: 280 },
+        font: { family: 'Space Grotesk', size: 230, weight: 700, italic: false, lineHeight: 1, letterSpacing: -6, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'right', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'rule', type: 'background', name: 'Divider', visible: true, fill: 'solid', color: '#ffffff', color2: '#ffffff', opacity: 35, angle: 0, radius: 0, pos: { x: 1160, y: 440, w: 2, h: 200 } },
+      { id: 'label', type: 'text', name: 'Heading', visible: true, binding: 'custom', customText: 'Service begins',
+        pos: { x: 1220, y: 452, w: 560, h: 60 },
+        font: { family: 'Manrope', size: 44, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'note', type: 'text', name: 'Line', visible: true, binding: 'custom', customText: 'Find a seat, we start soon.',
+        pos: { x: 1220, y: 520, w: 560, h: 110 },
+        font: { family: 'Manrope', size: 38, weight: 400, italic: false, lineHeight: 1.3, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 65, align: 'left',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
     ],
   },
   {
-    // Pre-service warmth: beams of light, a few sparkles, the countdown and a
-    // bar that runs down under it.
-    id: 'timer-rays', name: 'Timer — Light Rays', layout: 'fullscreen', animation: 'cut',
+    // Editorial: the time very large and grey on the right, a faint upside-down ghost of the minutes behind a spaced,
+    // bracketed label on the left, a small line with chevrons above.
+    id: 'timer-editorial', name: 'Timer — Editorial', layout: 'fullscreen', animation: 'cut',
     groupId: 'grp-timer', groupName: 'Timer',
     layers: [
-      { id: 'bg', type: 'background', name: 'Canvas', visible: true,
-        fill: 'gradient', color: '#1d140a', opacity: 100, color2: '#0a0a0d', angle: 180 },
-      { id: 'rays', type: 'motion', name: 'Light Rays', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
-        graphic: { kind: 'rays', colors: ['#ffe7b0'], count: 16, spread: 30, intensity: 26, originX: 50, originY: -12, motion: 'sway', speed: 0.7, seed: 1 } },
-      { id: 'sparkles', type: 'motion', name: 'Sparkles', visible: true, opacity: 100, pos: { x: 0, y: 0, w: 1920, h: 1080 },
-        graphic: { kind: 'sparkles', colors: ['#fff4d6'], count: 40, size: 2, intensity: 70, speed: 0.8, seed: 77 } },
-      { id: 'label', type: 'text', name: 'Label', visible: true, binding: 'custom', customText: 'Service begins in',
-        pos: { x: 360, y: 330, w: 1200, h: 80 },
-        font: { family: 'Manrope', size: 40, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 8, transform: 'uppercase' },
-        color: '#ffe7b0', opacity: 90, align: 'center',
+      { id: 'ghost', type: 'text', name: 'Ghost minutes', visible: true, binding: 'timer-m', customText: '', decor: true, rotation: 180,
+        pos: { x: 170, y: 330, w: 520, h: 420 },
+        font: { family: 'Bebas Neue', size: 440, weight: 400, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#ffffff', opacity: 14, align: 'center',
         shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
       { id: 'timer', type: 'text', name: 'Countdown', visible: true, binding: 'timer', customText: '',
-        pos: { x: 360, y: 420, w: 1200, h: 240 },
-        font: { family: 'Manrope', size: 190, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        pos: { x: 720, y: 230, w: 1100, h: 700 },
+        font: { family: 'Bebas Neue', size: 560, weight: 400, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
+        color: '#b8b8b8', opacity: 100, align: 'right', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'label', type: 'text', name: 'Label', visible: true, binding: 'custom', customText: '{ Countdown }',
+        pos: { x: 120, y: 505, w: 760, h: 70 },
+        font: { family: 'Manrope', size: 46, weight: 300, italic: false, lineHeight: 1, letterSpacing: 22, transform: 'uppercase' },
+        color: '#ffffff', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+      { id: 'kicker', type: 'text', name: 'Kicker', visible: true, binding: 'custom', customText: 'Service begins  ›››',
+        pos: { x: 820, y: 150, w: 800, h: 60 },
+        font: { family: 'Manrope', size: 36, weight: 400, italic: false, lineHeight: 1, letterSpacing: 8, transform: 'uppercase' },
+        color: '#ffffff', opacity: 100, align: 'left',
+        shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
+    ],
+  },
+  {
+    // Minutes and seconds side by side with their names under them, small square colon between.
+    id: 'timer-units', name: 'Timer — Labelled', layout: 'fullscreen', animation: 'cut',
+    groupId: 'grp-timer', groupName: 'Timer',
+    layers: [
+      { id: 'minute', type: 'text', name: 'Minutes', visible: true, binding: 'timer-m', customText: '',
+        pos: { x: 500, y: 380, w: 420, h: 260 },
+        font: { family: 'Inter', size: 250, weight: 500, italic: false, lineHeight: 1, letterSpacing: -6, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'colon', type: 'text', name: 'Colon', visible: true, binding: 'custom', customText: ':',
+        pos: { x: 920, y: 380, w: 80, h: 230 },
+        font: { family: 'Inter', size: 150, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
         color: '#ffffff', opacity: 100, align: 'center',
         shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
-      { id: 'bar', type: 'motion', name: 'Progress Bar', visible: true, opacity: 100, pos: { x: 660, y: 720, w: 600, h: 10 },
-        graphic: { kind: 'bar', colors: ['#ffe7b0', '#ffffff', '#e8a64a', '#ed1c24'], trackOpacity: 16, radius: 100, direction: 'deplete', glow: 30, stateColors: true, seed: 1 } },
+      { id: 'second', type: 'text', name: 'Seconds', visible: true, binding: 'timer-s', customText: '',
+        pos: { x: 1000, y: 380, w: 420, h: 260 },
+        font: { family: 'Inter', size: 250, weight: 500, italic: false, lineHeight: 1, letterSpacing: -6, transform: 'none' },
+        color: '#ffffff', opacity: 100, align: 'center', warnColor: '#ffd60a', overtimeColor: '#ff453a',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'label-m', type: 'text', name: 'Minutes label', visible: true, binding: 'custom', customText: 'Minutes',
+        pos: { x: 500, y: 660, w: 420, h: 50 },
+        font: { family: 'Inter', size: 30, weight: 500, italic: false, lineHeight: 1, letterSpacing: 1, transform: 'uppercase' },
+        color: '#ffffff', opacity: 85, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
+      { id: 'label-s', type: 'text', name: 'Seconds label', visible: true, binding: 'custom', customText: 'Seconds',
+        pos: { x: 1000, y: 660, w: 420, h: 50 },
+        font: { family: 'Inter', size: 30, weight: 500, italic: false, lineHeight: 1, letterSpacing: 1, transform: 'uppercase' },
+        color: '#ffffff', opacity: 85, align: 'center',
+        shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
     ],
   },
   {
@@ -751,9 +824,6 @@ const DEFAULT_LOOKS = [
         shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
     ],
   },
-  // The Announcements pack (announcement_pack.js) — the same slides the
-  // Timer tab's pre-service loop plays, as themes for a Slides item.
-  ...(window.KairoAnnouncements ? window.KairoAnnouncements.themes() : []),
 ];
 
 // Screen themes (Director mode): a whole screen in one theme. The live picture shows in
@@ -1139,8 +1209,9 @@ let looks = (function loadLooks() {
   }
   if (Array.isArray(stored) && stored.length) {
     // The Bokeh lyrics theme was removed from Kairo (owner, 19 Nov 2026), and the Scroll look a test build had became
-    // Slide in: a saved copy of either goes too.
-    stored = stored.filter(l => l && l.id !== 'lyrics-bokeh' && l.id !== 'lyrics-scroll');
+    // Slide in: a saved copy of either goes too. So does the old Studio Clock timer (owner, 6 Dec 2026)
+    // and the built-in Announcements themes (owner, 7 Dec 2026).
+    stored = stored.filter(l => l && l.id !== 'lyrics-bokeh' && l.id !== 'lyrics-scroll' && l.id !== 'timer-studio-clock' && !String(l.id).startsWith('ann-'));
     // Renamed BEFORE knownIds/missing below are computed from stored's ids —
     // otherwise the new id ('lyrics-bold-caption') still reads as entirely
     // missing at that point and the back-fill appends a second, fresh copy
@@ -1156,6 +1227,21 @@ let looks = (function loadLooks() {
       // The Lower third's band shows only with words (saved by a build before that existed).
       if (l.id === 'screen-lower-third') (l.layers || []).forEach(ly => { if (ly.id === 'band' && !ly.showWith) ly.showWith = 'words'; });
     });
+    // The timer themes were redrawn without backgrounds (6 Dec 2026). Once, a saved built-in timer whose layers are
+    // still the ones it shipped with (none added or taken out) takes the new design; one the operator rebuilt keeps theirs.
+    const TIMER_REDRAW_KEY = 'kairo-migrated-timers-no-background';
+    if (!localStorage.getItem(TIMER_REDRAW_KEY)) {
+      localStorage.setItem(TIMER_REDRAW_KEY, '1');
+      const SHIPPED = { 'timer-big': 'bg timer', 'timer-stacked-min-sec': 'bg minute sep second', 'timer-ring': 'bg light ring timer', 'timer-rays': 'bg rays sparkles label timer bar' };
+      let redrawn = false;
+      stored = stored.map(l => {
+        const ids = (l.layers || []).map(ly => ly.id).filter(id => id !== 'canvas').join(' ');
+        const fresh = SHIPPED[l.id] === ids && DEFAULT_LOOKS.find(d => d.id === l.id);
+        if (fresh) redrawn = true;
+        return fresh ? deepClone(fresh) : l;
+      });
+      if (redrawn) localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
+    }
     const knownIds = new Set(stored.map(l => l.id));
     const missing  = DEFAULT_LOOKS.filter(d => !knownIds.has(d.id));
     // Built-in themes saved before category grouping (Lyrics/Bible/Slides)
@@ -1226,8 +1312,6 @@ let looks = (function loadLooks() {
     const OLD_GRADIENT = { fill: 'gradient', color: '#0b0b0f', color2: '#1c1c30', angle: 160, opacity: 100 };
     const OLD_FILLS = {
       'full-bg': { bg: OLD_GRADIENT }, 'scroll-fill': { bg: OLD_GRADIENT },
-      'timer-big': { bg: OLD_GRADIENT },
-      'timer-stacked-min-sec': { bg: OLD_GRADIENT },
       'split-left': { panel: OLD_GRADIENT }, 'split-right': { panel: OLD_GRADIENT },
       'multi-language': { bg: OLD_GRADIENT, 'panel-left': OLD_GRADIENT,
         'panel-right': { ...OLD_GRADIENT, color: '#020203', color2: '#0a0a12' } },

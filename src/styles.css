@@ -5899,7 +5899,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-body {
   flex: 1;
   display: grid;
-  grid-template-columns: 232px 1fr 310px;
+  grid-template-columns: 296px minmax(0, 1fr) 310px;
   min-height: 0;
   overflow: hidden;
 }
@@ -6007,14 +6007,13 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   margin-top: 4px;
   border-radius: 6px;
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--fs-md);
   font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text-2);
+  color: var(--text);
   user-select: none;
   transition: all var(--trans);
 }
-.ts-theme-group-header:hover { background: var(--bg-hover); color: var(--text); }
+.ts-theme-group-header:hover { background: var(--bg-hover); }
 .ts-theme-group-chevron {
   flex-shrink: 0;
   font-size: 10px;
@@ -6030,12 +6029,9 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 .ts-theme-group-count {
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   color: var(--text-3);
-  background: var(--bg-input);
-  border-radius: 999px;
-  padding: 1px 6px;
 }
 .ts-theme-group-header .ts-theme-del { display: none; }
 .ts-theme-group-header:hover .ts-theme-del { display: flex; }
@@ -8164,6 +8160,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .thm-group.is-open > .thm-group-head .thm-group-chev { transform: none; }
 .thm-group-body { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px 18px; border-left: 1px solid var(--border); margin-left: 16px; }
 .thm-group-body[hidden] { display: none; }
+.thm-more { margin-top: 4px; padding: 6px 8px; border: 0; background: none; color: var(--brand); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.thm-more:hover { background: var(--bg-hover); }
 
 .audio-out-row { display: flex; gap: 6px; }
 .audio-out-row select { flex: 1; min-width: 0; }
@@ -9493,3 +9491,16 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
   height: 30px; padding: 0 0 0 4px; background: transparent; border: 0; border-radius: 0;
 }
 .ts-labeled-field > .cs-select-wrapper > .cs-select-trigger .cs-select-value { font-weight: 700; }
+
+/* ── Readings tab (reading_view.js) ─────────────────────────────────────── */
+/* The sidebar line: between the playlist and the transcript. It opens the slides in the middle section. */
+.ls-doxology-section { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex: none; width: 100%; padding: var(--space-3) var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-panel); box-shadow: var(--shadow-sm); font-family: var(--font); cursor: pointer; }
+.ls-doxology-section:hover { background: var(--bg-hover); }
+.ls-doxology-section.active { border-color: var(--brand); }
+.dox-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-sm); background: var(--brand); color: #fff; }
+.dox-go { color: var(--text-3); margin-left: auto; }
+.dox-live { position: static; flex: none; margin-left: auto; }
+.dox-live[hidden] { display: none; }
+.svc-pin-tag { flex: none; font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--brand); border: 1px solid var(--brand); border-radius: 20px; padding: 1px 8px; }
+.reading-pin { font-family: var(--font); font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--text); background: transparent; border: 1px solid var(--border-md); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading-pin:hover { background: var(--bg-hover); }

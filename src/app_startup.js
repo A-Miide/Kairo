@@ -204,6 +204,7 @@ const HOTKEY_ACTIONS = [
   { id: 'range-next',       label: 'Next',                 btnId: 'range-next-btn',        default: 'cmd+arrowright' },
   { id: 'output-back',      label: 'Back (undo last change)', btnId: 'output-back-btn',    default: 'cmd+arrowleft' },
   { id: 'range-end',        label: 'End Range',            btnId: 'range-clear-btn',       default: '' },
+  { id: 'find-reading',     label: 'Show / clear the Doxology', run: () => window.KairoDoxology?.toggleCurrent(), default: 'shift+cmd+e' },
   { id: 'clear-bible',      label: 'Clear Bible',          btnId: 'clear-bible-layer-btn', default: 'cmd+k' },
   { id: 'clear-slide',      label: 'Clear Slide',          btnId: 'clear-slide-layer-btn', default: '' },
   { id: 'clear-media',      label: 'Clear Media',          btnId: 'clear-media-layer-btn', default: '' },

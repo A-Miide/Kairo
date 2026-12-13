@@ -174,11 +174,12 @@ function buildContextMenu(pop, sections, topSections) {
 // confirmDeletePopover, which anchor to a real element rather than a
 // coordinate.
 function openItemContextMenu(x, y, item, titleEl, anchorEl) {
-  const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
+  const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId && !p.hidden);
   const sections = [
     [
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
+      ...(doxologyPinnable(item) ? [{ label: 'Pin as the Doxology', onClick: () => pinDoxology(item.id) }] : []),
       { label: 'Change Theme', theme: true, onClick: () => openThemePopover(anchorEl, item) },
       ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchorEl, item) }] : []),
       ...(onOlderTheme(item) ? [{ label: 'Update to the current theme', onClick: () => updateToCurrentTheme(item) }] : []),
@@ -215,7 +216,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
     ],
     [
       { label: 'Delete', danger: true, onClick: () =>
-        confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from this playlist?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
+        confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from ${stackPlaylist ? 'the Doxology' : 'this playlist'}?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
     ],
   ];
   openContextMenu(x, y, sections);
@@ -225,8 +226,8 @@ function duplicateItem(item) {
   const copy = JSON.parse(JSON.stringify(item));
   copy.id = uid(item.type);
   delete copy.libraryId; // a duplicate is a new, independent thing, not a linked Default copy
-  const idx = service.items.findIndex(i => i.id === item.id);
-  service.items.splice(idx + 1, 0, copy);
+  const list = itemList(item.id);
+  list.splice(list.findIndex(i => i.id === item.id) + 1, 0, copy);
   saveService(); renderSidebar(); renderStack();
 }
 
@@ -401,6 +402,8 @@ function openThemePopover(anchor, item, opts = {}) {
       delete item.slideThemes;
       item.themeId = id; saveService(); renderStack();
     }
+    // The slide on the screen takes the new theme now, not at the next send.
+    if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
   };
   // The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
   const fixedTextOf = (look) => (look.layers || [])
@@ -493,7 +496,7 @@ function openThemePopover(anchor, item, opts = {}) {
       });
       return b;
     };
-    list.appendChild(buildThemeTree(all, buildRow, currentThemeId));
+    list.appendChild(buildThemeTree(all, buildRow, currentThemeId, { sections: themeSectionsFor(item) }));
     pop.appendChild(list);
 
     // Use themeForItem (not a raw id lookup against `all`) so this also
@@ -587,7 +590,7 @@ function openBibleThemePopover(anchor) {
       });
       return b;
     };
-    list.appendChild(buildThemeTree(all, buildRow, current));
+    list.appendChild(buildThemeTree(all, buildRow, current, { sections: ['grp-bible'] }));
     pop.appendChild(list);
 
     if (current === 'multi-language') {

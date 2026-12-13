@@ -395,6 +395,7 @@ function openItemStyleEditor(itemId, slideIndex = 0) {
   // slidesFor/themeForItem actually require; everything downstream (undo,
   // autosave, theme resolution) then runs completely unmodified.
   const item = window.KairoService?.service?.items.find(i => i.id === itemId)
+    || (typeof playlists !== 'undefined' ? playlists.flatMap(p => p.items || []).find(i => i.id === itemId) : null)   // a reading's slides wait in a playlist of their own
     || window.KairoService?.getTimerItem?.(itemId);
   if (!item) return;
   tsMode = 'item';

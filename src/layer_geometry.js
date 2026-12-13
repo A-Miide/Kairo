@@ -188,6 +188,40 @@ function accentHtml(text, color) {
     + '</span>';
 }
 
+// Call and response: a text layer with `roles` colours ({ caller, responder, both }) draws each line that starts with a
+// speaker ("Leader:", "People:", "All:"…) in that speaker's colour, the name small above it. Lines with no speaker
+// carry on the part above them. One slide holds the whole exchange, each voice told apart by colour.
+const ROLE_WORDS = {
+  caller: ['caller', 'leader', 'minister', 'pastor', 'reader', 'one', 'priest', 'celebrant'],
+  responder: ['responder', 'people', 'congregation', 'response', 'church', 'many'],
+  both: ['both', 'all', 'everyone', 'together', 'unison'],
+};
+function roleOfLine(line) {
+  const m = /^\s*([A-Za-z][A-Za-z ]{0,18}):\s*(.*)$/.exec(String(line));
+  if (!m) return null;
+  const word = m[1].trim().toLowerCase();
+  const role = Object.keys(ROLE_WORDS).find(r => ROLE_WORDS[r].includes(word));
+  return role ? { role, label: m[1].trim(), text: m[2] } : null;
+}
+function hasRoleLines(text, roles) {
+  return !!roles && typeof text === 'string' && text.split('\n').some(l => roleOfLine(l));
+}
+function rolesHtml(text, roles) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const colour = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : 'inherit');
+  const parts = [];
+  for (const line of String(text).split('\n')) {
+    const r = roleOfLine(line);
+    if (r) parts.push({ role: r.role, label: r.label, lines: r.text ? [r.text] : [] });
+    else if (line.trim()) (parts.length ? parts[parts.length - 1].lines : (parts.push({ role: null, label: '', lines: [] }), parts[0].lines)).push(line.trim());
+  }
+  return '<span class="kairo-rich kairo-roles" style="display:block">' + parts.map((p, i) => {
+    const c = colour(p.role && roles[p.role]);
+    const tag = p.label ? `<span class="kairo-role-tag" style="display:block;font-size:0.4em;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;line-height:1.4;margin-bottom:0.1em">${esc(p.label)}</span>` : '';
+    return `<span class="kairo-role kairo-role-${p.role || 'none'}" style="display:block;color:${c};${p.role === 'both' ? 'font-weight:800;' : ''}${i ? 'margin-top:0.45em' : ''}">${tag}${esc(p.lines.join('\n')).replace(/\n/g, '<br>')}</span>`;
+  }).join('') + '</span>';
+}
+
 // Photo treatments for image and image-cycle layers: black & white
 // (layer.grayscale, 0-100) and a soft fade into whatever is behind it from
 // one edge (layer.fade: { side: 'left'|'right'|'top'|'bottom', amount: 0-100,

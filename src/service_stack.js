@@ -118,12 +118,15 @@ function renderStack() {
   const outerScroll = host.scrollTop;
   host.innerHTML = '';
 
-  if (!service || !service.items.length) {
-    host.innerHTML = '<div class="svc-empty">Nothing in this playlist yet.<br>Use “+ Add content” to plan the service.</div>';
+  const items = stackItems();
+  if (!items.length) {
+    host.innerHTML = stackPlaylist
+      ? '<div class="svc-empty">Add your church’s doxology, creed or call and response.<br>Press “+ New doxology”, type the words, and leave a blank line between slides.</div>'
+      : '<div class="svc-empty">Nothing in this playlist yet.<br>Use “+ Add content” to plan the service.</div>';
     return;
   }
 
-  service.items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
+  items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
   // Every card (and its .svc-slides-grid) is rebuilt from scratch above, so
   // a freshly-expanded card would otherwise render at the CSS default
   // (Grid, 190px) until the next unrelated Grid/List/slider interaction.
@@ -191,6 +194,14 @@ function sectionCard(item, idx) {
   head.appendChild(grip);
   head.appendChild(num);
   head.appendChild(title);
+  // The Doxology the sidebar line and ⇧⌘E bring up, when there is more than one.
+  if (stackPlaylist && stackPlaylist.items.length > 1 && pinnedDoxology() === item) {
+    const pin = document.createElement('span');
+    pin.className = 'svc-pin-tag';
+    pin.textContent = 'Pinned';
+    pin.title = 'The Doxology the sidebar line and ⇧⌘E bring up';
+    head.appendChild(pin);
+  }
 
   // Theme / Full-scale edit / Quick edit / Remove section used to
   // be four separate icon-only buttons crammed into this header. Right-

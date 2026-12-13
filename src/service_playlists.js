@@ -361,7 +361,7 @@ function deletePlaylist(id, { deleteFiles = false } = {}) {
 }
 
 const uid = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-const activeItem = () => service ? (service.items.find(i => i.id === activeItemId) || null) : null;
+const activeItem = () => findItem(activeItemId);
 // "Song" is reserved for content actually picked from the Song/Hymn bank
 // (songBank flag, set in renderHymnList's add handler) — imported/chunked
 // text also uses type:'song' internally for its linesPerSlide machinery,

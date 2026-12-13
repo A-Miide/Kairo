@@ -65,7 +65,7 @@ function openPlaylistSwitcherPopover(anchor) {
 
     const list = document.createElement('div');
     list.className = 'svc-popover-list';
-    playlists.forEach(p => {
+    playlists.filter(p => !p.hidden).forEach(p => {
       const row = document.createElement('div');
       row.className = 'svc-playlist-row' + (p.id === activePlaylistId ? ' active' : '');
 
@@ -363,7 +363,11 @@ function removeItem(id, { alsoDefault = false } = {}) {
       });
     });
   }
-  service.items = service.items.filter(i => i.id !== id);
+  const dox = doxologyPlaylist();
+  if (dox && dox.items.some(i => i.id === id)) {
+    dox.items = dox.items.filter(i => i.id !== id);
+    if (dox.pinnedId === id) delete dox.pinnedId;
+  } else service.items = service.items.filter(i => i.id !== id);
   expanded.delete(id);
   if (activeItemId === id) activeItemId = null;
   if (liveSlideKey && liveSlideKey.startsWith(id + ':')) liveSlideKey = null;
