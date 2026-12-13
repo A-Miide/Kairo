@@ -34,6 +34,7 @@ use crate::re::{fre, freplace, re, words, WB};
 pub fn normalize(text: &str, books: &Books, lang: Lang) -> String {
     let t = if lang == Lang::En { text.to_lowercase() } else { localize(text, lang) };
     let t = drop_fillers(&t);
+    let t = broken_off_numbers(&t, books);
     let t = roman_after_keywords(&t);
     let t = if lang == Lang::En { misheard_books(&t) } else { t };
     let t = if lang == Lang::En { spoken_variants(&t, books) } else { t };
@@ -226,6 +227,24 @@ fn is_accent_word(w: &str) -> bool {
 fn drop_fillers(t: &str) -> String {
     static RE: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?-u:\b)(?:um+|uh+|uhm|erm|er)(?-u:\b)[,.]?\s*"));
     RE.replace_all(t, "").into_owned()
+}
+
+/// A chapter broken off and said again: "Psalm one of um, one one oh five" is Psalm one oh five
+/// (church PC, 6 Dec 2026). Until something follows the repeats, only the chapter has been said, so
+/// the interim "Psalm one of um one one" is not Psalm 1:1.
+fn broken_off_numbers(t: &str, books: &Books) -> String {
+    static RE: LazyLock<fancy_regex::Regex> =
+        LazyLock::new(|| fre(r"(?<![a-z0-9])([a-z]+) ([a-z0-9]+) of[,.]? \2(?:[,.]? \2)*(?![a-z0-9])(?=[,.]?\s*([a-z0-9]*))"));
+    freplace(&RE, t, |c| {
+        let (book, number, next) = (&c[1], &c[2], c.get(3).map_or("", |m| m.as_str()));
+        // "Chapter two of two Timothy" and "Psalm one of one hundred and fifty" are not said again.
+        let goes_on = next == "hundred" || books.alias(next).is_some();
+        if goes_on || spoken_to_number(number).is_none() || !(book == "chapter" || books.alias(book).is_some()) {
+            return c[0].to_string();
+        }
+        format!("{book} {number}")
+    })
+    .into_owned()
 }
 
 fn roman_after_keywords(t: &str) -> String {
