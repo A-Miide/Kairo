@@ -54,7 +54,12 @@ pub struct Live {
     pub looks: Value,
     /// The last layer-state the windows were sent, so a change is told once.
     pub layers_sent: Value,
+    /// The last finished lines of speech heard (time, words), oldest first: what an assistant reads to follow the service.
+    pub heard: VecDeque<(u64, String)>,
 }
+
+/// Lines of speech kept in `Live::heard`.
+pub const HEARD_KEEP: usize = 40;
 
 pub struct Hub {
     tx: broadcast::Sender<String>,
@@ -171,6 +176,15 @@ impl Hub {
                     }
                     if layer == "timer" || layer == "all" {
                         l.timer = None;
+                    }
+                }
+                "transcript" if data["isFinal"] == true && data["interpretation"] != true => {
+                    let words = data["text"].as_str().unwrap_or("").trim();
+                    if !words.is_empty() {
+                        if l.heard.len() >= HEARD_KEEP {
+                            l.heard.pop_front();
+                        }
+                        l.heard.push_back((crate::util::epoch_ms(), words.chars().take(1000).collect()));
                     }
                 }
                 "connection-state" => l.connection_state = data["state"].as_str().unwrap_or("").to_string(),

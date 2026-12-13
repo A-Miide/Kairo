@@ -262,7 +262,19 @@ function reportMainState() {
   _mainReportTimer = setTimeout(() => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const liveQueue = currentDisplayCard ? [...currentDisplayCard.querySelectorAll('[data-ref]')].map(el => el.dataset.ref).filter(Boolean).slice(0, 200) : [];
-    try { ws.send(JSON.stringify({ type: 'state-report', key: 'main', liveQueue: [...new Set(liveQueue)], listening: isListening, at: Date.now() })); } catch {}   // a socket closing now: the next report goes on the new one
+    // For an assistant (mcp_live.rs): the playlist open, the slide up from it, and the cues it may fire.
+    const svc = window.KairoService;
+    const openId = svc?.activePlaylistId || null;
+    const [liveItemId, liveIdx] = String(svc?.liveSlideKey?.() || '').split(':');
+    const liveItem = liveItemId ? svc?.service?.items?.find(i => i.id === liveItemId) : null;
+    const report = {
+      type: 'state-report', key: 'main', liveQueue: [...new Set(liveQueue)], listening: isListening, at: Date.now(),
+      activePlaylistId: openId,
+      activePlaylistName: (svc?.playlistList?.() || []).find(p => p.id === openId)?.name || null,
+      liveSlide: liveItem ? { itemId: liveItem.id, title: String(liveItem.title || '').slice(0, 120), slide: Number(liveIdx) + 1 } : null,
+      cues: (window.KairoShow?.cueActions?.() || []).slice(0, 100),
+    };
+    try { ws.send(JSON.stringify(report)); } catch {}   // a socket closing now: the next report goes on the new one
   }, 300);
 }
 if (currentDisplayCard) new MutationObserver(reportMainState).observe(currentDisplayCard, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-ref'] });

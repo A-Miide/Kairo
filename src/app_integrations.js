@@ -176,6 +176,12 @@ renderOscSettings();
   });
 
   // ── AI assistant ──
+  // What each access lets it do (mcp_live.rs Access). Every live change it makes shows in the bell.
+  const MCP_ACCESS = {
+    prepare: 'Songs, scripture, playlists and slide decks. Nothing on screen.',
+    suggest: 'Also sees what’s live and what was just said, and offers verses in Possible Matches.',
+    control: 'Also puts scripture and playlist items up, presses controls, calls lights and cues, sets the mood and messages the stage. It never listens, streams, records or changes settings.',
+  };
   let mcp = null;
   async function loadMcp() {
     try {
@@ -190,8 +196,11 @@ renderOscSettings();
     const m = mcp || {};
     const on = !!m.enabled;
     if ($('mcp-enabled')) $('mcp-enabled').checked = on;
-    // Status, set up and the key only while it is on.
-    ['mcp-setup-row', 'mcp-advanced-row'].forEach(id => $(id)?.toggleAttribute('hidden', !on));
+    // What it may do, set up and the key only while it is on.
+    ['mcp-access-row', 'mcp-setup-row', 'mcp-advanced-row'].forEach(id => $(id)?.toggleAttribute('hidden', !on));
+    const access = MCP_ACCESS[m.access] ? m.access : 'prepare';
+    if ($('mcp-access')) $('mcp-access').value = access;
+    if ($('mcp-access-hint')) $('mcp-access-hint').textContent = MCP_ACCESS[access];
     // The status sits in the section's header: a dot and one short line, only while it is on.
     const status = $('mcp-status');
     if (!status) return;
@@ -205,6 +214,11 @@ renderOscSettings();
 
   $('mcp-enabled')?.addEventListener('change', async (e) => {
     try { mcp = await call('/api/mcp', { enabled: e.target.checked }); } catch (err) { kairoLogFailure('mcp-enable-failed')(err); }
+    renderMcp();
+  });
+
+  $('mcp-access')?.addEventListener('change', async (e) => {
+    try { mcp = await call('/api/mcp', { access: e.target.value }); } catch (err) { kairoLogFailure('mcp-access-failed')(err); }
     renderMcp();
   });
 

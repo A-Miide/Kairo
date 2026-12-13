@@ -394,6 +394,16 @@ renderHotkeysList();
 // ═══════════════════════════════════════════════════════════════════════════
 registerActionHandler('stage-timer',   (msg) => window.KairoService?.onTimerAction?.(msg));
 registerActionHandler('clock-message', (msg) => window.KairoService?.onClockAction?.(msg));
+// An assistant sending a slide of the open playlist (mcp_live.rs show_playlist_item): the same as pressing it, so in
+// Video director mode it waits in Preview like any click.
+registerActionHandler('assistant-send-item', (msg) => {
+  const svc = window.KairoService;
+  const p = msg.payload || {};
+  if (!svc || p.playlistId !== svc.activePlaylistId) return;
+  const item = svc.service?.items?.find(i => i.id === p.itemId);
+  if (!item || !svc.slidesFor(item)[p.slide]) { window.kairoProblem?.('An assistant asked for a slide this playlist doesn’t have.', 'assistant-send'); return; }
+  svc.sendSlide(item, p.slide);
+});
 
 // Boot-time wiring that reaches into the outputs code (outputLayerMap, ndiOutputs, refreshDisplayStatus, ...)
 // lives here, not in app.js: those are defined in app_outputs.js, which loads after app.js.

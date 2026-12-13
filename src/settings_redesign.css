@@ -4,6 +4,7 @@
 .settings-pane .setting-input:focus,.settings-pane .cs-select-trigger.open{border-color:var(--brand)}
 /* one label rule: the label above its field, everywhere */
 #settings-modal .settings-pane .setting-group[data-arranged]{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:6px!important}
+#settings-modal .settings-pane .setting-group[data-arranged][hidden]{display:none!important}
 #settings-modal .settings-pane .setting-group[data-arranged]>.setting-control,#settings-modal .settings-pane .setting-group[data-arranged]>.setting-copy{width:100%!important;align-self:stretch!important}
 #settings-modal .settings-pane .st-row:not(.st-row-toggle){flex-direction:column!important;align-items:stretch!important;gap:6px!important}
 .input-level{flex-wrap:wrap}.input-level-label{width:100%!important;margin:0!important}.input-level-meter{flex:1 1 200px}
