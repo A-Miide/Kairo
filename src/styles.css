@@ -1720,9 +1720,11 @@ input.svc-item-title {
   appearance: none;
 }
 .svc-item-sub { font-size: var(--fs-xs); color: var(--text-3); }
-/* a deck still on the version of its theme it had before the theme was edited */
-.svc-theme-older { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border: 1px solid var(--border-md); border-radius: 10px; background: none; font-size: 10px; font-weight: 600; color: var(--text-2); cursor: pointer; }
-.svc-theme-older:hover { border-color: var(--brand); color: #fff; }
+/* A deck whose theme was edited since: the theme icon, lit. It glows three times, then stays lit until pressed. */
+.svc-theme-older { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: rgba(139, 92, 246, 0.16); color: var(--purple); cursor: pointer; animation: theme-lit 1.4s ease-in-out 3; }
+.svc-theme-older:hover { background: var(--purple); color: #fff; }
+@keyframes theme-lit { 50% { box-shadow: 0 0 10px 1px var(--purple); } }
+@media (prefers-reduced-motion: reduce) { .svc-theme-older { animation: none; } }
 .svc-item-del {
   background: transparent; border: none; cursor: pointer;
   color: var(--text-3); font-size: 16px; line-height: 1;
@@ -5425,13 +5427,11 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 .ts-theme-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ts-theme-label .ts-theme-name { flex: 0 1 auto; }
-.ts-theme-usage { display: flex; gap: 4px; font-size: 10px; line-height: 1.35; color: var(--text-3); }
-.ts-theme-usage-older { flex: none; white-space: nowrap; }
+.ts-theme-usage { flex: none; display: flex; }
 .ts-update-prompt { display: flex; flex-direction: column; gap: 6px; padding: 14px; }
 .ts-update-title { font-size: var(--fs-sm); font-weight: 700; color: var(--text); }
 .ts-update-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .ts-theme-usage:empty { display: none; }
-.ts-theme-usage-btn { margin-left: 2px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--brand); cursor: pointer; }
 .ts-theme-name-input {
   flex: 1;
   min-width: 0;

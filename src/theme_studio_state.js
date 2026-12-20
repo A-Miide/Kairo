@@ -150,16 +150,14 @@ function refreshThemeUsage() {
   el.innerHTML = '';
   const u = S.themeUsage(activeLook.id);
   if (u.older) {
-    const older = document.createElement('span');
-    older.className = 'ts-theme-usage-older';
-    older.append(`${u.older} on the earlier version `);
+    // The same lit icon as on a deck in the playlist (service_sidebar.js).
     const btn = document.createElement('button');
-    btn.className = 'ts-theme-usage-btn';
-    btn.textContent = u.older === 1 ? 'Update it' : 'Update all';
-    btn.title = 'Bring the decks still on the earlier version of this theme up to date';
+    btn.className = 'svc-theme-older';
+    btn.innerHTML = THEME_ICON;   // app_outputs.js
+    btn.title = u.older === 1 ? 'One deck still has the old look. Click to update it.' : `${u.older} decks still have the old look. Click to update them.`;
+    btn.setAttribute('aria-label', btn.title);
     btn.addEventListener('click', (e) => { e.stopPropagation(); S.updateToCurrentTheme(null, activeLook.id); refreshThemeUsage(); });
-    older.appendChild(btn);
-    el.appendChild(older);
+    el.appendChild(btn);
   }
 }
 
@@ -274,8 +272,7 @@ function buildLookRow(look, indented) {
     const usage = document.createElement('div');
     usage.className = 'ts-theme-usage';
     usage.id = 'ts-theme-usage';
-    label.appendChild(usage);
-    item.appendChild(label);
+    item.append(label, usage);
     queueMicrotask(refreshThemeUsage);
   } else {
     item.appendChild(name);

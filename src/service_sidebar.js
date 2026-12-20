@@ -326,13 +326,15 @@ function renderSidebar() {
 
     body.appendChild(title);
     body.appendChild(sub);
+    // Lit while the deck still has the look from before its theme was edited.
+    let upd = null;
     if (onOlderTheme(item)) {
-      const upd = document.createElement('button');
+      upd = document.createElement('button');
       upd.className = 'svc-theme-older';
-      upd.textContent = 'Theme changed · Update';
-      upd.title = 'This deck keeps the look it had before its theme was edited. Update it to the theme as it is now.';
+      upd.innerHTML = THEME_ICON;   // app_outputs.js
+      upd.title = 'Its theme was edited. Click to use the new look.';
+      upd.setAttribute('aria-label', `Use the new look of the theme for ${item.title || 'this item'}`);
       upd.addEventListener('click', (e) => { e.stopPropagation(); updateToCurrentTheme(item); });
-      body.appendChild(upd);
     }
 
     const del = document.createElement('button');
@@ -344,7 +346,7 @@ function renderSidebar() {
       confirmDeletePopover(del, `Remove "${item.title || '(untitled)'}" from this playlist?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) });
     });
 
-    row.appendChild(n); row.appendChild(body); row.appendChild(del);
+    row.append(n, body, ...(upd ? [upd] : []), del);
     row.addEventListener('click', (e) => {
       // Cmd/Ctrl+Click toggles this row in/out of the selection (standard
       // multi-select gesture) without opening it — same as Finder/Explorer.
