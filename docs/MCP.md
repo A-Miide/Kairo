@@ -15,7 +15,7 @@ as the operator allows, **follow and help run** it.
 | **Run the service** (`control`) | Puts scripture and playlist items on screen, clears layers, presses controls, calls lights and cues, sets the mood, messages the stage. |
 
 At every level it never starts or stops listening, streaming or recording, never changes settings or
-outputs, and never deletes. Each live change shows in the bell as "Assistant: …" and in the log. A tool
+outputs, and never deletes. Each live change shows in the status dot's list as "Assistant: …" and in the log. A tool
 beyond the access given answers with what it needs, and changes nothing.
 
 ## Preparing (every level)
@@ -119,7 +119,7 @@ claude mcp add kairo -- "/Applications/Kairo.app/Contents/MacOS/Kairo" --mcp-std
   as Prepare only. No tool listens, streams, records, changes settings or outputs, or deletes. Every input
   is checked (lengths, allowed fields, translation codes, references, the action list) and the assistant
   is told plainly what was wrong.
-- **The operator sees it.** Each live change is a line in the bell ("Assistant: put John 3:16 on screen")
+- **The operator sees it.** Each live change is a row in the status dot's list ("Assistant: put John 3:16 on screen")
   and in the server log. Back undoes a send as it does any other.
 - **The page stays in charge of playlists.** Kairo keeps playlists in `playlists.json`. An assistant's
   addition is written under the same lock as Kairo's own saves, with a newer revision, and Kairo's windows

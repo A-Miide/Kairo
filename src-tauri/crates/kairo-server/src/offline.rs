@@ -447,11 +447,37 @@ pub fn prepare_at_launch(app: Shared) {
     if !coreml_present(&dir) {
         return;
     }
-    let _ = std::thread::Builder::new().name("coreml-prepare".into()).spawn(move || {
+    WARMING_UP.store(true, Ordering::SeqCst);
+    let started = std::thread::Builder::new().name("coreml-prepare".into()).spawn(move || {
         if let Err(e) = prepare_coreml(&app, &dir) {
             eprintln!("[Offline] {e}");
         }
     });
+    if started.is_err() {
+        WARMING_UP.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Set from the moment the launch load is decided until it holds PREPARING, so nothing slips in
+/// between (the guide track starts in the same instant).
+static WARMING_UP: AtomicBool = AtomicBool::new(false);
+
+/// Waits until no engine is being loaded in the background: a second engine loading beside it,
+/// right after an update when macOS rebuilds the model, ran an 8 GB Mac out of memory (Kairo Lab,
+/// 14 Dec 2026). False when `stop` is set first.
+pub(crate) fn wait_prepared(stop: &AtomicBool) -> bool {
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        let busy = WARMING_UP.load(Ordering::SeqCst)
+            || matches!(PREPARING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+            || matches!(WHISPER_PREPARING.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+        if !busy {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// A started speech engine and what it says.
@@ -533,6 +559,7 @@ pub fn prepare_coreml(app: &Shared, dir: &std::path::Path) -> Result<(), String>
     // Start listening meanwhile waits for this load rather than starting a second one beside it,
     // and Settings → Audio says the engine is being prepared (a fresh install, 2026-10-30).
     let _held = PREPARING.lock();
+    WARMING_UP.store(false, Ordering::SeqCst);
     let load = LOADS.fetch_add(1, Ordering::SeqCst) + 1;
     if engine_state() != "ready" {
         preparing_if_slow(app, load, false);
@@ -1225,8 +1252,10 @@ const RESTARTS_PER_MINUTE: usize = 3;
 const REPLAY_FRAMES: usize = 125;
 /// Settled words remembered, so a restarted engine doesn't repeat them.
 const REMEMBERED_WORDS: usize = 60;
-/// Speech fed to the engine with nothing back for this long: it is alive but stuck, and is
-/// restarted (as Deepgram's connection is after STUCK_SPEECH_MS).
+/// Sound fed to the engine with nothing back for this long is noted in the log, and the engine is left running.
+/// Restarting it then (as this did) only cost it the song or speech that followed: on the church PC (18 Dec 2026) every
+/// one of the six restarts came in the hush or room tone around a song, the engine was never stuck, and each reload lost
+/// what was sung next. The engine stops only when asked to, or when its process ends by itself.
 const STUCK_SPEECH: Duration = Duration::from_secs(30);
 /// A frame this loud somewhere is speech (or song), not room tone (deepgram.rs SPEECH_PEAK_MIN).
 const SPEECH_PEAK_MIN: i32 = 1500;
@@ -1750,9 +1779,9 @@ fn supervise(
                 break;
             }
             if unanswered_ms > STUCK_SPEECH.as_millis() as u64 {
-                eprintln!("[Offline] {} s of sound with nothing heard back: restarting the speech engine", unanswered_ms / 1000);
+                eprintln!("[Offline] {} s of sound with nothing heard back", unanswered_ms / 1000);
                 crate::routes::write_debug_global("server:speech-engine-stuck", json!({ "soundMs": unanswered_ms }));
-                break;
+                unanswered_ms = 0;
             }
             if !got {
                 std::thread::sleep(Duration::from_millis(15));
@@ -1893,5 +1922,33 @@ mod stable_copy_tests {
         stable_copy(&bundled, &copy).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"two", "changed program: replaced");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod one_load_at_a_time_tests {
+    use super::{wait_prepared, PREPARING, WARMING_UP};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_second_engine_waits_for_the_launch_load_and_gives_up_when_stopped() {
+        let stop = AtomicBool::new(false);
+        WARMING_UP.store(true, Ordering::SeqCst);
+        let freed = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(150));
+            let _held = PREPARING.lock();
+            WARMING_UP.store(false, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(300));
+        });
+        let t = Instant::now();
+        assert!(wait_prepared(&stop));
+        assert!(t.elapsed() >= Duration::from_millis(400), "waited for the launch load to finish, not just to start");
+        freed.join().unwrap();
+
+        WARMING_UP.store(true, Ordering::SeqCst);
+        stop.store(true, Ordering::SeqCst);
+        assert!(!wait_prepared(&stop), "a stopped guide stops waiting");
+        WARMING_UP.store(false, Ordering::SeqCst);
     }
 }

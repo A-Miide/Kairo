@@ -1,0 +1,180 @@
+// KAIRO — the mood window's rules, with no page in them so they can be tested in Node.
+//
+// A mood is the room's look for a part of the service: the background on the screens, its colours and the room lighting. The
+// window lists the parts of the order of service, each with its mood, and the moods no part uses. Moods are named and shared: a
+// part "Same as Worship" calls Worship's mood, so a change to it changes both. It never changes how words look (that is a theme).
+(function (root) {
+  'use strict';
+  const MC = typeof module !== 'undefined' && module.exports ? require('./mood_colors.js') : root.KairoMoodColors;
+  const S = typeof module !== 'undefined' && module.exports ? require('./screens_logic.js') : root.KairoScreens;
+  const T = typeof module !== 'undefined' && module.exports ? require('./service_table_logic.js') : root.KairoServiceTable;
+
+  // The parts in service order, each with its mood. `sameAs`: the earlier part whose mood it shares, if any.
+  // `segments`: the order of service (each with `column`, the id of its mood); `columns`: the moods.
+  function partRows(segments, columns) {
+    const byId = new Map((columns || []).map(c => [c.id, c]));
+    const first = new Map();
+    return orderOf(segments).map((seg) => {
+      const mood = seg.column && byId.get(seg.column) || null;
+      const sameAs = mood && first.has(mood.id) ? first.get(mood.id) : null;
+      if (mood && !first.has(mood.id)) first.set(mood.id, seg.name);
+      return { id: seg.id, name: seg.name, status: seg.status || null, moodId: mood ? mood.id : null, moodName: mood ? mood.name : null, colors: mood ? mood.colors || null : null, sameAs };
+    });
+  }
+  // The parts that take part in the service, in order (a part switched out of it is not listed).
+  const orderOf = (segments) => (segments || []).filter(x => x.included !== false).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  // Moods no part calls. A macro, a MIDI note or the operator's hand can still start them.
+  function notInService(segments, columns) {
+    const used = new Set(orderOf(segments).map(x => x.column).filter(Boolean));
+    return (columns || []).filter(c => !used.has(c.id));
+  }
+
+  // The names of the other parts that call the same mood as `seg`.
+  function sharedWith(segments, seg) {
+    if (!seg || !seg.column) return [];
+    return orderOf(segments).filter(x => x.id !== seg.id && x.column === seg.column).map(x => x.name);
+  }
+
+  // What a part's mood picker offers: nothing, its own mood, "Same as" each other part's mood (once for each mood), and the moods
+  // no part uses. `value` is a mood id, or '' for nothing.
+  function moodChoices(segments, columns, seg) {
+    const byId = new Map((columns || []).map(c => [c.id, c]));
+    const out = [{ value: '', label: 'Nothing set', group: 'none' }];
+    const seen = new Set();
+    orderOf(segments).forEach((x) => {
+      const mood = x.column && byId.get(x.column);
+      if (!mood || seen.has(mood.id)) return;
+      seen.add(mood.id);
+      const others = orderOf(segments).filter(y => y.column === mood.id && (!seg || y.id !== seg.id));
+      if (!others.length) out.push({ value: mood.id, label: 'Only this part', group: 'own' });
+      else out.push({ value: mood.id, label: `Same as ${others[0].name}`, group: 'same' });
+    });
+    notInService(segments, columns).forEach(c => { if (!seen.has(c.id)) out.push({ value: c.id, label: c.name, group: 'unused' }); });
+    return out;
+  }
+
+  // ── What a mood does on each screen ──
+  // `room`: the screens a mood can set (not the Monitors); `across`: screens_logic.js acrossMap, the screens that show one picture.
+  // What a mood can be built on: each screen, and each canvas whose screens show one picture, as one (named for the canvas, with
+  // `one` the canvas and `members` its screens). A canvas goes by its first screen's id.
+  function targets(room, across) {
+    return (room || []).map((sc) => {
+      const a = across[sc.id];
+      return !a ? sc : a.lead === sc.id ? Object.assign({}, sc, { name: a.canvas.name, one: a.canvas, members: a.members }) : null;
+    }).filter(Boolean);
+  }
+  // The picture the mood gives a screen or canvas: undefined (kept), 'main', 'none' (canvas only) or a file.
+  function pictureOf(c, sc) {
+    if (!sc.one) return ((c.screens || {})[sc.id] || {}).media;
+    const p = S.canvasPlay(c, sc.one.id, sc.members);
+    return !p ? undefined : p.plays === 'media' ? p.media : p.plays;
+  }
+  // How a screen or canvas takes part in a mood that covers every screen: 'every', its 'own' picture, or 'leave' as it is.
+  function partOf(c, sc, across) {
+    const said = sc.one ? (c.canvases || {})[sc.one.id] : (c.screens || {})[sc.id];
+    const row = S.moodRow(c, sc.id, across);
+    if (!row || (said && said.leave)) return 'leave';
+    return row.every ? 'every' : 'own';
+  }
+  // The mood with one screen's or canvas's part changed; anything not named is kept, null takes a key out, and a null change
+  // takes it out of the mood. A canvas is kept as itself (mood.canvases), so its screens can change without touching the mood.
+  function withPart(c, id, change, across) {
+    const screens = Object.assign({}, c.screens || {}), canvases = Object.assign({}, c.canvases || {}), a = across[id] || null;
+    if (change === null) {
+      if (a) { delete canvases[a.canvas.id]; a.members.forEach(x => delete screens[x]); } else delete screens[id];
+      return { screens, canvases };
+    }
+    const row = Object.assign({ layers: {} }, a ? S.moodCanvas(c, a) : screens[id], change, { built: true });
+    if (a && 'media' in change) {
+      delete row.plays; delete row.media;
+      if (change.media) Object.assign(row, typeof change.media === 'string' ? { plays: change.media } : { plays: 'media', media: change.media });
+    }
+    Object.keys(row).forEach(k => { if (row[k] === null) delete row[k]; });
+    if (a) canvases[a.canvas.id] = row; else screens[id] = row;
+    return { screens, canvases };
+  }
+  // The change that puts a screen or canvas in the mood as one of `how`: 'every' takes the mood's one background, 'own' starts
+  // from it, 'leave' keeps what the screen has.
+  function setPart(c, sc, how, across) {
+    const { screens, canvases } = Object.assign({ screens: {}, canvases: {} }, withPart(c, sc.id, null, across));
+    const row = how === 'leave' ? { layers: {}, leave: true } : how === 'own' ? { built: true, layers: Object.assign({}, c.every && c.every.layers) } : null;
+    if (row) { if (sc.one) canvases[sc.one.id] = row; else screens[sc.id] = row; }
+    return { screens, canvases };
+  }
+  // The mood's one background for every screen (the Show grid's background cell), as the editor reads and writes it.
+  const everyMedia = (c) => T.cell(c, T.EVERY).media;
+  const setEveryMedia = (c, media) => T.setCell(c, T.EVERY, { media });
+
+  // ── What the screens show while the mood is up ──
+  // One choice for every screen, or one screen's own. 'room': what the screen is set to in Room. 'some': picked one by one.
+  const SHOW_KEYS = ['bible', 'slide', 'timer', 'media'];
+  const SHOWS = [
+    { id: 'room', name: 'As set in Room' },
+    { id: 'all', name: 'Everything', on: ['bible', 'slide', 'timer', 'media'] },
+    { id: 'words', name: 'Words and timer', on: ['bible', 'slide', 'timer'] },
+    { id: 'media', name: 'Media only', on: ['media'] },
+    { id: 'off', name: 'Background only', on: [] },
+    { id: 'some', name: 'Choose…' },
+  ];
+  const layersOf = (on) => Object.fromEntries(SHOW_KEYS.map(k => [k, on.includes(k)]));
+  const saysLayers = (layers) => SHOW_KEYS.some(k => layers && typeof layers[k] === 'boolean');
+  // Which choice the switches are.
+  function showsOf(layers) {
+    if (!saysLayers(layers)) return 'room';
+    const hit = SHOWS.find(x => x.on && SHOW_KEYS.every(k => layers[k] === x.on.includes(k)));
+    return hit ? hit.id : 'some';
+  }
+  // The switches for a choice. Anything else the mood switches (overlays, alerts) is kept. `now`: what the screens show today,
+  // where choosing one by one starts from.
+  function layersFor(id, layers, now) {
+    const rest = Object.fromEntries(Object.entries(layers || {}).filter(([k]) => !SHOW_KEYS.includes(k)));
+    const pick = SHOWS.find(x => x.id === id) || SHOWS[0];
+    if (pick.id === 'room') return rest;
+    if (pick.on) return Object.assign(rest, layersOf(pick.on));
+    return Object.assign(rest, Object.fromEntries(SHOW_KEYS.map(k => [k, typeof (layers || {})[k] === 'boolean' ? layers[k] : (now || {})[k] !== false])));
+  }
+  // A mood going up on a screen: `now` is what it shows, `said` what the mood switches, `before` what earlier moods changed
+  // ({ key: { was, set } }). Returns the switches to set and what to remember. A switch the mood doesn't name goes back to what it
+  // was, unless the operator has changed it since: their change stands.
+  function layerSwitches(now, said, before) {
+    const was = before || {}, set = {}, keep = {};
+    new Set(Object.keys(said || {}).concat(Object.keys(was))).forEach((k) => {
+      const base = was[k] && now[k] === was[k].set ? was[k].was : now[k];
+      const want = said && typeof said[k] === 'boolean' ? said[k] : base;
+      if (want !== now[k]) set[k] = want;
+      if (want !== base) keep[k] = { was: base, set: want };
+    });
+    return { set, before: keep };
+  }
+
+  // ── Can the theme's words be read on the background? ──
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const LOW_CONTRAST = 3;
+  const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const toHex = (c) => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  // WCAG relative luminance, 0 (black) to 1 (white).
+  function luminance(hex) {
+    const [r, g, b] = rgb(hex).map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    if (!HEX.test(a) || !HEX.test(b)) return null;
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  // Hard to read: under 3:1. Unknown colours say nothing (null), never a warning.
+  function readability(text, background) {
+    const ratio = contrast(text, background);
+    return ratio === null ? null : { ratio, hard: ratio < LOW_CONTRAST };
+  }
+  // The colour a picture in the mood's three colours shows where its own brightness is `lum` (0 to 1), as it is drawn
+  // (mood_colors.js inColors).
+  function tintedAt(colors, lum) {
+    const c = MC.clean(colors);
+    return c && Number.isFinite(lum) ? toHex(MC.inColors(Math.max(0, Math.min(1, lum)), MC.KEYS.map(k => rgb(c[k])))) : null;
+  }
+  const api = { SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.KairoMoodLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -5,6 +5,10 @@ struct Layer {
     dst: vec4<f32>,
     uv: vec4<f32>,
     params: vec4<f32>,
+    // The mood's three colours for an NV12 picture; tint_main.w = 1 when it has them.
+    tint_main: vec4<f32>,
+    tint_second: vec4<f32>,
+    tint_light: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> layer: Layer;
@@ -46,8 +50,20 @@ fn fs_nv12(in: VsOut) -> @location(0) vec4<f32> {
     } else {
         rgb = vec3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x);
     }
+    rgb = clamp(rgb, vec3(0.0), vec3(1.0));
+    if (layer.tint_main.w > 0.5) {
+        // The same three steps as the page draws (mood_colors.js).
+        let l = mix(dot(rgb, vec3(0.2126, 0.7152, 0.0722)), max(rgb.r, max(rgb.g, rgb.b)), 0.7);
+        if (l < 0.4) {
+            rgb = mix(layer.tint_main.rgb * 0.08, layer.tint_main.rgb, l / 0.4);
+        } else if (l < 0.72) {
+            rgb = mix(layer.tint_main.rgb, layer.tint_second.rgb, (l - 0.4) / 0.32);
+        } else {
+            rgb = mix(layer.tint_second.rgb, layer.tint_light.rgb, (l - 0.72) / 0.28);
+        }
+    }
     let a = layer.params.x;
-    return vec4(clamp(rgb, vec3(0.0), vec3(1.0)) * a, a);
+    return vec4(rgb * a, a);
 }
 
 @fragment

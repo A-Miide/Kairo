@@ -62,9 +62,9 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     // Check for Updates… sits under the app's own name, as on every Mac app.
     let app_menu = SubmenuBuilder::new(app, "KAIRO")
         .about(Some(about_metadata))
-        .text("menu-check-updates", "Check for Updates…")
         .separator()
         .item(&settings_item)
+        .text("menu-check-updates", "Check for Updates…")
         .separator()
         .services()
         .separator()
@@ -75,135 +75,71 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .quit()
         .build()?;
 
-    // File: what an operator makes, brings in and takes away — a playlist, a
-    // theme, content to import, and the service's own exports (the toolbar's
-    // Export menu) plus the current theme.
-    let new_playlist_item = MenuItemBuilder::with_id("menu-new-playlist", "New Playlist")
-        .accelerator("CmdOrCtrl+N")
-        .build(app)?;
-    let import_item = MenuItemBuilder::with_id("menu-import", "Import…")
-        .accelerator("CmdOrCtrl+O")
-        .build(app)?;
-    let export_notes_item = MenuItemBuilder::with_id("menu-export-notes", "Recap (PDF)…")
-        .accelerator("CmdOrCtrl+E")
-        .build(app)?;
+    // Every item below only tells the frontend which one fired (see initNativeMenuBridge in app_startup.js); the frontend
+    // owns the real action, so the menu never carries a second copy of any of it. An item with keys is built with `keyed`.
+    let keyed = |id: &str, label: &str, keys: &str| -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
+        MenuItemBuilder::with_id(id, label).accelerator(keys).build(app)
+    };
+
+    // File: what an operator makes, brings in and takes away.
+    let export_playlist_menu = SubmenuBuilder::new(app, "Export Playlist")
+        .text("menu-export-playlist-pptx", "PowerPoint (.pptx)…")
+        .text("menu-export-playlist-pro", "Presenter file (.pro)…")
+        .text("menu-export-playlist-kairo", "Kairo file (.kairo)…")
+        .build()?;
     let export_menu = SubmenuBuilder::new(app, "Export")
-        .item(&export_notes_item)
+        .item(&keyed("menu-export-notes", "Recap (PDF)…", "CmdOrCtrl+E")?)
         .text("menu-export-transcript", "Transcript")
         .text("menu-export-verses", "Verses Shown")
         .separator()
         .text("menu-export-theme", "Current Theme…")
+        .item(&export_playlist_menu)
         .build()?;
     let file_menu = SubmenuBuilder::new(app, "File")
-        .item(&new_playlist_item)
+        .text("menu-new-playlist", "New Playlist")
+        .item(&keyed("menu-new-slides", "New Slides", "CmdOrCtrl+N")?)
+        .text("menu-new-sermon-slides", "Sermon Slides from Notes…")
+        .text("menu-new-countdown", "New Countdown")
         .text("menu-new-theme", "New Theme")
+        .text("menu-new-mood", "New Mood")
+        .text("menu-new-look", "New Light Look")
         .separator()
-        .item(&import_item)
+        .item(&keyed("menu-import", "Import…", "CmdOrCtrl+Shift+I")?)
         .item(&export_menu)
         .separator()
         .close_window()
         .build()?;
 
-    // Standard Cut/Copy/Paste/Select All/Undo/Redo — see the file-level
-    // comment above for why this menu existing at all (not just its
-    // contents) is the actual fix.
-    // Find… opens the frontend's global search (global_search.js) — the menu
-    // accelerator also makes Cmd+F work while focus sits in a text field.
-    let find_item = MenuItemBuilder::with_id("menu-find", "Find…")
-        .accelerator("CmdOrCtrl+F")
-        .build(app)?;
+    // Edit: Undo, Redo and Duplicate are ours, not the system's, so they reach Theme Studio, Screens and Lights when one is
+    // open; in a text box the frontend hands them to the box (see editUndo in app_startup.js).
     let edit_menu = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
+        .item(&keyed("menu-undo", "Undo", "CmdOrCtrl+Z")?)
+        .item(&keyed("menu-redo", "Redo", "CmdOrCtrl+Shift+Z")?)
         .separator()
         .cut()
         .copy()
         .paste()
         .select_all()
         .separator()
-        .item(&find_item)
+        .item(&keyed("menu-duplicate", "Duplicate", "CmdOrCtrl+D")?)
+        .separator()
+        .item(&keyed("menu-find", "Find…", "CmdOrCtrl+F")?)
+        .separator()
+        .text("menu-rename-playlist", "Rename Playlist")
+        .text("menu-delete-playlist", "Delete Playlist")
         .build()?;
 
-    // View: the app's own tabs, one shortcut each (the toolbar's order), and
-    // what the Monitor shows.
-    let mut view_builder = SubmenuBuilder::new(app, "View");
-    for (id, label, keys) in [
-        ("menu-view-bible", "Bible", "CmdOrCtrl+1"),
-        ("menu-view-slides", "Slides", "CmdOrCtrl+2"),
-        ("menu-view-timer", "Timer", "CmdOrCtrl+3"),
-        ("menu-view-songs", "Songs", "CmdOrCtrl+4"),
-        ("menu-view-media", "Media", "CmdOrCtrl+5"),
-        ("menu-view-studio", "Theme Studio", "CmdOrCtrl+6"),
-    ] {
-        view_builder = view_builder.item(&MenuItemBuilder::with_id(id, label).accelerator(keys).build(app)?);
-    }
-    let view_menu = view_builder
-        .separator()
-        .text("menu-monitor-grid", "Show or Hide All Outputs in the Monitor")
-        .item(&MenuItemBuilder::with_id("menu-video-director", "Video Director Mode").accelerator("CmdOrCtrl+Shift+D").build(app)?)
-        .separator()
-        .fullscreen()
+    // Presentation: what goes up and comes down. Next and Previous Slide are the bare arrow keys, which the app handles
+    // itself (a menu accelerator on an arrow would take it from every text box), so the menu shows them without keys.
+    let macros_menu = SubmenuBuilder::with_id(app, "menu-macros", "Run Macro")
+        .item(&MenuItemBuilder::with_id("menu-no-macros", "No Macros Yet").enabled(false).build(app)?)
         .build()?;
-
-    // Operator-facing live controls — everything here has an existing
-    // toolbar button already wired up with the real logic (dedup, WS
-    // broadcast, etc.); like File's items above, Rust's job is only to tell
-    // the frontend which one fired (see initNativeMenuBridge in
-    // app_startup.js), not to reimplement any of it. Accelerators picked to
-    // avoid the Edit/Window menus' defaults above.
-    let toggle_listening_item = MenuItemBuilder::with_id("menu-toggle-listening", "Start or Stop Listening")
-        .accelerator("CmdOrCtrl+L")
-        .build(app)?;
-    let range_next_item = MenuItemBuilder::with_id("menu-range-next", "Next Verse")
-        .accelerator("CmdOrCtrl+Right")
-        .build(app)?;
-    // Back (undo the last change to the screen) mirrors Next; Clear Bible is
-    // what gets cleared most during a sermon, so it owns Cmd+K. Clear Slide
-    // (only the slide under a verse since the layered output) has no default.
-    let output_back_item = MenuItemBuilder::with_id("menu-output-back", "Back to the Previous Screen")
-        .accelerator("CmdOrCtrl+Left")
-        .build(app)?;
-    let clear_bible_item = MenuItemBuilder::with_id("menu-clear-bible", "Clear Bible")
-        .accelerator("CmdOrCtrl+K")
-        .build(app)?;
-    let clear_all_item = MenuItemBuilder::with_id("menu-clear-all", "Clear All")
-        .accelerator("CmdOrCtrl+Shift+K")
-        .build(app)?;
-
-    let controls_menu = SubmenuBuilder::new(app, "Controls")
-        .item(&toggle_listening_item)
-        .separator()
-        .item(&range_next_item)
-        .item(&output_back_item)
-        .text("menu-range-end", "End Range")
-        .separator()
-        .item(&clear_bible_item)
-        .text("menu-clear-slide", "Clear Slide")
-        .text("menu-clear-media", "Clear Media")
-        // The timer/clock layer's own clear — added once the output grew
-        // a third composited layer alongside slide/media (see the Timer
-        // tab in service.js and the server's Segments (kairo-server library.rs)).
-        .text("menu-clear-timer", "Clear Timer")
-        .item(&clear_all_item)
-        .build()?;
-
-    // Window: the app's other windows — the Monitor (every output, live) and
-    // where outputs are set up. Close Window is under File, as on every Mac app.
-    // Live production: streaming, recording, macros. Each item runs the same action as
-    // a control surface and OSC ("menu-run-<action>", see app_startup.js runRemoteAction).
-    let mut macros_menu = SubmenuBuilder::new(app, "Run Macro");
-    for n in 1..=9 {
-        macros_menu = macros_menu.text(format!("menu-run-macro-{n}"), format!("Macro {n}"));
-    }
-    let macros_menu = macros_menu.build()?;
     let production_menu = SubmenuBuilder::new(app, "Production")
-        .text("menu-run-stream-start", "Go Live")
+        .text("menu-run-stream-start", "Start Stream")
         .text("menu-run-stream-stop", "Stop Stream")
         .separator()
         .text("menu-run-record-start", "Start Recording")
         .text("menu-run-record-stop", "Stop Recording")
-        .separator()
-        .item(&macros_menu)
         .separator()
         .text("menu-run-auto-send-on", "Auto-send Verses On")
         .text("menu-run-auto-send-off", "Auto-send Verses Off")
@@ -223,20 +159,99 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     }
     let layouts_menu = layouts_menu.build()?;
     let director_menu = SubmenuBuilder::new(app, "Director")
-        .item(&MenuItemBuilder::with_id("menu-run-director-send", "Send to Screen").accelerator("CmdOrCtrl+Return").build(app)?)
-        .item(&MenuItemBuilder::with_id("menu-run-director-fade-to-black", "Fade to Black").accelerator("CmdOrCtrl+Shift+B").build(app)?)
+        .item(&keyed("menu-run-director-send", "Send to Screen", "CmdOrCtrl+Return")?)
+        .item(&keyed("menu-run-director-fade-to-black", "Fade to Black", "CmdOrCtrl+Shift+B")?)
         .text("menu-run-director-undo", "Undo Last Send")
         .separator()
         .item(&cams_menu)
         .item(&layouts_menu)
         .build()?;
 
+    let presentation_menu = SubmenuBuilder::new(app, "Presentation")
+        .text("menu-run-slide-next", "Next Slide  →")
+        .text("menu-run-slide-prev", "Previous Slide  ←")
+        // ⌘→ / ⌘← are the page's own keys, not menu accelerators: a menu accelerator takes the key before a text box
+        // sees it, and in a text box those keys move the caret (app_startup.js leaves them to the box there).
+        .text("menu-range-next", if cfg!(target_os = "macos") { "Next Verse  ⌘→" } else { "Next Verse  Ctrl+→" })
+        .text("menu-range-prev", if cfg!(target_os = "macos") { "Previous Verse  ⌘←" } else { "Previous Verse  Ctrl+←" })
+        .separator()
+        .item(&keyed("menu-clear-all", "Clear All", "F1")?)
+        .item(&keyed("menu-clear-slide", "Clear Slide", "F2")?)
+        .item(&keyed("menu-clear-media", "Clear Media", "F3")?)
+        .item(&keyed("menu-clear-timer", "Clear Timer", "F4")?)
+        .item(&keyed("menu-clear-alert", "Clear Alert", "F6")?)
+        .item(&keyed("menu-clear-bible", "Clear Bible", "CmdOrCtrl+K")?)
+        .separator()
+        .text("menu-send-alert", "Send Alert…")
+        .item(&keyed("menu-toggle-listening", "Start or Stop Listening", "CmdOrCtrl+L")?)
+        .text("menu-range-end", "End Range")
+        .item(&macros_menu)
+        .item(&production_menu)
+        .item(&director_menu)
+        .build()?;
+
+    // Service: the order of service card, from the menu.
+    let service_menu = SubmenuBuilder::new(app, "Service")
+        .text("menu-service-start", "Start Service")
+        .text("menu-run-segment-next", "Next Part")
+        .text("menu-service-extend", "Add 5 Minutes")
+        .text("menu-service-finish", "Finish Service")
+        .separator()
+        .text("menu-service-edit", "Edit Order of Service…")
+        .text("menu-service-moods", "Moods…")
+        .build()?;
+
+    // Room: the screens and the lights. Outputs takes Shift as well, because ⌥⌘1–4 already send Director inputs.
+    let screens_menu = SubmenuBuilder::new(app, "Screens")
+        .item(&keyed("menu-screens-audience", "Audience Screens On/Off", "CmdOrCtrl+1")?)
+        .item(&keyed("menu-screens-stage", "Stage Screens On/Off", "CmdOrCtrl+2")?)
+        .item(&keyed("menu-moods", "Moods…", "CmdOrCtrl+Shift+1")?)
+        .item(&keyed("menu-screens-configure", "Outputs…", "CmdOrCtrl+Shift+Alt+1")?)
+        .separator()
+        .text("menu-room", "Room")
+        .text("menu-stage-setup", "Stage Setup")
+        .text("menu-add-screen", "Add a Screen…")
+        .text("menu-identify-screens", "Identify Screens")
+        .build()?;
+    let lights_menu = SubmenuBuilder::new(app, "Lights")
+        .text("menu-lights-open", "Open Lights")
+        .text("menu-lights-go", "GO")
+        .text("menu-lights-next", "Next Look")
+        .text("menu-lights-blackout", "Blackout")
+        .text("menu-lights-hand-back", "Hand Back to Desk")
+        .separator()
+        .text("menu-lights-settings", "Lighting Settings…")
+        .build()?;
+    let room_menu = SubmenuBuilder::new(app, "Room")
+        .item(&screens_menu)
+        .item(&lights_menu)
+        .build()?;
+
+    // View: the app's own tabs, one shortcut each (the toolbar's order). Control+digit on a Mac, Alt+digit on Windows:
+    // Ctrl+digit there is already the main key's own (Audience and Stage Screens).
+    let tab_mod = if cfg!(target_os = "macos") { "Ctrl" } else { "Alt" };
+    let mut view_builder = SubmenuBuilder::new(app, "View");
+    for (n, (id, label)) in [
+        ("menu-view-bible", "Bible"),
+        ("menu-view-slides", "Slides"),
+        ("menu-view-timer", "Timer"),
+        ("menu-view-songs", "Songs"),
+        ("menu-view-media", "Media"),
+        ("menu-view-studio", "Theme Studio"),
+    ].into_iter().enumerate() {
+        view_builder = view_builder.item(&keyed(id, label, &format!("{tab_mod}+{}", n + 1))?);
+    }
+    let view_menu = view_builder
+        .separator()
+        .text("menu-media-bin", "Media Bin")
+        .item(&keyed("menu-video-director", "Video Director Mode", "CmdOrCtrl+Shift+D")?)
+        .separator()
+        .fullscreen()
+        .build()?;
+
     let window_menu = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize_with_text("Zoom")
-        .separator()
-        .text("menu-monitor-window", "Monitor")
-        .text("menu-outputs", "Outputs…")
         .separator()
         .bring_all_to_front()
         .build()?;
@@ -254,10 +269,10 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .item(&app_menu)
         .item(&file_menu)
         .item(&edit_menu)
+        .item(&presentation_menu)
+        .item(&service_menu)
+        .item(&room_menu)
         .item(&view_menu)
-        .item(&controls_menu)
-        .item(&director_menu)
-        .item(&production_menu)
         .item(&window_menu)
         .item(&help_menu)
         .build()
@@ -640,6 +655,26 @@ fn pin_output_window(app: AppHandle, label: String) -> Result<bool, String> {
 }
 
 /// Settings → About → "Check for updates": the same check as the Help menu's, answered either way.
+// Presentation > Run Macro, by name: the page sends the first nine whenever they change (macros.js).
+#[tauri::command]
+fn name_macros(app: AppHandle, names: Vec<String>) -> Result<(), String> {
+    let menu = app.menu().ok_or("no menu")?;
+    let items = menu.items().map_err(|e| e.to_string())?;
+    let macros = items.iter().filter_map(|i| i.as_submenu())
+        .find_map(|s| s.get("menu-macros")).and_then(|i| i.as_submenu().cloned()).ok_or("no macros menu")?;
+    let fill = || -> tauri::Result<()> {
+        while macros.remove_at(0)?.is_some() {}
+        for (i, name) in names.iter().take(9).enumerate() {
+            macros.append(&MenuItemBuilder::with_id(format!("menu-run-macro-{}", i + 1), name.replace('&', "&&")).build(&app)?)?;
+        }
+        if names.is_empty() {
+            macros.append(&MenuItemBuilder::with_id("menu-no-macros", "No Macros Yet").enabled(false).build(&app)?)?;
+        }
+        Ok(())
+    };
+    fill().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn check_updates(app: AppHandle) {
     check_for_updates(app, true);
@@ -917,7 +952,7 @@ async fn output_camera(app: AppHandle, id: String, label: Option<String>, fit: O
     };
     let fit = fit.unwrap_or_else(|| "cover".into());
     let same = std::path::PathBuf::from(format!("camera:{label}"));
-    if app.state::<VideoBgState>().0.lock().map_err(|e| e.to_string())?.get(&key).is_some_and(|v| v.file == same && v.fit == fit && v.camera_alive()) {
+    if app.state::<VideoBgState>().0.lock().map_err(|e| e.to_string())?.get(&key).is_some_and(|v| v.file == same && v.play.fit == fit && v.camera_alive()) {
         return Ok(());
     }
     let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
@@ -946,14 +981,14 @@ async fn output_camera(app: AppHandle, id: String, label: Option<String>, fit: O
 }
 
 #[tauri::command]
-async fn output_video(app: AppHandle, id: String, url: Option<String>, fit: Option<String>, width: u32, height: u32) -> Result<(), String> {
+async fn output_video(app: AppHandle, id: String, url: Option<String>, play: Option<video_bg::Play>, colours: Option<video_bg::Colours>, width: u32, height: u32) -> Result<(), String> {
     let req = video_request(&id);
     let Some(url) = url.filter(|u| !u.is_empty()) else {
         let old = app.state::<VideoBgState>().0.lock().map_err(|e| e.to_string())?.remove(&id);
         if let Some(v) = old { v.stop(); }
         return Ok(());
     };
-    let fit = fit.unwrap_or_else(|| "contain".into());
+    let play = play.unwrap_or_default();
     // The file behind the address, and the bundled ffmpeg, from the server.
     let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
     let resolved: serde_json::Value = reqwest::Client::new()
@@ -972,7 +1007,8 @@ async fn output_video(app: AppHandle, id: String, url: Option<String>, fit: Opti
     let state = app.state::<VideoBgState>();
     let old = {
         let mut map = state.0.lock().map_err(|e| e.to_string())?;
-        if map.get(&id).is_some_and(|v| v.file == file && v.fit == fit) {
+        if let Some(v) = map.get(&id).filter(|v| v.file == file && v.play == play) {
+            v.set_colours(colours);
             return Ok(());
         }
         map.remove(&id)
@@ -982,7 +1018,7 @@ async fn output_video(app: AppHandle, id: String, url: Option<String>, fit: Opti
     let (w, h) = (width.clamp(16, 7680), height.clamp(16, 4320));
     let ffmpeg = ffmpeg.to_string();
     let v = tauri::async_runtime::spawn_blocking(move || {
-        video_bg::VideoBg::start(std::path::Path::new(&ffmpeg), file, &fit, w, h, 30, move |frame| push_frame(&app2, &id2, frame, 0))
+        video_bg::VideoBg::start(std::path::Path::new(&ffmpeg), file, play, colours, w, h, 30, move |frame| push_frame(&app2, &id2, frame, 0))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1465,6 +1501,7 @@ pub fn run() {
             fonts::list_system_fonts,
             install_update,
             check_updates,
+            name_macros,
             ndi_available,
             ndi_start,
             ndi_stop,

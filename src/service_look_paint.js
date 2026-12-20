@@ -19,25 +19,10 @@
 // display.html — already silently drifted (this copy of
 // applyShapeGeometry had dropped app.js's .toFixed(1) rounding).
 
-// A painted look's text is sized to its host's width at the moment it's
-// painted, and a hidden host measures 0 (painted at a 640 px guess): the
-// Monitor's own preview, painted while the grid hid it, came back with its
-// text twice too big and clipped. Painted again at the new width, without
-// build-ins; `patch` updates the content (the countdown's latest value).
-const paintedHosts = new WeakMap();
-function repaintAtHostWidth(host, patch = {}) {
-  const p = host && paintedHosts.get(host);
-  if (!p || !host.clientWidth || Math.abs(host.clientWidth - p.width) < 2 || !host.hasChildNodes()) return;
-  paintLookLayers(host, p.look, p.style, { ...p.content, ...patch }, { ...p.opts, builds: false });
-}
-
 function paintLookLayers(frameHost, look, style, content, opts = {}) {
   frameHost.classList.remove('is-alpha');
   frameHost.innerHTML = '';
   if (typeof lookHasNoBackdrop === 'function' && lookHasNoBackdrop(look, style)) frameHost.classList.add('is-alpha');
-  // Text is sized to the host's width now — remembered, so a host that
-  // changes size can be painted again at its new one (repaintAtHostWidth).
-  paintedHosts.set(frameHost, { look, style, content, opts, width: frameHost.clientWidth });
   // A design of another shape than this preview (a portrait slide in a 16:9 card) is drawn in a box of its
   // own shape, contained and centred, the way an output set to Contain shows it (layer_geometry.js canvasFitRect).
   const hw = frameHost.clientWidth || 640, hh = frameHost.clientHeight || hw * DESIGN_H / DESIGN_W;
@@ -184,30 +169,46 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       // preview agrees with what the real output now does instead of
       // showing a permanently frozen frame.
       if (layer.src && isVideoLayerSrc(layer.src)) {
-        const v = document.createElement('video');
         // Only a live preview (motion 'live': the main window's preview of the screen, a live timer)
         // plays it. A thumbnail shows one still frame, as the media bin's do: each playing thumbnail
         // is a video decoder of its own, and a playlist or Theme Studio full of them pushed the page
         // past macOS's memory limit, which reloads it (4.7.1 on the owner's Mac, 21 Nov 2026).
         const plays = opts.motion === 'live';
-        v.muted = true; v.playsInline = true;
-        if (plays) { v.autoplay = true; v.loop = true; } else {
+        const place = (el) => {
+          el.style.cssText = 'position:absolute;background:transparent;';
+          el.style.objectFit = fit;
+          el.style.left = (p.x / DESIGN_W * 100) + '%';
+          el.style.top = (p.y / DESIGN_H * 100) + '%';
+          el.style.width = (p.w / DESIGN_W * 100) + '%';
+          el.style.height = (p.h / DESIGN_H * 100) + '%';
+          if (layer.rotation) el.style.transform = `rotate(${layer.rotation}deg)`;
+          applyImageLook(el, layer);
+          return el;
+        };
+        const video = () => {
+          const v = place(document.createElement('video'));
+          v.muted = true; v.playsInline = true;
+          if (plays) { v.autoplay = true; v.loop = true; window.KairoVideoCopies.preview(v, layer.src); return v; }
           v.preload = 'metadata';
           v.addEventListener('loadedmetadata', () => {
             try { v.currentTime = Math.min(0.1, (v.duration || 1) / 2); } catch {}
           }, { once: true });
+          v.src = authedMediaUrl(layer.src);
+          return v;
+        };
+        // The thumbnail's frame is a small picture the server cut; the video itself only when it has none.
+        const still = plays ? null : window.KairoVideoCopies?.still(layer.src);
+        if (still) {
+          const img = place(document.createElement('img'));
+          img.alt = ''; img.decoding = 'async';
+          img.addEventListener('error', () => (layer.crop ? img.closest('div[data-cropped]') || img : img).replaceWith(croppedBox(video(), layer, fit)), { once: true });
+          img.src = still;
+          host.appendChild(croppedBox(img, layer, fit));
+          return;
         }
-        v.style.cssText = 'position:absolute;background:transparent;';
-        v.style.objectFit = fit;
-        v.style.left = (p.x / DESIGN_W * 100) + '%';
-        v.style.top = (p.y / DESIGN_H * 100) + '%';
-        v.style.width = (p.w / DESIGN_W * 100) + '%';
-        v.style.height = (p.h / DESIGN_H * 100) + '%';
-        if (layer.rotation) v.style.transform = `rotate(${layer.rotation}deg)`;
-        applyImageLook(v, layer);
-        v.src = authedMediaUrl(layer.src);
-        host.appendChild(v);
-        if (plays) v.play().catch(() => {});   // a thumbnail: a still frame is enough
+        const v = video();
+        host.appendChild(croppedBox(v, layer, fit));
+        if (plays) v.play().catch(() => {});
         return;
       }
       const d = document.createElement('div');
@@ -241,7 +242,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       }
       if (layer.src) d.style.backgroundImage = cssUrl(layer.src);
       applyImageLook(d, layer);
-      host.appendChild(d);
+      host.appendChild(croppedBox(d, layer, fit));
       return;
     }
     if (layer.type === 'image-cycle') {
@@ -326,6 +327,10 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // of what the underlying layer's own sizing is doing, unconditionally,
     // not only once some overflow heuristic trips.
     d.style.overflow = 'hidden';
+    if (layer.within) d.dataset.within = JSON.stringify(layer.within);
+    if (layer.flow !== undefined) d.dataset.flow = layer.flow;
+    // Shrink to fit off: the words run past the box, as on the output.
+    if (layer.shrink === false) { d.dataset.noShrink = '1'; d.style.overflow = 'visible'; }
 
     const size = ov.font?.size ?? layer.font.size;
     d.style.fontFamily = textFontFamilyCss(ov.font?.family ? { ...layer.font, ...ov.font, ps: null } : layer.font);
@@ -434,9 +439,10 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
   // being attached or sized).
   const fitAndStack = () => {
     host.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]').forEach(el => {
-      if (el.style.height && !el.isContentEditable) fitTextToBox(el);
+      if (el.style.height && !el.isContentEditable && !el.dataset.noShrink) fitTextToBox(el);
     });
     stackFollowers(host);
+    clearTexts(host);
   };
   fitAndStack();
   requestAnimationFrame(fitAndStack);
@@ -470,13 +476,13 @@ function paintLookThumbnail(container, look) {
 // chevron that opens its themes, each with its small preview. Themes that
 // belong to no group stay as plain rows. The group holding the current
 // theme starts open; the rest start closed.
-// The theme groups made for an item's kind of content (none: no limit).
+// The theme groups made for an item's kind of content: listed first (none: no order).
 function themeSectionsFor(item) {
   if (!item) return null;
   if (item.type === 'timer') return ['grp-timer'];
   if (item.type === 'song') return ['grp-lyrics'];
   if (item.type === 'scripture') return ['grp-bible'];
-  if (item.type === 'slides') return doxologyPlaylist()?.items.some(i => i.id === item.id) ? ['grp-doxology'] : ['grp-slides', 'grp-announcements'];
+  if (item.type === 'slides') return ['grp-slides', 'grp-announcements'];
   return null;
 }
 function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
@@ -486,23 +492,11 @@ function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
   allLooks = allLooks.filter(l => l.groupId !== 'grp-screen');
   // Monitor layouts are only for Monitor outputs; everywhere else they aren't themes.
   allLooks = allLooks.filter(l => (l.groupId === 'grp-monitor') === !!opts.monitor);
-  // Picking a theme for one kind of content (opts.sections: its groups) lists that section's themes, open, and the
-  // church's own ungrouped ones; "Show more themes" adds the rest. Theme Studio itself always lists everything.
+  // Picking a theme for one kind of content (opts.sections: its groups) lists those first, then every other section: any
+  // theme can be used for anything. All closed, the one in use named on its section, so every section is in sight at once.
   if (opts.sections && opts.sections.length) {
-    const inSection = (l) => !l.groupId || opts.sections.includes(l.groupId);
-    const mine = allLooks.filter(inSection);
-    const rest = allLooks.filter(l => !inSection(l));
-    // A deck already on a theme from another section shows everything, so its choice is never hidden.
-    if (mine.some(l => l.groupId) && rest.length && !rest.some(l => l.id === currentId)) {
-      const root = buildThemeTree(mine, buildRow, currentId, { ...opts, sections: null, openAll: true });
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'thm-more';
-      more.textContent = 'Show more themes';
-      more.addEventListener('click', (e) => { e.stopPropagation(); more.replaceWith(buildThemeTree(rest, buildRow, currentId, { ...opts, sections: null })); });
-      root.appendChild(more);
-      return root;
-    }
+    const first = (l) => !!l.groupId && opts.sections.includes(l.groupId);
+    allLooks = [...allLooks.filter(first), ...allLooks.filter(l => !first(l))];
   }
   const root = document.createElement('div');
   root.className = 'thm-tree';
@@ -517,34 +511,24 @@ function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
     const head = document.createElement('button');
     head.type = 'button';
     head.className = 'thm-group-head';
-    const open = !!opts.openAll || kids.some(k => k.id === currentId);
-    head.setAttribute('aria-expanded', String(open));
+    const used = kids.find(k => k.id === currentId);
+    head.setAttribute('aria-expanded', 'false');
     const thumb = document.createElement('div');
     thumb.className = 'ts-theme-thumb';
-    paintLookThumbnail(thumb, kids.find(k => k.id === currentId) || kids[0]);
+    paintLookThumbnail(thumb, used || kids[0]);
     const name = document.createElement('span');
     name.className = 'thm-group-name';
     name.textContent = l.groupName || 'Theme';
     const count = document.createElement('span');
     count.className = 'thm-group-count';
-    count.textContent = String(kids.length);
+    count.textContent = used ? used.name.replace(`${l.groupName} — `, '') : String(kids.length);
     const chev = document.createElement('span');
     chev.className = 'thm-group-chev';
     chev.setAttribute('aria-hidden', 'true');
-    chev.textContent = '▾';
+    chev.textContent = '›';
     head.append(thumb, name, count, chev);
-    const body = document.createElement('div');
-    body.className = 'thm-group-body';
-    body.hidden = !open;
-    group.classList.toggle('is-open', open);
-    kids.forEach(k => body.appendChild(buildRow(k)));
-    head.addEventListener('click', () => {
-      const nowOpen = body.hidden;
-      body.hidden = !nowOpen;
-      group.classList.toggle('is-open', nowOpen);
-      head.setAttribute('aria-expanded', String(nowOpen));
-    });
-    group.append(head, body);
+    head._flyout = (panel) => kids.forEach(k => panel.appendChild(buildRow(k)));   // beside the row (service_popovers.js)
+    group.append(head);
     root.appendChild(group);
   });
   return root;

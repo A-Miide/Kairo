@@ -51,7 +51,6 @@ body.video-director #topic-chips-section,
 body.video-director .ls-status-bar,
 body.video-director .rs-preview-output-row,
 body.video-director #slide-preview,
-body.video-director #outputs-monitor-grid,
 body.video-director:not(.vd-sheet) #svc-stack-view, body.video-director:not(.vd-sheet) #svc-fullscreen,
 body.video-director:not(.vd-sheet) #songs-library-view, body.video-director:not(.vd-sheet) #media-library-view, body.video-director:not(.vd-sheet) #timer-view:not(.vd-in-dock),
 body.video-director .center-stage > #media-bin { display: none !important; }
@@ -619,8 +618,6 @@ body.video-director #current-display-card .is-live .lvc-send-btn { display: none
 .vd-lk-mi { text-align: left; height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
 .vd-lk-mi:hover, .vd-lk-mi:focus-visible { background: var(--bg-hover); color: var(--text); outline: none; }
 .vd-lk-mi.is-danger { color: var(--red); }
-.vd-lk-mi.is-theme { color: var(--purple); }
-.vd-lk-mi.is-theme:hover, .vd-lk-mi.is-theme:focus-visible { background: rgba(139, 92, 246, 0.16); color: var(--purple); }
 .vd-lk-sep { height: 1px; margin: 4px 2px; background: var(--border); }
 .vd-lk-themes { width: 232px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px; }
 .vd-lk-themes .vd-lk-mi { grid-column: 1 / -1; }

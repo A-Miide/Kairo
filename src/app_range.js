@@ -29,7 +29,7 @@ function renderVerseBar() {
   rangeNavBar.classList.toggle('is-idle', idle);
   for (const id of ['verse-prev-btn', 'range-next-btn']) { const b = document.getElementById(id); if (b) b.disabled = idle; }
   const counted = !!rangeOn && !slide && (!screenVerseRef || rangeRefs.has(screenVerseRef));
-  if (rangeNavLabel) rangeNavLabel.textContent = idle ? 'Nothing on screen' : counted ? `Verse  ${rangeOn.current} / ${rangeOn.total}` : slide ? (screenSlide.label || 'Slide') : screenVerseRef.replace(/(\d)-(\d)/, '$1\u2013$2');
+  if (rangeNavLabel) rangeNavLabel.textContent = idle ? 'No verse or slide' : counted ? `Verse  ${rangeOn.current} / ${rangeOn.total}` : slide ? (screenSlide.label || 'Slide') : screenVerseRef.replace(/(\d)-(\d)/, '$1\u2013$2');
   if (rangeNavRef) rangeNavRef.textContent = counted ? (rangeOn.next ? `→ ${rangeOn.next.reference}` : 'Last verse') : '';
   const end = document.getElementById('range-clear-btn');
   if (end) end.style.display = rangeOn ? '' : 'none';
@@ -40,8 +40,15 @@ function screenIsSlide() { return !screenVerseRef && !!screenSlide; }
 // Only the newest press acts on its answer: an earlier one answering late (a quick double Next)
 // must not send its verse over the later one's.
 let stepSeq = 0;
-async function stepVerse(dir) {
-  if (screenIsSlide()) return window.KairoService?.advanceLiveSlide?.(dir, { direct: true });
+// Next and Previous only move what is live now: the slide's deck or song, or the verse; they stop at its end and never go
+// on to another playlist item (owner, 18 Dec 2026: a playlist is not always in service order). Nothing live: nothing.
+// `direct` false: the arrow keys, which in Director mode stage a slide in Preview as they always have.
+async function stepVerse(dir, { direct = true } = {}) {
+  if (screenIsSlide() || (screenVerseRef && window.KairoService?.liveIsPassageVerse?.(screenVerseRef))) {
+    if (!window.KairoService?.liveSlideKey?.()) return;   // a slide sent from elsewhere: no deck here to step
+    return window.KairoService.advanceLiveSlide(dir, { direct });
+  }
+  if (!rangeOn && !screenVerseRef) return;
   openChildrenOfScreen();
   const seq = ++stepSeq;
   readingStepAt = Date.now();
@@ -68,6 +75,19 @@ function stepGate() {
   return () => { const now = Date.now(), ok = now - last >= STEP_GAP_MS; last = now; return ok; };
 }
 const nextGate = stepGate(), prevGate = stepGate();
+// → and ← step what is live from any tab, as the buttons do (⌘→ and ⌘← do the same, app_startup.js). Not while typing or with a
+// dialog open (liveKeysBlocked), and not where the arrows already mean something: a control that handled them.
+function arrowsAreFree(e) {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
+  if (e.target?.closest?.('[role="slider"], [role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"]')) return false;
+  return !liveKeysBlocked(e.target);
+}
+document.addEventListener('keydown', (e) => {
+  const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!dir || !arrowsAreFree(e)) return;
+  e.preventDefault();
+  if ((dir > 0 ? nextGate : prevGate)()) stepVerse(dir, { direct: false });
+});
 document.getElementById('range-next-btn')?.addEventListener('click', () => { if (nextGate()) stepVerse(1); });
 document.getElementById('verse-prev-btn')?.addEventListener('click', () => { if (prevGate()) stepVerse(-1); });
 document.getElementById('range-clear-btn')?.addEventListener('click', async () => {
@@ -200,7 +220,7 @@ async function handleRangeVerses({ verses, activeRef }) {
   // Update live preview to the active verse.
   const active = verses.find(v => v.reference === activeRef) || verses[0];
   if (active) previewIsBible = true;
-  if (active) renderPreviewScreen(cleanVerseText(active.text), active.reference, null, active.translatedText || '');
+  if (active) noteWordsOnScreen(cleanVerseText(active.text), active.reference, null);
   // Waiting on the chapter's length, the verse may already be up: its card is LIVE now.
   if (screenVerseRef) markLiveInQueue(screenVerseRef);
 }
@@ -216,7 +236,7 @@ function handleRangeActive(activeRef) {
     if (!verse) return;
     showVerseOnCard(chapterCard, verse);
     previewIsBible = true;
-    renderPreviewScreen(cleanVerseText(verse.text), verse.reference, null, verse.translatedText || '');
+    noteWordsOnScreen(cleanVerseText(verse.text), verse.reference, null);
     return;
   }
   currentDisplayCard.querySelectorAll('.range-verse-card').forEach(card => {
@@ -230,7 +250,7 @@ function handleRangeActive(activeRef) {
     const refEl  = activeCard.querySelector('.lvc-ref');
     const textEl = activeCard.querySelector('.lvc-text');
     previewIsBible = true;
-    if (textEl) renderPreviewScreen(textEl.textContent, refEl?.textContent || '', null, activeCard.dataset.translatedText || '');
+    if (textEl) noteWordsOnScreen(textEl.textContent, refEl?.textContent || '', null);
   }
 }
 

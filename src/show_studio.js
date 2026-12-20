@@ -1,30 +1,32 @@
-// KAIRO — the Screens tab: a grid of cues (columns) by layers (rows). Firing a column puts its layers up on the
-// screens, calls its lights look, and the order of service can name it. Rules are in clip_grid_logic.js; the plan is
-// docs/CLIP_GRID_AND_LED_SCREENS.md.
+// KAIRO — the Screens tab, in two tabs: Room (the screens, set once) and Moods (how the room looks for a part of the
+// service: it opens the mood window). The parts of the service and moving on are the order of service card and its editor
+// (service_strip.js). Plan and UX rules: docs/SCREENS_MOODS_PLAN.md.
 //
-// The grid starts as the Director's saved Looks, one column each. Until "Use these as my Looks" is on, the Looks
-// are untouched and only columns that came from a Look can put layers on the screens.
+// A mood is stored as a cue (clip_grid_logic.js): a column of the old grid. Firing it puts its layers up on the
+// screens, calls its lights look and plays its videos; a segment that names it fires it on the server. Until
+// "Moods are my Director looks" is on, the Director's looks are untouched.
 'use strict';
 (function () {
   const G = window.KairoClipGridLogic;
   const { el } = window.KairoUI;
   let overlay = null;
   let grid = null;
-  let colId = null;       // the column picked
-  let cellRow = null;     // the layer picked in that column, or null
   let firedId = null;     // the column fired last
-  let note = '';          // one line under the grid: what could not be done
   let overlayList = [];   // the overlays the app has, for the Overlay row
   let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
   let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
+  let clipHeld = {};      // screens a mood left as they are: id → the clip rows they had
   let confirmDelete = false;
   let screenId = null;    // the screen picked in the room list
-  let addOpen = false;    // the 'Add a screen' chooser in the room list
-  let focus = 'screen';   // what the right panel is about: the picked 'screen' or the picked 'moment'
+  const several = new Set();   // two or more screens picked together (a box dragged round them, Shift, Command or Ctrl)
+  let tab = 'room';       // 'room': look and style. 'stage': Stage setup, where each screen and LED piece stands
+  let feedOn = false;     // Stage setup shows the picked LED wall's feed instead of the stage
+  let numbersOn = false;  // every LED piece is lit with its number
+  let scan = null;        // the photo being set up, over Stage setup's middle (photoPage)
+  let focus = 'screen';   // what the right panel is about: the picked 'screen', 'several' screens, a canvas…
   let screens = [];       // the room: every screen, read from the outputs (screens_logic.js)
 
   const button = (label, cls, fn, title) => { const b = el('button', cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
-  const col = () => grid.columns.find(c => c.id === colId) || null;
   const lights = () => (window.KairoLighting && window.KairoLighting.config ? window.KairoLighting.config() : null);
   const sources = () => (typeof videoSourceList === 'function' ? videoSourceList().filter(s => s.enabled !== false) : []);
   const mine = () => settings.clipGridOn === true;
@@ -40,6 +42,54 @@
   }
   function setGrid(next) { grid = next; persist(); render(); }
 
+  // ── Undo (undo_steps.js): every setting changed while Screens is open, from any of its panels ──
+  // A burst of saves is one step. What goes live on its own (a mood put up, a screen switched on) is not a step, and a
+  // step never brings back a picture that a mood has replaced since.
+  const UNDO_KEYS = ['clipGrid', 'clipGridOn', 'directorLooks', 'screenSetup', 'screenStyles', 'screenCanvases', 'screenGroups', 'screenLayouts', 'outputLayers', 'outputThemes',
+    'outputFit', 'outputKeying', 'outputTextOnly', 'outputResolutions', 'monitorLooks', 'primaryDisplayName', 'extraDisplays', 'ndiOutputs', 'syphonOutputs', 'decklinkOutputs'];
+  const SENDERS = ['ndiOutputs', 'syphonOutputs', 'decklinkOutputs'];
+  const history = (() => {
+    const U = window.KairoUndoSteps;
+    const segs = () => (typeof segmentList !== 'undefined' ? segmentList : []);
+    const read = () => U.copy(Object.assign(Object.fromEntries(UNDO_KEYS.map(k => [k, settings[k]])), { parts: Object.fromEntries(segs().map(x => [x.id, { column: x.column || null, light: x.light || null }])) }));
+    const live = (c) => c.path.includes('media') || c.path.includes('followsMain') || (c.path[0] === 'screenCanvases' && c.path.length === 1);
+    function keep(all) {
+      const step = all.filter(c => !(SENDERS.includes(c.path[0]) && c.path[2] === 'enabled') && !(c.path[0] === 'parts' && c.path.length === 2 && (c.from === undefined || c.to === undefined)));
+      // A sender added or removed starts and stops a stream, which undo does not do.
+      return step.some(c => SENDERS.includes(c.path[0]) && c.path.length < 3) ? [] : step;
+    }
+    // Saved, put on the outputs, and the parts of the service given their moods back.
+    function write(next, was) {
+      const patch = {};
+      UNDO_KEYS.forEach(k => { if (JSON.stringify(was[k]) !== JSON.stringify(next[k])) { settings[k] = next[k]; patch[k] = next[k] === undefined ? null : next[k]; } });
+      (was.extraDisplays || []).filter(d => !(next.extraDisplays || []).some(x => x.id === d.id)).forEach(d => { if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${d.id}`); });
+      if (Object.keys(patch).length) saveSettingsPatch(patch);
+      segs().filter(x => next.parts[x.id] && JSON.stringify(next.parts[x.id]) !== JSON.stringify(was.parts[x.id])).forEach(x => savePart(x, next.parts[x.id], 'The part of the service wasn’t saved.'));
+      const fired = () => grid.columns.find(c => c.id === firedId), before = fired();
+      grid = G.gridFor(settings);
+      if (patch.directorLooks) window.KairoVideoDirector?.reloadLayouts();
+      [applyOutputThemes, applyOutputLayers, applyOutputModes, applyOutputKeying, applyOutputFit, applyMonitorLooks, applyOutputShapes, applyOutputCanvases].forEach(fn => fn());
+      const up = fired();
+      if (up && before && JSON.stringify([up.colors, up.cells]) !== JSON.stringify([before.colors, before.cells])) recolour(up);
+    }
+    function changed(moved) {
+      if (moved) {
+        confirmDelete = false;
+        if (document.activeElement && overlay.contains(document.activeElement)) document.activeElement.blur();
+      }
+      render();
+      if (moved) { window.KairoMoodEditor?.redraw(); window.KairoMoodWindow?.redraw(); }
+    }
+    const steps = U.track({ read, write, keep, changed });
+    let stop = null;
+    return Object.assign({}, steps, {
+      start() { steps.start(); stop = onSettingsChange((d) => { if (d.reason === 'saved' && d.keys.some(k => UNDO_KEYS.includes(k))) steps.touched(); }); },
+      end() { steps.end(); if (stop) stop(); stop = null; },
+      aside: (fn) => steps.aside(fn, live),
+    });
+  })();
+  window.KairoUI.undoKeys(() => !!overlay, history);
+
   // Turning it on: every Look already saved becomes a column first, so none is lost, then the Looks follow the grid.
   function useAsLayouts(on) {
     settings.clipGridOn = on;
@@ -51,17 +101,49 @@
   // Firing: layers through the Director's Look, then the lights look. What cannot happen is said in one line.
   // The clip rows go to every output page; the whole current state is sent each time, so a window that opens later gets it all.
   // Each new video carries the time it started, so the screens of a canvas hold it in step.
-  function sendClips(changes) {
+  // `leave`: the screens that keep the clips they have; the rest follow.
+  function sendClips(changes, leave) {
     const at = Date.now();
+    clipHeld = Object.fromEntries(leave.map(id => [id, clipHeld[id] || Object.assign({}, clipState)]));
     Object.keys(changes).forEach(k => { const v = changes[k]; clipState[k] = v && v.kind === 'file' ? Object.assign({}, v, { at }) : v; });
-    fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clips: { '*': clipState } }) })
+    postClips();
+  }
+  // Clear everything took the clips off every screen (server clear_layer): a later mood starts from none.
+  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); paintPreviewEmpty(); }
+  // What the screens are showing, told by the server when this window opens: a mood put up before it opened is still up.
+  function clipsNow(clips) {
+    if (Object.keys(clipState).length) return;
+    const { '*': all, ...held } = clips || {};
+    clipState = Object.assign({}, all);
+    clipHeld = held;
+    paintPreviewEmpty();
+  }
+  // A mood on every screen borrows the ones with a background of their own. Once no mood's background is up (Clear All, or
+  // Kairo opened again) they have their own back. A picture a mood gave one screen by name stays, as it does on Clear All.
+  function lentBack() {
+    if (Object.values(clipState).some(Boolean)) return;
+    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const playing = S().withPicture(settings);
+    history.aside(() => bringOwnBack(ids, playing));
+  }
+  // Whether a background plays behind the words on one screen, its own or a mood's: the big preview, which shows that screen's
+  // page, is not "Nothing on screen" then.
+  function clipsPlaying(id) {
+    // What the screens were sent, not a style change still waiting for Save.
+    const own = outputCanvasMap(typeof sentSettings === 'function' ? sentSettings() : settings)[id];
+    if (own && (own.media || own.empty)) return !!own.media;
+    return Object.values(clipHeld[id] || clipState).some(Boolean);
+  }
+  function postClips() {
+    paintPreviewEmpty();
+    fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clips: Object.assign({}, clipHeld, { '*': clipState }) }) })
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
   }
   // Test patterns: one per screen, never saved, and taken down when the tab closes so none is left on a live screen.
   const patternState = {};
   function sendPatterns() {
-    return fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patterns: patternState }) })
+    return fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ patterns: patternState }) })
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-patterns-failed')(err); window.kairoProblem?.('The test pattern did not reach the screen.', 'show-patterns'); });
   }
@@ -75,10 +157,11 @@
     Object.keys(patternState).forEach(k => { patternState[k] = null; });
     sendPatterns();
   }
+  window.addEventListener('pagehide', clearPatterns);   // the app's page reloaded or closed with one still up
   function fireMidi(id, msgs) {
     const cue = (Array.isArray(settings.midiCues) ? settings.midiCues : []).find(x => x.id === id);
     if (!cue) msgs.push('The MIDI cue this one sends no longer exists.');
-    else if (!settings.midiOutput || !window.KairoMidiOut) msgs.push('MIDI out is not set up: Settings → Integrations.');
+    else if (!settings.midiOutput || !window.KairoMidiOut) msgs.push('MIDI out is not set up: Settings → MIDI.');
     else window.KairoMidiOut.send(cue);
   }
   function fireSound(sound, msgs) {
@@ -90,16 +173,208 @@
     else lane.play(i);
   }
   // A cue's per-screen switches: only a layer that really changes is written, so the settings are not rewritten on every GO.
-  // Like turning the layer on or off by hand in Settings → Outputs, the screen keeps it until another cue or the operator changes it.
+  // Like turning the layer on or off by hand in Room, the screen keeps it until another cue or the operator changes it.
+  // What a mood switches on a screen is for while that mood is up: what the screen showed before is kept (settings.layersBefore) and
+  // put back by the next mood that says nothing about it (mood_logic.js layerSwitches).
+  function showLayers(sc, said) {
+    const before = Object.assign({}, settings.layersBefore);
+    const r = window.KairoMoodLogic.layerSwitches(sc.shows.layers, said, before[sc.id]);
+    Object.keys(r.set).forEach(k => setOutputLayer(sc.id, k, r.set[k]));
+    if (Object.keys(r.before).length) before[sc.id] = r.before; else delete before[sc.id];
+    if (JSON.stringify(before) === JSON.stringify(settings.layersBefore || {})) return;
+    settings.layersBefore = before;
+    saveSettingsPatch({ layersBefore: before });
+  }
   function applyScreenLayers(screens, msgs) {
     const list = S() ? S().fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null) : [];
     Object.keys(screens).forEach((id) => {
       const sc = list.find(x => x.id === id);
-      if (!sc) { msgs.push('A screen this cue sets is no longer in the room.'); return; }
-      Object.keys(screens[id].layers).forEach((k) => {
-        if (sc.shows.layers[k] !== screens[id].layers[k]) setOutputLayer(id, k, screens[id].layers[k]);
-      });
+      if (!sc) { msgs.push('A screen this mood sets is no longer in the room.'); return; }
+      showLayers(sc, screens[id].layers);
     });
+    // A screen on a canvas shows the canvas's picture (fire puts it there), not one of its own.
+    const onOne = Object.values(S().canvasMembers(settings, list.map(x => x.id))).flat();
+    const own = Object.keys(screens).filter(id => screens[id].media !== undefined && list.some(x => x.id === id) && !onOne.includes(id));
+    if (own.length) {
+      let setup = settings.screenSetup;
+      own.forEach((id) => {
+        const m = screens[id].media;
+        setup = S().withSetup({ screenSetup: setup }, id, { media: m === 'main' ? null : Object.assign({}, m, { loop: true, at: Date.now() }) });
+      });
+      settings.screenSetup = setup;
+      saveSettingsPatch({ screenSetup: setup });
+      if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    }
+  }
+
+  // ── The service: each part of the order of service says what the screens and lights do when it starts ──
+  // A part's backgrounds are kept in a mood (a cue, clip_grid_logic.js) that its segment calls (segment.column), and its lights
+  // look on the segment itself (segment.light), so the server, Next and Auto-Start all put them up.
+  const tableSegments = () => (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+  const cueOf = (seg) => (seg && seg.column ? grid.columns.find(x => x.id === seg.column) : null) || null;
+  // The list is read again from the server now and then: the part is changed as it stands now, found by its id.
+  async function savePart(picked, want, said) {
+    const now = () => tableSegments().find(x => x.id === picked.id) || picked;
+    const was = Object.fromEntries(Object.keys(want).map(k => [k, now()[k]]));
+    Object.assign(now(), want);
+    history.touched();
+    render();
+    try {
+      const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(picked.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(want) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      Object.assign(now(), want);
+      return true;
+    } catch (err) { Object.assign(now(), was); kairoLogFailure('segment-column-save-failed')(err); window.kairoProblem?.(said, 'show-segment'); render(); return false; }
+  }
+  const setPartMood = (seg, id) => savePart(seg, { column: id }, 'The part’s mood wasn’t saved.');
+  // A new mood named after the part, given to it; `from`: the mood it starts as a copy of.
+  async function moodForPart(seg, from) {
+    const taken = (n) => grid.columns.some(x => x.name.toLowerCase() === n.toLowerCase());
+    let name = seg.name;
+    for (let n = 2; taken(name); n++) name = `${seg.name} ${n}`;
+    const next = G.newColumn(grid, name);
+    if (next === grid) { window.kairoProblem?.('There is no room for more moods. Delete one first.', 'show-moods-full'); return null; }
+    const c = next.columns[next.columns.length - 1];
+    // A MIDI note starts one mood, so the copy doesn't take it.
+    setGrid(from ? G.normalize(Object.assign({}, next, { columns: next.columns.map(x => (x.id === c.id ? Object.assign({}, from, { id: c.id, name: c.name, midiTrigger: null }) : x)) })) : next);
+    return (await setPartMood(seg, c.id)) ? cueOf(Object.assign({}, seg, { column: c.id })) : null;
+  }
+  // The picks beside the files. `every`: the mood covers every screen, so one with nothing of its own takes that picture.
+  function backgroundChoices(type, every) {
+    if (type === 'every') return [['No change', undefined], ['Theme’s background', 'none']];
+    return (every ? [['Same as every screen', undefined]] : [['No change', undefined], ['Same as main', 'main']]).concat(type === 'canvas' ? [['Nothing', 'none']] : []);
+  }
+  // The background chosen by hand for a screen or canvas (Room → Style this screen).
+  const chosenFor = (id) => (S().cleanScreenStyles(settings.screenStyles)[id] || {}).media || null;
+  const mediaName = (m) => String((m && m.name) || 'Media').replace(/^\d{10,}-[0-9a-f]{6,}-/i, '');
+  function thumbOf(media, cls) {
+    const box = el('span', cls);
+    if (!media || typeof media !== 'object') return box;
+    const MC = window.KairoMoodColors, wears = MC.ownColors(media.src || media.url);
+    if (wears) {
+      box.appendChild(MC.stillImg(media.src || media.url, MC.cleanTint(media.tint) || wears));
+      return box;
+    }
+    const video = media.kind === 'file' || media.kind === 'video';
+    const n = el(video ? 'video' : 'img');
+    const url = media.src || media.url;
+    const src = typeof authedMediaUrl === 'function' ? authedMediaUrl(url) : url;
+    if (video) { const still = window.KairoVideoCopies.still(url); if (still) n.poster = still; n.muted = true; n.preload = 'metadata'; n.playsInline = true; n.src = `${src}#t=0.5`; } else n.src = src;
+    box.appendChild(n);
+    return box;
+  }
+  // One row in a side panel, and a window with search for the choosing: it holds however many files there are.
+  // A background choice: a preview of the picture or video, its name, and Choose. With no file picked, the preview is an
+  // empty tile that says what it does.
+  const emptyText = (type, every, own) => (type === 'every' ? { none: 'Each screen’s theme background' } : every ? { keep: 'Same as every screen' } : own ? { keep: `Its own: ${mediaName(own)}` } : {});
+  function mediaRow(current, onClick, said$) {
+    const file = !!current && typeof current === 'object';
+    const wrap = el('div', 'ss-media');
+    const tile = button('', 'ss-media-tile' + (file ? '' : ' empty'), onClick, 'Choose a video or picture');
+    if (file) tile.appendChild(thumbOf(current, 'ss-media-thumb'));
+    else tile.appendChild(el('span', '', 'Choose a video or picture'));
+    const said = current === undefined ? (said$ || {}).keep || 'No change' : current === 'none' ? (said$ || {}).none || 'No background' : !current || current === 'main' ? 'Same as the main screen' : mediaName(current);
+    const line = el('div', 'ss-media-line');
+    line.append(el('span', 'ss-media-name', said), button(file ? 'Change' : 'Choose', 'ts-field-btn', onClick));
+    wrap.append(tile, line);
+    return wrap;
+  }
+  // The Media Bin and its folders, drawn as the home screen's Media panel draws them (service_media_bin.js): a folder
+  // menu, a search, and the same cards. `choices` are the picks that are not a file (Keep, Same as main), as buttons.
+  function openMediaPicker(choices, onPick, current) {
+    const prev = document.activeElement;
+    const modal = el('div', 'modal ss-looks-modal');
+    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Choose a video or picture');
+    const box = el('div', 'modal-content ss-looks ss-picker');
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    function close() { modal.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); }
+    const pick = (v) => {
+      close();
+      onPick(v);
+      // Its lighter copies are made now, so nothing is left to make during the service.
+      if (v && v.kind === 'file') window.KairoVideoCopies.warm(v.src, screens.filter(x => x.size).map(x => Math.max(x.size.width, x.size.height)));
+    };
+    const head = el('div', 'modal-header');
+    const titles = el('div', 'ss-lk-title'); titles.append(el('h2', '', 'Video or picture'));
+    head.appendChild(titles);
+    const bar = el('div', 'media-bin-header ss-picker-bar');
+    const folder = el('select', 'media-bin-folder'); folder.setAttribute('aria-label', 'Folder'); folder.title = 'Show one folder';
+    const search = el('input', 'setting-input ss-picker-search'); search.type = 'search'; search.placeholder = 'Search'; search.setAttribute('aria-label', 'Search your media');
+    // Add from the computer into the folder shown (the Media Bin when All media is shown), or link a whole folder.
+    const fileIn = el('input'); fileIn.type = 'file'; fileIn.accept = 'image/*,video/*'; fileIn.multiple = true; fileIn.hidden = true;
+    const addFiles = button('Add files', 'modal-btn secondary', () => fileIn.click(), 'Add pictures or videos from this computer');
+    const addFolder = button('Add folder', 'modal-btn secondary', async (e) => {
+      if (typeof pickMediaFolder === 'function') { await pickMediaFolder(e.currentTarget); load(); }
+    }, 'Link a folder: what is in it shows up here and stays up to date');
+    fileIn.addEventListener('change', () => { upload(fileIn.files); fileIn.value = ''; });
+    bar.append(folder, addFiles, addFolder, fileIn, search);
+    const grid$ = el('div', 'media-bin-strip ss-picker-grid');
+    grid$.addEventListener('dragover', (e) => { e.preventDefault(); grid$.classList.add('ss-drop'); });
+    grid$.addEventListener('dragleave', () => grid$.classList.remove('ss-drop'));
+    grid$.addEventListener('drop', (e) => { e.preventDefault(); grid$.classList.remove('ss-drop'); upload(e.dataTransfer && e.dataTransfer.files); });
+    async function upload(files) {
+      const list = Array.from(files || []).filter(f => /^(image|video)\//.test(f.type));
+      if (!list.length || typeof fileToBase64 !== 'function') return;
+      const into = folder.value && !['all', 'bin', 'kairo'].includes(folder.value) ? folder.value : null;
+      const url = into ? `${SERVER}/api/media/folders/${encodeURIComponent(into)}/upload` : `${SERVER}/api/media/bin/upload`;
+      grid$.replaceChildren(el('div', 'svc-empty', list.length === 1 ? 'Adding it…' : `Adding ${list.length} files…`));
+      for (const f of list) {
+        try {
+          const r = await fetchWithTimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: f.name, dataBase64: await fileToBase64(f) }) }, typeof MEDIA_UPLOAD_TIMEOUT_MS !== 'undefined' ? MEDIA_UPLOAD_TIMEOUT_MS : 120000);
+          if (!r.ok) throw new Error(String(r.status));
+        } catch (err) { if (typeof toast === 'function') toast(`${f.name} wasn’t added.`, 'error'); kairoLogFailure('picker-upload-failed')(err); }
+      }
+      if (typeof refreshMediaBinIfVisible === 'function') refreshMediaBinIfVisible();
+      load();
+    }
+    grid$.appendChild(el('div', 'svc-empty', 'Loading your media…'));
+    let items = [];
+    const nameOf = (it) => (typeof mediaLabel === 'function' ? mediaLabel(it) : mediaName(it));
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = items.filter(it => (folder.value === 'all' || it.binSource === folder.value) && nameOf(it).toLowerCase().includes(q));
+      grid$.replaceChildren();
+      shown.forEach(it => {
+        const wears = window.KairoMoodColors.ownColors(it.url);   // one that comes with Kairo, in its colours
+        const card = button('', 'media-card' + (current && current.src === it.url ? ' ss-picked' : ''), () => pick(Object.assign({ kind: it.kind === 'video' ? 'file' : 'picture', src: it.url, name: nameOf(it) }, wears && { tint: wears })), nameOf(it));
+        if (wears) { const n = el('img', 'media-poster'); n.alt = ''; window.KairoMoodColors.stillIn(it.url, wears).then(url => { if (url) n.src = url; }); card.appendChild(n); }
+        else card.appendChild(typeof buildMediaThumb === 'function' ? buildMediaThumb(it) : thumbOf({ kind: it.kind, src: it.url }, ''));
+        if (it.kind === 'video') card.appendChild(el('span', 'media-card-badge', 'VIDEO'));
+        card.appendChild(el('div', 'media-card-label', nameOf(it)));
+        grid$.appendChild(card);
+      });
+      if (!shown.length) grid$.appendChild(el('div', 'svc-empty', items.length ? 'Nothing here matches.' : 'No media yet. Add files, add a folder, or drop files here.'));
+    };
+    folder.addEventListener('change', draw);
+    search.addEventListener('input', draw);
+    const foot = el('div', 'modal-footer ss-picker-foot');
+    const other = el('div', 'ss-picker-other');
+    choices.forEach(([label, value]) => other.appendChild(button(label, 'modal-btn secondary', () => pick(value))));
+    foot.append(other, button('Cancel', 'modal-btn secondary', close));
+    box.append(head, bar, grid$, foot);
+    const shade = el('div', 'modal-overlay'); shade.addEventListener('mousedown', close);
+    modal.append(shade, box);
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(modal);
+    // Every linked folder is offered, empty ones too, so files can be added into them.
+    async function load() {
+      const keep = folder.value || 'all';
+      const [list, linked, own] = await Promise.all([
+        (typeof fetchAllMediaItemsForBin === 'function' ? fetchAllMediaItemsForBin() : Promise.resolve([])).catch(() => []),
+        fetchWithTimeout(`${SERVER}/api/media/folders`).then(r => r.json()).then(d => d.folders || []).catch(() => []),
+        typeof fetchKairoBackgrounds === 'function' ? fetchKairoBackgrounds() : Promise.resolve([]),
+      ]);
+      if (!modal.isConnected) return;
+      items = own.concat((list || []).filter(it => it && it.url && (it.kind === 'video' || it.kind === 'image')));   // made for this, so first
+      const folders = new Map(linked.map(f => [f.id, f.name || 'Folder']));
+      items.forEach(it => { if (it.binSource && it.binSource !== 'bin' && it.binSource !== 'kairo' && !folders.has(it.binSource)) folders.set(it.binSource, it.binSourceName || 'Folder'); });
+      folder.replaceChildren();
+      [['all', 'All media'], ...(own.length ? [['kairo', 'Kairo backgrounds']] : []), ['bin', 'Media Bin'], ...folders].forEach(([v, l]) => folder.appendChild(new Option(l, v)));
+      folder.value = [...folder.options].some(o => o.value === keep) ? keep : 'all';
+      window.KairoUI?.ownSelects?.(bar);
+      draw();
+    }
+    load();
   }
   // ── Looks across the room ──
   // One list: the Director's Looks (video_looks.js). Here a Look goes to every screen at once; each screen follows it unless its
@@ -138,16 +413,6 @@
       })).catch(kairoLogFailure('show-overlays-failed'));
     }
   }
-  function useLayout(l) {
-    if (!l) return;
-    const d = window.KairoVideoDirector;
-    const director = !!(d && d.isShown && d.isShown());
-    if (director) { firing = true; try { d.useLayout(l.id); } finally { firing = false; } }
-    roomApply(l.id, l.layers, l.themeId || null, director ? undefined : l.overlays);
-    settings.screenLiveLayout = l.id;
-    saveSettingsPatch({ screenLiveLayout: l.id });
-    readRoom(); render();
-  }
   function setScreenPreset(sc, layoutId, preset) {
     const next = S().withPreset(settings.screenLayouts, layoutId, sc, preset);
     settings.screenLayouts = next;
@@ -155,24 +420,7 @@
     render();
   }
 
-  // ── Looks (a modal, as the reference's looks window): a row per look, a column per screen, each cell a sketch of what
-  // that screen shows in that look and the choice that sets it. Clicking a look's name puts it on every screen.
-  let looksModal = null;
-  const LOOK_KEYS = [['bible', 'Scripture'], ['slide', 'Slides and songs'], ['media', 'Media'], ['timer', 'Timer'], ['video', 'Camera']];
-  const themeName = (id) => { const t = id && typeof looks !== 'undefined' && Array.isArray(looks) ? looks.find(x => x.id === id) : null; return t ? t.name : ''; };
-  function layerDots(layers) {
-    const d = el('div', 'ss-lk-dots');
-    // The same colours as the layer buttons on the home screen (ROUTE_COLORS, output_routing.js): a filled box = that layer is on.
-    LOOK_KEYS.forEach(([k, n]) => {
-      const on = !!(layers && layers[k]);
-      const i = el('i', on ? 'on' : '');
-      const c = typeof ROUTE_COLORS !== 'undefined' ? ROUTE_COLORS[k] : '';
-      if (c) i.style.setProperty('--layer-c', c);
-      i.title = `${n}: ${on ? 'on' : 'off'}`;
-      d.appendChild(i);
-    });
-    return d;
-  }
+  // What a screen shows, as a sketch: its picture, its words, its timer.
   function lookSketch(layers, l) {
     const sk = el('div', 'ss-sk' + (layers ? '' : ' keep'));
     if (!layers) { sk.appendChild(el('span', 'ss-sk-note', 'Stays as it is')); return sk; }
@@ -184,120 +432,6 @@
     if (!sk.childElementCount) sk.appendChild(el('span', 'ss-sk-note', 'Nothing'));
     return sk;
   }
-  // The saved Looks, edited here as the Director's editor does (one list, settings.directorLooks). While the cues are the
-  // looks, the cues are the list: edit them under Cues and this window only shows them.
-  const savedLooks = () => (window.KairoVideoLooks.normalize(settings.directorLooks) || []);
-  function saveLooks(list) {
-    settings.directorLooks = list;
-    saveSettingsPatch({ directorLooks: list });
-    window.KairoVideoDirector?.reloadLayouts();
-    readRoom(); render(); looksModal?.draw();
-  }
-  const editLook = (id, change) => saveLooks(savedLooks().map(l => (l.id === id ? Object.assign({}, l, change) : l)));
-  const uniqueLookName = (base) => { const taken = new Set(savedLooks().map(l => l.name.toLowerCase())); let n = base, i = 2; while (taken.has(n.toLowerCase())) n = `${base} ${i++}`; return n; };
-  function addLook(from) {
-    const base = from || { name: 'Look', videoId: null, layers: { bible: true, slide: true, media: true, timer: true, video: false }, overlays: null, themeId: null };
-    const made = window.KairoVideoLooks.normalize([Object.assign({}, base, { id: undefined, name: uniqueLookName(from ? `${from.name} copy` : 'New look') })])[0];
-    lookToName = made.id;   // the new look's name is selected to type over
-    saveLooks(savedLooks().concat(made));
-  }
-  let lookToDelete = null, lookToName = null;
-  let previewLookId = null;   // a look being looked at on the stage (Preview) before it goes live
-  function lookCard(l, liveId) {
-    const on = l.id === liveId, locked = mine();
-    const card = el('section', 'ss-lk-card' + (on ? ' on' : ''));
-    const head = el('div', 'ss-lk-head');
-    const name = el('input', 'setting-input ss-lk-nameinput'); name.type = 'text'; name.value = l.name; name.maxLength = 40; name.disabled = locked;
-    name.setAttribute('aria-label', 'Look name');
-    if (lookToName === l.id) { lookToName = null; setTimeout(() => { name.focus(); name.select(); }, 0); }
-    name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== l.name) editLook(l.id, { name: n }); else name.value = l.name; });
-    const state = on ? el('span', 'ss-lk-live', 'Live') : button('Go live', 'modal-btn primary ss-lk-take', () => { useLayout(l); looksModal?.draw(); }, `Every screen to ${l.name}`);
-    const right = el('div', 'ss-lk-headr');
-    head.append(name, right);
-    card.appendChild(head);
-
-    // What this look turns on: one coloured box per layer, the colours of the layer buttons on the home screen.
-    const chips = el('div', 'ss-lk-chips');
-    LOOK_KEYS.filter(([k]) => k !== 'video' || l.videoId).forEach(([k, n]) => {
-      const onK = !!l.layers[k];
-      const c = el('button', 'ss-lk-chip' + (onK ? ' on' : '')); c.type = 'button'; c.disabled = locked;
-      c.setAttribute('aria-pressed', String(onK)); c.title = `${n}: ${onK ? 'on' : 'off'} in this look`;
-      if (typeof ROUTE_COLORS !== 'undefined' && ROUTE_COLORS[k]) c.style.setProperty('--layer-c', ROUTE_COLORS[k]);
-      c.append(el('i', ''), document.createTextNode(n));
-      c.addEventListener('click', () => editLook(l.id, { layers: Object.assign({}, l.layers, { [k]: !onK }) }));
-      chips.appendChild(c);
-    });
-    const seeIt = on ? null : button('Preview', 'modal-btn secondary ss-lk-take', () => { previewLookId = l.id; stageMode = 'preview'; looksModal?.close(); render(); }, 'See it on the screens before it goes live');
-    right.append(...(seeIt ? [seeIt] : []), state);
-    card.appendChild(chips);
-
-    // How each screen shows in it.
-    const row = el('div', 'ss-lk-screens');
-    screens.forEach(sc => {
-      const preset = S().presetFor(settings.screenLayouts, l.id, sc);
-      const layers = S().layoutLayers(preset, l);
-      const cell = el('div', 'ss-lk-cell');
-      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${sc.name} in ${l.name}`);
-      S().PRESETS.forEach(p => sel.appendChild(new Option(p.id === 'follow' ? `As the look: ${S().layersText(S().layoutLayers('follow', l))}` : p.name, p.id)));
-      sel.value = preset;
-      sel.addEventListener('change', () => { setScreenPreset(sc, l.id, sel.value); looksModal?.draw(); });
-      const foot = el('div', 'ss-lk-foot');
-      foot.append(layerDots(layers), el('span', 'ss-lk-theme', sc.kind === 'stage' ? '' : preset === 'keep' ? 'Its own' : (themeName(l.themeId) || 'Screen’s theme')));
-      cell.append(lookSketch(layers, l), el('b', 'ss-lk-sname', sc.name), foot, sel);
-      row.appendChild(cell);
-    });
-    card.appendChild(row);
-
-    if (!locked) {
-      const acts = el('div', 'ss-lk-acts');
-      acts.append(
-        button('Duplicate', 'ts-field-btn', () => addLook(l), 'Make a copy to change'),
-        button(lookToDelete === l.id ? 'Really delete?' : 'Delete', 'ts-field-btn', () => {
-          if (lookToDelete !== l.id) { lookToDelete = l.id; looksModal?.draw(); return; }
-          lookToDelete = null;
-          if (settings.screenLiveLayout === l.id) { settings.screenLiveLayout = null; saveSettingsPatch({ screenLiveLayout: null }); }
-          saveLooks(savedLooks().filter(x => x.id !== l.id));
-        }),
-      );
-      card.appendChild(acts);
-    }
-    return card;
-  }
-  function looksGrid() {
-    const wrap = el('div', 'ss-lk-list');
-    if (mine()) wrap.appendChild(el('p', 'ts-props-hint', 'Cues are your looks. Change them under Cues; the screens below follow.'));
-    layouts().forEach(l => wrap.appendChild(lookCard(l, liveLayoutId())));
-    if (!layouts().length) wrap.appendChild(el('p', 'ts-props-hint', 'No looks yet. Make one with New look.'));
-    return wrap;
-  }
-  function openLooks() {
-    if (looksModal) return;
-    const prev = document.activeElement;
-    const modal = el('div', 'modal ss-looks-modal');
-    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Looks');
-    const shade = el('div', 'modal-overlay');
-    const box = el('div', 'modal-content ss-looks');
-    const head = el('div', 'modal-header');
-    const x = button('Close', 'modal-btn secondary', () => close());
-    const titles = el('div', 'ss-lk-title');
-    titles.append(el('h2', '', 'Looks'));
-    const add = button('New look', 'modal-btn secondary', () => addLook(), 'A look of your own: pick what it turns on and its theme');
-    add.disabled = mine();
-    const right = el('div', 'ss-lk-headbtns'); right.append(add, x);
-    head.append(titles, right);
-    const body = el('div', 'modal-body ss-lk-body');
-    box.append(head, body);
-    modal.append(shade, box);
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    function close() { modal.remove(); document.removeEventListener('keydown', onKey, true); looksModal = null; if (prev && prev.isConnected) prev.focus({ preventScroll: true }); }
-    shade.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey, true);
-    looksModal = { draw: () => body.replaceChildren(looksGrid()), close };
-    looksModal.draw();
-    document.body.appendChild(modal);
-    x.focus({ preventScroll: true });
-  }
-
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   let firing = false;   // the cue's own Look is being put up: the Director's "a Look was sent" must not fire the cue again
   // A cue's canvas steps: each canvas plays what the cue says from now on (kept, so it survives a restart).
@@ -311,28 +445,32 @@
     saveSettingsPatch({ screenCanvases: list });
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
   }
-  function fire(c, layersOnly, layersDone) {
-    if (!c) return;
+  function fire(c, layersOnly, layersDone) { if (c) history.aside(() => putUp(c, layersOnly, layersDone)); }
+  function putUp(c, layersOnly, layersDone) {
     const msgs = [];
     const plan = G.columnPlan(c);
-    if (Object.keys(plan.clips).length) sendClips(plan.clips);
-    // Words, overlays and the theme reach every screen from here, Director mode or not. Only the camera needs the Director.
+    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids));
+    if (Object.keys(plan.clips).length) sendClips(plan.clips, plan.every ? ids.filter(id => !rows[id]) : []);
+    // Words and the theme reach every screen from here, Director mode or not. Only the camera needs the Director.
     const d = window.KairoVideoDirector;
     const director = !!(d && d.isShown && d.isShown());
     const onFile = (settings.directorLooks || []).some(l => l && l.id === c.id);
     const camera = plan.patch.videoId !== undefined;
     if (layersDone) { /* the Director has just put this cue's Look up */ }
     else if (director && onFile) { firing = true; try { d.useLayout(c.id); } finally { firing = false; } }
-    else if (camera) msgs.push(director ? 'The camera in this cue goes up once the cues are your Looks.' : 'Turn on Director mode for the camera in this cue.');
-    if (Object.keys(plan.patch.layers).length || plan.patch.overlays || c.themeId) {
-      roomApply(c.id, plan.patch.layers, c.themeId ? c.themeId : undefined, director && onFile ? undefined : plan.patch.overlays);
-    }
-    if (Object.keys(plan.screens).length) applyScreenLayers(plan.screens, msgs);
-    if (Object.keys(plan.canvases).length) applyCanvasPlays(plan.canvases);
+    else if (camera) msgs.push(director ? 'The camera in this mood goes up once moods are your Director looks.' : 'Turn on Director mode for the camera in this mood.');
+    if (Object.keys(plan.patch.layers).length || c.themeId) roomApply(c.id, plan.patch.layers, c.themeId ? c.themeId : undefined);
+    const plays = {};
+    Object.entries(S().canvasMembers(settings, ids)).forEach(([cid, members]) => { const p = S().canvasPlay(plan, cid, members); if (p) plays[cid] = p; });
+    if (Object.keys(plays).length) applyCanvasPlays(plays);
+    bringOwnBack(ids, Object.keys(rows).filter(id => rows[id].media !== undefined).concat(Object.keys(plays)));   // before the styles below: they go with the picture that is up
+    if (Object.keys(rows).length) applyScreenLayers(rows, msgs);
     if (plan.skipped.length) msgs.push('Some clips cannot play yet.');
+    if (!layersOnly && (c.colors || c.light)) window.KairoLighting?.colors(G.lightColors(c));
     if (!layersOnly && c.light && window.KairoLighting) {
       const L = lights();
-      if (L && !(L.scenes || []).some(x => x.id === c.light)) msgs.push('The lights look this cue calls no longer exists.');
+      if (L && !(L.scenes || []).some(x => x.id === c.light)) msgs.push('The lights look this mood uses no longer exists.');
       else window.KairoLighting.go(c.light);
     }
     // The cue's sound goes from here whoever fired it (the tab, a segment, OSC, a macro). When a segment starts the cue the server
@@ -340,10 +478,48 @@
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
     firedId = c.id;
-    note = msgs.join(' ');
-    // Fired from outside the tab (a segment, a MIDI note, OSC, a macro): what could not happen is said where the operator is.
-    if (!overlay && note) window.kairoProblem?.(note, 'show-cue');
+    // A change held for the mood that was up belongs to a mood that is no longer on the screens.
+    window.KairoLiveEdit.drop('mood', k => k === `mood:${c.id}`);
+    // What could not happen is said where the operator is, however the mood was fired (the window, a segment, a MIDI note, OSC, a macro).
+    if (msgs.length) window.kairoProblem?.(msgs.join(' '), 'show-cue');
     render();
+  }
+  // Backgrounds chosen by hand for a screen or canvas, put back where the mood (or a part without one) sets none (screens_logic.js ownBack).
+  function bringOwnBack(ids, said) {
+    const back = S().ownBack(settings, ids, said), at = Date.now(), patch = {};
+    Object.entries(back.screens).forEach(([id, m]) => { patch.screenSetup = S().withSetup({ screenSetup: patch.screenSetup || settings.screenSetup }, id, { media: Object.assign({}, m, { at }) }); });
+    if (Object.keys(back.canvases).length) patch.screenCanvases = canvases().map(c => (back.canvases[c.id] ? Object.assign({}, c, { media: Object.assign({}, back.canvases[c.id], { at }) }) : c));
+    if (!Object.keys(patch).length) return;
+    Object.assign(settings, patch);
+    saveSettingsPatch(patch);
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+  }
+  // A background chosen by hand is the screen's (or canvas's) own from then on; null: none.
+  function keepOwn(id, media) {
+    settings.screenStyles = S().withScreenStyle(settings, [id], { media: media || null });
+    saveSettingsPatch({ screenStyles: settings.screenStyles });
+  }
+  // The mood that is up has new colours: the same pictures ease to them where they play, and the lights with them.
+  function recolour(c) {
+    const plan = G.columnPlan(c), MC = window.KairoMoodColors;
+    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids));
+    // The playing picture with the mood's new colours, or itself when the mood's is another one or they are the same.
+    const again = (playing, said) => {
+      if (!playing || !said || typeof said !== 'object' || playing.src !== said.src || JSON.stringify(playing.tint || null) === JSON.stringify(said.tint || null)) return playing;
+      return MC.dressed(Object.assign({}, playing, { tint: said.tint }), null);
+    };
+    const shared = again(clipState.background, plan.clips.background);
+    if (shared !== clipState.background) { clipState.background = shared; postClips(); }
+    const patch = {};
+    const setup = S().cleanSetup(settings.screenSetup);
+    let next = settings.screenSetup;
+    ids.forEach(id => { const had = (setup[id] || {}).media, m = again(had, (rows[id] || {}).media); if (m !== had) patch.screenSetup = next = S().withSetup({ screenSetup: next }, id, { media: m }); });
+    const members = S().canvasMembers(settings, ids);
+    const list = canvases().map(cv => { const p = S().canvasPlay(plan, cv.id, members[cv.id] || []), m = again(cv.media, p && p.media); if (m === cv.media) return cv; patch.screenCanvases = true; return Object.assign({}, cv, { media: m }); });
+    if (patch.screenCanvases) patch.screenCanvases = list;
+    if (Object.keys(patch).length) { Object.assign(settings, patch); saveSettingsPatch(patch); if (typeof applyOutputCanvases === 'function') applyOutputCanvases(); }
+    if (c.colors) window.KairoLighting?.colors(G.lightColors(c));
   }
   // The Director sent a Look (Alt+1 to 9 stages one, Space or Send puts it up). While the cues are the Looks, a Look that is a
   // cue also does the rest of the cue: lights, MIDI, sound, clips, per-screen switches. Its layers are already up.
@@ -362,7 +538,7 @@
   // By name: the slug of the cue's name (OSC /kairo/cue/<slug>, a macro step). Unknown names are said, not ignored.
   function fireByName(slug) {
     const c = G.cueBySlug(cues(), slug);
-    if (!c) { window.kairoProblem?.(`No cue is called “${slug}”.`, 'show-cue-name'); return false; }
+    if (!c) { window.kairoProblem?.(`No mood is called “${slug}”.`, 'show-cue-name'); return false; }
     fire(c);
     return true;
   }
@@ -370,20 +546,6 @@
   function fireAt(n) { const c = G.columnAt(cues(), n); return c ? fireById(c.id) : false; }
 
   // ── Drawing ──
-  const OFFER = { background: true, motion: true, words: true, overlay: true };
-  const rows = () => G.ROWS.filter(r => OFFER[r.id]);
-  function cellText(clip) {
-    if (!clip) return '';
-    if (clip.kind === 'off') return 'No video';
-    if (clip.kind === 'file' || clip.kind === 'picture') return clip.name || (clip.kind === 'file' ? 'Video' : 'Picture');
-    if (clip.kind === 'input') { const s = sources().find(x => x.id === clip.videoId); return clip.videoId === '@first' || !clip.videoId ? 'First input' : s ? s.name || 'Input' : 'Input'; }
-    if (clip.kind === 'words') {
-      const on = G.WORD_LAYERS.filter(k => clip.layers[k]);
-      return on.length === G.WORD_LAYERS.length ? 'All words' : on.length ? on.map(k => k[0].toUpperCase() + k.slice(1)).join(', ') : 'None';
-    }
-    if (clip.kind === 'overlays') return clip.ids === null ? '' : clip.ids.length ? `${clip.ids.length} overlay${clip.ids.length === 1 ? '' : 's'}` : 'No overlays';
-    return clip.kind;
-  }
 
   // ── The room ──
   const S = () => window.KairoScreens;
@@ -391,39 +553,279 @@
     const detected = typeof cachedScreens !== 'undefined' ? cachedScreens : [];
     screens = S().fromSettings(settings, detected, typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
     screens = screens.map((x, i) => [x, i]).sort((a, b) => S().KIND_IDS.indexOf(a[0].kind) - S().KIND_IDS.indexOf(b[0].kind) || a[1] - b[1]).map(x => x[0]);   // grouped as the list shows them
-    if (!screens.some(x => x.id === screenId)) screenId = screens[0] ? screens[0].id : null;
+    if (!screens.some(x => x.id === screenId)) screenId = null;
+    several.forEach(id => { if (!screens.some(x => x.id === id)) several.delete(id); });
+    if (focus === 'several' && several.size < 2) { several.clear(); focus = 'screen'; }
   }
   const screen = () => screens.find(x => x.id === screenId) || null;
   // On air: patched to a display that is connected, or a sender that is switched on.
+  // Why a screen is not on air, in the words its own settings use.
+  const offText = (sc) => (sc.goes.type === 'display' ? 'not connected' : sc.goes.type === 'none' ? 'no display chosen' : 'off');
   const onAir = (sc) => sc.goes.type === 'display' ? !!sc.goes.connected : sc.goes.type !== 'none' && sc.goes.enabled !== false;
-  function openOutputs() {
-    close();
-    document.getElementById('settings-btn')?.click();
-    document.querySelector('.settings-nav-item[data-pane="outputs"]')?.click();
+  // From Settings → Outputs → Advanced screen controls, and anything that needs the room itself.
+  // Screens opened on one of its two workspaces: 'room' or 'stage' (Stage setup).
+  function openTab(id) {
+    // Leave the mood window first: opened from the order of service, its leaving closes Screens, which must not undo this.
+    leaveMoodsThen(() => { openRoom(); setTab(id); });
   }
-  // Adding goes through the same menu items as Settings → Outputs, so a new screen is made exactly the same way.
-  function addScreen(type) {
-    const item = document.querySelector(`#outputs-add-menu [data-add-type="${type}"]`);
-    if (!item) return;
-    item.click();
-    addOpen = false; focus = 'screen';
-    readRoom();
-    if (typeof selectedOutputId !== 'undefined' && screens.some(x => x.id === selectedOutputId)) screenId = selectedOutputId;
+  // Switching tab with the mood window open asks its save question first: dismissing it leaves you where you were.
+  function leaveMoodsThen(go) {
+    if (window.KairoMoodWindow) window.KairoMoodWindow.leave(go); else go();
+  }
+  function openRoom(id) {
+    const modal = document.getElementById('settings-modal');
+    if (modal && !modal.classList.contains('hidden')) document.getElementById('close-settings')?.click();   // saves what was changed there, as its X does
+    focus = 'screen';
+    if (id) screenId = id;
+    if (overlay) render(); else document.getElementById('show-btn')?.click();
+  }
+  // The order of service editor (service_strip.js) opens a part's mood from outside Screens: the Screens workspace is opened
+  // to host the mood window, and closed again with it. `done` runs when the window is closed. False when the part is not in the
+  // service as saved (a new row, or one not ticked in yet), where there is no mood to set up.
+  let leaveAfterMoods = false;
+  let afterMoods = null;
+  function openMoodsFor(want, done) {
+    if (want.part && !tableSegments().some(x => x.id === want.part)) return false;
+    const outside = !overlay;
+    if (outside) open();
+    leaveAfterMoods = outside;
+    afterMoods = done || null;
+    openMoods(want);
+    return true;
+  }
+  // The mood a part calls, or null.
+  const moodOf = (seg) => (seg && seg.column ? cues().columns.find(x => x.id === seg.column) : null) || null;
+  // Its main colour: the card's bar and the editor's swatch.
+  function moodColor(seg) {
+    const c = moodOf(seg);
+    return c && c.colors && c.colors.main || null;
+  }
+  // An output changed somewhere (a sender started, a layer button on the home screen): drawn again, but never under a press.
+  let outputsTimer = null;
+  let pressing = false;   // a pointer is down on the Screens panel
+  function outputsChanged() {
+    if (!overlay) return;
+    clearTimeout(outputsTimer);
+    outputsTimer = setTimeout(() => {
+      if (pressing) document.addEventListener('pointerup', () => setTimeout(render, 0), { once: true });
+      else render();
+    }, 120);
+  }
+  // Routing: every kind of content against every screen (output_routing.js), in one picture.
+  function openRouting() {
+    const m = formModal('Routing');
+    m.box.classList.add('ss-routing');
+    const view = el('div'); view.id = 'output-control-view';
+    m.head.appendChild(view);
+    const host = el('div', 'output-control-matrix');
+    host.id = 'output-control-matrix';
+    m.body.appendChild(host);
+    m.foot.appendChild(button('Done', 'modal-btn primary', () => m.close()));
+    renderOutputControlMatrix();
+  }
+  // A field in a window: its name above its control, and a line of help under it.
+  function formRow(label, control, hint) {
+    const r = el('label', 'ss-form-row');
+    r.append(el('span', 'ss-form-name', label), control);
+    if (hint) r.appendChild(el('span', 'ts-props-hint ss-hint', hint));
+    return r;
+  }
+  function formInput(value, type = 'text') { const i = el('input', 'setting-input'); i.type = type; i.value = value; if (type === 'text') i.maxLength = 40; return i; }
+  function formSelect(options, value) {
+    const s = el('select', 'setting-input');
+    options.forEach(([v, name, off]) => { const o = new Option(name, v); o.disabled = !!off; s.appendChild(o); });
+    s.value = value;
+    return s;
+  }
+  function sizeInputs(width, height) {
+    const w = formInput(width, 'number'), h = formInput(height, 'number');
+    w.setAttribute('aria-label', 'Width in pixels'); h.setAttribute('aria-label', 'Height in pixels');
+    const row = el('div', 'ss-form-size'); row.append(w, el('span', 'ss-dim', '×'), h);
+    return { row, w, h };
+  }
+
+  // Add a screen: what it is, then its name, where it goes, its size and its canvas. Nothing is added until the button.
+  // The one window for it: Room → Screens opens it, and so does Settings → Outputs, which passes `onAdded` to draw its own page
+  // once the screen is in.
+  function openAddScreen(onAdded) {
+    // Syphon is for a Mac and Spout for Windows; other systems have neither.
+    const TYPES = S().addTypes(/platform-(darwin|win32)/.test(document.documentElement.className) && typeof nativeSenderLabel === 'function' ? nativeSenderLabel() : null);
+    const m = formModal('Add a screen');
+    m.box.classList.add('ss-form-modal');
+    const add = button('Add screen', 'modal-btn primary', () => {});
+    m.foot.append(button('Cancel', 'modal-btn secondary', () => m.close()), add);
+
+    // Streaming to the internet is set up in Settings, not here.
+    const streamingNote = () => {
+      const link = button('Streaming', 'outputs-advanced', () => {
+        m.close();
+        showSettingsPane('streaming');
+      });
+      const note = el('p', 'setting-hint');
+      note.append('Streaming to the internet? Set it up in ', link);
+      return note;
+    };
+    const draw = (type) => {
+      const { about } = TYPES.find(t => t.id === type);
+      const tiles = el('div', 'ss-types'); tiles.setAttribute('role', 'group'); tiles.setAttribute('aria-label', 'What it is');
+      TYPES.forEach(({ id, name }) => { const b = button(name, 'ss-type' + (id === type ? ' active' : ''), () => { draw(id); m.body.querySelector('.ss-type.active')?.focus(); }); b.setAttribute('aria-pressed', String(id === type)); tiles.appendChild(b); });
+      add.textContent = type === 'obs' ? 'Show OBS link' : 'Add screen';
+      if (type === 'obs') {   // OBS takes a link to one of the screens: always there, so there is nothing to add
+        add.disabled = false;
+        add.onclick = () => {
+          m.close();
+          selectedOutputId = 'obs'; focus = 'obs';
+          if (onAdded) onAdded(); else render();
+        };
+        m.body.replaceChildren(tiles, el('p', 'setting-hint', about), streamingNote());
+        return;
+      }
+      const form = el('div', 'ss-form');
+      const name = formInput(newOutputName(type));
+      form.appendChild(formRow('Name', name));
+      const plugged = type === 'display' || type === 'monitor', sender = type === 'ndi' || type === 'syphon';
+
+      let kind = null, where = null, source = null, card = null, format = null;
+      let cards = [];
+      if (type === 'display') {
+        kind = formSelect(S().KINDS.filter(k => k.id !== 'stage').map(k => [k.id, k.name]), 'audience');
+        form.appendChild(formRow('Kind', kind));
+      }
+      if (plugged) {
+        where = formSelect([['', 'Choose later']].concat(screensInOrder().map(s => {
+          const on = outputOnScreen(s);
+          return [String(s.index), `${screenName(s)}, ${s.width} × ${s.height}${on ? ` (${on.name})` : ''}`, !!on];
+        })), '');
+        const free = S().freeScreen(cachedScreens, Object.values(outputScreenMap()));   // the only screen left: no choice to make
+        if (free) where.value = String(free.index);
+        form.appendChild(formRow('Physical screen', where, 'It goes up as soon as you add it.'));
+      }
+      if (sender) { source = formInput('KAIRO Scripture'); form.appendChild(formRow('Name others see', source)); }
+      if (type === 'decklink') {
+        card = formSelect([['', 'Looking for cards…']], ''); format = formSelect([['', 'Choose later']], '');
+        form.append(formRow('Card', card), formRow('Video format', format, 'Match your switcher or router.'));
+        const formats = () => { const d = cards.find(x => String(x.index) === card.value); format.replaceChildren(...[['', 'Choose later']].concat(((d && d.modes) || []).map(x => [String(x.id), `${x.name} (${x.width} × ${x.height})`])).map(([v, n]) => new Option(n, v))); };
+        card.addEventListener('change', formats);
+        decklinkCards().then(info => { cards = (info && info.ok && info.devices) || []; card.replaceChildren(...(cards.length ? cards.map(d => new Option(d.name, String(d.index))) : [new Option('No card found', '')])); formats(); });
+      }
+
+      let size = null, custom = null;
+      if (type !== 'decklink') {   // a card's format sets its size
+        size = formSelect([...(plugged ? [['own', 'The screen’s own size']] : []), ['1920x1080', '1920 × 1080'], ['1280x720', '1280 × 720'], ['3840x2160', '3840 × 2160'], ['custom', 'Custom']], plugged ? 'own' : '1920x1080');
+        custom = sizeInputs(1920, 1080);
+        form.appendChild(formRow('Resolution', size));
+        form.appendChild(custom.row);
+      }
+      const cs = canvases();
+      const canvasPick = type !== 'monitor' && cs.length ? formSelect([['', 'None']].concat(cs.map(c => [c.id, c.name])), '') : null;
+      if (canvasPick) form.appendChild(formRow('Canvas', canvasPick, 'One picture across several screens.'));
+
+      const chosen = () => (size ? S().sizeFor(size.value, custom.w.value, custom.h.value, sender) : null);
+      const check = () => { if (custom) custom.row.hidden = size.value !== 'custom'; add.disabled = chosen() === undefined; };
+      form.addEventListener('input', check); form.addEventListener('change', check); check();
+      add.onclick = () => {
+        const own = { name: name.value.trim(), size: chosen() };
+        if (where && where.value !== '') own.screen = cachedScreens[Number(where.value)];
+        if (source) own.sourceName = source.value.trim() || 'KAIRO Scripture';
+        const d = card && cards.find(x => String(x.index) === card.value), f = d && (d.modes || []).find(x => String(x.id) === format.value);
+        if (d) Object.assign(own, { device: d.index, deviceName: d.name }, f ? { mode: f.id, modeName: f.name, width: f.width, height: f.height, fps: f.scale / f.duration } : {});
+        m.close();
+        addOutput(type, own);
+        screenId = selectedOutputId; focus = 'screen';
+        if (kind && kind.value !== 'audience') { settings.screenSetup = S().withSetup(settings, screenId, { kind: kind.value }); saveSettingsPatch({ screenSetup: settings.screenSetup }); }
+        readRoom();
+        if (canvasPick && canvasPick.value) setScreenCanvas(screenId, canvasPick.value); else render();
+        if (onAdded) onAdded();
+      };
+      m.body.replaceChildren(tiles, el('p', 'setting-hint', about), form, streamingNote());
+    };
+    draw('display');
+    m.body.querySelector('input')?.focus();
+  }
+  // A click picks a screen, or lets go of the one picked; with Shift, Command or Ctrl it adds to what is picked or takes it out.
+  function pickScreen(id, e) {
+    const more = !!e && (e.shiftKey || e.metaKey || e.ctrlKey);
+    const had = focus === 'several' ? [...several] : focus === 'screen' && screenId ? [screenId] : [];
+    pickScreens(more ? (had.includes(id) ? had.filter(x => x !== id) : had.concat(id)) : had.length === 1 && had[0] === id ? [] : [id]);
+  }
+  function pickScreens(ids) {
+    several.clear();
+    if (ids.length > 1) ids.forEach(x => several.add(x));
+    screenId = ids.length === 1 ? ids[0] : null;
+    focus = ids.length > 1 ? 'several' : 'screen';
     render();
   }
-  function addChooser() {
-    const box = el('div', 'ss-add');
-    const choices = [['display', 'Display', 'A projector, TV or LED processor on a screen output'], ['monitor', 'Stage monitor', 'Clock, countdown and what is next'], ['ndi', 'NDI', 'A picture other computers can take over the network'], ['syphon', typeof nativeSenderLabel === 'function' ? nativeSenderLabel() : 'Syphon', 'A picture other apps on this computer can take'], ['decklink', 'DeckLink', 'A Blackmagic card output']];
-    choices.forEach(([type, name, hint]) => {
-      if (!document.querySelector(`#outputs-add-menu [data-add-type="${type}"]`)) return;
-      const b = button('', 'ls-look', () => addScreen(type), hint);
-      b.appendChild(el('span', 'ls-look-name', name));
-      box.appendChild(b);
-    });
-    return box;
+  // ── Right-click (service_popovers.js openContextMenu): the same actions as the right panel, where the pointer is ──
+  function onRightClick(node, fn) {
+    node.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, fn()); });
   }
-  const pickScreen = (id) => { screenId = id; focus = 'screen'; render(); };
-  const pickMoment = (id, row) => { previewLookId = null; colId = id; cellRow = row || null; confirmDelete = false; focus = 'moment'; render(); };
+  // Double-click: the screen's own style (its background, colours, shade, overlays and text), as Style this screen.
+  function onDoubleClick(node, sc) {
+    node.addEventListener('dblclick', (e) => { if (sc.kind === 'stage' || tab === 'stage') return; e.preventDefault(); e.stopPropagation(); styleScreen(sc.id); });
+  }
+  const inPanel = (sel) => overlay && overlay.querySelector(`.ls-props ${sel}`);
+  const setupPage = () => { if (page !== 'Setup') { page = 'Setup'; render(); } };
+  const nameField = () => { setupPage(); const i = inPanel('input[type="text"]'); if (i) { i.focus(); i.select(); } };
+  const showsMenu = (ids) => S().LAYERS.map(l => {
+    const on = ids.every(id => (screens.find(x => x.id === id) || { shows: { layers: {} } }).shows.layers[l.id]);
+    return { label: l.name, selected: on, onClick: () => { ids.forEach(id => setOutputLayer(id, l.id, !on)); readRoom(); render(); } };
+  });
+  // On or off as the output's own switch does it (app_outputs.js buildOutputRowToggle).
+  function sendTo(ids, on) {
+    ids.forEach(id => {
+      const o = outputOf({ id }), box = o && buildOutputRowToggle(o).querySelector('input');
+      if (box && box.checked !== on) { box.checked = on; box.dispatchEvent(new Event('change')); }
+    });
+    readRoom(); render();
+  }
+  function screenMenu(sc) {
+    if (!isPicked(sc.id)) pickScreens([sc.id]);
+    if (focus === 'several') return severalMenu();
+    const o = outputOf(sc), on = !!o && isOutputEnabled(o), g = groups().find(x => x.ids.includes(sc.id));
+    const pattern = (patternState[sc.id] && patternState[sc.id].kind) || '';
+    const more = [{ label: 'Shows', submenu: showsMenu([sc.id]) }];
+    if (canMap(sc)) more.unshift({ label: 'Map LED wall', onClick: () => mapWall(sc.id) });
+    if (sc.kind !== 'stage') more.unshift({ label: 'Style this screen', onClick: () => styleScreen(sc.id) });
+    if (sc.kind !== 'stage' && canvases().length) more.push({ label: 'Canvas', submenu: [{ label: 'None', selected: !sc.canvas, onClick: () => setScreenCanvas(sc.id, null) }].concat(canvases().map(c => ({ label: c.name, selected: !!sc.canvas && sc.canvas.id === c.id, onClick: () => setScreenCanvas(sc.id, c.id) }))) });
+    if (g) more.push({ label: `Take out of ${g.name}`, onClick: () => saveGroups(groups().map(y => Object.assign({}, y, { ids: y.ids.filter(id => id !== sc.id) }))) });
+    const menu = [
+      [{ label: 'Rename', onClick: nameField }, { label: on ? 'Turn off' : 'Turn on', onClick: () => sendTo([sc.id], !on) }],
+      more,
+      [{ label: 'Test pattern', submenu: [{ id: '', name: 'Off' }].concat(window.KairoTestPatterns.PATTERNS).map(p => ({ label: p.name, selected: pattern === p.id, onClick: () => { setPattern(sc.id, p.id || null); render(); } })) }],
+    ];
+    if (inPanel('.display-output-del')) {
+      menu.push([{ label: 'Remove', danger: true, onClick: () => {
+        setupPage();
+        const del = inPanel('.display-output-del');
+        if (!del) return;
+        del.scrollIntoView({ block: 'center' });
+        confirmDeletePopover(del, `Remove “${sc.name}”?`, () => del.click());
+      } }]);
+    }
+    return menu;
+  }
+  function severalMenu() {
+    const ids = [...several], on = screens.filter(x => several.has(x.id));
+    const g = groups().find(x => x.ids.length === ids.length && x.ids.every(id => several.has(id)));
+    const live = on.every(x => { const o = outputOf(x); return o && isOutputEnabled(o); });
+    const menu = [[{ label: 'Shows', submenu: showsMenu(ids) }, { label: live ? 'Turn all off' : 'Turn all on', onClick: () => sendTo(ids, !live) }]];
+    if (on.every(x => x.kind !== 'stage' && !x.canvas)) menu.unshift([{ label: 'Join into one picture', onClick: () => joinPicked(ids) }]);
+    if (g) menu.push([{ label: 'Rename group', onClick: nameField }, { label: 'Ungroup', onClick: () => saveGroups(groups().filter(x => x.id !== g.id)) }]);
+    return menu;
+  }
+  const joinPicked = (ids) => makeCanvas(S().joinName(ids.map(id => (screens.find(x => x.id === id) || {}).name)), ids);
+  function canvasMenu(c) {
+    if (focus !== 'canvas' || canvasId !== c.id) pickCanvas(c.id);
+    const styled = Object.values(across()).find(a => a.canvas.id === c.id);
+    return [
+      [{ label: 'Rename', onClick: nameField }, { label: 'Choose background', onClick: () => inPanel('.ss-media-tile')?.click() }].concat(styled ? [{ label: 'Style this canvas', onClick: () => styleScreen(styled.lead) }] : []),
+      [{ label: 'One picture across them', selected: c.spans, onClick: () => editCanvas(c.id, { spans: !c.spans }) }, { label: 'Words across them', selected: c.shares, disabled: !c.spans, onClick: () => editCanvas(c.id, { shares: !c.shares }) }],
+      [{ label: 'Delete canvas', danger: true, onClick: () => { const row = overlay.querySelector('.ls-col .ls-look.active'); confirmDeletePopover(row, `Delete “${c.name}”?`, () => deleteCanvas(c.id)); } }],
+    ];
+  }
+  const isPicked = (id) => (focus === 'several' ? several.has(id) : focus === 'screen' && screenId === id);
+  const groups = () => S().cleanGroups(settings.screenGroups, screens.map(x => x.id));
+  function saveGroups(list) { settings.screenGroups = list; saveSettingsPatch({ screenGroups: list }); render(); }
 
   // ── Canvases: one picture across several screens (screens_logic.js, ported from the reference app) ──
   let canvasId = null;   // the canvas picked in the room list
@@ -438,30 +840,62 @@
     saveSettingsPatch(patch);
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
     if (setup && typeof applyOutputShapes === 'function') applyOutputShapes();
+    paintPreviewEmpty();   // a background added or taken off changes whether "Nothing on screen" shows
     readRoom(); render();
   }
+  const across = () => S().acrossMap(settings, screens.map(x => x.id));   // the screens showing one picture, words and all
   const editCanvas = (id, change) => saveCanvases(canvases().map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, change)) : c)));
-  function addCanvas() {
-    const c = S().cleanCanvas({ id: newCanvasId(), name: `Canvas ${canvases().length + 1}` });
+  // A canvas from screens that are on none: one picture, each showing its part, left to right. A screen's own background
+  // would win over the canvas, so the first one found becomes the canvas's and the screens let go of theirs.
+  function makeCanvas(name, ids, size) {
+    const w = S().sideBySide(ids.map(id => screens.find(sc => sc.id === id)));
+    const setup = S().cleanSetup(settings.screenSetup);
+    const media = ids.map(id => setup[id] && setup[id].media).find(Boolean) || null;
+    const c = S().cleanCanvas(Object.assign({ id: newCanvasId(), name, width: w.width, height: w.height, media }, size));
+    ids.forEach(id => { setup[id] = Object.assign({ kind: null, shape: S().cleanShape(null), plan: null }, setup[id], { media: null, canvas: { id: c.id, part: w.parts[id] } }); });
     canvasId = c.id; focus = 'canvas';
-    saveCanvases(canvases().concat(c));
-  }
-  // One click: the screens on no canvas become one picture, each showing its equal part, left to right.
-  function joinScreens() {
-    const w = S().wallFrom(screens);
-    if (!w) return;
-    const c = S().cleanCanvas({ id: newCanvasId(), name: 'Wall', width: w.width, height: w.height });
-    let setup = S().cleanSetup(settings.screenSetup);
-    w.ids.forEach(id => { setup[id] = Object.assign({ kind: null, shape: S().cleanShape(null), plan: null }, setup[id], { canvas: { id: c.id, part: w.parts[id] } }); });
-    canvasId = c.id; focus = 'canvas';
+    settings.screenStyles = S().withScreenStyle(settings, ids, { media: null });   // their pictures are the canvas's now
+    keepOwn(c.id, media);
     saveCanvases(canvases().concat(c), setup);
+  }
+  // New canvas: its name, the screens on it and its size, which fits the screens until another is typed.
+  function openNewCanvas() {
+    const m = formModal('New canvas');
+    m.box.classList.add('ss-form-modal');
+    const name = formInput(`Canvas ${canvases().length + 1}`);
+    const size = sizeInputs('', '');
+    const ticks = el('div', 'ss-checks ss-checks-one');
+    const boxes = screens.filter(sc => sc.kind !== 'stage').map(sc => {
+      const on = sc.canvas && canvases().find(c => c.id === sc.canvas.id);
+      const r = el('label', 'ss-check'), cb = el('input'); cb.type = 'checkbox'; cb.disabled = !!on;
+      r.append(cb, el('span', '', sc.name), el('span', 'ss-dim', on ? `On ${on.name}` : S().sizeText(sc)));
+      ticks.appendChild(r);
+      return { id: sc.id, cb };
+    });
+    const ids = () => boxes.filter(b => b.cb.checked).map(b => b.id);
+    let typed = false;
+    const make = button('Create canvas', 'modal-btn primary', () => { const on = ids(), px = S().sizeFor('custom', size.w.value, size.h.value); m.close(); makeCanvas(name.value, on, px); });
+    const check = () => {
+      const on = ids();
+      if (!typed) { const w = on.length ? S().sideBySide(on.map(id => screens.find(sc => sc.id === id))) : null; size.w.value = w ? w.width : ''; size.h.value = w ? w.height : ''; }
+      make.disabled = on.length < 2 || !S().sizeFor('custom', size.w.value, size.h.value);
+    };
+    size.row.addEventListener('input', () => { typed = true; check(); });
+    ticks.addEventListener('change', check);
+    const pick = el('div', 'ss-form-row'); pick.append(el('span', 'ss-form-name', 'Screens, left to right'), ticks);
+    const px = el('div', 'ss-form-row'); px.append(el('span', 'ss-form-name', 'Size'), size.row);
+    const form = el('div', 'ss-form'); form.append(formRow('Name', name), pick, px);
+    m.body.append(el('p', 'setting-hint', 'One picture across two or more screens, such as side-by-side LED panels or blended projectors.'), form);
+    m.foot.append(button('Cancel', 'modal-btn secondary', () => m.close()), make);
+    check(); name.focus();
   }
   // Putting a screen on a canvas or taking it off packs that canvas again: its screens side by side at their own
   // sizes (a new one on the right), and the canvas sized to fit them.
   // A canvas of overlapping projectors keeps its overlap.
   function setScreenCanvas(scId, cid) {
     const was = (screens.find(x => x.id === scId) || {}).canvas;
-    let setup = S().withSetup(settings, scId, { canvas: cid ? { id: cid, part: S().cleanPart({ x: 1 }) } : null });
+    if (cid) keepOwn(scId, null);
+    let setup = S().withSetup(settings, scId, cid ? { media: null, canvas: { id: cid, part: S().cleanPart({ x: 1 }) } } : { canvas: null });   // on a canvas it shows the canvas's picture
     if (was && was.id !== cid) { setup[scId].shape.blend.left = 0; setup[scId].shape.blend.right = 0; }
     let list = canvases();
     [was && was.id, cid].filter(Boolean).forEach(id => {
@@ -480,8 +914,9 @@
     saveCanvases(list, r.setup);
   }
   function deleteCanvas(id) {
-    const setup = S().cleanSetup(settings.screenSetup);
-    Object.keys(setup).forEach(k => { if (setup[k].canvas && setup[k].canvas.id === id) setup[k].canvas = null; });
+    const setup = S().cleanSetup(settings.screenSetup), { media } = canvases().find(c => c.id === id) || {};
+    // Its screens keep the picture it had, each showing all of it.
+    Object.values(setup).forEach(x => { if (x.canvas && x.canvas.id === id) { x.canvas = null; x.media = x.media || media || null; } });
     canvasId = null; focus = 'screen';
     saveCanvases(canvases().filter(c => c.id !== id), setup);
   }
@@ -493,53 +928,341 @@
     h.append(el('div', 'ls-title', title), action);
     return h;
   }
-  function leftColumn() {
+  // Laid out as Theme Studio: left to pick, middle to see, right for every control.
+  function roomColumn() {
     const col$ = el('div', 'ls-col ss-col');
-    col$.appendChild(listHead(`Screens (${screens.length})`, button('Add a screen', 'modal-btn secondary', () => { addOpen = !addOpen; render(); }, 'Add a display, a monitor or a sender')));
-    if (addOpen) col$.appendChild(addChooser());
+    // The OBS link is a row in the list too, so it is counted.
+    col$.appendChild(listHead(`Screens (${screens.length + (obsOutput() ? 1 : 0)})`, button('Add a screen', 'modal-btn secondary', () => openAddScreen(), 'Add a projector, a stage monitor or a sender')));
     const list = el('div', 'ls-looks');
-    S().KINDS.forEach(k => {
-      const members = screens.filter(x => x.kind === k.id);
-      if (!members.length) return;
-      list.appendChild(el('div', 'ss-group', k.name));
-      members.forEach(sc => {
-        const row = button('', 'ls-look' + (sc.id === screenId && focus === 'screen' ? ' active' : ''), () => pickScreen(sc.id));
-        row.append(el('span', 'ls-look-name', sc.name), el('span', 'ss-dot' + (onAir(sc) ? ' on' : ''), ''));
-        row.title = onAir(sc) ? 'On air' : 'Not sent anywhere yet';
-        list.appendChild(row);
-      });
+    const rowOf = (sc, inGroup) => {
+      const row = button('', 'ls-look' + (inGroup ? ' ss-in' : '') + (isPicked(sc.id) ? ' active' : ''), (e) => pickScreen(sc.id, e));
+      row.setAttribute('aria-pressed', String(isPicked(sc.id)));
+      row.append(el('span', 'ls-look-name', sc.name));
+      const own = sc.kind === 'stage' ? null : ownStyleTag(across()[sc.id] ? across()[sc.id].members : [sc.id], el);
+      if (own) row.appendChild(own);
+      row.appendChild(el('span', 'ss-dot' + (onAir(sc) ? ' on' : ''), ''));
+      row.title = onAir(sc) ? 'On air' : 'Not sent anywhere yet';
+      onRightClick(row, () => screenMenu(sc));
+      onDoubleClick(row, sc);
+      return row;
+    };
+    const gs = groups();
+    gs.forEach(g => {
+      const all = focus === 'several' && several.size === g.ids.length && g.ids.every(id => several.has(id));
+      const head = button('', 'ls-look ss-grouprow' + (all ? ' active' : ''), () => pickScreens(all ? [] : g.ids), `Pick all of ${g.name}`);
+      head.append(el('span', 'ls-look-name', g.name), el('span', 'ss-dim', `${g.ids.length} screens`));
+      onRightClick(head, () => { if (!all) pickScreens(g.ids); return severalMenu(); });
+      list.appendChild(head);
+      g.ids.forEach(id => list.appendChild(rowOf(screens.find(x => x.id === id), true)));
     });
-    if (!screens.length) list.appendChild(el('p', 'setting-hint', 'No screens yet.'));
+    screens.filter(sc => !gs.some(g => g.ids.includes(sc.id))).forEach(sc => list.appendChild(rowOf(sc)));
+    // OBS takes a link to one of the screens, so it is always here and is never added or placed in the room.
+    const obs = obsOutput();
+    if (obs) {
+      const row = button('', 'ls-look' + (focus === 'obs' ? ' active' : ''), () => { focus = 'obs'; render(); }, 'A link that shows one of your screens in OBS');
+      row.append(el('span', 'ls-look-name', obs.name), el('span', 'ss-dim', 'Link'));
+      list.appendChild(row);
+    }
     col$.appendChild(list);
 
+    // Canvases: only once there are screens to put on one.
     const cs = canvases();
-    col$.appendChild(listHead(`Canvases (${cs.length})`, button('New canvas', 'modal-btn secondary', addCanvas, 'One picture across several screens'), true));
-    const cl = el('div', 'ls-looks');
-    cs.forEach(c => {
-      const row = button('', 'ls-look' + (c.id === canvasId && focus === 'canvas' ? ' active' : ''), () => pickCanvas(c.id));
-      row.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', `${onCanvas(c.id).length} screens`));
-      cl.appendChild(row);
-    });
     const wall = S().wallFrom(screens);
-    if (wall) cl.appendChild(button(`Join ${wall.ids.length} screens into one picture`, 'ls-look ss-suggest', joinScreens, 'Make one canvas across them, each showing its part'));
-    col$.appendChild(cl);
-
-    col$.appendChild(listHead('Looks', button('Outputs', 'modal-btn secondary', openOutputs, 'More output settings: Settings → Outputs'), true));
-    const sw = el('div', 'ls-look ss-switchrow');
-    sw.title = 'When on, the Director’s Looks follow the cues and Alt+1 to 9 load cues 1 to 9.';
-    sw.append(el('span', 'ls-look-name', 'Cues are my looks'), window.KairoUI.toggle(mine(), 'Cues are my looks', useAsLayouts));
-    col$.appendChild(sw);
+    if (cs.length || wall || screens.length > 1) {
+      col$.appendChild(listHead(`Canvases (${cs.length})`, button('New canvas', 'modal-btn secondary', openNewCanvas, 'Show one picture across several screens'), true));
+      const cl = el('div', 'ls-looks');
+      cs.forEach(c => {
+        const row = button('', 'ls-look' + (c.id === canvasId && focus === 'canvas' ? ' active' : ''), () => pickCanvas(c.id));
+        onRightClick(row, () => canvasMenu(c));
+        row.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', `${onCanvas(c.id).length} screens`));
+        cl.appendChild(row);
+      });
+      if (wall) cl.appendChild(button(`Join ${wall.ids.length} screens into one picture`, 'ls-look ss-suggest', () => makeCanvas(`Canvas ${canvases().length + 1}`, wall.ids), 'One picture across them, each showing its part'));
+      if (!cs.length && !wall) cl.appendChild(el('p', 'setting-hint', 'One picture across side-by-side LED panels or blended projectors.'));
+      col$.appendChild(cl);
+    }
     return col$;
   }
-
+  // ── Stage setup: done once, and again when the stage changes. Left: what stands on the stage, an LED wall's pieces under it.
+  // Middle: the stage, where everything is dragged into place, or the photo being read, or an LED wall's feed. Right: the one picked. ──
+  const wallPicked = () => (focus === 'screen' && canMap(screen()) && piecesOf(screen()).length ? screen() : null);
+  function setTab(id) {
+    if (tab === id) return;
+    if (scan) scan.close();
+    if (tab === 'stage') { showNumbers(false); feedOn = false; }
+    tab = id;
+    if (focus === 'several' || focus === 'obs') pickScreens([]); else render();
+  }
+  function stageColumn() {
+    const col$ = el('div', 'ls-col ss-col');
+    const list = el('div', 'ls-looks'), cs = canvases();
+    const shownCanvases = cs.filter(c => screens.some(sc => S().mediaCanvas(cs, sc) && sc.canvas.id === c.id));
+    col$.appendChild(el('div', 'ls-title', `Screens (${screens.filter(sc => !S().mediaCanvas(cs, sc)).length + shownCanvases.length})`));
+    const row = (name, on, note, pick) => {
+      const b = button('', 'ls-look' + (on ? ' active' : ''), pick);
+      b.setAttribute('aria-pressed', String(on));
+      b.append(el('span', 'ls-look-name', name), el('span', 'ss-dim', note));
+      list.appendChild(b);
+    };
+    screens.filter(sc => !S().mediaCanvas(cs, sc)).forEach(sc => {
+      const ps = piecesOf(sc), on = focus === 'screen' && screenId === sc.id;
+      row(sc.name, on && !(ps.length && panelId), ps.length ? `${ps.length} pieces` : sc.kind === 'wall' ? 'LED wall' : '', () => { panelId = null; pickScreen(sc.id); });
+      if (ps.length) list.append(...window.KairoLedWall.rows(ledCtx(sc.id)));
+    });
+    shownCanvases.forEach(c => row(c.name, focus === 'canvas' && canvasId === c.id, `${onCanvas(c.id).length} screens`, () => pickCanvas(c.id)));
+    col$.appendChild(list);
+    return col$;
+  }
+  // Above the stage: the photo, the rows, the numbers; with an LED wall picked, the stage or its feed.
+  function stageTools() {
+    const bar = el('div', 'ss-tools'), left = el('div', 'ss-tools-side'), right = el('div', 'ss-tools-side');
+    if (wallPicked()) {
+      const seg = el('div', 'toggle-group');
+      seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Show the pieces');
+      [[false, 'On the stage'], [true, 'In the feed']].forEach(([v, name]) => {
+        const b = button(name, 'toggle-btn' + (feedOn === v ? ' active' : ''), () => { feedOn = v; render(); });
+        b.setAttribute('aria-pressed', String(feedOn === v));
+        seg.appendChild(b);
+      });
+      left.appendChild(seg);
+    }
+    if (screens.some(sc => piecesOf(sc).length)) {
+      const num = el('label', 'ss-tools-num');
+      num.append(el('span', '', 'Numbers on the wall'), window.KairoUI.toggle(numbersOn, 'Numbers on the wall', showNumbers));
+      right.appendChild(num);
+    }
+    const rows = button('Arrange in rows', 'modal-btn secondary', arrangeStage, 'Forget where the screens were put and line them up');
+    rows.disabled = !placedByHand();
+    right.append(rows, button(stagePhoto() ? 'Edit photo' : 'Scan a photo', 'modal-btn secondary', openPhotoSetup, 'Find your screens in a photo of the stage'));
+    bar.append(left, right);
+    return bar;
+  }
+  // Each LED piece lit with its number, name and size, on every wall, to check them against the processor.
+  function showNumbers(on) {
+    if (!on && !numbersOn) return;
+    numbersOn = on;
+    screens.forEach((sc) => {
+      const ps = piecesOf(sc), z = sizeOf(sc), was = patternState[sc.id];
+      if (on && ps.length) patternState[sc.id] = { kind: 'wall', pieces: ps.map(p => ({ name: p.name, x: p.out.x, y: p.out.y, w: p.out.w, h: p.out.h, pw: Math.round(p.out.w * z.w), ph: Math.round(p.out.h * z.h) })) };
+      else if (was && was.kind === 'wall') patternState[sc.id] = null;
+    });
+    sendPatterns();
+  }
+  function stageInspector() {
+    const box = el('div', 'ls-props ss-props'), hint = (t) => el('p', 'ts-props-hint ss-hint', t);
+    const sc = focus === 'screen' ? screen() : null, cv = focus === 'canvas' ? canvas() : null;
+    if (!sc && !cv) { box.appendChild(nothingPicked('Drag each screen to where it stands, seen from the seats. Or scan a photo of your stage and point them out.')); return box; }
+    box.appendChild(kindHeader(cv ? 'canvas' : 'screen', (cv || sc).name));
+    if (sc && !(canMap(sc) && panelId)) box.appendChild(section('Screen', ...kindRows(sc)));
+    if (sc && canMap(sc)) { box.append(...window.KairoLedWall.props(ledCtx(sc.id))); return box; }
+    box.appendChild(section('Place', hint('Drag it to where it stands, seen from the seats. Pull its corner to make it bigger or smaller beside the others.')));
+    return box;
+  }
+  // No screens yet: the middle says what to do and has the button, as Lights does.
+  function noScreens() {
+    const none = el('div', 'ls-empty');
+    none.append(el('p', 'setting-hint', 'Add the screens in your room: projectors, TVs, LED walls, stage monitors.'), button('Add a screen', 'modal-btn primary', () => openAddScreen()));
+    return none;
+  }
+  // The mood window (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
+  function openMoods(want) { window.KairoMoodWindow?.open(moodWindowCtx(), want); }
+  // A screen's own style (Style this screen), shared by the screens of one picture.
+  function ownStyle(sc) {
+    const mine = S().cleanScreenStyles(settings.screenStyles), a = across()[sc.id], ids = a ? a.members : [sc.id];
+    const first = ids.find(id => mine[id] && mine[id].overlays);
+    return Object.assign(S().sharedStyle(mine, ids), { overlays: first ? mine[first].overlays : null });
+  }
+  // The theme a screen draws its words with (set in Room), with the screen's own text style laid on.
+  // `over`: what the background behind asks of the words (mood_colors.js overOf).
+  const themeOf = (sc, over) => S().styleLook(plainTheme(sc, over), ownStyle(sc).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  const plainTheme = (sc, over) => S().wordsOver(setTheme(sc), over, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  function setTheme(sc) {
+    const all = typeof looks !== 'undefined' ? looks : [];
+    const a = across()[sc.id];
+    const id = typeof outputThemeMap === 'function' ? outputThemeMap()[a ? a.lead : sc.id] : null;
+    return all.find(l => l.id === id) || all[0] || null;
+  }
+  // When each part starts and how long it runs, as the order of service card counts them: { [part id]: { start: '10:15', length: '20 min' } }.
+  // A start is given only where it is known: the service has a start time or has begun, and every part before it has a length.
+  function partTimes() {
+    const P = window.KairoServicePlan, list = tableSegments(), now = Date.now(), out = {};
+    const begun = list.find(x => x.startedAt), set = window.KairoServiceStrip?.automatic().startsAt ?? null;
+    let known = set != null || !!begun;
+    P.buildPlan(list, set != null ? set : begun ? begun.startedAt : now, now).rows.forEach((r) => {
+      const sec = P.lengthSec(r.seg);
+      if (r.seg.fixedAt) known = true;
+      out[r.seg.id] = { start: known ? P.timeOfDay(r.plannedStartMs) : '', length: sec ? `${Math.max(1, Math.round(sec / 60))} min` : '' };
+      if (r.unplanned) known = false;
+    });
+    return out;
+  }
+  // The X at the top right of a window, as every dialog in Kairo has it.
+  function closeButton(onClick) {
+    const x = button('', 'modal-close-btn', () => onClick(), 'Close');
+    x.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Close</span>';
+    return x;
+  }
+  // What the mood window works with: the parts of the service, the moods, the room, and the pickers the controls share.
+  function moodWindowCtx() {
+    return {
+      el, button, closeButton, section, prop, mediaRow, openMediaPicker, sizeOf, lightsState, makeLightsFollow, openLights, lightLookRow, soundSections,
+      backgroundChoices, emptyText, themeOf,
+      segments: tableSegments,
+      columns: () => grid.columns,
+      mood: (mid) => grid.columns.find(x => x.id === mid) || null,
+      // The mood that is up (a part running now) changes the pictures and lights as they are: that waits for Save in the window (live_edit.js).
+      running: (mid) => mid === firedId,
+      edit: (mid, change) => {
+        grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? Object.assign({}, x, change) : x)) }));
+        persist();
+        // Held until Save, and sent only if that mood is still the one up then (another may have fired meanwhile).
+        if (mid === firedId) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === firedId) recolour(grid.columns.find(x => x.id === mid)); });
+      },
+      room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
+      across,
+      fire: (c) => fire(c),
+      blankMood: (name) => { const c = G.newColumn({ columns: [] }, name).columns[0]; return Object.assign(c, { every: { layers: {} } }); },
+      partTimes, chosenFor,
+      setPartMood, moodForPart, newMood, duplicateMood, deleteMood,
+      confirmDelete: (anchor, c, then) => confirmDeletePopover(anchor, `Delete “${c.name}”?`, then),
+      closed: () => {
+        render();
+        const done = afterMoods;
+        afterMoods = null;
+        if (leaveAfterMoods) { leaveAfterMoods = false; close(); }
+        if (done) done();
+      },
+    };
+  }
+  // ── Style this screen: the mood editor on one screen (or the canvas it shares a picture with), kept as the screen's own ──
+  // The screen is handed over as a mood of one; what is changed is saved to it and goes to the output at once.
+  function styleScreen(id, step) { window.KairoMoodEditor?.open(styleCtx(id), 'screen', step); }
+  function styleCtx(id) {
+    const MC = window.KairoMoodColors;
+    const find = () => { readRoom(); return screens.find(x => x.id === id) || null; };
+    const shared = () => across()[id] || null;
+    const ids = () => (shared() || { members: [id] }).members;
+    const mineNow = () => { const a = shared(); return a ? a.canvas.media : (S().cleanSetup(settings.screenSetup)[id] || {}).media || null; };
+    const colorsOf = (m) => (m && m.tint ? Object.fromEntries(MC.KEYS.map((k, i) => [k, m.tint[i]])) : null);
+    const beside = (sc) => S().mediaCanvas(canvases(), sc);   // the canvas a screen follows when it has no picture of its own
+    // What the Media tab has up: it plays behind the words where no mood's background does.
+    const mediaUp = () => (typeof liveMediaSrc === 'string' && liveMediaSrc ? { kind: isVideoLayerSrc(liveMediaSrc) ? 'file' : 'picture', src: liveMediaSrc, tint: liveMediaTint || undefined, name: decodeURIComponent(liveMediaSrc.split('?')[0].split('/').pop()).replace(/\.[^.]+$/, '') } : null);
+    function mood() {
+      const sc = find();
+      if (!sc) return null;
+      const a = shared(), m = mineNow(), style = ownStyle(sc), behind = !a && beside(sc) ? beside(sc).media : null;
+      const picture = m ? Object.assign({}, m, m.tint && { tint: true }) : null, main = behind || (clipState.background && clipState.background.src ? clipState.background : mediaUp());
+      const row = Object.assign({ built: true, layers: Object.assign({}, sc.shows.layers) }, style.words && { words: style.words }, style.overlay && { overlay: style.overlay });
+      const cells = Object.assign({}, main && main.src && { background: { kind: main.kind, path: main.src, name: main.name, tint: main.tint } }, style.overlays && { overlay: { kind: 'overlays', ids: style.overlays } });
+      if (a) return { name: a.canvas.name, colors: colorsOf(m), cells, screens: {}, canvases: { [a.canvas.id]: Object.assign(row, picture ? { plays: 'media', media: picture } : { plays: a.canvas.followsMain ? 'main' : 'none' }) } };
+      return { name: sc.name, colors: colorsOf(m), cells, canvases: {}, screens: { [id]: Object.assign(row, picture && { media: picture }) } };
+    }
+    function setStyle(change) {
+      const patch = { screenStyles: S().withScreenStyle(settings, ids(), change) };
+      Object.assign(settings, patch);
+      saveSettingsPatch(patch);
+      applyOutputStyles();
+    }
+    function setPicture(media, plays) {
+      const a = shared(), had = mineNow();
+      keepOwn(a ? a.canvas.id : id, media);
+      const next = media ? Object.assign({}, media, { loop: true, at: had && had.src === media.src ? had.at : Date.now() }) : null;
+      if (a) { saveCanvases(canvases().map(c => (c.id === a.canvas.id ? S().cleanCanvas(Object.assign({}, c, { media: next, followsMain: plays !== 'none' })) : c))); return; }
+      settings.screenSetup = S().withSetup(settings, id, { media: next });
+      saveSettingsPatch({ screenSetup: settings.screenSetup });
+      applyOutputCanvases();
+      paintPreviewEmpty();
+    }
+    // The screen shows something now (any layer up, a countdown included, or a background playing): its changes wait for Save in
+    // the window.
+    function onScreenNow() {
+      if (Object.values(screenLayers).some(Boolean)) return true;
+      const own = ids().some(x => { const sc = screens.find(y => y.id === x), c = sc && beside(sc); return !!(c && c.media); });
+      return !!(liveOn(ids()) || mineNow() || own || (clipState.background && clipState.background.src));
+    }
+    // Saved and drawn in the window as it goes; sent to the screens at once, or held (live_edit.js) when it is on screen.
+    const edit = (_, change) => hold(() => apply(change));
+    const pickTheme = (themeId) => hold(() => pickOutputTheme(id, themeId));
+    function hold(change) {
+      const key = `style:${ids().join(',')}`;
+      if (!onScreenNow()) {
+        change();
+        // The screen went off with a change held: this edit is sent at once, and the hold ends, so sentSettings stops withholding.
+        if (window.KairoLiveEdit.keys('style').includes(key)) window.KairoLiveEdit.commit(key);
+        return;
+      }
+      holdStyleBefore(key, ids(), shared() ? [shared().canvas.id] : []);
+      window.KairoLiveEdit.run(change);
+      window.KairoLiveEdit.edited(key, true, () => { applyOutputThemes(); applyOutputStyles(); applyOutputLayers(); applyOutputCanvases(); });
+    }
+    function apply(change) {
+      const was = mood(), next = Object.assign({}, was, change), a = shared();
+      const row = (m) => (a ? m.canvases[a.canvas.id] : m.screens[id]) || {};
+      const from = row(was), to = row(next), same = (x, y) => JSON.stringify(x || null) === JSON.stringify(y || null);
+      if (change.cells && !same(was.cells.overlay, next.cells.overlay)) {
+        const pick = next.cells.overlay ? next.cells.overlay.ids : null;
+        setStyle({ overlays: pick });
+        if (pick && pick.length) ids().forEach(x => { const s = screens.find(y => y.id === x); if (s && !s.shows.layers.overlay) setOutputLayer(x, 'overlay', true); });
+      }
+      const style = {};
+      ['words', 'overlay'].forEach(k => { if (!same(from[k], to[k])) style[k] = to[k] || null; });
+      if (Object.keys(style).length) setStyle(style);
+      Object.keys(to.layers || {}).forEach(k => { if (to.layers[k] !== from.layers[k]) ids().forEach(x => setOutputLayer(x, k, to.layers[k])); });
+      const dress = (r, m) => (r.media && typeof r.media === 'object' ? MC.dressed(r.media, m.colors) : null);
+      const pic = dress(to, next);
+      if (!same(dress(from, was), pic) || from.plays !== to.plays) setPicture(pic, to.plays);
+    }
+    const alone = (sc) => (across()[sc.id] ? sc : Object.assign({}, sc, { canvas: null }));   // on a canvas by name only: set as a screen of its own
+    return {
+      el, closeButton, button, section, prop, numBox, pair, mediaRow, openMediaPicker, mediaName,
+      sizeOf: (sc) => { const z = sizeOf(sc); return S().wordsSize(S().cleanSetup(settings.screenSetup)[sc.id], z.w, z.h); },   // the piece its words go on
+      canvases, across, overlays: () => overlayList, overlayLayer, editOverlays,
+      mood, edit, pickTheme, themeOf: plainTheme,
+      room: () => { find(); return screens.filter(x => ids().includes(x.id)).map(alone); },
+      backgroundChoices: (type) => (type === 'canvas' ? [['Same as main', 'main'], ['Nothing', 'none']] : [[sameAs(), undefined]]),
+      emptyText: () => { const own = mineNow() ? null : chosenFor(shared() ? shared().canvas.id : id); return { keep: own ? `${mediaName(own)}, after this mood` : sameAs() }; },
+      live: () => liveOn(ids()),
+      onScreen: onScreenNow,
+      closed: () => render(),
+      revertHeld: revertHeldStyle,
+    };
+    function sameAs() { const sc = find(), c = sc && !shared() && beside(sc); return c ? `Same as ${c.name}` : 'Same as main'; }
+  }
+  // What is on one of these screens now (display.html KairoOutputNow), read from its live copy in the room. Null: nothing.
+  function liveOn(list) {
+    for (const id of list) {
+      const o = allConfiguredOutputs().find(x => x.id === id);
+      const f = o && document.querySelector(`.ss-stage iframe[src*="output=${CSS.escape(encodeURIComponent(monitorPageKey(o)))}&"]`);
+      try { const now = f && f.contentWindow.KairoOutputNow && f.contentWindow.KairoOutputNow(); if (now && (now.look || now.image)) return now; } catch { /* still loading */ }
+    }
+    return null;
+  }
+  // The overlays from Settings → Overlays as one screen shows them: the ones that are up and that it may show. Null when there
+  // is nothing to draw.
+  function overlayLayer(sc, cv) {
+    const on = sc.shows && sc.shows.layers && sc.shows.layers.overlay === false ? [] : S().overlaysHere(overlayList, ownStyle(sc).overlays).filter(o => o.live);
+    const live = cv ? S().overlaysAcross(on, cv.width, cv.height) : on;
+    if (!live.length) return null;
+    const n = el('div', 'mood-overlays');
+    window.KairoOverlays.render(n, live);
+    return n;
+  }
+  // Overlays are made and placed in Settings → Overlays; what changes there comes back through overlaysChanged.
+  function editOverlays() {
+    document.getElementById('settings-btn')?.click();
+    document.querySelector('.settings-nav-item[data-pane="overlays"]')?.click();
+  }
+  function overlaysChanged(items) {
+    overlayList = items || [];
+    outputsChanged();
+    window.KairoMoodEditor?.redraw();
+  }
   // ── The stage: every screen in the room, to scale, in room order ──
   // Each screen is a live copy of its output (the Monitor's buildMonitorFrame, app_preview.js); Preview lays the cue
   // picked over it, drawn the way that screen will show it (a screen on a canvas shows its part). Screens on one canvas
   // are drawn as one wall. The stage is built once per opening and updated in place: a frame taken out of the page
   // reloads, so screens are never rebuilt or moved on a render.
-  let stageMode = 'program';
   let stage = null;                // { host, nodes: key → node, items, ro }
-  const BLEND = { add: 'plus-lighter', multiply: 'multiply', screen: 'screen' };
   function disposeStage() {
     if (!stage) return;
     clearInterval(stage.liveTimer);
@@ -547,42 +1270,19 @@
     stage.nodes.forEach(n => { try { disposeMonitorFrames(n); } catch { /* already gone */ } });
     stage = null;
   }
+  const obsOutput = () => (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs().find(x => x.type === 'obs') : null);
   const outputOf = (sc) => (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs().find(x => x.id === sc.id) : null);
   function sizeOf(sc) {
     const o = outputOf(sc);
     const r = o && typeof monitorResolution === 'function' ? monitorResolution(o) : null;
     return { w: (r && r.w) || sc.size.width || 1920, h: (r && r.h) || sc.size.height || 1080 };
   }
-  // The cue's pictures for one screen as its output will show them: its part of its canvas (the canvas's own media in
-  // place of the background). Its shape is put on by updateBox.
-  function previewPicture(c, sc, part) {
-    const box = el('div', 'ss-pic');
-    const own = part ? (S().mediaCanvas(canvases(), sc) || {}).media : null;
-    G.CLIP_ROWS.forEach(row => {
-      const clip = row === 'background' && own ? { kind: own.kind, path: own.src, loop: own.loop } : c.cells[row];
-      if (!clip || (clip.kind !== 'file' && clip.kind !== 'picture')) return;
-      const m = el(clip.kind === 'file' ? 'video' : 'img', 'ss-layer');
-      if (clip.kind === 'file') { m.muted = true; m.loop = clip.loop !== false; m.autoplay = true; m.playsInline = true; m.playbackRate = clip.speed || 1; }
-      m.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(clip.path) : clip.path;
-      m.style.opacity = String((clip.opacity == null ? 100 : clip.opacity) / 100);
-      m.style.mixBlendMode = BLEND[clip.blend] || 'normal';
-      if (part) { const f = S().partFrame(100, 100, part); Object.assign(m.style, { left: `${f.left}%`, top: `${f.top}%`, width: `${f.width}%`, height: `${f.height}%` }); }
-      m.addEventListener('error', () => m.remove());
-      box.appendChild(m);
-    });
-    return box;
-  }
-  // A look on one screen, as a sketch of what that screen would show in it.
-  function lookPicture(l, sc) {
-    const box = el('div', 'ss-pic ss-lookpic');
-    box.appendChild(lookSketch(S().layoutLayers(S().presetFor(settings.screenLayouts, l.id, sc), l), l));
-    return box;
-  }
   // Words or a picture on the output page itself (same origin, so its document can be read).
   function hasLiveContent(frame) {
     let doc = null;
     try { doc = frame && frame.contentDocument; } catch { return false; }
     if (!doc || !doc.body) return false;
+    try { if (frame.contentWindow.KairoOutputNow && frame.contentWindow.KairoOutputNow()) return true; } catch { /* still loading */ }
     if ([...doc.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]')].some(n => n.textContent.trim())) return true;
     return [...doc.querySelectorAll('video, img')].some(m => m.offsetWidth > 0 && (m.currentSrc || m.src));
   }
@@ -591,21 +1291,88 @@
     box.appendChild(lookSketch(layers, l));
     return box;
   }
+  // Why a screen shows what it shows, in one line: the mood up, its picture, its words.
+  function whyText(sc, part) {
+    const seg = tableSegments().find(x => x.status === 'live');
+    // The mood that is up. Before any has gone up in this window, the part's own.
+    const mood = firedId ? grid.columns.find(x => x.id === firedId) : cueOf(seg);
+    if (sc.kind === 'stage') return 'Its own design. Moods don’t change it';
+    const own = (S().cleanSetup(settings.screenSetup)[sc.id] || {}).media;
+    const cv = part ? S().mediaCanvas(canvases(), sc) : null;
+    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : cv && !cv.followsMain ? 'No picture' : 'Main background';
+    // Slides and songs with their words and pictures both hidden here (Style this screen) show nothing: the caption says so.
+    const hide = ((S().cleanScreenStyles(settings.screenStyles)[sc.id] || {}).words || {}).hide || [];
+    const bare = sc.shows.layers.slide && hide.includes('words') && hide.includes('pictures');
+    const on = ['bible', 'slide', 'timer'].filter(k => sc.shows.layers[k] && !(bare && k === 'slide')).map(layerName);
+    const back = seg && !cueOf(seg) && chosenFor(part ? (sc.canvas || {}).id : sc.id);   // the part has no mood: the screen is on its own again
+    return [mood && !back ? mood.name : '', pic, on.length ? on.join(', ') : 'No words', bare ? `${layerName('slide')} hidden` : ''].filter(Boolean).join(' · ');
+  }
   function screenBox(sc) {
     const b = el('div', 'ss-scr');
     b.setAttribute('role', 'button'); b.tabIndex = 0;
-    b.addEventListener('click', (e) => { e.stopPropagation(); pickScreen(sc.id); });
-    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickScreen(sc.id); } });
+    b.addEventListener('click', (e) => { e.stopPropagation(); pickScreen(sc.id, e); });
+    onRightClick(b, () => screenMenu(screens.find(x => x.id === sc.id) || sc));
+    onDoubleClick(b, sc);
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickScreen(sc.id, e); } });
     b.appendChild(el('span', 'ss-tag', ''));
+    b.appendChild(el('span', 'ss-grip', ''));
     return b;
   }
-  function updateBox(b, sc, part, c) {
-    b.classList.toggle('sel', sc.id === screenId && focus === 'screen');
+  // One piece of an LED processor's feed on the stage: that part of the screen's live copy, filling the card.
+  function panelBox(sc, p) {
+    const b = el('div', 'ss-scr ss-panel');
+    b.setAttribute('role', 'button'); b.tabIndex = 0;
+    const pick = () => { screenId = sc.id; panelId = b.dataset.panel; focus = 'screen'; render(); };
+    b.addEventListener('click', (e) => { e.stopPropagation(); pick(); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } });
+    b.dataset.panel = p.id;
+    onRightClick(b, () => { panelId = b.dataset.panel; return screenMenu(screens.find(x => x.id === sc.id) || sc); });
+    onDoubleClick(b, sc);
+    b.append(el('div', 'ss-pcrop'), el('span', 'ss-num', ''), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
+    return b;
+  }
+  function updatePanelBox(b, it) {
+    const sc = it.screen, p = it.panel;
+    b.classList.toggle('sel', sc.id === screenId && focus === 'screen' && panelId === p.id);
+    b.classList.toggle('off', !onAir(sc));
+    const tag = b.querySelector('.ss-tag');
+    tag.replaceChildren(el('span', 'ss-piece', `${p.name} · `), document.createTextNode(sc.name), el('span', 'ss-why', it.words ? 'Words go here' : 'Video only'));
+    b.title = `${sc.name}: ${p.name}`;
+    b.querySelector('.ss-num').textContent = String(piecesOf(sc).findIndex(x => x.id === p.id) + 1);
+    const crop = b.querySelector('.ss-pcrop');
+    const o = outputOf(sc);
+    const z = sizeOf(sc), key = o ? `${o.id}|${z.w}x${z.h}` : '';
+    if (crop.dataset.frame !== key) {
+      crop.replaceChildren();
+      if (o && typeof monitorPageKey === 'function') {
+        const f = el('iframe');
+        f.src = `/display.html?output=${encodeURIComponent(monitorPageKey(o))}&monitor=1`;
+        f.title = `${o.name} — live`; f.tabIndex = -1;
+        Object.assign(f.style, { width: `${z.w}px`, height: `${z.h}px` });
+        crop.appendChild(f);
+      }
+      crop.dataset.frame = key;
+    }
+    // The panel's part of the feed, stretched to the card (the card has the panel's shape).
+    const f = crop.querySelector('iframe');
+    if (f) {
+      const fit = () => {
+        const sx = crop.clientWidth / Math.max(1, p.out.w * z.w), sy = crop.clientHeight / Math.max(1, p.out.h * z.h);
+        f.style.transform = `translate(${-p.out.x * z.w * sx}px, ${-p.out.y * z.h * sy}px) scale(${sx}, ${sy})`;
+      };
+      crop._fit = fit;
+      if (!crop._ro) { crop._ro = new ResizeObserver(() => crop._fit && crop._fit()); crop._ro.observe(crop); }
+      fit();
+    }
+  }
+  function updateBox(b, sc, part) {
+    b.classList.toggle('sel', isPicked(sc.id));
     b.classList.toggle('off', !onAir(sc));
     // The picture keeps its true colours; a screen not sent anywhere says so under it.
     const live = onAir(sc);
-    b.title = live ? sc.name : `${sc.name}: not connected`;
-    b.querySelector('.ss-tag').textContent = live ? sc.name : `${sc.name} · not connected`;
+    b.title = live ? sc.name : `${sc.name}: ${offText(sc)}`;
+    const tag = b.querySelector('.ss-tag');
+    tag.replaceChildren(document.createTextNode(live ? sc.name : `${sc.name} · ${offText(sc)}`), el('span', 'ss-why', whyText(sc, part)));
     // The live copy: made once, again only when the output's size changes.
     const o = outputOf(sc);
     const z = sizeOf(sc), key = o ? `${o.id}|${z.w}x${z.h}` : '';
@@ -613,59 +1380,648 @@
       b.querySelectorAll(':scope > .monitor-frame-fit').forEach(n => { try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); });
       if (o && typeof buildMonitorFrame === 'function') b.prepend(buildMonitorFrame(o));
       b.dataset.frame = key;
-      b.dataset.shape = '';
+      b.dataset.shape = ''; b.dataset.photoShape = '-';
     }
-    const own = part ? (S().mediaCanvas(canvases(), sc) || {}).media : null;
-    const pl = stageMode === 'preview' && previewLookId ? layouts().find(x => x.id === previewLookId) : null;
-    // On air: each thumbnail is the look as that screen shows it now (the layers it has switched on); Preview: the look or cue picked.
-    const air = stageMode === 'program' && sc.shows && sc.shows.layers ? sc.shows.layers : null;
+    // Each thumbnail is what that screen shows now (the layers it has switched on).
+    const air = sc.shows && sc.shows.layers ? sc.shows.layers : null;
     const cur = air ? layouts().find(x => x.id === liveLayoutId()) : null;
-    const sig = air ? JSON.stringify(['air', air, cur && cur.videoId, sc.shape]) : pl ? JSON.stringify(['look', pl.id, pl.layers, S().presetFor(settings.screenLayouts, pl.id, sc), sc.shape]) : stageMode === 'preview' && c ? JSON.stringify([c.id, c.cells, part, own, sc.shape]) : '';
+    // The mood that is up is shown by the live copy itself (its video and the words sent), not a sketch over them.
+    const sig = air ? JSON.stringify(['air', air, cur && cur.videoId, sc.shape]) : '';
     if (b.dataset.pic !== sig) {
       b.querySelector(':scope > .ss-pic')?.remove();
-      if (sig) { const pic = air ? airPicture(air, cur) : pl ? lookPicture(pl, sc) : previewPicture(c, sc, part); b.insertBefore(pic, b.querySelector('.ss-tag')); pic.querySelectorAll('video').forEach(v => { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }); }
+      if (sig) b.insertBefore(airPicture(air, cur), b.querySelector('.ss-tag'));
       b.dataset.pic = sig;
-      b.dataset.shape = '';
+      b.dataset.shape = ''; b.dataset.photoShape = '-';
     }
     // The screen's shape on what it shows (not its name), so the overlap of blended projectors and an odd-shaped wall
     // look on the stage as in the room. The live copies here do not mask themselves (display.html, monitor copies).
     const shapeKey = JSON.stringify(sc.shape) + `|${z.w}x${z.h}`;
-    if (b.dataset.shape !== shapeKey) {
+    if (b.dataset.shape !== shapeKey && !b.classList.contains('ss-shaped')) {
       const m = S().maskLayers(sc.shape, z.w, z.h, typeof authedMediaUrl === 'function' ? authedMediaUrl : null);
       b.querySelectorAll(':scope > .monitor-frame-fit, :scope > .ss-pic').forEach(n => S().applyMask(n.style, m));
       b.classList.toggle('shaped', !!m);
       b.dataset.shape = shapeKey;
     }
   }
+  // Room: drag a screen (or a canvas) to where it stands, or its corner to size it; edges and centres snap to the
+  // others. Only the drawing changes, never what a screen shows. The first drag keeps every screen where it was drawn.
+  function dragOnStage(host) {
+    let justDragged = false;
+    host.addEventListener('click', (e) => { if (justDragged) { e.stopPropagation(); e.preventDefault(); justDragged = false; } }, true);
+    // A click on the empty stage lets go of what is picked.
+    host.addEventListener('click', (e) => { if (!e.target.closest('.ss-scr, .ss-wall')) pickScreens([]); });
+    // Empty stage: drag a box to pick every screen it touches (Shift, Command or Ctrl adds to what is picked).
+    function marquee(e) {
+      const base = host.getBoundingClientRect(), from = { x: e.clientX - base.left, y: e.clientY - base.top };
+      const had = e.shiftKey || e.metaKey || e.ctrlKey ? (focus === 'several' ? [...several] : focus === 'screen' && screenId ? [screenId] : []) : [];
+      const screenOf = (k) => (k.startsWith('s:') ? k.slice(2) : k.includes('>') ? k.split('>')[1] : null);
+      const boxes = [...stage.nodes].map(([k, n]) => {
+        const id = screenOf(k), r = n.getBoundingClientRect();
+        return id ? { id, node: n, x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height } : null;
+      }).filter(Boolean);
+      const band = el('div', 'ss-marquee');
+      let moved = false, hits = [];
+      const move = (ev) => {
+        const to = { x: ev.clientX - base.left, y: ev.clientY - base.top };
+        if (!moved && Math.hypot(to.x - from.x, to.y - from.y) < 4) return;
+        if (!moved) { moved = true; host.appendChild(band); }
+        Object.assign(band.style, { left: `${Math.min(from.x, to.x)}px`, top: `${Math.min(from.y, to.y)}px`, width: `${Math.abs(to.x - from.x)}px`, height: `${Math.abs(to.y - from.y)}px` });
+        hits = S().marqueeHits({ x1: from.x, y1: from.y, x2: to.x, y2: to.y }, boxes);
+        boxes.forEach(b => b.node.classList.toggle('sel', hits.includes(b.id) || had.includes(b.id)));
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        band.remove();
+        if (!moved) return;
+        justDragged = true;
+        setTimeout(() => { justDragged = false; }, 0);
+        pickScreens(had.concat(hits.filter(id => !had.includes(id))));
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      e.preventDefault();
+    }
+    host.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !stage) return;
+      let top = e.target;
+      while (top && top.parentElement !== host) top = top.parentElement;
+      const key = top && [...stage.nodes].find(([, n]) => n === top)?.[0];
+      if (!key && e.target === host) { marquee(e); return; }
+      if (!key || tab !== 'stage') return;   // in Room a screen is only picked
+      const sizing = !!e.target.closest('.ss-grip');
+      const start = { x: e.clientX, y: e.clientY, l: top.offsetLeft, t: top.offsetTop, w: top.offsetWidth, h: top.offsetHeight };
+      const others = [...stage.nodes].filter(([k, n]) => k !== key && n.parentElement === host).map(([, n]) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight }));
+      const guides = [];
+      const clearGuides = () => guides.splice(0).forEach(g => g.remove());
+      let moved = false;
+      const move = (ev) => {
+        const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+        if (!moved && Math.hypot(dx, dy) < 4) return;
+        if (!moved) { moved = true; stage.drag = key; host.classList.add('ss-dragging'); }
+        clearGuides();
+        if (sizing) {
+          const w = Math.max(24, start.w + dx);
+          Object.assign(top.style, { width: `${Math.round(w)}px`, height: `${Math.round(w * start.h / start.w)}px` });
+          return;
+        }
+        const sn = S().snap({ x: start.l + dx, y: start.t + dy, w: start.w, h: start.h }, others, 6);
+        Object.assign(top.style, { left: `${Math.round(sn.x)}px`, top: `${Math.round(sn.y)}px` });
+        sn.lines.forEach(l => {
+          const g = el('div', 'ss-guide ss-guide-' + l.axis);
+          g.style[l.axis === 'x' ? 'left' : 'top'] = `${Math.round(l.at)}px`;
+          host.appendChild(g); guides.push(g);
+        });
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        clearGuides();
+        if (!moved) return;
+        justDragged = true;
+        setTimeout(() => { justDragged = false; }, 0);
+        host.classList.remove('ss-dragging');
+        keepStage();
+        stage.drag = null;
+        render();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      e.preventDefault();
+    });
+  }
+  // Every screen's place as drawn now, in stage units, saved (screens in screenSetup, a canvas on itself).
+  function keepStage() {
+    const map = stage.fit || { k: stage.host.clientWidth || 1, ox: 0, oy: 0 };
+    const at = (n, it) => {
+      const was = S().cleanStage(it.stage) || {};
+      const p = { x: (n.offsetLeft - map.ox) / map.k, y: (n.offsetTop - map.oy) / map.k, w: n.offsetWidth / map.k };
+      if (was.h) p.h = n.offsetHeight / map.k;
+      if (was.cells) p.cells = was.cells;
+      return p;
+    };
+    let setup = S().cleanSetup(settings.screenSetup), list = canvases();
+    stage.items.forEach(it => {
+      const n = stage.nodes.get(it.id);
+      if (!n) return;
+      if (it.panel) {
+        const ps = (setup[it.screen.id] || {}).panels || [];
+        setup = S().withSetup({ screenSetup: setup }, it.screen.id, { panels: ps.map(x => (x.id === it.panel.id ? Object.assign({}, x, { stage: at(n, it) }) : x)) });
+      }
+      else if (it.screen) setup = S().withSetup({ screenSetup: setup }, it.screen.id, { stage: at(n, it) });
+      else list = list.map(c => (c.id === it.canvas.id ? S().cleanCanvas(Object.assign({}, c, { stage: at(n, it) })) : c));
+    });
+    settings.screenSetup = setup; settings.screenCanvases = list;
+    saveSettingsPatch({ screenSetup: setup, screenCanvases: list });
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();   // panels: the video follows where they stand
+  }
+  // Back to rows: every hand-placed position forgotten.
+  function arrangeStage() {
+    const setup = S().cleanSetup(settings.screenSetup);
+    Object.keys(setup).forEach(id => { setup[id].stage = null; setup[id].panels = setup[id].panels.map(p => Object.assign({}, p, { stage: null })); });
+    const list = canvases().map(c => S().cleanCanvas(Object.assign({}, c, { stage: null })));
+    settings.screenSetup = setup; settings.screenCanvases = list;
+    saveSettingsPatch({ screenSetup: setup, screenCanvases: list });
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    render();
+  }
+  // Photo setup (optional): every screen lit in its own colour; one photo of the stage finds where each stands. The photo
+  // stays behind the stage drawing. A drawing of a modelled stage goes in the same way; its screens are dragged onto it.
+  const stagePhoto = () => {
+    const p = settings.stagePhoto;
+    return p && typeof p.src === 'string' && p.src.startsWith('/api/media/') && p.w > 0 && p.h > 0 ? p : null;
+  };
+  // Scan a photo opens on the photo when there is one; otherwise it asks for one first. Every screen is lit in its own
+  // colour meanwhile, so the colours name the screens in the photo and show the operator which is which.
+  function openPhotoSetup() {
+    const T = window.KairoTestPatterns;
+    const lit = screens.slice(0, T.FIND.length);
+    lit.forEach((sc, i) => setPattern(sc.id, 'find-' + i));
+    const ph = stagePhoto();
+    showNumbers(false);
+    const m = photoPage();
+    if (ph) { photoEditor(m, ph, null, lit); return; }
+    askForPhoto(m, lit);
+  }
+  // The photo over the whole of Stage setup, with the parts of formModal its pages are made of.
+  function photoPage() {
+    const box = el('div', 'ss-scan'), h = el('h2', 'ss-scan-title', '');
+    const body = el('div', 'ss-scan-body'), foot = el('div', 'ss-scan-foot');
+    const onKey = (e) => { if (e.key !== 'Escape') return; e.stopPropagation(); if (m.menu && m.menu.isConnected) m.menu.remove(); else m.close(); };
+    const m = { box, h, body, foot, menu: null, close() { if (scan !== m) return; scan = null; clearPatterns(); if (m.onClose) m.onClose(); document.removeEventListener('keydown', onKey, true); render(); } };
+    box.append(h, body, foot);
+    document.addEventListener('keydown', onKey, true);
+    scan = m;
+    render();
+    return m;
+  }
+  // A modal shell: title, body, footer, closed by Escape, the shade or close(); onClose runs once.
+  function formModal(title, onClose) {
+    const prev = document.activeElement;
+    const modal = el('div', 'modal ss-looks-modal');
+    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', title);
+    const box = el('div', 'modal-content ss-looks');
+    const head = el('div', 'modal-header'); const h = el('h2', '', title); head.append(h);
+    const body = el('div', 'modal-body ss-lk-body');
+    const foot = el('div', 'modal-footer');
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!m.menu || !m.menu.isConnected) m.close(); else m.menu.remove(); } };
+    const m = {
+      modal, box, head, h, body, foot, menu: null,
+      close() { if (!modal.isConnected) return; onClose && onClose(); m.onClose && m.onClose(); modal.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.isConnected) prev.focus({ preventScroll: true }); },
+    };
+    box.append(head, body, foot);
+    const shade = el('div', 'modal-overlay'); shade.addEventListener('mousedown', () => { m.close(); });
+    modal.append(shade, box);
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(modal);
+    return m;
+  }
+  function askForPhoto(m, lit) {
+    const T = window.KairoTestPatterns;
+    m.box.classList.add('ss-scan-ask');
+    m.h.textContent = 'Scan a photo';
+    m.body.replaceChildren(el('p', 'ss-ph-lead', 'Each screen now shows its own colour. Take one photo of the stage from the back of the room, front and centre, then add it here.'));
+    const legend = el('div', 'ss-ph-legend');
+    lit.forEach((sc, i) => { const r = el('div', 'ss-ph-row'); const sw = el('span', 'ss-ph-sw'); sw.style.background = T.FIND[i]; r.append(sw, el('span', '', sc.name)); legend.appendChild(r); });
+    m.body.appendChild(legend);
+    m.body.appendChild(el('p', 'ts-props-hint ss-hint', 'A drawing of your stage works too. You’ll point out each screen on it next.'));
+    const status = el('p', 'setting-hint ss-ph-status', '');
+    m.body.appendChild(status);
+    const file = el('input'); file.type = 'file'; file.accept = 'image/*'; file.hidden = true;
+    const add = button('Add photo', 'modal-btn primary', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      add.disabled = true; status.textContent = 'Adding your photo…';
+      try {
+        const img = await createImageBitmap(f);
+        const ph = await keepPhoto(img);
+        settings.stagePhoto = ph; saveSettingsPatch({ stagePhoto: ph });   // kept now, so the editor can be left and come back to
+        if (scan !== m) return;   // left while it was being added
+        m.box.classList.remove('ss-scan-ask');
+        photoEditor(m, ph, img, lit);
+      } catch (err) {
+        kairoLogFailure('stage-photo-failed')(err);
+        status.textContent = 'That photo couldn’t be used. Try another.';
+        add.disabled = false;
+      }
+    });
+    m.foot.replaceChildren(button('Cancel', 'modal-btn secondary', () => m.close()), add);
+    m.box.appendChild(file);
+    add.focus({ preventScroll: true });
+  }
+  // A copy of the photo up to 1600 wide in the Media Bin. -> { src, w, h }
+  async function keepPhoto(img) {
+    const c = document.createElement('canvas');
+    c.width = Math.min(1600, img.width); c.height = Math.max(1, Math.round(c.width * img.height / img.width));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL('image/jpeg', 0.85).split(',')[1];
+    const r = await fetch(`${SERVER}/api/media/bin/upload`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: 'Stage photo.jpg', dataBase64: data }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.name) throw new Error('upload ' + r.status);
+    return { src: `/api/media/bin/file/${encodeURIComponent(d.name)}`, w: c.width, h: c.height };
+  }
+  // Every display a photo area can be: each screen, or each panel of a screen split into panels.
+  function photoTargets(lit) {
+    const T = window.KairoTestPatterns;
+    const setup = S().cleanSetup(settings.screenSetup);
+    const out = [];
+    screens.forEach(sc => {
+      const i = lit.indexOf(sc), color = i >= 0 ? T.FIND[i] : null;
+      const ps = (setup[sc.id] || {}).panels || [];
+      if (ps.length) ps.forEach(p => out.push({ key: `p:${sc.id}:${p.id}`, name: `${sc.name} · ${p.name}`, color, sc, panel: p }));
+      else out.push({ key: 's:' + sc.id, name: sc.name, color, sc });
+    });
+    return out;
+  }
+  // Object selection on the stage photo, read once by the model on Kairo's server (MobileSAM), as in a photo editor's
+  // object selection tool: point at a thing and it lights up; click it, or drag a box round it, to select it. Shift adds
+  // another thing to the selection, Alt takes one away. Smaller and Bigger step through what the model saw at the
+  // last click (a word on a screen, the screen, the whole wall). × or Delete removes a selection. Ctrl or ⌘ with the
+  // wheel (or a pinch) zooms; Space and drag pans.
+  async function photoEditor(m, ph, img, lit) {
+    m.h.textContent = 'Place your screens';
+    const targets = photoTargets(lit);
+    const sels = [];   // { steps, key, url, box, cells, sizes, size, hit: ImageData, busy }
+    let active = -1, ready = false;
+    const post = (path, body) => fetch(`${SERVER}/api/photo/select/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json().then(d => (r.ok ? d : Promise.reject(new Error(d.message || r.status)))));
+    // What was selected on this photo before comes back as it was selected.
+    const saved = (ph.selections && typeof ph.selections === 'object') ? ph.selections : {};
+    targets.forEach(t => { const st = saved[t.key]; if (Array.isArray(st) && st.length) sels.push({ steps: st, key: t.key }); });
+
+    const view = el('div', 'ss-pe-view');
+    const frame = el('div', 'ss-pe-frame');
+    frame.style.aspectRatio = `${ph.w} / ${ph.h}`;
+    const photo = el('img', 'ss-pe-img'); photo.alt = 'Your stage'; photo.src = authedMediaUrl(ph.src); photo.draggable = false;
+    const hover = el('canvas', 'ss-pe-hover');
+    const scan = el('div', 'ss-pe-scan'); scan.appendChild(el('span', '', 'Reading your photo…'));
+    frame.append(photo, hover, scan);
+    view.appendChild(frame);
+    // Zoom: the photo grows inside the view, which scrolls; the outlines and names keep their size.
+    let zoom = 1;
+    const zoomLabel = el('span', 'ss-pe-zoom-n', '100%');
+    const fitWidth = () => Math.min(view.clientWidth, view.clientHeight * ph.w / ph.h);
+    function setZoom(z, cx, cy) {
+      const r = view.getBoundingClientRect();
+      const ax = cx == null ? r.width / 2 : cx - r.left, ay = cy == null ? r.height / 2 : cy - r.top;
+      const fx = (view.scrollLeft + ax) / frame.offsetWidth, fy = (view.scrollTop + ay) / frame.offsetHeight;
+      zoom = Math.max(1, Math.min(8, z));
+      frame.style.width = `${Math.round(fitWidth() * zoom)}px`;
+      view.classList.toggle('zoomed', zoom > 1);
+      view.scrollLeft = fx * frame.offsetWidth - ax; view.scrollTop = fy * frame.offsetHeight - ay;
+      zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    }
+    const zoomBar = el('div', 'ss-pe-zoom');
+    zoomBar.append(button('−', 'ss-pe-zb', () => setZoom(zoom / 1.5), 'Zoom out'), zoomLabel, button('+', 'ss-pe-zb', () => setZoom(zoom * 1.5), 'Zoom in'), button('Fit', 'ss-pe-zb', () => setZoom(1), 'See the whole photo'));
+    view.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); }, { passive: false });
+    const ro = new ResizeObserver(() => setZoom(zoom)); ro.observe(view);
+
+    const head = el('div', 'ss-pe-head');
+    head.append(el('p', 'ts-props-hint ss-hint', 'Click a screen or drag a box round it. Shift adds to it, Alt takes away.'), zoomBar);
+    const count = el('span', 'ss-dim', '');
+    m.body.replaceChildren(head, view);
+    const photoName = decodeURIComponent(ph.src.split('/api/media/bin/file/')[1] || '');
+    const start = post('start', { photo: photoName }).then(() => { ready = true; scan.remove(); })
+      .catch(err => { kairoLogFailure('stage-photo-select-failed')(err); scan.replaceChildren(el('span', '', 'Object selection isn’t available here.')); scan.classList.add('off'); });
+    const onKey = (e) => {
+      if (/INPUT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sels[active]) { e.preventDefault(); remove(active); }
+      if (e.key === ' ') { e.preventDefault(); view.classList.toggle('pan', e.type === 'keydown'); }
+    };
+    document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKey);
+    m.onClose = () => { ro.disconnect(); document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKey); post('done').catch(() => {}); };
+
+    // A mask picture -> its outline drawn (tint and edge), its lit cells for the stage, and a hit map for clicks.
+    const load = (url) => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
+    function paint(cv, im, fill, edge) {
+      cv.width = im.width; cv.height = im.height;
+      const g = cv.getContext('2d'); g.drawImage(im, 0, 0);
+      const src = g.getImageData(0, 0, cv.width, cv.height), d = src.data, w = cv.width, h = cv.height;
+      const out = g.createImageData(w, h), o = out.data;
+      const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 127;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (!on(x, y)) continue;
+        const i = (y * w + x) * 4, rim = !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1);
+        const c = rim ? edge : fill;
+        o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; o[i + 3] = c[3];
+      }
+      g.putImageData(out, 0, 0);
+      return src;
+    }
+    function cellsOf(hit, box) {
+      const aspect = ph.h / ph.w, W = hit.width, H = hit.height, d = hit.data;
+      const gw = box.w >= box.h * aspect ? 24 : Math.max(1, Math.round(24 * box.w / (box.h * aspect)));
+      const gh = box.h * aspect >= box.w ? 24 : Math.max(1, Math.round(24 * box.h * aspect / box.w));
+      let bits = '';
+      for (let r = 0; r < gh; r++) for (let q = 0; q < gw; q++) {
+        let n = 0, all = 0;
+        const x0 = Math.floor((box.x + box.w * q / gw) * W), x1 = Math.max(x0 + 1, Math.floor((box.x + box.w * (q + 1) / gw) * W));
+        const y0 = Math.floor((box.y + box.h * r / gh) * H), y1 = Math.max(y0 + 1, Math.floor((box.y + box.h * (r + 1) / gh) * H));
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { all++; if (d[(y * W + x) * 4 + 3] > 127) n++; }
+        bits += all && n / all >= 0.4 ? '1' : '0';
+      }
+      return bits.includes('0') ? { w: gw, h: gh, bits } : null;
+    }
+    const inside = (s, p) => s.hit && s.box && (() => { const x = Math.floor(p.x * s.hit.width), y = Math.floor(p.y * s.hit.height); return s.hit.data[(y * s.hit.width + x) * 4 + 3] > 127; })();
+
+    async function update(s) {
+      if (!ready) await start;
+      if (!ready) return;
+      s.busy = true; draw();
+      try {
+        const d = await post('mask', { steps: s.steps });
+        s.url = d.box ? `data:image/png;base64,${d.mask}` : null;
+        s.box = d.box; s.sizes = d.sizes; s.size = d.size;
+        if (s.steps.length) s.steps[s.steps.length - 1].size = d.size;
+        s.im = s.url ? await load(s.url) : null;
+      } catch (err) { kairoLogFailure('stage-photo-mask-failed')(err); }
+      s.busy = false;
+      if (!s.box && sels.includes(s)) { sels.splice(sels.indexOf(s), 1); active = -1; }
+      draw();
+    }
+    function remove(i) { sels.splice(i, 1); active = -1; if (m.menu) m.menu.remove(); draw(); }
+    function draw() {
+      frame.querySelectorAll('.ss-pe-sel, .ss-pe-area').forEach(n => n.remove());
+      sels.forEach((s, i) => {
+        if (s.im) {
+          const cv = el('canvas', 'ss-pe-sel');
+          const brand = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#e0552c';
+          const rgb = brand.startsWith('#') && brand.length === 7 ? [1, 3, 5].map(k => parseInt(brand.slice(k, k + 2), 16)) : [224, 85, 44];
+          s.hit = paint(cv, s.im, s.key ? [...rgb, i === active ? 140 : 95] : [255, 255, 255, i === active ? 110 : 70], i === active ? [255, 255, 255, 255] : (s.key ? [...rgb, 255] : [255, 255, 255, 200]));
+          frame.appendChild(cv);
+        }
+        if (s.busy && s.steps.length) {
+          const p = s.steps[s.steps.length - 1], at = p.box ? { x: p.box.x + p.box.w / 2, y: p.box.y + p.box.h / 2 } : p;
+          const dot = el('div', 'ss-pe-area ss-pe-wait');
+          Object.assign(dot.style, { left: `${at.x * 100}%`, top: `${at.y * 100}%` });
+          frame.appendChild(dot);
+        }
+        if (!s.box) return;
+        const n = el('div', 'ss-pe-area masked' + (s.key ? ' set' : '') + (i === active ? ' on' : ''));
+        Object.assign(n.style, { left: `${s.box.x * 100}%`, top: `${s.box.y * 100}%`, width: `${s.box.w * 100}%`, height: `${s.box.h * 100}%` });
+        if (s.box.y * frame.offsetHeight < 26) n.classList.add('chip-in');   // no room above it
+        const t = targets.find(x => x.key === s.key);
+        const chip = el('div', 'ss-pe-chip');
+        const name = button(t ? t.name : 'Which display?', 'ss-pe-name', () => { active = i; draw(); pickFor(i); }, 'Pick which display this is');
+        if (t && t.color) { const sw = el('span', 'ss-ph-sw'); sw.style.background = t.color; name.prepend(sw); }
+        chip.appendChild(name);
+        if (s.sizes > 1) {
+          const last = () => s.steps[s.steps.length - 1];
+          chip.appendChild(button('Smaller', 'ss-pe-step', () => { active = i; last().size = Math.max(0, s.size - 1); update(s); }, 'Less of what you last clicked'));
+          chip.appendChild(button('Bigger', 'ss-pe-step', () => { active = i; last().size = Math.min(s.sizes - 1, s.size + 1); update(s); }, 'More round what you last clicked'));
+          chip.querySelectorAll('.ss-pe-step')[0].disabled = s.size === 0;
+          chip.querySelectorAll('.ss-pe-step')[1].disabled = s.size >= s.sizes - 1;
+        }
+        chip.appendChild(button('×', 'ss-pe-x', () => remove(i), 'Remove this selection'));
+        n.appendChild(chip);
+        frame.appendChild(n);
+      });
+      count.textContent = `${sels.filter(s => s.key && s.box).length} of ${targets.length} displays placed`;
+    }
+    // Which display a selection is: one place per display; the ones placed elsewhere say so.
+    function pickFor(i) {
+      if (m.menu) m.menu.remove();
+      const s = sels[i];
+      if (!s || !s.box) return;
+      const menu = el('div', 'ss-pe-menu');
+      menu.setAttribute('role', 'menu');
+      targets.forEach(t => {
+        const elsewhere = sels.some((a, j) => j !== i && a.key === t.key);
+        const it = el('button', 'ss-pe-item' + (s.key === t.key ? ' on' : ''));
+        it.type = 'button'; it.setAttribute('role', 'menuitem');
+        if (t.color) { const sw = el('span', 'ss-ph-sw'); sw.style.background = t.color; it.appendChild(sw); }
+        it.append(el('span', '', t.name));
+        if (elsewhere) it.appendChild(el('span', 'ss-dim', 'placed'));
+        it.addEventListener('click', () => { sels.forEach(a => { if (a.key === t.key) a.key = null; }); s.key = t.key; menu.remove(); m.menu = null; draw(); });
+        menu.appendChild(it);
+      });
+      const no = el('button', 'ss-pe-item ss-pe-no'); no.type = 'button'; no.setAttribute('role', 'menuitem'); no.textContent = 'Remove selection';
+      no.addEventListener('click', () => remove(i));
+      menu.appendChild(no);
+      menu.style.left = `${s.box.x * 100}%`;
+      menu.style.top = `calc(${s.box.y * 100}% + 4px)`;
+      frame.appendChild(menu);
+      m.menu = menu;
+      requestAnimationFrame(() => { const r = menu.getBoundingClientRect(), v = view.getBoundingClientRect(); if (r.right > v.right) menu.style.left = `${Math.max(0, menu.offsetLeft - (r.right - v.right) - 8)}px`; });
+    }
+
+    // Point at something: it lights up, as the object finder does.
+    let hoverAt = null, hoverTimer = 0, hoverBusy = false, hoverKey = '';
+    const clearHover = () => { hover.hidden = true; hoverKey = ''; };
+    frame.addEventListener('pointermove', (e) => {
+      if (e.buttons || view.classList.contains('pan') || !ready || e.target.closest('.ss-pe-menu, .ss-pe-chip')) { clearHover(); return; }
+      const fr = frame.getBoundingClientRect();
+      hoverAt = { x: (e.clientX - fr.left) / fr.width, y: (e.clientY - fr.top) / fr.height };
+      if (sels.some(s => inside(s, hoverAt))) { clearHover(); return; }
+      if (hoverKey && hoverKey !== keyOf(hoverAt)) hover.hidden = true;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(findHover, 160);
+    });
+    const keyOf = (p) => `${Math.round(p.x * 200)},${Math.round(p.y * 200)}`;
+    // One question at a time; when it comes back the pointer may have moved on, so ask again for where it is now.
+    async function findHover() {
+      if (hoverBusy || !hoverAt) return;
+      const p = hoverAt, key = keyOf(p);
+      if (key === hoverKey && !hover.hidden) return;
+      hoverBusy = true;
+      try {
+        const d = await post('mask', { steps: [{ x: p.x, y: p.y }], quick: true });
+        const im = d.box ? await load(`data:image/png;base64,${d.mask}`) : null;
+        if (im && hoverAt === p) { paint(hover, im, [80, 160, 255, 70], [120, 190, 255, 230]); hover.hidden = false; hoverKey = key; }
+      } catch (err) { /* the click still works */ }
+      hoverBusy = false;
+      if (hoverAt && hoverAt !== p) findHover();
+    }
+    frame.addEventListener('pointerleave', () => { hoverAt = null; clearTimeout(hoverTimer); clearHover(); });
+
+    // Click: a thing; drag: a box round a thing. Plain makes a new selection (or picks the one clicked); Shift adds to
+    // the selection picked, Alt takes away from it. Space and drag (or the middle button) pans the zoomed photo.
+    frame.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.ss-pe-menu, .ss-pe-chip')) return;
+      if (m.menu) { m.menu.remove(); m.menu = null; }
+      if (e.button === 1 || view.classList.contains('pan')) {
+        e.preventDefault();
+        const sx = view.scrollLeft, sy = view.scrollTop, x0 = e.clientX, y0 = e.clientY;
+        const mv = (ev) => { view.scrollLeft = sx - (ev.clientX - x0); view.scrollTop = sy - (ev.clientY - y0); };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+        return;
+      }
+      if (e.button !== 0) return;
+      e.preventDefault();
+      clearHover();
+      const fr = frame.getBoundingClientRect();
+      const at = (ev) => ({ x: Math.max(0, Math.min(1, (ev.clientX - fr.left) / fr.width)), y: Math.max(0, Math.min(1, (ev.clientY - fr.top) / fr.height)) });
+      const a = at(e), mode = e.altKey ? 'sub' : e.shiftKey ? 'add' : 'new';
+      const band = el('div', 'ss-pe-band' + (mode === 'sub' ? ' sub' : ''));
+      let box = null;
+      const move = (ev) => {
+        const b = at(ev);
+        if (!box && Math.hypot((b.x - a.x) * fr.width, (b.y - a.y) * fr.height) < 6) return;
+        if (!band.isConnected) frame.appendChild(band);
+        box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+        Object.assign(band.style, { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        band.remove();
+        if (box && (box.w * fr.width < 6 || box.h * fr.height < 6)) box = null;
+        const step = box ? { box } : { x: a.x, y: a.y };
+        if (mode !== 'new' && sels[active]) {
+          step.add = mode === 'add';
+          sels[active].steps.push(step);
+          update(sels[active]);
+          return;
+        }
+        if (mode === 'sub') return;
+        if (!box) {
+          const hitI = sels.findIndex(s => inside(s, a));
+          if (hitI >= 0) { active = hitI; draw(); pickFor(hitI); return; }
+        }
+        const s = { steps: [step], key: null };
+        sels.push(s); active = sels.length - 1;
+        update(s).then(() => { if (sels[active] === s && !s.key) pickFor(active); });
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    });
+
+    const left = el('div', 'ss-ph-left');
+    left.append(button('New photo', 'modal-btn secondary', () => { m.onClose(); m.onClose = null; askForPhoto(m, lit); }),
+      button('Remove photo', 'modal-btn secondary', () => { settings.stagePhoto = null; saveSettingsPatch({ stagePhoto: null }); m.close(); }));
+    m.foot.replaceChildren(left, count, button('Cancel', 'modal-btn secondary', () => m.close()), button('Place screens', 'modal-btn primary', () => {
+      const done = sels.filter(s => s.key && s.box && s.hit);
+      const areas = done.map(s => ({ key: s.key, box: s.box, cells: cellsOf(s.hit, s.box) }));
+      const selections = {};
+      done.forEach(s => { selections[s.key] = s.steps; });
+      placeFromPhoto(Object.assign({}, ph, { selections }), areas, targets);
+      m.close();
+    }));
+    draw();
+    requestAnimationFrame(() => setZoom(1));
+    sels.forEach(s => update(s));
+  }
+  // Each display picked on the photo stands where its area is, with the area's shape. Stage units: the photo is 1 wide.
+  function placeFromPhoto(ph, areas, targets) {
+    const aspect = ph.h / ph.w;
+    let setup = S().cleanSetup(settings.screenSetup);
+    const cs = canvases();
+    const at = {};
+    areas.forEach(a => {
+      if (!a.key) return;
+      at[a.key] = S().cleanStage({ x: a.box.x, y: a.box.y * aspect, w: a.box.w, h: a.box.h * aspect, cells: a.cells || undefined });
+    });
+    targets.forEach(t => {
+      const st = at[t.key];
+      if (!st) return;
+      if (t.panel) {
+        const ps = (setup[t.sc.id] || {}).panels || [];
+        setup = S().withSetup({ screenSetup: setup }, t.sc.id, { panels: ps.map(p => (p.id === t.panel.id ? Object.assign({}, p, { stage: st }) : p)) });
+      } else if (!S().mediaCanvas(cs, t.sc)) setup = S().withSetup({ screenSetup: setup }, t.sc.id, { stage: st });
+    });
+    // A screen not pointed out that stood where one now does steps aside: it lines up under the photo.
+    const taken = Object.values(at);
+    targets.filter(t => !t.panel && !at[t.key]).forEach(t => {
+      const st = S().cleanStage((setup[t.sc.id] || {}).stage), z = sizeOf(t.sc);
+      if (st && taken.some(b => st.x < b.x + b.w && b.x < st.x + st.w && st.y < b.y + b.h && b.y < st.y + S().stageHeight(st, z))) setup = S().withSetup({ screenSetup: setup }, t.sc.id, { stage: null });
+    });
+    // A canvas: the area its placed screens cover.
+    const list = cs.map(cv => {
+      const mine = targets.filter(t => !t.panel && t.sc.canvas && t.sc.canvas.id === cv.id && at[t.key]).map(t => at[t.key]);
+      if (!mine.length) return cv;
+      const x = Math.min(...mine.map(b => b.x)), y = Math.min(...mine.map(b => b.y));
+      const w = Math.max(...mine.map(b => b.x + b.w)) - x, h = Math.max(...mine.map(b => b.y + (b.h || 0))) - y;
+      return S().cleanCanvas(Object.assign({}, cv, { stage: { x, y, w, h } }));
+    });
+    settings.screenSetup = setup; settings.screenCanvases = list; settings.stagePhoto = ph;
+    saveSettingsPatch({ screenSetup: setup, screenCanvases: list, stagePhoto: ph });
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+  }
+  // The shape a photo found (a "[" bracket), drawn as a mask over the screen's picture in Room only.
+  const maskCache = new Map();
+  function shapeMask(n, cells) {
+    const key = cells ? `${cells.w}x${cells.h}:${cells.bits}` : '';
+    if (n.dataset.photoShape === key) return;
+    n.dataset.photoShape = key;
+    const parts = n.querySelectorAll(':scope > .monitor-frame-fit, :scope > .ss-pic, :scope > .ss-pcrop');
+    n.classList.toggle('ss-shaped', !!cells);
+    if (!cells) { parts.forEach(x => { x.style.removeProperty('-webkit-mask-image'); x.style.removeProperty('mask-image'); }); n.dataset.shape = ''; return; }
+    let url = maskCache.get(key);
+    if (!url) {
+      const c = document.createElement('canvas'); c.width = cells.w; c.height = cells.h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff';
+      for (let i = 0; i < cells.bits.length; i++) if (cells.bits[i] === '1') g.fillRect(i % cells.w, Math.floor(i / cells.w), 1, 1);
+      url = `url(${c.toDataURL()})`; maskCache.set(key, url);
+    }
+    parts.forEach(x => { x.classList.add('ss-shape-part'); x.style.setProperty('-webkit-mask-image', url); x.style.setProperty('mask-image', url); });
+  }
+  const placedByHand = () => (stage ? stage.items.some(i => S().cleanStage(i.stage)) : false);
+
   function stageView() {
     if (!stage) {
       const host = el('div', 'ls-stage ss-stage');
       stage = { host, nodes: new Map(), items: [], ro: null };
+      // Where each screen stands: as placed by hand in Room, or arranged in rows until anything is placed.
       const place = () => {
+        if (stage.drag) return;   // hold still under the mouse
         const r = host.getBoundingClientRect();
-        const pad = 28;   // room for the names round the screens
-        S().stageLayout(stage.items, r.width - pad * 2, r.height - pad * 2, 24).forEach(p => {
+        const pad = 40;   // room for the name and the why line under each screen
+        const ph = stagePhoto();
+        const fit = S().stagePlaces(ph ? stage.items.concat([{ id: 'photo', w: ph.w, h: ph.h, stage: { x: 0, y: 0, w: 1 } }]) : stage.items, r.width, r.height, pad);
+        stage.fit = fit;
+        const img = host.querySelector(':scope > .ss-photo');
+        const pp = ph && fit ? fit.places.find(p => p.id === 'photo') : null;
+        if (img) { img.hidden = !pp; if (pp) Object.assign(img.style, { left: `${Math.round(pp.x)}px`, top: `${Math.round(pp.y)}px`, width: `${Math.round(pp.w)}px`, height: `${Math.round(pp.h)}px` }); }
+        const list = fit ? fit.places : S().stageLayout(stage.items, r.width - pad * 2, r.height - pad * 2, 48).map(p => Object.assign({}, p, { x: p.x + pad, y: p.y + pad }));
+        const lines = S().captionLines(list.filter(p => p.id !== 'photo'));
+        // Pieces too narrow for their names: the wall's own name stands once, under its lowest row.
+        const walls = new Map();
+        list.forEach(p => {
+          const it = stage.items.find(i => i.id === p.id);
+          if (!it || !it.panel || lines[p.id]) return;
+          const was = walls.get(it.screen.id);
+          if (!was || p.y > was.y + 2 || (Math.abs(p.y - was.y) <= 2 && p.x < was.x)) walls.set(it.screen.id, p);
+        });
+        walls.forEach(p => { lines[p.id] = 'wall'; });
+        list.forEach(p => {
           const n = stage.nodes.get(p.id);
-          if (n) Object.assign(n.style, { left: `${Math.round(p.x + pad)}px`, top: `${Math.round(p.y + pad)}px`, width: `${Math.round(p.w)}px`, height: `${Math.round(p.h)}px` });
+          if (!n) return;
+          n.dataset.caption = lines[p.id];
+          Object.assign(n.style, { left: `${Math.round(p.x)}px`, top: `${Math.round(p.y)}px`, width: `${Math.round(p.w)}px`, height: `${Math.round(p.h)}px` });
+          const it = stage.items.find(i => i.id === p.id);
+          const cells = fit && it ? (S().cleanStage(it.stage) || {}).cells : null;
+          if (it && it.screen) shapeMask(n, cells);
         });
       };
+      dragOnStage(host);
       stage.place = place;
       stage.ro = new ResizeObserver(place);
       stage.ro.observe(host);
       // A screen with something up shows it for real (the live copy of its output); one with nothing up shows the look's sketch.
-      stage.liveTimer = setInterval(() => stage.nodes.forEach(b => { if (b.classList) b.classList.toggle('ss-live-up', hasLiveContent(b.querySelector('iframe'))); }), 1000);
+      stage.liveTimer = setInterval(() => {
+        stage.nodes.forEach(b => { if (b.classList) b.classList.toggle('ss-live-up', hasLiveContent(b.querySelector('iframe'))); });
+      }, 150);
     }
     const { host, nodes } = stage;
+    host.classList.toggle('ss-room', tab === 'stage');
+    host.classList.toggle('ss-numbered', numbersOn);
+    const ph = stagePhoto();
+    let pimg = host.querySelector(':scope > .ss-photo');
+    if (ph && !pimg) { pimg = el('img', 'ss-photo'); pimg.alt = ''; host.prepend(pimg); }
+    if (pimg && !ph) pimg.remove();
+    else if (pimg && pimg.getAttribute('src') !== ph.src) pimg.src = ph.src;
     host.querySelector(':scope > .ls-hint')?.remove();
     if (!screens.length) host.appendChild(el('p', 'ls-hint', 'Add a screen to see it here.'));
     const cs = canvases();
-    const c = col();
     // Items in room order: a spanning canvas is one item (its screens inside it at their parts), any other screen its own.
     const items = [], done = new Set(), used = new Set();
     S().roomOrder(screens).forEach(sc => {
       const cv = S().mediaCanvas(cs, sc);
-      if (cv) { if (!done.has(cv.id)) { done.add(cv.id); items.push({ id: 'c:' + cv.id, w: cv.width, h: cv.height, canvas: cv, members: screens.filter(x => x.canvas && x.canvas.id === cv.id) }); } }
-      else { const z = sizeOf(sc); items.push({ id: 's:' + sc.id, w: z.w, h: z.h, screen: sc }); }
+      if (cv) { if (!done.has(cv.id)) { done.add(cv.id); items.push({ id: 'c:' + cv.id, w: cv.width, h: cv.height, stage: cv.stage, canvas: cv, members: screens.filter(x => x.canvas && x.canvas.id === cv.id) }); } }
+      else {
+        const z = sizeOf(sc), own = S().cleanSetup(settings.screenSetup)[sc.id] || {};
+        if (own.panels && own.panels.length) own.panels.forEach(p => items.push({ id: `p:${sc.id}:${p.id}`, w: p.out.w * z.w, h: p.out.h * z.h, stage: p.stage, screen: sc, panel: p, words: own.wordsPanel === p.id }));
+        else items.push({ id: 's:' + sc.id, w: z.w, h: z.h, stage: own.stage, screen: sc });
+      }
     });
     const get = (key, make, parent) => {
       let n = nodes.get(key);
@@ -674,12 +2030,15 @@
       return n;
     };
     items.forEach(it => {
-      if (it.screen) { updateBox(get(it.id, () => screenBox(it.screen), host), it.screen, null, c); return; }
+      if (it.panel) { updatePanelBox(get(it.id, () => panelBox(it.screen, it.panel), host), it); return; }
+      if (it.screen) { updateBox(get(it.id, () => screenBox(it.screen), host), it.screen, null); return; }
       const cv = it.canvas;
       const wall = get(it.id, () => {
         const w = el('div', 'ss-wall');
         w.addEventListener('click', (e) => { if (!e.target.closest('.ss-walltag')) pickCanvas(cv.id); });
-        w.appendChild(button('', 'ss-walltag', () => pickCanvas(cv.id), 'Canvas settings'));
+        onRightClick(w, () => canvasMenu(canvases().find(x => x.id === cv.id) || cv));
+        w.appendChild(button('', 'ss-walltag', () => pickCanvas(cv.id), 'Canvas'));
+        w.appendChild(el('span', 'ss-grip', ''));
         return w;
       }, host);
       wall.classList.toggle('sel', cv.id === canvasId && focus === 'canvas');
@@ -689,7 +2048,7 @@
         const p = sc.canvas.part;
         const b = get(`${it.id}>${sc.id}`, () => screenBox(sc), wall);
         Object.assign(b.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
-        updateBox(b, sc, p, c);
+        updateBox(b, sc, p);
       });
     });
     // Gone from the room (or moved onto or off a canvas): only these are taken out.
@@ -698,196 +2057,31 @@
     if (host.isConnected) stage.place();
     return host;
   }
-  // Above the stage, as the Lights views: what the stage shows, and the one button that puts the cue up.
+  // Above the stage: the two tabs in the middle. Moods opens the mood window, which sits over the workspace.
   function stageBar() {
     const bar = el('div', 'ss-bar');
-    const seg = el('div', 'ls-seg');
-    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'What the stage shows');
-    [['program', 'On air'], ['preview', 'Preview']].forEach(([id, name]) => {
-      const b = button(name, 'ls-seg-btn' + (stageMode === id ? ' on' : ''), () => { stageMode = id; if (id === 'program') previewLookId = null; render(); }, id === 'program' ? 'What the screens show now' : 'The cue picked, before it goes up');
-      b.setAttribute('aria-pressed', String(stageMode === id));
+    const seg = el('div', 'ss-tabs');
+    seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Screens');
+    const moods = window.KairoMoodWindow?.isOpen();
+    [['room', 'Room', 'Every screen as it is now. Click one to style it', () => leaveMoodsThen(() => setTab('room'))], ['moods', 'Moods', 'The room for each part of the service: background, colours, lights, sound', () => { openMoods({}); render(); }],
+      ['stage', 'Stage setup', 'Where your screens and LED pieces stand: set once', () => leaveMoodsThen(() => setTab('stage'))]].forEach(([id, name, hint, go]) => {
+      const on = moods ? id === 'moods' : id === tab;
+      const b = button(name, 'ss-tab' + (on ? ' on' : ''), go, hint);
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(on));
       seg.appendChild(b);
     });
-    const c = col();
-    const pl = stageMode === 'preview' && previewLookId ? layouts().find(x => x.id === previewLookId) : null;
-    const live = pl ? pl.id === liveLayoutId() : !!c && c.id === firedId;
-    const go = pl
-      ? button(live ? 'Live' : 'Go live', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => { useLayout(pl); previewLookId = null; render(); }, `Every screen to ${pl.name}`)
-      : button(live ? 'Live' : 'Go live', 'modal-btn ' + (live ? 'secondary' : 'primary'), () => fire(c), c ? `Put “${c.name}” on the screens` : 'Pick a cue first');
-    go.disabled = pl ? live : !c || live;
-    // One button names the look on the screens and opens all looks (a modal), so the bar stays short.
-    const right = el('div', 'ss-bar-right');
-    if (layouts().length) {
-      const now = layouts().find(l => l.id === liveLayoutId());
-      const pick = button('', 'modal-btn secondary ss-look-btn', openLooks, 'Choose the look: what every screen shows');
-      pick.setAttribute('aria-haspopup', 'dialog');
-      pick.append(el('span', 'ss-look-cap', 'Look'), el('span', 'ss-look-now', now ? now.name : 'None'));
-      right.appendChild(pick);
-    }
-    right.appendChild(go);
-    bar.append(seg, right);
-    return bar;
+    bar.appendChild(seg);
+    if (tab !== 'stage' || moods || scan || !screens.length) return bar;
+    const both = el('div', 'ss-bars');
+    both.append(bar, stageTools());
+    return both;
   }
-  // The cues, as the Lights cue buttons: click picks one (Preview and its settings), double-click sends it.
-  function cueButtons() {
-    const wrap = el('div', 'ss-cues');
-    wrap.appendChild(listHead('Cues', button('New cue', 'modal-btn secondary', () => { const next = G.newColumn(grid, ''); colId = next.columns[next.columns.length - 1].id; cellRow = null; confirmDelete = false; focus = 'moment'; stageMode = 'preview'; setGrid(next); }, 'Make a new cue')));
-    const tiles = el('div', 'ss-cue-grid');
-    grid.columns.forEach((c, i) => {
-      const t = el('button', 'ls-cue-btn' + (c.id === firedId ? ' on' : '') + (c.id === colId && focus === 'moment' ? ' editing' : ''));
-      t.type = 'button';
-      // Alt+number reaches a cue only while the cues are the Looks (the Director's Alt+1 to 9 load Looks).
-      const alt = mine() && i < 9 ? `Alt+${i + 1}` : '';
-      t.title = (alt ? `${alt}. ` : '') + 'Double-click to send';
-      t.append(el('span', 'ls-cue-name', c.name), el('span', 'ls-cue-mode', c.id === firedId ? 'On air' : alt));
-      t.addEventListener('click', () => { stageMode = 'preview'; pickMoment(c.id); });
-      t.addEventListener('dblclick', () => fire(c));
-      tiles.appendChild(t);
-    });
-    if (!grid.columns.length) tiles.appendChild(el('p', 'setting-hint', 'A cue is what the screens and lights do together.'));
-    wrap.appendChild(tiles);
-    if (note) wrap.appendChild(el('p', 'setting-hint ss-warn', note));
-    return wrap;
-  }
-
   const layerName = (k) => { const l = S() && S().LAYERS.find(x => x.id === k); return l ? l.name : k; };
-  function screenCellText(set) {
-    if (!set) return '';
-    const on = Object.keys(set).filter(k => set[k]).map(layerName), off = Object.keys(set).filter(k => !set[k]).map(layerName);
-    return [on.length ? `On: ${on.join(', ')}` : '', off.length ? `Off: ${off.join(', ')}` : ''].filter(Boolean).join('. ');
-  }
-  // One screen in one cue: each layer is left as it is, switched on, or switched off.
-  function screenCellEditor(c, id) {
-    const box = el('div', 'ss-edit');
-    const sc = (screens || []).find(x => x.id === id);
-    if (!sc) { box.appendChild(el('p', 'ts-props-hint ss-hint', 'This screen is no longer in the room.')); return box; }
-    const cur = c.screens && c.screens[id] ? c.screens[id].layers : {};
-    const change = (k, v) => {
-      const layers = Object.assign({}, cur);
-      if (v === '') delete layers[k]; else layers[k] = v === 'on';
-      const next = Object.assign({}, c.screens); if (Object.keys(layers).length) next[id] = { layers }; else delete next[id];
-      grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { screens: next }) : x)) }));
-      persist(); render();
-    };
-    S().LAYERS.forEach((l) => {
-      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${l.name} on ${sc.name}`);
-      [['', 'Leave as it is'], ['on', 'On'], ['off', 'Off']].forEach(([v, t]) => sel.appendChild(new Option(t, v)));
-      sel.value = typeof cur[l.id] === 'boolean' ? (cur[l.id] ? 'on' : 'off') : '';
-      sel.addEventListener('change', () => change(l.id, sel.value));
-      box.appendChild(prop(l.name, sel));
-    });
-    box.title = 'The screen keeps these until another cue or you change them';
-    return box;
-  }
-
-  const canvasPlaysText = (p) => (!p ? '' : p.plays === 'media' ? p.media.name : p.plays === 'main' ? 'The cue’s background' : 'Nothing');
-  // One canvas in one cue: left as it is, or what it plays from then on.
-  function canvasCellEditor(c, id) {
-    const box = el('div', 'ss-edit');
-    const cv = canvases().find(x => x.id === id);
-    if (!cv) { box.appendChild(el('p', 'ts-props-hint ss-hint', 'This canvas is no longer in the room.')); return box; }
-    const cur = c.canvases && c.canvases[id];
-    const change = (p) => {
-      const next = Object.assign({}, c.canvases); if (p) next[id] = p; else delete next[id];
-      grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { canvases: next }) : x)) }));
-      persist(); render();
-    };
-    const plays = playsSelect(!cur ? 'leave' : cur.plays === 'media' ? 'm:' + cur.media.src : cur.plays,
-      (v) => change(!v ? null : v.media ? { plays: 'media', media: v.media } : { plays: v.followsMain ? 'main' : 'none' }), `What ${cv.name} plays`, true);
-        box.appendChild(prop('Plays', plays));
-    return box;
-  }
-  function cellEditor(c, row) {
-    if (row.startsWith('screen:')) return screenCellEditor(c, row.slice(7));
-    if (row.startsWith('canvas:')) return canvasCellEditor(c, row.slice(7));
-    const box = el('div', 'ss-edit');
-    const name = G.ROWS.find(r => r.id === row).name;
-    const clip = c.cells[row];
-    // Editing the cue that is live changes the screens at once; any other cue waits for its GO.
-    const set = (v) => {
-      setGrid(G.setClip(grid, c.id, row, v));
-      if (c.id === firedId && G.CLIP_ROWS.includes(row)) {
-        const next = grid.columns.find(x => x.id === c.id);
-        const plan = next ? G.columnPlan(next) : null;
-        if (plan && row in plan.clips) sendClips({ [row]: plan.clips[row] });   // Leave as it is sends nothing: the screen keeps what it shows
-      }
-    };
-    if (row === 'background' || row === 'motion') {
-      const bg = row === 'background';
-      const sel = el('select', 'ts-select');
-      sel.setAttribute('aria-label', name);
-      sel.appendChild(new Option('Leave as it is', ''));
-      sel.appendChild(new Option(bg ? 'No video or clip' : 'Clear this layer', 'off'));
-      if (bg) { sel.appendChild(new Option('First input', 'in:@first')); sources().forEach(s => sel.appendChild(new Option(s.name || 'Input', 'in:' + s.id))); }
-      sel.appendChild(new Option('Video from the Media Bin', 'file'));
-      sel.appendChild(new Option('Picture from the Media Bin', 'picture'));
-      sel.value = !clip ? '' : clip.kind === 'off' ? 'off' : clip.kind === 'input' ? 'in:' + (clip.videoId || '@first') : clip.kind;
-      sel.addEventListener('change', () => {
-        const v = sel.value;
-        if (v === '') return set(null);
-        if (v === 'off') return set({ kind: 'off' });
-        if (v.startsWith('in:')) return set({ kind: 'input', videoId: v.slice(3) });
-        const first = mediaItems.find(m => (v === 'file' ? m.kind === 'video' : m.kind === 'image'));
-        if (!first) { note = `There is no ${v === 'file' ? 'video' : 'picture'} in the Media Bin yet.`; return render(); }
-        set({ kind: v, path: first.url, name: first.name });
-      });
-      box.appendChild(prop('Plays', sel));
-      if (clip && (clip.kind === 'file' || clip.kind === 'picture')) {
-        const pick = el('select', 'ts-select'); pick.setAttribute('aria-label', 'File');
-        mediaItems.filter(m => (clip.kind === 'file' ? m.kind === 'video' : m.kind === 'image')).forEach(m => pick.appendChild(new Option(m.name, m.url)));
-        if (!mediaItems.some(m => m.url === clip.path)) pick.appendChild(new Option(clip.name || 'Missing file', clip.path));
-        pick.value = clip.path;
-        pick.addEventListener('change', () => { const m = mediaItems.find(x => x.url === pick.value); set(Object.assign({}, clip, { path: pick.value, name: m ? m.name : clip.name })); });
-        box.appendChild(prop('File', pick));
-        const slider = (label, min, max, step, val, fmt, apply) => {
-          const r = el('div', 'ts-prop-row');
-          const inp = el('input'); inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); inp.value = String(val); inp.setAttribute('aria-label', label);
-          const out = el('span', 'ts-prop-unit ss-pct', fmt(val));
-          inp.addEventListener('input', () => { out.textContent = fmt(Number(inp.value)); });
-          inp.addEventListener('change', () => set(Object.assign({}, clip, apply(Number(inp.value)))));
-          r.append(el('span', 'ts-prop-label', label), inp, out);
-          return r;
-        };
-        box.appendChild(slider('Opacity', 0, 100, 1, clip.opacity, v => `${v}%`, v => ({ opacity: v })));
-        const bl = el('select', 'ts-select'); bl.setAttribute('aria-label', 'Blend');
-        [['normal', 'Normal'], ['add', 'Add (glow)'], ['multiply', 'Multiply (darken)'], ['screen', 'Screen (lighten)']].forEach(([k, l]) => bl.appendChild(new Option(l, k)));
-        bl.value = clip.blend;
-        bl.addEventListener('change', () => set(Object.assign({}, clip, { blend: bl.value })));
-        box.appendChild(prop('Blend', bl));
-        if (clip.kind === 'file') {
-          box.appendChild(slider('Speed', 0.25, 4, 0.25, clip.speed, v => `${v}×`, v => ({ speed: v })));
-          const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = clip.loop;
-          cb.addEventListener('change', () => set(Object.assign({}, clip, { loop: cb.checked })));
-          l.append(cb, el('span', '', 'Loop')); box.appendChild(l);
-        }
-      }
-    } else if (row === 'words') {
-      const cur = clip ? clip.layers : null;
-      G.WORD_LAYERS.forEach(k => {
-        const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = cur ? cur[k] : true;
-        cb.addEventListener('change', () => { const layers = Object.assign({}, cur || { bible: true, slide: true, media: true, timer: true }, { [k]: cb.checked }); set({ kind: 'words', layers }); });
-        l.append(cb, el('span', '', k[0].toUpperCase() + k.slice(1))); box.appendChild(l);
-      });
-      if (clip) box.appendChild(button('Leave as it is', 'ts-field-btn', () => set(null)));
-      else box.appendChild(el('p', 'ts-props-hint ss-hint', 'Not set: the words stay as they were.'));
-    } else if (row === 'overlay') {
-      const cur = clip && clip.ids ? clip.ids : [];
-      if (!overlayList.length) box.appendChild(el('p', 'ts-props-hint ss-hint', 'No overlays yet.'));
-      overlayList.forEach(o => {
-        const l = el('label', 'ss-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = cur.includes(o.id);
-        cb.addEventListener('change', () => set({ kind: 'overlays', ids: cb.checked ? [...cur, o.id] : cur.filter(x => x !== o.id) }));
-        l.append(cb, el('span', '', o.name || o.id)); box.appendChild(l);
-      });
-      if (clip) box.appendChild(button('Leave as it is', 'ts-field-btn', () => set(null)));
-    }
-    return box;
-  }
-
   // Learn: the next MIDI note played becomes the cue's trigger. The server listens for half a minute after the ask and keeps the
   // last note it heard; this watches for a newer one.
   let learning = null;   // the cue id being learned, or null
   let learnTimer = null;
-  function stopLearning(say) { clearInterval(learnTimer); learnTimer = null; learning = null; if (say !== undefined) note = say; render(); }
+  function stopLearning(say) { clearInterval(learnTimer); learnTimer = null; learning = null; if (say) window.kairoProblem?.(say, 'show-learn'); render(); window.KairoMoodWindow?.redraw(); }
   async function learnNote(c) {
     stopLearning();
     const get = async () => (await fetch(`${SERVER}/api/midi/status`)).json();
@@ -896,7 +2090,7 @@
       const start = before.lastNote ? before.lastNote.count : 0;
       const r = await fetch(`${SERVER}/api/midi/learn-note`, { method: 'POST' });
       if (!r.ok) throw new Error(String(r.status));
-      learning = c.id; note = ''; render();
+      learning = c.id; render(); window.KairoMoodWindow?.redraw();
       const began = Date.now();
       learnTimer = setInterval(async () => {
         try {
@@ -904,7 +2098,7 @@
           if (s.lastNote && s.lastNote.count > start) {
             clearInterval(learnTimer); learnTimer = null; learning = null;
             grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { midiTrigger: { channel: s.lastNote.channel, note: s.lastNote.note } }) : x)) }));
-            persist(); note = ''; render();
+            persist(); render(); window.KairoMoodWindow?.redraw();
           } else if (Date.now() - began > 30000) stopLearning(s.inputs && s.inputs.length ? 'No note arrived. Press Learn and play it again.' : 'No MIDI input found. Plug it in, then press Learn.');
         } catch (err) { kairoLogFailure('show-learn-failed')(err); stopLearning('Could not reach the MIDI input.'); }
       }, 400);
@@ -912,14 +2106,11 @@
   }
   function triggerRow(c, edit) {
     const wrap = el('div', 'ss-trigger');
-    const row = el('div', 'ts-prop-row');
     const on = learning === c.id;
-    row.append(
-      el('span', 'ts-prop-label ss-grow', on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'No note'),
-      button(on ? 'Cancel' : 'Learn', 'set-btn modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it. Kairo listens while a cue has a note.'),
-    );
-    if (c.midiTrigger && !on) row.appendChild(button('Clear', 'set-btn modal-btn secondary', () => edit({ midiTrigger: null })));
-    wrap.appendChild(row);
+    const btns = el('div', 'ss-row-btns');
+    btns.appendChild(button(on ? 'Cancel' : 'Learn', 'set-btn modal-btn secondary', () => (on ? stopLearning('') : learnNote(c)), 'Play a note on your MIDI device to set it. Kairo listens while a cue has a note.'));
+    if (c.midiTrigger && !on) btns.appendChild(button('Clear', 'set-btn modal-btn secondary', () => edit({ midiTrigger: null })));
+    wrap.appendChild(prop(on ? 'Play the note now…' : c.midiTrigger ? G.triggerText(c.midiTrigger) : 'Starts from a MIDI note', btns));
     const clash = G.triggerClash(grid, c);
     if (clash) wrap.appendChild(el('p', 'ts-props-hint ss-hint', `“${clash.name}” listens for this note too. The first cue in the list answers.`));
     const taken = G.triggerSettingsClash(c.midiTrigger, settings, window.KairoMidiNotes);
@@ -927,49 +2118,61 @@
     return wrap;
   }
 
-  // The settings column, as in the Lights workspace: a bar with the name and Delete, then the cue's settings.
-  function momentInspector() {
-    const box = el('div', 'ls-props ss-props');
-    const c = col();
-    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a cue to set what it does.')); return box; }
-    const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Cue name');
-    name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, { name: n }) : x)) })); persist(); render(); } });
-    const del = button(confirmDelete ? 'Really delete?' : 'Delete cue', 'ts-field-btn', () => {
-      if (!confirmDelete) { confirmDelete = true; render(); return; }
-      confirmDelete = false;
-      const next = G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== c.id) }));
-      colId = next.columns[0] ? next.columns[0].id : null; cellRow = null; setGrid(next);
-      unlinkSegments(c.id);
-    });
-    box.appendChild(section('Cue', prop('Name', name), del));
-    const edit = (change) => { grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === c.id ? Object.assign({}, x, change) : x)) })); persist(); render(); };
-    // What the cue changes first: each layer and each screen, one row each; the row picked opens under it.
-    const list = el('div', 'ls-looks');
-    const row = (id, label, value) => {
-      const r = button('', 'ls-look' + (cellRow === id ? ' active' : ''), () => { cellRow = cellRow === id ? null : id; render(); });
-      r.append(el('span', 'ls-look-name', label), el('span', 'ss-dim', value || 'No change'));
-      list.appendChild(r);
-      if (cellRow === id) list.appendChild(cellEditor(c, id));
-    };
-    rows().forEach(r => row(r.id, r.name, c.cells[r.id] ? cellText(c.cells[r.id]) : ''));
-    screens.forEach(sc => { const set = c.screens && c.screens[sc.id] ? c.screens[sc.id].layers : null; row('screen:' + sc.id, sc.name, set ? screenCellText(set) : ''); });
-    canvases().forEach(cv => row('canvas:' + cv.id, cv.name, canvasPlaysText(c.canvases && c.canvases[cv.id])));
-    box.appendChild(section('What it changes', list));
-    const starts = startsWith(c);
-    if (starts.childElementCount) box.appendChild(section('Comes up when', starts));
-
-    const also = [];
+  function deleteMood(id) {
+    window.KairoLiveEdit.drop('mood', k => k !== `mood:${id}`);
+    setGrid(G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== id) })));
+    unlinkSegments(id);
+  }
+  // A new mood that no part uses yet. Returns its id.
+  function newMood() {
+    if (grid.columns.length >= G.MAX_COLUMNS) { window.kairoProblem?.('There is no room for more moods. Delete one first.', 'show-moods-full'); return null; }
+    const next = G.newColumn(grid, `Mood ${grid.columns.length + 1}`);
+    setGrid(next);
+    return next.columns[next.columns.length - 1].id;
+  }
+  // A copy of a mood, right after it. Returns its id.
+  function duplicateMood(id) {
+    const next = G.duplicateColumn(grid, id);
+    if (next === grid) { window.kairoProblem?.('There is no room for more moods. Delete one first.', 'show-moods-full'); return null; }
+    setGrid(next);
+    return next.columns[next.columns.findIndex(c => c.id === id) + 1].id;
+  }
+  // What the mood window's Lights section needs from the lights (mood_window.js lightsSection): whether any are set up, and whether any
+  // light group takes the mood's colours.
+  function lightsState() {
     const L = lights();
-    if (L && (L.fixtures || []).length) {
-      const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', 'Lights look');
-      sel.appendChild(new Option('No change', ''));
-      (L.scenes || []).forEach(s => sel.appendChild(new Option(s.name, s.id)));
-      // A look deleted in Lights stays named, so the cue doesn't quietly read as "No change".
-      if (c.light && !(L.scenes || []).some(s => s.id === c.light)) sel.appendChild(new Option('Missing look (deleted)', c.light));
-      sel.value = c.light || '';
-      sel.addEventListener('change', () => edit({ light: sel.value || null }));
-      also.push(prop('Lights', sel));
-    }
+    return { setUp: !!(L && (L.fixtures || []).length), follows: !!(L && window.KairoLightsSetupLogic.followsMood(L)) };
+  }
+  // The one-click answer to "no light follows this mood": every group takes the mood's main colour, saved as Lights → Controls →
+  // Colours saves it.
+  async function makeLightsFollow() {
+    const K = window.KairoLighting, L = lights();
+    if (!K || !L) return;
+    L.follow = window.KairoLightsSetupLogic.allFollowMood(L);
+    const ok = await K.save(true);
+    if (!ok) { window.kairoProblem?.(K.lastError() || 'The lights were not changed.', 'lighting-follow'); await K.reload(); }
+    window.KairoMoodWindow?.redraw();
+  }
+  function openLights() {
+    const go = () => { close(); window.KairoLightsStudio.open(); };
+    if (window.KairoMoodWindow) window.KairoMoodWindow.leave(go); else go();
+  }
+  // The saved lights look a mood calls (the mood's colours are chosen beside it), or null when Lights has none.
+  function lightLookRow(c, edit) {
+    const L = lights();
+    if (!L || !(L.scenes || []).length) return null;
+    const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', 'Lights look');
+    sel.appendChild(new Option('None', ''));
+    L.scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
+    // A look deleted in Lights stays named, so the cue doesn't quietly read as "No change".
+    if (c.light && !L.scenes.some(s => s.id === c.light)) sel.appendChild(new Option('Missing look (deleted)', c.light));
+    sel.value = c.light || '';
+    sel.addEventListener('change', () => edit({ light: sel.value || null }));
+    return prop('Saved look', sel);
+  }
+  // Sound for a mood, and MIDI where a MIDI output or cues are set up (nobody else is shown a MIDI section).
+  function soundSections(c, edit) {
+    const out = [];
     const lane = window.KairoAudioLane;
     const tracks = lane ? lane.tracks : [];
     const act = el('select', 'ts-select'); act.setAttribute('aria-label', 'Sound');
@@ -982,108 +2185,85 @@
       else if (act.value === 'play') edit({ sound: tracks[0] ? { do: 'play', track: tracks[0].name } : null });
       else edit({ sound: null });
     });
-    also.push(prop('Sound', act));
+    const sound = [prop('Sound', act)];
     if (c.sound && c.sound.do === 'play' && lane) {
       const t = el('select', 'ts-select'); t.setAttribute('aria-label', 'Track');
       tracks.forEach(x => t.appendChild(new Option(x.label || x.name, x.name)));
       if (!tracks.some(x => x.name === c.sound.track)) t.appendChild(new Option('Missing track', c.sound.track));
       t.value = c.sound.track;
       t.addEventListener('change', () => edit({ sound: { do: 'play', track: t.value } }));
-      also.push(prop('Track', t));
+      sound.push(prop('Track', t));
     }
+    out.push(section('Sound', ...sound));
     const midiList = Array.isArray(settings.midiCues) ? settings.midiCues : [];
-    const m = el('select', 'ts-select'); m.setAttribute('aria-label', 'MIDI cue');
-    m.appendChild(new Option(midiList.length ? 'None' : 'Not set up', ''));
-    midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
-    if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
-    m.disabled = !midiList.length && !c.midiCue;
-    m.title = settings.midiOutput && midiList.length ? 'Sent when this cue goes up' : 'Set up MIDI out under Settings → Integrations';
-    m.value = c.midiCue || '';
-    m.addEventListener('change', () => edit({ midiCue: m.value || null }));
-    also.push(prop('MIDI out', m));
-    box.appendChild(section('Also', ...also));
-    box.appendChild(section('Starts from a note', triggerRow(c, edit)));
-    return box;
+    if (settings.midiOutput || midiList.length || c.midiCue || c.midiTrigger) {
+      const m = el('select', 'ts-select'); m.setAttribute('aria-label', 'MIDI cue');
+      m.appendChild(new Option(midiList.length ? 'None' : 'Not set up', ''));
+      midiList.forEach(x => m.appendChild(new Option(x.name, x.id)));
+      if (c.midiCue && !midiList.some(x => x.id === c.midiCue)) m.appendChild(new Option('Missing MIDI cue', c.midiCue));
+      m.disabled = !midiList.length && !c.midiCue;
+      m.title = settings.midiOutput && midiList.length ? 'Sent when this mood goes up' : 'Set up MIDI out under Settings → MIDI';
+      m.value = c.midiCue || '';
+      m.addEventListener('change', () => edit({ midiCue: m.value || null }));
+      out.push(section('MIDI', prop('MIDI out', m), triggerRow(c, edit)));
+    }
+    return out;
   }
 
   // The picked screen, in the Lights inspector's order: what it is, its canvas, what it shows, where it goes, test pattern.
-  // The output editor is the one Settings → Outputs uses; its parts are sorted under these headings.
+  // The output's editor (app_outputs.js), its parts sorted under these headings.
   function screenInspector() {
     const box = el('div', 'ls-props ss-props');
     const sc = screen();
-    if (!sc) { box.appendChild(el('p', 'setting-hint', 'Pick a screen.')); return box; }
+    if (!sc) { box.appendChild(nothingPicked(screens.length ? 'Click a screen or canvas to set it up. Drag a box round several, or hold Shift, to pick them together.' : 'Add a screen to start.')); return box; }
 
     const host = el('div', 'ss-embed');
     const o = outputOf(sc);
     const parts = { name: [], where: [], looks: [] };
-    let identify = null;
+    let identify = null, themeHow = null;
     if (o) {
       selectedOutputId = o.id;
       try {
         if (o.type === 'display') renderDisplayDetail(host, o);
         else if (o.type === 'decklink') renderDeckLinkDetail(host, o);
         else renderNativeOutputDetail(host, o);
-      } catch (err) { kairoLogFailure('screens-editor-failed')(err); host.textContent = 'This screen cannot be edited here. Use Settings → Outputs.'; }
+      } catch (err) { kairoLogFailure('screens-editor-failed')(err); host.textContent = 'This screen’s settings could not be shown. Close Screens and open it again.'; }
       host.querySelectorAll('p.setting-hint').forEach(p => { if (/set under Output Control/.test(p.textContent)) p.remove(); });
       [...host.children].forEach(ch => {
-        if (ch.classList.contains('outputs-detail-header')) return;
+        if (ch.classList.contains('monitor-about')) return;   // Kind already says what a stage monitor is
+        if (ch.classList.contains('outputs-detail-header')) {
+          const flip = ch.querySelector('.output-toggle'), status = ch.querySelector('.native-output-status');
+          if (flip) parts.where.push(prop('On', flip));
+          if (status) { status.classList.add('ss-status'); parts.where.push(status); }
+          return;
+        }
+        if (ch.classList.contains('monitor-how')) { themeHow = el('p', 'ts-props-hint ss-hint', ch.textContent); return; }
         if (ch.tagName === 'BUTTON' && /^Identify/.test(ch.textContent.trim())) { identify = ch; return; }
-        const rows = ch.classList.contains('outputs-detail-inline-row') ? inlineRows(ch) : [groupRow(ch)];
+        const rows = ch.classList.contains('outputs-detail-inline-row') ? inlineRows(ch) : [].concat(groupRow(ch));
         rows.forEach(r => r.classList.add('ss-part'));
         const bucket = ch.classList.contains('outputs-detail-inline-row') ? 'looks'
           : (ch.classList.contains('setting-group') && /^(Name|Label)/.test(ch.textContent.trim())) ? 'name' : 'where';
         parts[bucket].push(...rows);
       });
     }
-    const again = () => setTimeout(() => { if (overlay) { readRoom(); render(); } }, 120);
+    const again = (ms = 120) => setTimeout(() => { if (overlay) { readRoom(); render(); } }, ms);
     box.addEventListener('change', (e) => { if (e.target.closest('.ss-part')) again(); });
     // A picker only opens its list on click (its pick redraws on its own); redrawing here would replace the button the open list hangs from.
-    box.addEventListener('click', (e) => { if (e.target.closest('.ss-part button:not(.theme-pick)')) again(); });
-
-    const kind = el('select', 'ts-select'); kind.setAttribute('aria-label', 'What kind of screen');
-    S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
-    kind.value = sc.kind;
-    kind.addEventListener('change', () => { const next = S().withSetup(settings, sc.id, { kind: kind.value }); settings.screenSetup = next; saveSettingsPatch({ screenSetup: next }); readRoom(); render(); });
-    const cv = el('select', 'ts-select'); cv.setAttribute('aria-label', 'Canvas');
-    cv.title = 'One picture across several screens';
-    cv.appendChild(new Option('None', ''));
-    canvases().forEach(c => cv.appendChild(new Option(c.name, c.id)));
-    cv.value = sc.canvas ? sc.canvas.id : '';
-    cv.addEventListener('change', () => setScreenCanvas(sc.id, cv.value || null));
-    const size = el('p', 'ts-props-hint ss-hint', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · '));
-    box.appendChild(section('Screen', ...parts.name, prop('Kind', kind), size, prop('Canvas', cv)));
-
-    box.appendChild(section('Shape', ...shapeRows(sc)));
-
-    const layers = el('div', 'ss-checks');
-    S().LAYERS.forEach(l => {
-      const r = el('label', 'ss-check');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!sc.shows.layers[l.id];
-      cb.addEventListener('change', () => { if (typeof setOutputLayer === 'function') setOutputLayer(sc.id, l.id, cb.checked); readRoom(); render(); });
-      r.append(cb, el('span', '', l.name));
-      layers.appendChild(r);
+    box.addEventListener('click', (e) => {
+      if (!e.target.closest('.ss-part button:not(.theme-pick), button.ss-part')) return;
+      again();
+      if (e.target.closest('.display-output-del')) again(1000);   // a sender stops its stream before it goes
     });
-    box.appendChild(section('Shows', layers, ...parts.looks));
 
-    const ls = layouts();
-    if (ls.length) {
-      const rowsL = ls.map(l => {
-        const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${sc.name} in ${l.name}`);
-        S().PRESETS.forEach(p => sel.appendChild(new Option(p.id === 'follow' ? `As the look: ${S().layersText(S().layoutLayers('follow', l))}` : p.name, p.id)));
-        sel.value = S().presetFor(settings.screenLayouts, l.id, sc);
-        sel.addEventListener('change', () => setScreenPreset(sc, l.id, sel.value));
-        const f = prop(l.name, sel);
-        if (l.id === liveLayoutId()) f.classList.add('ss-live-row');
-        f.title = sel.value === 'follow' ? 'Follows the look' : '';
-        return f;
-      });
-      box.appendChild(section('Looks', ...rowsL));
-    }
-    const out = section('Goes to', ...parts.where);
+    const size = el('p', 'ts-props-hint ss-hint', [S().sizeText(sc), S().ratioText(sc)].filter(Boolean).join(' · '));
+    const screenSec = section('Screen', ...parts.name, ...kindRows(sc), size);
+    box.appendChild(screenSec);
+
+    const out = section('Output', ...parts.where);
     const body = out.querySelector('.ts-props-section-body');
     if (identify) {
       identify.removeAttribute('style');
-      identify.className = 'ts-field-btn ss-part';
+      identify.className = 'ts-field-btn';   // it changes nothing, so the panel is not redrawn under it
       identify.textContent = 'Identify screens';
       identify.title = 'Number every screen for a moment';
       body.appendChild(identify);
@@ -1091,27 +2271,159 @@
     S().check(screens).filter(p => p.includes(`“${sc.name}”`)).forEach(p => body.appendChild(el('p', 'ts-props-hint ss-hint', p)));
     box.appendChild(out);
 
+    const layers = S().LAYERS.map(l => toggleField(l.name, !!sc.shows.layers[l.id],
+      (on) => { if (typeof setOutputLayer === 'function') setOutputLayer(sc.id, l.id, on); readRoom(); render(); }));
+    // The output's own rows: its theme stays in view; keying, scaling and the like go under More.
+    const label = (r) => (r.querySelector && r.querySelector('.ts-line-label') ? r.querySelector('.ts-line-label').textContent.trim() : '');
+    const themeRows = parts.looks.filter(r => label(r) === 'Theme'), moreRows = parts.looks.filter(r => label(r) !== 'Theme');
+    moreRows.forEach(r => { const l = r.querySelector('.ts-line-label'); if (l && /^Keying$/.test(l.textContent.trim())) l.textContent = 'For a video mixer'; });
+    const shared = across()[sc.id];
+    const themeSays = shared ? [el('p', 'ts-props-hint ss-hint', `${shared.canvas.name} sets the theme.`)] : themeRows;
+    box.appendChild(section('Content', ...themeSays, ...layers, ...(themeHow ? [themeHow] : [])));
+
+    const cv = el('select', 'ts-select'); cv.setAttribute('aria-label', 'Canvas');
+    cv.title = 'One picture across several screens';
+    cv.appendChild(new Option('None', ''));
+    canvases().forEach(c => cv.appendChild(new Option(c.name, c.id)));
+    cv.value = sc.canvas ? sc.canvas.id : '';
+    cv.addEventListener('change', () => setScreenCanvas(sc.id, cv.value || null));
+    const looks = [];
+    const ls = typeof isDirectorOn === 'function' && isDirectorOn() ? layouts() : [];
+    if (ls.length) {
+      ls.forEach(l => {
+        const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', `${sc.name} in ${l.name}`);
+        S().PRESETS.forEach(p => sel.appendChild(new Option(p.id === 'follow' ? `As the look: ${S().layersText(S().layoutLayers('follow', l))}` : p.name, p.id)));
+        sel.value = S().presetFor(settings.screenLayouts, l.id, sc);
+        sel.addEventListener('change', () => setScreenPreset(sc, l.id, sel.value));
+        const f = prop(l.name, sel);
+        if (l.id === liveLayoutId()) f.classList.add('ss-live-row');
+        looks.push(f);
+      });
+    }
     const pat = el('select', 'ts-select'); pat.setAttribute('aria-label', 'Test pattern on this screen');
     pat.appendChild(new Option('Off', ''));
     window.KairoTestPatterns.PATTERNS.forEach(p => pat.appendChild(new Option(p.name, p.id)));
     pat.value = (patternState[sc.id] && patternState[sc.id].kind) || '';
     pat.title = 'Over everything on this screen, until Off or Screens closes';
     pat.addEventListener('change', () => setPattern(sc.id, pat.value || null));
-    box.appendChild(section('Test', prop('Pattern', pat)));
+    out.querySelector('.ts-props-section-body').append(prop('Test pattern', pat), ...body.querySelectorAll(':scope > .display-output-del'));
+    size.before(prop('Canvas', cv));
+    if (moreRows.length) box.appendChild(section('Picture', ...moreRows));
+    if (looks.length) box.appendChild(section('Video director', el('p', 'ts-props-hint ss-hint', 'What this screen shows in each look'), ...looks));
+    box.appendChild(section('Shape', ...shapeRows(sc)));
     return box;
+  }
+
+  // Several screens picked: one picture across them first, then what they all show. Groups made before the join button
+  // are kept as they were: their name and Ungroup stay here.
+  function severalInspector() {
+    const box = el('div', 'ls-props ss-props');
+    const on = screens.filter(x => several.has(x.id)), ids = on.map(x => x.id);
+    const group = groups().find(g => g.ids.length === ids.length && g.ids.every(id => several.has(id)));
+    const wide = on.filter(x => x.kind !== 'stage' && !x.canvas).map(x => x.id);
+    const head = [];
+    if (wide.length === on.length) head.push(button('Join into one picture', 'modal-btn primary ss-next', () => joinPicked(wide), 'One picture across them, each showing its part'));
+    else head.push(el('p', 'ts-props-hint ss-hint', 'A screen on a canvas already, or a stage screen, cannot be joined.'));
+    if (group) {
+      const name = el('input'); name.type = 'text'; name.maxLength = 40; name.value = group.name; name.setAttribute('aria-label', 'Group name');
+      const typed = () => name.value.trim();
+      name.addEventListener('change', () => { if (typed() && typed() !== group.name) saveGroups(groups().map(g => (g.id === group.id ? Object.assign({}, g, { name: typed() }) : g))); else name.value = group.name; });
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
+      head.push(prop('Group name', name), button('Ungroup', 'ts-field-btn', () => saveGroups(groups().filter(g => g.id !== group.id)), 'The screens stay as they are'));
+    }
+    box.appendChild(section(`${ids.length} screens picked`, ...head));
+    const some = [];
+    const layers = S().LAYERS.map(l => {
+      const n = on.filter(x => x.shows.layers[l.id]).length;
+      if (n && n < on.length) some.push(l.name);
+      return toggleField(l.name, n === on.length, (v) => { if (typeof setOutputLayer === 'function') ids.forEach(id => setOutputLayer(id, l.id, v)); readRoom(); render(); });
+    });
+    box.appendChild(section('Content', ...layers, some.length ? el('p', 'ts-props-hint ss-hint', `Only on some of them: ${some.join(', ')}.`) : null));
+    return box;
+  }
+
+  function obsInspector(o) {
+    const box = el('div', 'ls-props ss-props');
+    const host = el('div', 'ss-embed');
+    renderObsDetail(host, o);
+    host.querySelector('.outputs-detail-header')?.remove();
+    box.appendChild(section(o.name, host));
+    return box;
+  }
+
+  // Pieces of LED standing apart, fed from one screen by an LED processor: set in Stage setup (led_wall.js has their settings).
+  let panelId = null;   // the piece picked
+  const piecesOf = (sc) => (S().cleanSetup(settings.screenSetup)[sc.id] || {}).panels || [];
+  const canMap = (sc) => !!sc && sc.kind !== 'stage' && !S().mediaCanvas(canvases(), sc) && sc.kind === 'wall';
+  // What kind of screen it is, in Room and in Stage setup: LED wall is what gives it pieces, any other kind takes them away.
+  function kindRows(sc) {
+    const kind = el('select', 'ts-select'), n = piecesOf(sc).length;
+    kind.setAttribute('aria-label', 'What kind of screen');
+    S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
+    kind.value = sc.kind;
+    kind.addEventListener('change', () => savePieces(S().setKind(settings, sc.id, kind.value)));
+    return [prop('Kind', kind), n ? el('p', 'ts-props-hint ss-hint', `Split into ${n} pieces. Any other kind puts it back to one picture.`) : null];
+  }
+  function savePieces(setup) {
+    settings.screenSetup = setup;
+    saveSettingsPatch({ screenSetup: setup });
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    readRoom();
+    if (numbersOn) showNumbers(true);
+    setTimeout(render);   // the box typed in has let go by then
+  }
+  function mapWall(id) {
+    if (!piecesOf({ id }).some(p => p.id === panelId)) panelId = (piecesOf({ id })[0] || {}).id || null;
+    screenId = id; focus = 'screen';
+    if (tab === 'stage') render(); else setTab('stage');
+  }
+  // Delete takes the picked LED piece away, ⌘Z puts it back, as their buttons and menus do.
+  document.addEventListener('keydown', (e) => {
+    const z = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z';
+    if ((!z && e.key !== 'Delete' && e.key !== 'Backspace') || tab !== 'stage' || scan || focus !== 'screen' || !screenId || !document.querySelector('.ss-room')?.offsetParent) return;
+    if (e.target.closest('input, select, textarea, [contenteditable="true"]') || document.querySelector('.modal:not(.hidden), .me')) return;
+    if (z ? window.KairoLedWall.putBack(ledCtx(screenId)) : panelId && window.KairoLedWall.removePiece(ledCtx(screenId))) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  function ledCtx(id) {
+    const find = () => { readRoom(); return screens.find(x => x.id === id) || null; };
+    const own = () => S().cleanSetup(settings.screenSetup)[id] || {};
+    let seed = null;   // where the screen stands in the room, so its pieces start there
+    return {
+      el, button, section, prop, numBox, pair,
+      picked: () => (focus === 'screen' && screenId === id ? panelId : null),
+      pick(pid, show) { panelId = pid; screenId = id; focus = 'screen'; if (show) render(); },
+      screen: () => { const sc = find(); return sc && Object.assign({ id, name: sc.name }, (({ w, h }) => ({ w, h }))(sizeOf(sc))); },
+      panels: () => ({ list: S().cleanPanels(own().panels), words: own().wordsPanel || null }),
+      seed: () => {
+        if (!seed) {
+          if (!own().stage && stage && stage.host.isConnected && !piecesOf({ id }).length) keepStage();
+          seed = own().stage || (piecesOf({ id }).find(p => p.stage) || {}).stage || { x: 0, y: 0, w: 0.6 };
+        }
+        return seed;
+      },
+      save(panels, words) {
+        savePieces(S().withSetup(settings, id, { panels, wordsPanel: words }));
+      },
+      join() { panelId = null; savePieces(S().joinPanels(settings, id)); },
+      picture() {
+        const main = clipState.background, m = own().media || (main && main.src ? main : null);
+        return m ? thumbOf(m, 'lw-pic') : null;
+      },
+    };
   }
 
   // The inspector the way Theme Studio's is: sections that fold under a title, each control in a quiet box with its
   // name inside ("Kind  Audience screen"). Same classes as theme_studio_fields.js, so the two panels look alike.
-  const closedSections = new Set();
+  const closedSections = new Set(['Video director', 'Director looks', 'MIDI', 'Fine-tune colours']);   // what is rarely needed starts folded
   function section(title, ...children) {
     const s = el('div', 'ts-props-section');
+    s.dataset.name = title.replace(/\s*\(\d+\)$/, '');
     const head = el('button', 'ts-props-section-label'); head.type = 'button';
     const chev = el('span', 'ts-props-chevron'); chev.setAttribute('aria-hidden', 'true');
     head.append(el('span', '', title), chev);
     const body = el('div', 'ts-props-section-body');
     children.forEach(c => c && body.appendChild(c));
-    const key = title.replace(/\s*\(\d+\)$/, '');
+    const key = s.dataset.name;
     const closed = closedSections.has(key);
     s.classList.toggle('closed', closed);
     head.setAttribute('aria-expanded', String(!closed));
@@ -1123,32 +2435,60 @@
     s.append(head, body);
     return s;
   }
+  // The panel with nothing to set: the words in its middle, as Theme Studio's.
+  function nothingPicked(text) {
+    const box = el('div', 'ts-props-empty');
+    box.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.3" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/></svg>';
+    box.appendChild(el('span', '', text));
+    return box;
+  }
+  // A named field, drawn as every inspector draws one (labeledField, theme_studio_fields.js): the name outside, on the left.
   function prop(label, control) {
-    // A dropdown's box is not a <label>: a click on its list would also reach the hidden <select>.
-    const f = el(control.tagName === 'SELECT' ? 'div' : 'label', 'ts-field ts-labeled-field');
-    f.append(el('span', 'ts-field-label', label), control);
-    return f;
+    const boxed = control.tagName === 'SELECT' || (control.tagName === 'INPUT' && /^(text|number|search)$/.test(control.type));
+    if (boxed) {
+      control.classList.remove('setting-input');   // a field taken from Settings: the line's box is its box
+      if (control.tagName === 'SELECT') control.classList.add('ts-select');
+      if (!control.getAttribute('aria-label')) control.setAttribute('aria-label', label);
+    }
+    return labeledField(label, control, { bare: !boxed });
   }
-  // A number box with its name inside ("Left 0 %"); saved on change, not on every key, as the panel redraws on save.
-  function numBox(label, value, { min, max, step = 1, unit = '', title = '', onChange }) {
-    const f = el('label', 'ts-field');
-    if (title) f.title = title;
-    const i = el('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(value);
-    i.setAttribute('aria-label', title || label);
-    i.addEventListener('change', () => { const v = Number(i.value); if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v))); });
-    f.append(el('span', 'ts-field-label', label), i);
-    if (unit) f.appendChild(el('span', 'ts-field-unit', unit));
-    return f;
-  }
-  function pair(...fields) { const r = el('div', 'ts-field-row ss-row'); r.append(...fields); return r; }
+  function pair(...fields) { return fieldRow(fields, { cols: 2 }); }   // two to a line, as in Theme Studio
 
-  // The Settings → Outputs editor's parts, redrawn as inspector boxes. Its controls are moved, not copied, so the
+  // The output editor's parts (app_outputs.js), redrawn as inspector boxes. Its controls are moved, not copied, so the
   // outputs code that updates them by class or data attribute keeps working.
   function groupRow(group) {
     const label = group.querySelector(':scope > .setting-label');
     const control = group.querySelector(':scope > select, :scope > input');
+    const pair = !control && group.children.length === 2 && group.querySelector(':scope > div');
+    if (label && pair && pair.querySelectorAll(':scope > input').length === 2) return labeledField(label.textContent.trim(), [...pair.children]);   // width × height
     if (!label || !control) return group;
+    if (control.dataset.resolutionFor) return resolutionRow(control.dataset.resolutionFor);
     return prop(label.textContent.trim(), control);
+  }
+  // A display's resolution: the screen's own size, or one set here (the output draws at it, scaled to fill the screen).
+  function resolutionRow(id) {
+    const own = typeof outputResolutionOf === 'function' ? outputResolutionOf(id) : null;
+    const shown = own || (typeof displayResolutionOf === 'function' ? (displayResolutionOf(id).text.match(/(\d+)\s*×\s*(\d+)/) || []).slice(1).map(Number) : []);
+    const [w0, h0] = own ? [own.width, own.height] : (shown.length === 2 ? shown : [1920, 1080]);
+    const side = (v, name) => {
+      const i = el('input'); i.type = 'number'; i.min = '16'; i.max = '16384'; i.step = '1'; i.value = String(v);
+      i.setAttribute('aria-label', `${name} in pixels`);
+      return i;
+    };
+    const w = side(w0, 'Width'), h = side(h0, 'Height');
+    const save = () => {
+      const W = Math.round(Number(w.value)), H = Math.round(Number(h.value));
+      if (!(W >= 16 && H >= 16)) { w.value = String(w0); h.value = String(h0); return; }
+      if (W === w0 && H === h0) return;
+      setOutputResolution(id, { width: W, height: H });
+      readRoom(); render();
+    };
+    [w, h].forEach(i => i.addEventListener('change', save));
+    const row = labeledField('Resolution', [w, el('span', 'ts-field-unit ss-times', '×'), h]);
+    row.title = own ? 'Set here. The output draws at this size, scaled to fill its screen.' : 'The screen’s own size. Type another to draw the output at it.';
+    if (!own) return row;
+    const back = button('Use the screen’s size', 'ts-field-btn ss-part', () => { setOutputResolution(id, null); readRoom(); render(); });
+    return [row, back];
   }
   function inlineRows(row) {
     const out = [];
@@ -1168,6 +2508,9 @@
   }
 
   // A screen's shape: corners, edge blends where projectors overlap, and a mask picture for an odd-shaped wall.
+  const blendLinked = new Set();   // screens whose four edges change together
+  function sublabel(text, title) { const h = el('div', 'ts-props-section-label ss-sublabel', text); h.title = title; return h; }
+  const pctBox = (name, v, title, onChange) => numBox(name, Math.round(v * 100), { min: 0, max: 50, unit: '%', title, onChange: (n) => onChange(n / 100) });
   function shapeRows(sc) {
     const sh = sc.shape;
     const set = (change) => {
@@ -1177,21 +2520,20 @@
       readRoom(); render();
     };
     const rows = [];
-    const pct = (v) => Math.round(v * 100);
-    const each = Array.isArray(sh.corners);
-    const cs = each ? sh.corners : [sh.radius, sh.radius, sh.radius, sh.radius];
-    const cb = (t, i) => numBox(t, pct(cs[i]), { min: 0, max: 50, unit: '%', title: `${t} corner roundness, percent`, onChange: (v) => { const n = cs.slice(); n[i] = v / 100; set({ corners: n }); } });
-    const eachBox = el('label', 'ts-field ss-toggle');
-    const ec = el('input'); ec.type = 'checkbox'; ec.checked = each; ec.setAttribute('aria-label', 'Set each corner separately');
-    ec.addEventListener('change', () => set(ec.checked ? { corners: cs.slice() } : { radius: Math.max(...cs), corners: null }));
-    eachBox.append(el('span', 'ts-field-label', 'Each corner'), ec);
-    if (each) rows.push(pair(eachBox), pair(cb('Top left', 0), cb('Top right', 1)), pair(cb('Bottom left', 3), cb('Bottom right', 2)));
-    else rows.push(pair(numBox('Corners', pct(sh.radius), { min: 0, max: 50, unit: '%', title: 'Roundness of all four corners, percent', onChange: (v) => set({ radius: v / 100, corners: null }) })), pair(eachBox));
-
-    const blend = (k, t) => numBox(t, Math.round(sh.blend[k] * 100), { min: 0, max: 50, unit: '%', title: `${t} edge blend, percent`, onChange: (v) => set({ blend: Object.assign({}, sh.blend, { [k]: v / 100 }) }) });
-    const head = el('div', 'ts-props-section-label ss-sublabel', 'Edge blend');
-    head.title = 'How far each edge fades where projectors overlap';
-    rows.push(head, pair(blend('left', 'Left'), blend('right', 'Right')), pair(blend('top', 'Top'), blend('bottom', 'Bottom')));
+    const cs = sh.corners || [sh.radius, sh.radius, sh.radius, sh.radius];
+    rows.push(sublabel('Corners', 'How round each corner is'), linkedFields({
+      ...CORNER_BOXES, values: [cs[0], cs[1], cs[3], cs[2]], linked: !sh.corners, make: pctBox,
+      onLink: (on) => set(on ? { radius: cs[0], corners: null } : { corners: cs.slice() }),
+      onChange: (v, linked) => set(linked ? { radius: v[0], corners: null } : { corners: [v[0], v[1], v[3], v[2]] }),
+    }));
+    const edges = ['left', 'right', 'top', 'bottom'], side = { left: 'M5 5v14', right: 'M19 5v14', top: 'M5 5h14', bottom: 'M5 19h14' };
+    rows.push(sublabel('Edge blend', 'How far each edge fades where projectors overlap'), linkedFields({
+      names: edges.map(k => `${k[0].toUpperCase()}${k.slice(1)} edge`), values: edges.map(k => sh.blend[k]), make: pctBox,
+      icons: edges.map(k => `<path d="M5 5h14v14H5z" stroke-width="1.6" opacity=".35"/><path d="${side[k]}"/>`),
+      linked: blendLinked.has(sc.id) && edges.every(k => sh.blend[k] === sh.blend.left),
+      onLink: (on) => { if (on) blendLinked.add(sc.id); else blendLinked.delete(sc.id); set(on ? { blend: Object.fromEntries(edges.map(k => [k, Math.max(...Object.values(sh.blend))])) } : {}); },
+      onChange: (v) => set({ blend: Object.fromEntries(edges.map((k, n) => [k, v[n]])) }),
+    }));
     if (Object.values(sh.blend).some(v => v > 0)) {
       rows.push(pair(numBox('Gamma', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
     }
@@ -1208,34 +2550,17 @@
 
   // What a canvas plays: the cue's background, nothing, or its own video or picture from the Media Bin.
   // With `leave`, the first choice is "Leave as it is" and picks null.
-  function playsSelect(value, onPick, label, leave) {
-    const sel = el('select', 'ts-select'); sel.setAttribute('aria-label', label);
-    if (leave) sel.appendChild(new Option('Leave as it is', 'leave'));
-    sel.appendChild(new Option('The cue’s background', 'main'));
-    sel.appendChild(new Option('Nothing', 'none'));
-    mediaItems.filter(m => m.kind === 'video' || m.kind === 'image').forEach(m => sel.appendChild(new Option(m.name, 'm:' + m.url)));
-    if (value.startsWith('m:') && ![...sel.options].some(o => o.value === value)) sel.appendChild(new Option('Missing file', value));
-    sel.value = value;
-    sel.addEventListener('change', () => {
-      const v = sel.value;
-      if (v === 'leave') return onPick(null);
-      const m = v.startsWith('m:') ? mediaItems.find(x => 'm:' + x.url === v) : null;
-      onPick(v === 'main' ? { media: null, followsMain: true } : v === 'none' ? { media: null, followsMain: false } : { media: m ? { kind: m.kind === 'video' ? 'file' : 'picture', src: m.url, name: m.name, at: Date.now() } : null, followsMain: true });
-    });
-    return sel;
-  }
-  const playsValue = (c) => (c.media ? 'm:' + c.media.src : c.followsMain ? 'main' : 'none');
 
   // The picked canvas: its name, size, the two switches the reference has, and its screens drawn on it.
   function canvasInspector() {
     const box = el('div', 'ls-props ss-props');
     const c = canvas();
-    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a canvas.')); return box; }
-    const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Canvas name');
+    if (!c) { box.appendChild(nothingPicked('Pick a canvas.')); return box; }
+    const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 40; name.setAttribute('aria-label', 'Name of the canvas');
     name.addEventListener('change', () => { const n = name.value.trim(); if (n && n !== c.name) editCanvas(c.id, { name: n }); });
-    const del = button(confirmDelete ? 'Really delete?' : 'Delete canvas', 'ts-field-btn', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); });
+    const del = button(confirmDelete ? 'Really delete it?' : 'Delete canvas', 'ts-field-btn', () => { if (!confirmDelete) { confirmDelete = true; render(); return; } confirmDelete = false; deleteCanvas(c.id); });
     const px = (v, label, key) => numBox(label, v, { min: 16, max: 16384, unit: 'px', title: `${label === 'W' ? 'Width' : 'Height'} in pixels`, onChange: (n) => editCanvas(c.id, { [key]: n }) });
-    box.appendChild(section('Canvas', prop('Name', name), pair(px(c.width, 'W', 'width'), px(c.height, 'H', 'height')), del));
+    box.appendChild(section('Canvas', prop('Name', name), pair(px(c.width, 'W', 'width'), px(c.height, 'H', 'height')), el('p', 'ts-props-hint ss-hint', c.shares ? 'One picture across its screens, words and all.' : 'One picture across its screens. Words stay on each screen.'), del));
 
     const members = onCanvas(c.id);
     const list = el('div', 'ss-checks ss-checks-one');
@@ -1251,13 +2576,18 @@
       on.push(button('Split equally', 'ts-field-btn', () => (c.overlap ? setOverlap(c, c.overlap) : saveCanvases(canvases(), S().split(settings.screenSetup, screens, c.id))), 'Each screen an equal part, left to right'));
       on.push(pair(numBox('Overlap', Math.round(c.overlap * 100), { min: 0, max: 50, unit: '%', title: 'Projectors that overlap: how much of a screen each pair shares. The shared edges fade so the light is even.', onChange: (v) => setOverlap(c, v / 100) })));
     }
-    box.appendChild(section(`Screens on it (${members.length})`, ...on));
+    box.appendChild(section(`Screens (${members.length})`, ...on));
 
-    const across = el('div', 'ts-prop-row ss-switchrow');
-    across.title = 'Off: each screen shows its own media, as if on no canvas';
-    across.append(el('span', 'ts-prop-label ss-grow', 'Across its screens'), window.KairoUI.toggle(c.spans, 'Across its screens', (v) => editCanvas(c.id, { spans: v })));
-    const plays = playsSelect(playsValue(c), (change) => editCanvas(c.id, change), 'What this canvas plays');
-        box.appendChild(section('Plays', prop('Plays', plays), across));
+    const spans = toggleField('One picture across them', c.spans, (v) => editCanvas(c.id, { spans: v }));
+    spans.title = 'Off: each screen shows its own picture, as if not on a canvas';
+    const now = c.media ? c.media : c.followsMain ? 'main' : 'none';
+    const video = mediaRow(now, () => openMediaPicker([['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); }));
+    if (c.spans) {
+      const words = toggleField('Words across them', c.shares, (v) => editCanvas(c.id, { shares: v }));
+      words.title = 'Off: each screen shows all the words in its own theme, for screens that stand apart';
+      box.appendChild(section('Content', words));
+    }
+    box.appendChild(section('Video', video, spans, el('p', 'ts-props-hint ss-hint', 'A mood can change it for its part. Then it comes back.')));
     return box;
   }
   // The canvas with each screen's part on it (the reference's canvas map).
@@ -1272,49 +2602,53 @@
     });
     return map;
   }
-  const inspector = () => (focus === 'canvas' && canvas() ? canvasInspector() : focus === 'screen' && screen() ? screenInspector() : momentInspector());
-
+  function inspector() {
+    const box = focus === 'obs' && obsOutput() ? obsInspector(obsOutput()) : focus === 'canvas' && canvas() ? canvasInspector() : focus === 'several' ? severalInspector() : screenInspector();
+    if (focus !== 'several') paged(box);
+    // What is picked, named at the top as in Theme Studio.
+    const first = box.querySelector(':scope > .ts-props-section');
+    if (first) {
+      const [kind, name] = focus === 'several' ? ['several', `${several.size} screens`] : focus === 'canvas' ? ['canvas', canvas().name] : ['screen', (screen() || obsOutput() || {}).name || 'Screen'];
+      first.before(kindHeader(kind, name));
+      const lead = focus === 'canvas' ? (Object.values(across()).find(a => a.canvas.id === canvasId) || {}).lead : focus === 'screen' && screen() && screen().kind !== 'stage' ? screenId : null;
+      if (lead) {
+        const on = across()[lead];
+        const acts = el('div', 'ss-style');
+        acts.append(button(on ? `Style ${on.canvas.name}` : 'Style this screen', 'modal-btn primary', () => styleScreen(lead), on ? 'Its background, colours, shade, overlays and text, across its screens' : 'Its background, colours, shade, overlays and text'));
+        if (focus === 'screen' && canMap(screen())) acts.append(button('Map LED wall', 'modal-btn secondary', () => mapWall(screenId), 'The pieces of LED this screen feeds, and where they stand'));
+        first.before(acts);
+      }
+    }
+    return box;
+  }
+  // A screen's or canvas's settings under tabs, the same ones as Theme Studio's panel (.ts-props-tabs). The tab stays as
+  // it is from one screen to the next.
+  let page = 'Setup';
+  const PAGES = { Setup: ['Screen', 'Output', 'Canvas', 'Screens'], Content: ['Content', 'Video', 'Video director'], Layout: ['Shape', 'Picture'] };
+  function paged(box) {
+    const all = [...box.querySelectorAll(':scope > .ts-props-section')];
+    const names = Object.keys(PAGES).filter(n => all.some(s => PAGES[n].includes(s.dataset.name)));
+    if (names.length < 2) return;
+    const shown = names.includes(page) ? page : names[0];
+    all.forEach(s => s.classList.toggle('ts-tab-hidden', !PAGES[shown].includes(s.dataset.name)));
+    const tabs = el('div', 'ts-props-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Settings shown');
+    names.forEach(n => {
+      const b = button(n, 'ts-tab-btn' + (n === shown ? ' active' : ''), () => { page = n; render(); });
+      b.setAttribute('aria-pressed', String(n === shown));
+      tabs.appendChild(b);
+    });
+    box.prepend(tabs);
+  }
   // A deleted cue leaves no segment pointing at it (the server would call a cue that no longer exists).
   function unlinkSegments(id) {
     const list = typeof segmentList !== 'undefined' ? segmentList : [];
-    list.filter(seg => seg.column === id).forEach(seg => {
-      seg.column = null;
-      fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ column: null }) })
-        .then(r => { if (!r.ok) throw new Error(String(r.status)); })
-        .catch(kairoLogFailure('segment-column-clear-failed'));
-    });
+    list.filter(seg => seg.column === id).forEach(seg => setPartMood(seg, null));
   }
 
-  // Order of service: tick a segment and this cue comes up when that segment starts (the server does it, so Next and
-  // Auto-Start do too). A segment starts one cue.
-  function startsWith(c) {
-    const box = el('div', 'ss-edit');
-    const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
-    if (!segs.length) return box;
-    segs.forEach(seg => {
-      const l = el('label', 'ss-check');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = seg.column === c.id;
-      cb.addEventListener('change', async () => {
-        const was = seg.column;
-        seg.column = cb.checked ? c.id : null;
-        try {
-          const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ column: seg.column }) });
-          if (!r.ok) throw new Error(String(r.status));
-        } catch (err) { seg.column = was; kairoLogFailure('segment-column-save-failed')(err); window.kairoProblem?.('The segment’s cue wasn’t saved.', 'show-segment'); }
-        render();
-      });
-      const other = seg.column && seg.column !== c.id ? (grid.columns.find(x => x.id === seg.column) || {}).name : '';
-      l.append(cb, el('span', '', seg.name));
-      if (other) l.appendChild(el('span', 'ss-dim', other));
-      box.appendChild(l);
-    });
-    return box;
-  }
 
   function render() {
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName) && document.activeElement.type === 'text') return;
-    if (!colId || !col()) colId = grid.columns[0] ? grid.columns[0].id : null;
     readRoom();
     const panel = overlay.querySelector('.ls-panel');
     // The shell is made once; each render swaps the side columns, the bar and the cues, and updates the stage in place.
@@ -1332,9 +2666,23 @@
     const inner = center.firstElementChild;
     stageView();
     inner.firstElementChild.replaceWith(stageBar());
-    inner.lastElementChild.replaceWith(cueButtons());
-    left.replaceWith(leftColumn());
-    right.replaceWith(inspector());
+    const blank = !screens.length, feed = tab === 'stage' && !scan && feedOn && wallPicked();
+    body.classList.toggle('ss-scanning', !!scan);
+    body.classList.toggle('ls-body-empty', blank);
+    inner.children[1].style.display = blank || scan || feed ? 'none' : '';
+    const low = scan ? scan.box : feed ? window.KairoLedWall.feed(ledCtx(feed.id)) : el('div', 'ss-low' + (blank ? ' ss-low-blank' : ' ss-low-empty'));
+    if (blank && !scan) low.append(noScreens());
+    const last = inner.lastElementChild;
+    if (last !== low) { const was = last.scrollTop; last.replaceWith(low); low.scrollTop = was; }
+    left.replaceWith(tab === 'stage' ? stageColumn() : roomColumn());
+    // The same thing still picked keeps its place in the panel: a change lower down doesn't jump back to the top.
+    const key = [tab, focus, page, screenId, panelId, [...several].join(), canvasId].join('|');
+    const props = tab === 'stage' ? stageInspector() : inspector();
+    props.dataset.subject = key;
+    props.hidden = blank;
+    const keep = right.dataset.subject === key ? right.scrollTop : 0;
+    right.replaceWith(props);
+    if (keep) props.scrollTop = keep;
   }
 
   // The workspace draws at once from what is known; the display list, overlays and media library load behind it and it
@@ -1342,16 +2690,22 @@
   async function open() {
     if (overlay) return;
     grid = G.gridFor(settings);
-    colId = grid.columns[0] ? grid.columns[0].id : null; cellRow = null; note = ''; focus = 'screen';
+    focus = 'screen';
     // The Looks list with its starters (a room that never opened the Director has none saved yet).
     if (window.KairoVideoLooks) { const before = (settings.directorLooks || []).length; window.KairoVideoLooks.load(); if ((settings.directorLooks || []).length !== before) window.KairoVideoDirector?.reloadLayouts?.(); }
     overlay = el('div', 'ls-overlay');
     overlay.appendChild(el('div', 'ls-panel'));
     overlay.setAttribute('role', 'region');
     overlay.setAttribute('aria-label', 'Screens');
+    overlay.addEventListener('pointerdown', () => {
+      pressing = true;
+      const done = () => { pressing = false; document.removeEventListener('pointerup', done); document.removeEventListener('pointercancel', done); };
+      document.addEventListener('pointerup', done); document.addEventListener('pointercancel', done);
+    }, true);
     document.body.appendChild(overlay);
     document.querySelector('.main-layout')?.classList.add('hidden-el');
     document.getElementById('show-btn')?.classList.add('active');
+    history.start();
     render();
     const mine = overlay;
     const settle = (p, fallback) => Promise.resolve(p).catch(() => fallback);
@@ -1367,7 +2721,12 @@
   }
   function close() {
     if (!overlay) return;
+    if (scan) scan.close();
+    showNumbers(false);
+    tab = 'room'; feedOn = false;
+    history.end();
     overlay.remove(); overlay = null;
+    screenId = null; several.clear();
     clearPatterns();
     disposeStage();
     document.getElementById('show-btn')?.classList.remove('active');
@@ -1383,40 +2742,184 @@
   style.textContent = `
     .ls-center-in.ss-fixed { overflow: hidden; padding: var(--space-4) var(--space-6) var(--space-5); gap: var(--space-3); align-items: stretch; }
     .ls-center-in.ss-fixed > :first-child, .ls-center-in.ss-fixed > :last-child { margin-top: 0; margin-bottom: 0; }
-    .ss-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-    .ss-bar .modal-btn { min-width: 140px; }
+    .ss-bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); min-height: 36px; }
+    .ss-bar .modal-btn { min-width: 96px; }
+    .ss-bar-left { grid-column: 1; display: flex; gap: var(--space-1); }
+    .ss-undo:disabled { opacity: .35; pointer-events: none; }
     .ls-stage.ss-stage { flex: 1 1 0; min-height: 220px; aspect-ratio: auto; max-width: none; }
     .ss-scr, .ss-wall { position: absolute; box-sizing: border-box; cursor: pointer; }
-    .ss-scr { display: flex; border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: #000; outline: none; }
+    .ss-room > .ss-scr, .ss-room > .ss-wall { cursor: grab; touch-action: none; }
+    .ss-dragging, .ss-dragging * { cursor: grabbing !important; user-select: none; }
+    .ss-grip { display: none; position: absolute; right: -4px; bottom: -4px; width: 8px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.7); cursor: nwse-resize; z-index: 3; }
+    .ss-room > .ss-scr:hover > .ss-grip, .ss-room > .ss-scr.sel > .ss-grip, .ss-room > .ss-wall:hover > .ss-grip, .ss-room > .ss-wall.sel > .ss-grip { display: block; }
+    .ss-guide { position: absolute; background: rgba(255, 255, 255, 0.35); pointer-events: none; z-index: 4; }
+    .ss-marquee { position: absolute; background: rgba(255, 255, 255, 0.08); pointer-events: none; z-index: 4; }
+    .ss-guide-x { top: 0; bottom: 0; width: 1px; }
+    .ss-guide-y { left: 0; right: 0; height: 1px; }
+    .ss-scr { display: flex; border-radius: var(--radius-sm); background: #000; outline: none; }
     .ss-scr > .monitor-frame-fit { flex: 1; min-width: 0; border-radius: inherit; overflow: hidden; }
     .ss-scr > .ss-pic { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
     .ss-scr iframe { pointer-events: none; }
-    .ss-scr:hover { border-color: var(--text-3); }
-    .ss-scr.sel, .ss-scr:focus-visible { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-    .ss-scr.off { border-style: dashed; }
+    .ss-low { flex: none; display: flex; flex-direction: column; gap: var(--space-4); max-height: 46%; min-height: 0; overflow: auto; }
+    .ss-low > * { flex: none; }
+    .ss-low-empty { display: none; }
+    .ls-center-in.ss-fixed > .ss-low.ss-low-blank { margin: auto 0; max-height: none; }
+    .ss-pick-thumb > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .ss-media { display: flex; flex-direction: column; gap: var(--space-2); }
+    .ss-media-tile { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; max-height: 150px; padding: 0; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text-3); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+    .ss-media-tile.empty { border-style: dashed; }
+    .ss-media-tile:hover { border-color: var(--border-strong, var(--text-3)); color: var(--text-2); }
+    .ss-media-thumb, .ss-media-thumb img, .ss-media-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .ss-media-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .ss-media-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text); }
+    .ss-media-line .ts-field-btn { flex: none; width: auto; padding: 0 var(--space-3); }
+    .ss-picker-grid.ss-drop { outline: 1px dashed var(--brand); outline-offset: -6px; }
+    .ss-picker { width: min(960px, 92vw); display: flex; flex-direction: column; max-height: 86vh; }
+    .ss-picker-bar { padding: var(--space-3) var(--space-5); }
+    .ss-picker-search { margin-left: auto; width: 220px; }
+    .ss-picker-grid { --mb-thumb: 170px; flex: 1; min-height: 260px; max-height: 60vh; padding: var(--space-1) var(--space-5) var(--space-4); }
+    .ss-picker-foot { justify-content: space-between; }
+    .ss-picker-other { display: flex; gap: var(--space-2); }
+    .media-card.ss-picked { border-color: var(--selected-border); box-shadow: 0 0 0 1.5px var(--selected-border); }
+    .ss-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); max-height: 56vh; overflow: auto; }
+    .ss-pick-tile { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); min-height: 112px; min-width: 0; padding: var(--space-1); background: var(--bg-input); border: 1px solid var(--border-md); border-radius: var(--radius-sm); color: var(--text); font: inherit; cursor: pointer; }
+    .ss-pick-thumb { aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; }
+    .ss-bg-name { font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+    .ss-scr:focus:not(:focus-visible):not(.sel):not(:hover) { outline: none; }
+    /* No border at rest: the edge shows only what the pointer is on and what is picked. */
+    .ss-stage .ss-scr:hover, .ss-stage .ss-wall:hover:not(:has(.ss-scr:hover)) { outline: 1px solid var(--text-3); outline-offset: 2px; }
+    .ss-stage .ss-scr.sel, .ss-stage .ss-wall.sel { outline: 2px solid var(--text); outline-offset: 2px; }
+    .ss-scr.ss-panel.sel, .ss-scr.ss-panel:hover { z-index: 2; }   /* over the pieces beside it, which would cut its outline */
+    .ss-scr.sel > .ss-tag { font-weight: 700; color: var(--text); }
     .ss-scr.off .ss-tag { color: var(--text-3); }
     .ss-tag { position: absolute; left: 0; right: 0; top: 100%; padding-top: 6px; font-size: var(--fs-xs); color: var(--text-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-    .ss-wall { border-radius: var(--radius-sm); outline: 1px dashed var(--border-md); outline-offset: 4px; }
-    .ss-wall.sel { outline: 1px solid var(--text); }
-    .ss-wall > .ss-scr { border-radius: 0; }
+    .ss-wall { border-radius: var(--radius-sm); }
+    .ss-stage .ss-scr, .ss-stage .ss-scr .monitor-frame { border-radius: 0; }
     .ss-scr.shaped { background: transparent; }
     .ss-wall > .ss-scr .ss-tag { top: auto; bottom: 6px; padding: 0; color: #fff; text-shadow: 0 1px 2px #000; }
-    .ss-walltag { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); padding: 0 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
-    .ss-walltag:hover, .ss-wall.sel .ss-walltag { color: var(--text); }
+    .ss-walltag { position: absolute; left: 50%; top: 6px; z-index: 2; transform: translateX(-50%); padding: 0 6px; border: 0; background: none; color: #fff; text-shadow: 0 1px 2px #000; font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
+    .ss-walltag:hover { text-decoration: underline; }
+    .ss-wall.sel .ss-walltag { font-weight: 700; }
     .ss-pic { background: #000; }
+    .ss-pic:empty { background: transparent; }
     .ss-scr.ss-live-up > .ss-pic.ss-air { display: none; }
     .ss-lookpic > .ss-sk { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
-    .ss-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .ss-cues { flex: none; display: flex; flex-direction: column; gap: var(--space-2); max-height: 30%; min-height: 0; overflow: auto; }
-    .ss-cues .setting-hint { margin: 0; }
-    .ss-cue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-2); }
+    .ss-tabs { grid-column: 2; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border: 1px solid var(--border-md); border-radius: 999px; background: var(--bg); }
+    .ss-bars { flex: none; display: grid; gap: var(--space-3); }
+    .ss-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-height: 36px; }
+    .ss-tools-side { display: flex; align-items: center; gap: var(--space-2); }
+    .ss-tools-side:last-child { margin-left: auto; }
+    .ss-tools .toggle-btn { white-space: nowrap; }
+    .ss-tools-num { display: inline-flex; align-items: center; gap: var(--space-2); margin-right: var(--space-2); font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+    .ss-num { display: none; position: absolute; inset: 0; place-items: center; color: #fff; font-size: 28px; font-weight: 800; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); pointer-events: none; }
+    .ss-room:not(.ss-numbered) .ss-num { display: grid; }
+    .ss-bar-right { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); min-width: 0; }
+    .ss-bar-right > .modal-btn { flex: none; white-space: nowrap; }
+    .ss-tab { min-width: 88px; padding: 6px var(--space-4); border: none; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+    .ss-tab:hover:not(.on) { color: var(--text); }
+    .ss-tab.on { background: var(--brand); color: #fff; }
+    .ss-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    .ss-grouprow .ls-look-name { font-weight: 700; }
+    .ss-in { padding-left: var(--space-6); }
+    .ss-stage [data-caption="wall"]:not(.sel) > .ss-tag { right: auto; overflow: visible; }
+    .ss-stage [data-caption="wall"] .ss-why, .ss-stage [data-caption="wall"]:not(.sel) .ss-piece { display: none; }
+    .ss-stage [data-caption="1"] > .ss-tag > .ss-why, .ss-stage [data-caption="0"]:not(.sel) > .ss-tag { display: none; }
+    .ss-stage [data-caption="0"].sel > .ss-tag { z-index: 3; right: auto; padding: 4px 8px; background: var(--bg-panel); border-radius: var(--radius-sm); }
+    .ss-why { display: block; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+    .ss-wall > .ss-scr .ss-why { color: rgba(255, 255, 255, .8); }
+    .ss-next { width: 100%; }
+    .ss-props > .ss-style { flex: none; margin: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); }
+    .ss-newmood, .ss-form-modal { max-width: 460px; }
+    /* A list hangs past the window's edge; a short screen scrolls the form instead. */
+    @media (min-height: 700px) { .ss-form-modal, .ss-form-modal .modal-body { overflow: visible; } .ss-form-modal .modal-footer { border-radius: 0 0 var(--radius-lg) var(--radius-lg); } }
+    .ss-types { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+    .ss-type { flex: 1 1 auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+    .ss-type:hover { color: var(--text); }
+    .ss-type.active { border-color: var(--brand); color: var(--text); }
+    .ss-form { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); }
+    .ss-form-row { display: flex; flex-direction: column; gap: var(--space-1); }
+    .ss-form-name { color: var(--text-2); }
+    .ss-form .setting-input { width: 100%; }
+    .ss-form .ss-hint { padding: 0; margin: 0; }
+    .ss-form-size { display: flex; align-items: center; gap: var(--space-2); }
+    .ss-form-size[hidden] { display: none; }
+    .ss-pcrop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+    .ss-pcrop > iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+    .ss-row-btns { display: flex; gap: var(--space-2); }
+    .ss-row-btns > * { flex: 1; }
+    .ss-photo { position: absolute; z-index: 0; pointer-events: none; opacity: 0.55; object-fit: fill; border-radius: var(--radius-sm); }
+    .ss-stage > .ss-scr, .ss-stage > .ss-wall { z-index: 1; }
+    .ss-shape-part { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+    .ss-scr.ss-shaped { background: transparent; }
+    .ss-ph-lead { margin: 0 0 var(--space-3); }
+    .ss-ph-legend { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); }
+    .ss-ph-row { display: flex; align-items: center; gap: var(--space-2); }
+    .ss-ph-sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+    .ss-ph-status:empty { display: none; }
+    .ss-ph-left { display: flex; gap: var(--space-2); margin-right: auto; }
+    .ss-pe { display: flex; justify-content: center; }
+    .ls-body.ss-scanning { grid-template-columns: minmax(0, 1fr); }
+    .ss-scanning > .ls-col, .ss-scanning > .ls-props { display: none; }
+    .ss-scan { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+    .ss-scan-title { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+    .ss-scan-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+    .ss-scan-foot { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+    .ss-scan .ss-hint { padding: 0; }
+    .ss-scan-ask { flex: none; width: 100%; max-width: 460px; margin: auto !important; }
+    .ss-scan-ask > .ss-scan-body { flex: none; display: block; }
+    .ss-scan-ask > .ss-scan-foot { justify-content: flex-end; }
+    .ss-pe-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .ss-pe-head .ss-hint { margin: 0; }
+    .ss-pe-zoom { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+    .ss-pe-zoom-n { min-width: 44px; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .ss-pe-zb { min-width: 28px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text-primary); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+    .ss-pe-zb:hover { background: var(--bg-hover, rgba(255,255,255,.06)); }
+    .ss-pe-view { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; align-items: flex-start; justify-content: center; border-radius: var(--radius-sm); background: rgba(0,0,0,.25); }
+    .ss-pe-view.zoomed { overflow: auto; justify-content: flex-start; align-items: flex-start; }
+    .ss-pe-view.pan .ss-pe-frame { cursor: grab; }
+    .ss-pe-view .ss-pe-frame { flex: none; max-width: none; max-height: none; margin: auto; }
+    .ss-pe-hover, canvas.ss-pe-sel { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: auto; }
+    .ss-pe-band.sub { border-color: #fff; background: rgba(0,0,0,.25); }
+    .ss-pe-frame { position: relative; width: 100%; max-height: 64vh; max-width: calc(64vh * var(--pe-ratio, 2)); border-radius: var(--radius-sm); overflow: visible; cursor: crosshair; touch-action: none; user-select: none; }
+    .ss-pe-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: var(--radius-sm); pointer-events: none; }
+    .ss-pe-area { position: absolute; box-sizing: border-box; padding: 0; background: none; border: 1px dashed rgba(255,255,255,.75); border-radius: 2px; cursor: pointer; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+    .ss-pe-area:not(.set):hover, .ss-pe-area:not(.set):focus-visible { border: 2px solid #fff; background: rgba(255,255,255,.08); }
+    .ss-pe-area.set { border: 2px solid var(--brand); background: color-mix(in srgb, var(--brand) 14%, transparent); }
+    .ss-pe-area:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+    .ss-pe-chip { position: absolute; left: 0; top: 0; transform: translateY(-100%); display: inline-flex; align-items: center; gap: 6px; max-width: 360px; padding: 2px 4px; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #000; background: #fff; border-radius: 3px 3px 0 0; }
+    .ss-pe-area.set .ss-pe-chip { color: #fff; background: var(--brand); }
+    .ss-pe-area.masked { border-color: transparent; background: none; box-shadow: none; pointer-events: none; }
+    .ss-pe-area.masked .ss-pe-chip { pointer-events: auto; }
+    .ss-pe-area.on .ss-pe-chip, .ss-pe-area.set .ss-pe-chip { opacity: 1; }
+    .ss-pe-chip { pointer-events: auto; }
+    .ss-pe-area.chip-in .ss-pe-chip { transform: none; border-radius: 0 0 3px 3px; }
+    .ss-pe-chip > button { border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .ss-pe-chip > button:disabled { opacity: .4; cursor: default; }
+    .ss-pe-chip > .ss-pe-step, .ss-pe-chip > .ss-pe-x { border-left: 1px solid currentColor; border-radius: 0; opacity: .85; }
+    .ss-pe-busy { padding: 0 4px; }
+    .ss-pe-area.ss-pe-wait { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; border-right-color: transparent; background: none; pointer-events: none; animation: ss-spin .7s linear infinite; }
+    @keyframes ss-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .ss-pe-area.ss-pe-wait { animation: none; } }
+    .ss-pe-scan { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; pointer-events: none; overflow: hidden; border-radius: var(--radius-sm); background: rgba(0,0,0,.25); font-size: var(--fs-sm); color: #fff; }
+    .ss-pe-scan::before { content: ''; position: absolute; left: 0; right: 0; height: 18%; top: -18%; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--brand) 55%, transparent), transparent); animation: ss-scan 1.4s linear infinite; }
+    .ss-pe-scan > span { position: relative; padding: 4px 10px; border-radius: 4px; background: rgba(0,0,0,.6); }
+    @keyframes ss-scan { to { top: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .ss-pe-scan::before { animation: none; display: none; } }
+    .ss-pe-band { position: absolute; border: 1px solid var(--brand); background: color-mix(in srgb, var(--brand) 18%, transparent); pointer-events: none; }
+    .ss-pe-menu { position: absolute; z-index: 5; width: 220px; max-height: 260px; overflow: auto; padding: 4px; background: var(--bg-menu); border: 1px solid var(--border-md); border-radius: var(--radius-sm); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: default; }
+    .ss-pe-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+    .ss-pe-item > .ss-dim { margin-left: auto; }
+    .ss-pe-item:hover, .ss-pe-item:focus-visible { background: var(--selected-dim); outline: none; }
+    .ss-pe-item.on { color: var(--brand); }
+    .ss-pe-no { color: var(--text-2); border-top: 1px solid var(--border); border-radius: 0 0 4px 4px; margin-top: 4px; }
+    .ss-nm-field { display: flex; flex-direction: column; gap: var(--space-1); }
+    .ss-nm-head { margin: var(--space-4) 0 var(--space-2); }
+    .ss-props > .setting-hint { padding: var(--space-4); margin: 0; }
     .ss-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-md); }
     .ss-dot.on { background: var(--brand); }
     .ls-look.ss-suggest { justify-content: center; border: 1px dashed var(--border-md); color: var(--text-2); }
     .ls-look.ss-suggest:hover { color: var(--text); }
     /* The left column reads like the properties column: headings as its section titles, groups as its sub-labels. */
-    .ss-col .ls-title, .ss-cues .ls-title { font-size: var(--fs-md); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
-    .ss-group { padding: var(--space-2) 2px 2px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
     .ss-dim { font-size: var(--fs-sm); color: var(--text-3); }
     .ss-nowrap { white-space: nowrap; }
     .ss-grow { flex: 1; min-width: 0; }
@@ -1425,16 +2928,16 @@
     .ss-checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
     .ss-checks.ss-checks-one { grid-template-columns: 1fr; }
     .ss-switchrow { align-items: center; }
-    .ss-props { padding: 0; }
-    .ss-bar > .ls-seg { flex: none; }
-    .ss-bar-right { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); min-width: 0; }
-    .ss-bar-right > .modal-btn { flex: none; white-space: nowrap; }
+    .ss-props { padding: 0; display: flex; flex-direction: column; }
+    .ss-props[hidden] { display: none; }
+    .ss-props > :not(.ts-props-empty) { flex: none; }
     .ss-look-btn { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 220px; }
     .ss-look-btn::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); opacity: .6; }
     .ss-look-cap { font-size: var(--fs-xs); font-weight: 700; color: var(--text-3); }
     .ss-look-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* Looks modal */
     .ss-looks { width: min(1100px, 96vw); max-height: 88vh; display: flex; flex-direction: column; }
+    .ss-routing { align-self: flex-start; margin-top: 6vh; }   /* hung from the top, so its view switch stays put when the height changes */
     .ss-lk-title { display: flex; align-items: center; gap: var(--space-5); }
     .ss-lk-title h2 { margin: 0; font-size: var(--fs-lg); }
     .ss-lk-body { display: block; overflow: auto; }
@@ -1444,60 +2947,17 @@
     /* A sketch of a picture, not interface colour: media reads as a photo behind the words. */
     .ss-sk-media { position: absolute; inset: 0; background: linear-gradient(100deg, #6b4a32 0%, #4d6676 50%, #263f6a 100%); }
     .ss-sk-box { position: absolute; inset: 18% 12%; border-radius: 3px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.35); }
-    .ss-lk-dots { display: flex; gap: 4px; }
-    .ss-lk-dots i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border-md); }
-    .ss-lk-dots i { border-color: var(--layer-c, var(--border-md)); opacity: .55; }
-    .ss-lk-dots i.on { background: var(--layer-c, var(--text)); border-color: var(--layer-c, var(--text)); opacity: 1; }
-    .ss-lk-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; min-height: 20px; }
-    .ss-lk-cell > .cs-select-wrapper { margin-top: auto; }   /* every screen's dropdown sits on one line, whatever is above it */
-    .ss-lk-list { display: flex; flex-direction: column; gap: var(--space-5); }
-    .ss-lk-headbtns { display: flex; gap: var(--space-2); align-items: center; }
-    .ss-lk-card { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-    .ss-lk-card.on { border-color: var(--brand); }
-    .ss-lk-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-    .ss-lk-nameinput { flex: 1; min-width: 0; max-width: 320px; font-size: var(--fs-base); font-weight: 700; }
-    .ss-lk-live, .ss-lk-take { box-sizing: border-box; height: 32px; padding: 0 var(--space-4); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
-    .ss-lk-live { font-size: var(--fs-sm); font-weight: 700; color: var(--text); background: var(--brand); }
-    .ss-lk-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-2); }
-    .ss-lk-headr { display: flex; align-items: center; gap: var(--space-3); flex: none; }
-    .ss-lk-headr .cs-select-wrapper { flex: none; width: 220px; }
-    .ss-lk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: none; color: var(--text-3); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-    .ss-lk-chip i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--layer-c, var(--border-md)); }
-    .ss-lk-chip.on { color: var(--text); border-color: var(--layer-c, var(--border-md)); }
-    .ss-lk-chip.on i { background: var(--layer-c, var(--text)); }
-    .ss-lk-chip:disabled, .ss-lk-nameinput:disabled { opacity: .6; cursor: default; }
-        .ss-lk-screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-6) var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); }
-    .ss-lk-cell { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-    .ss-lk-sname { margin-top: var(--space-1); font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ss-lk-acts { display: flex; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-1); }
-    .ss-lk-acts .ts-field-btn { flex: none; width: auto; padding: 0 var(--space-4); }
-    .ss-lk-theme { font-size: var(--fs-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ss-sk-words { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
     .ss-sk-words i { display: block; height: 4px; border-radius: 2px; background: var(--text); width: 62%; }
     .ss-sk-words i + i { width: 44%; }
     .ss-sk-timer { z-index: 1; position: absolute; top: 5px; right: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--text); background: rgba(255,255,255,.14); border-radius: 3px; padding: 1px 4px; }
     .ss-sk-cam { z-index: 1; position: absolute; left: 6px; bottom: 5px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
-    .ss-props .ss-live-row .ts-field-label { color: var(--text); }
-    .ss-props .ss-live-row .ts-field-label::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: middle; }
-    .ss-props .ts-labeled-field > select, .ss-props .ts-labeled-field > input {
-      flex: 1; min-width: 0; height: 30px; padding: 0 16px 0 4px; border: 0; border-radius: 0; outline: none;
-      background-color: transparent; background-position: right 0 center; color: var(--text);
-      font-size: 12px; font-weight: 700; font-family: inherit; text-overflow: ellipsis;
-    }
-    .ss-props .ts-labeled-field > input { padding-right: 0; }
-    .ss-props .ts-labeled-field > .cs-select-wrapper { flex: 1; min-width: 0; position: static; }
-    .ss-props .ts-labeled-field { position: relative; }
-    .ss-props .ts-labeled-field .cs-select-trigger { height: 30px; padding: 0 0 0 4px; border: 0; background: transparent; }
-    .ss-props .ts-labeled-field .cs-select-value { font-weight: 700; }
-    .ss-props .ts-labeled-field .cs-select-dropdown { left: -1px; right: -1px; max-height: 280px; overflow-y: auto; }
-    .ss-props .ts-labeled-field > .theme-pick.theme-pick { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); padding: 0 4px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 700; }
+    .ss-props .ss-live-row .ts-line-label { color: var(--text); }
+    .ss-props .ss-live-row .ts-line-label::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: middle; }
     .ss-props .theme-pick > svg { flex: none; color: var(--text-2); }
     .ss-props .theme-pick > span:not([class]) { display: none; }
     .ss-props .theme-pick > .ts-theme-thumb { flex: none; }
     .ss-theme-name { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ss-props .ts-field-row.ss-row { grid-template-columns: 1fr 1fr; }
-    .ss-props .ts-prop-row input[type=range] { flex: 1; min-width: 0; }
-    .ss-props .ss-pct { width: 32px; text-align: right; }
     .ss-props .ss-hint { padding: 0; margin: -6px 0 0; }
     .ss-props .ss-sublabel { padding: 4px 0 0; font-size: 11px; color: var(--text-2); }
     .ss-props .ts-field-btn { height: 30px; }
@@ -1505,9 +2965,13 @@
     .ss-map { position: relative; width: 100%; background: #08080a; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
     .ss-map-part { position: absolute; box-sizing: border-box; padding: 2px; border: 1px solid var(--border-md); background: var(--bg-hover); color: var(--text-2); font: inherit; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
     .ss-map-part.sel { border-color: var(--text); color: var(--text); }
-    .ss-add { display: flex; flex-direction: column; gap: 2px; padding: var(--space-1) 0 var(--space-2); }
     .ss-embed { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-    .ss-embed .outputs-detail-header { margin: 0; }
+    .ss-embed .outputs-obs-link { margin: 0; }
+    .ss-embed .outputs-obs-link .settings-section-head { flex-wrap: wrap; gap: var(--space-2); }
+    .ss-embed .outputs-obs-link .settings-section-label { flex: 1 0 100%; }
+    .ss-embed .outputs-obs-link .settings-section-head .modal-btn { white-space: nowrap; }
+    .ss-status { font-size: var(--fs-xs); color: var(--text-3); }
+    .mood-overlays { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     .ss-embed select, .ss-embed input[type="text"], .ss-embed input[type="number"] { max-width: 100%; }
     .ss-part { margin: 0; }
     .ss-edit, .ss-trigger { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -1516,5 +2980,34 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoShow = { open, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
+  // The order of service is read again every few seconds: drawn again only when it changed, or an open list would close mid-choice.
+  let seenSegments = '';
+  let livePart = null;   // the part that is on (null: not known yet)
+  function segmentsChanged() {
+    const now = JSON.stringify(typeof segmentList !== 'undefined' ? segmentList : []);
+    if (now === seenSegments) return;
+    seenSegments = now;
+    // A part that starts without a mood: the last mood's pictures leave the screens that have a background of their own, and
+    // each screen shows what Room sets again.
+    const live = (typeof segmentList !== 'undefined' ? segmentList : []).find(x => x.status === 'live') || null;
+    if (live && livePart !== null && livePart !== live.id && !live.column) history.aside(() => {
+      const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
+      bringOwnBack(room.map(x => x.id), []);
+      room.forEach(sc => showLayers(sc, {}));
+    });
+    livePart = live ? live.id : livePart === null ? '' : livePart;
+    render();
+    window.KairoMoodWindow?.followService();
+  }
+  // The moods and screens by name, for the global search: read from what is saved, so it works with Screens closed.
+  function searchList() {
+    const detected = typeof cachedScreens !== 'undefined' ? cachedScreens : [];
+    return {
+      moods: cues().columns.map(c => ({ id: c.id, name: c.name })),
+      screens: S().fromSettings(settings, detected, typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).map(x => ({ id: x.id, name: x.name })),
+      canvases: canvases().map(c => ({ id: c.id, name: c.name })),
+    };
+  }
+  function openCanvas(id) { openRoom(); setTab('room'); pickCanvas(id); }
+  window.KairoShow = { searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();

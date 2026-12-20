@@ -168,7 +168,7 @@ fn view(o: &Overlay) -> Value {
     })
 }
 
-fn changed(app: &Shared) {
+pub(crate) fn changed(app: &Shared) {
     notify(&app.hub, &app.overlays);
 }
 

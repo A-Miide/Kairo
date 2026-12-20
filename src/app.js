@@ -55,7 +55,7 @@ document.addEventListener('click', (e) => {
   const invoke = window.__TAURI__?.core?.invoke;
   if (!invoke) return;   // a plain browser opens it itself
   e.preventDefault();
-  invoke('plugin:shell|open', { path: a.href }).catch(err => window.kairoProblem?.(`Couldn't open ${a.href} in your browser (${err?.message || err}).`));
+  invoke('plugin:shell|open', { path: a.href }).catch(err => window.kairoProblem?.(`Couldn't open ${a.href} in your browser (${err?.message || err}).`, 'open-link'));
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -89,7 +89,7 @@ function refToBadgeAbbr(reference) {
 // rather than deleting every call site so none of that surrounding logic
 // needs touching.
 // Pop-ups stay off (success is silent); an error goes to the problem strip (problems.js).
-function toast(msg, type) { if (type === 'error') window.kairoProblem?.(msg); }
+function toast(msg, type, where) { if (type === 'error') { window.kairoProblem?.(msg); window.KairoInlineError?.show(msg, where); } }
 
 // ── State ──────────────────────────────────────────────────────────────────
 let ws             = null;
@@ -127,7 +127,7 @@ let audioProcessor = null;
 let lastRealAudioAt = 0;
 let audioSilenceWatchdog = null;
 let audioSilenceWarning = false;
-const AUDIO_SILENCE_WARN_MS = 45000;   // an ordinary pause must not flash "No audio!"
+const AUDIO_SILENCE_WARN_MS = 15000;   // a dead input is said within a breath or two; real silence (not a quiet room) is rare that long
 const AUDIO_PEAK_NOISE_FLOOR = 50; // int16 units — well above dither/pure-zero, well below real speech (typically 2000-18000 in this app's own logged peaks)
 let workerReady    = false;
 let settings       = {};
@@ -139,6 +139,9 @@ let settings       = {};
 // this, not just for its own script line to run. See that IIFE's own comment
 // for the real incident this flag fixes.
 let settingsLoaded = false;
+// True as soon as the saved settings have arrived (settingsLoaded waits for the page to be filled in from them). Until then
+// a missing list means "not here yet", not "none saved": nothing may be created and saved in its place.
+let settingsFetched = false;
 let elapsedInterval = null;
 let startTime      = null;
 let wordCount      = 0;
@@ -168,10 +171,8 @@ const transcriptContent  = document.getElementById('transcript-content');
 const settingsBtn        = document.getElementById('settings-btn');
 const settingsModal      = document.getElementById('settings-modal');
 const closeSettingsBtn   = document.getElementById('close-settings');
-const cancelSettingsBtn  = document.getElementById('cancel-settings');
-const saveSettingsBtn    = document.getElementById('save-settings');
 const autoSendSettings   = document.getElementById('auto-send-settings');
-// Applies at once (and the Auto-Deploy badge follows); Save keeps it too.
+// Applies at once, and the Auto-Deploy badge follows.
 autoSendSettings?.addEventListener('change', () => {
   settings.autoSend = autoSendSettings.checked;
   Promise.resolve().then(() => saveSettingsPatch({ autoSend: settings.autoSend })).catch(kairoLogFailure('autosend-save'));
@@ -193,9 +194,8 @@ function updateAutoDeployBadge() {
   if (!badge) return;
   const on = settings.autoSend !== false;
   badge.classList.toggle('off', !on);
-  if (label) label.textContent = on ? 'Auto-Deploy' : 'Auto-Deploy Off';
+  if (label) label.textContent = on ? 'Auto-send' : 'Auto-send off';
 }
-const toastContainer     = document.getElementById('toast-container');
 const workerStatusEl     = document.getElementById('worker-status');
 const verseCountEl       = document.getElementById('verse-count');
 const wordCountEl        = document.getElementById('word-count');
@@ -204,8 +204,6 @@ const elapsedMetricEl    = document.getElementById('elapsed-time-metric');
 const clearLockedBtn     = document.getElementById('clear-locked-btn');
 const clearSuggestionsBtn = document.getElementById('clear-suggestions-btn');
 const clearTranscriptBtn = document.getElementById('clear-transcript');
-const previewVerseText   = document.getElementById('preview-verse-text');
-const previewVerseRef    = document.getElementById('preview-verse-ref');
 
 
 const currentDisplayCard = document.getElementById('current-display-card');
@@ -309,6 +307,7 @@ function connectWS() {
     wsReconnectAttempts = 0;
     flushPendingAudio();   // audio captured while this socket was reconnecting
     rangeAfterReconnect();
+    retryAlertAfterReconnect();
     loadSettings();
     initCustomSelects();
     reportMainState();
@@ -362,14 +361,15 @@ function handleServerMessage(msg) {
     case 'input-back': onNativeLost(msg, true); break;
 
     case 'overlays':
-      window.KairoOverlays?.render(document.getElementById('slide-preview-overlays'), msg.items);
+      noteOverlaysOnScreen(msg.items);
       window.KairoOverlayPanel?.setItems(msg.items);
+      window.KairoShow?.overlaysChanged(msg.items);
       break;
 
-    case 'notice': window.kairoNotice?.(msg); break;   // a recent change for the bell (notices.js)
+    case 'notice': window.kairoNotice?.(msg); break;   // a recent change: a quiet row in the status dot's list (problems.js)
     case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // the server could not send a cue's MIDI
     case 'cue-call': window.KairoShow?.fireById(msg.id); break;   // a MIDI note a cue listens for: the whole cue, lights included
-    case 'column-call': if (window.KairoShow?.fireById(msg.id, true) === false) window.kairoProblem?.('This segment’s cue no longer exists. Pick another in Screens → Cues.', 'show-segment'); break;   // a segment started a moment: its layers go up (the server called the lights)
+    case 'column-call': if (window.KairoShow?.fireById(msg.id, true) === false) window.kairoProblem?.('This part’s mood no longer exists. Pick another in the order of service.', 'show-segment'); break;   // a segment started a moment: its layers go up (the server called the lights)
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
     case 'lighting-live': window.KairoLighting?.onLive(msg); break;
 
@@ -385,7 +385,7 @@ function handleServerMessage(msg) {
     case 'worker-error':
       workerReady = false;
       if (workerStatusEl) { workerStatusEl.textContent = 'Engine error'; workerStatusEl.style.color = 'var(--red)'; }
-      toast('Detection engine error: ' + msg.error, 'error');
+      window.kairoLog?.('detection-engine-error', { error: String(msg.error).slice(0, 300) });   // not shown: Start reroutes to the model page
       break;
 
     case 'worker-status':
@@ -403,7 +403,6 @@ function handleServerMessage(msg) {
       // Start pressed while the model is still being prepared (and nothing else can listen yet): Settings → Audio, where its row
       // says how long it has been going. Start waits and then listens by itself.
       if (msg.waiting) {
-        document.getElementById('settings-modal')?.classList.remove('hidden');
         if (typeof showSettingsPane === 'function') showSettingsPane('audio');
         setTimeout(() => document.getElementById('offline-summary-group')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
       }
@@ -555,21 +554,15 @@ function handleServerMessage(msg) {
       window.KairoIntegrations?.onInboxChanged?.(msg);
       break;
 
-    // Same broadcast the real output window renders (see display.html) —
-    // mirroring it in this window's own preview so a media send has some
-    // visible confirmation here too, not just on the actual output.
+    // Same broadcast the real output window renders (see display.html). This window plays a video's sound.
     case 'media':
       if (msg.target === 'viewer') {
-        renderMediaPreview(msg.src, msg.kind, msg.fit);
-        window.KairoService?.onMediaLive?.(msg.src, msg.kind);
+        renderMediaPreview(msg.src, msg.kind, msg.loop !== false);
+        window.KairoService?.onMediaLive?.(msg.src, msg.kind, msg.loop !== false, msg.tint);
       }
       break;
 
-    // A live segment's themed countdown — mirror it into the Monitoring
-    // panel's own timer layer, exactly the way the real output does.
-    case 'timer-slide':
-      window.KairoService?.onTimerSlide?.(msg);
-      break;
+    case 'look-update': if (msg.clips) window.KairoShow?.clipsNow?.(msg.clips); break;   // the mood's background already up when this window opens
 
     case 'clear-layer':
       // Each layer clears alone. The verse coming down leaves the slide layer beneath it showing (and the slide
@@ -589,17 +582,7 @@ function handleServerMessage(msg) {
         window.KairoService?.clearLive?.();
       }
       if (msg.layer === 'media' || msg.layer === 'all') { clearMediaPreview(); window.KairoService?.onMediaLive?.(null); }
-      if (msg.layer === 'timer' || msg.layer === 'all') window.KairoService?.onTimerSlide?.({ clear: true });
-      break;
-
-    // Same broadcast display.html's real output listens for (see its own
-    // comment) — keeps this window's own outputAnimation/outputAnimationSpeed
-    // (used by renderPreviewScreen, the sidebar Live Preview panel) in sync
-    // live, the same way the picker's own POST already updates the real
-    // output immediately, no reload.
-    case 'output-transition':
-      if (msg.animation) outputAnimation = msg.animation;
-      if (typeof msg.speed === 'number' && msg.speed > 0) outputAnimationSpeed = msg.speed;
+      if (msg.layer === 'all') window.KairoShow?.clipsCleared?.();
       break;
 
   }

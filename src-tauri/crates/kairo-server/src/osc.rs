@@ -28,6 +28,8 @@ pub const ACTIONS: &[&str] = &[
     "segment-next",
     "range-next",
     "range-end",
+    "range-prev",
+    // The old name of range-prev: remotes and macros saved with it still work.
     "output-back",
     "clear-bible",
     "clear-slide",

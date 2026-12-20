@@ -37,6 +37,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/media/bin/{name}/rename", post(bin_rename))
         .route("/api/media/bin/file/{name}", get(bin_file))
         .route("/api/media/folders", get(folders).post(add_folder))
+        .route("/api/media/built-in", get(built_in))
         .route("/api/media/folders/{id}", delete(remove_folder))
         .route("/api/media/folders/{id}/items", get(folder_items))
         .route("/api/media/folders/{id}/upload", post(folder_upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
@@ -128,15 +129,10 @@ fn media_path(app: &Shared, url: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-/// `{ url }` in → `{ path, ffmpeg }`: the file behind a media address the
-/// display plays, and this copy's ffmpeg — for the app to play a moving
-/// background itself under an NDI / Syphon / DeckLink output (src-tauri
-/// video_bg.rs). Media, converted copies and ProPresenter assets only.
-async fn resolve_media(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
-    let b = body_or_empty(b);
-    let url = b["url"].as_str().unwrap_or("");
+/// The file behind an address a screen plays: media, a converted copy of one, or a ProPresenter asset.
+fn played_path(app: &Shared, url: &str) -> Option<std::path::PathBuf> {
     let path = url.split(['?', '#']).next().unwrap_or("");
-    let file = if let Some(f) = path.strip_prefix("/api/media/prepared/") {
+    if let Some(f) = path.strip_prefix("/api/media/prepared/") {
         let key = f.strip_suffix(".mp4").or_else(|| f.strip_suffix(".webm")).unwrap_or("");
         if key.is_empty() || !key.bytes().all(|c| c.is_ascii_hexdigit()) { None } else { app.video.prepared(key).map(|(p, _)| p) }
     } else if let Some(f) = path.strip_prefix("/api/pp-assets/") {
@@ -144,8 +140,17 @@ async fn resolve_media(State(app): State<Shared>, b: Option<Json<Value>>) -> Res
         let p = crate::propresenter::Assets::new(&app.cfg.app_data_dir).dir().join(f);
         (ok && p.is_file()).then_some(p)
     } else {
-        media_path(&app, path)
-    };
+        media_path(app, path)
+    }
+}
+
+/// `{ url }` in → `{ path, ffmpeg }`: the file behind a media address the
+/// display plays, and this copy's ffmpeg — for the app to play a moving
+/// background itself under an NDI / Syphon / DeckLink output (src-tauri
+/// video_bg.rs). Media, converted copies and ProPresenter assets only.
+async fn resolve_media(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
+    let b = body_or_empty(b);
+    let file = played_path(&app, b["url"].as_str().unwrap_or(""));
     match (file, app.video.ffmpeg_path()) {
         (Some(p), Some(ff)) => Json(json!({ "path": p, "ffmpeg": ff })).into_response(),
         (None, _) => not_found("No such file"),
@@ -157,17 +162,23 @@ async fn resolve_media(State(app): State<Shared>, b: Option<Json<Value>>) -> Res
 /// view plays as it is comes back `native`; with `force` (it failed to play) or
 /// for a container it can't read, it's converted once and `ready` carries the
 /// address of the converted copy.
+/// With `for`, a lighter copy of a video bigger than it is shown: `"preview"`, or a screen's longest side in pixels.
 async fn prepare_video(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let url = b["url"].as_str().unwrap_or("").to_string();
     let force = b["force"].as_bool().unwrap_or(false);
-    let Some(path) = media_path(&app, &url) else { return not_found("No such file") };
+    let copy = match &b["for"] {
+        Value::String(s) if s == "preview" => Some(crate::video::Copy::Preview),
+        v => v.as_u64().map(|px| crate::video::Copy::for_screen(px.min(16384) as u32)),
+    };
+    let found = if copy.is_some() { played_path(&app, &url) } else { media_path(&app, &url) };
+    let Some(path) = found else { return not_found("No such file") };
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
-    if !force && !crate::video::needs_conversion(&name) {
+    if copy.is_none() && !force && !crate::video::needs_conversion(&name) {
         return Json(json!({ "state": "native" })).into_response();
     }
     let v = app.video.clone();
-    let out = tokio::task::spawn_blocking(move || v.start(path)).await.unwrap_or_else(|_| json!({ "state": "failed" }));
+    let out = tokio::task::spawn_blocking(move || v.start(path, copy.unwrap_or(crate::video::Copy::Play))).await.unwrap_or_else(|_| json!({ "state": "failed" }));
     Json(out).into_response()
 }
 
@@ -297,6 +308,12 @@ async fn reorder_segments(State(app): State<Shared>, b: Option<Json<Value>>) -> 
     let ids = body_or_empty(b)["orderedIds"].as_array().cloned().unwrap_or_default();
     Json(json!({ "ok": true, "segments": app.segments.reorder(&ids) }))
 }
+/// What a moment says about the lights' colours, from the saved grid: None leaves them (it sets neither colours nor a look).
+fn moment_colors(grid: &Value, id: &str) -> Option<Option<[[u8; 3]; 2]>> {
+    let c = grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?;
+    let colors = crate::lighting::colors_of(c);
+    (colors.is_some() || c["light"].as_str().is_some_and(|l| !l.is_empty())).then_some(colors)
+}
 /// The lights look a Show-grid moment calls, from the saved grid.
 fn moment_light(grid: &Value, id: &str) -> Option<String> {
     grid["columns"].as_array()?.iter().find(|c| c["id"] == id)?["light"].as_str().filter(|l| !l.is_empty()).map(str::to_string)
@@ -344,8 +361,12 @@ async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Opt
         let text = |k: &str| seg.as_ref().and_then(|s| s[k].as_str()).filter(|v| !v.is_empty()).map(str::to_string);
         let mut look = text("light");
         if let Some(moment) = text("column") {
+            let grid = app.settings.get("clipGrid").await.unwrap_or(Value::Null);
             if look.is_none() {
-                look = app.settings.get("clipGrid").await.and_then(|g| moment_light(&g, &moment));
+                look = moment_light(&grid, &moment);
+            }
+            if let Some(Err(e)) = moment_colors(&grid, &moment).map(|c| crate::lighting::mood_colors(&app, c)) {
+                eprintln!("[Lighting] The mood's colours didn't reach the lights: {e}");
             }
             app.hub.broadcast(json!({ "type": "column-call", "id": moment }));
             send_moment_midi(&app, &moment).await;
@@ -534,6 +555,10 @@ async fn audio_file(State(app): State<Shared>, Path(name): Path<String>, req: Re
 async fn folders(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "ok": true, "folders": app.media.folders() }))
 }
+async fn built_in(State(app): State<Shared>) -> Json<Value> {
+    let m = app.media.clone();
+    Json(json!({ "ok": true, "items": tokio::task::spawn_blocking(move || m.built_in()).await.unwrap_or_default() }))
+}
 async fn add_folder(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
     let name = b["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
@@ -597,6 +622,23 @@ mod moment_tests {
         assert_eq!(moment_light(&grid, "c"), None);
         assert_eq!(moment_light(&grid, "zzz"), None);
         assert_eq!(moment_light(&json!({}), "a"), None);
+    }
+
+    #[test]
+    fn a_moment_with_colours_or_lights_sets_the_lights_mood_colours_and_any_other_leaves_them() {
+        use super::moment_colors;
+        let grid = json!({ "columns": [
+            { "id": "a", "colors": { "main": "#102080", "second": "#c04040", "light": "#ffffff" }, "lightsTake": true },
+            { "id": "e", "colors": { "main": "#102080", "second": "#c04040", "light": "#ffffff" } },
+            { "id": "b", "colors": null, "light": "mood-worship" },
+            { "id": "c", "colors": null, "light": null },
+            { "id": "d", "colors": { "main": "blue", "second": "#c04040" } },
+        ] });
+        assert_eq!(moment_colors(&grid, "a"), Some(Some([[0x10, 0x20, 0x80], [0xc0, 0x40, 0x40]])));
+        assert_eq!(moment_colors(&grid, "b"), Some(None), "a light look with no colours clears the last mood's");
+        assert_eq!(moment_colors(&grid, "c"), None);
+        assert_eq!(moment_colors(&grid, "d"), None, "a colour that isn't one is never sent");
+        assert_eq!(moment_colors(&grid, "e"), None, "the lights take a mood's colours only when it says so");
     }
 
     #[test]

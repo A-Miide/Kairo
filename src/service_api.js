@@ -176,9 +176,9 @@ async function openFound(r, { send = false, auto = false } = {}) {
 window.KairoService = {
   segmentDefaultLook,
   get service() { return service; },
-  openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
+  openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
   effectiveTranslateTo, awaitTranslatedText,
-  paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
+  refreshSlideFit, slidesTooSmallIn, sampleSlide, paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
   showMediaLibrary, onMediaStatus, onMediaFolderChanged, setMediaTransportVisible, onMediaLive,
   // The cloud folder copied a picture or video into the Media Bin (app_integrations.js).
   onMediaAdded: () => { if (!activeMediaFolderId) renderMediaGrid(); refreshMediaBinIfVisible(); },
@@ -189,10 +189,10 @@ window.KairoService = {
   startTimer: async (seg) => { const r = await startSegmentNow(seg); if (!r.ok) flashCardError(seg, r.error || 'Could not start'); return r.ok; },
   showTimerLibrary, refreshTimerView, onTimerAction, onClockAction, getTimerItem, updateSegmentParams, saveTimerScenes, saveScenePace,
   onTranscript, onEngineSlideFollow, onSectionCall, onMidiMap, onSongHeard, syncSongsToEngine, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
-  planStart, planNext, planExtend, loadSegments, getSegments: () => segmentList, refreshTimerGrid: () => { try { renderTimerGrid(); } catch (err) { debugLog('render-failed', { where: 'timer-grid', msg: String((err && err.message) || err).slice(0, 200) }); } },
+  planStart, planNext, planShow, planExtend, loadSegments, getSegments: () => segmentList, refreshTimerGrid: () => { try { renderTimerGrid(); } catch (err) { debugLog('render-failed', { where: 'timer-grid', msg: String((err && err.message) || err).slice(0, 200) }); } },
   noteBibleVerse, onLayerState,
-  themeLookFor, deckLevelLook, keepThemeVersion, themeUsage, updateToCurrentTheme,
-  resendLiveForThemeEdit, resendLiveForSlideStyleEdit, onTimerSlide, refreshThumbnails, clearLive,
+  themeLookFor, deckLevelLook, keepThemeVersion, themeUsage, themeIdsOf, updateToCurrentTheme,
+  resendLiveForThemeEdit, resendLiveForSlideStyleEdit, slideIsOnScreen, holdLiveSlideEdit, refreshThumbnails, clearLive,
   // Lets Full-scale edit's canvas (app.js's beginInlineTextEdit) double-
   // click-edit a verse-bound layer's actual words — a song lyric or a
   // plain slide's own text — the same write-back the Flow view's
@@ -203,7 +203,7 @@ window.KairoService = {
   // these instead of touching selectedSlideIndices directly cross-file.
   isSlideSelected, handleSlideRowClick, clearSlideSelection,
   canDuplicateSlide, anySlidesDuplicable, duplicateSlide, copySlides, pasteSlides,
-  selectAllSlidesFor, bulkDeleteSlides,
+  selectAllSlidesFor, bulkDeleteSlides, confirmDeletePopover, addSlide,
   get slideClipboard() { return slideClipboard; },
   get selectedSlideIndices() { return selectedSlideIndices; },
   // File > Import's chooser (initNativeMenuBridge, app.js) reaches into
@@ -211,13 +211,13 @@ window.KairoService = {
   // already use, rather than a second implementation of clipboard import.
   quickImportClipboard,
   advanceLiveSlide,
-  paintSlideThumb, markClipped, slideCard, buildMediaBinCard, loadMediaBinItems: fetchAllMediaItemsForBin,
+  paintSlideThumb, paintNearView, markClipped, slideCard, buildMediaBinCard, loadMediaBinItems: fetchAllMediaItemsForBin,
   quickImportFile,
   importKairoDeck,
   // The cloud folder's import (app_integrations.js): the import step, told when the operator adds it.
   beginImportResult: async (d, title, opts) => beginImportResult(await rehydrateMedia(d), title, opts),
   // …and several at once, straight into a playlist chosen there ({ playlistId } or { newPlaylistName }).
-  playlistList: () => playlists.filter(p => !p.hidden).map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
+  playlistList: () => playlists.map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
   get activePlaylistId() { return activePlaylistId; },
   playlistForChoice,
   addImportResult: async (d, title, target) => addImportResult(await rehydrateMedia(d), title, target),

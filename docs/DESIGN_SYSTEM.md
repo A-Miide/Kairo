@@ -10,6 +10,7 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
 - **Brand** `--brand` (#F5421A): primary buttons, live/on-air state, section headings. The only colour in the interface.
 - **Green** `--green`: done, connected, ready. **Red** `--red`: errors and delete only.
 - Selected state is neutral: `--selected`, `--selected-solid`, `--selected-border`. Never brand for "selected".
+  A chosen row, in a panel or a menu, is the soft `--selected-dim` tint and bold; Settings alone keeps its brand highlight.
 - No yellow, amber, blue or extra badge colours; no tinted note boxes. Notices are white (`--notice`).
 
 ## Type, space, shape
@@ -32,11 +33,23 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
 - **Workspaces** (Lights, Screens) use the Lights shell `ls-*`: left list column, centre stage, right properties (`ls-props`),
   `ls-title` headings, `ls-look` list rows, `ls-live` for on-air.
 
-- **Inspector panels** (the right column in Screens, Theme Studio): collapsible sections with `ts-props-section`, labelled rows
+- **Inspector panels** (the right column in Screens, Lights, Theme Studio, the mood editor): collapsible sections with `ts-props-section`, labelled rows
   `ts-prop-row`, fields `ts-field`, selects `ts-select`, small buttons `ts-field-btn`. No bare caps headings.
+  A field's name sits outside its box. Fields are 30 px high with a 6 px radius. Numbers use `numBox` (drag or type, unit inside);
+  values that belong together have a link button. Lists of options are ticks. Hints go inside their section.
+- **Round switch** `ss-tabs`: views of one workspace, centred in the bar on top. Lights puts undo and redo on its left; Screens uses ⌘Z / ⇧⌘Z only.
+- **Live** is one badge everywhere: `.svc-live-tag`. In a row, set it `position: static`.
+- **Undo** `KairoUndoSteps.track` with `KairoUI.undoButtons` and `KairoUI.undoKeys`. Something going live is never an undo step.
+- **Right-click** uses the app's `openContextMenu`.
+- **Escape** closes the dialog on top, as its Cancel does, and **Enter** keeps what was typed in a properties field: one guard each in
+  `ui_kit.js`. A new dialog in index.html is added to `DIALOG_CANCEL` there.
+- **A workspace with nothing in it yet** shows one line and a primary button in the middle, nothing else.
+- **Video in a preview** goes through `KairoVideoCopies.preview(video, src)`, never straight to the file.
+  A thumbnail is a still: `KairoVideoCopies.still(src)`, a small picture, not a `<video>`.
+- The colour wheel and quick colours in Lights stay as they are (owner); everywhere else uses the app's colour picker.
 - **Layer colours**: a layer is always drawn in its `ROUTE_COLORS` colour (output_routing.js), the colours of the home screen's
   Clear buttons. A filled box = that layer is on. Use them for layer boxes and chips, not for anything else.
-- **Looks** (Screens → Look button): a window of look cards, one per look: name, layer chips, optional theme, then a sketch and a
+- **Looks** (the Director's Looks window, `video_looks.js`; Room → Screens shows the same list as its row of looks): a window of look cards, one per look: name, layer chips, optional theme, then a sketch and a
   choice for each screen. A look decides which layers show; its optional theme overrides the screens' own while it is live, and
   clears when it has none. While the cues are the looks, the window is read-only.
 
@@ -44,6 +57,8 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
 - Everything needing input on a screen sits in one titled group; no box inside a box inside a box.
 - Primary button top right of its section; a label sits close to its field.
 - Short words: one label, a tooltip for more, no help paragraphs. Sentence case.
+- Settings has no Save or Cancel: every setting saves the moment it changes and says "Saved" beside itself (`settings_saved.js`); × , Escape and a click outside close it.
+- A setting has one home (`settings_logic.js` HOMES). Anywhere else shows its value and a "Change" link: `KairoSettingsHome.homeLine(kind, value)`.
 - Thumbnails of slides and media are 16:9. Things that matter (screens, the stage) get the space.
 - Match a reference 1:1 when one is given: measure it, do not eyeball.
 - Never name other products in the interface.

@@ -44,6 +44,7 @@ jobs:
           path: |
             databases/bibles/model
             databases/bibles/reranker_model
+            databases/bibles/sam
             databases/bibles/verse_index.bge-small.kvx
           # Only what changes the data: the Bible text, the builder (which
           # pins the models and the prebuilt index by checksum) and the
@@ -97,6 +98,7 @@ jobs:
           path: |
             databases/bibles/model
             databases/bibles/reranker_model
+            databases/bibles/sam
             databases/bibles/verse_index.bge-small.kvx
           retention-days: 3
 

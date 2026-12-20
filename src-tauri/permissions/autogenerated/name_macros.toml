@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-name-macros"
+description = "Enables the name_macros command without any pre-configured scope."
+commands.allow = ["name_macros"]
+
+[[permission]]
+identifier = "deny-name-macros"
+description = "Denies the name_macros command without any pre-configured scope."
+commands.deny = ["name_macros"]

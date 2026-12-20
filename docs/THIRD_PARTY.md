@@ -55,7 +55,7 @@ redistributable from NDI (`https://ndi.link/NDIRedistV6Apple`,
 - **Linux:** NDI publishes no runtime download; the user installs NDI.
 
 The sender (`src-tauri/src/ndi.rs`) loads Kairo's fetched copy first, then any
-installed NDI runtime. Help → About & credits carries NDI's trademark notice.
+installed NDI runtime. Settings → About carries NDI's trademark notice.
 Because NDI is fetched from NDI rather than shipped, Kairo's own licence
 (open source or not) is unaffected.
 
@@ -78,6 +78,8 @@ checksum (`src-tauri/crates/kairo-eval/src/bin/bundle-data.rs`):
 - **ms-marco-MiniLM-L-6-v2** (Apache 2.0), as the int8 ONNX export
   [`Xenova/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2)
   — the cross-encoder that rereads the shortlist.
+- **MobileSAM** by Chaoning Zhang et al. (Apache 2.0), built on Segment Anything by Meta (Apache 2.0), as the ONNX
+  export [`Acly/MobileSAM`](https://huggingface.co/Acly/MobileSAM) (MIT) — object selection in Screens → Photo setup.
 
 Downloaded on demand for services in other languages (not bundled), from Kairo's
 `meaning-pack` release; it replaces the English meaning model for those services:

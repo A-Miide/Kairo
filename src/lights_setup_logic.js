@@ -16,8 +16,8 @@
   // What a light shows for the look that is up: its colour and how bright, or nothing when it is out
   // (not in the look, blackout, or no look yet). A slow fade shows its first colour.
   // `gains` (optional) is what physical faders have set: { lights: {id: percent}, scenes: {id: percent} }.
-  // `live` (optional) is what the room is doing now: { follow: '#rrggbb' } is the screen's colour, taken by
-  // the lights in the groups set to follow it.
+  // `live` (optional) is what the room is doing now: { follow: '#rrggbb', moodColors: [main, second] }, the colours
+  // taken by the lights in the groups set to them.
   function preview(cfg, sceneId, fixtureId, blackout, gains, live) {
     const out = { on: false, color: '#ffffff', level: 0 };
     if (blackout || !sceneId) return out;
@@ -27,10 +27,13 @@
     const g = gains || {};
     const part = (m, id) => (m && Number.isFinite(m[id]) ? m[id] / 100 : 1);
     const level = Math.max(0, Math.min(100, lv.level)) * part(g.lights, fixtureId) * part(g.scenes, sceneId);
-    let color = lv.color || '#ffffff';
     const fx = cfg.fixtures.find(f => f.id === fixtureId);
-    if (live && live.follow && fx && followsGroup(cfg, fx.group)) color = live.follow;
-    return { on: level > 0, color, level };
+    return { on: level > 0, color: (fx && takenColor(cfg, fx, live)) || lv.color || '#ffffff', level };
+  }
+  // The colour a light takes now in place of its look's (the mood's, or the slide's), or null when it keeps its own.
+  function takenColor(cfg, fixture, live) {
+    const from = colorFrom(cfg, fixture.group), mood = (live && live.moodColors) || [];
+    return (from === 'screen' ? live && live.follow : from === 'main' ? mood[0] : from === 'second' ? mood[1] : null) || null;
   }
 
   // The light groups there are, in the order they first appear; the unnamed one is '' and shows as "Lights".
@@ -39,12 +42,23 @@
     for (const f of cfg.fixtures) { const g = (f.group || '').trim(); if (!seen.includes(g)) seen.push(g); }
     return seen.map(g => ({ id: g, label: g || 'Lights' }));
   }
-  const followsGroup = (cfg, group) => ((cfg.follow || {}).groups || []).includes((group || '').trim());
-  // Turns one group's "follow the screen" on or off, returning the new list (the others untouched).
-  function toggleGroup(list, group, on) {
-    const rest = (list || []).filter(g => g !== group);
-    return on ? [...rest, group] : rest;
+  // Where a group's colour comes from: '' its look, 'screen' the slide on screen, 'main' or 'second' the mood's colours.
+  const COLOR_LISTS = { screen: 'groups', main: 'main', second: 'second' };
+  function colorFrom(cfg, group) {
+    const f = cfg.follow || {}, g = (group || '').trim();
+    return ['second', 'main', 'screen'].find(k => (f[COLOR_LISTS[k]] || []).includes(g)) || '';
   }
+  // The `follow` setting with one group's colour taken from somewhere else (the other groups untouched).
+  function withColorFrom(follow, group, from) {
+    return Object.fromEntries(Object.entries(COLOR_LISTS).map(([k, list]) => {
+      const rest = ((follow || {})[list] || []).filter(g => g !== group);
+      return [list, k === from ? [...rest, group] : rest];
+    }));
+  }
+  const groupsInColor = (cfg) => groupsOf(cfg).filter(g => colorFrom(cfg, g.id)).length;
+  // Whether any light group takes the mood's colours, and the `follow` setting with every group taking its main colour.
+  const followsMood = (cfg) => groupsOf(cfg).some(g => ['main', 'second'].includes(colorFrom(cfg, g.id)));
+  const allFollowMood = (cfg) => groupsOf(cfg).reduce((f, g) => withColorFrom(f, g.id, 'main'), cfg.follow);
 
   // The fader (a control change) set to a light or look, if there is one.
   const faderFor = (cfg, kind, id) => (cfg.faders || []).find(f => f.target.kind === kind && f.target.id === id) || null;
@@ -113,7 +127,7 @@
 
   // What a scan found, in a line or two. `boxes` is the server's answer.
   function scanWords(boxes) {
-    if (!boxes.length) return { tone: 'none', text: 'No lighting boxes answered. Add your lights by hand below.' };
+    if (!boxes.length) return { tone: 'none', text: 'No lights found on the network. Add your lights by hand below.' };
     const names = boxes.map(b => b.name || b.ip);
     const lights = boxes.reduce((n, b) => n + b.lights.length, 0);
     const listing = boxes.some(b => b.lists_lights);
@@ -175,7 +189,21 @@
     return 'Stopped';
   }
 
-  const api = { groupsOf, followsGroup, toggleGroup, newChase, chaseWords, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, MOOD_IDS, placed, unplaced, hasMoods, preview, placeFromPoint, lineUp, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
+  // ── Sending ──
+  // Another linked PC sends the lights (`away`), and a desk or a program in charge has its own switch, so only Kairo's own
+  // control is asked about and nudged.
+  const sendsItself = (cfg, away) => !away && (cfg.control || 'kairo') === 'kairo';
+  // The Add lights panel asks "Start sending to the lights?" while it is the one that began with no lights, there are
+  // some now, and sending is off. Later visits don't ask again: the status dot and the bar say it instead.
+  const asksToSend = (cfg, startedEmpty, away) => !!startedEmpty && cfg.fixtures.length > 0 && !cfg.enabled && sendsItself(cfg, away);
+  // Sending is off while looks exist. `handedBack` is a deliberate Hand back to desk, which is not a problem to flag.
+  const notSending = (cfg, away, handedBack) => cfg.scenes.length > 0 && !cfg.enabled && !away && !handedBack;
+  // Hand back to desk: only while Kairo is sending, and a desk or console is connected (a MIDI input is found).
+  const showHandBack = (cfg, midiInputs, away) => sendsItself(cfg, away) && !!cfg.enabled && (midiInputs || []).length > 0;
+  // Lights → Controls links to the MIDI settings only once MIDI is in use: an input chosen, markers or notes on, or faders learned.
+  const midiSetUp = (settings, cfg) => !!(settings.midiSource || settings.midiSectionsEnabled || settings.midiMapEnabled || (cfg.faders || []).length);
+
+  const api = { asksToSend, notSending, showHandBack, midiSetUp, groupsOf, takenColor, colorFrom, withColorFrom, groupsInColor, followsMood, allFollowMood, newChase, chaseWords, faderFor, faderLabel, libraryWords, importPlan, batches, modeLabel, MOOD_IDS, placed, unplaced, hasMoods, preview, placeFromPoint, lineUp, VIEWS, VIEW_LABEL, VIEW_EDGES, heightOf, canMoveIn, project, unproject, nudgeIn, placeIn, floorCorners, dropLine, scanWords, boxUniverse, foundName, isAdded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLightsSetupLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

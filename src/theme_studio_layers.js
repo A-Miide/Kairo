@@ -19,7 +19,17 @@ function deleteLayer(layer) {
   if (!layer) return;
   const isBg = layer.type === 'background' && !layer.pos;
   const isCustom = isItemCustomLayer(layer);
-  if (isBg || (tsMode === 'item' && !isCustom)) return;
+  if (isBg) return;
+  // A theme's layer can't leave the theme from one slide: Delete hides it on this slide only.
+  if (tsMode === 'item' && !isCustom) {
+    if (layer.visible === false) return;
+    layer.visible = false;
+    if (activeLayer?.id === layer.id) activeLayer = null;
+    renderLayersList(); renderPreview(); renderProps();
+    tsSave();
+    toast('Removed from this slide. Its eye in Layers brings it back.', 'success');
+    return;
+  }
   const wasActive = activeLayer?.id === layer.id;
   const idx = activeLook.layers.findIndex(l => l.id === layer.id);
   activeLook.layers = activeLook.layers.filter(l => l.id !== layer.id);
@@ -40,10 +50,10 @@ function deleteLayer(layer) {
 
 // The selected layer's blend mode and opacity, above the layer list — where
 // design editors keep them: Blend (the usual modes, in their
-// groups), then Opacity (a draggable name, a slider and the exact %). The
+// groups), then Opacity (a draggable name and the exact %). The
 // canvas has nothing under it to blend with, so it shows Opacity alone.
-// Rebuilt only when the selection changes, so a drag on its own slider or
-// name is never torn down mid-drag; otherwise its values just follow.
+// Rebuilt only when the selection changes, so typing in it is
+// never torn down midway; otherwise its values just follow.
 function renderLayerAppearance() {
   const host = document.getElementById('ts-layer-appearance');
   if (!host) return;
@@ -68,14 +78,10 @@ function renderLayerAppearance() {
     sel.addEventListener('change', () => { setLayerBlend(layer, sel.value); });
     host.appendChild(prop('Blend', sel));
   }
-  const slider = document.createElement('input');
-  slider.type = 'range'; slider.min = 0; slider.max = 100; slider.className = 'ts-prop-slider';
-  const field = numField('Opacity', Math.round(layer.opacity ?? 100), {
-    min: 0, max: 100, unit: '%', onChange: v => { layer.opacity = v ?? 100; slider.value = layer.opacity; up(); },
-  });
-  slider.value = Math.round(layer.opacity ?? 100);
-  slider.addEventListener('input', () => { layer.opacity = +slider.value; field.querySelector('input').value = slider.value; up(); });
-  host.appendChild(fieldRow([field, slider]));
+  const whole = layer.type === 'pp' ? 1 : 100;   // an imported layer keeps its opacity as 0 to 1
+  host.appendChild(fieldRow([numField('Opacity', Math.round((layer.opacity ?? whole) / whole * 100), {
+    min: 0, max: 100, unit: '%', onChange: v => { layer.opacity = (v ?? 100) / 100 * whole; up(); },
+  })]));
 }
 // Normal is no blend mode at all, so a layer without one stays as it was.
 function setLayerBlend(layer, mode) {
@@ -199,7 +205,7 @@ function renderLayersList() {
     const lockBtn = document.createElement('button');
     lockBtn.type = 'button';
     lockBtn.className = 'ts-layer-lock' + (layer.locked ? ' is-on' : '');
-    lockBtn.title = layer.locked ? 'Unlock (⇧⌘L)' : 'Lock: the canvas leaves it alone (⇧⌘L)';
+    lockBtn.title = window.KairoShortcuts.platformText(layer.locked ? 'Unlock (⇧⌘L)' : 'Lock: the canvas leaves it alone (⇧⌘L)', window.KairoShortcuts.isMac());
     lockBtn.setAttribute('aria-label', `${layer.locked ? 'Unlock' : 'Lock'} ${layer.name || 'layer'}`);
     lockBtn.setAttribute('aria-pressed', String(!!layer.locked));
     lockBtn.innerHTML = layer.locked ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
@@ -262,29 +268,35 @@ function renderLayersList() {
       renderProps();
       renderPreview();
     });
-    // Right-click menu for the same Select All/Copy/Paste shortcut already
-    // wired above — discoverability for an operator who's never found
-    // Cmd/Ctrl+A/C/V. Same item-mode restriction: a pasted layer has no
-    // counterpart on the base theme to diff into item.slideStyles.
-    row.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      const lockItem = isBg ? [] : [{ label: layer.locked ? 'Unlock' : 'Lock', onClick: () => setLayersLocked([layer], !layer.locked) }];
-      if (tsMode === 'item') { if (lockItem.length) window.KairoService.openContextMenu(e.clientX, e.clientY, [lockItem]); return; }
-      const sections = [lockItem, [
-        { label: 'Select All', onClick: selectAllLayers },
-        { label: 'Copy', onClick: () => { activeLayer = layer; copyLayers(); } },
-      ]];
-      if (layerClipboard.length) sections[1].push({ label: 'Paste', onClick: pasteLayers });
-      if (!isBg) {
-        sections.push([{ label: 'Copy style', onClick: () => copyStyle(layer) }]);
-        if (styleClipboard && styleClipboard.type === layer.type) sections[sections.length - 1].push({ label: 'Paste style', onClick: () => { activeLayer = layer; pasteStyle(layer); } });
-      }
-      window.KairoService.openContextMenu(e.clientX, e.clientY, sections.filter(s => s.length));
-    });
+    row.addEventListener('contextmenu', (e) => { e.preventDefault(); tsOpenLayerMenu(layer, e.clientX, e.clientY); });
 
     el.appendChild(row);
   });
   tsMarkOverflowRows();
+}
+
+// The right-click menu for a layer, from its row or from the canvas: the same actions as the keys.
+function tsOpenLayerMenu(layer, x, y) {
+  const isBg = layer === baseBgLayer();
+  const many = multiSelectedLayerIds.size > 1 && multiSelectedLayerIds.has(layer.id);
+  const pick = () => { if (!many) { activeLayer = layer; multiSelectedLayerIds.clear(); } };
+  const edit = [{ label: 'Select All', onClick: selectAllLayers }];
+  if (!isBg) edit.push({ label: 'Copy', onClick: () => { pick(); copyLayers(); } });
+  if (layerClipboard.length) edit.push({ label: 'Paste', onClick: pasteLayers });
+  const sections = [edit];
+  if (!isBg) {
+    edit.push({ label: 'Duplicate', onClick: () => { pick(); duplicateLayers(); } });
+    edit.push({ label: 'Delete', danger: true, disabled: layer.locked, onClick: () => {
+      const ids = many ? [...multiSelectedLayerIds] : [layer.id];
+      multiSelectedLayerIds.clear();
+      ids.map(id => activeLook.layers.find(l => l.id === id)).filter(l => l && !l.locked).forEach(deleteLayer);
+    } });
+    const style = [{ label: 'Copy style', onClick: () => copyStyle(layer) }];
+    if (styleClipboard && styleClipboard.type === layer.type) style.push({ label: 'Paste style', onClick: () => { activeLayer = layer; pasteStyle(layer); } });
+    sections.push(style, [{ label: layer.locked ? 'Unlock' : 'Lock', onClick: () => setLayersLocked([layer], !layer.locked) }]);
+  }
+  if (!many && layer.type === 'image' && !layer.qr && !layer.locked) sections.unshift([{ label: 'Crop', onClick: () => tsCrop.open(layer) }]);
+  window.KairoService.openContextMenu(x, y, sections);
 }
 
 let tsDragLayerId = null;

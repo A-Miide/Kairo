@@ -27,6 +27,7 @@ pub(crate) fn router() -> Router<Shared> {
         .route("/api/link/peers/{id}", put(set_switch).delete(unlink))
         .route("/api/link/push", post(push))
         .route("/api/link/owner", put(set_owner))
+        .route("/api/link/missed", post(missed))
 }
 
 fn ok() -> Response {
@@ -96,6 +97,9 @@ async fn make_director(State(app): State<Shared>, Json(b): Json<Value>) -> Respo
 async fn step_down(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
     if b["confirm"] != true {
         return bad_request("Confirm that this PC stops being the director.");
+    }
+    if let Some(p) = app.link.owner("lights") {
+        super::live::before_unlink(&app, &p).await;
     }
     app.link.step_down();
     ok()
@@ -179,6 +183,7 @@ async fn set_switch(State(app): State<Shared>, Path(id): Path<String>, Json(b): 
 }
 
 async fn unlink(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    super::live::before_unlink(&app, &id).await;
     // The other PC is told, so its side goes too; if it is offline it can no longer connect and can be unlinked there.
     app.link.send(&id, "unlink", Value::Null);
     match app.link.forget_peer(&id) {
@@ -194,11 +199,20 @@ async fn push(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
     }
 }
 
-/// On a director: `{area, peer}` gives a live area to a worker; `peer` null takes it back.
+/// On a director: `{area, peer}` gives a live area to a worker; `peer` null takes it back (Take over, when that PC is away).
 async fn set_owner(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
-    match app.link.set_owner(b["area"].as_str().unwrap_or(""), b["peer"].as_str()) {
+    match super::live::hand(&app, b["area"].as_str().unwrap_or(""), b["peer"].as_str()).await {
+        // The looks and the order of service go along: the page says so.
+        Ok(()) if b["peer"].as_str().is_some_and(|p| !app.link.old_kairo(p)) => Json(json!({ "ok": true, "looksGo": true })).into_response(),
         Ok(()) => ok(),
         Err(e) => bad_request(e),
     }
 }
 
+/// On a director: `{send: true}` sends the cues that didn't arrive again, `{send: false}` leaves them.
+async fn missed(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
+    match app.link.settle_missed(b["send"] == true) {
+        Ok(()) => ok(),
+        Err(e) => error(axum::http::StatusCode::CONFLICT, "not_connected", e),
+    }
+}

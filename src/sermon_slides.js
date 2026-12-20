@@ -707,6 +707,12 @@
     } catch { return null; }
   }
   const readText = (text) => { const paras = textParagraphs(text); return withEverything(outlineFrom(paras), paras); };
+  // Notes the operator chose to turn into slides (the Sermon slides from notes dialog): read whatever they look like,
+  // down to one slide per paragraph. Null only when there is no text at all.
+  const readNotes = (text) => { const paras = textParagraphs(text); return withEverything(outlineFrom(paras, { always: true }), paras); };
+
+  // The name a deck made from notes is given: the document's first header line.
+  const notesTitle = (outline) => String(((outline && outline.header) || [])[(outline && outline.titleIndex) || 0]?.text || '').trim();
 
   // ── words on a slide ────────────────────────────────────────────────────────────────────────────
   const STOP = new Set('the a an of to and as with from for that who which in on at is are was were be been had have has his her their our your my i we you they it this these those not only also but or so than then when while into by up out over all one every each whole even most there here just very really some what will would could should must can may through about after before because being does done him them its itself himself herself themselves us me'.split(' '));
@@ -1774,7 +1780,7 @@
   }
 
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, readNotes, notesTitle, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

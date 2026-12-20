@@ -41,6 +41,9 @@ pub struct Live {
     pub bible: Option<Value>,
     pub media: Option<Value>,
     pub timer: Option<Value>,
+    /// Clear Timer took the running countdown off the screens. It still counts, and Monitors still show it: its ticks say
+    /// `offScreen` until it is shown again or another starts (owner, 16 Dec 2026).
+    pub timer_off: bool,
     pub range_state: Option<Value>,
     pub monitor_message: String,
     /// Who the message is for: "monitors", "screens" or "all".
@@ -138,8 +141,11 @@ impl Hub {
     /// Tells every window, and remembers what's live. The change and the send happen under one
     /// lock (a broadcast send never waits), so two broadcasts reach the windows in the order the
     /// state changed: sent after the lock, a later one could overtake an earlier one.
-    pub fn broadcast(&self, data: Value) {
+    pub fn broadcast(&self, mut data: Value) {
         let mut l = crate::util::lock(&self.live);
+        if l.timer_off && data["actionId"] == "stage-timer" && data["payload"].is_object() {
+            data["payload"]["offScreen"] = json!(true);
+        }
         {
             let ty = data["type"].as_str().unwrap_or("");
             let viewer = data["target"] == "viewer";
@@ -160,7 +166,17 @@ impl Hub {
                 }
                 "range-active" => l.bible = Some(data.clone()),
                 "media" => l.media = Some(data.clone()),
-                "timer-slide" => l.timer = if data["clear"] == true { None } else { Some(data.clone()) },
+                // Repeat flipped on the video up now: a screen opened later gets it as it is.
+                "media-control" if data["action"] == "loop" => {
+                    if let Some(m) = l.media.as_mut() {
+                        m["loop"] = json!(data["value"] != false);
+                    }
+                }
+                "timer-slide" if data["clear"] == true => l.timer = None,
+                "timer-slide" => {
+                    l.timer = Some(data.clone());
+                    l.timer_off = false;
+                }
                 "range-state" => l.range_state = (data["remaining"].as_u64().unwrap_or(0) > 0).then(|| data.clone()),
                 "action" if data["actionId"] == "stage-timer" && data["payload"]["remainingMs"].as_f64().is_some_and(|ms| ms <= 0.0) => l.timer = None,
                 "clear-layer" => {
@@ -176,6 +192,7 @@ impl Hub {
                     }
                     if layer == "timer" || layer == "all" {
                         l.timer = None;
+                        l.timer_off = true;
                     }
                 }
                 "transcript" if data["isFinal"] == true && data["interpretation"] != true => {
@@ -208,6 +225,15 @@ impl Hub {
                 let _ = self.tx.send(now.to_string());
             }
         }
+    }
+
+    /// A countdown starts: it is for the screens, whatever was cleared before.
+    pub fn timer_started(&self) {
+        crate::util::lock(&self.live).timer_off = false;
+    }
+
+    pub fn timer_off(&self) -> bool {
+        crate::util::lock(&self.live).timer_off
     }
 
     /// Keeps one part of the per-output settings (layers, keying, fit, frames, monitors, modes) in the look-update a
@@ -428,6 +454,45 @@ mod layer_slot_tests {
         hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "all" }));
         let l = crate::util::lock(&hub.live);
         assert!(l.slide.is_none() && l.bible.is_none() && l.media.is_none());
+    }
+
+    #[test]
+    fn repeat_flipped_on_the_video_up_is_kept_for_screens_opened_later() {
+        let hub = Hub::new();
+        hub.broadcast(json!({ "type": "media", "target": "viewer", "src": "/v.mp4", "kind": "video", "loop": true }));
+        hub.broadcast(json!({ "type": "media-control", "target": "viewer", "action": "loop", "value": false }));
+        assert_eq!(crate::util::lock(&hub.live).media.as_ref().unwrap()["loop"], false);
+        hub.broadcast(json!({ "type": "media-control", "target": "viewer", "action": "loop", "value": true }));
+        assert_eq!(crate::util::lock(&hub.live).media.as_ref().unwrap()["loop"], true);
+    }
+
+    #[test]
+    fn a_cleared_timer_keeps_counting_and_says_it_is_off_the_screens() {
+        let hub = Hub::new();
+        let mut rx = hub.subscribe();
+        let mut tick = || {
+            hub.broadcast(json!({ "type": "action", "actionId": "stage-timer", "target": "viewer", "payload": { "remainingMs": 60_000 } }));
+            let mut last = Value::Null;
+            while let Ok(m) = rx.try_recv() {
+                let v: Value = serde_json::from_str(&m).unwrap();
+                if v["type"] == "action" {
+                    last = v;
+                }
+            }
+            last["payload"].clone()
+        };
+        assert_eq!(tick(), json!({ "remainingMs": 60_000 }));
+        hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "bible" }));
+        assert!(tick()["offScreen"].is_null(), "another layer's clear leaves it");
+        for layer in ["timer", "all"] {
+            hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": layer }));
+            assert_eq!(tick(), json!({ "remainingMs": 60_000, "offScreen": true }), "still counting after clearing {layer}");
+            hub.broadcast(json!({ "type": "timer-slide", "target": "viewer", "look": {} }));
+            assert!(tick()["offScreen"].is_null(), "shown again");
+        }
+        hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "timer" }));
+        hub.timer_started();
+        assert!(tick()["offScreen"].is_null(), "the next one is on screen");
     }
 
     #[test]

@@ -31,7 +31,7 @@ function renderMotionProps(panel, layer) {
   const blurb = document.createElement('div');
   blurb.className = 'ts-motion-blurb';
   blurb.textContent = kind.blurb;
-  panel.appendChild(section('style', 'Motion',
+  panel.appendChild(section('props', 'Motion',
     fieldRow([makeGroupedSelect([
       family('ambient', 'Moving backgrounds'),
       family('timer', 'Countdown'),
@@ -70,7 +70,7 @@ function renderMotionProps(panel, layer) {
     });
     colors.appendChild(add);
   }
-  if (kind.colors.max > 0) panel.appendChild(section('style', 'Colors', fieldRow([colors])));
+  if (kind.colors.max > 0) panel.appendChild(section('props', 'Colors', fieldRow([colors])));
 
   // The kind's own controls: each choice a dropdown with its name inside, on
   // its own line; numbers and switches as fields, two to a line.
@@ -87,7 +87,7 @@ function renderMotionProps(panel, layer) {
   // kinds scattered at random. (Opacity is in the Layers panel.)
   if (kind.shuffle) pair.push(fieldBtn('Shuffle', () => { g.seed = M.newSeed(); changed(); }, 'A new arrangement of the same elements'));
   flush();
-  panel.appendChild(section('style', kind.label, ...rows));
+  panel.appendChild(section('props', kind.label, ...rows));
 }
 
 // The shell the Design gallery opens in: a titled panel over
@@ -178,8 +178,12 @@ function canvasFillLayer() {
   return back;
 }
 function afterCanvasFill(bg) {
+  // A chosen background has to show: a see-through canvas (every new theme's) hides it. 'none', not a colour of its
+  // own: saving would move a canvas colour onto the Background, over the choice just made (splitCanvasFill).
+  const canvas = bg?.role === 'backdrop' && baseBgLayer();
+  if (canvas && canvas.fill === 'transparent') { canvas.fill = 'none'; delete canvas.fillBefore; }
   activeLayer = bg; multiSelectedLayerIds.clear();
-  activePropsTab = 'style';
+  activePropsTab = 'props';
   up(); renderLayersList(); renderProps(); renderThemeCanvasSizeSelect();
 }
 
@@ -269,6 +273,7 @@ const TEXT_REVEALS = [
   { label: 'Stacked', value: 'stacked', title: 'Lyrics as one block: every line sized to the same width, short lines big, even gaps' },
   { label: 'Stacked, two-tone', value: 'stacked-two-tone', title: 'The stacked look with its last part in the highlight colour' },
   { label: 'Slide in', value: 'slide-in', title: 'Lines come in from alternate sides and stop; at the next slide they carry on out as the new ones come in' },
+  { label: 'Fit lines', value: 'fit-rows', title: 'Your lines kept, one to a row, all one size: fits a strip, a wide screen, a square or a tall one' },
 ];
 function revealRows() {
   const anim = activeLook.textAnimation || 'none';
@@ -299,7 +304,7 @@ function renderPPProps(panel, layer) {
   const note = document.createElement('p');
   note.className = 'setting-hint';
   note.textContent = 'Imported from ProPresenter and drawn as it was designed. Move, resize and rotate it here.';
-  panel.appendChild(section('layer', 'Layer', prop('Name', nameInp), note));
+  panel.appendChild(section('layer', null, prop('Name', nameInp), note));
   renderLayoutProps(panel, layer);
 }
 
@@ -353,14 +358,14 @@ function renderTextProps(panel, layer) {
   // take the field away from under the cursor).
   nameInp.addEventListener('change', () => renderProps());
 
-  const customInp = document.createElement('input');
-  customInp.type = 'text'; customInp.className = 'ts-prop-input';
+  const customInp = document.createElement('textarea');
+  customInp.rows = 2; customInp.className = 'ts-prop-input';
   customInp.value = layer.customText || ''; customInp.placeholder = 'Type the text — or double-click it on the canvas';
   customInp.addEventListener('input', () => { layer.customText = customInp.value; up(); });
   const customRow = prop('Text', customInp);
   customRow.style.display = layer.binding === 'custom' ? '' : 'none';
 
-  panel.appendChild(section('layer', 'Layer', ...[
+  panel.appendChild(section('layer', null, ...[
     prop('Name', nameInp),
     tsMode !== 'item' && layer.binding === 'custom' && !(activeLook && activeLook.groupId === 'grp-monitor') && nameBindingPrompt(layer, (name) => {
       layer.name = name;
@@ -416,26 +421,40 @@ function renderTextProps(panel, layer) {
 
   renderLayoutProps(panel, layer);
 
-  // Type: the family on its own line, then weight and size, then line and
-  // letter spacing (exact numbers — 1.15, -0.5 — are what people reach for),
-  // then alignment with italic and case.
+  // Character: the font, its weight and size, line and letter spacing, case and italic. Paragraph: how the lines sit.
   const caseSel = makeSelect([
     { label: 'Aa  As typed', value: 'none' }, { label: 'AA  Uppercase', value: 'uppercase' }, { label: 'aa  Lowercase', value: 'lowercase' },
   ], layer.font.transform || 'none', v => { layer.font.transform = v; up(); });
   caseSel.title = 'Letter case';
-  const italic = iconToggle('I', layer.font.italic, 'Italic', v => { layer.font.italic = v; up(); }, { italic: true });
-  italic.classList.add('ts-row-icon');
-  panel.appendChild(section('style', 'Text',
-    fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); })]),
+  // Verses and lyrics change length, so they can shrink to their box. The switch says so; on one slide,
+  // typing a size switches it off.
+  const shrinks = layer.binding === 'verse' || layer.binding === 'verse_translated';
+  const shrinkRow = shrinks ? toggleField('Shrink to fit', layer.shrink !== false, v => { layer.shrink = v; up(); },
+    'Makes long text smaller so it stays inside its box') : null;
+  const shrunkNote = document.createElement('div');
+  shrunkNote.id = 'ts-shrunk-note';
+  shrunkNote.className = 'ts-shrunk-note';
+  shrunkNote.dataset.layerId = layer.id;
+  requestAnimationFrame(tsShowShrunkSize);
+  const italicTick = toggleField('Italic', layer.font.italic, v => { layer.font.italic = v; up(); });
+  panel.appendChild(section('props', 'Character',
+    fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
     fieldRow([
-      makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }),
-      numField('Size', layer.font.size, { min: 8, max: 300, unit: 'px', onChange: v => { layer.font.size = v ?? layer.font.size; up(); } }),
+      makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family),
+      numField('Size', layer.font.size, { min: 8, max: 300, unit: 'px', onChange: v => {
+        layer.font.size = v ?? layer.font.size;
+        if (tsMode === 'item' && shrinkRow) { layer.shrink = false; shrinkRow.querySelector('input').checked = false; }
+        up();
+      } }),
     ]),
     fieldRow([
       numField('Line', layer.font.lineHeight, { min: 0.5, max: 4, step: 0.05, title: 'Line spacing', onChange: v => { layer.font.lineHeight = parseFloat((v ?? 1.2).toFixed(2)); up(); } }),
       numField('Letter', layer.font.letterSpacing, { min: -5, max: 30, step: 0.5, unit: 'px', title: 'Letter spacing', onChange: v => { layer.font.letterSpacing = parseFloat((v ?? 0).toFixed(1)); up(); } }),
     ]),
-    fieldRow([makeAlignBtns(layer.align, v => { layer.align = v; up(); }), caseSel, italic]),
+    fieldRow([caseSel, italicTick])));
+  panel.appendChild(section('props', 'Paragraph',
+    fieldRow([makeAlignBtns(layer.align, v => { layer.align = v; up(); })], { cols: 2 }),
+    ...(shrinks ? [shrinkRow, shrunkNote] : []),
     // How the verse reveals — the theme's, so not in a slide's own editor.
     ...(tsMode !== 'item' && layer.binding === 'verse' ? revealRows() : [])));
 
@@ -483,39 +502,20 @@ function renderTextProps(panel, layer) {
       colorKids.push(hint);
     }
   }
-  panel.appendChild(section('style', 'Color', ...colorKids));
+  panel.appendChild(section('props', 'Appearance', ...colorKids));
 
-  // Effects — each an on/off row (its name and a switch), its settings
-  // always shown under it, on or off — every customization on screen, not
-  // only after a click finds it.
-  function effectSection(name, enabled, onToggle, detailChildren) {
-    const header = document.createElement('div');
-    header.className = 'ts-prop-row ts-effect-header';
-    const label = document.createElement('span');
-    label.className = 'ts-props-section-label'; label.style.margin = '0'; label.textContent = name;
-    const toggle = makeToggle(enabled, v => { onToggle(v); up(); });
-    header.appendChild(label); header.appendChild(toggle);
-    const details = document.createElement('div');
-    details.className = 'ts-effect-details';
-    detailChildren.forEach(c => details.appendChild(c));
-    return section('style', null, header, details);
-  }
-
-  // Shadow: its colour and opacity, then blur and offset.
-  panel.appendChild(effectSection('Shadow', layer.shadow.enabled, v => { layer.shadow.enabled = v; }, [
+  // Effects: a tick each, with its settings under it, on or off.
+  panel.appendChild(section('props', 'Effects',
+    toggleField('Shadow', layer.shadow.enabled, v => { layer.shadow.enabled = v; up(); }),
     colorOpacityRow(layer.shadow.color, v => { layer.shadow.color = v; up(); }, layer.shadow.opacity, v => { layer.shadow.opacity = v; up(); }),
     fieldRow([
       numField('Blur', layer.shadow.blur, { min: 0, max: 60, onChange: v => { layer.shadow.blur = v ?? 0; up(); } }),
       numField('X', layer.shadow.x, { min: -50, max: 50, title: 'Horizontal offset', onChange: v => { layer.shadow.x = v ?? 0; up(); } }),
       numField('Y', layer.shadow.y, { min: -50, max: 50, title: 'Vertical offset', onChange: v => { layer.shadow.y = v ?? 0; up(); } }),
     ]),
-  ]));
-
-  // Outline: its colour and width.
-  panel.appendChild(effectSection('Outline', layer.outline.enabled, v => { layer.outline.enabled = v; }, [
+    toggleField('Outline', layer.outline.enabled, v => { layer.outline.enabled = v; up(); }),
     fieldRow([
       colorField(layer.outline.color, v => { layer.outline.color = v; up(); }),
       numField('Width', layer.outline.width, { min: 1, max: 10, unit: 'px', onChange: v => { layer.outline.width = v ?? 2; up(); } }),
-    ]),
-  ]));
+    ])));
 }

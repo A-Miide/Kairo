@@ -1,10 +1,13 @@
 // KAIRO — global search: ⌘F (Ctrl+F), or Edit → Find….
 //
 // One box over the whole app: Bible verses, songs, playlist items and their
-// slides, media, timer segments and Help, grouped by kind. The kind the query
-// most clearly names leads: a typed reference puts the Bible first, a song or
-// playlist item title puts those first. Each group shows its best few, with
-// "Show all" for the rest.
+// slides, media, service parts, themes, moods, screens, canvases, light looks,
+// macros, Settings rows and Help,
+// grouped by kind. The kind the query most clearly names leads: a typed
+// reference puts the Bible first, a song, playlist item, theme, mood or screen
+// name puts those first. Each group shows its best few, with "Show all" for the
+// rest. Themes, moods, screens and Settings come from what is already in the
+// page (global_search_logic.js), so they need no server call.
 //
 // Enter opens a result where it lives — its tab, scrolled to it and ringed —
 // and never changes the output. ⌘/Ctrl+Enter, or the row's Send/Add button,
@@ -14,19 +17,27 @@
 (function () {
   'use strict';
 
-  const SHOWN = { bible: 5, songs: 5, slides: 6, media: 5, timers: 3, help: 3 };
-  const ORDER = ['bible', 'songs', 'slides', 'media', 'timers', 'help'];
-  const NAMES = { bible: 'Bible', songs: 'Songs', slides: 'Slides & playlists', media: 'Media', timers: 'Timers', help: 'Help' };
+  const SHOWN = { guide: 4, bible: 5, songs: 5, slides: 6, themes: 5, moods: 5, screens: 5, canvases: 4, lights: 5, macros: 5, settings: 6, media: 5, timers: 3, help: 3 };
+  const ORDER = ['guide', 'songs', 'bible', 'slides', 'themes', 'moods', 'screens', 'canvases', 'lights', 'macros', 'settings', 'media', 'timers', 'help'];
+  const NAMES = { guide: 'Show me how', bible: 'Scripture', songs: 'Songs', slides: 'Slides & playlists', themes: 'Themes', moods: 'Moods', screens: 'Screens', canvases: 'Canvases', lights: 'Light looks', macros: 'Macros', settings: 'Settings', media: 'Media', timers: 'Service parts & timers', help: 'Help' };
   const RECENT_KEY = 'kairo-global-search-recent';
   const STOP = new Set(['a', 'an', 'and', 'are', 'be', 'can', 'do', 'does', 'for', 'how', 'i', 'if', 'in',
     'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'why', 'with', 'you', 'your']);
   const ICONS = {
+    guide: '<path d="M5 19h14"/><path d="M12 4v9"/><path d="M8 10l4 4 4-4"/>',
     bible: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
     songs: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
     slides: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M7 20h10"/><path d="M12 16v4"/>',
     media: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
     timers: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M9 2h6"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/>',
+    themes: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2c0-.6-.3-1-.6-1.4a2 2 0 0 1 1.4-3.4H17a5 5 0 0 0 5-5c0-4.4-4.5-8.2-10-8.2z"/>',
+    moods: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    screens: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    canvases: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 6v12"/>',
+    lights: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+    macros: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   };
   const icon = (kind) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</svg>`;
 
@@ -112,11 +123,41 @@
   function searchHelp(q) {
     const terms = termsOf(q).map(w => new RegExp((/^\w/.test(w) ? '\\b' : '') + escapeRe(w), 'i'));
     return [...document.querySelectorAll('.help-groups .help-group')].map(g => {
-      const title = g.querySelector('summary')?.textContent.trim() || '';
+      const title = (g.querySelector('summary')?.firstChild?.textContent || g.querySelector('summary')?.textContent || '').trim();   // without its Show me button
       const body = (g.querySelector('.help-body')?.textContent || '').replace(/\s+/g, ' ').trim();
       const all = `${title} ${body}`;
       return terms.every(r => r.test(all)) ? { kind: 'help', title, body } : null;
     }).filter(Boolean);
+  }
+
+  // Themes, moods and screens by name, from memory.
+  function namedLists() {
+    const shown = window.KairoShow?.searchList?.() || { moods: [], screens: [], canvases: [] };
+    return {
+      themes: (typeof looks !== 'undefined' ? looks : []).filter(l => l && l.name).map(l => ({ id: l.id, name: l.name, look: l })),
+      moods: shown.moods,
+      screens: shown.screens,
+      canvases: shown.canvases,
+      lights: window.KairoLightsStudio?.searchList?.() || [],
+      macros: window.KairoMacros?.searchList?.() || [],
+    };
+  }
+  // Every row label and section heading in Settings, with the pane it is in, read from the page as it is now (some rows are
+  // drawn later), and the name of each pane.
+  function settingsEntries() {
+    const out = [];
+    document.querySelectorAll('#settings-panes .settings-pane').forEach(pane => {
+      const key = pane.dataset.pane;
+      if (key === 'help') return;
+      const paneName = document.querySelector(`#settings-nav .settings-nav-item[data-pane="${key}"]`)?.textContent.trim().replace(/\s+/g, ' ') || key;
+      out.push({ pane: key, paneName, kind: 'pane', label: paneName });
+      pane.querySelectorAll('.settings-section-label, .set-row-title, .setting-label').forEach(el => {
+        const label = (el.firstChild?.nodeType === 3 ? el.firstChild.textContent : el.textContent).replace(/\s+/g, ' ').trim();
+        if (!label || label.length > 70) return;
+        out.push({ pane: key, paneName, kind: el.classList.contains('settings-section-label') ? 'section' : 'row', label, el });
+      });
+    });
+    return out;
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -137,7 +178,6 @@
     }
   }
   function openHelp(q) {
-    settingsModal?.classList.remove('hidden');
     showSettingsPane('help');
     const box = document.getElementById('help-search');
     if (box) {
@@ -147,11 +187,71 @@
     }
   }
 
+  // Leave Settings (saving what was changed there, as its X does) before opening something that lives outside it.
+  function leaveSettings() {
+    if (settingsModal && !settingsModal.classList.contains('hidden')) document.getElementById('close-settings')?.click();
+  }
+  function openTheme(look) {
+    leaveSettings();
+    if (window.KairoShow?.isOpen?.()) window.KairoShow.close();
+    if (looksModal?.classList.contains('hidden') || window.KairoItemStyleEditor?.isOpen?.()) openThemeStudio();
+    selectLook(look);
+  }
+  function openMood(id) {
+    leaveSettings();
+    window.KairoShow?.openMoods?.({ mood: id });
+  }
+  // A macro opens where it is edited. Finding one never runs it.
+  function openMacro(id) {
+    showSettingsPane('macros');
+    window.KairoMacros?.edit(id);
+  }
+  // Settings on the row's pane, scrolled to the row, which is tinted for a moment so the eye finds it.
+  function openSetting(e) {
+    showSettingsPane(e.pane);
+    const el = e.el;
+    if (!el?.isConnected) return;
+    for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+    const target = el.closest('.set-row') || el;
+    const panes = document.getElementById('settings-panes');
+    requestAnimationFrame(() => {
+      const box = panes.getBoundingClientRect(), r = target.getBoundingClientRect();
+      panes.scrollTop += r.top - box.top - box.height / 3;
+      target.classList.remove('gs-found');
+      void target.offsetWidth;   // restart the fade if the same row is opened twice
+      target.classList.add('gs-found');
+      setTimeout(() => target.classList.remove('gs-found'), 1600);
+    });
+  }
+
+  const OPEN = {
+    themes: (it) => openTheme(it.look),
+    moods: (it) => openMood(it.id),
+    screens: (it) => window.KairoShow?.openRoom?.(it.id),
+    canvases: (it) => window.KairoShow?.openCanvas?.(it.id),
+    lights: (it) => { leaveSettings(); window.KairoLightsStudio?.openLook?.(it.id); },
+    macros: (it) => openMacro(it.id),
+    settings: openSetting,
+  };
+
   // ── Results ───────────────────────────────────────────────────────────────
   function groups(q) {
     const c = window.KairoService?.searchContent?.(q) || { songs: [], items: [], slides: [], media: [], timers: [] };
     const b = bible.query === q ? bible : { results: [], reference: false, loading: true };
+    const guide = window.KairoGuide;
+    const SL = window.KairoSearchLogic;
+    const named = SL.groups(q, { ...namedLists(), settings: settingsEntries() });
+    // "How to …" is a question about the app, so its answers lead; otherwise they follow what the words name. With nothing named,
+    // the groups keep ORDER: Songs, Scripture, Slides, Themes, Moods, Screens, Settings.
+    const asked = !!guide?.asks(q);
     const list = [
+      { key: 'guide', rank: asked ? -1 : 4.5, items: (guide?.results(q) || []).map(r => ({
+        id: r.title + r.sub,
+        title: escapeHtml(r.title),
+        sub: escapeHtml(window.KairoShortcuts.platformText(r.sub, window.KairoShortcuts.isMac())),
+        action: '',
+        open: () => r.run(),
+      })) },
       { key: 'bible', rank: b.reference ? 0 : 3, items: b.results.map(v => ({
         id: v.reference,
         title: escapeHtml(v.reference),
@@ -159,14 +259,14 @@
         action: 'Send',
         open: (send) => openVerse(v, send),
       })), loading: b.loading && !b.results.length },
-      { key: 'songs', rank: c.songs.some(s => s.rank <= 3) ? 1 : 4, items: c.songs.map(s => ({
+      { key: 'songs', rank: c.songs.some(s => s.rank <= 3) ? 1 : 3, items: c.songs.map(s => ({
         id: s.id,
         title: marked(s.title, q),
         sub: s.line ? marked(around(s.line, q), q) : escapeHtml([s.author, s.year, s.library ? 'Your library' : ''].filter(Boolean).join(' · ')),
         action: 'Add',
         open: (send) => window.KairoService.openFound(s, { send }),
       })) },
-      { key: 'slides', rank: c.items.length ? 1 : 2, items: [
+      { key: 'slides', rank: c.items.length ? 1 : 3, items: [
         ...c.items.map(it => ({
           id: `item:${it.itemId}`,
           title: marked(it.title, q),
@@ -182,20 +282,27 @@
           open: (send) => window.KairoService.openFound(s, { send }),
         })),
       ] },
-      { key: 'media', rank: 2, items: c.media.map(m => ({
+      { key: 'media', rank: 3, items: c.media.map(m => ({
         id: m.url,
         title: marked(m.name, q),
         sub: escapeHtml(`${m.folder} · ${m.mediaKind === 'video' ? 'Video' : 'Image'}`),
         action: 'Send',
         open: (send) => window.KairoService.openFound(m, { send }),
       })) },
-      { key: 'timers', rank: 2, items: c.timers.map(t => ({
+      { key: 'timers', rank: 3, items: c.timers.map(t => ({
         id: t.id,
         title: marked(t.title, q),
-        sub: escapeHtml(`Timer · ${t.status === 'live' ? 'Live' : t.status === 'done' ? 'Done' : 'Pending'}`),
+        sub: escapeHtml(`Timer · ${t.status === 'live' ? 'Live' : t.status === 'done' ? 'Done' : 'Not started'}`),
         action: '',
         open: () => window.KairoService.openFound(t),
       })) },
+      ...named.map(g => ({ key: g.key, rank: g.lead ? 1.5 : 3, items: g.items.map(it => ({
+        id: g.key === 'settings' ? `${it.pane}:${it.label}` : it.id,
+        title: marked(it.name, q, { words: true }),
+        sub: escapeHtml(g.key === 'settings' ? (it.kind === 'pane' ? 'Settings' : `Settings › ${it.paneName}`) : ''),
+        action: '',
+        open: () => OPEN[g.key](it),
+      })) })),
       { key: 'help', rank: 5, items: searchHelp(q).map(h => ({
         id: h.title,
         title: marked(h.title, q, { words: true }),
@@ -282,7 +389,8 @@
   function renderStart() {
     const rec = recents();
     let html = '<div class="gs-tips">Search every part of Kairo: a reference (<b>Jn 3:16</b>, <b>Ps 23</b>), ' +
-      'words from a verse, a song title or lyric, slide text, a media file or timer name.</div>';
+      'words from a verse, a song title or lyric, slide text, a media file or timer name, a theme, mood, screen or light look, a macro, or a setting. ' +
+      'Or ask: <b>how to add a picture to a slide</b>.</div>';
     resultsEl.innerHTML = html;
     if (rec.length) {
       const section = document.createElement('section');
@@ -352,13 +460,13 @@
       '<div class="gs-panel" role="dialog" aria-modal="true" aria-label="Search Kairo">' +
         '<div class="gs-input-row">' +
           '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
-          '<input type="text" class="gs-input" placeholder="Search Bible, songs, slides and media" autocomplete="off" spellcheck="false" aria-label="Search">' +
+          '<input type="text" class="gs-input" placeholder="Search, or ask how to do something" autocomplete="off" spellcheck="false" aria-label="Search">' +
           '<kbd class="gs-esc">esc</kbd>' +
         '</div>' +
         '<div class="gs-results" role="listbox"></div>' +
         '<div class="gs-footer">' +
           '<span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>tab</kbd> next group</span>' +
-          `<span><kbd>↵</kbd> open</span><span><kbd>${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd> send / add</span>` +
+          `<span><kbd>↵</kbd> open</span><span><kbd>${window.KairoShortcuts.isMac() ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd> send / add</span>` +
         '</div>' +
       '</div>';
     document.body.appendChild(overlay);
@@ -398,7 +506,7 @@
     input.value = query;
     render();
     if (query.trim()) fetchBible(query.trim());
-    requestAnimationFrame(() => { input.focus(); input.select(); });
+    input.focus(); input.select();   // at once: typing straight after ⌘F must land in the box
     // Media and timers come from the server; refresh them, then the results.
     window.KairoService?.prefetchForSearch?.().then(() => { if (isOpen && query.trim()) render(); }).catch(() => {});
   }

@@ -556,7 +556,7 @@ function renderVideoSources() {
   sec.appendChild(flow.el);
   root.appendChild(sec);
 
-  // What goes out on a screen is set under Outputs → that output → Settings (Video input), and the
+  // What goes out on a screen is set in Room → Screens → that screen → Content (Video input), and the
   // Director takes a camera live. Neither is repeated here.
   old.forEach(release => release());
 }

@@ -8,7 +8,8 @@
 //! - Anything else is refused: the director changed it meanwhile, its segment is live or over, or the director removed it.
 //!
 //! The other way, director to worker, is a read-only copy: with "Send my copy" on for an area, the director sends each
-//! item of it (with its version), and the director's copy wins on the worker.
+//! item of it (with its version), and the director's copy wins on the worker. The PC that runs the lights is sent the
+//! looks without that switch (`copies_due`), and there a look that PC has made its own stays as it is (`on_copy`).
 
 use serde_json::{json, Value};
 
@@ -298,12 +299,32 @@ pub(crate) async fn push_all(app: &Shared, area: &str) -> Result<usize, &'static
 
 /// A new policy from the director: what was refused for being switched off is worth sending again.
 pub(crate) fn on_policy(link: &Link, d: &Value) {
-    let runs = |p: Option<&Value>| p.and_then(|p| p["runs"].as_array().cloned()).unwrap_or_default();
-    let (was, now) = (runs(lock(&link.inner.policy).as_ref()), runs(Some(d)));
-    *lock(&link.inner.policy) = Some(d.clone());
-    if was != now {
+    let now: Vec<String> = d["runs"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let mut kept = d.clone();
+    if let Some(o) = kept.as_object_mut() {
+        o.remove("start");
+    }
+    *lock(&link.inner.policy) = Some(kept);
+    let changed = {
+        let mut s = lock(&link.inner.store);
+        let changed = s.runs != now;
+        if changed {
+            s.runs = now.clone();
+            s.save(&link.inner.dir);
+        }
+        changed
+    };
+    // No longer shown what is live: what was last said isn't true for long.
+    if d["status"] == false && !std::mem::take(&mut *lock(&link.inner.live)).is_null() {
+        link.announce_lights();
+    }
+    if changed {
         lock(&link.inner.sent_state).clear();
-        let names: Vec<&str> = now.iter().filter_map(Value::as_str).collect();
+        if !now.iter().any(|a| a == "lights") {
+            lock(&link.inner.refused).clear();
+            crate::lighting::stop_chase();
+        }
+        let names = now;
         link.log("info", if names.is_empty() { "This PC no longer runs a live area.".to_string() } else { format!("This PC now runs: {}.", names.join(", ")) });
         link.announce_lights();
     }
@@ -331,23 +352,36 @@ pub(crate) async fn live_snapshot(app: &Shared) -> Value {
     json!({ "segment": segment, "screen": screen, "message": message, "lights": super::live::lights_now(&app.link), "mood": crate::mood::kept() })
 }
 
+/// The order of service as the PC that runs the lights is shown it: each part, the look it calls and how far it has got.
+/// Only to look at: it never goes into that PC's own order of service.
+fn plan(app: &Shared) -> Value {
+    let looks = crate::lighting::scene_names();
+    let mut parts: Vec<Value> = app.segments.list().into_iter().filter(|s| s["included"] != false).collect();
+    parts.sort_by(|a, b| a["order"].as_f64().unwrap_or(0.0).total_cmp(&b["order"].as_f64().unwrap_or(0.0)));
+    parts.iter().map(|s| json!({ "name": s["name"], "status": s["status"], "look": s["light"].as_str().and_then(|id| looks.get(id)) })).collect()
+}
+
 pub(crate) async fn send_live(app: &Shared) {
     let link = &app.link;
-    let targets: Vec<String> = {
+    let targets: Vec<(String, bool)> = {
         let s = lock(&link.inner.store);
         if s.role != Role::Director || s.paused {
             return;
         }
-        s.peers.iter().filter(|p| p.status).map(|p| p.id.clone()).collect()
+        s.peers.iter().filter(|p| p.status || s.gave_lights(&p.id)).map(|p| (p.id.clone(), s.gave_lights(&p.id))).collect()
     };
-    let targets: Vec<String> = targets.into_iter().filter(|p| link.connected(p)).collect();
+    let targets: Vec<(String, bool)> = targets.into_iter().filter(|(p, _)| link.connected(p)).collect();
     if targets.is_empty() {
         return;
     }
     let snap = live_snapshot(app).await;
-    let fp = canonical(&snap);
-    for t in targets {
-        if lock(&link.inner.sent_live).get(&t) != Some(&fp) && link.send(&t, "status", snap.clone()) {
+    for (t, runs_lights) in targets {
+        let mut snap = snap.clone();
+        if runs_lights {
+            snap["plan"] = plan(app);
+        }
+        let fp = canonical(&snap);
+        if lock(&link.inner.sent_live).get(&t) != Some(&fp) && link.send(&t, "status", snap) {
             lock(&link.inner.sent_live).insert(t, fp.clone());
         }
     }
@@ -358,18 +392,38 @@ pub(crate) async fn send_live(app: &Shared) {
 /// The copies due to one worker: every item of every area shared with it that it has not been sent in its current version.
 /// Each is the frame to send and the mark to keep once it has gone.
 pub(crate) async fn copies_due(app: &Shared, peer_id: &str) -> Vec<(String, Value)> {
-    let (shared, paused) = {
+    let (shared, runs_lights) = {
         let s = lock(&app.link.inner.store);
-        if s.role != Role::Director {
+        if s.role != Role::Director || s.paused {
             return Vec::new();
         }
-        (s.peer(peer_id).map(|p| p.share.clone()).unwrap_or_default(), s.paused)
+        (s.peer(peer_id).map(|p| p.share.clone()).unwrap_or_default(), s.gave_lights(peer_id))
     };
-    if paused {
-        return Vec::new();
-    }
     let mut out = Vec::new();
-    for area in AREAS.into_iter().filter(|a| shared.get(a.id()).copied().unwrap_or(false)) {
+    for area in AREAS {
+        if area == Area::Lights && runs_lights {
+            out.extend(looks_due(app, peer_id).await);
+        } else if shared.get(area.id()).copied().unwrap_or(false) {
+            out.extend(area_due(app, peer_id, area, false).await);
+        }
+    }
+    out
+}
+
+/// The looks the PC that runs (or is about to run) the lights hasn't been sent. A Kairo from 4.9.1 or older would put
+/// them over its own edits, so it gets them only by the switch.
+async fn looks_due(app: &Shared, peer_id: &str) -> Vec<(String, Value)> {
+    if app.link.old_kairo(peer_id) {
+        let on = lock(&app.link.inner.store).peer(peer_id).is_some_and(|p| p.share.get("lights").copied().unwrap_or(false));
+        return if on { area_due(app, peer_id, Area::Lights, false).await } else { Vec::new() };
+    }
+    area_due(app, peer_id, Area::Lights, true).await
+}
+
+/// `keep`: what the other PC has changed itself stays as it is there.
+async fn area_due(app: &Shared, peer_id: &str, area: Area, keep: bool) -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    {
         for it in area.items(app).await {
             if !valid_item_id(&it.id) || canonical(&it.content).len() > MAX_CONTENT {
                 continue;
@@ -381,30 +435,58 @@ pub(crate) async fn copies_due(app: &Shared, peer_id: &str) -> Vec<(String, Valu
             if lock(&app.link.inner.sent_copy).get(&key) == Some(&mark) {
                 continue;
             }
-            out.push((format!("{key}={mark}"), json!({ "area": area.id(), "item": it.id, "name": it.name, "v": v, "content": it.content })));
+            out.push((format!("{key}={mark}"), json!({ "area": area.id(), "item": it.id, "name": it.name, "v": v, "content": it.content, "keep": keep })));
         }
     }
     out
 }
 
 pub(crate) async fn send_copies(app: &Shared) {
-    let peers: Vec<String> = {
-        let s = lock(&app.link.inner.store);
-        s.peers.iter().filter(|p| p.share.values().any(|on| *on)).map(|p| p.id.clone()).collect()
-    };
+    let peers: Vec<String> = lock(&app.link.inner.store).peers.iter().map(|p| p.id.clone()).collect();
     for p in peers.into_iter().filter(|p| app.link.connected(p)) {
-        for (mark, frame) in copies_due(app, &p).await {
-            if app.link.send(&p, "copy", frame) {
-                if let Some((k, m)) = mark.split_once('=') {
-                    lock(&app.link.inner.sent_copy).insert(k.to_string(), m.to_string());
-                }
+        let due = copies_due(app, &p).await;
+        send_marked(app, &p, due);
+    }
+}
+
+/// The looks go ahead of the lights when they are handed over, and ahead of a cue for a look made a moment ago.
+pub(crate) async fn send_looks(app: &Shared, peer_id: &str) {
+    if app.link.connected(peer_id) && !app.link.paused() {
+        let due = looks_due(app, peer_id).await;
+        send_marked(app, peer_id, due);
+    }
+}
+
+fn send_marked(app: &Shared, peer_id: &str, due: Vec<(String, Value)>) {
+    for (mark, frame) in due {
+        if app.link.send(peer_id, "copy", frame) {
+            if let Some((k, m)) = mark.split_once('=') {
+                lock(&app.link.inner.sent_copy).insert(k.to_string(), m.to_string());
             }
         }
     }
 }
 
-/// A copy of one of the director's items arrives on a worker: the director's copy wins, and the next edit here starts from
-/// its version. Nothing goes live and nothing is sent back.
+/// Whether this PC keeps its own look instead of the director's: it was changed here since the director's copy, or
+/// this PC already has one by that name (a cue finds it by name).
+async fn has_its_own(app: &Shared, item: &str, name: &str, local: Option<&super::areas::Item>) -> bool {
+    let known = |id: &str| lock(&app.link.inner.data).known.get(&item_key("lights", id)).map(|k| k.hash.clone());
+    match local {
+        Some(l) => !Area::Lights.is_empty(&l.content) && known(item).as_deref() != Some(fingerprint(&l.content).as_str()),
+        None => Area::Lights.items(app).await.iter().any(|i| i.name.eq_ignore_ascii_case(name) && !Area::Lights.is_empty(&i.content) && known(&i.id).is_none()),
+    }
+}
+
+/// Looks that couldn't come in (their lights clash with this PC's) are tried again: the clash may have been put right.
+pub(crate) async fn retry_refused(app: &Shared) {
+    let again: Vec<Value> = lock(&app.link.inner.refused).values().map(|(f, _)| f.clone()).collect();
+    for f in again {
+        on_copy(app, &f).await;
+    }
+}
+
+/// A copy of one of the director's items arrives on a worker: the director's copy wins (unless it says `keep`), and the next
+/// edit here starts from its version. Nothing goes live and nothing is sent back.
 pub(crate) async fn on_copy(app: &Shared, d: &Value) {
     let link = &app.link;
     if link.paused() || link.role() != Role::Worker {
@@ -418,15 +500,26 @@ pub(crate) async fn on_copy(app: &Shared, d: &Value) {
     let name = super::store::clean_name(d["name"].as_str().unwrap_or(item));
     let local = area.get(app, item).await;
     let mut hash = fingerprint(&d["content"]);
+    let key = item_key(area_id, item);
+    if d["keep"] == true && area == Area::Lights && local.as_ref().is_none_or(|l| fingerprint(&l.content) != hash) {
+        let same_version = lock(&link.inner.data).known.get(&key).is_some_and(|k| Some(k.v) == d["v"].as_u64());
+        if has_its_own(app, item, &name, local.as_ref()).await || (local.is_some() && same_version) {
+            lock(&link.inner.refused).remove(item);
+            return;
+        }
+    }
     if local.as_ref().is_none_or(|l| fingerprint(&l.content) != hash) {
-        if area.put(app, item, &name, &d["content"]).await.is_err() {
+        if let Err(e) = area.put(app, item, &name, &d["content"]).await {
+            if area == Area::Lights {
+                lock(&link.inner.refused).insert(item.to_string(), (d.clone(), e));
+            }
             return;
         }
         if let Some(now) = area.get(app, item).await {
             hash = fingerprint(&now.content);
         }
     }
-    let key = item_key(area_id, item);
+    lock(&link.inner.refused).remove(item);
     lock(&link.inner.data).known.insert(key, Known { name: name.clone(), v: d["v"].as_u64().unwrap_or(0), hash, refused: None });
     lock(&link.inner.scanned).remove(area_id);
     link.save_data();
@@ -451,6 +544,7 @@ pub(crate) async fn tick_loop(app: Shared) {
             Role::Worker => {
                 super::live::report(&app.link);
                 if n % 3 == 0 {
+                    retry_refused(&app).await;
                     scan_and_send(&app).await;
                 }
             }

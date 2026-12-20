@@ -35,9 +35,9 @@ function diffLayerOverride(baseLayer, curLayer) {
   // kind, colours, picture and darkening) — merged back by every renderer
   // through layer_geometry.js's withLayerOverride. null records a setting
   // the slide took away.
-  const keys = [...LAYER_OVERRIDE_KEYS, ...(curLayer.type === 'background' ? FILL_OVERRIDE_KEYS : [])];
+  const keys = [...overrideKeysOf(curLayer), ...(curLayer.type === 'background' ? FILL_OVERRIDE_KEYS : [])];
   keys.forEach(k => {
-    if (k === 'color' || k === 'opacity') return;   // covered above
+    if (k === 'color' || k === 'opacity' || k === 'pos' || k === 'fit' || k === 'radius') return;   // covered above
     const cur = curLayer[k] ?? null, base = baseLayer?.[k] ?? null;
     if (JSON.stringify(cur) !== JSON.stringify(base)) ov[k] = cur && typeof cur === 'object' ? deepClone(cur) : cur;
   });
@@ -163,23 +163,34 @@ function writeItemSlideStyleFromSynthetic() {
     delete item.slideStyles[slideIndex];
   }
 }
+// One history for the whole item, so undo still works after moving between slides: every slide's words and styling,
+// with the slide that was open.
 const itemHistory = createHistory({
-  capture: () => (tsItemCtx ? deepClone(tsItemCtx.item.slideStyles || {}) : null),
+  capture: () => {
+    if (!tsItemCtx) return null;
+    const { item, slideIndex } = tsItemCtx;
+    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null }) };
+  },
   // The edits live on the canvas look until written into item.slideStyles.
   flush: () => { if (tsItemCtx) writeItemSlideStyleFromSynthetic(); },
   restore: (snap) => {
-    tsItemCtx.item.slideStyles = deepClone(snap || {});
-    window.KairoService?.saveService?.();
-    activeLook = buildSyntheticLook(tsItemCtx.item, tsItemCtx.slideIndex);
+    const { item } = tsItemCtx;
+    const { slideStyles, blocks, scenes, text } = deepClone(snap.data);
+    Object.assign(item, { slideStyles }, blocks && { blocks }, scenes && { scenes }, text !== null && { text });
+    if (item.type === 'timer' && item.scenes) window.KairoService?.saveTimerScenes?.(item, { resend: false });
+    else window.KairoService?.saveService?.();
+    const slides = window.KairoService.slidesFor(item);
+    tsItemCtx.slideIndex = Math.max(0, Math.min(snap.at, slides.length - 1));
+    activeLook = buildSyntheticLook(item, tsItemCtx.slideIndex);
     activeLayer = null; multiSelectedLayerIds.clear();
-    renderLayersList(); renderPreview(); renderProps();
+    renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();
+    window.KairoService?.holdLiveSlideEdit?.(item.id, tsItemCtx.slideIndex);
+    window.KairoService?.refreshThumbnails?.();
   },
   settle: () => {
     window.KairoService?.saveService?.();
-    // If the slide being restyled is the one live on the output, re-push it.
-    try {
-      if (tsItemCtx) window.KairoService?.resendLiveForSlideStyleEdit?.(tsItemCtx.item.id, tsItemCtx.slideIndex);
-    } catch (err) { kairoLogFailure('slide-style-resend-failed')(err); }
+    // If the slide being restyled is the one live on the output, it waits for Save.
+    if (tsItemCtx) window.KairoService?.holdLiveSlideEdit?.(tsItemCtx.item.id, tsItemCtx.slideIndex);
     // The Stack/Timer views underneath this modal don't rebuild on their
     // own until next opened — without this, a Full-scale edit looked saved
     // but its thumbnail stayed stale until the operator switched views
@@ -194,10 +205,8 @@ function scheduleItemStyleAutosave() {
 // Before the slide or the item changes: what was edited on this one is written to it.
 function settleItemEdits() { if (tsItemCtx) itemHistory.settle(); }
 function resetItemHistory() { itemHistory.reset(); }
-// Restores a whole item.slideStyles snapshot (not per-slide — matches how
-// themeUndo restores the whole look, since a single burst of edits can touch
-// more than one layer's override at once) then rebuilds the synthetic look
-// so the canvas reflects the restored state immediately.
+function recordItemChange() { if (tsItemCtx) itemHistory.changed(); }
+function rebaseItemHistory() { if (tsItemCtx) itemHistory.rebase(); }
 function itemUndo() { if (tsItemCtx) itemHistory.undo(); }
 function itemRedo() { if (tsItemCtx) itemHistory.redo(); }
 
@@ -231,7 +240,8 @@ function themeRedo() { if (activeLook) themeHistory.redo(); }
 document.addEventListener('keydown', (e) => {
   if (looksModal?.classList.contains('hidden')) return;
   const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  // Text boxes keep their own undo; sliders and colour pickers use the theme's.
+  if (window.KairoShortcuts?.isTextField(t)) return;
   const mod = e.metaKey || e.ctrlKey;
   // Item mode reuses this same modal but has its own, separately-scoped
   // undo/redo stack (item.slideStyles, not a whole theme) — route there

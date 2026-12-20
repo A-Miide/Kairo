@@ -174,6 +174,8 @@ pub struct Engine {
     pub(crate) called: Option<super::detour::Called>,
     /// Verses called together with the one up, waiting for their reading, and when (called.rs).
     pub(crate) called_waiting: Vec<(VerseId, u64)>,
+    /// Where in the word buffer the newest called verse was heard: a list's next reference counts its words from there.
+    pub(crate) called_words: u64,
     /// A verse cited in passing while a chapter waits for its verse (book, chapter, verse, when).
     pub(crate) passing: Option<(Book, u16, u16, u64)>,
     pub(crate) chapter_resolved_for: Option<(Book, u16)>,
@@ -237,6 +239,7 @@ impl Engine {
             chapter_pending: None,
             called: None,
             called_waiting: Vec::new(),
+            called_words: 0,
             passing: None,
             chapter_resolved_for: None,
             awaiting: HashMap::new(),

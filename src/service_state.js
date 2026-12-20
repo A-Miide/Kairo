@@ -74,35 +74,8 @@ let playlists = [];
 let activePlaylistId = null;
 let service = null;
 
-// The Doxology: the church's own slides for it, kept in a hidden playlist (not the service) and shown in the stack in
-// place of the open playlist's when its sidebar line is pressed. stackPlaylist is that playlist while it is shown.
-const DOXOLOGY_PLAYLIST = 'Doxology';
-let stackPlaylist = null;
-function doxologyPlaylist(make = false) {
-  let p = playlists.find(x => x.hidden && x.name === DOXOLOGY_PLAYLIST);
-  if (!p && make) { p = { id: uid('pl'), name: DOXOLOGY_PLAYLIST, items: [], hidden: true }; playlists.push(p); }
-  return p || null;
-}
-// What the stack lists: the Doxology while it is shown, else the open playlist.
-const stackItems = () => (stackPlaylist && playlists.includes(stackPlaylist) ? stackPlaylist.items : (service ? service.items : []));
-// An item by id, in the open playlist or the Doxology: everything that sends, steps or edits a slide looks it up here.
-function findItem(id) {
-  if (!id) return null;
-  return (service && service.items.find(i => i.id === id)) || (doxologyPlaylist()?.items.find(i => i.id === id)) || null;
-}
-// With more than one, the church pins the one the sidebar line and ⇧⌘E bring up; it is kept at the top of the list.
-const pinnedDoxology = () => { const p = doxologyPlaylist(); return p ? (p.items.find(i => i.id === p.pinnedId) || p.items[0] || null) : null; };
-const doxologyPinnable = (item) => { const p = doxologyPlaylist(); return !!p && p.items.length > 1 && p.items.some(i => i.id === item.id) && p.pinnedId !== item.id; };
-function pinDoxology(id) {
-  const p = doxologyPlaylist();
-  const item = p && p.items.find(i => i.id === id);
-  if (!item) return;
-  p.pinnedId = id;
-  p.items = [item, ...p.items.filter(i => i !== item)];
-  saveService(); renderStack();
-}
-// The list an item lives in (for moving or duplicating it in place).
-const itemList = (id) => (doxologyPlaylist()?.items.some(i => i.id === id) ? doxologyPlaylist().items : (service ? service.items : []));
+// An item of the open playlist: everything that sends, steps or edits a slide looks it up here.
+const findItem = (id) => (id && service && service.items.find(i => i.id === id)) || null;
 
 let activeItemId = null;     // section expanded in the stack / open in full-edit
 let selectedItemIds = new Set(); // multi-select in the sidebar (Cmd/Ctrl+Click, Shift+Click, Cmd/Ctrl+A)
@@ -110,7 +83,16 @@ let lastClickedItemId = null;    // anchor for Shift+Click range-select
 let liveSlideKey = null;
 let slideSearchQuery = ''; // lowercased, trimmed — see the search wiring below and slideCard()'s use of it
 let dragFlowIndex = null;    // index being dragged in the flow view
-const expanded = new Set(); // section ids currently expanded in the stack
+// section ids currently expanded in the stack, as they were left (keepOpenSections)
+const OPEN_SECTIONS_KEY = 'kairo-svc-open';
+const expanded = new Set((() => { try { const v = JSON.parse(localStorage.getItem(OPEN_SECTIONS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })());
+let openSectionsKept = JSON.stringify([...expanded]);
+function keepOpenSections() {
+  const now = JSON.stringify([...expanded]);
+  if (now === openSectionsKept) return;
+  openSectionsKept = now;
+  try { localStorage.setItem(OPEN_SECTIONS_KEY, now); } catch { /* opens closed next time */ }
+}
 // Single-open by design: expanding a card closes any other open one instead
 // of piling up. renderStack() rebuilds and repaints every *expanded*
 // card's full slide grid on every single call (any sidebar click, any
@@ -170,18 +152,11 @@ function handleSlideRowClick(index, e, rerender) {
   return false;
 }
 
-// A slide can only be duplicated/copied when it maps onto a whole,
-// distinct block — always true for 'slides' items (1:1 with item.blocks),
-// conditionally true for 'song' items (only when that stanza's block
-// wasn't chunked by linesPerSlide into multiple slides), never true for
-// 'scripture'/'image' items (no .blocks array at all — always exactly one
-// slide tied to the whole item, nothing narrower to duplicate).
+// What can be duplicated or copied: a deck's slide (one block each) and a song's verse (all of it, when it is split
+// over several slides). Scripture and image items are one slide tied to the whole item.
 function canDuplicateSlide(item, slide) {
   if (item.type === 'slides') return true;
-  if (item.type === 'song' && slide.blockIndex != null) {
-    return slide.lineStart === 0 && slide.lineEnd === (item.blocks[slide.blockIndex]?.lines || []).length;
-  }
-  return false;
+  return item.type === 'song' && slide.blockIndex != null;   // a song copies the whole verse the slide is part of
 }
 function blockIndexForSlide(item, index, slide) {
   return item.type === 'slides' ? index : slide?.blockIndex;
@@ -191,6 +166,7 @@ function blockIndexForSlide(item, index, slide) {
 // would just silently no-op on click (copySlides filters those out and
 // returns early), which reads as a broken button rather than an absent one.
 function anySlidesDuplicable(item, indices) {
+  if (item.type !== 'slides') return false;   // only a deck can take a pasted slide
   const slides = slidesFor(item);
   return [...indices].some(i => slides[i] && canDuplicateSlide(item, slides[i]));
 }
@@ -232,22 +208,55 @@ function pasteSlides(item, afterIndex) {
   }
 }
 
+// A blank slide at the end, for the slide editor.
+function addSlide(item) {
+  if (item.type === 'slides') item.blocks.push({ label: `Slide ${item.blocks.length + 1}`, text: '' });
+  else if (item.type === 'song') item.blocks.push({ label: `Verse ${item.blocks.length + 1}`, lines: [''] });
+  else return;
+  refreshAfterSlideEdit(item);
+}
+
 function selectAllSlidesFor(item) {
   selectedSlideIndices = new Set(slidesFor(item).map((_, i) => i));
 }
 
 // The one place that actually mutates item.blocks/lines for a single
 // slide's removal — deleteFlowSlideOrSong (below) delegates here too, so
-// there's one implementation of the per-type branch, not two.
+// there's one implementation of the per-type branch, not two. Answers how to put the slide back.
 function deleteSlideAt(item, index, slide) {
-  if (item.type === 'slides') {
-    item.blocks.splice(index, 1);
-  } else if (item.type === 'song' && slide.blockIndex != null) {
-    const b = item.blocks[slide.blockIndex];
-    b.lines.splice(slide.lineStart, slide.lineEnd - slide.lineStart);
-    shiftBreaks(b, slide.lineStart, -(slide.lineEnd - slide.lineStart));
-    if (!b.lines.length && item.blocks.length > 1) item.blocks.splice(slide.blockIndex, 1);
+  return window.KairoServiceLogic.removeSlide(item.type, item.blocks, index, slide, shiftBreaks);
+}
+
+// Undo for slides deleted on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
+// Undo, and a slide brought back by both would come back twice.
+const slideDeletions = [];
+function recordSlideDeletion(item, restores) {
+  if (!restores.length || window.KairoItemStyleEditor?.isOpen?.()) return;
+  slideDeletions.push({ itemId: item.id, restores });
+  if (slideDeletions.length > 20) slideDeletions.shift();
+}
+function recordRemoval(restore) {
+  slideDeletions.push({ restore });
+  if (slideDeletions.length > 20) slideDeletions.shift();
+}
+// The latest deletion is a whole item: it can be put back from any tab.
+const canUndoRemoval = () => !!slideDeletions[slideDeletions.length - 1]?.restore;
+function canUndoSlideDelete(itemId) {
+  const last = slideDeletions[slideDeletions.length - 1];
+  return !!last && (!itemId || last.itemId === itemId);
+}
+function undoSlideDelete() {
+  const last = slideDeletions.pop();
+  if (last?.restore) {
+    last.restore(playlists);
+    saveService(); renderSidebar(); renderStack();
+    return;
   }
+  const item = last && playlists.flatMap((p) => p.items).find((i) => i.id === last.itemId);
+  if (!item) return;
+  [...last.restores].reverse().forEach((restore) => restore(item.blocks));
+  clearSlideSelection();
+  refreshAfterSlideEdit(item);
 }
 
 function bulkDeleteSlides(item, indices) {
@@ -256,11 +265,14 @@ function bulkDeleteSlides(item, indices) {
   const slides = slidesFor(item);
   // High-to-low so earlier indices/blockIndexes already deleted don't
   // shift the meaning of the ones still queued up.
+  const restores = [];
   [...indices].sort((a, b) => b - a).forEach(i => {
     if (slidesFor(item).length <= 1) return; // always keep at least one
     const slide = slides[i];
-    if (slide) deleteSlideAt(item, i, slide);
+    const restore = slide && deleteSlideAt(item, i, slide);
+    if (restore) restores.push(restore);
   });
+  recordSlideDeletion(item, restores);
   clearSlideSelection();
   refreshAfterSlideEdit(item);
 }
@@ -313,6 +325,12 @@ function todayName() {
 // create-on-first-import would need this exact guard duplicated at every
 // import entry point instead of once here.
 function ensureDefaultPlaylist() {
+  const kept = window.KairoServiceLogic.oneDefault(playlists);
+  if (kept) {
+    if (!playlists.some(p => p.id === activePlaylistId)) activePlaylistId = kept;
+    service = playlists.find(p => p.id === activePlaylistId) || null;
+    return true;
+  }
   if (playlists.some(p => p.isDefault)) return false;
   playlists.unshift({ id: uid('pl'), name: 'Default', items: [], isDefault: true });
   if (!activePlaylistId) { activePlaylistId = playlists[0].id; service = playlists[0]; }
@@ -327,10 +345,11 @@ function loadAll() {
       // Damaged playlists are kept, not overwritten with an empty set on the next save.
       try { localStorage.setItem(`${PLAYLISTS_KEY}-damaged-${Date.now()}`, text); } catch {}
       debugLog('playlists-damaged', { error: String(err && err.message || err), length: (text || '').length });
-      window.kairoProblem?.('Your playlists couldn’t be read, so a copy was kept and Kairo started with an empty one. Your old playlists aren’t lost.');
+      window.kairoProblem?.('Your playlists couldn’t be read, so a copy was kept and Kairo started with an empty one. Your old playlists aren’t lost.', 'playlists-damaged');
     }
     if (raw && Array.isArray(raw.playlists)) {
-      playlists = raw.playlists;
+      const moved = window.KairoServiceLogic.showHiddenPlaylists(raw.playlists);
+      playlists = moved.playlists;
       playlistsSavedAt = raw.savedAt || 0;
       storedKnownKeys = Array.isArray(raw.known) ? new Set(raw.known) : null;
       if (playlists.length) {
@@ -346,7 +365,7 @@ function loadAll() {
       playlists.forEach(p => (p.items || []).forEach(it => {
         if (window.KairoPPBoxes?.convertItem(it)) converted = true;
       }));
-      if (ensureDefaultPlaylist() || converted) saveAll();
+      if (ensureDefaultPlaylist() || converted || moved.changed) saveAll();
       return;
     }
   } catch (err) { debugLog('playlists-load-failed', { msg: String((err && err.message) || err).slice(0, 200) }); }

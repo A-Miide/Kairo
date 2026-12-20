@@ -1,6 +1,6 @@
 // KAIRO — the Lights workspace's panels: Add lights (scan the network, add by hand, output and addresses) and the
-// Controls (MIDI faders, chases, follow the screen). Drawn inside the
-// Lights workspace (lights_studio.js). The server does the work that must be right (a free address for each light,
+// Controls (chases, follow the screen). Drawn inside the Lights workspace (lights_studio.js). The MIDI faders are drawn
+// in Settings → MIDI only. The server does the work that must be right (a free address for each light,
 // checking every change); this page asks and shows. Rules that need no page are in lights_setup_logic.js.
 'use strict';
 
@@ -268,7 +268,8 @@
 
   // The Add lights panel of the workspace. One flow: the network scan runs when it opens; what it finds is added
   // with one primary button; lights it can't find are added by hand from the fold below.
-  function addView(again) {
+  // `opts.startedEmpty`: the panel opened with no lights yet, so once there are some it asks to start sending.
+  function addView(again, opts = {}) {
     redraw = again;
     if (!types.length) loadTypes();
     if (!scan) { scan = { running: true }; queueMicrotask(find); }
@@ -277,15 +278,21 @@
     const usbOn = !!adapter && !!usb.current && usb.adapters.some(a => a.port === usb.current.port);
     const usbPending = !!adapter && !usbOn;
     const root = el('div', 'lsu-add');
-    root.dataset.primary = f.addAll ? 'add' : usbPending ? 'usb' : cfg().fixtures.length ? 'done' : 'scan';
+    const asks = !f.addAll && !usbPending && Logic.asksToSend(cfg(), opts.startedEmpty, !!(L().status().remote || {}).runsOn);
+    root.dataset.primary = f.addAll ? 'add' : usbPending ? 'usb' : asks ? 'send' : cfg().fixtures.length ? 'done' : 'scan';
     const found = !!scan && !scan.running && (f.found_n || (scan.boxes || []).some(b => b.lights.length));
     const top = el('div', 'lsu-scanrow');
-    const netText = adapter && scan && !scan.running && !found ? 'No lighting boxes on the network.' : null;
+    const netText = adapter && scan && !scan.running && !found ? 'No lights found on the network.' : null;
     top.append(netText ? hint(netText) : f.status);
     const rescan = f.action; rescan.className = 'modal-btn ' + (root.dataset.primary === 'scan' ? 'primary' : 'secondary');
     top.appendChild(rescan);
     root.append(top, f.found);
     if (f.addAll) root.appendChild(f.addAll);
+    if (asks) {
+      const ask = el('div', 'lsu-ask');
+      ask.append(el('span', '', 'Start sending to the lights?'), button('Yes', 'primary', () => { cfg().enabled = true; return keep(); }));
+      root.appendChild(ask);
+    } else if (opts.startedEmpty && cfg().fixtures.length && cfg().enabled) root.appendChild(hint('Sending to the lights.', 'lsu-ok'));
     if (adapter) {
       const box = el('div', 'lsu-usb' + (usbPending ? ' ready' : ''));
       const head = el('div', 'lsu-usb-head');
@@ -379,23 +386,22 @@
     return wrap;
   }
 
-  // ── Follow the screen ──
+  // ── Colours ──
   function followBlock() {
     const wrap = el('div', 'lsu-rows');
-    wrap.appendChild(heading('Follow the screen'));
-    wrap.appendChild(hint('Ticked groups take the colour of the slide on screen.'));
+    wrap.appendChild(heading('Colours'));
+    wrap.appendChild(hint('Where each group gets its colour. Keep the light on people’s faces on its own colour.'));
     const groups = Logic.groupsOf(cfg());
     if (!groups.length) { wrap.appendChild(hint('Add lights first.')); return wrap; }
-    const row = el('div', 'lsu-row');
     groups.forEach(g => {
-      const label = el('label', 'lsu-loop');
-      const box = el('input'); box.type = 'checkbox'; box.checked = Logic.followsGroup(cfg(), g.id);
-      box.setAttribute('aria-label', `${g.label} follows the screen`);
-      box.addEventListener('change', () => { cfg().follow = { groups: Logic.toggleGroup((cfg().follow || {}).groups, g.id, box.checked) }; keep(); });
-      label.append(box, document.createTextNode(' ' + g.label));
-      row.appendChild(label);
+      const row = el('div', 'lsu-row');
+      const sel = el('select', 'setting-input'); sel.setAttribute('aria-label', `Colour of ${g.label}`);
+      [['', 'Its own'], ['main', 'Mood’s main colour'], ['second', 'Mood’s second colour'], ['screen', 'The slide on screen']].forEach(([v, l]) => sel.appendChild(new Option(l, v)));
+      sel.value = Logic.colorFrom(cfg(), g.id);
+      sel.addEventListener('change', () => { cfg().follow = Logic.withColorFrom(cfg().follow, g.id, sel.value); keep(); });
+      row.append(el('span', 'lsu-name', g.label), sel);
+      wrap.appendChild(row);
     });
-    wrap.appendChild(row);
     return wrap;
   }
 
@@ -424,7 +430,7 @@
   }
 
   // One control on its own, for the Lights workspace's Controls section. Its heading is the panel's title.
-  const CONTROL_BLOCKS = { faders: slidersBlock, chases: chasesBlock, follow: followBlock };
+  const CONTROL_BLOCKS = { chases: chasesBlock, follow: followBlock };
   function controlView(kind, again) {
     redraw = again;
     const root = el('div', 'lsu-add');
@@ -434,6 +440,23 @@
     if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
     return root;
   }
+
+  // Settings → MIDI → Lighting faders: the learn list lives there only, and Lights → Controls links to it. It is kept
+  // drawn whatever is showing, so a slider learned or a look added is already in it when the page is opened.
+  let fadersHost = null;
+  function drawFaders() {
+    if (!fadersHost) return;
+    const was = redraw;
+    const root = el('div', 'lsu-add');
+    const block = slidersBlock();
+    block.firstChild.remove();   // the section's own heading names it
+    root.appendChild(block);
+    if (message) root.appendChild(el('p', 'setting-hint lsu-warn', message));
+    redraw = drawFaders;
+    fadersHost.replaceChildren(root);
+    redraw = was;
+  }
+  const mountFaders = (host) => { fadersHost = host; drawFaders(); };
 
   function advanced() {
     const d = el('details', 'lsu-adv');
@@ -531,6 +554,9 @@
     .lsu-add .lsu-sub { margin: 0; font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2); }
     .lsu-add .lsu-rows { gap: var(--space-2); }
     .lsu-add .setting-hint { margin: 0; }
+    .lsu-ask { display: flex; align-items: center; gap: var(--space-3); }
+    .lsu-ask > span { flex: 1; font-size: var(--fs-md); font-weight: 600; }
+    .lsu-ask .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
     .lsu-scanrow { display: flex; align-items: center; gap: var(--space-3); }
     .lsu-scanrow > p { flex: 1; margin: 0; }
     .lsu-scanrow .modal-btn { flex: none; padding: 6px 14px; font-size: var(--fs-xs); }
@@ -551,5 +577,7 @@
   `;
   document.head.appendChild(style);
 
-  window.KairoLightsSetup = { addView, controlView, rescan: () => { scan = null; } };
+  window.KairoLightsSetup = { addView, controlView, refreshFaders: drawFaders, rescan: () => { scan = null; } };
+  const fadersBody = document.getElementById('midi-faders-body');
+  if (fadersBody) mountFaders(fadersBody);
 })();

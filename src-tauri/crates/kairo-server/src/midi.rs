@@ -136,8 +136,9 @@ pub fn status() -> Value {
 
 /// On macOS the list of MIDI devices only changes for this program on the run loop where its first
 /// MIDI client was made. Without one, a device plugged in after launch is never seen; so the first
-/// client is made on a thread kept for it, which runs that loop for the life of the program.
-fn watch_devices() {
+/// client is made on a thread kept for it, which runs that loop for the life of the program. MIDI in and MIDI out
+/// both call this before they make a client of their own.
+pub(crate) fn watch_devices() {
     #[cfg(target_os = "macos")]
     {
         static ONCE: std::sync::Once = std::sync::Once::new();

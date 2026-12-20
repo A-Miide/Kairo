@@ -17,6 +17,7 @@ databases/bibles/verses.bin
 databases/bibles/verse_embeddings.f32
 databases/bibles/verse_embeddings.json
 databases/bibles/model/
+databases/bibles/sam/
 databases/bibles/reranker_model/
 # map.json and kjv.json are required by the Tauri bundle — committed.
 
@@ -38,6 +39,7 @@ eval-results/
 
 # Tauri build output
 src-tauri/target/
+src-tauri/target-lab/
 src-tauri/whisper-ggml/target/
 
 # Logs
@@ -85,3 +87,4 @@ src/worship-songs.pack
 # Translations of native-language worship songs (derived from lyrics): built by scripts/worship-pack/build-translations.js, never committed
 src/song-translations.json
 src/song-translations.manifest.json
+design-preview/

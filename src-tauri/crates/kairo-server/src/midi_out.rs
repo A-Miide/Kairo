@@ -72,53 +72,65 @@ impl Cue {
     }
 }
 
-/// The open output: its port's name and the connection.
-static OPEN: Mutex<Option<(String, midir::MidiOutputConnection)>> = Mutex::new(None);
+/// The open output: its port's name and id (a device that goes and comes back gets a new one), and the connection.
+static OPEN: Mutex<Option<(String, String, midir::MidiOutputConnection)>> = Mutex::new(None);
 static LAST: Mutex<Option<String>> = Mutex::new(None);
 
 /// Every output port's name.
 pub fn output_names() -> Vec<String> {
+    crate::midi::watch_devices();
     let Ok(m) = midir::MidiOutput::new("Kairo") else { return Vec::new() };
     m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect()
 }
 
-fn open(name: &str) -> Result<midir::MidiOutputConnection, String> {
+
+/// Opens `name`, or keeps it open. The device is looked for every time: the system takes a message for one that was
+/// unplugged without an error, so a kept connection alone can't be trusted.
+fn ready(slot: &mut Option<(String, String, midir::MidiOutputConnection)>, name: &str) -> Result<(), String> {
+    crate::midi::watch_devices();
     let m = midir::MidiOutput::new("Kairo").map_err(|e| e.to_string())?;
-    let port = m.ports().into_iter().find(|p| m.port_name(p).ok().as_deref() == Some(name)).ok_or_else(|| format!("{name} isn't connected."))?;
-    m.connect(&port, "kairo-out").map_err(|e| e.to_string())
+    let Some(port) = m.ports().into_iter().find(|p| m.port_name(p).ok().as_deref() == Some(name)) else {
+        *slot = None;
+        return Err(format!("{name} isn't connected."));
+    };
+    let id = port.id();
+    if slot.as_ref().map_or(true, |(n, i, _)| n != name || *i != id) {
+        *slot = None;
+        *slot = Some((name.to_string(), id, m.connect(&port, "kairo-out").map_err(|e| e.to_string())?));
+    }
+    Ok(())
 }
 
-/// Sends one message on `name`, opening it if needed, and once more on a fresh connection if the
-/// kept one failed (the device was unplugged and came back).
+/// Sends one message on `name`, opening it if needed, and once more on a fresh connection if the kept one failed.
 fn send_bytes(name: &str, bytes: &[u8]) -> Result<(), String> {
     let mut slot = crate::util::lock(&OPEN);
-    for attempt in 0..2 {
-        if slot.as_ref().map_or(true, |(n, _)| n != name) || attempt == 1 {
-            *slot = None;
-            *slot = Some((name.to_string(), open(name)?));
+    for _ in 0..2 {
+        ready(&mut slot, name)?;
+        if slot.as_mut().is_some_and(|(_, _, c)| c.send(bytes).is_ok()) {
+            return Ok(());
         }
-        if let Some((_, c)) = slot.as_mut() {
-            if c.send(bytes).is_ok() {
-                return Ok(());
-            }
-        }
+        *slot = None;
     }
     Err(format!("The message didn't reach {name}."))
 }
 
 /// Sends a cue on the chosen output (blocking: the note's hold sleeps).
 pub fn send(name: &str, cue: Cue) -> Result<(), String> {
+    send_messages(name, &cue.messages(), &cue.describe())
+}
+
+/// Sends messages in order with the note hold between them; `what` says what they were, for Settings.
+pub fn send_messages(name: &str, msgs: &[Vec<u8>], what: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("Choose a MIDI output in Settings → Integrations → MIDI.".into());
     }
-    let msgs = cue.messages();
     for (i, m) in msgs.iter().enumerate() {
         if i > 0 {
             std::thread::sleep(NOTE_HOLD);
         }
         send_bytes(name, m)?;
     }
-    *crate::util::lock(&LAST) = Some(format!("{} to {name}", cue.describe()));
+    *crate::util::lock(&LAST) = Some(format!("{what} to {name}"));
     Ok(())
 }
 

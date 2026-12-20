@@ -471,6 +471,12 @@
           "markdownDescription": "Enables the list_system_fonts command without any pre-configured scope."
         },
         {
+          "description": "Enables the name_macros command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-name-macros",
+          "markdownDescription": "Enables the name_macros command without any pre-configured scope."
+        },
+        {
           "description": "Enables the ndi_available command without any pre-configured scope.",
           "type": "string",
           "const": "allow-ndi-available",
@@ -733,6 +739,12 @@
           "type": "string",
           "const": "deny-list-system-fonts",
           "markdownDescription": "Denies the list_system_fonts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the name_macros command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-name-macros",
+          "markdownDescription": "Denies the name_macros command without any pre-configured scope."
         },
         {
           "description": "Denies the ndi_available command without any pre-configured scope.",

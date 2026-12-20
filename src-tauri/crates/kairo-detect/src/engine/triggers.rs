@@ -266,6 +266,9 @@ impl Engine {
             return;
         }
         let Some(v) = self.k.id(VerseRef::new(p.citation.book, n16(p.citation.chapter), n16(verse))) else { return };
+        if self.called_partial(&p, v, text, now) {
+            return;
+        }
         let candidate = Candidate::new(vec![v], self.partial_method(&p), DIRECT_PARTIAL_SCORE, Target::Screen);
         let sent = self.decide(if self.partial_may_send(&p, &[v], text) { candidate } else { candidate.held(Hold::StrayVerseNumber) }, now);
         // The range follows only a call that went up: one only offered mustn't make the verse look
@@ -310,6 +313,11 @@ impl Engine {
             }
             let verses = self.citation_verses(&part.citation);
             let Some(&first) = verses.first() else { continue };
+            if verses.len() == 1 && self.called_partial(&part, first, &since, now) {
+                self.chapter_resolved_for = Some((p.book, p.chapter));
+                self.chapter_pending = None;
+                return true;
+            }
             if verses.len() > 1 {
                 self.set_range(verses.clone(), now);
             }
@@ -672,6 +680,9 @@ impl Engine {
         if verses.is_empty() {
             return false;
         }
+        if verses.len() == 1 && self.called_partial(&p, verses[0], &query, now) {
+            return true;
+        }
         if carried && matches!(p.citation.verses, Verses::One(_)) {
             let spoken = format!("{} {text}", prev.map_or("", |(t, _)| t.as_str()));
             if !self.shares_words_with(verses[0], &spoken) {
@@ -713,6 +724,18 @@ impl Engine {
             Some(q) if q.chapter_given && q.citation.book == p.citation.book && q.citation.verses == p.citation.verses => q,
             _ => p,
         }
+    }
+
+    /// A verse cited with its chapter in the same breath as the verse up waits for its reading (called.rs): "…the
+    /// second Corinthians chapter nine and verse fifteen and Luke chapter two and verse ten" is the citation
+    /// path's case too, whether the verse came up through the full citation or through the chapter and verse said
+    /// in parts (live, 18 Dec 2026: three verses on the screen in six seconds).
+    fn called_partial(&mut self, p: &Partial, v: VerseId, text: &str, now: u64) -> bool {
+        if self.partial_method(p) != Method::ContextCitation || !self.names_chapter_since_citation() || !self.called_with_another(v, text, now) {
+            return false;
+        }
+        self.wait_called(v, now);
+        true
     }
 
     fn partial_confirms_context(&mut self, sent: Target, v: VerseId, p: &Partial, now: u64) {

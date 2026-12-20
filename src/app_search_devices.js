@@ -38,6 +38,17 @@ function renderSuggest(list) {
   scriptureSuggest.hidden = !list.length;
 }
 
+// Enter with nothing found says so under the box (an error toast is only logged); the next keystroke takes it away.
+function showNoMatch(raw) {
+  if (!scriptureSuggest) return;
+  hideSuggest();
+  const line = document.createElement('div');
+  line.className = 'cs-suggest-none';
+  line.textContent = `Nothing found for "${raw}"`;
+  scriptureSuggest.append(line);
+  scriptureSuggest.hidden = false;
+}
+
 function highlightSuggest(i) {
   suggestActive = i;
   scriptureSuggest?.querySelectorAll('.cs-suggest-item').forEach((el, k) => el.classList.toggle('active', k === i));
@@ -100,6 +111,7 @@ scriptureSearchInput?.addEventListener('input', () => {
   const value = scriptureSearchInput.value;
   if (scriptureSearchClear) scriptureSearchClear.style.display = value ? 'flex' : 'none';
   clearTimeout(suggestTimer);
+  if (scriptureSuggest?.querySelector('.cs-suggest-none')) hideSuggest();
   if (updateBookMenu(value)) { hideSuggest(); return; }
   if (value.trim().split(/\s+/).filter(Boolean).length < SUGGEST_MIN_WORDS) { hideSuggest(); return; }
   suggestTimer = setTimeout(() => fetchSuggest(value.trim()), SUGGEST_DEBOUNCE_MS);
@@ -170,7 +182,7 @@ async function runSearch() {
       showInSuggestions(d.results, d.method || 'search');
 
     } else {
-      toast(`No match for "${raw}"`, 'error');
+      showNoMatch(raw);
     }
 
   } catch (err) {
@@ -197,26 +209,10 @@ clearSuggestionsBtn?.addEventListener('click', () => clearSuggestionsInOrder());
 // The output composites two independent layers (see display.html); each
 // clears on its own without touching the other or the NDI/
 // Syphon outputs, which have their own clear via the Live Queue's button.
-// A genuine clear, not "nothing sent yet" — renderPreviewScreen(text, ref,
-// null) falls back to the output's own assigned theme (primaryOutputLook()),
-// so the operator's status card kept showing that theme's background/layout
-// behind the empty placeholder instead of reading as unambiguously blank.
-// This bypasses that fallback entirely: plain text, theme layer hidden, full
-// stop — matching what "cleared" is supposed to communicate.
+// A genuine clear: nothing on screen, so the LIVE mark goes and the senders that draw the words blank.
 function clearPreviewScreen() {
   markLiveInQueue(null);
-  const themed = document.getElementById('slide-preview-themed');
-  const plain  = document.querySelector('#slide-preview .live-screen-inner');
-  themed?.classList.add('hidden');
-  plain?.classList.remove('hidden');
-  // Only show the placeholder if media isn't covering for it — otherwise
-  // it'd sit as stray text over whatever image/video is currently showing.
-  const mediaShowing = !document.getElementById('slide-preview-media')?.classList.contains('hidden');
-  if (previewVerseText) previewVerseText.textContent = mediaShowing ? '' : PREVIEW_EMPTY;
-  if (previewVerseRef)  previewVerseRef.textContent  = '';
-  lastPreviewKey = ' ';
-  lastPreviewArgs = null;
-  lastPreviewHadOwnLook = false;
+  window.KairoNativeOutputs.pushWords('', '', false);
 }
 
 // Output layers, bottom to top: media, slide, Bible. Each is its own layer and clears alone: Clear Bible shows the slide
@@ -234,13 +230,6 @@ async function clearOutputLayer(layer) {
   if (layer === 'media' || layer === 'all') clearMediaPreview();
 }
 document.getElementById('clear-bible-layer-btn')?.addEventListener('click', () => clearOutputLayer('bible'));
-// Back — undo the last change to the screen (server keeps the history).
-// One step per press, as Next (stepGate): the menu accelerator and the in-app hotkey may both fire.
-const backGate = stepGate();
-document.getElementById('output-back-btn')?.addEventListener('click', () => {
-  if (!backGate()) return;
-  fetch(`${SERVER}/api/output/back`, { method: 'POST' }).catch(err => console.warn('[KAIRO] Back failed:', err.message));
-});
 // Each clear button shows whether its layer is on screen; Clear Bible is lit while a scripture
 // covers a live slide (it is the way back to it).
 function handleLayerState(msg) {
@@ -254,8 +243,7 @@ function handleLayerState(msg) {
       // Lit in the layer's colour from the routing view (output_routing.js), owner 24 Nov 2026.
       if (typeof ROUTE_COLORS !== 'undefined' && ROUTE_COLORS[layer]) b.style.setProperty('--layer-c', ROUTE_COLORS[layer]);
     }
-    // The preview stacks as the output does: a verse over the countdown.
-    document.getElementById('slide-preview')?.classList.toggle('is-bible', !!msg.on.bible);
+    noteLayersOnScreen(msg.on);
   }
   const btn = document.getElementById('clear-bible-layer-btn');
   if (!btn) return;
@@ -265,9 +253,6 @@ function handleLayerState(msg) {
 }
 document.getElementById('clear-slide-layer-btn')?.addEventListener('click', () => clearOutputLayer('slide'));
 document.getElementById('clear-media-layer-btn')?.addEventListener('click', () => clearOutputLayer('media'));
-// 'timer' has no client-side preview to clear (unlike slide/media, the
-// countdown only ever exists on the actual output) — the server-side stop
-// is the whole effect; see clear-layer's handling in the server (kairo-server).
 document.getElementById('clear-timer-layer-btn')?.addEventListener('click', () => clearOutputLayer('timer'));
 document.getElementById('clear-all-layers-btn')?.addEventListener('click', () => clearOutputLayer('all'));
 
@@ -367,13 +352,13 @@ audioSourceSettings?.addEventListener('change', () => {
 refreshDevicesBtn?.addEventListener('click', populateAudioDevices);
 
 // ── Media layer audio output device ─────────────────────────────────────
-// Chosen under Settings → Outputs → Audio Output (app_outputs.js), kept under this key and
+// Chosen under Settings → Audio (app_outputs.js), kept under this key and
 // applied with HTMLMediaElement.setSinkId() (display.html, and applyMediaSink below).
 const MEDIA_OUTPUT_KEY = 'kairo-media-output-device';
 // Re-apply the saved device to a freshly (re)connected display window —
 // otherwise it only ever learns the choice from a change event, not on
 // its own (re)connect.
-// Sends the preview video's sound to the device chosen under Outputs → Audio Output.
+// Sends the preview video's sound to the device chosen in Settings → Audio.
 function applyMediaSink(v) {
   const id = localStorage.getItem(MEDIA_OUTPUT_KEY) || '';
   const target = v || document.querySelector('#slide-preview-media video');
@@ -381,7 +366,7 @@ function applyMediaSink(v) {
     () => window.kairoProblemCleared?.('media-sink'),
     // The chosen output (the desk) isn't there: the sound plays on this computer's default
     // output instead, which may be the laptop speakers. Said, not silent.
-    (err) => window.kairoProblem?.(`Video sound isn't going to the chosen sound output (${err && err.message ? err.message : 'not available'}), so it plays on this computer's default output. Check Settings → Outputs → Audio Output.`, 'media-sink'),
+    (err) => window.kairoProblem?.(`Video sound isn't going to the chosen sound output (${err && err.message ? err.message : 'not available'}), so it plays on this computer's default output. Check Settings → Audio.`, 'media-sink'),
   );
 }
 window.applyMediaSink = applyMediaSink;

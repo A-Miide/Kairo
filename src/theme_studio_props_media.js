@@ -33,7 +33,7 @@ function colorAtStop(stops, pos) {
 // layer.gradientStops/.angle for a fill, the same fields under a different
 // name for text (renderTextProps passes its own pair) — so this one editor
 // serves both without knowing which it's editing.
-function gradientEditorRows(layer, onChange) {
+function gradientEditorRows(layer, onChange, beside) {   // beside: a field to share the Angle's row
   const bar = document.createElement('div');
   bar.className = 'ts-gradient-bar';
   let selected = 0;
@@ -150,8 +150,8 @@ function gradientEditorRows(layer, onChange) {
   }
 
   const fieldsRow = document.createElement('div');
-  fieldsRow.className = 'ts-field-row';
-  fieldsRow.style.setProperty('--cols', 3);
+  fieldsRow.className = 'ts-field-row is-pair has-end';   // the delete button is at the end of the row
+  fieldsRow.style.setProperty('--cols', 2);
   function renderFields() {
     fieldsRow.innerHTML = '';
     const stops = gradientStops(layer);
@@ -219,7 +219,7 @@ function gradientEditorRows(layer, onChange) {
     fieldRow([bar]),
     fieldsRow,
     glowsRow,
-    fieldRow([angleField], { cols: 2 }),
+    fieldRow([angleField, beside], { cols: 2 }),
   ];
 }
 
@@ -296,8 +296,7 @@ function pickOwnBackground(layer, after) {
   });
 }
 
-// Image layer properties: the picture (with Replace…), how it fits its box,
-// its corners and opacity, and a slow zoom; then its photo look.
+// How a slideshow's pictures sit in its box. (A single picture fills its own: theme_studio_crop.js.)
 const IMAGE_FITS = [
   { label: 'Fill the box (crop)', value: 'cover' },
   { label: 'Fit inside the box', value: 'contain' },
@@ -308,7 +307,7 @@ function layerNameSection(panel, layer) {
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
   nameInp.value = layer.name; nameInp.placeholder = 'Layer name';
   nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); });
-  panel.appendChild(section('layer', 'Layer', prop('Name', nameInp)));
+  panel.appendChild(section('layer', null, prop('Name', nameInp)));
 }
 // A video zone: where the live picture shows inside a screen theme.
 function renderVideoZoneProps(panel, layer) {
@@ -339,7 +338,7 @@ function renderVideoZoneProps(panel, layer) {
     rows.push(fieldRow([numField('Padding', layer.padding || 0, { min: 0, max: 200, unit: 'px', title: 'Keeps the content in from the zone\u2019s edges', onChange: v => { layer.padding = v ?? 0; up(); } })]));
   }
   rows.push(hint);
-  panel.appendChild(section('style', ZONE_INFO[layer.type].name, ...rows));
+  panel.appendChild(section('props', ZONE_INFO[layer.type].name, ...rows));
 }
 // The areas a screen theme (a Layout's screen, Director mode) can place. Each is optional: a Layout with no
 // area for something shows none of it (owner, 2026-10-19). The content zone holds anything with no area of its own.
@@ -389,25 +388,11 @@ function addVideoZone() {
 }
 
 function renderImageProps(panel, layer) {
+  tsFreePicture(layer);
   layerNameSection(panel, layer);
   renderLayoutProps(panel, layer);
 
-  // The picture itself, and Replace… — swaps the picture and keeps
-  // everything else: its box, fade, animation.
-  const thumb = document.createElement('div');
-  thumb.className = 'ts-image-thumb';
-  thumb.style.backgroundImage = cssUrl(layer.src);
   if (layer.qr) renderQrProps(panel, layer);
-  const replace = fieldBtn('Replace…', () => pickImageFile(({ src, w, h }) => {
-    // A picture in its place is a picture, not a QR code any more.
-    layer.src = src; layer.naturalW = w; layer.naturalH = h; delete layer.qr;
-    up(); renderProps();
-  }));
-  // (Its slow zoom is under Animate → Keeps moving, with every other motion.)
-  panel.appendChild(section('style', 'Image',
-    fieldRow([thumb, replace]),
-    fieldRow([makeSelect(IMAGE_FITS, layer.fit || 'contain', v => { layer.fit = v; up(); })]),
-    fieldRow([numField('Corners', layer.radius || 0, { min: 0, max: 200, unit: 'px', onChange: v => { layer.radius = v ?? 0; up(); } })], { cols: 2 })));
   renderPhotoLookProps(panel, layer);
 
   // The color-key "Remove background" cutout used to live here — pulled per
@@ -418,7 +403,7 @@ function renderImageProps(panel, layer) {
   // segmentation model, not this.
 }
 
-// Black & white, and a soft fade into the slide from one edge — the washed-
+// Black & white, rounded corners, and a soft fade into the slide from one edge — the washed-
 // back photo half of an announcement slide. Rendered by applyImageLook
 // (layer_geometry.js) everywhere the layer is shown.
 function renderPhotoLookProps(panel, layer) {
@@ -431,12 +416,11 @@ function renderPhotoLookProps(panel, layer) {
     up(); renderProps();
   });
   fadeSel.title = 'The edge the picture fades in from';
-  panel.appendChild(section('style', 'Photo look',
+  panel.appendChild(section('props', 'Photo look',
     fieldRow([numField('Black & white', layer.grayscale || 0, { min: 0, max: 100, unit: '%', onChange: v => { layer.grayscale = v ?? 0; up(); } })]),
-    fieldRow([
-      labeledField('Fade', fadeSel),
-      side !== 'none' && numField('Length', layer.fade.amount ?? 45, { min: 5, max: 100, unit: '%', title: 'How much of the picture the fade covers', onChange: v => { layer.fade.amount = v ?? 45; up(); } }),
-    ], { cols: 2 })));
+    fieldRow([numField('Corners', layer.radius || 0, { min: 0, max: 200, unit: 'px', title: 'Round the corners', onChange: v => { layer.radius = v ?? 0; up(); } })]),
+    prop('Fade', fadeSel),
+    side !== 'none' && fieldRow([numField('Length', layer.fade.amount ?? 45, { min: 5, max: 100, unit: '%', title: 'How much of the picture the fade covers', onChange: v => { layer.fade.amount = v ?? 45; up(); } })])));
 }
 
 // Image Cycle layer properties — a slideshow of stills that advances on its
@@ -469,7 +453,6 @@ function renderImageCycleProps(panel, layer) {
         { label: 'Cut', value: 'cut' }, { label: 'Slide across', value: 'slide' }, { label: 'Crossfade', value: 'crossfade' },
       ], layer.transition || 'cut', v => { layer.transition = v; up(); }),
     ]),
-    fieldRow([numField('Corners', layer.radius || 0, { min: 0, max: 200, unit: 'px', onChange: v => { layer.radius = v ?? 0; up(); } })], { cols: 2 }),
   ];
 
   const listWrap = document.createElement('div');
@@ -520,7 +503,7 @@ function renderImageCycleProps(panel, layer) {
   }
   listWrap.appendChild(grid);
   // The pictures first — they are the slideshow — then how they play.
-  panel.appendChild(section('style', `Slideshow · ${(layer.sources || []).length} picture${(layer.sources || []).length === 1 ? '' : 's'}`, listWrap, ...cycleSettings));
+  panel.appendChild(section('props', `Slideshow · ${(layer.sources || []).length} picture${(layer.sources || []).length === 1 ? '' : 's'}`, listWrap, ...cycleSettings));
   renderPhotoLookProps(panel, layer);
 }
 

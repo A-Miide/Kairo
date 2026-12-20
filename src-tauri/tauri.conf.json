@@ -1,6 +1,6 @@
 {
   "productName": "Kairo",
-  "version": "4.9.1",
+  "version": "4.9.2",
   "identifier": "com.kairo.scripture",
   "build": {
     "beforeDevCommand": "npm run server",
@@ -55,9 +55,11 @@
     ],
     "resources": {
       "../src": "src",
+      "../backgrounds": "backgrounds",
       "../databases/bibles/kjv.json": "databases/bibles/kjv.json",
       "../databases/bibles/model": "databases/bibles/model",
       "../databases/bibles/reranker_model": "databases/bibles/reranker_model",
+      "../databases/bibles/sam": "databases/bibles/sam",
       "../databases/bibles/packs": "databases/bibles/packs",
       "../databases/bibles/translations": "databases/bibles/translations",
       "../databases/bibles/verse_index.bge-small.kvx": "databases/bibles/verse_index.bge-small.kvx",

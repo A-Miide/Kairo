@@ -153,78 +153,187 @@
   // Edit > Find… (Cmd+F) — the global search overlay (global_search.js).
   window.__TAURI__.event.listen('menu-find',          () => window.KairoGlobalSearch?.open());
 
-  // Controls menu — every item here is just a click on an existing
-  // dashboard button (see src-tauri/src/lib.rs's controls_menu), no modal
-  // to open first, unlike the Theme Studio items above.
+  // Presentation menu — each item is a click on an existing dashboard button or a remote action, no modal to open first.
   const clickDirect = (btnId) => document.getElementById(btnId)?.click();
-  window.__TAURI__.event.listen('menu-toggle-listening', () => clickDirect('listen-btn'));
-  // Director and Production menus: each item is a remote action ("menu-run-<id>"), the same
+  // A click in the menu bar is deliberate, so it always runs, whatever has focus or is open.
+  const on = (id, fn) => window.__TAURI__.event.listen(id, fn);
+  on('menu-toggle-listening', () => { if (listenGate()) clickDirect('listen-btn'); });
+  // Director, Production, Next/Previous Slide, Report a Problem: each item is a remote action ("menu-run-<id>"), the same
   // thing a control-surface button or an OSC message does.
   // (After this file has loaded: the action list is declared further down.)
-  setTimeout(() => REMOTE_ACTIONS.forEach(a => window.__TAURI__.event.listen(`menu-run-${a.id}`, () => runRemoteAction(a.id))), 0);
-  window.__TAURI__.event.listen('menu-range-next',       () => clickDirect('range-next-btn'));
-  window.__TAURI__.event.listen('menu-range-end',        () => clickDirect('range-clear-btn'));
-  window.__TAURI__.event.listen('menu-clear-slide',      () => clickDirect('clear-slide-layer-btn'));
-  window.__TAURI__.event.listen('menu-clear-bible',      () => clickDirect('clear-bible-layer-btn'));
-  window.__TAURI__.event.listen('menu-output-back',      () => clickDirect('output-back-btn'));
-  window.__TAURI__.event.listen('menu-clear-media',      () => clickDirect('clear-media-layer-btn'));
-  window.__TAURI__.event.listen('menu-clear-timer',      () => clickDirect('clear-timer-layer-btn'));
-  window.__TAURI__.event.listen('menu-clear-all',        () => clickDirect('clear-all-layers-btn'));
+  setTimeout(() => REMOTE_ACTIONS.forEach(a => on(`menu-run-${a.id}`, () => runRemoteAction(a.id))), 0);
+  on('menu-range-next',  () => clickDirect('range-next-btn'));
+  on('menu-range-prev',  () => clickDirect('verse-prev-btn'));
+  on('menu-range-end',   () => clickDirect('range-clear-btn'));
+  on('menu-clear-slide', () => clickDirect('clear-slide-layer-btn'));
+  on('menu-clear-bible', () => clickDirect('clear-bible-layer-btn'));
+  on('menu-clear-media', () => clickDirect('clear-media-layer-btn'));
+  on('menu-clear-timer', () => clickDirect('clear-timer-layer-btn'));
+  on('menu-clear-all',   () => clickDirect('clear-all-layers-btn'));
+  on('menu-clear-alert', () => runRemoteAction('clear-alert'));
+  on('menu-send-alert',  () => focusAlertBox());
 
-  // File — a new playlist, and the service's downloads (as in Settings → Downloads).
-  window.__TAURI__.event.listen('menu-new-playlist', () => clickDirect('svc-add-menu-btn'));
+  // File — new things, and the service's downloads.
+  on('menu-new-playlist',      () => clickDirect('svc-add-menu-btn'));
+  on('menu-new-slides',        () => newSlidesDeck());
+  on('menu-new-sermon-slides', () => openSermonSlidesDialog());
+  on('menu-new-countdown',     () => { clickDirect('timer-btn'); setTimeout(() => clickDirect('segment-add-btn'), 0); });
   const exportItem = (kind) => downloadSession(kind);
-  window.__TAURI__.event.listen('menu-export-notes',      () => exportItem('notes'));
-  window.__TAURI__.event.listen('menu-export-transcript', () => exportItem('transcript'));
-  window.__TAURI__.event.listen('menu-export-verses',     () => exportItem('verses'));
-  // View — the toolbar's tabs (Cmd+1…6), and what the Monitor shows.
+  on('menu-export-notes',      () => exportItem('notes'));
+  on('menu-export-transcript', () => exportItem('transcript'));
+  on('menu-export-verses',     () => exportItem('verses'));
+  ['pptx', 'pro', 'kairo'].forEach(format => on(`menu-export-playlist-${format}`, () => exportPlaylist(service, format)));
+
+  // Edit — Undo, Redo and Duplicate go where the keys would have gone (see pressEditKey), and the playlist's own two.
+  on('menu-undo',            () => editUndo(false));
+  on('menu-redo',            () => editUndo(true));
+  on('menu-duplicate',       () => editDuplicate());
+  on('menu-rename-playlist', () => { if (service && !service.isDefault) startRenamingSwitcher(); });
+  on('menu-delete-playlist', () => askDeleteActivePlaylist());
+
+  // Service — the order of service card (service_strip.js).
+  const strip = (name) => window.KairoServiceStrip?.run(name);
+  // Start Service begins the service; while a part is live "next" would end it, so the card's own button is the one to press.
+  on('menu-service-start',  () => { if (!window.KairoService?.getSegments?.().some(x => x.status === 'live')) strip('next'); });
+  on('menu-service-extend', () => strip('extend'));
+  on('menu-service-finish', () => strip('finish'));
+  on('menu-service-edit',   () => strip('open'));
+  on('menu-service-moods',  () => window.KairoShow?.openMoods({}));
+
+  // Room — Screens and Lights.
+  on('menu-screens-audience',  () => runRemoteAction('screens-audience'));
+  on('menu-screens-stage',     () => runRemoteAction('screens-stage'));
+  on('menu-new-mood',          () => window.KairoShow?.openMoods({ make: true }));
+  on('menu-new-look',          () => window.KairoLightsStudio?.newLook());
+  on('menu-moods',             () => window.KairoShow?.openMoods({}));
+  on('menu-screens-configure', () => openOutputsSettings());
+  on('menu-room',              () => window.KairoShow?.openTab('room'));
+  on('menu-stage-setup',       () => window.KairoShow?.openTab('stage'));
+  on('menu-add-screen',        () => window.KairoShow?.openAddScreen());
+  on('menu-identify-screens',  () => identifyAllScreens());
+  const lights = () => window.KairoLighting;
+  on('menu-lights-open',      () => window.KairoLightsStudio?.open());
+  on('menu-lights-go',        () => window.KairoLightsStudio?.go());
+  on('menu-lights-next',      () => window.KairoLightsStudio?.nextLook());
+  on('menu-lights-blackout',  () => lights()?.blackout(!lights().status().blackout));
+  on('menu-lights-hand-back', () => lights()?.handBack());
+
+  // View — the toolbar's tabs (Control+1…6 on a Mac, Alt+1…6 on Windows), and the Media Bin.
   [['bible', 'bible-btn'], ['slides', 'slides-btn'], ['timer', 'timer-btn'],
    ['songs', 'songs-btn'], ['media', 'media-btn'], ['studio', 'looks-btn']]
-    .forEach(([view, btnId]) => window.__TAURI__.event.listen(`menu-view-${view}`, () => clickDirect(btnId)));
-  window.__TAURI__.event.listen('menu-monitor-grid', () => clickDirect('monitor-grid-toggle-btn'));
-  // Window and Help — the Monitor window, and Settings opened where asked.
-  const openSettingsAt = (pane) => { settingsModal?.classList.remove('hidden'); showSettingsPane(pane); };
-  window.__TAURI__.event.listen('menu-monitor-window',  () => clickDirect('monitor-popout-btn'));
-  window.__TAURI__.event.listen('menu-outputs',         () => openSettingsAt('outputs'));
-  window.__TAURI__.event.listen('menu-getting-started', () => openOnboardingWizard());
-  window.__TAURI__.event.listen('menu-shortcuts',       () => openSettingsAt('shortcuts'));
-  window.__TAURI__.event.listen('menu-help',            () => openSettingsAt('help'));
+    .forEach(([view, btnId]) => on(`menu-view-${view}`, () => clickDirect(btnId)));
+  on('menu-media-bin', () => clickDirect('media-bin-toggle-btn'));
+  // Help — Settings opened where asked.
+  const openSettingsAt = (pane) => showSettingsPane(pane);
+  on('menu-lights-settings',    () => openSettingsAt('lighting'));
+  on('menu-getting-started',    () => openOnboardingWizard());
+  on('menu-shortcuts',          () => openSettingsAt('shortcuts'));
+  on('menu-help',               () => openSettingsAt('help'));
 })();
+
+// ── Menu actions that need more than a click ───────────────────────────────
+
+// Edit → Undo / Redo / Duplicate. The menu takes ⌘Z, ⇧⌘Z and ⌘D from the page, so these hand them on: a text box undoes its
+// own typing; otherwise the key is pressed again on the page, where Theme Studio, Screens, Lights and the slide editor already
+// listen for it. Returns whether something took it.
+function pressEditKey(key, shiftKey = false) {
+  const mac = window.KairoShortcuts.isMac();
+  const ev = new KeyboardEvent('keydown', { key, shiftKey, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true });
+  return !(document.activeElement || document.body).dispatchEvent(ev);
+}
+// ⌘L, like the arrows, reaches the page twice (the menu accelerator and the in-app hotkey): a second one in the gap is the same press.
+const listenGate = stepGate();
+// The menu's accelerator and the in-app key can both answer one press, a few milliseconds apart: a second call that close is the
+// same press. Separate presses, however fast, each count (unlike stepGate, which also drops a held key's repeats).
+const PRESS_GAP_MS = 60;
+function pressGate() {
+  let last = 0;
+  return () => { const now = Date.now(), ok = now - last >= PRESS_GAP_MS; if (ok) last = now; return ok; };
+}
+// A listener of the page's own (Theme Studio, Screens, Lights, the slide editor) takes the key a second time here; a text box does
+// its own undo, once per press, so it needs no gate.
+const undoGate = pressGate(), redoGate = pressGate(), duplicateGate = stepGate();
+function editUndo(redo) {
+  const t = document.activeElement;
+  // Only a box with text in it undoes its typing; a slider, checkbox or colour input has none, so the panel's own undo takes it.
+  if (window.KairoShortcuts.isTextField(t)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
+  if ((redo ? redoGate : undoGate)()) pressEditKey('z', redo);
+}
+// An open editor duplicates what it has selected; otherwise the items picked in the playlist.
+function editDuplicate() {
+  if (!duplicateGate()) return;
+  if (pressEditKey('d')) return;
+  if (typeof selectedItemIds === 'undefined' || !selectedItemIds.size || !service) return;
+  service.items.filter(i => selectedItemIds.has(i.id)).forEach(duplicateItem);
+}
+
+// Presentation → Send Alert…: the alert box, on the Bible tab where it lives.
+function focusAlertBox() {
+  document.getElementById('bible-btn')?.click();
+  const box = document.getElementById('monitor-message-input');
+  if (box && !box.disabled) { box.focus(); box.select(); }
+}
+// Presentation → Clear Alert: takes down what the alert box has up, and does nothing when none is.
+function clearAlert() {
+  if (!document.getElementById('monitor-message-live')?.hidden) document.getElementById('monitor-message-clear')?.click();
+}
+
+// Tabs go on Control+digit on a Mac and Alt+digit on Windows: Ctrl+digit there is the main key's own (Audience and Stage Screens).
+const TAB_MOD = window.KairoShortcuts.isMac() ? 'ctrl' : 'alt';
 
 // ── Remappable in-app hotkeys ───────────────────────────────────────────
 // Independent of the native menu's own accelerators (src-tauri/src/lib.rs)
 // — those are fixed OS-level defaults and never change; this is a
 // separate, operator-customizable layer for the same action set,
 // persisted as a plain {actionId: comboString} map in settings.hotkeys
-// via the existing saveSettingsPatch. Same actions the Controls menu
-// drives, on purpose — one list, two independent ways to trigger it.
+// via the existing saveSettingsPatch. Same actions the menus drive,
+// on purpose — one list, two independent ways to trigger it.
+// `nav` ones only move around the app (tabs, Settings, Import): they wait for a text box and a dialog, not for an editor.
+// `keyOnly` ones are not offered to a remote or a macro: they are a second key for an action listed above them, or only move around.
 const HOTKEY_ACTIONS = [
-  { id: 'toggle-listening', label: 'Start/Stop Listening', btnId: 'listen-btn',            default: 'cmd+l' },
-  { id: 'find-verse',       label: 'Find a verse',         run: () => { const el = document.getElementById('scripture-search-input'); el?.focus(); el?.select(); }, default: '/' },
-  { id: 'range-next',       label: 'Next',                 btnId: 'range-next-btn',        default: 'cmd+arrowright' },
-  { id: 'output-back',      label: 'Back (undo last change)', btnId: 'output-back-btn',    default: 'cmd+arrowleft' },
-  { id: 'range-end',        label: 'End Range',            btnId: 'range-clear-btn',       default: '' },
-  { id: 'find-reading',     label: 'Show / clear the Doxology', run: () => window.KairoDoxology?.toggleCurrent(), default: 'shift+cmd+e' },
-  { id: 'clear-bible',      label: 'Clear Bible',          btnId: 'clear-bible-layer-btn', default: 'cmd+k' },
-  { id: 'clear-slide',      label: 'Clear Slide',          btnId: 'clear-slide-layer-btn', default: '' },
-  { id: 'clear-media',      label: 'Clear Media',          btnId: 'clear-media-layer-btn', default: '' },
-  { id: 'clear-timer',      label: 'Clear Timer',          btnId: 'clear-timer-layer-btn', default: '' },
-  { id: 'clear-all',        label: 'Clear All',            btnId: 'clear-all-layers-btn',  default: 'cmd+shift+k' },
+  { id: 'toggle-listening', group: 'live', label: 'Start/Stop Listening', run: () => { if (listenGate()) document.getElementById('listen-btn')?.click(); }, default: 'cmd+l' },
+  { id: 'find-verse',       group: 'live', label: 'Find a verse',         run: () => { const el = document.getElementById('scripture-search-input'); el?.focus(); el?.select(); }, default: '/' },
+  { id: 'range-next',       group: 'live', label: 'Next',                 btnId: 'range-next-btn',        default: 'cmd+arrowright' },
+  { id: 'range-prev',       group: 'live', label: 'Previous',             btnId: 'verse-prev-btn',        default: 'cmd+arrowleft' },
+  { id: 'range-end',        group: 'live', label: 'End Range',            btnId: 'range-clear-btn',       default: '' },
+  { id: 'clear-bible',      group: 'live', label: 'Clear Bible',          btnId: 'clear-bible-layer-btn', default: 'cmd+k' },
+  { id: 'clear-slide',      group: 'live', label: 'Clear Slide',          btnId: 'clear-slide-layer-btn', default: 'f2' },
+  { id: 'clear-media',      group: 'live', label: 'Clear Media',          btnId: 'clear-media-layer-btn', default: 'f3' },
+  { id: 'clear-timer',      group: 'live', label: 'Clear Timer',          btnId: 'clear-timer-layer-btn', default: 'f4' },
+  { id: 'clear-alert',      group: 'live', label: 'Clear Alert',          run: clearAlert,               default: 'f6' },
+  { id: 'clear-all',        group: 'live', label: 'Clear All',            btnId: 'clear-all-layers-btn',  default: 'f1' },
+  { id: 'clear-all-also',   group: 'live', label: 'Clear All (second key)', btnId: 'clear-all-layers-btn', default: 'cmd+shift+k', keyOnly: true },
+  { id: 'screens-audience', group: 'live', label: 'Audience Screens On/Off', run: () => toggleScreens('audience'), default: 'cmd+1' },
+  { id: 'screens-stage',    group: 'live', label: 'Stage Screens On/Off',    run: () => toggleScreens('stage'),    default: 'cmd+2' },
+  { id: 'view-bible',  group: 'around', label: 'Bible',         btnId: 'bible-btn',   default: `${TAB_MOD}+1`, nav: true, keyOnly: true },
+  { id: 'view-slides', group: 'around', label: 'Slides',        btnId: 'slides-btn',  default: `${TAB_MOD}+2`, nav: true, keyOnly: true },
+  { id: 'view-timer',  group: 'around', label: 'Timer',         btnId: 'timer-btn',   default: `${TAB_MOD}+3`, nav: true, keyOnly: true },
+  { id: 'view-songs',  group: 'around', label: 'Songs',         btnId: 'songs-btn',   default: `${TAB_MOD}+4`, nav: true, keyOnly: true },
+  { id: 'view-media',  group: 'around', label: 'Media',         btnId: 'media-btn',   default: `${TAB_MOD}+5`, nav: true, keyOnly: true },
+  { id: 'view-studio', group: 'around', label: 'Theme Studio',  btnId: 'looks-btn',   default: `${TAB_MOD}+6`, nav: true, keyOnly: true },
+  { id: 'moods',       group: 'around', label: 'Moods',             run: () => window.KairoShow?.openMoods({}), default: 'cmd+shift+1', nav: true, keyOnly: true },
+  { id: 'screens-configure', group: 'around', label: 'Outputs', run: () => openOutputsSettings(), default: 'cmd+shift+alt+1', nav: true, keyOnly: true },
+  { id: 'new-slides',  group: 'editing', label: 'New slides',   run: () => newSlidesDeck(), default: 'cmd+n', nav: true, keyOnly: true },
+  { id: 'import',      group: 'editing', label: 'Import',       run: () => window.KairoImport?.open(), default: 'cmd+shift+i', nav: true, keyOnly: true },
+  { id: 'import-also', group: 'editing', label: 'Import (second key)', run: () => window.KairoImport?.open(), default: 'cmd+o', nav: true, keyOnly: true },
 ];
 
 // OSC remote (kairo-server osc.rs sends {type:'remote', action}): the hotkey
 // actions plus a few only a remote needs — slide stepping and explicit
 // start/stop, so a button can't toggle listening the wrong way.
 const REMOTE_ACTIONS = [
-  ...HOTKEY_ACTIONS.filter(a => a.id !== 'find-verse'),
+  ...HOTKEY_ACTIONS.filter(a => a.id !== 'find-verse' && !a.keyOnly),
   { id: 'listen-start', label: 'Start Listening', run: () => { if (!isListening) document.getElementById('listen-btn')?.click(); } },
   { id: 'listen-stop',  label: 'Stop Listening',  run: () => { if (isListening) document.getElementById('listen-btn')?.click(); } },
+  // The old "put back what was up" action: remotes and macros saved with it still do that (the server's /api/output/back).
+  { id: 'output-back',  label: 'Put back what was up (old action)', run: () => { fetch(`${SERVER}/api/output/back`, { method: 'POST' }).catch(() => {}); } },
   { id: 'slide-next',   label: 'Next slide',      run: () => window.KairoService?.advanceLiveSlide?.(1, { direct: true }) },
   { id: 'slide-prev',   label: 'Previous slide',  run: () => window.KairoService?.advanceLiveSlide?.(-1, { direct: true }) },
   // The order of service: the segment after the live one starts (with its cue and lights); at the last one, the service finishes.
-  { id: 'segment-next', label: 'Order of service: next segment', run: async () => {
+  { id: 'segment-next', label: 'Order of service: next part', run: async () => {
       const r = await window.KairoService?.planNext?.();
-      if (r && !r.ok) window.kairoProblem?.(r.error || 'The next segment did not start.', 'segment-next');
+      if (r && !r.ok) window.kairoProblem?.(r.error || 'The next part did not start.', 'segment-next');
+      else window.kairoProblemCleared?.('segment-next');
     } },
   { id: 'audio-play',     label: 'Audio: play',            run: () => window.KairoAudioLane?.play() },
   { id: 'audio-pause',    label: 'Audio: pause',           run: () => window.KairoAudioLane?.pause() },
@@ -237,7 +346,7 @@ const REMOTE_ACTIONS = [
   { id: 'director-send',          label: 'Director: Send Preview to the screen', run: () => directorDo('send') },
   { id: 'director-fade-to-black', label: 'Director: Fade to black',              run: () => directorDo('fadeToBlack') },
   { id: 'director-undo',          label: 'Director: Undo',                       run: () => directorDo('undo') },
-  { id: 'stream-start',           label: 'Streaming: go live',                   run: () => window.KairoStreaming?.start() },
+  { id: 'stream-start',           label: 'Streaming: start',                   run: () => window.KairoStreaming?.start() },
   { id: 'stream-stop',            label: 'Streaming: stop',                      run: () => window.KairoStreaming?.stop(false) },
   { id: 'report-problem',          label: 'Help: report a problem',               run: () => window.KairoReport?.open() },
   { id: 'record-start',           label: 'Recording: start',                     run: () => window.KairoStreaming?.startRecording() },
@@ -285,52 +394,77 @@ function hotkeyFor(actionId) {
   return stored !== undefined ? stored : (action?.default || '');
 }
 
-// Normalized as ctrl+alt+shift+cmd+<key>, always that modifier order, key
-// lowercased — capture and lookup both go through this so they can never
-// silently disagree on formatting.
-function comboFromEvent(e) {
-  const parts = [];
-  if (e.ctrlKey) parts.push('ctrl');
-  if (e.altKey) parts.push('alt');
-  if (e.shiftKey) parts.push('shift');
-  if (e.metaKey) parts.push('cmd');
-  const key = e.key.toLowerCase();
-  if (!['control', 'alt', 'shift', 'meta'].includes(key)) parts.push(key);
-  return parts.join('+');
-}
-
-const COMBO_SYMBOLS = { cmd: '⌘', shift: '⇧', alt: '⌥', ctrl: '⌃', arrowright: '→', arrowleft: '←', arrowup: '↑', arrowdown: '↓' };
+// Combos are written and compared by shortcuts_logic.js: "cmd" is ⌘ on a Mac and Ctrl on Windows, so one default serves both and
+// capture and lookup can never disagree on formatting.
+const ON_MAC = window.KairoShortcuts.isMac();
+const comboFromEvent = (e) => window.KairoShortcuts.comboFromEvent(e, ON_MAC);
 
 let capturingHotkeyId = null;
 
-// One list, a row per action: its name, its keys as keycaps, and Change /
-// Clear — the keys where the eye looks for them (2026-10-12; they were small
-// grey text under each name, one tall card per action).
+const keycapsHtml = (combo) => window.KairoShortcuts.keycaps(combo, ON_MAC).map(k => `<kbd>${escapeHtml(k)}</kbd>`).join('');
+
+// The page's own text and tooltips are written with the Mac's ⌘⇧⌥; off a Mac they are rewritten once as Ctrl, Shift and Alt.
+if (!ON_MAC) {
+  const rewrite = (text) => window.KairoShortcuts.pcText(text);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (/[⌃⌥⇧⌘]/.test(n.nodeValue) && !/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+  });
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  texts.forEach(n => { n.nodeValue = rewrite(n.nodeValue); });
+  document.querySelectorAll('[title],[aria-label],[placeholder]').forEach(el => {
+    ['title', 'aria-label', 'placeholder'].forEach(a => {
+      const v = el.getAttribute(a);
+      if (v && /[⌃⌥⇧⌘]/.test(v)) el.setAttribute(a, rewrite(v));
+    });
+  });
+}
+
+// Every shortcut, in three titled groups: Live, Moving around, Editing. A row is the action's name and its keys as keycaps; the
+// ones that can be changed also have Change / Clear, the keys where the eye looks for them (2026-10-12). The fixed ones are
+// the keys the app and its menus handle themselves (shortcuts_logic.js FIXED).
 function renderHotkeysList() {
   const host = document.getElementById('hotkeys-list');
   if (!host) return;
-  host.className = 'dl-list hotkeys-list';
   host.innerHTML = '';
-  HOTKEY_ACTIONS.forEach(action => {
-    const combo = hotkeyFor(action.id);
-    const row = document.createElement('div');
-    row.className = 'dl-row';
-    const keys = combo
-      ? combo.split('+').map(p => `<kbd>${escapeHtml(COMBO_SYMBOLS[p] || p.toUpperCase())}</kbd>`).join('')
-      : '<span class="hotkey-unset">Not set</span>';
-    row.innerHTML = `<span class="dl-name">${escapeHtml(action.label)}</span><span class="hotkey-keys">${keys}</span>`;
-    const changeBtn = document.createElement('button');
-    changeBtn.className = 'modal-btn secondary dl-btn';
-    changeBtn.textContent = combo ? 'Change' : 'Set';
-    changeBtn.addEventListener('click', () => startHotkeyCapture(action.id, changeBtn));
-    row.appendChild(changeBtn);
-    const clearBtn = document.createElement('button');
-    clearBtn.className = 'modal-btn secondary dl-btn';
-    clearBtn.textContent = 'Clear';
-    clearBtn.style.visibility = combo ? '' : 'hidden'; // keeps the columns lined up
-    clearBtn.addEventListener('click', () => saveHotkey(action.id, ''));
-    row.appendChild(clearBtn);
-    host.appendChild(row);
+  const K = window.KairoShortcuts;
+  K.GROUPS.forEach(([group, title]) => {
+    const list = document.createElement('div');
+    list.className = 'dl-list hotkeys-list';
+    HOTKEY_ACTIONS.filter(a => a.group === group).forEach(action => {
+      const combo = hotkeyFor(action.id);
+      const row = document.createElement('div');
+      row.className = 'dl-row';
+      const keys = combo ? keycapsHtml(combo) : '<span class="hotkey-unset">Not set</span>';
+      row.innerHTML = `<span class="dl-name">${escapeHtml(action.label)}</span><span class="hotkey-keys">${keys}</span>`;
+      const changeBtn = document.createElement('button');
+      changeBtn.className = 'modal-btn secondary dl-btn';
+      changeBtn.textContent = combo ? 'Change' : 'Set';
+      changeBtn.addEventListener('click', () => startHotkeyCapture(action.id, changeBtn));
+      row.appendChild(changeBtn);
+      const clearBtn = document.createElement('button');
+      clearBtn.className = 'modal-btn secondary dl-btn';
+      clearBtn.textContent = 'Clear';
+      clearBtn.style.visibility = combo ? '' : 'hidden'; // keeps the columns lined up
+      clearBtn.addEventListener('click', () => saveHotkey(action.id, ''));
+      row.appendChild(clearBtn);
+      list.appendChild(row);
+    });
+    K.FIXED.filter(f => f.group === group).forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'dl-row';
+      const keys = f.keys.map(keycapsHtml).join('<span class="hotkey-or">or</span>');
+      row.innerHTML = `<span class="dl-name">${escapeHtml(f.label)}</span><span class="hotkey-keys">${keys}</span>` +
+        // The buttons a changeable row has, unseen, so the keys line up with theirs.
+        '<span class="hotkey-gap" aria-hidden="true"><span class="modal-btn secondary dl-btn">Change</span><span class="modal-btn secondary dl-btn">Clear</span></span>';
+      list.appendChild(row);
+    });
+    const section = document.createElement('div');
+    section.className = 'settings-section';
+    section.dataset.unnumbered = '';   // a list, not steps (settings_layout.js)
+    section.innerHTML = `<div class="settings-section-label">${escapeHtml(title)}</div>`;
+    section.appendChild(list);
+    host.appendChild(section);
   });
 }
 
@@ -363,22 +497,39 @@ async function saveHotkey(actionId, combo) {
   renderHotkeysList();
 }
 
-// Global dispatcher. Skips text inputs (typing "l" shouldn't toggle
-// listening) and gets out of the way entirely while a new combo is being
-// recorded — startHotkeyCapture's own capture-phase listener already
-// claims the keydown first in that case, but the guard here is cheap
-// insurance against ever double-firing on the same keystroke.
+// One guard for every bare live shortcut: none fires while a text field has focus or a dialog is open (a modal, the search box, a
+// workspace drawn over the main window), so typing "→" or "k" in a box never moves or clears what is on screen. Keys with ⌘, Ctrl
+// or Alt, and F1–F12, cannot type text and always run (see the dispatcher). Escape is not a live key; the box in front handles
+// it. Each editor's own keys (Theme Studio, the slide editor, Screens) are theirs.
+function liveKeysBlocked(target) {
+  const t = target || document.activeElement;
+  if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return true;
+  if (document.querySelector('.modal:not(.hidden), .ls-overlay, .gs-overlay:not([hidden])')) return true;
+  return !!(window.KairoShow?.isOpen?.() || window.KairoThemeStudio?.isOpen?.() || window.KairoItemStyleEditor?.isOpen?.());
+}
+// The keys that only move around the app wait for a text box and a dialog, but not for an editor drawn over the window:
+// Control+3 leaves Theme Studio or Screens, as its tab button does.
+function navKeysBlocked(target) {
+  const t = target || document.activeElement;
+  return !!(t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) || !!document.querySelector('.modal:not(.hidden), .gs-overlay:not([hidden])');
+}
+
+// Global dispatcher. Gets out of the way entirely while a new combo is being recorded — startHotkeyCapture's own
+// capture-phase listener already claims the keydown first in that case, but the guard here is cheap insurance against ever
+// double-firing on the same keystroke.
 document.addEventListener('keydown', (e) => {
   if (capturingHotkeyId) return;
-  const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
   const combo = comboFromEvent(e);
   if (!combo) return;
-  const action = HOTKEY_ACTIONS.find(a => hotkeyFor(a.id) === combo);
-  if (!action) return;
+  const action = HOTKEY_ACTIONS.find(a => window.KairoShortcuts.canonical(hotkeyFor(a.id), ON_MAC) === combo);
+  if (!action || (window.KairoShortcuts.isBare(e) && (action.nav ? navKeysBlocked(e.target) : liveKeysBlocked(e.target)))) return;
+  // ⌘→ in a text box moves the caret; it must not also step the live verse.
+  if (window.KairoShortcuts.blockedWhileTyping(e, e.target, ON_MAC)) return;
+  // Director mode has its own digit keys (Alt+1…9 load a layout), so while it is on the tab keys are its.
+  if (action.id.startsWith('view-') && typeof isDirectorOn === 'function' && isDirectorOn()) return;
   e.preventDefault();
   // A held key steps once, not through the whole range.
-  if (e.repeat && (action.id === 'range-next' || action.id === 'output-back')) return;
+  if (e.repeat && (action.id === 'range-next' || action.id === 'range-prev')) return;
   if (action.run) action.run();
   else document.getElementById(action.btnId)?.click();
 });
@@ -409,15 +560,13 @@ registerActionHandler('assistant-send-item', (msg) => {
 // lives here, not in app.js: those are defined in app_outputs.js, which loads after app.js.
 
 // ── Native NDI bridge ────────────────────────────────────────────────────
-// Whenever the live preview verse changes, push it to the native Rust NDI
-// sender so the broadcast frame stays in sync. Coalesce rapid changes via
-// requestAnimationFrame so we don't issue redundant invokes during multi-
-// step UI updates (e.g. clear → new verse fires two mutations in one tick).
+// Whenever the words on screen change (noteWordsOnScreen, app_preview.js), push them to the native Rust NDI
+// sender so the broadcast frame stays in sync.
 (function wireNdiBridge() {
   const tauriInvoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
   // Output Looks — Media/Timer layer parity for these two native, non-
   // webview senders (see ndi.rs/syphon.rs's own render_frame). pushMedia is
-  // called directly from renderMediaPreview below (the one authoritative
+  // called directly from renderMediaPreview (app_preview.js) (the one authoritative
   // call site whenever the media layer changes). pushTimer is called from
   // service.js's onTimerAction — a separate script/closure with no direct
   // access to tauriInvoke/outputLayerMap — via this exposed hook, the one
@@ -433,7 +582,7 @@ registerActionHandler('assistant-send-item', (msg) => {
   // pushToOne catch a freshly-started output up immediately, and lets
   // pushMedia/pushTimer skip a disabled instance without losing track of
   // what to send once it's re-enabled.
-  window.KairoNativeOutputs = { pushMedia() {}, pushTimer() {}, pushToOne() {}, refresh() {} };
+  window.KairoNativeOutputs = { pushMedia() {}, pushTimer() {}, pushWords() {}, pushToOne() {}, refresh() {} };
   if (!tauriInvoke) return;
   let lastVerse = '', lastRef = '', lastIsBible = false, lastMediaDataUri = null, lastTimerText = '';
   // The senders that draw the words themselves: NDI and Syphon/Spout, and DeckLink where output
@@ -465,7 +614,7 @@ registerActionHandler('assistant-send-item', (msg) => {
   };
   window.KairoNativeOutputs.pushToOne = function pushToOne(kind, id) {
     if (!kinds.includes(kind)) return; // DeckLink plays captured frames where windows can be captured
-    const want = outputLayerMap()[id] || {};
+    const want = outputLayerMap(sentSettings())[id] || {};
     const layers = { bible: want.bible !== false, slide: want.slide !== false, media: want.media !== false, timer: want.timer !== false };
     tauriInvoke(`${kind}_layers`, { id, layers }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'layers' }));
     tauriInvoke(`${kind}_update`, { id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(kairoLogFailure('native-push-failed', { kind, id, what: 'words' }));
@@ -476,20 +625,17 @@ registerActionHandler('assistant-send-item', (msg) => {
   window.KairoNativeOutputs.refresh = function refresh() {
     for (const kind of kinds) for (const o of enabledNativeOutputs(kind)) window.KairoNativeOutputs.pushToOne(kind, o.id);
   };
-  if (!previewVerseText) return;
-  let scheduled = false;
   let lastSent = '';
-  function pushToOutputs() {
-    scheduled = false;
-    const verse = (previewVerseText.textContent || '').trim();
-    const ref   = (previewVerseRef?.textContent || '').trim();
-    const blank = !verse || verse === PREVIEW_EMPTY;
-    const isBible = !blank && previewVerseText.dataset.bible === '1';
-    const sig   = blank ? '' : (ref + '' + verse + (isBible ? 'b' : ''));
+  // The words now on screen (noteWordsOnScreen, app_preview.js); an unchanged set is not sent again.
+  window.KairoNativeOutputs.pushWords = function pushWords(text, reference, bible) {
+    const verse = (text || '').trim();
+    const ref   = (reference || '').trim();
+    const isBible = !!verse && !!bible;
+    const sig   = verse ? (ref + '' + verse + (isBible ? 'b' : '')) : '';
     if (sig === lastSent) return;
     lastSent = sig;
-    lastVerse = blank ? '' : verse;
-    lastRef   = blank ? '' : ref;
+    lastVerse = verse;
+    lastRef   = verse ? ref : '';
     lastIsBible = isBible;
     // Each output's _update is a no-op if that specific instance isn't running.
     for (const kind of kinds) {
@@ -497,16 +643,7 @@ registerActionHandler('assistant-send-item', (msg) => {
         tauriInvoke(`${kind}_update`, { id: o.id, verse: lastVerse, reference: lastRef, bible: lastIsBible }).catch(kairoLogFailure('native-push-failed', { kind, id: o.id, what: 'words' }));
       }
     }
-  }
-  function schedule() {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(pushToOutputs);
-  }
-  new MutationObserver(schedule).observe(previewVerseText, { characterData: true, childList: true, subtree: true });
-  if (previewVerseRef) {
-    new MutationObserver(schedule).observe(previewVerseRef, { characterData: true, childList: true, subtree: true });
-  }
+  };
 })();
 
 // ── External Display: picking a monitor in the Physical Screen select
@@ -521,18 +658,6 @@ registerActionHandler('assistant-send-item', (msg) => {
 // command refreshDisplayStatus() already calls (real OS-level monitor
 // enumeration, not the Window Management API WebKit doesn't support).
 (function wireExternalDisplayStatus() {
-  // Re-queried fresh on every refresh() call below, NOT cached once here —
-  // the Outputs master-detail redesign rebuilds #outputs-list (and
-  // #outputs-detail, when External Display is selected) via innerHTML='',
-  // so a reference captured once at script-load time (when the whole
-  // Outputs pane hasn't even been rendered once yet) goes stale/null the
-  // instant either panel first renders. Real bug this caused: the whole
-  // rest of refresh() below silently stopped running every single tick
-  // after the FIRST real render, because it also called the now-deleted
-  // upsertPrimaryMonitorPicker() (removed in that same redesign, this
-  // being the one call site that got missed) — an uncaught exception in
-  // an async function with no caller awaiting it just dies silently, so
-  // this whole poller had been a no-op since that redesign shipped.
   let autoResumeDone = false;
 
   // Shares refreshDisplayStatus()'s own list_monitors call (and its
@@ -574,15 +699,6 @@ registerActionHandler('assistant-send-item', (msg) => {
     }
     await refreshDisplayStatus();
     if (settingsLoaded && autoResumeDone && typeof reconcileDisplayWindows === 'function') reconcileDisplayWindows().catch(kairoLogFailure('display-reconcile-failed'));
-    const connected = cachedScreens.length > 1;
-    // List-row dot/text (renderOutputsList, always present once the
-    // Outputs pane has rendered at least once).
-    const headerDot = document.getElementById('external-header-dot');
-    const headerTxt = document.getElementById('external-header-status');
-    if (headerDot) headerDot.className = 'bs-dot' + (connected ? ' connected' : '');
-    const waiting = typeof displaysWaiting !== 'undefined' && displaysWaiting.size > 0;
-    const own = typeof displayStatusFor === 'function' ? displayStatusFor(PRIMARY_DISPLAY) : null;
-    if (headerTxt) headerTxt.textContent = waiting ? 'An output is waiting for its display. If it is AirPlay, set it to Extend, not Mirror.' : own || (connected ? 'External display connected' : 'No external display connected');
     // The open detail panel's dot, text and screen list — updated in place,
     // never rebuilt under the operator (see refreshDisplayDetailInPlace).
     refreshDisplayDetailInPlace();
@@ -605,11 +721,11 @@ registerActionHandler('assistant-send-item', (msg) => {
 
 // ── Startup bootstrap ───────────────────────────────────────────────────────
 // Runs behind the branded #bootstrap-overlay before the operator touches the
-// app:
-//   1. Requests microphone permission up front (so the OS prompt appears at
-//      launch, not mid-service when they hit Start).
-//   2. Downloads required resources — the offline speech model — when the
-//      offline engine is selected and it isn't present yet, with progress.
+// app: requests microphone permission up front (so the OS prompt appears at
+// launch, not mid-service when they hit Start).
+// Nothing is downloaded here: an offline model that is missing is offered, with its progress,
+// above the transcript (settings_language.js renderListenOffer), and the server loads an installed one
+// itself at launch (offline.rs prepare_at_launch).
 // Always resolves (and always removes the overlay) so a slow/failed step can
 // never trap the operator on the loading screen.
 //
@@ -631,7 +747,7 @@ async function bootstrapStartup() {
   const safety = setTimeout(finish, 90000);
   // Minimum time the brand lockup stays on screen. Without this the overlay
   // could disappear well under a second after launch (mic permission already
-  // granted, deepgram engine needs no offline-model download) — too fast to
+  // granted, nothing else to wait for) — too fast to
   // actually register the brand mark/wordmark that's the whole point of this
   // screen. Real startup work below still happens at its own pace; this only
   // holds the screen on a little longer, never makes it wait longer than it
@@ -639,53 +755,12 @@ async function bootstrapStartup() {
   const MIN_DISPLAY_MS = 5000;
 
   try {
-    // 1) Microphone permission
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.getTracks().forEach(t => t.stop());
-    } catch { /* denied or unavailable — app still works; user can grant later */ }
-
-    // 2) Required resources — offline model when the offline engine is chosen
-    let engine = 'deepgram';
-    try {
-      const s = await fetchServerSettings();
-      engine = (s.speechEngine || 'deepgram').toLowerCase();
-    } catch (err) { kairoLogFailure('startup-settings-failed')(err); }   // starts as Deepgram; Start says what's missing
-
-    if (engine === 'offline' || engine === 'browser') {
-      try {
-        // The model the spoken language runs on: English, or the other-
-        // languages one (server's /api/offline/status reports which).
-        const needed = (await (await fetch(`${SERVER}/api/offline/status`)).json()).needed === 'multi' ? 'multi' : 'en';
-        // A computer suited to Whisper turbo downloads that one model for English (the server says which; other languages stay with Nemotron).
-        const eng = await (await fetch(`${SERVER}/api/offline/engine`)).json().catch(() => null);
-        if (eng?.suited && needed === 'en') {
-          if (!eng.whisper.installed) {
-            fetch(`${SERVER}/api/offline/install?model=whisper`, { method: 'POST' }).catch(kairoLogFailure('offline-install-failed', { model: 'whisper' }));
-            for (let i = 0; i < 600; i++) {
-              await new Promise(r => setTimeout(r, 1000));
-              const e2 = await (await fetch(`${SERVER}/api/offline/engine`)).json().catch(() => ({}));
-              if (e2.whisper?.installed) break;
-              if (i >= 3 && e2.whisper?.installing === false) break;
-            }
-          }
-          return;
-        }
-        const st = await (await fetch(`${SERVER}/api/offline/status?model=${needed}`)).json();
-        if (!st.installed) {
-          fetch(`${SERVER}/api/offline/install?model=${needed}`, { method: 'POST' }).catch(kairoLogFailure('offline-install-failed', { model: needed }));
-          for (let i = 0; i < 600; i++) {          // up to ~10 min — the offline (sherpa-onnx) model is a sizable download
-            await new Promise(r => setTimeout(r, 1000));
-            const s2 = await (await fetch(`${SERVER}/api/offline/status?model=${needed}`)).json().catch(() => ({}));
-            if (s2.installed) break;
-            // The download stopped without installing (no internet, file
-            // missing): Start says what's needed — no point holding the splash
-            // for the rest of the ten minutes.
-            if (i >= 3 && s2.installing === false) break;
-          }
-        }
-      } catch { /* model status unavailable — proceed; Start will surface any real error */ }
-    }
+    // A permission prompt nobody answers leaves this pending for good: the splash waits for it no longer than its
+    // own minimum, and the mic is let go whenever the answer does come.
+    const mic = navigator.mediaDevices.getUserMedia({ audio: true })
+      .then(s => s.getTracks().forEach(t => t.stop()))
+      .catch(() => { /* denied or unavailable — app still works; user can grant later */ });
+    await Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))]);
 
     const elapsed = Date.now() - startedAt;
     if (elapsed < MIN_DISPLAY_MS) await new Promise(r => setTimeout(r, MIN_DISPLAY_MS - elapsed));
@@ -704,10 +779,18 @@ async function bootstrapStartup() {
 // so its own settings fetch silently 401'd on a cold Tauri launch before the
 // IPC round-trip finished, and if the token never arrived at all, every
 // later action — including "Start Listening" — kept failing all session).
+// A scroll over a number box that has the cursor changes its number, a step a tick: on Windows that quietly lowered a
+// live font size as the operator scrolled the panel on the way out (18 Dec 2026). The box lets go instead, and the
+// scroll moves the panel. One guard for every number box in the window.
+document.addEventListener('wheel', (e) => {
+  const t = e.target;
+  if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur();
+}, { capture: true, passive: true });
 renderLooksList();
 wireRangeSliders();
 (async () => {
   await loadAuthToken();
+  if (await window.KairoKept.sync() === 'reload') { location.reload(); return; }   // this page had older themes and view settings than the file
   connectWS();
   bootstrapStartup();
   // Tell Rust it's safe to reveal the main window now — our CSS is applied

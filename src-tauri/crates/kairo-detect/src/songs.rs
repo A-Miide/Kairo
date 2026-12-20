@@ -256,6 +256,30 @@ trait Index {
     fn song_id(&self, si: usize) -> &str;
     /// Songs holding these words anywhere, in any order: `(song, share of the words' letter-runs by rarity)`, share at least `min`.
     fn anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)>;
+    /// The songs these words fit best, best first: `(song, its line that fits best, how well)`. See `line_fit`.
+    fn fits(&self, keys: &[String]) -> Vec<(usize, usize, f64)>;
+}
+
+/// How well a line fits the words heard: the letter-runs they share (by rarity), counted less the more either says that the
+/// other doesn't. So a long, unusual line heard well counts for more than a common phrase heard perfectly. Nothing when the line
+/// holds too little of what was heard.
+fn line_fit(shared: f64, heard: f64, line: f64) -> Option<f64> {
+    (shared >= SUGGEST_SHARE * heard).then(|| shared * 2.0 * shared / (heard + line))
+}
+
+/// Each song once, by its best line, best first.
+fn best_fits(lines: impl Iterator<Item = (usize, usize, f64)>) -> Vec<(usize, usize, f64)> {
+    let mut best: HashMap<usize, (usize, f64)> = HashMap::new();
+    for (si, li, fit) in lines {
+        let b = best.entry(si).or_insert((li, fit));
+        if fit > b.1 || (fit == b.1 && li < b.0) {
+            *b = (li, fit);
+        }
+    }
+    let mut out: Vec<(usize, usize, f64)> = best.into_iter().map(|(si, (li, fit))| (si, li, fit)).collect();
+    out.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+    out.truncate(SUGGEST_LOOK);
+    out
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -584,6 +608,19 @@ impl Index for Library {
         out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         out
     }
+    fn fits(&self, keys: &[String]) -> Vec<(usize, usize, f64)> {
+        let s = keys.concat();
+        let mut heard = 0.0;
+        let mut shared: HashMap<usize, f64> = HashMap::new();
+        for g in &grams(&s, gram_n(&s)) {
+            let Some(wt) = self.weights.get(g) else { continue };
+            heard += wt;
+            for li in &self.inv[g] {
+                *shared.entry(*li).or_insert(0.0) += wt;
+            }
+        }
+        best_fits(shared.into_iter().filter_map(|(li, w)| Some((self.lines[li].song, li, line_fit(w, heard, self.lines[li].total)?))))
+    }
 }
 
 // ── the worship pack: thousands of songs, no lyric text ─────────────────────────────────────────
@@ -622,6 +659,36 @@ pub struct Pack {
     line_song: Vec<u32>,
     line_total: Vec<f32>,
     line_words: Vec<u8>,
+    room: std::sync::Mutex<Room>,
+}
+
+/// Room for one sum per line (or per song), kept between finals: adding up the pack's lists this way is several times faster
+/// than in a hash map, and nothing is allocated while listening.
+#[derive(Default)]
+struct Room {
+    /// All zeros when not in use.
+    sums: Vec<f32>,
+    /// The places in `sums` that were added to.
+    touched: Vec<u32>,
+}
+
+impl Room {
+    fn ready(&mut self, places: usize) {
+        self.sums.resize(places, 0.0);
+        self.touched.clear();
+    }
+    fn add(&mut self, at: u32, weight: f32) {
+        let sum = &mut self.sums[at as usize];
+        if *sum == 0.0 {
+            self.touched.push(at);
+        }
+        *sum += weight;
+    }
+    /// What was added up, place by place, leaving the room empty.
+    fn take(&mut self) -> impl Iterator<Item = (usize, f64)> + '_ {
+        let sums = &mut self.sums;
+        self.touched.iter().map(move |&at| (at as usize, std::mem::take(&mut sums[at as usize]) as f64))
+    }
 }
 
 /// A pack shared between the detection thread and whoever loaded it.
@@ -678,7 +745,7 @@ fn gram_hashes(s: &str, n: usize, sample: u32) -> HashSet<u32> {
 
 impl Pack {
     pub fn empty() -> Pack {
-        Pack { sample: 1, songs: vec![], hashes: vec![], weights: vec![], offsets: vec![0], postings: vec![], line_song: vec![], line_total: vec![], line_words: vec![] }
+        Pack { sample: 1, songs: vec![], hashes: vec![], weights: vec![], offsets: vec![0], postings: vec![], line_song: vec![], line_total: vec![], line_words: vec![], room: Default::default() }
     }
 
     pub fn song_count(&self) -> usize {
@@ -752,7 +819,7 @@ impl Pack {
         if line_song.iter().any(|s| *s as usize >= head.songs.len().max(1) && !head.songs.is_empty()) || postings.iter().any(|l| *l as usize >= head.lines) {
             return Err("worship pack points outside itself".into());
         }
-        Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, offsets, postings, line_song, line_total, line_words })
+        Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, offsets, postings, line_song, line_total, line_words, room: Default::default() })
     }
 }
 
@@ -850,7 +917,8 @@ impl Pack {
     /// whose order differs) weighted by rarity, the share of them a song holds. `(song, share)` for songs at or above `min`.
     fn held_anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)> {
         let mut total = 0.0f64;
-        let mut per_song: HashMap<usize, f64> = HashMap::new();
+        let mut room = self.room.lock().unwrap_or_else(|e| e.into_inner());
+        room.ready(self.line_song.len());
         let mut seen_grams: HashSet<u32> = HashSet::new();
         for k in keys {
             if k.chars().count() < 3 {
@@ -864,21 +932,27 @@ impl Pack {
                     total += 1.0;
                     continue;
                 };
-                let wt = self.weights[at] as f64;
-                total += wt;
-                let mut songs: HashSet<usize> = HashSet::new();
-                for p in self.offsets[at] as usize..self.offsets[at + 1] as usize {
-                    songs.insert(self.line_song[self.postings[p] as usize] as usize);
-                }
-                for si in songs {
-                    *per_song.entry(si).or_insert(0.0) += wt;
+                let wt = self.weights[at];
+                total += wt as f64;
+                // A song's lines stand together, so its repeats in a list do too: each song counts once.
+                let mut last = u32::MAX;
+                for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+                    let si = self.line_song[li as usize];
+                    if si == last {
+                        continue;
+                    }
+                    last = si;
+                    room.add(si, wt);
                 }
             }
         }
-        if total <= 0.0 {
-            return Vec::new();
+        let mut out: Vec<(usize, f64)> = Vec::new();
+        for (si, held) in room.take() {
+            let share = held / total;
+            if share >= min {
+                out.push((si, share));
+            }
         }
-        let mut out: Vec<(usize, f64)> = per_song.into_iter().map(|(si, w)| (si, w / total)).filter(|(_, c)| *c >= min).collect();
         out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         out
     }
@@ -892,25 +966,23 @@ impl Index for Pack {
         }
         let wg = gram_hashes(&s, gram_n(&s), self.sample);
         let mut w = 0.0f64;
-        let mut hit: HashMap<usize, f64> = HashMap::new();
+        let mut room = self.room.lock().unwrap_or_else(|e| e.into_inner());
+        room.ready(self.line_song.len());
         for h in wg {
             let Ok(at) = self.hashes.binary_search(&h) else { continue };
-            let wt = self.weights[at] as f64;
-            w += wt;
-            for k in self.offsets[at] as usize..self.offsets[at + 1] as usize {
-                *hit.entry(self.postings[k] as usize).or_insert(0.0) += wt;
+            let wt = self.weights[at];
+            w += wt as f64;
+            for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+                room.add(li, wt);
             }
         }
-        if w <= 0.0 {
-            return Vec::new();
+        let mut out: Vec<Scored> = Vec::new();
+        for (li, i) in room.take() {
+            let score = (2.0 * i) / (w + self.line_total[li] as f64);
+            if score >= cfg.min_line_score && i >= cfg.min_line_mass {
+                out.push(Scored { li, score });
+            }
         }
-        let mut out: Vec<Scored> = hit
-            .into_iter()
-            .filter_map(|(li, i)| {
-                let score = (2.0 * i) / (w + self.line_total[li] as f64);
-                (score >= cfg.min_line_score && i >= cfg.min_line_mass).then_some(Scored { li, score })
-            })
-            .collect();
         out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.li.cmp(&b.li)));
         out.truncate(12);
         out
@@ -936,11 +1008,144 @@ impl Index for Pack {
     fn anywhere(&self, keys: &[String], min: f64) -> Vec<(usize, f64)> {
         self.held_anywhere(keys, min)
     }
+    fn fits(&self, keys: &[String]) -> Vec<(usize, usize, f64)> {
+        let s = keys.concat();
+        let mut heard = 0.0f64;
+        let mut room = self.room.lock().unwrap_or_else(|e| e.into_inner());
+        room.ready(self.line_song.len());
+        for h in gram_hashes(&s, gram_n(&s), self.sample) {
+            let Ok(at) = self.hashes.binary_search(&h) else { continue };
+            let wt = self.weights[at];
+            heard += wt as f64;
+            for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+                room.add(li, wt);
+            }
+        }
+        best_fits(room.take().filter_map(|(li, w)| Some((self.line_song[li] as usize, li, line_fit(w, heard, self.line_total[li] as f64)?))))
+    }
+}
+
+// ── the songs it could be, from the first few words ─────────────────────────────────────────────
+//
+// A suggestion is for the operator to pick from, so it comes from about three sung words and may be wrong; an offer (below)
+// waits until one song is clearly the one. Measured on 35 sung songs (docs/WORSHIP_PACK.md).
+
+/// The last words heard are tried at these lengths: a sung line can be four words or twelve.
+const SUGGEST_WORDS: [usize; 3] = [4, 7, 12];
+/// Fewest words heard before anything is suggested.
+const SUGGEST_MIN_WORDS: usize = 3;
+/// A line must hold this share of the words tried.
+const SUGGEST_SHARE: f64 = 0.4;
+/// Songs looked at for each length.
+const SUGGEST_LOOK: usize = 60;
+/// A line heard counts half as much after this long, and not at all after `SUGGEST_MEMORY_MS`.
+const SUGGEST_FADE_MS: f64 = 20_000.0;
+const SUGGEST_MEMORY_MS: u64 = 45_000;
+/// A line that comes round again (a chorus) this long after it was first heard counts a quarter more.
+const SUGGEST_AGAIN_MS: u64 = 6_000;
+/// Weaker songs than this are not worth a look.
+const SUGGEST_BAR: f64 = 3.0;
+/// A song the church holds is likelier than one it doesn't.
+const SUGGEST_HELD: f64 = 1.25;
+/// Songs suggested at once, and how far one may slip down before it leaves the list: a list that changes on every line can't be
+/// clicked.
+const SUGGEST_MAX: usize = 3;
+/// Of two uploads of one song, the one with the plainer title is listed when it fits this nearly as well.
+const SUGGEST_PLAINER: f64 = 0.8;
+const SUGGEST_KEEP: usize = 6;
+
+/// Words an upload adds after a song's title: they aren't its name ("So Will I (100 Billion X) Official Lyric Video").
+const UPLOAD_WORDS: [&str; 9] = ["official", "lyric", "lyrics", "video", "audio", "live", "version", "acoustic", "cover"];
+
+/// A title as its song's name, whoever uploaded it: `song_key` without the upload's own words or the artist's name.
+fn upload_key(title: &str, author: &str) -> String {
+    let by = song_key(author);
+    let name = title.split(['|', '–', '—']).flat_map(|p| p.split(" - ")).find(|p| !song_key(p).is_empty() && song_key(p) != by).unwrap_or(title);
+    let n = norm_title(name);
+    let mut words: Vec<&str> = n.split(' ').collect();
+    while words.len() > 1 && words.last().is_some_and(|w| UPLOAD_WORDS.contains(w)) {
+        words.pop();
+    }
+    words.concat()
+}
+
+struct Fit {
+    fit: f64,
+    first: u64,
+    last: u64,
+    again: bool,
+}
+
+/// The lines of each song that fitted what was heard lately.
+#[derive(Default)]
+struct Likely {
+    songs: HashMap<(Source, usize), HashMap<usize, Fit>>,
+    /// The songs shown, by `upload_key`, in the order shown.
+    shown: Vec<String>,
+}
+
+impl Likely {
+    fn hear(&mut self, source: Source, index: &impl Index, heard: &[String], now: u64) {
+        for (i, n) in SUGGEST_WORDS.into_iter().enumerate() {
+            // A longer stretch that isn't much longer than the one before says the same again.
+            if i > 0 && heard.len() <= n - 3 {
+                break;
+            }
+            for (si, li, fit) in index.fits(&heard[heard.len().saturating_sub(n)..]) {
+                let line = self.songs.entry((source, si)).or_default().entry(li).or_insert(Fit { fit, first: now, last: now, again: false });
+                line.fit = line.fit.max(fit);
+                line.last = now;
+                line.again |= now.saturating_sub(line.first) > SUGGEST_AGAIN_MS;
+            }
+        }
+    }
+
+    /// The likeliest songs now, best first: `(source, song, score)`.
+    fn ranked(&mut self, now: u64) -> Vec<(Source, usize, f64)> {
+        self.songs.retain(|_, lines| {
+            lines.retain(|_, l| now.saturating_sub(l.last) <= SUGGEST_MEMORY_MS);
+            !lines.is_empty()
+        });
+        let mut out: Vec<(Source, usize, f64)> = self
+            .songs
+            .iter()
+            .map(|(&(source, si), lines)| {
+                let mut fits: Vec<f64> =
+                    lines.values().map(|l| l.fit * if l.again { 1.25 } else { 1.0 } * 0.5f64.powf(now.saturating_sub(l.last) as f64 / SUGGEST_FADE_MS)).collect();
+                fits.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                let score = fits[0] + 0.8 * fits[1..].iter().take(3).sum::<f64>();
+                (source, si, if source == Source::Library { score * SUGGEST_HELD } else { score })
+            })
+            .filter(|s| s.2 >= SUGGEST_BAR)
+            .collect();
+        out.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        out
+    }
+
+    /// The songs to show, from the likeliest (best first, one per title): those shown before keep their place while they are
+    /// still likely, the best always shows.
+    fn show(&mut self, likeliest: Vec<SongOffer>) -> Vec<SongOffer> {
+        let keys: Vec<String> = likeliest.iter().map(|s| upload_key(&s.title, &s.author)).collect();
+        let place = |k: &String| keys.iter().position(|x| x == k);
+        self.shown.retain(|k| place(k).is_some());
+        for k in keys.iter().take(SUGGEST_MAX) {
+            if self.shown.contains(k) {
+                continue;
+            }
+            if self.shown.len() < SUGGEST_MAX {
+                self.shown.push(k.clone());
+            } else if k == &keys[0] {
+                let worst = (0..self.shown.len()).max_by_key(|&i| place(&self.shown[i])).unwrap_or(0);
+                self.shown[worst] = k.clone();
+            }
+        }
+        self.shown.iter().filter_map(|k| place(k).map(|i| likeliest[i].clone())).collect()
+    }
 }
 
 // ── what the engine offers ──────────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// A song the church holds.
@@ -978,6 +1183,8 @@ pub struct SongHeard {
     /// A match strong enough to offer without the singing check (several lines, a high score): a song is certainly going on.
     pub strong: bool,
     pub offers: Vec<SongOffer>,
+    /// While singing: the few songs it could be, for the operator to pick from. They replace the last ones; none means none now.
+    pub suggestions: Vec<SongOffer>,
 }
 
 /// A song is offered only with at least this much evidence: the weakest offers in a live run (0.90, 0.97) were wrong more often than not.
@@ -1014,11 +1221,14 @@ pub struct Songs {
     offered_at: HashMap<String, u64>,
     /// The song the any-order match singled out on the last finals, and on how many in a row.
     anywhere_run: Option<(Source, usize, u32)>,
+    /// The last words heard, and the songs they could be from.
+    last_words: Vec<String>,
+    likely: Likely,
 }
 
 impl Default for Songs {
     fn default() -> Self {
-        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new(), anywhere_run: None }
+        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default() }
     }
 }
 
@@ -1047,7 +1257,7 @@ impl Songs {
 
     /// The same songs and pack with nothing heard and nothing offered yet (a new service, or an engine started again).
     pub fn fresh(&self) -> Songs {
-        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new(), anywhere_run: None }
+        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default() }
     }
 
     pub fn reset(&mut self) {
@@ -1059,6 +1269,52 @@ impl Songs {
         }
         self.offered_at.clear();
         self.anywhere_run = None;
+        self.last_words.clear();
+        self.likely = Likely::default();
+    }
+
+    /// The few songs being sung now, judged on the last words heard.
+    fn suggest(&mut self, text: &str, now: u64, singing: bool) -> Vec<SongOffer> {
+        self.last_words.extend(tokenize_keys(text, None));
+        let extra = self.last_words.len().saturating_sub(SUGGEST_WORDS[2]);
+        self.last_words.drain(..extra);
+        if !singing {
+            self.likely.shown.clear();
+            return Vec::new();
+        }
+        if self.last_words.len() < SUGGEST_MIN_WORDS {
+            return Vec::new();
+        }
+        if let Some(l) = &self.library {
+            self.likely.hear(Source::Library, &*l.index, &self.last_words, now);
+        }
+        if let Some(p) = &self.pack {
+            self.likely.hear(Source::Pack, &*p.index, &self.last_words, now);
+        }
+        // One per song, the likeliest copy; of a song the church holds, the church's.
+        let mut songs: Vec<SongOffer> = Vec::new();
+        for (source, si, score) in self.likely.ranked(now).into_iter().take(SUGGEST_LOOK) {
+            let (id, title, author) = match (source, &self.library, &self.pack) {
+                (Source::Library, Some(l), _) => (l.index.song_id(si), l.index.song_title(si), l.index.song_author(si)),
+                (Source::Pack, _, Some(p)) => (p.index.song_id(si), p.index.song_title(si), p.index.song_author(si)),
+                _ => continue,
+            };
+            let key = upload_key(title, author);
+            if source == Source::Pack && (self.held.contains(&song_key(title)) || self.held.contains(&key)) {
+                continue;
+            }
+            // Another upload of a song listed already: the plainer title names it, if it fits nearly as well.
+            if let Some(s) = songs.iter_mut().find(|s| upload_key(&s.title, &s.author) == key) {
+                if s.source == source && title.chars().count() < s.title.chars().count() && score >= s.score * SUGGEST_PLAINER {
+                    (s.id, s.title, s.author) = (id.into(), title.into(), author.into());
+                }
+                continue;
+            }
+            if songs.len() < SUGGEST_KEEP {
+                songs.push(SongOffer { source, id: id.into(), title: title.into(), author: author.into(), line: String::new(), lines: 0, score, versions: Vec::new() });
+            }
+        }
+        self.likely.show(songs)
     }
 
     /// One final heard at `now`; `singing` is the singing check's state.
@@ -1070,7 +1326,8 @@ impl Songs {
         let pack = self.pack.as_mut().map(|p| p.feed(text, now)).unwrap_or_default();
         let matched = !lib.is_empty() || !pack.is_empty();
         let strong = pack.iter().any(|m| m.lines >= QUIET_PACK_LINES && m.score >= QUIET_PACK_SCORE) || lib.iter().any(|m| m.lines >= QUIET_LIBRARY_LINES && m.score >= QUIET_LIBRARY_SCORE);
-        let mut out = SongHeard { matched, strong, offers: Vec::new() };
+        let shown = !self.likely.shown.is_empty();
+        let mut out = SongHeard { matched, strong, offers: Vec::new(), suggestions: self.suggest(text, now, singing) };
         // One song at a time, the best of them: a list of candidates is decision fatigue. The others stay eligible for the next line.
         let fresh = |offered_at: &HashMap<String, u64>, m: &Match| {
             !offered_at.get(&song_key(&m.title)).is_some_and(|at| now.saturating_sub(*at) < OFFER_AGAIN_MS)
@@ -1141,7 +1398,8 @@ impl Songs {
                 out.offers.push(SongOffer { source: src, id, title, author, line: String::new(), lines: 0, score: cover, versions });
             }
         }
-        if out.matched || !out.offers.is_empty() {
+        // A list shown that is empty now is news too.
+        if out.matched || !out.offers.is_empty() || !out.suggestions.is_empty() || shown {
             Some(out)
         } else {
             None
@@ -1176,5 +1434,32 @@ impl PackMatcher {
     }
     pub fn reset(&mut self) {
         self.0.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uploads_of_one_song_share_a_name_and_other_songs_do_not() {
+        let k = upload_key("So Will I (100 Billion X)", "Hillsong Worship");
+        assert_eq!(upload_key("So Will I (100 Billion X) Official Lyric Video", "Hillsong UNITED"), k);
+        assert_eq!(upload_key("Hosanna - Hillsong Worship", "Hillsong Worship"), upload_key("Hosanna", "Hillsong"));
+        assert_eq!(upload_key("ADONAI  |  NATHANIEL BASSEY", "Nathaniel Bassey"), "adonai");
+        assert_ne!(upload_key("We Live for You", ""), upload_key("We Cover the Earth", ""), "those words belong to the name inside it");
+        assert_ne!(upload_key("Holy", ""), upload_key("Holy Forever", ""));
+        assert_eq!(upload_key("Live", ""), "live");
+    }
+
+    #[test]
+    fn a_list_of_songs_holds_still_while_they_stay_likely() {
+        let song = |t: &str| SongOffer { source: Source::Pack, id: t.into(), title: t.into(), author: String::new(), line: String::new(), lines: 0, score: 5.0, versions: vec![] };
+        let show = |l: &mut Likely, t: &[&str]| l.show(t.iter().map(|x| song(x)).collect()).into_iter().map(|s| s.title).collect::<Vec<_>>();
+        let mut l = Likely::default();
+        assert_eq!(show(&mut l, &["a", "b", "c", "d"]), ["a", "b", "c"]);
+        assert_eq!(show(&mut l, &["b", "d", "a", "c"]), ["a", "b", "c"], "each keeps its place");
+        assert_eq!(show(&mut l, &["e", "b", "a", "d", "c"]), ["a", "b", "e"], "a new best song always shows, in place of the least likely");
+        assert_eq!(show(&mut l, &["e", "b"]), ["b", "e"], "one no longer likely leaves");
     }
 }

@@ -14,6 +14,7 @@
 
 (function (root) {
   'use strict';
+  const MC = typeof module !== 'undefined' && module.exports ? require('./mood_colors.js') : root.KairoMoodColors;
 
   const KINDS = [
     { id: 'audience', name: 'Audience screen' },
@@ -109,6 +110,154 @@
     return Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)) && raw ? { x: num(p.x, 0, 1, 0.5), y: num(p.y, 0, 1, 0.5) } : null;
   }
 
+  // Where a screen (or screens joined into one picture) stands on the stage, seen from the seats: its left edge, top
+  // edge and width, in stage units (1 is the width the stage was first drawn at). Its height follows its pixel shape.
+  function cleanStage(raw) {
+    const p = obj(raw);
+    if (!raw || ![p.x, p.y, p.w].every(v => Number.isFinite(Number(v)))) return null;
+    const out = { x: num(p.x, -20, 20, 0), y: num(p.y, -20, 20, 0), w: num(p.w, 0.01, 20, 0.3) };
+    // Found in a photo: the screen's real height there, and which parts of that box are lit (a "[" bracket).
+    if (Number.isFinite(Number(p.h)) && Number(p.h) > 0) out.h = num(p.h, 0.01, 20, out.w);
+    const c = obj(p.cells);
+    const cw = Math.round(Number(c.w)), ch = Math.round(Number(c.h));
+    if (cw >= 1 && ch >= 1 && cw <= 48 && ch <= 48 && typeof c.bits === 'string' && c.bits.length === cw * ch && /^[01]+$/.test(c.bits)) out.cells = { w: cw, h: ch, bits: c.bits };
+    return out;
+  }
+  // A stage box's height: its own (from a photo), or its width at the screen's shape.
+  const stageHeight = (st, i) => (st.h ? st.h : st.w * i.h / i.w);
+
+  // ── Panels ──
+  // An LED processor takes one feed and sends parts of it to pieces of LED that stand apart on the stage (a "[" bracket
+  // of three bars, two side towers). Each panel is one such part: `out`, where it sits in this screen's picture (0 to 1
+  // across and down), and `stage`, where it stands. The video spans all the panels as they stand; the words go in one.
+  const MAX_PANELS = 64;
+  function cleanPanels(raw) {
+    const seen = new Set();
+    return (Array.isArray(raw) ? raw : []).slice(0, MAX_PANELS).map((r, i) => {
+      const p = obj(r);
+      let id = typeof p.id === 'string' && /^[\w-]{1,40}$/.test(p.id) ? p.id : `panel-${i + 1}`;
+      while (seen.has(id)) id += 'x';
+      seen.add(id);
+      const o = cleanPart(p.out);
+      o.w = Math.max(0.001, Math.min(o.w, 1 - o.x)); o.h = Math.max(0.001, Math.min(o.h, 1 - o.y));
+      return { id, name: (typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `Panel ${i + 1}`).slice(0, 40), out: o, stage: cleanStage(p.stage) };
+    });
+  }
+  // A new panel: the next free column of a row of equal panels across the picture.
+  function addPanel(panels, name) {
+    const list = cleanPanels(panels);
+    if (list.length >= MAX_PANELS) return list;
+    const n = list.length + 1;
+    let k = n;
+    const ids = new Set(list.map(p => p.id));
+    while (ids.has(`panel-${k}`)) k++;
+    // Otherwise into the space right of the panels, or below them, or a corner when the picture is full.
+    const right = list.length ? Math.max(...list.map(p => p.out.x + p.out.w)) : 0;
+    const bottom = list.length ? Math.max(...list.map(p => p.out.y + p.out.h)) : 0;
+    const fresh = !list.length ? { x: 0, y: 0, w: 1, h: 1 }
+      : right < 0.98 ? { x: right, y: 0, w: 1 - right, h: 1 }
+      : bottom < 0.98 ? { x: 0, y: bottom, w: 1, h: 1 - bottom }
+      : { x: 0, y: 0, w: 0.25, h: 0.25 };
+    // Re-cut a plain row (as made here) into n equal columns; panels the operator moved keep their place.
+    const plain = list.every((p, i) => Math.abs(p.out.x - i / list.length) < 1e-6 && Math.abs(p.out.w - 1 / list.length) < 1e-6 && p.out.y === 0 && p.out.h === 1);
+    const out = plain ? list.map((p, i) => Object.assign({}, p, { out: { x: i / n, y: 0, w: 1 / n, h: 1 } })) : list;
+    const last = plain ? { x: (n - 1) / n, y: 0, w: 1 / n, h: 1 } : fresh;
+    out.push({ id: `panel-${k}`, name: name || `Panel ${n}`, out: last, stage: null });
+    return cleanPanels(out);
+  }
+  // The feed cut into equal pieces, `across` by `down`, in reading order.
+  function gridPanels(across, down) {
+    const a = Math.max(1, Math.min(MAX_PANELS, Math.round(across) || 1)), d = Math.max(1, Math.min(Math.floor(MAX_PANELS / a), Math.round(down) || 1));
+    return cleanPanels(Array.from({ length: a * d }, (_, i) => ({ id: `panel-${i + 1}`, name: `Piece ${i + 1}`, out: { x: (i % a) / a, y: Math.floor(i / a) / d, w: 1 / a, h: 1 / d } })));
+  }
+  // Room in the feed for one more piece of `w` by `h` pixels: the first free spot, along the top and down, beside or under the
+  // pieces there. Parts of the feed (0 to 1), or null when there is none.
+  function freeSpot(panels, w, h, W, H) {
+    const px = cleanPanels(panels).map(p => ({ x: Math.round(p.out.x * W), y: Math.round(p.out.y * H), w: Math.round(p.out.w * W), h: Math.round(p.out.h * H) }));
+    const xs = [0, ...px.map(p => p.x + p.w)].sort((a, b) => a - b), ys = [0, ...px.map(p => p.y + p.h)].sort((a, b) => a - b);
+    for (const y of ys) for (const x of xs) {
+      if (x + w <= W && y + h <= H && !px.some(p => x < p.x + p.w && p.x < x + w && y < p.y + p.h && p.y < y + h)) return { x: x / W, y: y / H, w: w / W, h: h / H };
+    }
+    return null;
+  }
+  // The pieces put in the feed afresh, in their order, each in its first free spot; null when they don't all fit.
+  function packPanels(panels, W, H) {
+    const out = [];
+    for (const p of cleanPanels(panels)) {
+      const spot = freeSpot(out, Math.round(p.out.w * W), Math.round(p.out.h * H), W, H);
+      if (!spot) return null;
+      out.push(Object.assign({}, p, { out: spot }));
+    }
+    return out;
+  }
+  // The size the words are laid out for: the screen's, or that of the one piece of an LED wall they go on. `own`: the screen's setup.
+  function wordsSize(own, w, h) {
+    const o = obj(own), p = cleanPanels(o.panels).find(x => x.id === o.wordsPanel);
+    return p ? { w: Math.round(p.out.w * w), h: Math.round(p.out.h * h), piece: true } : { w, h };
+  }
+  // Which pieces share pixels of the feed (the processor would show the same picture on both): their ids.
+  function panelClashes(panels, W, H) {
+    const px = cleanPanels(panels).map(p => ({ id: p.id, x: p.out.x * W, y: p.out.y * H, r: (p.out.x + p.out.w) * W, b: (p.out.y + p.out.h) * H }));
+    return px.filter(a => px.some(b => b !== a && Math.min(a.r, b.r) - Math.max(a.x, b.x) > 0.5 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 0.5)).map(p => p.id);
+  }
+  // Every piece with a place on the stage, for the Map LED wall window: those with none go beside the ones placed, at the same
+  // size a pixel; with none placed they stand as they sit in the feed. `seed`: where the screen stands, { x, y, w } in stage units.
+  function wallPlaces(panels, W, H, seed) {
+    const list = cleanPanels(panels), placed = list.filter(p => p.stage);
+    const k = placed.length ? placed[0].stage.w / Math.max(1, placed[0].out.w * W) : (seed && seed.w > 0 ? seed.w : 0.6) / W;
+    const at = seed || { x: 0, y: 0 };
+    let x = placed.length ? Math.max(...placed.map(p => p.stage.x + p.stage.w)) : 0;
+    const top = placed.length ? Math.min(...placed.map(p => p.stage.y)) : 0;
+    return list.map((p) => {
+      if (p.stage) return p;
+      const w = p.out.w * W * k;
+      if (!placed.length) return Object.assign({}, p, { stage: cleanStage({ x: at.x + p.out.x * W * k, y: at.y + p.out.y * H * k, w }) });
+      const st = cleanStage({ x, y: top, w });
+      x += w;
+      return Object.assign({}, p, { stage: st });
+    });
+  }
+  // Each panel's piece of the picture that spans them all on the stage. W, H: the screen's pixels (a panel's shape on stage,
+  // when not set, is its shape in the feed). -> [{ id, out, part }], part 0 to 1 of the area the panels cover; null part
+  // for a panel not placed yet (it gets the whole picture).
+  function panelParts(panels, W, H) {
+    const list = cleanPanels(panels);
+    const boxes = list.map(p => {
+      const st = p.stage;
+      if (!st) return null;
+      return { x: st.x, y: st.y, w: st.w, h: st.h ? st.h : st.w * (p.out.h * H) / Math.max(1e-6, p.out.w * W) };
+    });
+    const placed = boxes.filter(Boolean);
+    if (!placed.length) return list.map(p => ({ id: p.id, out: p.out, part: null }));
+    const x0 = Math.min(...placed.map(b => b.x)), y0 = Math.min(...placed.map(b => b.y));
+    const bw = Math.max(...placed.map(b => b.x + b.w)) - x0, bh = Math.max(...placed.map(b => b.y + b.h)) - y0;
+    return list.map((p, i) => {
+      const b = boxes[i];
+      return { id: p.id, out: p.out, part: b ? { x: (b.x - x0) / bw, y: (b.y - y0) / bh, w: b.w / bw, h: b.h / bh } : null };
+    });
+  }
+
+  // What one output is sent for its panels: each panel's place in the feed and its piece of the picture, the shape of
+  // the area they cover on the stage (width over height, for fitting the video), and where the words go.
+  function panelPlan(panels, words, W, H) {
+    const parts = panelParts(panels, W, H);
+    if (!parts.length) return null;
+    const list = cleanPanels(panels);
+    const boxes = list.map(p => (p.stage ? { x: p.stage.x, y: p.stage.y, w: p.stage.w, h: p.stage.h ? p.stage.h : p.stage.w * (p.out.h * H) / Math.max(1e-6, p.out.w * W) } : null)).filter(Boolean);
+    let aspect = null;
+    if (boxes.length) {
+      const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y));
+      aspect = (Math.max(...boxes.map(b => b.x + b.w)) - x0) / Math.max(1e-6, Math.max(...boxes.map(b => b.y + b.h)) - y0);
+    }
+    const full = { x: 0, y: 0, w: 1, h: 1 };
+    const w = list.find(p => p.id === words);
+    return {
+      panels: parts.map(p => ({ out: p.out, part: p.part || full, alone: !p.part })),
+      aspect,
+      words: w ? w.out : null,
+    };
+  }
+
   function cleanSetup(raw) {
     const out = {};
     Object.entries(obj(raw)).forEach(([id, e]) => {
@@ -117,11 +266,31 @@
         kind: KIND_IDS.includes(e.kind) ? e.kind : null,
         shape: cleanShape(e.shape),
         plan: cleanPlan(e.plan),
+        stage: cleanStage(e.stage),
         canvas: cleanAttach(e.canvas),
+        media: cleanMedia(e.media), // this screen's own video or picture, whatever is sent elsewhere
+        panels: cleanPanels(e.panels),
+        wordsPanel: null,
       };
+      const ps = out[id].panels;
+      out[id].wordsPanel = ps.some(p => p.id === e.wordsPanel) ? e.wordsPanel : null;
+      if (ps.length) out[id].kind = 'wall';   // only an LED wall is split into pieces
     });
     return out;
   }
+
+  // ── Groups ──
+  // Screens put together by hand under a name of the operator's own, to set them in one go. A screen is in one group at most;
+  // a group down to one screen is gone. Kept in settings.screenGroups as [{ id, name, ids }].
+  function cleanGroups(raw, known) {
+    const used = new Set();
+    return (Array.isArray(raw) ? raw : []).map((g, i) => {
+      const ids = (Array.isArray(obj(g).ids) ? g.ids : []).filter(x => (!known || known.includes(x)) && !used.has(x) && used.add(x));
+      return { id: str(obj(g).id) || `group-${i + 1}`, name: tidy(obj(g).name, 'Group'), ids };
+    }).filter(g => g.ids.length > 1);
+  }
+  // The groups with these screens in a new one, taken out of any they were in.
+  const addGroup = (groups, id, name, ids) => cleanGroups([{ id, name, ids }].concat(groups)).sort((a, b) => (a.id === id) - (b.id === id));
 
   // ── Canvases ──
   // Ported from an open-source reference (Apache 2.0). A canvas is one picture of any
@@ -134,23 +303,26 @@
     const side = (v, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(16, Math.min(MAX_SIDE, n)) : d; };
     return {
       id: str(c.id) || `canvas-${(i || 0) + 1}`,
-      name: tidy(c.name, 'Canvas'),
+      name: tidy(c.name, 'Canvas').replace(/^Joined (\d+)$/, 'Canvas $1'),   // the name a canvas got while they were called joined screens
       width: side(c.width, 5760),
       height: side(c.height, 1080),
       followsMain: c.followsMain !== false,
       spans: c.spans !== false,
+      shares: c.shares !== false,   // the theme, words and overlays are laid out once across it too
       media: cleanMedia(c.media),
       overlap: num(c.overlap, 0, 0.5, 0),
+      stage: cleanStage(c.stage),
     };
   }
   // A canvas's own media (the reference's canvasMedia): a video or picture from the Media Bin, played across its screens
   // in place of the cue's background. None: the canvas follows the cue's background, or shows nothing.
+  // `tint`: the mood colours it is drawn in (mood_colors.js).
   function cleanMedia(raw) {
     const m = obj(raw);
     const src = mediaUrl(m.src);
     if (!src || (m.kind !== 'file' && m.kind !== 'picture')) return null;
     const at = Number(m.at);
-    return { kind: m.kind, src, name: tidy(m.name, 'Media'), loop: m.loop !== false, at: Number.isFinite(at) && at > 0 ? at : null };
+    return { kind: m.kind, src, name: tidy(m.name, 'Media'), loop: m.loop !== false, at: Number.isFinite(at) && at > 0 ? at : null, ...(MC.cleanTint(m.tint) ? { tint: MC.cleanTint(m.tint) } : {}) };
   }
   const cleanCanvases = (raw) => (Array.isArray(raw) ? raw : []).map(cleanCanvas).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i);
   // The part of its canvas a screen shows; a part given in pieces keeps the rest whole (the reference decodes {"w": 0.5}
@@ -174,6 +346,169 @@
     const a = screen && screen.canvas;
     const c = a ? (canvases || []).find(x => x.id === a.id) : null;
     return c && c.spans ? c : null;
+  }
+  // The screens of each canvas that spans them, left to right: { canvasId: [screen ids] }. `ids` are the screens there are.
+  function canvasMembers(settings, ids) {
+    const s = obj(settings), setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
+    const out = {};
+    ids.forEach(id => { const c = mediaCanvas(canvases, setup[id]); if (c) (out[c.id] = out[c.id] || []).push(id); });
+    const at = (id) => setup[id].canvas.part;
+    Object.values(out).forEach(list => list.sort((a, b) => at(a).x - at(b).x || at(a).y - at(b).y));
+    return out;
+  }
+  // The screens that show one picture, words and all: { screenId: { canvas, lead, members } }. The lead (the leftmost) gives
+  // the theme. A screen with a background of its own, or drawn in panels, stands on its own.
+  function acrossMap(settings, ids) {
+    const s = obj(settings), setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
+    const out = {};
+    Object.entries(canvasMembers(s, ids)).forEach(([cid, list]) => {
+      const canvas = canvases.find(c => c.id === cid);
+      const members = list.filter(id => !setup[id].media && !(setup[id].panels || []).length);
+      if (canvas.shares) members.forEach(id => { out[id] = { canvas, lead: members[0], members }; });
+    });
+    return out;
+  }
+  // The words style and shade screens on one canvas share: the first one found, left to right. rows: { screenId: { words, overlay } }.
+  function sharedStyle(rows, members) {
+    const first = (k) => { const id = members.find(x => rows && rows[x] && rows[x][k]); return id ? rows[id][k] : null; };
+    return { words: first('words'), overlay: first('overlay') };
+  }
+  // The picture a screen has now, as a key: its own, else its canvas's, else the main background.
+  function pictureKey(settings, id) {
+    const s = obj(settings), sc = cleanSetup(s.screenSetup)[id] || {};
+    if (sc.media) return sc.media.src;
+    const c = mediaCanvas(cleanCanvases(s.screenCanvases), sc);
+    return !c ? 'main' : c.media ? c.media.src : c.followsMain ? 'main' : 'none';
+  }
+  // A screen's own style, kept until it is changed by hand: its text style and shade over its theme, which overlays it may
+  // show (null: all of them), and its background (`media`; a canvas keeps one under its own id). A mood never changes it.
+  function cleanScreenStyle(raw) {
+    const o = obj(raw), words = cleanWords(o.words), overlay = cleanShade(o.overlay);
+    const overlays = Array.isArray(o.overlays) ? [...new Set(o.overlays.filter(str))].slice(0, 100) : null;
+    const media = cleanMedia(o.media);
+    return words || overlay || overlays || media ? Object.assign({}, words && { words }, overlay && { overlay }, overlays && { overlays }, media && { media }) : null;
+  }
+  // What a screen's own style changes, in plain words ("Smaller words, reference only"); '' when it changes nothing. The
+  // background chosen by hand is not part of it: a mood replaces that.
+  function ownStyleText(raw) {
+    const o = cleanScreenStyle(raw);
+    if (!o) return '';
+    const w = o.words || {}, parts = [];
+    if (w.size) parts.push(w.size < 100 ? 'smaller words' : w.size > 100 ? 'larger words' : '');
+    if (w.font) parts.push(`${w.font} words`);
+    if (w.color || w.gradient) parts.push('own text colour');
+    if (w.weight) parts.push('own text weight');
+    if (w.upper !== undefined) parts.push(w.upper ? 'capitals' : 'no capitals');
+    if (w.shadow !== undefined) parts.push(w.shadow ? 'text shadow' : 'no text shadow');
+    if (w.align) parts.push(`words aligned ${w.align}`);
+    if (w.box || w.place) parts.push('words in their own place');
+    const areas = cleanAreas(w.areas).map(a => (AREA_SHOWS.find(x => x.id === a.shows) || {}).name).filter(Boolean);
+    if (areas.length) parts.push(`extra text areas (${areas.join(', ').toLowerCase()})`);
+    if (o.overlay) parts.push('a shade over the background');
+    if (Array.isArray(o.overlays)) parts.push(o.overlays.length ? `only ${o.overlays.length} overlay${o.overlays.length === 1 ? '' : 's'}` : 'no overlays');
+    const text = parts.filter(Boolean).join(', ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+  // The own-style description of a screen, or of its canvas's screens: the first one that has any.
+  function ownStyleOf(settings, ids) {
+    const mine = cleanScreenStyles(obj(settings).screenStyles);
+    return (ids || []).map(id => ownStyleText(mine[id])).find(Boolean) || '';
+  }
+  function cleanScreenStyles(raw) {
+    return Object.fromEntries(Object.entries(obj(raw)).map(([id, v]) => [id, cleanScreenStyle(v)]).filter(([, v]) => v));
+  }
+  function withScreenStyle(settings, ids, change) {
+    const all = cleanScreenStyles(obj(settings).screenStyles);
+    ids.forEach(id => { const next = cleanScreenStyle(Object.assign({}, all[id], change)); if (next) all[id] = next; else delete all[id]; });
+    return all;
+  }
+  // What an output draws over its theme: the screen's own style, { words, overlay, overlays } (`overlays`: the ones it may
+  // show). `members`: the screens it shares a picture with. Null: nothing.
+  function outputStyle(settings, id, members) {
+    const ids = members || [id], mine = cleanScreenStyles(obj(settings).screenStyles);
+    const { words, overlay } = sharedStyle(mine, ids), first = ids.find(x => mine[x] && mine[x].overlays);
+    if (!words && !overlay && !first) return null;
+    return Object.assign({ overlay, words }, first && { overlays: mine[first].overlays });
+  }
+  // The backgrounds to put back when a mood, or a part without one, says nothing about a screen's or canvas's picture: what was
+  // chosen for it by hand, where something else is up now. One with nothing chosen by hand keeps what it has.
+  // `said`: the ids of the screens and canvases whose picture the mood does set.
+  function ownBack(settings, ids, said) {
+    const s = obj(settings), mine = cleanScreenStyles(s.screenStyles), setup = cleanSetup(s.screenSetup), skip = new Set(said || []);
+    const other = (id, now) => mine[id] && mine[id].media && !skip.has(id) && JSON.stringify([mine[id].media.src, mine[id].media.tint || null]) !== JSON.stringify(now ? [now.src, now.tint || null] : null);
+    const pick = (list, now) => Object.fromEntries(list.filter(id => other(id, now(id))).map(id => [id, mine[id].media]));
+    const canvases = cleanCanvases(s.screenCanvases);
+    return { screens: pick(ids, id => (setup[id] || {}).media), canvases: pick(canvases.map(c => c.id), id => canvases.find(c => c.id === id).media) };
+  }
+  // The ids of the screens and canvases playing a picture of their own now.
+  function withPicture(settings) {
+    const s = obj(settings), setup = cleanSetup(s.screenSetup);
+    return Object.keys(setup).filter(id => setup[id].media).concat(cleanCanvases(s.screenCanvases).filter(c => c.media).map(c => c.id));
+  }
+  // The overlays a screen may show, of the ones there are.
+  const overlaysHere = (items, ids) => (Array.isArray(ids) ? (items || []).filter(o => o && ids.includes(o.id)) : items || []);
+  // A mood's "every screen" (the reference app's "every screen plays"): the picture goes on the main background, which every
+  // screen follows, with one set of content switches for all. A screen or canvas the mood names has its own instead, or
+  // is left as it is (`leave`). Screens added later are covered. Monitors take none of it: callers leave them out of `ids`.
+  // Null: a mood that only sets the screens it names.
+  function everyRow(mood) {
+    const m = obj(mood);
+    if (!m.every) return null;
+    const e = obj(m.every), bg = obj(m.cells).background;
+    return Object.assign({ built: true, every: true, layers: obj(e.layers) }, bg && ['file', 'picture', 'none'].includes(bg.kind) && { media: 'main' });
+  }
+  // What a mood plays on a canvas: what it says for the canvas, else the picture it gives one of its screens, else null (keeps it).
+  function canvasPlay(mood, canvasId, members) {
+    const said = obj(obj(mood).canvases)[canvasId];
+    if (said && said.leave) return null;
+    if (said && said.plays) return said;
+    const all = everyRow(mood), main = all && all.media ? { plays: 'main' } : null;
+    if (said && said.built) return main;   // set up in the mood with no picture of its own
+    const rows = obj(obj(mood).screens), id = (members || []).find(x => rows[x] && rows[x].media !== undefined);
+    if (!id) return (members || []).some(x => !(rows[x] && rows[x].leave)) ? main : null;
+    return rows[id].media === 'main' ? { plays: 'main' } : { plays: 'media', media: rows[id].media };
+  }
+  // What a mood does on a canvas whose screens show one picture: its own entry, else (a mood made before they joined) what it
+  // says for the first of its screens. Null: the canvas is not in the mood.
+  function moodCanvas(mood, a) {
+    const said = obj(obj(mood).canvases)[a.canvas.id];
+    if (said && said.leave) return null;
+    const play = canvasPlay(mood, a.canvas.id, a.members);
+    if (said && said.built) return Object.assign({}, said, play);
+    const rows = obj(obj(mood).screens), first = a.members.find(id => rows[id] && !rows[id].leave);
+    const all = everyRow(mood);
+    if (all && !first) {
+      if (a.members.every(id => rows[id])) return null;   // each one is left as it is
+      const { media, ...rest } = all;
+      return Object.assign(rest, play);
+    }
+    if (!first && !play) return null;
+    return Object.assign({ built: true, layers: Object.assign({}, first && rows[first].layers) }, play);
+  }
+  // What a mood does on one screen, its canvas's entry included. `across` is acrossMap's. Null: not in the mood.
+  function moodRow(mood, id, across) {
+    const a = across[id];
+    if (!a) {
+      const own = obj(obj(mood).screens)[id] || null, all = everyRow(mood);
+      if (own && own.leave) return null;
+      if (!own) return all;
+      return all && all.media && own.media === undefined ? Object.assign({}, own, { media: all.media }) : own;
+    }
+    const c = moodCanvas(mood, a);
+    if (!c) return null;
+    // `words` and `overlay` are only ever on the row Style this screen builds for a canvas of its own (mood_editor.js).
+    return Object.assign({ built: true, layers: c.layers || {} }, c.every && { every: true }, c.words && { words: c.words }, c.overlay && { overlay: c.overlay });
+  }
+  // Every screen a mood sets when it goes up: { screenId: row }.
+  function moodRows(mood, ids, across) {
+    const out = Object.fromEntries(Object.entries(obj(obj(mood).screens)).filter(([, r]) => !r.leave));
+    ids.forEach(id => { const r = moodRow(mood, id, across); if (r) out[id] = r; });
+    return out;
+  }
+  // Overlays on a canvas keep the size they have on one screen of its height: their width is a share of the width.
+  function overlaysAcross(items, width, height) {
+    const k = Math.min(1, (16 / 9) / (width / height));
+    return (items || []).map(o => Object.assign({}, o, { w: o.w * k }));
   }
   // Every screen on a canvas gets an equal slice, left to right, in list order.
   function split(setup, list, canvasId) {
@@ -218,6 +553,16 @@
     const parts = {};
     on.forEach(sc => { parts[sc.id] = cleanPart({ x: x / total, y: (tall - h(sc)) / 2 / tall, w: w(sc) / total, h: h(sc) / tall }); x += w(sc); });
     return { width: Math.min(MAX_SIDE, Math.max(16, total)), height: Math.min(MAX_SIDE, tall), parts };
+  }
+
+  // The size chosen for a new screen: 'own' (the connected screen's), '1920x1080', or 'custom' with its two numbers.
+  // Null is the screen's own size; undefined is not a size. A sender (NDI, Syphon) has smaller limits than a display.
+  function sizeFor(choice, width, height, sender) {
+    if (choice === 'own') return null;
+    const [w, h] = choice === 'custom' ? [width, height] : String(choice).split('x');
+    const side = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : 0; };
+    const W = side(w, sender ? 160 : 16, sender ? 7680 : MAX_SIDE), H = side(h, sender ? 90 : 16, sender ? 4320 : MAX_SIDE);
+    return W && H ? { width: W, height: H } : undefined;
   }
 
   // Where a looping video should be now so every window showing it is in step (the reference shares one player; each
@@ -282,9 +627,21 @@
     { id: 'bible', name: 'Scripture' }, { id: 'slide', name: 'Slides and songs' }, { id: 'timer', name: 'Timer' },
     { id: 'media', name: 'Media' }, { id: 'overlay', name: 'Overlays' }, { id: 'message', name: 'Alerts' }, { id: 'video', name: 'Video input' },
   ];
-  function effectiveLayers(entry, stage) {
+  // `waits`: Media is off on this screen until switched on (mediaWaits: keyed, or a background of its own).
+  function effectiveLayers(entry, stage, waits = false) {
     const e = obj(entry);
-    return { bible: e.bible !== false, slide: e.slide !== false, timer: e.timer !== false, media: e.media !== false, overlay: e.overlay !== false, message: stage ? e.message !== false : e.message === true, video: e.video === true };
+    return { bible: e.bible !== false, slide: e.slide !== false, timer: e.timer !== false, media: waits ? e.media === true : e.media !== false, overlay: e.overlay !== false, message: stage ? e.message !== false : e.message === true, video: e.video === true };
+  }
+  // A screen keyed over a camera: a key is set for it (For a video mixer). A Stream with no key is a full picture of its own.
+  function keyingOn(settings, id) {
+    const k = obj(obj(settings).outputKeying)[id];
+    return typeof k === 'string' && k !== 'none';
+  }
+  // Where Media waits to be switched on: a keyed screen (it would hide the camera) and a screen with a background of its
+  // own, as an LED wall mostly is (owner, 19 Dec 2026). Picture slides go with Media there.
+  function mediaWaits(settings, id) {
+    const s = obj(settings);
+    return keyingOn(s, id) || !!(cleanSetup(s.screenSetup)[id] || {}).media || !!(cleanScreenStyles(s.screenStyles)[id] || {}).media;
   }
   const layersOn = (screen) => LAYERS.filter(l => screen.shows.layers[l.id]);
 
@@ -304,7 +661,7 @@
     const list = [];
 
     const shows = (id, stage) => ({
-      theme: str(maps.theme[id]), layers: effectiveLayers(maps.layers[id], stage), textOnly: maps.textOnly[id] === true, keying: str(maps.keying[id]),
+      theme: str(maps.theme[id]), layers: effectiveLayers(maps.layers[id], stage, mediaWaits(s, id)), textOnly: maps.textOnly[id] === true, keying: str(maps.keying[id]),
       fit: str(maps.fit[id]), frame: str(maps.frame[id]), monitorLook: str(maps.look[id]), layout: str(maps.layout[id]),
     });
     const add = (base) => {
@@ -315,11 +672,13 @@
     // A display output: points at a physical display when it has been given one.
     const display = (id, name, kind, order, monitor) => {
       const saved = screenOf[id];
+      const own = obj(s.outputResolutions)[id];   // a resolution set in Screens wins over the screen's own
       const found = saved ? matchDisplay(saved, mons, taken) : null;
       if (found) taken.add(found.index);
       add({
         id, name: tidy(name, 'Screen'), kind, order, monitor: monitor === true,
-        size: saved ? { width: pixels(saved.width), height: pixels(saved.height) } : { width: null, height: null },
+        size: own && pixels(own.width) && pixels(own.height) ? { width: pixels(own.width), height: pixels(own.height) }
+          : saved ? { width: pixels(saved.width), height: pixels(saved.height) } : { width: null, height: null },
         goes: { type: saved ? 'display' : 'none', display: saved ? { name: String(saved.name || ''), width: saved.width, height: saved.height, left: saved.left, top: saved.top } : null, connected: !!found, index: found ? found.index : null },
       });
     };
@@ -376,9 +735,21 @@
   // The patch for settings when a screen's new fields change; everything else is left alone.
   function withSetup(settings, id, change) {
     const cur = cleanSetup(obj(settings).screenSetup);
-    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null, canvas: null };
+    const own = cur[id] || { kind: null, shape: cleanShape(null), plan: null, stage: null, canvas: null, media: null, panels: [], wordsPanel: null };
     cur[id] = cleanSetup({ [id]: Object.assign({}, own, change) })[id];
     return cur;
+  }
+
+  // An LED wall's pieces put back into one picture, standing where they stood.
+  function joinPanels(settings, id) {
+    const own = cleanSetup(obj(settings).screenSetup)[id] || {}, at = (own.panels || []).map(p => p.stage).filter(Boolean);
+    const x = Math.min(...at.map(s => s.x)), y = Math.min(...at.map(s => s.y));
+    const stage = own.stage || (at.length ? { x, y, w: Math.max(...at.map(s => s.x + s.w)) - x } : null);
+    return withSetup(settings, id, { panels: [], wordsPanel: null, stage });
+  }
+  // What kind of screen it is. Anything but an LED wall has no pieces, so its split goes with the old kind.
+  function setKind(settings, id, kind) {
+    return withSetup(kind === 'wall' ? settings : { screenSetup: joinPanels(settings, id) }, id, { kind });
   }
 
   // The stage: every screen to scale (one scale for all, so a 20 ft wall and a portrait side screen keep their true
@@ -425,6 +796,102 @@
       y += tall[k] + g;
     });
     return out;
+  }
+
+  // The stage as placed by hand: every item where it was put, the whole drawn as large as the box allows (W by H, `pad`
+  // spare round it). Items not placed yet stand in rows under the others. Null while nothing is placed (then
+  // stageLayout arranges them). items: [{ id, w, h (pixels), stage }] -> { places: [{ id, x, y, w, h }], k, ox, oy },
+  // where a place is ox + units * k.
+  function stagePlaces(items, W, H, pad) {
+    const list = (Array.isArray(items) ? items : []).filter(i => i && i.w > 0 && i.h > 0);
+    if (!list.some(i => cleanStage(i.stage)) || !(W > 0) || !(H > 0)) return null;
+    const boxes = [];
+    list.forEach(i => { const st = cleanStage(i.stage); if (st) boxes.push({ id: i.id, x: st.x, y: st.y, w: st.w, h: stageHeight(st, i) }); });
+    const left = Math.min(...boxes.map(b => b.x)), right = Math.max(...boxes.map(b => b.x + b.w)), gap = 0.05;
+    let x = left, y = Math.max(...boxes.map(b => b.y + b.h)) + gap * 2, low = y;   // room for the names over them
+    list.forEach(i => {
+      if (cleanStage(i.stage)) return;
+      const w = 0.3, h = w * i.h / i.w;
+      if (x > left && x + w > right + 1e-9) { x = left; y = low + gap * 2; }
+      boxes.push({ id: i.id, x, y, w, h });
+      x += w + gap; low = Math.max(low, y + h);
+    });
+    const minX = Math.min(...boxes.map(b => b.x)), minY = Math.min(...boxes.map(b => b.y));
+    const bw = Math.max(...boxes.map(b => b.x + b.w)) - minX, bh = Math.max(...boxes.map(b => b.y + b.h)) - minY;
+    const p = Math.max(0, Number(pad) || 0);
+    const k = Math.min((W - p * 2) / bw, (H - p * 2) / bh);
+    if (!(k > 0)) return null;
+    const ox = (W - bw * k) / 2 - minX * k, oy = (H - bh * k) / 2 - minY * k;
+    return { k, ox, oy, places: boxes.map(b => ({ id: b.id, x: ox + b.x * k, y: oy + b.y * k, w: b.w * k, h: b.h * k })) };
+  }
+  // How much of a screen's caption fits under it without running into the next one: 2 the name and the line under it, 1 the
+  // name, 0 neither (a narrow piece). places: [{ id, x, y, w, h }] in pixels -> { id: 0 | 1 | 2 }.
+  function captionLines(places) {
+    const out = {};
+    places.forEach(p => {
+      const foot = p.y + p.h;
+      const under = places.filter(q => q !== p && q.x < p.x + p.w && q.x + q.w > p.x && q.y >= foot - 2).map(q => q.y - foot);
+      const room = Math.min(Infinity, ...under);
+      out[p.id] = p.w < 70 || room < 20 ? 0 : room < 38 ? 1 : 2;
+    });
+    return out;
+  }
+  // The boxes a dragged rectangle touches (a box whose edge only grazes it counts). rect: two opposite corners
+  // { x1, y1, x2, y2 } in any order; boxes: [{ id, x, y, w, h }] -> their ids, in the order given.
+  function marqueeHits(rect, boxes) {
+    const r = obj(rect), left = Math.min(r.x1, r.x2), right = Math.max(r.x1, r.x2), top = Math.min(r.y1, r.y2), bottom = Math.max(r.y1, r.y2);
+    if (![left, right, top, bottom].every(Number.isFinite)) return [];
+    return (Array.isArray(boxes) ? boxes : []).filter(b => b && b.x <= right && b.x + b.w >= left && b.y <= bottom && b.y + b.h >= top).map(b => b.id);
+  }
+  // A name for screens joined into one picture: "Screens 1 + 2" when they share a name that ends in a number, else the
+  // names themselves.
+  function joinName(names) {
+    const list = (Array.isArray(names) ? names : []).map(n => String(n == null ? '' : n).trim()).filter(Boolean);
+    const parts = list.map(n => /^(.*?)\s*(\d+)$/.exec(n));
+    if (list.length > 1 && parts.every(Boolean) && parts.every(m => m[1] === parts[0][1] && m[1])) return tidy(`${parts[0][1]}s ${parts.map(m => m[2]).join(' + ')}`, 'Screens');
+    return tidy(list.join(' + '), 'Screens');
+  }
+  // Where a box being dragged should land: its edges and centre pulled onto another's within `near` pixels, across and
+  // down apart. box: { x, y, w, h }; others: the same. -> { x, y, lines: [{ axis: 'x' | 'y', at }] }.
+  function snap(box, others, near) {
+    const d = Number.isFinite(Number(near)) ? Number(near) : 6;
+    const pick = (axis, pos, size) => {
+      let best = null;
+      (others || []).forEach(o => {
+        const op = axis === 'x' ? o.x : o.y, os = axis === 'x' ? o.w : o.h;
+        [op, op + os / 2, op + os].forEach(t => [0, size / 2, size].forEach(off => {
+          const gap = Math.abs(pos + off - t);
+          if (gap <= d && (!best || gap < best.gap)) best = { gap, pos: t - off, at: t };
+        }));
+      });
+      return best;
+    };
+    const bx = pick('x', box.x, box.w), by = pick('y', box.y, box.h);
+    const lines = [];
+    if (bx) lines.push({ axis: 'x', at: bx.at });
+    if (by) lines.push({ axis: 'y', at: by.at });
+    return { x: bx ? bx.pos : box.x, y: by ? by.pos : box.y, lines };
+  }
+
+  // A box on a screen (parts of it, 0 to 1) moved, or sized by one of its handles (`dir`: n, se, w…; '' moves it), by dx, dy.
+  // What moves catches on the screen's edges and centre within nearX, nearY → { box, lines } with the lines it caught on.
+  function shapeBox(from, dir, dx, dy, nearX, nearY) {
+    const least = 0.05, lines = [];
+    const catchAt = (points, near) => {
+      let best = null;
+      points.forEach(p => [0, 0.5, 1].forEach(at => { const gap = Math.abs(p - at); if (gap <= near && (!best || gap < best.gap)) best = { gap, by: at - p, at }; }));
+      return best;
+    };
+    const along = (axis, pos, size, d, low, high, near) => {
+      const done = (hit) => { if (hit) lines.push({ axis, at: hit.at }); return hit ? hit.by : 0; };
+      if (!dir) { const p = Math.max(-0.5, Math.min(1, pos + d)); return [p + done(catchAt([p, p + size / 2, p + size], near)), size]; }
+      if (low) { const end = pos + size, p = Math.max(-0.5, Math.min(end - least, pos + d)), hit = catchAt([p], near); return hit && hit.at <= end - least ? (done(hit), [hit.at, end - hit.at]) : [p, end - p]; }
+      if (high) { const end = Math.min(pos + 1.5, Math.max(pos + least, pos + size + d)), hit = catchAt([end], near); return hit && hit.at >= pos + least ? (done(hit), [pos, hit.at - pos]) : [pos, end - pos]; }
+      return [pos, size];
+    };
+    const [x, w] = along('x', from.x, from.w, dx, dir.includes('w'), dir.includes('e'), nearX);
+    const [y, h] = along('y', from.y, from.h, dy, dir.includes('n'), dir.includes('s'), nearY);
+    return { box: { x, y, w, h }, lines };
   }
 
   // ── Looks across the room ──
@@ -479,7 +946,457 @@
     return next;
   }
 
-  const api = { cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, split, partFrame, roomOrder, wallFrom, sideBySide, stageLayout, LAYERS, effectiveLayers, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  // Has the layer words typed into it: its own text, or an imported box's paragraphs.
+  const typed = (l) => (l.type === 'text' ? !!String(l.customText || '').trim() : ((l.text || {}).paragraphs || []).some(p => (p.runs || []).some(r => String(r.t || '').trim())));
+  // A slide with several text boxes of its own (a title, a prayer, its reference) in a screen's text area: they go there
+  // as one block of words, as a scripture and its reference do: in reading order, at their own sizes, made smaller together only
+  // when the block is too tall (layer_geometry.js flowTexts lays it out from `flow`); the design's trimmings are left out.
+  // When the main words sit on a card or a small picture, the boxes are moved and scaled with it instead, as designed.
+  // Returns a Map of layer to moved layer (null: left out), or null when the slide is not one of these.
+  function groupInto(layers, area, W, H) {
+    const there = layers.filter(l => l && l.visible !== false && l.pos);
+    if (layers.some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse')) return null;
+    const own = there.filter(l => (l.type === 'text' || l.type === 'pp') && !TIMER_BINDINGS.test(l.binding || '') && l.binding !== 'reference' && l.binding !== 'verse_translated' && typed(l));
+    if (own.length < 2) return null;
+    const holds = (p, q) => { const x = q.x + q.w / 2, y = q.y + q.h / 2; return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h; };
+    const behind = there.filter(l => !own.includes(l) && ['image', 'background', 'pp'].includes(l.type) && !(l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95) && own.some(t => holds(l.pos, t.pos)));
+    const place = { x: area.x / W, y: area.y / H, w: area.w / W, h: area.h / H };
+    // The main words are the longest; what is faint beside them (a ghosted number, a footer) is the design's trimmings.
+    const opacity = (l) => (l.opacity == null ? 100 : l.opacity), sizeOf = (l) => (l.font && l.font.size) || 0;
+    const main = own.filter(l => opacity(l) >= 30).sort((a, b) => String(b.customText || '').length - String(a.customText || '').length)[0];
+    const onPlate = (t) => behind.some(p => holds(p.pos, t.pos));
+    if (main && own.every(l => l.type === 'text') && behind.every(l => l.type === 'background') && !onPlate(main)) {
+      const faint = (l) => l !== main && (opacity(l) < 30 || (opacity(l) < 70 && sizeOf(l) < sizeOf(main) * 0.4));
+      const mid = (l) => l.pos.y + l.pos.h / 2, short = (l) => l !== main && String(l.customText).length <= 40 && !String(l.customText).includes('\n');
+      const rows = [];   // short texts side by side (two references) share a line
+      own.filter(l => !faint(l)).sort((a, b) => mid(a) - mid(b) || a.pos.x - b.pos.x).forEach((l) => {
+        const last = rows[rows.length - 1];
+        if (last && short(l) && last.every(short) && Math.abs(mid(last[0]) - mid(l)) < Math.min(last[0].pos.h, l.pos.h) / 2) last.push(l); else rows.push([l]);
+      });
+      const out = new Map();
+      own.concat(there.filter(l => l.type === 'background' && l.role !== 'backdrop' && !(l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95))).forEach(l => out.set(l, null));   // left out, shapes with them
+      rows.forEach((row, n) => {
+        const l = row[0], text = row.sort((a, b) => a.pos.x - b.pos.x).map(x => x.customText).join('  ·  ');
+        const made = Object.assign({}, l, { pos: { x: Math.round(area.x), y: Math.round(area.y), w: Math.round(area.w), h: Math.round(area.h) }, within: place, flow: n,
+          customText: text.replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ') }, main.align && { align: main.align }, onPlate(l) && { color: main.color });   // a line broken mid-sentence was broken for the slide's width
+        // Small lines are sized for a slide read up close: in an area they are as big as a scripture's reference.
+        if (made.font && sizeOf(l) < sizeOf(main) * 0.42) made.font = Object.assign({}, made.font, { size: Math.round(sizeOf(main) * 0.42) });
+        delete made.follows;
+        out.set(l, made);
+      });
+      return out;
+    }
+    const all = own.concat(behind).map(l => l.pos);
+    const x = Math.min(...all.map(p => p.x)), y = Math.min(...all.map(p => p.y));
+    const w = Math.max(...all.map(p => p.x + p.w)) - x, h = Math.max(...all.map(p => p.y + p.h)) - y;
+    if (!(w > 0 && h > 0)) return null;
+    const k = Math.min(area.w / w, area.h / h), dx = area.x + (area.w - w * k) / 2, dy = area.y + (area.h - h * k) / 2;
+    const moved = new Map();
+    own.concat(behind).forEach((l) => {
+      const n = Object.assign({}, l, { pos: { x: Math.round(dx + (l.pos.x - x) * k), y: Math.round(dy + (l.pos.y - y) * k), w: Math.round(l.pos.w * k), h: Math.round(l.pos.h * k) } });
+      n.within = place;   // its words stay in the area (layer_geometry.js clearTexts)
+      if (l.type === 'text') n.font = Object.assign({}, l.font, l.font && l.font.size && { size: Math.round(l.font.size * k) }, l.font && l.font.letterSpacing && { letterSpacing: l.font.letterSpacing * k });
+      if (l.type === 'pp') n.slideSize = Object.assign({}, l.slideSize, { h: ((l.slideSize && l.slideSize.h) || H) / k });   // pp_render.js sizes its text by this
+      if (l.radius) n.radius = l.radius * k;
+      delete n.follows;
+      moved.set(l, n);
+    });
+    return moved;
+  }
+  // A slide's layers on a screen that has a background of its own: what fills the slide behind its words (a picture, a loop of
+  // pictures, motion graphics, a ProPresenter media element) is the slide's background, and would cover the screen's.
+  // A slide with no words to show (a flyer) keeps it: there the picture is what the slide says. Pictures over the words stay.
+  // `words`: { verse, reference, translated }. `off`: the ids this slide hides. `dropAll`: leave the picture out even where no words
+  // are left to show: the slide has words that this screen hides (it is no flyer), or pictures wait for Media here (owner, 19 Dec 2026).
+  function withoutBackdrop(layers, words, W, H, off, dropAll = false) {
+    const said = { verse: words.verse, reference: words.reference, verse_translated: words.translated };
+    const seen = (l) => l && l.visible !== false && !(off || []).includes(l.id);
+    // Words filled in from the slide, or typed into the layer itself: `customText`, or an imported box's own paragraphs.
+    const hasWords = (l) => (l.type === 'text' || l.type === 'pp') && !!(l.binding in said ? said[l.binding] : !TIMER_BINDINGS.test(l.binding || '') && typed(l));
+    const covers = (l) => ['image', 'image-cycle', 'motion', 'pp'].includes(l.type) && (!l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95));
+    const first = layers.findIndex(l => seen(l) && hasWords(l));
+    if (first < 0) return dropAll ? layers.filter(l => !l || !covers(l)) : layers;
+    return layers.map((l, i) => {
+      if (!l || i > first || !covers(l)) return l;
+      return l.type === 'pp' && hasWords(l) ? Object.assign({}, l, { fill: { enable: false } }) : null;   // the words' own box: only its fill goes
+    }).filter(Boolean);
+  }
+
+  // The picture in a layer: its file, and whether it fills the slide.
+  const pictureSrc = (l) => (l.type === 'image' ? l.src : l.type === 'pp' && l.fill && l.fill.enable && l.fill.media ? l.fill.media.src : '') || '';
+  const fillsSlide = (l, W, H) => !l.pos || (l.pos.x <= W * 0.05 && l.pos.y <= H * 0.05 && l.pos.x + l.pos.w >= W * 0.95 && l.pos.y + l.pos.h >= H * 0.95);
+  const solid = (l) => l.opacity == null || l.opacity >= (l.type === 'pp' ? 0.95 : 95);
+  const shownIn = (l, style) => l && l.visible !== false && !(((style || {})[l.id] || {}).visible === false);
+  // A slide with a picture filling it: it covers the media under it, also where a screen leaves that picture out for its own background.
+  function fullPicture(look, style, W, H) {
+    return (((look || {}).layers) || []).some(l => shownIn(l, style) && pictureSrc(l) && solid(l) && fillsSlide(l, W, H));
+  }
+  // Words under a photo that fills the slide (a flyer with its text typed beneath) are seen on no screen, so a screen that moves or
+  // keeps only the words must not bring them up. A JPEG only: a PNG there may be a see-through frame. Returns { look, words }:
+  // `words` false when none are left to see, and the slide is its picture.
+  function withoutBuried(look, style, W, H) {
+    const layers = ((look || {}).layers) || [];
+    const top = layers.reduce((at, l, i) => (shownIn(l, style) && /\.jpe?g(\?|$)/i.test(pictureSrc(l)) && solid(l) && !l.rotation && fillsSlide(l, W, H) ? i : at), -1);
+    const isWords = (l) => l && (l.type === 'text' || (l.type === 'pp' && (typed(l) || l.binding === 'verse'))) && !TIMER_BINDINGS.test(l.binding || '');
+    if (top < 0 || !layers.some((l, i) => i < top && isWords(l))) return { look, words: true };
+    const left = layers.filter((l, i) => i > top || !isWords(l));
+    return { look: Object.assign({}, look, { layers: left }), words: left.some(l => shownIn(l, style) && isWords(l)) };
+  }
+
+  // A theme's words over a screen's own background, which takes the place of the theme's (its panels and shapes too, so the
+  // colour the words had for those no longer counts). `over` (mood_colors.js overOf): 'white' for a picture in the mood's
+  // colours, where all the words are white; its average colour, where only dark words too close to it turn white; null: as
+  // the theme has them. A colour picked for the screen or the mood is laid on after (styleLook). Words on a picture of the
+  // theme's own keep their colour.
+  function wordsOver(look, over, W, H) {
+    if (!over || !look || !Array.isArray(look.layers)) return look;
+    const plates = look.layers.filter(l => l && l.type === 'image' && l.visible !== false && l.pos && !(l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95));
+    const onPlate = (p) => p && plates.some(l => { const x = p.x + p.w / 2, y = p.y + p.h / 2; return x >= l.pos.x && x <= l.pos.x + l.pos.w && y >= l.pos.y && y <= l.pos.y + l.pos.h; });
+    const lost = (l) => HEX.test(l.color || '') && (!l.colorFill || l.colorFill === 'solid') && MC.contrast(l.color, over) < 3 && MC.contrast('#ffffff', over) > 3;
+    return Object.assign({}, look, { layers: look.layers.map((l) => {
+      if (!l || l.type !== 'text' || TIMER_BINDINGS.test(l.binding || '') || onPlate(l.pos) || (over !== 'white' && !lost(l))) return l;
+      const n = Object.assign({}, l, { color: '#ffffff' });
+      delete n.colorFill;
+      return n;
+    }) });
+  }
+  // ── A screen's own style (Style this screen): a shade over its background and the style of its words ──
+  // The theme stays the screen's own (Screens → Room); a screen can lay a tint over its video and restyle the words: font,
+  // size, colour, case, and where they sit (the top quarter keeps them clear of the preacher's head). A mood never does.
+  const HEX = /^#[0-9a-f]{6}$/i;
+  // The shade over a background. Not the overlays in Settings.
+  const OVERLAYS = [
+    { id: 'none', name: 'None' },
+    { id: 'tint', name: 'Tint' },
+    { id: 'fade', name: 'Fade from the bottom' },
+    { id: 'top', name: 'Fade from the top' },
+    { id: 'vignette', name: 'Dark edges' },
+  ];
+  const PLACES = [
+    { id: 'theme', name: 'Where the theme puts them' },
+    { id: 'upper', name: 'Top quarter' },
+    { id: 'top', name: 'Top' },
+    { id: 'middle', name: 'Middle' },
+    { id: 'lower', name: 'Lower half' },
+    { id: 'bottom', name: 'Bottom' },
+  ];
+  // Where each place puts the words, as parts of the screen: [top, bottom].
+  const PLACE_BAND = { upper: [0.03, 0.25], top: [0.05, 0.36], middle: [0.3, 0.7], lower: [0.55, 0.9], bottom: [0.7, 0.95] };
+  const ALIGNS = ['left', 'center', 'right'];
+  function cleanShade(raw) {
+    const o = obj(raw);
+    if (!OVERLAYS.some(x => x.id === o.kind) || o.kind === 'none') return null;
+    return { kind: o.kind, color: HEX.test(o.color) ? o.color.toLowerCase() : '#000000', opacity: Math.round(num(o.opacity, 0, 100, 50)) };
+  }
+  // Only what was set is kept: anything left out is the theme's own.
+  // Extra text areas beside the verse or song: what each shows and its box, as parts of the screen. One each of the
+  // reference, the countdown and the time; as many lines of text of its own as fit (6 areas in all).
+  const AREA_SHOWS = [{ id: 'timer', name: 'Countdown' }, { id: 'clock', name: 'Time of day' }, { id: 'reference', name: 'Reference' }, { id: 'text', name: 'Your own text' }];
+  const AREA_BOX = { timer: { x: 0.78, y: 0.04, w: 0.19, h: 0.12 }, clock: { x: 0.03, y: 0.04, w: 0.19, h: 0.12 }, reference: { x: 0.06, y: 0.86, w: 0.88, h: 0.09 }, text: { x: 0.2, y: 0.88, w: 0.6, h: 0.08 } };
+  function cleanBox(raw) {
+    const b = obj(raw);
+    if (!['x', 'y', 'w', 'h'].every(k => b[k] !== null && Number.isFinite(Number(b[k])))) return null;
+    return { x: round4(num(b.x, -0.5, 1, 0)), y: round4(num(b.y, -0.5, 1, 0)), w: round4(num(b.w, 0.02, 1, 1)), h: round4(num(b.h, 0.02, 1, 1)) };
+  }
+  function cleanAreas(raw) {
+    const seen = new Set(), out = [];
+    (Array.isArray(raw) ? raw : []).map(obj).forEach((a) => {
+      if (!AREA_BOX[a.shows] || (a.shows !== 'text' && seen.has(a.shows)) || out.length >= 6) return;
+      seen.add(a.shows);
+      out.push(Object.assign({ shows: a.shows, box: cleanBox(a.box) || Object.assign({}, AREA_BOX[a.shows]) },
+        a.off === true && { off: true },   // hidden, its place kept
+        a.shows === 'text' && { text: typeof a.text === 'string' ? a.text.slice(0, 200) : '' },
+        HEX.test(a.color) && { color: a.color.toLowerCase() }, ALIGNS.includes(a.align) && { align: a.align }));
+    });
+    return out;
+  }
+  // The areas an output draws, in the font its words have.
+  function areasOf(style) {
+    const w = obj(obj(style).words), areas = cleanAreas(w.areas).filter(a => !a.off);
+    return areas.map(a => (w.font ? Object.assign(a, { font: w.font }) : a));
+  }
+  function cleanWords(raw) {
+    const w = obj(raw), out = {};
+    if (typeof w.font === 'string' && w.font.trim() && w.font.length <= 60) out.font = w.font.trim();
+    if (w.size !== undefined && Number.isFinite(Number(w.size))) out.size = Math.round(num(w.size, 40, 250, 100));
+    if (HEX.test(w.color)) out.color = w.color.toLowerCase();
+    if ([300, 400, 500, 600, 700, 800, 900].includes(w.weight)) out.weight = w.weight;
+    if (w.upper === true || w.upper === false) out.upper = w.upper;
+    if (ALIGNS.includes(w.align)) out.align = w.align;
+    if (PLACES.some(p => p.id === w.place) && w.place !== 'theme') out.place = w.place;
+    if (w.shadow === true || w.shadow === false) out.shadow = w.shadow;
+    // The text box, as parts of the screen (0 to 1), so it fits a screen of any size.
+    const b = cleanBox(w.box);
+    if (b) { out.box = b; delete out.place; }
+    const areas = cleanAreas(w.areas);
+    if (areas.length) out.areas = areas;
+    const hide = HIDEABLE.filter(r => (Array.isArray(w.hide) ? w.hide : []).includes(r));
+    if (hide.length) out.hide = hide;
+    const parts = {};
+    HIDEABLE.forEach((r) => {
+      const p = obj(obj(w.parts)[r]), n = {};
+      if (SLIDE_ONLY.includes(r)) return;
+      if (p.size !== undefined && Number.isFinite(Number(p.size)) && Number(p.size) !== 100) n.size = Math.round(num(p.size, 40, 250, 100));
+      if (HEX.test(p.color)) n.color = p.color.toLowerCase();
+      if (Object.keys(n).length) parts[r] = n;
+    });
+    if (Object.keys(parts).length) out.parts = parts;
+    // A gradient fill for the text, as the theme editor makes one: 2 to 8 stops and an angle.
+    const g = obj(w.gradient);
+    const stops = Array.isArray(g.stops) ? g.stops.map(obj).filter(x => STOP_COLOR.test(x.color) && Number.isFinite(Number(x.pos))).slice(0, 8) : [];
+    if (stops.length >= 2) out.gradient = { stops: stops.map(x => ({ pos: Math.round(num(x.pos, 0, 100, 0)), color: x.color })).sort((a, z) => a.pos - z.pos), angle: Math.round(num(g.angle, -360, 360, 135)) };
+    return Object.keys(out).length ? out : null;
+  }
+  const round4 = (n) => Math.round(n * 10000) / 10000;
+  // The box a place (Top, Lower third…) stands for, as parts of the screen.
+  function placeBox(place) {
+    const band = PLACE_BAND[place];
+    return band ? { x: 0.06, y: band[0], w: 0.88, h: round4(band[1] - band[0]) } : null;
+  }
+  const STOP_COLOR = /^(#[0-9a-f]{6}([0-9a-f]{2})?|rgba?\([\d\s.,%]+\))$/i;
+  // The CSS that draws an overlay over the whole screen, or null.
+  function overlayCss(raw) {
+    const o = cleanShade(raw);
+    if (!o) return null;
+    const c = o.color;
+    const background = o.kind === 'tint' ? c
+      : o.kind === 'fade' ? `linear-gradient(to top, ${c} 0%, ${c}00 75%)`
+      : o.kind === 'top' ? `linear-gradient(to bottom, ${c} 0%, ${c}00 75%)`
+      : `radial-gradient(ellipse at center, ${c}00 40%, ${c} 100%)`;
+    return { background, opacity: o.opacity / 100 };
+  }
+  const TIMER_BINDINGS = /^timer/;
+  // What each layer of a theme or slide is to the people in the room, whatever the slide is made of, so one screen's style can hide
+  // or restyle it on every slide: { layer -> 'reference' | 'translation' | 'title' | 'small' | 'pictures' | 'shapes' }. The verse and a slide's
+  // main words are in none: they are the words themselves. A shape filling the slide is its background, and so is a picture filling it behind the words; with no
+  // words (a flyer), the lowest of several, unless it was added by hand. Any other picture is the slide's picture, whatever its size.
+  const HIDEABLE = ['reference', 'translation', 'title', 'small', 'pictures', 'shapes', 'words'];
+  const SLIDE_ONLY = ['pictures', 'shapes', 'words'];   // a verse keeps its theme's
+  function layerRoles(layers, W, H) {
+    const out = new Map(), seen = (layers || []).filter(l => l && l.visible !== false);
+    const full = (l) => !l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95);
+    const isPicture = (l) => l.type === 'image' || l.type === 'image-cycle' || (l.type === 'pp' && !typed(l) && l.fill && l.fill.enable && l.fill.media);
+    const said = seen.findIndex(l => (l.type === 'text' || l.type === 'pp') && !TIMER_BINDINGS.test(l.binding || '') && (l.binding === 'verse' || typed(l)));
+    const pictures = seen.filter(isPicture), low = pictures.find(full), alone = said < 0 && pictures.length > 1 && low === pictures[0] && !/^(image|picture)-/.test(low.id) ? low : null;
+    const behind = (l, i) => full(l) && (i < said || l === alone);
+    seen.forEach((l, i) => {
+      if (l.type === 'text' && l.binding === 'reference') out.set(l, 'reference');
+      else if (l.type === 'text' && l.binding === 'verse_translated') out.set(l, 'translation');
+      else if (isPicture(l)) { if (!behind(l, i)) out.set(l, 'pictures'); }
+      else if (l.type === 'motion' || ((l.type === 'background' || (l.type === 'pp' && !typed(l))) && l.role !== 'backdrop' && !full(l))) out.set(l, 'shapes');
+    });
+    const own = seen.filter(l => (l.type === 'text' || l.type === 'pp') && l.pos && !out.has(l) && !TIMER_BINDINGS.test(l.binding || '') && l.binding !== 'verse' && typed(l));
+    if (own.length < 2) return out;
+    const sizeOf = (l) => (l.font && l.font.size) || 0, faint = (l) => l.opacity != null && l.opacity < (l.type === 'pp' ? 0.3 : 30);
+    const length = (l) => (l.type === 'text' ? String(l.customText).length : l.text.paragraphs.reduce((n, p) => n + (p.runs || []).reduce((m, r) => m + String(r.t || '').length, 0), 0));
+    const main = own.slice().sort((a, b) => faint(a) - faint(b) || length(b) - length(a))[0];
+    const mid = (l) => l.pos.y + l.pos.h / 2;
+    own.forEach((l) => { if (l !== main) out.set(l, !faint(l) && mid(l) < mid(main) && (sizeOf(l) >= sizeOf(main) * 0.55 || !sizeOf(l)) ? 'title' : 'small'); });
+    return out;
+  }
+  // A look without the parts a screen hides, and without the shapes that only sat behind them (a reference's pill).
+  function withoutHidden(look, hide, roles, W, H) {
+    if (!hide.length) return look;
+    const said = (l) => !roles.has(l) && (l.type === 'text' || l.type === 'pp') && !TIMER_BINDINGS.test(l.binding || '') && (l.binding === 'verse' || typed(l));
+    const gone = (l) => hide.includes(roles.get(l)) || (hide.includes('words') && said(l)), holds = (p, l) => l.pos && l.pos.x + l.pos.w / 2 >= p.x && l.pos.x + l.pos.w / 2 <= p.x + p.w && l.pos.y + l.pos.h / 2 >= p.y && l.pos.y + l.pos.h / 2 <= p.y + p.h;
+    const words = look.layers.filter(l => l && l.type === 'text' && l.visible !== false);
+    return Object.assign({}, look, { layers: look.layers.filter((l) => {
+      if (!l) return false;
+      if (gone(l)) return false;
+      if (l.type !== 'background' || l.role === 'backdrop' || !l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95)) return true;
+      const on = words.filter(t => holds(l.pos, t));
+      return !on.length || !on.every(gone);
+    }) });
+  }
+  // What a screen's Images switch hides: pictures beside words. A slide with no words (a flyer) is its picture, and shows
+  // (owner, 19 Dec 2026).
+  const hiddenHere = (hide, wordless) => (wordless ? hide.filter(r => r !== 'pictures') : hide);
+  // The layers added to one slide by hand, less the kinds its screen hides. `wordless`: the slide has no words.
+  function styleAdded(added, raw, wordless = false) {
+    const hide = hiddenHere(obj(raw).hide || [], wordless);
+    const kind = (l) => (['image', 'image-cycle'].includes(l.type) ? 'pictures' : ['background', 'motion'].includes(l.type) ? 'shapes' : 'words');
+    return hide.length && Array.isArray(added) ? added.filter(l => l && !hide.includes(kind(l))) : added;
+  }
+  // A theme with a screen's words style laid on its text layers (a new object; the theme itself is never changed).
+  // W, H: the design size the layers are placed in. `slide`: it is a slide or song, where Words, Images and Shapes can be hidden.
+  // `wordless`: the slide has no words, so its pictures are what it shows and Images does not hide them.
+  function styleLook(given, raw, W, H, slide = false, wordless = false) {
+    const w = cleanWords(raw);
+    if (!given || !Array.isArray(given.layers) || !w) return given;
+    // A countdown's design stays as it was made: its "Welcome" is no scripture, to be moved into the screen's text area.
+    if (!slide && given.layers.some(l => shownIn(l) && /^timer/.test(l.binding || '')) && !given.layers.some(l => l && l.binding === 'verse')) return given;
+    const hide = hiddenHere((w.hide || []).filter(r => slide || !SLIDE_ONLY.includes(r)), slide && wordless);
+    const roles = layerRoles(given.layers, W, H), look = withoutHidden(given, hide, roles, W, H);
+    const band = w.place ? PLACE_BAND[w.place] : null;
+    const text = look.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
+    const main = text.find(l => l.binding === 'verse') || text.find(l => l.binding !== 'reference' && l.binding !== 'verse_translated') || null;
+    const ref = text.find(l => l.binding === 'reference') || null;
+    const refArea = (w.areas || []).find(a => a.shows === 'reference');   // the reference has a place of its own
+    const area = w.box ? { x: W * w.box.x, y: H * w.box.y, w: W * w.box.w, h: H * w.box.h } : band ? { x: W * 0.06, y: H * band[0], w: W * 0.88, h: H * (band[1] - band[0]) } : null;
+    const group = area && groupInto(look.layers, area, W, H);
+    // A slide's header over its words (a point's title) goes at the top of the screen's text area, the words under it,
+    // so a long slide's words never run into a header left where the design had it (owner, 19 Dec 2026: six-layer test).
+    const heads = area && !group && main && main.binding === 'verse'
+      ? text.filter(l => l !== main && l !== ref && roles.get(l) === 'title' && l.type === 'text' && typed(l) && l.pos).sort((a, b) => a.pos.y - b.pos.y) : [];
+    const partSize = (w.parts && w.parts.title && w.parts.title.size) || 100;
+    const headRow = (l) => Math.round(((l.font && l.font.size) || 40) * (w.size || 100) / 100 * partSize / 100 * (((l.font && l.font.lineHeight) || 1.2) + 0.35));
+    const headTall = Math.min(heads.reduce((t, l) => t + headRow(l), 0), area ? area.h * 0.35 : 0);
+    const layers = look.layers.filter(l => !(group && group.get(l) === null)).map((was) => {
+      const l = (group && group.get(was)) || was;
+      if (!text.includes(was)) return l;
+      const n = Object.assign({}, l, { font: Object.assign({}, l.font || {}) });
+      if (w.font) n.font.family = w.font;
+      if (w.size && n.font.size) n.font.size = Math.round(n.font.size * w.size / 100);
+      if (w.weight) n.font.weight = w.weight;
+      if (w.upper !== undefined) n.font.transform = w.upper ? 'uppercase' : 'none';
+      if (w.color) { n.color = w.color; if (!w.gradient) delete n.colorFill; }   // a plain colour over a theme's gradient
+      if (w.align) n.align = w.align;
+      if (w.shadow !== undefined) n.shadow = Object.assign({ color: '#000000', opacity: 70, blur: 24, x: 0, y: 4 }, l.shadow || {}, { enabled: w.shadow });
+      if (w.gradient) { n.colorFill = 'gradient'; n.gradientStops = w.gradient.stops.map(x => Object.assign({}, x)); n.angle = w.gradient.angle; delete n.gradientGlows; }
+      const own = w.parts && w.parts[roles.get(was)];
+      if (own && own.size && n.font.size) n.font.size = Math.round(n.font.size * own.size / 100);
+      if (own && own.color) { n.color = own.color; delete n.colorFill; }
+      if (group && group.has(was)) return n;
+      if (heads.includes(was)) {
+        const above = heads.slice(0, heads.indexOf(was)).reduce((t, h) => t + headRow(h), 0);
+        n.pos = { x: Math.round(area.x), y: Math.round(area.y + above), w: Math.round(area.w), h: headRow(was) };
+        if (!w.align && main.align) n.align = main.align;
+        delete n.follows;
+        return n;
+      }
+      if (refArea && l === ref) {
+        const b = refArea.box;
+        n.pos = { x: Math.round(W * b.x), y: Math.round(H * b.y), w: Math.round(W * b.w), h: Math.round(H * b.h) };
+        if (n.font.size) n.font.size = Math.min(n.font.size, Math.round(H * b.h * 0.8));
+        if (refArea.color) { n.color = refArea.color; delete n.colorFill; }
+        if (refArea.align) n.align = refArea.align;
+        delete n.follows;
+      } else if (w.box && (l === main || l === ref)) {
+        // The verse fills the box; the reference sits in its lowest quarter.
+        const x = Math.round(W * w.box.x), wd = Math.round(W * w.box.w);
+        const top = H * w.box.y + headTall, tall = H * w.box.h - headTall;
+        const split = ref && main && !refArea ? 0.76 : 1;
+        n.pos = l === ref && main
+          ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
+          : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
+        delete n.follows;
+      } else if (band && (l === main || l === ref)) {
+        const x = Math.round(W * 0.06), wd = Math.round(W * 0.88);
+        const top = H * band[0] + headTall, tall = H * (band[1] - band[0]) - headTall;
+        const split = ref && main && !refArea ? 0.76 : 1;
+        n.pos = l === ref && main
+          ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
+          : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
+        delete n.follows;
+      }
+      return n;
+    });
+    return Object.assign({}, look, { layers });
+  }
+
+  // ── The sides of a picture shown whole on a wider canvas ──
+  // Softens `px` (RGBA, w by h) in place until nothing in it can be read, and dims it. Its colours and darks lead,
+  // not its white: a flyer is mostly paper, and paper dimmed is a grey wall. Done once on a picture this small, so a screen only has
+  // to enlarge it. False for a picture with see-through parts (a logo): what is behind it shows there.
+  const SIDES = { width: 96, soft: 0.17, light: 0.6 };   // soft: how far colours spread, of the width and of the height
+  function soften(px, w, h) {
+    for (let i = 3; i < px.length; i += 4) if (px[i] < 250) return false;
+    const f = new Float32Array(px.length), line = new Float32Array(Math.max(w, h));
+    for (let i = 0; i < px.length; i += 4) {   // each pixel counts by how colourful or dark it is; the fourth number keeps that count
+      const hi = Math.max(px[i], px[i + 1], px[i + 2]) / 255, c = hi - Math.min(px[i], px[i + 1], px[i + 2]) / 255;
+      const n = f[i + 3] = 0.005 + c * c + 0.5 * (1 - hi) ** 2;
+      for (let k = 0; k < 3; k++) f[i + k] = px[i + k] * n;
+    }
+    const pass = (start, step, n) => {   // a running average along a row or a column; past the ends, the end's colour
+      const r = Math.max(1, Math.round(n * SIDES.soft)), at = (i) => f[start + Math.max(0, Math.min(n - 1, i)) * step];
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += at(i);
+      for (let i = 0; i < n; i++) { line[i] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); }
+      for (let i = 0; i < n; i++) f[start + i * step] = line[i];
+    };
+    for (let c = 0; c < 4; c++) for (let k = 0; k < 3; k++) {
+      for (let y = 0; y < h; y++) pass(y * w * 4 + c, 4, w);
+      for (let x = 0; x < w; x++) pass(x * 4 + c, w * 4, h);
+    }
+    for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) px[i + k] = f[i + k] / f[i + 3] * SIDES.light;
+    return true;
+  }
+  // The copy itself: the whole picture, drawn out to the canvas's shape. Null when it has none.
+  function softCopy(img, shape) {
+    const c = document.createElement('canvas'), w = c.width = SIDES.width, h = c.height = Math.max(8, Math.round(w / shape));
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h);
+    if (!soften(d.data, w, h)) return null;
+    g.putImageData(d, 0, 0);
+    return c;
+  }
+
+  // ── Adding a screen: one list of types and one set of words, for Settings → Outputs and Room → Screens ──
+
+  // `sender` is what this system calls its picture-sharing sender ("Syphon" on a Mac, "Spout" on Windows), or null where there is none.
+  const ADD_TYPES = [
+    { id: 'display', name: 'Projector or screen', about: 'A projector, TV or LED wall plugged into this computer.' },
+    { id: 'monitor', name: 'Stage monitor', about: 'Clock, countdown and what is next, for the people on stage.' },
+    { id: 'ndi', name: 'NDI', about: 'A picture other computers can take over the network.' },
+    { id: 'syphon', name: 'Syphon', about: 'A picture other apps on this computer can take.' },
+    { id: 'decklink', name: 'DeckLink', about: 'A Blackmagic card output.' },
+    { id: 'obs', name: 'OBS', about: 'One link that shows any of your screens in OBS. It is already here: this takes you to it.' },
+  ];
+  function addTypes(sender) {
+    return ADD_TYPES.filter(t => t.id !== 'syphon' || sender).map(t => (t.id === 'syphon' ? Object.assign({}, t, { name: sender }) : t));
+  }
+  // The name of a kind of output, as every list, card and menu says it.
+  function typeName(type, sender) {
+    const t = ADD_TYPES.find(x => x.id === type);
+    return t ? (type === 'syphon' && sender ? sender : t.name) : String(type || '');
+  }
+  // The one connected screen that can be filled without asking: not this computer's own (an output opened there would cover
+  // the operator's window) and not one another output already has. `taken` lists the places outputs are on ({ left, top }).
+  function freeScreen(detected, taken) {
+    const used = Array.isArray(taken) ? taken : [];
+    const free = (Array.isArray(detected) ? detected : []).filter(s => s && !s.isPrimary && !used.some(t => t && t.left === s.left && t.top === s.top));
+    return free.length === 1 ? free[0] : null;
+  }
+
+  // ⌘1 / ⌘2 remember, per group, which screens were on and which physical screen each was on, so switching them back on returns
+  // each to its own screen. `raw` is the stored JSON text. An older save held only ids: those come back with no screen.
+  function keptScreens(raw, group) {
+    let all; try { all = JSON.parse(raw || '{}'); } catch { return []; }
+    const list = all && Array.isArray(all[group]) ? all[group] : [];
+    return list.map(e => (typeof e === 'string' ? { id: e, screen: null } : e && typeof e.id === 'string' ? { id: e.id, screen: e.screen || null } : null)).filter(Boolean);
+  }
+  function withKeptScreens(raw, group, entries) {
+    let all; try { all = JSON.parse(raw || '{}'); } catch { all = {}; }
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    return JSON.stringify({ ...all, [group]: entries.map(e => ({ id: e.id, screen: e.screen || null })) });
+  }
+
+  // `settings` as the screens last got it, for screens whose "Style this screen" change is held for Save (live_edit.js): each hold
+  // is { ids, canvasIds, before }, `before` being screenStyles, outputLayers, screenSetup, outputThemes and screenCanvases from before the first
+  // held edit. Everything else is as it is now.
+  function withoutHeld(settings, holds) {
+    const out = Object.assign({}, obj(settings));
+    holds.forEach(({ ids, canvasIds, before }) => {
+      ['screenStyles', 'outputLayers', 'screenSetup', 'outputThemes'].forEach(key => {
+        if (!(key in out) && !(key in obj(before))) return;
+        const was = obj(before)[key] || {}, next = Object.assign({}, out[key]);
+        ids.forEach(id => { if (id in was) next[id] = was[id]; else delete next[id]; });
+        out[key] = next;
+      });
+      const thenCanvases = Array.isArray(obj(before).screenCanvases) ? before.screenCanvases : [];
+      let list = Array.isArray(out.screenCanvases) ? out.screenCanvases.slice() : [];
+      (canvasIds || []).forEach(cid => {
+        const old = thenCanvases.find(c => c && c.id === cid), at = list.findIndex(c => c && c.id === cid);
+        if (old && at >= 0) list[at] = old; else if (old) list.push(old); else if (at >= 0) list.splice(at, 1);
+      });
+      out.screenCanvases = list;
+    });
+    return out;
+  }
+
+  const api = { withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

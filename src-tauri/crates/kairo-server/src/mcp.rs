@@ -1408,6 +1408,16 @@ mod tests {
     });
 
     #[tokio::test]
+    async fn word_search_reads_only_the_selected_bible() {
+        let app = test_app("search-shown").await;
+        let db = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../databases/bibles");
+        let bible = crate::bible::Bible::new(K.clone(), K.corpus.kjv().clone(), db, app.cfg.app_data_dir.join("packs"));
+        let refs = |code: &str| -> Vec<String> { bible.search_shown("screen off the ark", 10, code, "en").into_iter().map(|v| bible.reference(v)).collect() };
+        assert_eq!(refs("KJV"), Vec::<String>::new(), "only the BSB says it");
+        assert_eq!(refs("BSB"), vec!["Exodus 40:3".to_string()]);
+    }
+
+    #[tokio::test]
     async fn scripture_is_looked_up_in_the_churchs_translation() {
         let app = test_app("bible").await;
         turn_on(&app).await;

@@ -200,7 +200,7 @@
   function disarm() { clearTimeout(armedTimer); armedFor = null; }
 
   function refreshOutputsUi() {
-    try { if (typeof renderOutputsList === 'function') renderOutputsList(); } catch {}
+    try { if (typeof outputsChanged === 'function') outputsChanged(); } catch {}
   }
   function save(on) {
     settings.videoDirector = on;

@@ -40,6 +40,7 @@ function commitSlideText(item, index, slide, text) {
   }
   saveService();
   renderSidebar();
+  holdLiveSlideEdit(item.id, index);
   // A deck's slide is one block: its new words change nothing else in the list. A song's lines
   // are cut into slides by count, so its list has to be drawn again.
   if (item.type === 'song') redrawFlowAfterEdit(item);
@@ -194,11 +195,12 @@ function renderFlowView(item) {
 
   const hint = document.createElement('div');
   hint.className = 'svc-flow-hint';
-  hint.textContent = item.type === 'slides'
+  const KS = window.KairoShortcuts;
+  hint.textContent = KS.platformText(item.type === 'slides'
     ? 'Drag the grip to reorder · Shift+Enter or ⌘Enter splits at the caret · Backspace at the start joins onto the slide before · Text edits it all at once'
     : item.type === 'song'
     ? 'Shift+Enter or ⌘Enter splits at the caret · Backspace at the start joins onto the slide before · Text edits it all at once'
-    : 'Click text to edit';
+    : 'Click text to edit', KS.isMac());
   host.appendChild(hint);
 }
 
@@ -213,7 +215,8 @@ function deleteFlowSlideOrSong(item, index, slide) {
     if (typeof toast === 'function') toast('A section needs at least one slide', 'error');
     return;
   }
-  deleteSlideAt(item, index, slide);
+  const restore = deleteSlideAt(item, index, slide);
+  recordSlideDeletion(item, restore ? [restore] : []);
   // Real incident, owner: "when you right click on a slide to delete the
   // slide, it never works." This function is reached from BOTH the Flow
   // view's own delete button AND the grid card's right-click "Delete
@@ -331,7 +334,7 @@ function flowExtraFields(item, i, block) {
       if (now.gen) now.gen.edited = true;
       saveService();
       if (typeof refreshThumbnails === 'function') refreshThumbnails();
-      try { if (typeof resendLiveForSlideStyleEdit === 'function') resendLiveForSlideStyleEdit(item.id, i); } catch { /* a live redraw is a courtesy */ }
+      holdLiveSlideEdit(item.id, i);
     });
     field.append(name, input);
     box.appendChild(field);
@@ -351,6 +354,7 @@ function flowRow(item, slide, i, total) {
   const canDelete  = total > 1 && (item.type === 'slides' || item.type === 'song');
   const isLive = liveSlideKey === `${item.id}:${i}`;
   const row = document.createElement('div');
+  row.dataset.slide = String(i);
   row.className = 'svc-flow-row' + (isLive ? ' live' : '') + (isSlideSelected(i) ? ' selected' : '');
   // Cmd/Ctrl+Click toggle / Shift+Click range-select — mirrors the
   // sidebar's own gesture. A plain click just clears the selection
@@ -366,6 +370,9 @@ function flowRow(item, slide, i, total) {
       clearSlideSelection();
       document.querySelectorAll('.svc-flow-row.selected').forEach(r => r.classList.remove('selected'));
     }
+    // A click on the slide sends it, as a click on its card does. The buttons and fields in the row keep their own jobs.
+    if (e.target.closest('button, input, select, textarea, .svc-flow-under, .svc-flow-fields')) return;
+    sendSlide(item, i, { direct: true });
   });
 
   const grip = document.createElement('span');
@@ -444,7 +451,7 @@ function flowRow(item, slide, i, total) {
       sections.push([{ label: 'Split slide here', onClick: () =>
         item.type === 'slides' ? splitFlowSlideAtCaretAt(item, i, content, rel) : splitSlideAtCaretAt(item, slide, content, rel) }]);
     }
-    if (slide.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
+    if (slide.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     if (refsBox) sections.push([{ label: (item.blocks[i].gen.refs || []).length ? 'Edit scriptures' : 'Add scriptures', onClick: () => refsBox.edit() }]);
@@ -452,7 +459,7 @@ function flowRow(item, slide, i, total) {
     // can't be duplicated, or nothing's been copied yet, or this item type can't take a paste.
     const editGroup = [];
     if (canDuplicateSlide(item, slide)) {
-      editGroup.push({ label: 'Duplicate', onClick: () => duplicateSlide(item, i) });
+      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
     }
     const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
     if (anySlidesDuplicable(item, selection)) {
@@ -465,6 +472,7 @@ function flowRow(item, slide, i, total) {
       editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
     }
     if (editGroup.length) sections.push(editGroup);
+    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
     sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete,
       onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
     openContextMenu(x, y, sections);
@@ -476,16 +484,7 @@ function flowRow(item, slide, i, total) {
     });
   }
 
-  const send = document.createElement('button');
-  send.className = 'svc-flow-send';
-  send.title = 'Send to screen';
-  send.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Send</span>`;
-  send.addEventListener('click', (e) => {
-    e.stopPropagation();
-    sendSlide(item, i, { direct: true }); // an explicit Send; also refreshes Flow's "live" highlight
-  });
-
-  // One row: the number, the words, then Send and a menu, all level with the words' first line. What
+  // One row: the number, the words, then a menu, all level with the words' first line. What
   // the slide is and its scriptures sit in a small line under the words. Delete lives in the menu, so
   // a stray click can't remove a slide.
   const meta = flowMeta(item, slide, block);
@@ -522,7 +521,6 @@ function flowRow(item, slide, i, total) {
     lookup.addEventListener('click', (e) => { e.stopPropagation(); resolveScripture(item, lookup); });
     actions.appendChild(lookup);
   }
-  actions.appendChild(send);
   const more = document.createElement('button');
   more.className = 'svc-flow-more';
   more.title = 'Slide options';

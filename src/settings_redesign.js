@@ -1,4 +1,4 @@
-// Settings redesign (Lab preview): grouped nav, Sound output structure, Kairo dropdowns, no footer.
+// Settings redesign (Lab preview): grouped nav, Sound output structure, Kairo dropdowns.
 (() => {
   const modal = document.getElementById('settings-modal'); if (!modal) return;
   const nav = document.getElementById('settings-nav');
@@ -7,7 +7,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ---- nav ----
-  const GROUPS = [['Set up', ['audio', 'bible', 'language']], ['Show', ['outputs', 'director', 'streaming']], ['Control', ['integrations', 'midi', 'lighting', 'linked']], ['Tools', ['macros', 'overlays', 'shortcuts']], ['App', ['downloads', 'help', 'about']]];
+  const GROUPS = [['Set up', ['audio', 'bible', 'language', 'songs']], ['Show', ['outputs', 'director', 'streaming']], ['Control', ['integrations', 'midi', 'lighting', 'linked']], ['Tools', ['macros', 'overlays', 'shortcuts']], ['App', ['downloads', 'help', 'about']]];
   const items = {}; nav.querySelectorAll('.settings-nav-item').forEach((b) => { items[b.dataset.pane] = b; });
   nav.innerHTML = '';
   GROUPS.forEach(([g, list]) => {
@@ -69,70 +69,6 @@
   new MutationObserver((list) => { if (list.some((m) => [...m.addedNodes].some(hasNewSelect))) soon(); }).observe(panes, { childList: true, subtree: true });
   soon();
 
-  // shorter words on the Bible "On screen" rows
-  const rowOf = (id) => document.getElementById(id)?.closest('.setting-switch-row');
-  const words = (id, label, hint) => { const r = rowOf(id); if (!r) return; if (label) { const l = r.querySelector('.setting-label'); if (l) l.textContent = label; } const h = r.querySelector('.setting-hint'); if (h && hint) h.textContent = hint; };
-  words('translation-select-settings', '', 'The version verses go up in.');
-  words('auto-send-settings', '', 'Confident matches go up on their own.');
-  words('show-confidence-settings', 'Show match accuracy', 'A percentage on each match.');
-
-  // Your Bibles: shorter words
-  const say = (sel, html) => { const e = document.querySelector(sel); if (e) e.innerHTML = html; };
-  say('#api-bible .free-badge span', '3 Bibles of your choice, free<br>like the NIV, NLT or the Message');
-  say('.bi-file-card > .setting-hint', 'USFM, USX, OSIS, Zefania XML, or a zip of them. The file stays on this computer.');
-  say('#api-bible-signin .bi-invite-title', 'Get free Bibles');
-  say('.bi-file-card > .bi-invite-title', 'Use your own file');
-
-  // Language: short hints, credits folded away (still one click, the licences ask for them)
-  const hint = (sel, t) => { const e = document.querySelector(sel); if (e) { const n = [...e.childNodes].find((x) => x.nodeType === 3); if (n) n.textContent = t; else if (!e.children.length) e.textContent = t; } };
-  hint('#stt-language ~ .setting-hint', 'What Kairo listens for.');
-  hint('#lang-engine ~ .setting-hint', 'Same as Audio \u2192 Speech engine.');
-  hint('#lang-more-versions'.replace('#lang-more-versions', '#lang-screen-section .setting-hint'), 'Shown on screen and used to match verses. ');
-  hint('#second-lang-hint', 'Show a second language on screen.');
-  const src = document.querySelector('.lang-sources'); if (src) src.open = false;
-  // "What this gives you" sits beside the first choice, which it describes, instead of under everything.
-  const gives = document.querySelector('.lang-layout > .lang-preview');
-  const first = document.querySelector('.lang-chain > .settings-section');
-  if (gives && first) first.after(gives);
-
-  // Outputs: every output is its own card with its settings and what it shows; the routing diagram is one button away.
-  (function outputsStack() {
-    const host = document.getElementById('output-control-matrix');
-    const md = document.querySelector('.outputs-master-detail');
-    const add = document.getElementById('outputs-add-btn');
-    if (!host || !md || !add) return;
-    const second = host.closest('.outputs-shell');
-    const wrap = document.createElement('div');
-    wrap.className = 'oc-wrap';
-    wrap.append(host);
-    md.after(wrap);
-    if (second) second.style.display = 'none';
-    const toggle = document.createElement('button');
-    toggle.type = 'button'; toggle.className = 'modal-btn secondary oc-compare';
-    add.before(toggle);
-    const pane = md.closest('.settings-pane');
-    let compare = false, busy = false;
-    const sync = () => {
-      if (busy) return; busy = true;
-      pane.classList.toggle('oc-comparing', compare);
-      toggle.textContent = compare ? 'Back to outputs' : 'Routing diagram';
-      const want = compare ? 'routing' : 'cards';
-      const btn = [...host.querySelectorAll('.oc-view-btn')].find((b) => b.textContent.trim().toLowerCase() === want);
-      if (btn && !btn.classList.contains('is-on')) { busy = false; btn.click(); return; }
-      if (!compare) host.querySelectorAll('.oc-card').forEach((c) => {
-        const card = document.querySelector('.out-card[data-output-id="' + CSS.escape(c.dataset.outputId || '') + '"]');
-        if (!card) return;
-        card.querySelectorAll(':scope > .oc-card').forEach((old) => old.remove());
-        card.appendChild(c);
-      });
-      busy = false;
-    };
-    toggle.addEventListener('click', () => { compare = !compare; sync(); });
-    let t = 0; const later = () => { if (t) return; t = requestAnimationFrame(() => { t = 0; sync(); }); };
-    new MutationObserver(later).observe(host, { childList: true });
-    sync();
-  })();
-
   // Outputs: each card is an accordion; an open card also shows a small live preview of its own screen.
   (function outputsAccordion() {
     const det = document.getElementById('outputs-detail');
@@ -145,6 +81,7 @@
     const chev = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
     // A live picture of the output, in the shape of its screen: the real page, scaled down, minus video.
     const MAXW = 314, MAXH = 196;
+    const taken = {};   // the last picture of each output, shown at once while the next one is taken
     const lookIdOf = (o) => (o.monitor ? (settings.monitorLooks || {})[o.id] : (typeof outputThemeMap === 'function' ? outputThemeMap()[o.id] : '')) || '';
     // An OBS link shows another output's page, so its picture is that output's.
     const shownOf = (o) => {
@@ -186,6 +123,7 @@
       still.setAttribute('tabindex', '-1');
       still.setAttribute('sandbox', '');
       still.style.cssText = 'position:absolute;left:0;top:0;border:0;visibility:hidden;width:' + w + 'px;height:' + h + 'px;transform:scale(' + fs + ');transform-origin:top left;pointer-events:none';
+      if (taken[shown.id]) { still.srcdoc = taken[shown.id]; still.style.visibility = ''; }
       shot.appendChild(still);
       const live = document.createElement('iframe');
       live.setAttribute('tabindex', '-1');
@@ -198,7 +136,7 @@
           const base = document.createElement('base');
           base.href = location.origin + '/';
           root.querySelector('head').prepend(base);
-          still.srcdoc = '<!doctype html>' + root.outerHTML;
+          still.srcdoc = taken[shown.id] = '<!doctype html>' + root.outerHTML;
           still.style.visibility = '';
         } catch { /* the picture stays blank; the settings still work */ }
         live.remove();
@@ -212,7 +150,7 @@
       if (actions.childElementCount) box.append(actions);
     };
     const previewFor = (card) => {
-      if (card.querySelector(':scope > .out-preview')) return;
+      if (!det.offsetParent || card.querySelector(':scope > .out-preview')) return;   // drawn once the page is in view
       const o = (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : []).find((x) => x.id === card.dataset.outputId);
       if (!o || typeof monitorPageKey !== 'function') return;
       const box = document.createElement('div');
@@ -221,9 +159,10 @@
       card.querySelector(':scope > .outputs-detail-header')?.after(box);
       paintPreview(card);
     };
-    // A theme or fit picked elsewhere on the page: the picture follows.
-    setInterval(() => det.querySelectorAll(':scope > .out-card:not(.is-collapsed) > .out-preview').forEach((box) => {
-      const card = box.parentElement;
+    // The page came into view, or a theme or fit was picked elsewhere on it: the picture follows.
+    setInterval(() => det.offsetParent && det.querySelectorAll(':scope > .out-card:not(.is-collapsed)').forEach((card) => {
+      const box = card.querySelector(':scope > .out-preview');
+      if (!box) { previewFor(card); return; }
       const o = (typeof allConfiguredOutputs === 'function' ? allConfiguredOutputs() : []).find((x) => x.id === card.dataset.outputId);
       if (o && box.dataset.key !== keyOf(o)) paintPreview(card);
     }), 1000);
@@ -244,7 +183,9 @@
     const decorate = () => {
       const cards = [...det.querySelectorAll(':scope > .out-card')];
       if (!cards.length) return;
+      const now = cards.find((c) => 'openNow' in c.dataset);
       if (!open) { open = [cards[0].dataset.outputId]; save(); }
+      if (now) { open = [...new Set([...open, now.dataset.outputId])]; save(); }
       cards.forEach((card) => {
         const head = card.querySelector(':scope > .outputs-detail-header');
         if (!head) return;
@@ -265,7 +206,4 @@
     new MutationObserver(decorate).observe(det, { childList: true });
     decorate();
   })();
-
-  // no footer: closing with the X saves
-  document.getElementById('close-settings')?.addEventListener('click', (e) => { e.stopImmediatePropagation(); document.getElementById('save-settings')?.click(); }, true);
 })();

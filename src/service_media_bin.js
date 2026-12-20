@@ -21,6 +21,11 @@ function showCenterView(view) {
   // showing underneath.
   window.KairoThemeStudio?.close?.();
   window.KairoItemStyleEditor?.close?.();
+  // Screens and Lights too: a playlist item clicked in the left column opens over them.
+  window.KairoShow?.close?.();
+  window.KairoLightsStudio?.close?.();
+  // Leaving the slide text editor with a change the screens have not got: ask once (live_edit.js).
+  if (currentCenterView === 'fullscreen' && view !== 'fullscreen') window.KairoLiveEdit.askToSave(document.getElementById('svc-back-to-stack'), 'slide');
   currentCenterView = view;
   Object.entries(CENTER_VIEWS).forEach(([key, id]) => {
     document.getElementById(id)?.classList.toggle('hidden', key !== view);
@@ -42,21 +47,18 @@ function showCenterView(view) {
   // there, since the Slides nav button itself just re-opens the current
   // playlist's stack (there's no separate library view to land on).
   const btnId = { bible: 'bible-btn', songs: 'songs-btn', media: 'media-btn', timer: 'timer-btn', stack: 'slides-btn', fullscreen: 'slides-btn' }[view];
-  const inDoxology = !!stackPlaylist && (view === 'stack' || view === 'fullscreen');
-  if (btnId && !inDoxology) document.getElementById(btnId)?.classList.add('active');
-  document.getElementById('dox-line')?.classList.toggle('active', inDoxology);
+  if (btnId) document.getElementById(btnId)?.classList.add('active');
   updateMediaBinVisibility();
 }
 
 // ── Media Bin — always-reachable background shelf ───
-// Only meaningful under Bible/Slides/Timer (per the operator's own
-// scoping: "an option in bible, slides, timer") — Songs/Media browsing
-// has no "currently live" thing to set a background on. Independent of
+// Under Bible/Slides/Timer/Songs, so a picture or video goes up without leaving
+// the tab; the Media tab is the full library itself. Independent of
 // the Media *tab*'s own bin/folders browsing (that sends to the separate
 // media output layer); this sets item.slideStyles[i].bgMedia /
 // segment.slideStyles[0].bgMedia / the Bible theme override instead —
 // see applyBgMediaOverride in app.js/service.js/display.html.
-const MEDIA_BIN_VIEWS = new Set(['bible', 'stack', 'fullscreen', 'timer']);
+const MEDIA_BIN_VIEWS = new Set(['bible', 'stack', 'fullscreen', 'timer', 'songs']);
 let mediaBinUserHidden = false;
 try { mediaBinUserHidden = localStorage.getItem('kairo-media-bin-hidden') === '1'; } catch {}
 let mediaBinLoaded = false;
@@ -65,17 +67,21 @@ function updateMediaBinVisibility() {
   const bin = document.getElementById('media-bin');
   if (!bin) return;
   const shouldShow = MEDIA_BIN_VIEWS.has(currentCenterView) && !mediaBinUserHidden;
+  const wasShowing = !bin.classList.contains('hidden') && mediaBinLoaded;
   bin.classList.toggle('hidden', !shouldShow);
   // Same .active treatment the nav tabs above it already use (red pill) —
   // the toggle button otherwise looked identical whether the bin was
   // actually showing or not, on top of/instead of just Bible/Slides/
   // Timer/Songs/Media each having their own separate .active state.
   document.getElementById('media-bin-toggle-btn')?.classList.toggle('active', shouldShow);
+  // The Media tab is the whole library already, so its button goes there; its place stays, or every tab would move sideways.
+  document.getElementById('media-bin-toggle-btn')?.classList.toggle('is-away', currentCenterView === 'media');
   // Re-fetch every time it's revealed (not just the first time) — the bin
   // is a live shortcut of the Media tab, so a folder added or a watched
   // folder's contents changing while the bin was hidden must show up the
-  // moment it's shown again. It's a few small HTTP calls, cheap enough.
-  if (shouldShow) { mediaBinLoaded = true; renderMediaBinStrip(); }
+  // moment it's shown again. It's a few small HTTP calls, cheap enough. Already showing (moving
+  // between views that both have the bin): left alone, so it doesn't redraw under the operator.
+  if (shouldShow && !wasShowing) { mediaBinLoaded = true; renderMediaBinStrip(); }
 }
 
 // The Media Bin mirrors the Media tab — so anything that changes the Media
@@ -104,6 +110,15 @@ function toggleMediaBin() {
 // All bin + smart-folder media in one flat list — same shape app.js's own
 // fetchAllMediaItems uses for its Theme Studio "Library" picker, kept as
 // a separate copy per this file's own fetch helpers/no cross-file import.
+// The backgrounds that come with Kairo (read-only, media.rs BUILT_IN): a folder of their own, in their own colours.
+async function fetchKairoBackgrounds() {
+  try {
+    const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(r => r.json());
+    return (d.items || []).map(it => ({ ...it, name: it.name.replace(/\.[^.]+$/, ''), binSource: 'kairo', binSourceName: 'Kairo backgrounds', tint: window.KairoMoodColors?.ownColors(it.url) || undefined }));
+  } catch { return []; }
+}
+const isKairoBackground = (item) => item && item.binSource === 'kairo';
+
 async function fetchAllMediaItemsForBin() {
   const items = [];
   const unreachable = [];
@@ -218,14 +233,7 @@ function buildMediaBinCard(item) {
   // Cover/Stretch from the bin at all, only from the Media tab itself.
   card.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const currentFit = mediaFitPrefs.get(item.url) || 'contain';
-    const sections = [[{
-      label: 'Fit Mode',
-      submenu: [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']].map(([v, label]) => ({
-        label, selected: currentFit === v, onClick: () => sendMediaItem(item, v),
-      })),
-    }]];
-    if (canRenameMedia(item)) sections.push([{ label: 'Rename…', onClick: () => renameMediaItem(card, item) }]);
+    const sections = mediaMenuSections(card, item);
     openContextMenu(e.clientX, e.clientY, sections);
   });
   addMediaDelete(card, item);
@@ -287,7 +295,8 @@ async function applyMediaRename(item, label) {
       const order = JSON.parse(readPref(MEDIA_BIN_ORDER_KEY) || '[]');
       if (Array.isArray(order) && order.includes(old)) writePref(MEDIA_BIN_ORDER_KEY, JSON.stringify(order.map(u => (u === old ? d.url : u))));
     } catch { /* the order is a convenience */ }
-    if (mediaFitPrefs.has(old)) { mediaFitPrefs.set(d.url, mediaFitPrefs.get(old)); mediaFitPrefs.delete(old); }
+    if (mediaFitPrefs.has(old)) { setMediaFit(d.url, mediaFitPrefs.get(old)); setMediaFit(old); }
+    if (!mediaLoops(old)) { setMediaLoops(d.url, false); setMediaLoops(old, true); }   // Repeat off follows the file too
     if (liveMediaSrc === old) liveMediaSrc = d.url;
     const entry = mediaBinItems.find(x => x.url === old);
     if (entry) { entry.name = d.name; entry.url = d.url; }
@@ -303,11 +312,48 @@ async function applyMediaRename(item, label) {
 const isBinFile = (item) => String(item.url || '').startsWith('/api/media/bin/file/');
 // A file of the Media Bin or of a linked folder is renamed on disk; the server's address for it:
 const FOLDER_FILE_URL = /^\/api\/media\/folders\/([^/]+)\/file\/([^/?]+)/;
-const canRenameMedia = (item) => isBinFile(item) || FOLDER_FILE_URL.test(String(item.url || ''));
+const canRenameMedia = (item) => !isKairoBackground(item) && (isBinFile(item) || FOLDER_FILE_URL.test(String(item.url || '')));
 const renameUrlFor = (item) => {
   const m = FOLDER_FILE_URL.exec(String(item.url || ''));
   return m ? `${SERVER}/api/media/folders/${m[1]}/file/${m[2]}/rename` : `${SERVER}/api/media/bin/${encodeURIComponent(item.name)}/rename`;
 };
+// Delete one file of the Media Bin, after a confirmation: from the card's trash button and from its right-click menu.
+async function deleteMediaFile(item) {
+  const name = mediaLabel(item);
+  const live = item.url === liveMediaSrc ? ' It is on screen now and stays there until the media layer is cleared.' : '';
+  const ok = await confirmDialog(`Delete "${name}" from the Media Bin?${live} Slides that use it will lose it. This can't be undone.`, { title: 'Delete media', confirmLabel: 'Delete', danger: true });
+  if (!ok) return;
+  try {
+    const r = await fetchWithTimeout(`${SERVER}/api/media/bin/${encodeURIComponent(item.name)}`, { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(kairoErrorText(d, r.ok ? 'not found' : `the server answered ${r.status}`));
+    window.kairoProblemCleared?.('media-delete');
+  } catch (err) {
+    window.kairoProblem?.(`"${name}" couldn't be deleted (${err.message}).`, 'media-delete');
+    return;
+  }
+  mediaBinItems = mediaBinItems.filter(x => x.url !== item.url);
+  paintMediaBin();
+  renderMediaGrid();
+}
+
+// The right-click menu of a media card, in the Media tab and in the Media Bin. A picture can be added to a playlist (a video
+// cannot be an item of one); only Kairo's own Media Bin files can be renamed or deleted, a linked folder's stay on disk.
+function mediaMenuSections(card, item, opts = {}) {
+  const sections = [[{ label: 'Fit mode', submenu: mediaFitMenu(item) }]];
+  if (item.kind !== 'video') {
+    const add = (o) => beginPictureImport(item.url, mediaLabel(item), o);
+    sections.push([{ label: 'Add to playlist', submenu: [
+      ...playlists.filter(p => !p.isDefault).map(p => ({ label: p.name, onClick: () => add({ playlistId: p.id }) })),
+      { label: '+ New playlist', onClick: () => add({ newPlaylistName: 'New playlist' }) },
+    ] }]);
+  }
+  const own = [];
+  if (canRenameMedia(item)) own.push({ label: 'Rename…', onClick: () => renameMediaItem(card, item) });
+  if (isBinFile(item) && !opts.noDelete) own.push({ label: 'Delete', danger: true, onClick: () => deleteMediaFile(item) });
+  if (own.length) sections.push(own);
+  return sections;
+}
 function addMediaDelete(card, item) {
   if (!isBinFile(item)) return;
   card.classList.add('has-del');
@@ -318,25 +364,10 @@ function addMediaDelete(card, item) {
   del.title = 'Delete from the Media Bin';
   del.setAttribute('aria-label', `Delete ${mediaLabel(item)}`);
   del.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
-  const remove = async (e) => {
+  const remove = (e) => {
     e.preventDefault();
     e.stopPropagation(); // not a send: the card underneath sends on click
-    const name = mediaLabel(item);
-    const live = item.url === liveMediaSrc ? ' It is on screen now and stays there until the media layer is cleared.' : '';
-    const ok = await confirmDialog(`Delete "${name}" from the Media Bin?${live} Slides that use it will lose it. This can't be undone.`, { title: 'Delete media', confirmLabel: 'Delete', danger: true });
-    if (!ok) return;
-    try {
-      const r = await fetchWithTimeout(`${SERVER}/api/media/bin/${encodeURIComponent(item.name)}`, { method: 'DELETE' });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || !d.ok) throw new Error(kairoErrorText(d, r.ok ? 'not found' : `the server answered ${r.status}`));
-      window.kairoProblemCleared?.('media-delete');
-    } catch (err) {
-      window.kairoProblem?.(`"${name}" couldn't be deleted (${err.message}).`, 'media-delete');
-      return;
-    }
-    mediaBinItems = mediaBinItems.filter(x => x.url !== item.url);
-    paintMediaBin();
-    renderMediaGrid();
+    deleteMediaFile(item);
   };
   del.addEventListener('click', remove);
   del.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') remove(e); });
@@ -372,9 +403,11 @@ async function playableVideoUrl(url, { force = false, onProgress } = {}) {
   }
 }
 
-let liveMediaSrc = null;
-function onMediaLive(src, kind) {
+let liveMediaSrc = null, liveMediaTint = null;   // the tint: the colours one of Kairo's own backgrounds was sent in
+function onMediaLive(src, kind, loop = true, tint = null) {
+  liveMediaTint = (src && tint) || null;
   liveMediaSrc = (src && preparedOrigin.get(src)) || src || null;
+  document.getElementById('media-loop-btn')?.classList.toggle('active', loop !== false);
   // Under the Monitoring screen: the video controls, only while a video is on air.
   const strip = document.getElementById('media-transport');
   if (strip) {
@@ -400,12 +433,12 @@ function paintMediaBin() {
   const strip = document.getElementById('media-bin-strip');
   const folderSel = document.getElementById('media-bin-folder');
   if (!strip) return;
-  // The folder menu: everything, the bin's own items, then each folder.
+  // The folder menu, as the Media tab lists them: everything, Kairo's own, the bin's own items, then each folder.
   if (folderSel) {
     const want = readPref(MEDIA_BIN_FOLDER_KEY) || 'all';
     const folders = new Map();
-    mediaBinItems.forEach(it => { if (it.binSource !== 'bin') folders.set(it.binSource, it.binSourceName || 'Folder'); });
-    const options = [['all', 'All media'], ['bin', 'Media Bin'], ...folders];
+    mediaBinItems.forEach(it => { if (it.binSource !== 'bin' && !isKairoBackground(it)) folders.set(it.binSource, it.binSourceName || 'Folder'); });
+    const options = [['all', 'All media'], ['kairo', 'Kairo backgrounds'], ['bin', 'Media Bin'], ...folders];
     folderSel.innerHTML = '';
     options.forEach(([v, label]) => {
       const o = document.createElement('option');
@@ -416,7 +449,7 @@ function paintMediaBin() {
   }
   const source = folderSel?.value || 'all';
   const all = orderedBinItems(mediaBinItems);
-  const shown = source === 'all' ? all : all.filter(it => it.binSource === source);
+  const shown = source === 'all' ? all.filter(it => !isKairoBackground(it)) : all.filter(it => it.binSource === source);   // Kairo's own stay in their folder
   strip.innerHTML = '';
   const away = source === 'all' ? mediaBinUnreachable : mediaBinUnreachable.filter(n => folderSel?.selectedOptions?.[0]?.textContent === n);
   if (!shown.length && !away.length) {
@@ -485,7 +518,11 @@ async function renderMediaBinStrip() {
   const strip = document.getElementById('media-bin-strip');
   if (!strip) return;
   if (!mediaBinItems.length) strip.innerHTML = '<div class="svc-empty">Loading…</div>';
-  mediaBinItems = await fetchAllMediaItemsForBin();
+  const before = JSON.stringify(mediaBinItems);
+  const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(), fetchKairoBackgrounds()]);
+  mediaBinItems = mine.concat(kairo);
+  // The same files as on screen: no repaint, so the thumbnails don't blink.
+  if (before !== '[]' && before === JSON.stringify(mediaBinItems) && strip.childElementCount) return;
   paintMediaBin();
 }
 
@@ -515,23 +552,16 @@ document.getElementById('media-bin-hide-btn')?.addEventListener('click', toggleM
 // relationship — dragging UP (mouse Y decreasing) has to grow it, and the
 // element being resized (.media-bin) IS the splitter's own parent, not a
 // separate sibling pane.
-// The bin starts as tall as the Live Transcript box beside it, so the two shelves line up along
-// the bottom of the window. Its own top edge drags it taller or shorter (dragging up grows it);
-// once dragged, the bin keeps that height, also after a restart.
+// The bin has its own height, apart from the left column's boxes. Its top edge drags it taller or
+// shorter (dragging up grows it) and the height is kept, also after a restart; a double-click resets it.
 const MEDIA_BIN_H_KEY = 'kairo-media-bin-h';
+const MEDIA_BIN_H_DEFAULT = 240;
 function initMediaBinResize() {
   const bin = document.getElementById('media-bin');
   const splitter = document.getElementById('media-bin-splitter');
-  const transcript = document.querySelector('.ls-transcript-section');
-  if (!bin || !transcript) return;
+  if (!bin) return;
   let own = parseInt(readPref(MEDIA_BIN_H_KEY) || '', 10) || 0;
-  const match = () => {
-    if (own) { bin.style.height = own + 'px'; return; }
-    const h = Math.round(transcript.getBoundingClientRect().height);
-    if (h > 0) bin.style.height = h + 'px';
-  };
-  new ResizeObserver(match).observe(transcript);
-  match();
+  bin.style.height = (own || MEDIA_BIN_H_DEFAULT) + 'px';
   if (!splitter) return;
   let startY = 0, startH = 0;
   const onMove = (e) => {
@@ -555,45 +585,15 @@ function initMediaBinResize() {
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   });
-  // Double-click: back to lining up with the transcript.
-  splitter.addEventListener('dblclick', () => { own = 0; writePref(MEDIA_BIN_H_KEY, ''); match(); });
+  splitter.addEventListener('dblclick', () => { own = 0; writePref(MEDIA_BIN_H_KEY, ''); bin.style.height = MEDIA_BIN_H_DEFAULT + 'px'; });
 }
 initMediaBinResize();
 
-function openStack(list = null) {
-  stackPlaylist = list;
-  paintStackMode();
+function openStack() {
   showCenterView('stack');
   renderStack();
 }
-// The stack's header says which list it shows: the open playlist's slides, or the Doxology's.
-function paintStackMode() {
-  const label = document.querySelector('#svc-stack-view .svc-header .cs-section-label');
-  if (label) label.textContent = stackPlaylist ? 'Doxology' : 'Slides';
-  const add = document.getElementById('svc-add-section-btn');
-  if (add) add.textContent = stackPlaylist ? '+ New doxology' : '+ Add content';
-  const back = document.querySelector('#svc-back-to-stack span');
-  if (back) back.textContent = stackPlaylist ? 'Doxology' : 'Slides';
-  document.getElementById('svc-back-to-stack')?.setAttribute('aria-label', stackPlaylist ? 'Back to Doxology' : 'Back to Slides');
-}
-// The Doxology's slides in the stack, the first one open if none is.
-function openDoxology() {
-  const list = doxologyPlaylist(true);
-  const first = pinnedDoxology();
-  if (first && !list.items.some(i => expanded.has(i.id))) { activeItemId = first.id; expandOnly(first.id); }
-  openStack(list);
-  renderSidebar();
-}
-// A blank doxology, opened in Quick edit's text view: type the words, a blank line starts the next slide.
-function newDoxology() {
-  const item = { id: uid('slides'), type: 'slides', title: 'Doxology', blocks: [], auto: true, themeId: 'dox-chapel' };
-  doxologyPlaylist(true).items.push(item);
-  saveService();
-  flowMode = 'text';
-  openFullEdit(item.id);
-}
 function closeStack() {
-  stackPlaylist = null;
   showCenterView('bible');
   activeItemId = null;
   renderSidebar();
@@ -606,12 +606,11 @@ function focusInStack(id) {
   // Already the open item: nothing to redraw, only to scroll back to. Redrawing here took the title
   // out from under a double-click's second click, so renaming from the playlist never started.
   const stack = document.getElementById('svc-stack-view');
-  const inDoxology = !!doxologyPlaylist()?.items.some(i => i.id === id);
-  const alreadyOpen = activeItemId === id && expanded.size === 1 && expanded.has(id) && stack && !stack.classList.contains('hidden') && !!stackPlaylist === inDoxology;
+  const alreadyOpen = activeItemId === id && expanded.size === 1 && expanded.has(id) && stack && !stack.classList.contains('hidden');
   if (!alreadyOpen) {
     activeItemId = id;
     expandOnly(id);
-    openStack(inDoxology ? doxologyPlaylist() : null);
+    openStack();
     renderSidebar();
   }
   // Confirmed root cause of the top-bar-disappearing bug: element.scrollIntoView()
@@ -639,8 +638,6 @@ function focusInStack(id) {
 
 function openFullEdit(id, slideIndex = 0) {
   activeItemId = id;
-  stackPlaylist = doxologyPlaylist()?.items.some(i => i.id === id) ? doxologyPlaylist() : null;
-  paintStackMode();
   showCenterView('fullscreen');
   renderFullEdit();
   renderSidebar();

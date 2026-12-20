@@ -23,7 +23,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use kairo_lighting::rdm::Uid;
 use kairo_lighting::chase::Player;
-use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Engine, Fader, FaderTarget, Protocol, RdmRef};
+use kairo_lighting::{artnet, catalog, osc, sacn, setup, Config, Control, Engine, Fader, FaderTarget, Protocol, RdmRef, Scene};
 use serde_json::{json, Map, Value};
 use tokio::net::UdpSocket;
 
@@ -67,6 +67,17 @@ fn with_status<T>(f: impl FnOnce(&mut Status) -> T) -> T {
     f(&mut STATUS.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
+/// The levels stopped reaching the lights (an adapter unplugged, the network gone), or reach them again. The pages are
+/// told when that changes, not on every send, so the status dot can say it while the service runs.
+fn output_error(error: Option<String>) {
+    with_status(|s| {
+        if s.error != error {
+            s.error = error;
+            s.announce = true;
+        }
+    });
+}
+
 fn mark_dirty() {
     with_status(|s| s.dirty = true);
 }
@@ -94,6 +105,7 @@ fn snapshot() -> Value {
                 "learning": learning,
                 "chase": chase_status(),
                 "follow": e.follow_color(),
+                "moodColors": e.mood_colors(),
             }
         })
     })
@@ -114,6 +126,9 @@ pub(crate) fn status_with(link: &crate::link::Link) -> Value {
         st["blackout"] = r["blackout"].clone();
         st["master"] = r["master"].clone();
         st["fading"] = json!(false);
+        // A chase is found here by name, as a look is: each PC has its own.
+        let chase = r["chase"]["name"].as_str().unwrap_or("");
+        st["chase"] = with_engine(|e| e.config().chases.iter().find(|c| !chase.is_empty() && c.name.eq_ignore_ascii_case(chase)).map(|c| json!({ "id": c.id, "running": true }))).unwrap_or(Value::Null);
     }
     st["remote"] = remote;
     st
@@ -215,11 +230,13 @@ pub async fn run(app: Shared) {
                 app.hub.broadcast(live);
             }
         }
+        let here = app.link.lights_here();
         let (cfg, frames, moved, was_fading) = with_engine(|e| {
             e.set_bpm(bpm);
             let was = e.fading();
             let moved = e.tick(dt);
-            (e.config().clone(), outgoing(e), moved, was)
+            // On linked PCs only the one that runs the lights sends them anything: two would fight over them.
+            (e.config().clone(), if here { outgoing(e) } else { Vec::new() }, moved, was)
         });
         if cfg.protocol != Protocol::Usb && std::mem::take(&mut had_usb) {
             usb::release();
@@ -240,12 +257,12 @@ pub async fn run(app: Shared) {
             let Some(levels) = levels else { continue };
             let sent = crate::util::blocking(move || usb::with_output(&port, family, |o| o.send(&levels))).await.unwrap_or_else(Err);
             match sent {
-                Ok(()) => with_status(|s| {
-                    s.sent += 1;
-                    s.error = None;
-                }),
+                Ok(()) => {
+                    with_status(|s| s.sent += 1);
+                    output_error(None);
+                }
                 Err(e) => {
-                    with_status(|s| s.error = Some(e));
+                    output_error(Some(e));
                     // An adapter that is not there is looked for again in a moment, not 30 times a second.
                     tokio::time::sleep(KEEP_ALIVE).await;
                 }
@@ -255,18 +272,18 @@ pub async fn run(app: Shared) {
                 match Sender::new(artnet::PORT, sacn::PORT).await {
                     Ok(s) => sender = Some(s),
                     Err(e) => {
-                        with_status(|s| s.error = Some(format!("Couldn't open the network for lighting: {e}")));
+                        output_error(Some(format!("Couldn't open the network for lighting: {e}")));
                         tokio::time::sleep(KEEP_ALIVE).await;
                         continue;
                     }
                 }
             }
             match sender.as_mut().unwrap().send(&cfg, &frames).await {
-                Ok(n) => with_status(|s| {
-                    s.sent += n as u64;
-                    s.error = None;
-                }),
-                Err(e) => with_status(|s| s.error = Some(format!("Lights didn't get the levels: {e}"))),
+                Ok(n) => {
+                    with_status(|s| s.sent += n as u64);
+                    output_error(None);
+                }
+                Err(e) => output_error(Some(format!("Lights didn't get the levels: {e}"))),
             }
         }
         if was_fading && !with_engine(|e| e.fading()) {
@@ -275,9 +292,9 @@ pub async fn run(app: Shared) {
     }
 }
 
-/// What the page's stage picture needs between status messages: the colour the followed lights are at now.
+/// What the page's stage picture needs between status messages: the colours the lights that follow one are at now.
 fn live_state() -> Value {
-    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color() }))
+    with_engine(|e| json!({ "type": "lighting-live", "follow": e.follow_color(), "moodColors": e.mood_colors() }))
 }
 
 /// A slide has gone up on the output with this look: the lights that follow the screen ease to its colour.
@@ -293,10 +310,57 @@ pub fn follow(color: [u8; 3]) {
     with_engine(|e| e.set_follow_color(Some(color)));
 }
 
+/// The colours of the mood going up (none: the lights go back to their look's own), on the PC that runs Lights.
+pub fn mood_colors(app: &Shared, colors: Option<[[u8; 3]; 2]>) -> Result<(), String> {
+    let hex = colors.map(hex_pair);
+    if let Some(r) = elsewhere(app, json!({ "kind": "colors", "colors": hex })) {
+        return r;
+    }
+    put_mood_colors(colors);
+    Ok(())
+}
+
+/// The colours of the mood that is up, as they were asked for (the engine eases toward them).
+static MOOD_COLORS: Mutex<Option<[[u8; 3]; 2]>> = Mutex::new(None);
+
+fn put_mood_colors(colors: Option<[[u8; 3]; 2]>) {
+    *crate::util::lock(&MOOD_COLORS) = colors;
+    with_engine(|e| e.set_mood_colors(colors));
+}
+
+fn hex_pair(c: [[u8; 3]; 2]) -> [String; 2] {
+    c.map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
+}
+
+/// A pair of colours as `["#rrggbb", "#rrggbb"]`; anything else is none.
+fn color_pair(v: &Value) -> Option<[[u8; 3]; 2]> {
+    let at = |i: usize| v[i].as_str().and_then(kairo_lighting::model::parse_color);
+    Some([at(0)?, at(1)?])
+}
+
+/// A mood's main and second colour from the saved mood (`colors: { main, second, light }`), when the mood gives them to the
+/// lights (`lightsTake`, an opt-in in the mood editor).
+pub fn colors_of(mood: &Value) -> Option<[[u8; 3]; 2]> {
+    if mood["lightsTake"] != true { return None; }
+    color_pair(&json!([mood["colors"]["main"], mood["colors"]["second"]]))
+}
+
+/// POST /api/lighting/colors { colors: [main, second] | null }
+async fn set_colors(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let pair = color_pair(&body["colors"]);
+    if pair.is_none() && !body["colors"].is_null() { return bad_request("A mood's colours are two #rrggbb colours."); }
+    match mood_colors(&app, pair) {
+        Ok(()) => answer(&app).into_response(),
+        Err(e) => crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
+    }
+}
+
 /// What goes out now. With sending on, every light's levels. With it off (Practice), nothing, except a
 /// light being blinked by hand, alone on its own universe.
 fn outgoing(e: &Engine) -> Vec<(u16, Vec<u8>)> {
-    if e.config().enabled { e.frames() } else { e.blink_frames() }
+    // Levels go out only when Kairo controls the lights: with a desk or a program in control they would fight it.
+    if e.config().enabled && e.config().control == Control::Kairo { e.frames() } else { e.blink_frames() }
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────
@@ -306,6 +370,8 @@ pub fn router() -> Router<Shared> {
         .route("/api/lighting", get(|State(app): State<Shared>| async move { answer(&app) }))
         .route("/api/lighting/config", post(set_config))
         .route("/api/lighting/go", post(go))
+        .route("/api/lighting/colors", post(set_colors))
+        .route("/api/lighting/cue-test", post(cue_test))
         .route("/api/lighting/blackout", post(blackout))
         .route("/api/lighting/master", post(master))
         .route("/api/lighting/aim-test", post(aim_test))
@@ -354,6 +420,9 @@ async fn go(State(app): State<Shared>, Json(body): Json<Value>) -> axum::respons
 /// there, or a worker that doesn't run the lights.
 pub async fn call(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
     let name = with_engine(|e| e.config().scenes.iter().find(|s| s.id == id).map(|s| s.name.clone()));
+    if let crate::link::LightsRoute::Forward(peer) = app.link.lights_route() {
+        crate::link::send_looks(app, &peer).await;
+    }
     if let Some(r) = elsewhere(app, json!({ "kind": "look", "id": id, "name": name, "fade": fade })) {
         return r;
     }
@@ -376,8 +445,11 @@ fn elsewhere(app: &Shared, cue: Value) -> Option<Result<(), String>> {
     use crate::link::LightsRoute;
     match app.link.lights_route() {
         LightsRoute::Here => None,
-        // A frame that can't be queued is run here: the service carries on.
-        LightsRoute::Forward(peer) => app.link.send(&peer, "cue", cue).then_some(Ok(())),
+        // Answered or shown as missed (link/live.rs): never run here as well, or two PCs would drive the lights.
+        LightsRoute::Forward(peer) => {
+            app.link.cue(&peer, cue);
+            Some(Ok(()))
+        }
         LightsRoute::Refuse(why) => with_engine(|e| e.config().enabled).then_some(Err(why)),
     }
 }
@@ -404,6 +476,10 @@ pub(crate) async fn run_cue(app: &Shared, d: &Value) -> Result<String, String> {
             call_here(app, &id, d["fade"].as_f64().map(|f| f as f32)).await?;
             Ok(name)
         }
+        "colors" => {
+            put_mood_colors(color_pair(&d["colors"]));
+            Ok("Mood colours".into())
+        }
         "blackout" => {
             let on = d["on"].as_bool().unwrap_or(true);
             set_blackout(app, on);
@@ -415,38 +491,93 @@ pub(crate) async fn run_cue(app: &Shared, d: &Value) -> Result<String, String> {
             Ok(format!("Master {level:.0}%"))
         }
         "chase" => {
-            let (id, action) = (d["id"].as_str().unwrap_or(""), d["action"].as_str().unwrap_or(""));
-            run_chase(app, id, action).await?;
+            let (id, name, action) = (d["id"].as_str().unwrap_or(""), d["name"].as_str().unwrap_or(""), d["action"].as_str().unwrap_or(""));
+            let found = with_engine(|e| {
+                let c = &e.config().chases;
+                c.iter().find(|c| c.id == id).or_else(|| c.iter().find(|c| !name.is_empty() && c.name.eq_ignore_ascii_case(name))).map(|c| c.id.clone())
+            });
+            let Some(id) = found else { return Err(format!("the chase {} isn't on this PC", if name.is_empty() { id } else { name })) };
+            run_chase(app, &id, action).await?;
             Ok(format!("Chase {action}"))
         }
         k => Err(format!("an unknown lighting action ({k})")),
     }
 }
 
-/// What the PC that runs the lights reports to the director: the look up, blackout and master.
+/// What the PC that runs the lights reports to the director: the look or chase up, blackout, master, the mood's
+/// colours, and whether it is sending at all.
 pub(crate) fn report() -> Value {
+    let running = with_chase(|c| c.as_ref().filter(|(_, p)| p.running()).map(|(id, _)| id.clone()));
+    let colors = crate::util::lock(&MOOD_COLORS).map(hex_pair);
     with_engine(|e| {
         let look = e.live_scene().and_then(|id| e.config().scenes.iter().find(|s| s.id == id).map(|s| s.name.clone()));
-        json!({ "look": look, "blackout": e.blackout(), "master": (e.master() * 100.0).round() })
+        let chase = running.and_then(|id| e.config().chases.iter().find(|c| c.id == id).map(|c| json!({ "id": c.id, "name": c.name })));
+        json!({ "look": look, "chase": chase, "blackout": e.blackout(), "master": (e.master() * 100.0).round(), "colors": colors, "on": e.config().enabled })
     })
 }
 
-async fn call_look(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
-    let (cue, cfg) = with_engine(|e| e.go(id, fade).map(|c| (c, e.config().clone())))?;
-    mark_dirty();
-    with_status(|s| s.cue_error = None);
-    if let (true, Some(c)) = (cfg.enabled, cue) {
-        match Sender::new(artnet::PORT, sacn::PORT).await {
-            Ok(s) => {
-                if let Err(e) = s.cue(&cfg, &c.page, &c.name).await {
-                    with_status(|st| st.cue_error = Some(format!("The cue didn't reach the lighting program: {e}")));
-                }
-            }
-            Err(e) => with_status(|st| st.cue_error = Some(format!("The cue didn't reach the lighting program: {e}"))),
-        }
+/// Another PC runs the lights from now on: a chase left running here would keep calling looks.
+pub(crate) fn stop_chase() {
+    with_chase(|c| *c = None);
+}
+
+/// This PC was unlinked by its director, which has its lights now: sending goes off here, so the two don't fight
+/// over them. It is switched on again in Lights.
+pub(crate) async fn stop_sending(app: &Shared) {
+    let mut cfg = with_engine(|e| e.config().clone());
+    if cfg.enabled {
+        cfg.enabled = false;
+        let _ = keep(app, cfg).await;
     }
+}
+
+async fn call_look(app: &Shared, id: &str, fade: Option<f32>) -> Result<(), String> {
+    let (cfg, look) = with_engine(|e| e.go(id, fade).map(|_| (e.config().clone(), e.config().scenes.iter().find(|s| s.id == id).cloned())))?;
+    mark_dirty();
+    let failed = match look {
+        Some(look) if cfg.enabled => send_cue(app, &cfg, &look).await.err(),
+        _ => None,
+    };
+    with_status(|s| s.cue_error = failed);
     announce(app);
     Ok(())
+}
+
+/// Sends a look's cue to what controls the lights: the desk's over MIDI, or the lighting program's over the network.
+/// A look with no cue is fine when Kairo controls the lights itself, and said when nothing else would happen.
+async fn send_cue(app: &Shared, cfg: &Config, look: &Scene) -> Result<(), String> {
+    if cfg.control == Control::Desk {
+        let desk = look.desk.as_ref().ok_or_else(|| format!("{} has no cue on the lighting desk yet. Set it in Room → Lights.", look.name))?;
+        let msgs = desk.messages()?;
+        let out = app.settings.str("midiOutput").await.unwrap_or_default();
+        if out.is_empty() {
+            return Err("Choose how the lighting desk is connected, in Room → Lights.".into());
+        }
+        let what = format!("{} (lights)", look.name);
+        return match tokio::task::spawn_blocking(move || crate::midi_out::send_messages(&out, &msgs, &what)).await {
+            Ok(r) => r.map_err(|e| format!("The cue didn't reach the lighting desk. {e}")),
+            Err(_) => Err("The cue didn't reach the lighting desk.".into()),
+        };
+    }
+    let Some(c) = &look.cue else {
+        return if cfg.control == Control::Program { Err(format!("{} has no cue in the lighting program yet. Set it in Room → Lights.", look.name)) } else { Ok(()) };
+    };
+    let sent = match Sender::new(artnet::PORT, sacn::PORT).await {
+        Ok(s) => s.cue(cfg, &c.page, &c.name).await,
+        Err(e) => Err(e.to_string()),
+    };
+    sent.map_err(|e| format!("The cue didn't reach the lighting program: {e}"))
+}
+
+/// POST /api/lighting/cue-test {scene}: sends that look's cue now, with sending on or off. Nothing else changes.
+async fn cue_test(State(app): State<Shared>, Json(body): Json<Value>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let (cfg, look) = with_engine(|e| (e.config().clone(), e.config().scenes.iter().find(|s| body["scene"] == s.id.as_str()).cloned()));
+    let Some(look) = look else { return bad_request("That look isn't there any more.") };
+    match send_cue(&app, &cfg, &look).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
+    }
 }
 
 /// The looks, for a linked PC's preparation (link/areas.rs).
@@ -466,6 +597,11 @@ pub(crate) fn scenes() -> Vec<Value> {
     })
 }
 
+/// Each look's name by its id.
+pub(crate) fn scene_names() -> std::collections::HashMap<String, String> {
+    with_engine(|e| e.config().scenes.iter().map(|s| (s.id.clone(), s.name.clone())).collect())
+}
+
 /// The look up now, if one is.
 pub(crate) fn live_scene_id() -> Option<String> {
     with_engine(|e| e.live_scene().map(str::to_string))
@@ -477,15 +613,23 @@ pub(crate) fn live_scene_name() -> Option<String> {
 }
 
 /// Adds a look or replaces the one with the same id, keeping the rest of the setup. Nothing is called.
-/// Lights the look names that this PC doesn't have (its `rig`) are added; one that would share a channel
-/// with a light already here refuses the look.
+/// Lights the look names that this PC doesn't have (its `rig`) are added. The same kind of light on the same channels
+/// is the same light, set up here under another id; any other light that shares a channel refuses the look.
 pub(crate) async fn put_scene(app: &Shared, mut scene: Value) -> Result<(), String> {
     let rig: Vec<kairo_lighting::Fixture> = scene.as_object_mut().and_then(|o| o.remove("rig")).map_or(Ok(Vec::new()), serde_json::from_value).map_err(|_| "That look's lights aren't in a form Kairo understands.".to_string())?;
-    let scene: kairo_lighting::Scene = serde_json::from_value(scene).map_err(|_| "That look isn't in a form Kairo understands.".to_string())?;
+    let mut scene: kairo_lighting::Scene = serde_json::from_value(scene).map_err(|_| "That look isn't in a form Kairo understands.".to_string())?;
+    // One at a time: each reads the whole setup and writes it back.
+    static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _writing = WRITING.lock().await;
     let mut cfg = with_engine(|e| e.config().clone());
     for f in rig {
-        if !cfg.fixtures.iter().any(|have| have.id == f.id) {
-            cfg.fixtures.push(f);
+        if cfg.fixtures.iter().any(|have| have.id == f.id) {
+            continue;
+        }
+        let same = cfg.fixtures.iter().find(|h| (h.universe, h.address, h.kind, &h.model) == (f.universe, f.address, f.kind, &f.model) && h.channel_count() == f.channel_count()).map(|h| h.id.clone());
+        match same {
+            Some(here) => scene.levels.iter_mut().filter(|l| l.fixture == f.id).for_each(|l| l.fixture = here.clone()),
+            None => cfg.fixtures.push(f),
         }
     }
     match cfg.scenes.iter_mut().find(|s| s.id == scene.id) {
@@ -640,6 +784,9 @@ async fn blink(State(app): State<Shared>, Json(body): Json<Value>) -> axum::resp
     let Some(id) = body.get("fixture").and_then(Value::as_str) else { return bad_request("Say which light.") };
     let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
     let Some(f) = with_engine(|e| e.config().fixtures.iter().find(|f| f.id == id).cloned()) else { return not_found("That light isn't there any more.") };
+    if on && f.rdm.is_none() && !app.link.lights_here() {
+        return crate::util::error(axum::http::StatusCode::CONFLICT, "lights", "Another linked PC runs the lights. Blink it from there.");
+    }
     let box_light = f.rdm.as_ref().and_then(|r| Some((r.node.parse::<Ipv4Addr>().ok()?, Uid::parse(&r.uid)?)));
     match box_light {
         Some((node, uid)) => {
@@ -800,7 +947,8 @@ async fn chase(State(app): State<Shared>, Json(body): Json<Value>) -> axum::resp
     if !["start", "stop", "tap"].contains(&action) {
         return bad_request("A chase can be started, stopped or tapped.");
     }
-    match elsewhere(&app, json!({ "kind": "chase", "id": id, "action": action })) {
+    let name = with_engine(|e| e.config().chases.iter().find(|c| c.id == id).map(|c| c.name.clone()));
+    match elsewhere(&app, json!({ "kind": "chase", "id": id, "name": name, "action": action })) {
         Some(Err(e)) => crate::util::error(axum::http::StatusCode::CONFLICT, "lights", e),
         Some(Ok(())) => answer(&app).into_response(),
         None => match run_chase(&app, id, action).await {
@@ -934,7 +1082,7 @@ fn set_master(app: &Shared, level: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kairo_lighting::{Effect, Fixture, FixtureKind, Scene, SceneLevel};
+    use kairo_lighting::{Effect, Fixture, FixtureKind, SceneLevel};
 
     fn cfg(protocol: Protocol, address: &str) -> Config {
         Config {
@@ -943,7 +1091,7 @@ mod tests {
             address: address.into(),
             cue_port: 21600,
             fixtures: vec![Fixture { id: "wash".into(), name: "Wash".into(), kind: FixtureKind::Rgb, universe: 3, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None }],
-            scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }],
+            scenes: vec![Scene { id: "a".into(), name: "A".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#0080ff".into(), color2: None, aim: None }], cue: None, desk: None, effect: Effect::default() }],
             ..Config::default()
         }
     }
@@ -1130,5 +1278,18 @@ mod tests {
         e.set_config(c);
         e.go("a", Some(0.0)).unwrap();
         assert_eq!(outgoing(&e).len(), 1, "with sending on, the look goes out");
+    }
+
+    #[test]
+    fn with_a_desk_or_a_program_in_control_kairo_sends_no_levels() {
+        for control in [Control::Desk, Control::Program] {
+            let mut e = Engine::default();
+            let mut c = cfg(Protocol::Artnet, "127.0.0.1");
+            c.enabled = true;
+            c.control = control;
+            e.set_config(c);
+            e.go("a", Some(0.0)).unwrap();
+            assert!(outgoing(&e).is_empty(), "{control:?}");
+        }
     }
 }

@@ -82,3 +82,10 @@ fn a_verse_talked_about_then_another_cited_goes_up() {
     ]);
     assert_eq!(got, ["1 John 5:19", "John 3:31"]);
 }
+
+// "and sorry" in a list is a stumble, not a correction; a real one still replaces (live, 18 Dec 2026).
+#[test]
+fn a_stumble_between_listed_references_is_not_a_correction() {
+    let got = run(&[(0, "second Corinthians chapter nine and verse fifteen and sorry um Luke chapter two and verse ten")]);
+    assert_eq!(got, ["2 Corinthians 9:15", "called Luke 2:10"]);
+}

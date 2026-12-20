@@ -92,7 +92,7 @@ pub fn text(s: &Summary) -> String {
         trouble.push(format!("  The speech engine fell behind and skipped {} s of speech.", s.speech_skipped_ms / 1000));
     }
     if s.engine_stuck > 0 {
-        trouble.push(format!("  The speech engine stopped answering and was restarted {} time(s).", s.engine_stuck));
+        trouble.push(format!("  The speech engine heard sound and gave back no words for 30 s, {} time(s).", s.engine_stuck));
     }
     if trouble.is_empty() {
         trouble.push("  No trouble.".into());

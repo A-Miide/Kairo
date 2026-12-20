@@ -172,7 +172,7 @@ function readToggleGroup(groupId, dataKey) {
 // moment a real projector or an odd-aspect LED wall was actually plugged in.
 // The Live preview panel and Theme Studio's own canvas are the two places an
 // operator legitimately wants to see a *specific* output's real shape — see
-// applyLivePreviewAspect() and renderPreview()'s canvas-size handling, which
+// refreshMonitor() and renderPreview()'s canvas-size handling, which
 // set their own inline aspect-ratio rather than touching this shared
 // default. Deliberately NOT the same thing as KAIRO_DESIGN_W/H
 // (design_space.js) — that's the fixed 1920x1080 canvas Theme Studio
@@ -182,6 +182,7 @@ function readToggleGroup(groupId, dataKey) {
 async function loadSettings() {
   try {
     settings = await fetchServerSettings();
+    settingsFetched = true;
     if (typeof seedMonitorOutput === 'function') seedMonitorOutput();
     if (typeof alertsToMonitorsOnly === 'function') alertsToMonitorsOnly();
     const aboutEl = document.getElementById('about-version');
@@ -195,7 +196,7 @@ async function loadSettings() {
     // breaking Deepgram until the user re-entered it from scratch. Leaving
     // the field empty with a placeholder is the standard secret-field
     // pattern: shows a key is set without making the masked text itself
-    // editable/save-able. saveCurrentSettings only sends deepgramApiKey when
+    // editable/save-able. saveDeepgramKey only sends deepgramApiKey when
     // this field is actually non-empty (i.e. the user typed a real one).
     resetDeepgramKeyField();
     if (translationSettings && settings.translation) translationSettings.value = settings.translation;
@@ -208,9 +209,7 @@ async function loadSettings() {
     // Restore toggle-group state from persisted settings
     syncToggleGroup('speech-engine-toggle', 'engine', settings.speechEngine || 'deepgram');
     initCustomSelects();
-    // Outputs — one unified master-detail render (see renderOutputsPane's
-    // own comment for the full list of what this replaced).
-    renderOutputsPane();
+    startOutputs();
     if (typeof initVideoSources === 'function') initVideoSources();
     // Push the resolved per-output theme/layer maps to the server now, not
     // just whenever a theme/display setting is next touched —
@@ -227,8 +226,10 @@ async function loadSettings() {
     applyOutputLayers();
     applyOutputKeying();
     applyOutputFit();
+    window.KairoShow?.lentBack?.();   // Kairo was closed with a mood up: each screen has its own background again
     applyOutputCanvases();
     applyOutputShapes();
+    applyOutputStyles();
     if (typeof applyOutputFrames === "function") applyOutputFrames();
     if (typeof applyMonitorLooks === "function") applyMonitorLooks();
     applyOutputModes();
@@ -256,24 +257,24 @@ async function loadSettings() {
 }
 
 // ── First-run onboarding wizard ─────────────────────────────────────────────
-// Six steps, one per feature group (welcome, listening, Bibles, screens, songs
-// and slides, production), each with that group's own setup — see index.html's
-// own "FIRST-RUN ONBOARDING WIZARD" comment for the step markup. Shown once per install (settings.onboardingCompleted),
-// independent of whether speech-engine setup happens to already be done —
-// a returning user who configured Deepgram via some other path still gets
-// the tour once, since the tour is about the whole app, not just that one
-// step. Re-openable anytime from Settings → Help ("Take the tour again").
+// Three steps (language and Bible, microphone and engine, the projector); index.html's own "FIRST-RUN ONBOARDING
+// WIZARD" comment describes the markup and onboarding_logic.js holds the choices. Shown once per install
+// (settings.onboardingCompleted), independent of whether speech-engine setup happens to already be done: the
+// tour is about the whole app, not just that one step. Re-openable anytime from Settings → Help ("Take the
+// tour again"); showing it again never changes what is saved. However it ends (Finish, Skip, Escape) what was
+// entered is kept.
 let firstRunDismissed = false;
-const ONBOARDING_STEPS = ['Welcome', 'Listening', 'Bibles', 'Screens', 'Songs and slides', 'Production']; // the panels' data-step order
-const ONBOARDING_STEP_COUNT = ONBOARDING_STEPS.length;
-const ONBOARDING_LISTEN_STEP = 1;
-// What to open once the tour is saved, when a step's own button finishes it ("Add a screen", "Import now").
-let onboardingThen = null;
+const ONBOARDING_STEP_COUNT = KairoOnboarding.STEPS.length;
 const OB_BRAND_MARK = document.querySelector('.bootstrap-mark')?.cloneNode(true) || null;
 let onboardingStep = 0;
+let onboardingReached = 0;          // the furthest step shown: the engine is saved only once its step has been seen
+let onboardingEngine = 'browser';   // what the engine step is set to ('browser' is Offline)
+let onboardingEndFailed = false;    // an end that could not save once: the next press closes anyway
+let onboardingEnding = false;
+const obEl = (id) => document.getElementById(id);
 
 function showFirstRunBannerIfNeeded(s) {
-  const modal = document.getElementById('first-run-modal');
+  const modal = obEl('first-run-modal');
   if (!modal) return;
   if (s?.onboardingCompleted) {
     modal.classList.add('hidden');
@@ -284,16 +285,19 @@ function showFirstRunBannerIfNeeded(s) {
 }
 
 function openOnboardingWizard() {
-  const modal = document.getElementById('first-run-modal');
+  const modal = obEl('first-run-modal');
   if (!modal) return;
   // The brand lockup, from the loading screen — one copy of the artwork, kept when the app started
   // (the loading screen is gone by the time "Take the tour again" opens the tour).
-  const brand = document.getElementById('ob-brand');
+  const brand = obEl('ob-brand');
   if (brand && OB_BRAND_MARK && !brand.firstChild) brand.appendChild(OB_BRAND_MARK.cloneNode(true));
   modal.classList.remove('hidden');
-  const input = document.getElementById('first-run-deepgram-key');
-  if (input) input.value = '';
-  syncToggleGroup('first-run-engine-toggle', 'engine', 'deepgram'); // always starts on Deepgram
+  ['first-run-deepgram-key', 'first-run-api-bible-key'].forEach(id => { const f = obEl(id); if (f) f.value = ''; });
+  ['first-run-key-state', 'first-run-bible-key-state', 'first-run-engine-state'].forEach(id => showTourState(id, ''));
+  onboardingEngine = KairoOnboarding.startingEngine(settings);
+  onboardingReached = 0;
+  onboardingEndFailed = false;
+  showOnboardingEngine();
   syncOnboardingBiblePickers();
   goToOnboardingStep(0);
   // Nothing is focused for the operator (a focused button wears the
@@ -302,10 +306,10 @@ function openOnboardingWizard() {
 
 // The progress bar names every step; the steps passed and the current one are filled.
 function renderOnboardingProgress() {
-  const host = document.getElementById('onboarding-progress');
+  const host = obEl('onboarding-progress');
   if (!host) return;
   host.innerHTML = '';
-  ONBOARDING_STEPS.forEach((name, i) => {
+  KairoOnboarding.STEPS.forEach(({ name }, i) => {
     const seg = document.createElement('span');
     seg.className = 'ob-seg' + (i < onboardingStep ? ' is-done' : i === onboardingStep ? ' is-on' : '');
     seg.textContent = name;
@@ -319,15 +323,15 @@ function renderOnboardingProgress() {
 const ONBOARDING_MIRRORS = [['first-run-language', 'stt-language'], ['first-run-bible-version', 'lang-bible-version'], ['first-run-second-lang', 'bible-translate-to-select']];
 function syncOnboardingBiblePickers() {
   ONBOARDING_MIRRORS.forEach(([mine, theirs]) => {
-    const pick = document.getElementById(mine);
-    const source = document.getElementById(theirs);
+    const pick = obEl(mine);
+    const source = obEl(theirs);
     if (!pick || !source) return;
     pick.innerHTML = '';
     [...source.options].forEach(o => pick.appendChild(new Option(o.textContent, o.value, false, o.value === source.value)));
   });
 }
-ONBOARDING_MIRRORS.forEach(([mine, theirs]) => document.getElementById(mine)?.addEventListener('change', (e) => {
-  const source = document.getElementById(theirs);
+ONBOARDING_MIRRORS.forEach(([mine, theirs]) => obEl(mine)?.addEventListener('change', (e) => {
+  const source = obEl(theirs);
   if (!source) return;
   source.value = e.target.value;
   source.dispatchEvent(new Event('change'));
@@ -338,7 +342,7 @@ ONBOARDING_MIRRORS.forEach(([mine, theirs]) => document.getElementById(mine)?.ad
 // The input picker on the listening step mirrors Settings → Audio's own list (the
 // one capture reads), so choosing here is choosing there.
 async function syncOnboardingMicList() {
-  const pick = document.getElementById('first-run-mic');
+  const pick = obEl('first-run-mic');
   if (!pick || !audioSourceSettings) return;
   await populateAudioDevices();
   pick.innerHTML = '';
@@ -346,112 +350,185 @@ async function syncOnboardingMicList() {
   [...audioSourceSettings.options].filter(o => o.value).forEach(o => pick.appendChild(new Option(o.textContent, o.value, false, o.selected)));
   if (!pick.options.length) pick.appendChild(new Option('No input yet — allow microphone access, or choose one in Settings → Audio', ''));
 }
-document.getElementById('first-run-mic')?.addEventListener('change', (e) => {
+obEl('first-run-mic')?.addEventListener('change', (e) => {
   if (!audioSourceSettings || !e.target.value) return;
   audioSourceSettings.value = e.target.value;
   audioSourceSettings.dispatchEvent(new Event('change'));
 });
 
+// The engine step shows Offline (its model, downloaded only when asked, with progress in place) or, behind
+// "Use a cloud engine", the Deepgram key.
+function showOnboardingEngine() {
+  const cloud = onboardingEngine === 'deepgram';
+  obEl('first-run-offline-group').hidden = cloud;
+  obEl('first-run-use-cloud-row').hidden = cloud;
+  obEl('first-run-deepgram-group').hidden = !cloud;
+  const key = obEl('first-run-deepgram-key');
+  if (key) key.placeholder = settings.deepgramApiKey ? `Key saved (${settings.deepgramApiKey}) — leave blank to keep` : 'Paste your Deepgram key';
+  if (!cloud) window.refreshDownloads?.();
+}
+obEl('first-run-use-cloud')?.addEventListener('click', () => {
+  onboardingEngine = 'deepgram';
+  showOnboardingEngine();
+  obEl('first-run-deepgram-key')?.focus();
+});
+obEl('first-run-use-offline')?.addEventListener('click', () => {
+  onboardingEngine = 'browser';
+  showOnboardingEngine();
+});
+
+// A line beside a field that says what happened to what was typed there: saved, or why not.
+function showTourState(id, text, good) {
+  const p = obEl(id);
+  if (!p) return;
+  p.textContent = text;
+  p.classList.toggle('is-ok', !!good && !!text);
+  p.classList.toggle('is-bad', !good && !!text);
+}
+
+// Saves what the tour holds (the engine, the keys), saying so beside each field. Called when a key field is left and
+// by every way the tour ends, so nothing typed is lost. True when everything was kept.
+let onboardingCommit = null;
+const commitOnboarding = () => (onboardingCommit ||= saveOnboardingHeld().finally(() => { onboardingCommit = null; }));
+async function saveOnboardingHeld() {
+  const keyField = obEl('first-run-deepgram-key');
+  const bibleField = obEl('first-run-api-bible-key');
+  const { patch, apiBibleKey } = KairoOnboarding.patchFrom(
+    { engine: onboardingEngine, key: keyField?.value, apiBibleKey: bibleField?.value, reached: onboardingReached }, settings);
+  let kept = true;
+  if (Object.keys(patch).length) {
+    if (await saveSettingsPatch(patch)) {
+      settings = { ...settings, ...patch, ...(patch.deepgramApiKey ? { deepgramApiKey: maskDeepgramKey(patch.deepgramApiKey) } : {}) };
+      if (patch.speechEngine) syncToggleGroup('speech-engine-toggle', 'engine', patch.speechEngine); // keep Settings' own toggle in sync
+      if (patch.deepgramApiKey) {
+        if (keyField) keyField.value = '';
+        resetDeepgramKeyField();
+        showOnboardingEngine();
+        showTourState('first-run-key-state', 'Key saved', true);
+      }
+    } else {
+      kept = false;
+      if (patch.deepgramApiKey) showTourState('first-run-key-state', 'The key could not be saved. Try again, or add it in Settings → Audio.', false);
+      else showTourState('first-run-engine-state', 'Could not save the engine choice. Choose it again in Settings → Audio.', false);
+    }
+  }
+  if (apiBibleKey) {
+    const r = await window.connectApiBibleKey?.(apiBibleKey);
+    if (r?.ok) {
+      if (bibleField) bibleField.value = '';
+      showTourState('first-run-bible-key-state', 'Key saved. Choose the Bibles in Settings → Bible.', true);
+    } else {
+      kept = false;
+      showTourState('first-run-bible-key-state', r?.error || 'The key could not be checked. Try again, or add it in Settings → Bible.', false);
+    }
+  }
+  return kept;
+}
+['first-run-deepgram-key', 'first-run-api-bible-key'].forEach(id => obEl(id)?.addEventListener('change', commitOnboarding));
+
+// Step 3: the screens connected now, with an On switch for the one that is the projector.
+let onboardingScreensSeen = '';
+let onboardingScreensTimer = null;
+function onboardingScreensState() {
+  return `${screensSignature()}|${JSON.stringify(outputScreenMap()[PRIMARY_DISPLAY] || null)}`;
+}
+function renderOnboardingScreens() {
+  const host = obEl('ob-screens');
+  const note = obEl('ob-screens-note');
+  if (!host || !note) return;
+  onboardingScreensSeen = onboardingScreensState();
+  const screens = screensInOrder();
+  const external = screens.filter(s => !s.isPrimary);
+  const onNow = outputScreenMap()[PRIMARY_DISPLAY];
+  obEl('ob-identify').disabled = !screens.length;
+  host.hidden = !external.length;
+  note.hidden = !!external.length;
+  note.textContent = 'No other screen is connected. Plug in the projector and it appears here.';
+  host.replaceChildren(...external.map((s) => {
+    const row = document.createElement('div');
+    row.className = 'set-row';
+    const text = document.createElement('div');
+    text.className = 'set-row-text';
+    const title = document.createElement('span');
+    title.className = 'set-row-title';
+    title.textContent = `${screens.indexOf(s) + 1} · ${screenName(s)}`;
+    const sub = document.createElement('span');
+    sub.className = 'set-row-sub';
+    sub.textContent = `${s.width}×${s.height}`;
+    text.append(title, sub);
+    const side = document.createElement('div');
+    side.className = 'set-row-side';
+    const isOn = !!onNow && onNow.left === s.left && onNow.top === s.top;
+    side.append(KairoUI.toggle(isOn, 'Use this screen as the projector', (on) => {
+      if (on) putOutputOnScreen(PRIMARY_DISPLAY, s); else switchOffDisplay(PRIMARY_DISPLAY);
+      outputsChanged();
+      renderOnboardingScreens();
+    }));
+    row.append(text, side);
+    return row;
+  }));
+}
+// A screen plugged in while the tour is open shows up by itself.
+function watchOnboardingScreens(on) {
+  clearInterval(onboardingScreensTimer);
+  onboardingScreensTimer = null;
+  if (!on) return;
+  const tick = async () => {
+    await refreshDisplayStatus();
+    if (onboardingScreensState() !== onboardingScreensSeen) renderOnboardingScreens();
+  };
+  tick();
+  onboardingScreensTimer = setInterval(tick, 3000);
+}
+obEl('ob-identify')?.addEventListener('click', () => identifyAllScreens());
+// "Add a screen" is the same window as Room → Screens'.
+obEl('ob-add-screen')?.addEventListener('click', () => window.KairoShow?.openAddScreen(() => renderOnboardingScreens()));
+
 function goToOnboardingStep(n) {
   onboardingStep = Math.max(0, Math.min(ONBOARDING_STEP_COUNT - 1, n));
+  onboardingReached = Math.max(onboardingReached, onboardingStep);
   document.querySelectorAll('.onboarding-step').forEach(el => {
     el.classList.toggle('hidden', Number(el.dataset.step) !== onboardingStep);
   });
   renderOnboardingProgress();
   const isLast = onboardingStep === ONBOARDING_STEP_COUNT - 1;
-  // The first step sets the language, which everything after depends on: it can't be skipped.
-  document.getElementById('first-run-skip')?.classList.toggle('is-off', onboardingStep === 0);
-  document.getElementById('onboarding-back')?.classList.toggle('hidden', onboardingStep === 0);
-  const next = document.getElementById('onboarding-next');
+  obEl('onboarding-back')?.classList.toggle('hidden', onboardingStep === 0);
+  const next = obEl('onboarding-next');
   if (next) {
     next.classList.toggle('hidden', isLast);
     next.textContent = onboardingStep === 0 ? 'Get started' : 'Next';
   }
-  document.getElementById('first-run-save')?.classList.toggle('hidden', !isLast);
-  if (onboardingStep === ONBOARDING_LISTEN_STEP) {
+  obEl('first-run-save')?.classList.toggle('hidden', !isLast);
+  watchOnboardingScreens(onboardingStep === ONBOARDING_STEP_COUNT - 1);
+  if (onboardingStep === KairoOnboarding.LISTENING) {
     syncOnboardingMicList();
-    checkOnboardingSpeechSetup();
     window.refreshDownloads?.();
-    setTimeout(() => document.getElementById('first-run-deepgram-key')?.focus(), 60);
-  }
-}
-
-// Owner: "if no deepgram key exist and no offline model is found, prompt
-// the user to download the model in settings or add a deepgram key." The note
-// shows while the speech-engine step is open and updates as a key is typed or
-// the engine changes; it never holds Next back (a click that seemed to do
-// nothing read as broken). startListening's own missingKey/missingModel
-// handling is the reactive one that fires later if this got skipped. Async because "is the offline model actually installed" is a
-// real filesystem check on the server, not something the client already
-// knows — checked fresh each time so downloading it mid-tour clears the
-// warning without needing to leave and re-enter this step.
-async function checkOnboardingSpeechSetup() {
-  const warning = document.getElementById('onboarding-speech-warning');
-  if (!warning) return;
-  const engine = readToggleGroup('first-run-engine-toggle', 'engine') || 'deepgram';
-  if (engine === 'browser') {
-    let installed = false;
-    try {
-      // The model the language picked on the first step needs (English only, or Multilingual).
-      const spoken = String(settings.sttLanguage || 'en-US').toLowerCase();
-      const r = await fetch(`${SERVER}/api/offline/status?model=${spoken.startsWith('en') ? 'en' : 'multi'}`);
-      installed = !!(await r.json())?.installed;
-    } catch { /* treat as not installed — same fail-safe the reactive check uses */ }
-    warning.classList.toggle('hidden', installed);
-  } else {
-    const key = (document.getElementById('first-run-deepgram-key')?.value || '').trim();
-    warning.classList.toggle('hidden', !!(key || settings.deepgramApiKey));
   }
 }
 
 async function markOnboardingComplete() {
-  // Best-effort: worst case the tour just reappears next launch.
-  if (await saveSettingsPatch({ onboardingCompleted: true })) settings = { ...settings, onboardingCompleted: true };
+  // Best-effort: worst case the tour just reappears next launch. Only a first run starts the one-time tips on the
+  // Songs and Room tabs; showing the tour again leaves them as they are.
+  const patch = settings.onboardingCompleted ? {} : { onboardingCompleted: true, tipsSeen: {} };
+  if (!Object.keys(patch).length) return;
+  if (await saveSettingsPatch(patch)) settings = { ...settings, ...patch };
 }
 
-function closeFirstRunModal() {
+// Every way out of the tour: what was entered is saved first; if it could not be, the reason shows beside the
+// field and the tour stays, and a second press closes it anyway. It ends on the Bible tab, the search box ready.
+async function endOnboarding() {
+  if (onboardingEnding) return;
+  onboardingEnding = true;
+  const kept = await commitOnboarding();
+  onboardingEnding = false;
+  if (!kept && !onboardingEndFailed) { onboardingEndFailed = true; return; }
   firstRunDismissed = true;
-  document.getElementById('first-run-modal')?.classList.add('hidden');
+  watchOnboardingScreens(false);
+  obEl('first-run-modal')?.classList.add('hidden');
   markOnboardingComplete();
-  const then = onboardingThen;
-  onboardingThen = null;
-  if (then) setTimeout(then, 60);
-}
-
-async function saveFirstRunChoice() {
-  const engine = readToggleGroup('first-run-engine-toggle', 'engine') || 'deepgram';
-
-  if (engine === 'browser') {
-    // Offline chosen — no key needed. Persist the engine choice so it sticks
-    // (bootstrapStartup()/Settings both see it). A download started from the
-    // tour's own button runs server-side whether or not the tour stays open.
-    if (!(await saveSettingsPatch({ speechEngine: 'browser' }))) {
-      toast('Could not save — try again in Settings', 'error');
-      return;
-    }
-    settings = { ...settings, speechEngine: 'browser' };
-    syncToggleGroup('speech-engine-toggle', 'engine', 'browser'); // keep Settings' own toggle in sync
-    // The choice is saved; the model downloads only when the operator asks
-    // (2026-10-12: finishing the tour used to start the 465 MB download
-    // unasked). Settings → Audio offers it, and Start Listening says so.
-    closeFirstRunModal();
-    return;
-  }
-
-  const input = document.getElementById('first-run-deepgram-key');
-  const key   = (input?.value || '').trim();
-  if (!key) { closeFirstRunModal(); return; }
-  // Persisted through the same endpoint saveCurrentSettings uses. The Settings
-  // field is not filled in with it (see resetDeepgramKeyField).
-  if (await saveSettingsPatch({ deepgramApiKey: key })) {
-    settings = { ...settings, deepgramApiKey: maskDeepgramKey(key) };
-    if (input) input.value = '';
-    resetDeepgramKeyField();
-    toast('Deepgram key saved', 'success');
-  } else {
-    toast('Could not save key — try again in Settings', 'error');
-  }
-  closeFirstRunModal();
+  obEl('bible-btn')?.click();
+  const box = obEl('scripture-search-input');
+  box?.focus();
 }
 
 // The key field never holds a saved key: it stays empty, and the placeholder
@@ -470,101 +547,67 @@ function resetDeepgramKeyField() {
     : 'Paste your Deepgram API key';
 }
 
-async function saveCurrentSettings() {
-  // Settings never loaded (the server didn't answer at startup): the form holds defaults, and
-  // saving them would write over the real settings.
-  if (!settingsLoaded) {
-    toast('Settings couldn’t be loaded from Kairo’s server, so nothing was saved. Restart Kairo and try again.', 'error');
-    return;
-  }
-  const updated = {
-    // Only include deepgramApiKey when the (now-blank-by-default) field
-    // actually has something typed into it — an empty field means "keep
-    // whatever's already saved", not "erase the key". See loadSettings for
-    // why this field starts empty instead of pre-filled with the masked
-    // value.
-    ...(deepgramKeyInput?.value.trim() ? { deepgramApiKey: deepgramKeyInput.value.trim() } : {}),
-    translation:       translationSettings?.value || 'KJV',
-    autoSend:          autoSendSettings?.checked  !== false,
-    showConfidence:    showConfSettings?.checked   !== false,
-    // obsEnabled/obsUrl/obsPassword/obsTextSource are NOT collected here —
-    // the OBS detail panel (Outputs master-detail redesign) self-persists
-    // each field immediately on change, the same pattern NDI/Syphon
-    // outputs already use, since its fields only exist in the DOM while
-    // OBS happens to be the selected output. Reading them here (assuming
-    // they're always present) would silently overwrite real saved values
-    // with fallback defaults every time Save is clicked while a DIFFERENT
-    // output is selected.
-    speechEngine:        readToggleGroup('speech-engine-toggle', 'engine') || settings.speechEngine || 'deepgram',
-    // No Ollama inputs exist in the UI anymore — carry the saved values through
-    // (reading the missing inputs used to overwrite a custom URL with the default on every save).
-    ollamaUrl:           settings.ollamaUrl || 'http://localhost:11434',
-    ollamaModel:         settings.ollamaModel || 'qwen2.5:7b-instruct',
-  };
-  // A refused save keeps Settings open (the problem strip says why); an unreachable server is a toast.
-  const saved = await saveSettingsPatch(updated, {
-    onError: (err) => { if (err instanceof Error) toast('Could not save settings: ' + err.message, 'error'); },
-  });
-  if (!saved) return;
-  settings = { ...settings, ...updated };
-  notifySettings('saved', Object.keys(updated));   // the event from the save itself came before this
-  if (updated.deepgramApiKey) settings.deepgramApiKey = maskDeepgramKey(updated.deepgramApiKey);
+// Settings has no Save or Cancel: every setting saves the moment it changes, and settings_saved.js says so beside
+// it. Most save where they are drawn (a switch, a dropdown); these three are saved here. A key saves when its field is
+// left (Tab, a click elsewhere, Enter), not on every keystroke, and the key's value is never shown or logged.
+async function saveDeepgramKey() {
+  const key = deepgramKeyInput?.value.trim();
+  if (!key) return;   // blank keeps the saved key
+  // A save the server refused says so beside the field (settings_saved.js); the key stays typed to try again.
+  if (!await saveSettingsPatch({ deepgramApiKey: key })) return;
+  settings.deepgramApiKey = maskDeepgramKey(key);
   resetDeepgramKeyField();
-  if (translationSelect && updated.translation) translationSelect.value = updated.translation;
-  updateAutoDeployBadge();
-  // Dismiss first-run banner now that a key may have been entered.
-  showFirstRunBannerIfNeeded(settings);
-  closeModal();
-  toast('Settings saved', 'success');
+  window.refreshDownloads?.();
 }
+deepgramKeyInput?.addEventListener('change', saveDeepgramKey);
+deepgramKeyInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') deepgramKeyInput.blur(); });   // leaving the field saves it
+
+// Clicks reach the group after the card's own handler has made the clicked engine the active one.
+document.getElementById('speech-engine-toggle')?.addEventListener('click', async (e) => {
+  if (!e.target.closest('.toggle-btn')) return;
+  const engine = readToggleGroup('speech-engine-toggle', 'engine');
+  const was = settings.speechEngine || 'deepgram';
+  if (!engine || KairoSettingsLogic.sameEngine(engine, was)) return;
+  settings.speechEngine = engine;
+  // A refused save puts the choice back, so the card never shows an engine that was not kept.
+  if (!await saveSettingsPatch({ speechEngine: engine }, { rollback: { speechEngine: was } })) syncToggleGroup('speech-engine-toggle', 'engine', was);
+});
+
+showConfSettings?.addEventListener('change', () => {
+  settings.showConfidence = showConfSettings.checked;
+  saveSettingsPatch({ showConfidence: settings.showConfidence }, { rollback: { showConfidence: !settings.showConfidence } });
+});
 
 settingsBtn?.addEventListener('click',    () => { settingsModal?.classList.remove('hidden'); showFirstSettingsPane(); });
-// "No audio!" in Live Status opens Audio Input (the first pane) to check the feed.
-document.querySelector('.ls-bcast-pill')?.addEventListener('click', (e) => {
-  if (!e.currentTarget.classList.contains('is-actionable')) return;
-  settingsModal?.classList.remove('hidden'); showFirstSettingsPane();
-});
 closeSettingsBtn?.addEventListener('click', closeModal);
-cancelSettingsBtn?.addEventListener('click', closeModal);
-saveSettingsBtn?.addEventListener('click',  saveCurrentSettings);
-document.querySelector('.modal-overlay')?.addEventListener('click', closeModal);
+// Clicking outside the dialog closes it, as it does for every other dialog; nothing is lost, it has all saved.
+settingsModal?.querySelector(':scope > .modal-overlay')?.addEventListener('click', closeModal);
 
 // First-run onboarding wizard wiring
-document.getElementById('first-run-save')?.addEventListener('click', saveFirstRunChoice);
-document.getElementById('first-run-skip')?.addEventListener('click', closeFirstRunModal);
+obEl('first-run-save')?.addEventListener('click', endOnboarding);
+obEl('first-run-skip')?.addEventListener('click', endOnboarding);
 document.addEventListener('keydown', (e) => {
-  const modal = document.getElementById('first-run-modal');
+  const modal = obEl('first-run-modal');
   if (!modal || modal.classList.contains('hidden')) return;
-  if (e.key === 'Escape' && onboardingStep > 0) closeFirstRunModal();
+  if (e.key === 'Escape') endOnboarding();
   // Enter with nothing in particular focused: the step's main button.
   if (e.key === 'Enter' && (document.activeElement === document.body || !modal.contains(document.activeElement))) {
     e.preventDefault();
     const last = onboardingStep === ONBOARDING_STEP_COUNT - 1;
-    document.getElementById(last ? 'first-run-save' : 'onboarding-next')?.click();
+    obEl(last ? 'first-run-save' : 'onboarding-next')?.click();
   }
 });
-document.getElementById('first-run-deepgram-key')?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') document.getElementById('onboarding-next')?.click();
+obEl('first-run-deepgram-key')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') obEl('onboarding-next')?.click();
 });
-document.getElementById('onboarding-next')?.addEventListener('click', () => goToOnboardingStep(onboardingStep + 1));
-document.getElementById('first-run-deepgram-key')?.addEventListener('input', checkOnboardingSpeechSetup);
-document.getElementById('first-run-engine-toggle')?.addEventListener('click', () => setTimeout(checkOnboardingSpeechSetup, 0));
-document.getElementById('onboarding-back')?.addEventListener('click', () => goToOnboardingStep(onboardingStep - 1));
-// A step's own button finishes the tour (saving what was typed, as Finish does) and opens its place.
-function finishOnboardingThen(then) {
-  onboardingThen = then;
-  document.getElementById('first-run-save')?.click();
-}
-// "Add a screen" opens Room → Screens, where every screen is added and set up; Settings → Outputs if it is missing.
-document.getElementById('ob-add-screen')?.addEventListener('click', () => finishOnboardingThen(() => {
-  if (window.KairoShow) { window.KairoShow.open(); return; }
-  settingsModal?.classList.remove('hidden');
-  showSettingsPane('outputs');
-}));
-document.getElementById('ob-import-now')?.addEventListener('click', () => finishOnboardingThen(() => window.KairoImport?.open()));
+obEl('onboarding-next')?.addEventListener('click', async () => {
+  await commitOnboarding();
+  goToOnboardingStep(onboardingStep + 1);
+});
+obEl('onboarding-back')?.addEventListener('click', () => goToOnboardingStep(onboardingStep - 1));
 // Settings → Help's "Take the tour again" — re-runs the exact same wizard,
 // not a separate/lesser version of it.
-document.getElementById('replay-onboarding-btn')?.addEventListener('click', () => {
+obEl('replay-onboarding-btn')?.addEventListener('click', () => {
   closeModal(); // Settings itself is open when this is clicked — close it first, same as any modal handoff
   openOnboardingWizard();
 });
@@ -613,7 +656,6 @@ document.getElementById('replay-onboarding-btn')?.addEventListener('click', () =
     lights: 'lights lighting dmx fixture colour look stage wash moving head',
     linked: 'linked second computer pc another laptop worker director network pair',
     troubleshooting: 'problem not working error fix broken nothing showing mic quiet no sound delay lag wrong help stuck',
-    about: 'version licence credits update about',
   };
   const STOP = new Set(['a', 'an', 'and', 'are', 'be', 'can', 'do', 'does', 'for', 'how', 'i', 'if', 'in',
     'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'why', 'with', 'you', 'your']);
@@ -755,29 +797,16 @@ async function testObsConnection(statusEl, btn) {
 // connection each click) — this just reads the server's already-tracked
 // obsConnected state, cheap enough to poll on an interval.
 function updateOBSHeaderStatus(connected, enabled) {
-  // Two possible locations: the list row (dot only — no paired text
-  // element there, just the row's own name/type) and the detail panel's
-  // own header (dot AND text, only present while OBS happens to be the
-  // selected output) — both re-queried fresh every call, never cached,
-  // since renderOutputsList/renderOutputsDetail rebuild their hosts via
-  // innerHTML='' regularly. Dot and text are updated independently, NOT
-  // gated behind both existing together — a real bug this replaced: the
-  // list row's dot never updated at all, because the old code required
-  // BOTH to be found before touching either, and the list row never had
-  // an 'obs-header-status' text element to begin with.
+  // Shown in the OBS panel (renderObsDetail) while it is open: looked up every time, as that panel is drawn again often.
   const cls = 'bs-dot' + (connected ? ' connected' : enabled ? ' error' : '');
   const text = connected ? 'Connected' : enabled ? 'Not connected' : 'Off';
-  for (const dotId of ['obs-header-dot', 'obs-detail-dot']) {
-    const dot = document.getElementById(dotId);
-    if (dot) dot.className = cls;
-  }
+  document.querySelectorAll('#obs-detail-dot').forEach(dot => { dot.className = cls; });   // twice with Settings open over Screens
   // The detail header's status text lives in its own nested span
   // (obs-detail-status-text), NOT directly on the wrapper that also holds
   // the dot — a real bug this fixes: setting .textContent on a wrapper
   // that has a prepended <span class="bs-dot"> child wipes the dot out
   // entirely, since textContent assignment replaces ALL child nodes.
-  const txt = document.getElementById('obs-detail-status-text');
-  if (txt) txt.textContent = text;
+  document.querySelectorAll('#obs-detail-status-text').forEach(txt => { txt.textContent = text; });
 }
 async function pollOBSStatus() {
   try {
@@ -790,7 +819,8 @@ pollOBSStatus();
 setInterval(pollOBSStatus, 5000);
 
 
+// A field being typed in saves as it loses focus, and hiding the dialog would skip that: leave it first.
 function closeModal() {
+  if (settingsModal?.contains(document.activeElement)) document.activeElement.blur();
   settingsModal?.classList.add('hidden');
-  resetDeepgramKeyField();   // a key typed but not saved doesn't linger for the next paste
 }

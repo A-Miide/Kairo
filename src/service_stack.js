@@ -20,12 +20,18 @@ document.addEventListener('mousemove', endStackDrag, true);
 
 let slidePointerDrag = false;
 let slideDragEndedAt = 0;
+// The press on a slide still waiting for its release. A release can be lost (a dialog, the window losing focus); the
+// press then stayed armed, and the next click anywhere dropped that slide there instead of sending (Lab, 19 Dec 2026).
+let endSlidePress = null;
+// A press shorter than this is a click however far the hand moved: it sends the slide and never moves it in the deck.
+const SLIDE_DRAG_HOLD_MS = 180;
 function wireSlidePointerDrag(card, item, index) {
   card.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || slidePointerDrag) return;
+    endSlidePress?.();
     const grid = card.parentElement;
     if (!grid) return;
-    const startX = e.clientX, startY = e.clientY;
+    const startX = e.clientX, startY = e.clientY, pressedAt = Date.now();
     let dragging = false, ghost = null, x = startX, y = startY, timer = null, slot = null;
     const scroller = (() => {
       let el = grid;
@@ -72,6 +78,7 @@ function wireSlidePointerDrag(card, item, index) {
       document.removeEventListener('pointerup', onUp, true);
       document.removeEventListener('pointercancel', onCancel, true);
       document.removeEventListener('keydown', onKey, true);
+      if (endSlidePress === onCancel) endSlidePress = null;
       if (!dragging) return;
       clearInterval(timer);
       ghost?.remove();
@@ -85,16 +92,23 @@ function wireSlidePointerDrag(card, item, index) {
       if (stackRedrawWaiting) { stackRedrawWaiting = false; renderStack(); }
     };
     const onMove = (ev) => {
+      // No button held: the release never reached the page, so this press is over and nothing moves.
+      if (!(ev.buttons & 1)) { finish(false); return; }
       x = ev.clientX; y = ev.clientY;
       if (!dragging) {
-        if (Math.hypot(x - startX, y - startY) < 6) return;
+        if (Date.now() - pressedAt < SLIDE_DRAG_HOLD_MS || Math.hypot(x - startX, y - startY) < 6) return;
         begin();
       }
       ev.preventDefault();
       place();
     };
-    const onUp = () => finish(true);
+    // It lands where it is let go, not at the last move seen before that.
+    const onUp = (ev) => {
+      if (dragging) { x = ev.clientX; y = ev.clientY; place(); }
+      finish(true);
+    };
     const onCancel = () => finish(false);
+    endSlidePress = onCancel;
     const onKey = (ev) => { if (ev.key === 'Escape') finish(false); };
     document.addEventListener('pointermove', onMove, true);
     document.addEventListener('pointerup', onUp, true);
@@ -112,17 +126,25 @@ function alignCardTop(id) {
 }
 
 function renderStack() {
+  keepOpenSections();
   if (stackDragging || slidePointerDrag) { stackRedrawWaiting = true; return; }
   const host = document.getElementById('svc-stack-list');
   if (!host) return;
   const outerScroll = host.scrollTop;
   host.innerHTML = '';
 
-  const items = stackItems();
+  const items = service ? service.items : [];
   if (!items.length) {
-    host.innerHTML = stackPlaylist
-      ? '<div class="svc-empty">Add your church’s doxology, creed or call and response.<br>Press “+ New doxology”, type the words, and leave a blank line between slides.</div>'
-      : '<div class="svc-empty">Nothing in this playlist yet.<br>Use “+ Add content” to plan the service.</div>';
+    host.innerHTML = '<div class="svc-empty">Nothing in this playlist yet.</div>';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'modal-btn primary svc-empty-primary';
+    add.textContent = 'Add a song or slides';
+    add.addEventListener('click', (e) => {
+      e.stopPropagation();   // the menu it opens would close again on this same click
+      openAddContentPopover(add);
+    });
+    host.appendChild(add);
     return;
   }
 
@@ -139,8 +161,9 @@ function renderStack() {
   // applyView() (below) also repaints every tagged thumbnail — see its
   // own comment — now that every card is attached and it has set each
   // grid's real --svc-card width.
-  applyView();
+  applyView(false);
   host.scrollTop = outerScroll;
+  repaintSlidePreviews();   // after the scroll is back, so the slides on view are the ones painted
 }
 
 function sectionCard(item, idx) {
@@ -194,15 +217,6 @@ function sectionCard(item, idx) {
   head.appendChild(grip);
   head.appendChild(num);
   head.appendChild(title);
-  // The Doxology the sidebar line and ⇧⌘E bring up, when there is more than one.
-  if (stackPlaylist && stackPlaylist.items.length > 1 && pinnedDoxology() === item) {
-    const pin = document.createElement('span');
-    pin.className = 'svc-pin-tag';
-    pin.textContent = 'Pinned';
-    pin.title = 'The Doxology the sidebar line and ⇧⌘E bring up';
-    head.appendChild(pin);
-  }
-
   // Theme / Full-scale edit / Quick edit / Remove section used to
   // be four separate icon-only buttons crammed into this header. Right-
   // clicking the head already opens openItemContextMenu (below) with
@@ -226,9 +240,9 @@ function sectionCard(item, idx) {
     sw.className = 'svc-auto-switch in-head' + (item.auto ? ' on' : '');
     sw.setAttribute('role', 'switch');
     sw.setAttribute('aria-checked', String(!!item.auto));
-    sw.setAttribute('aria-label', 'Auto-Deploy: show this file by itself when it is heard');
+    sw.setAttribute('aria-label', 'Follow speaker: show this file by itself when it is heard');
     sw.tabIndex = 0;
-    sw.innerHTML = '<span class="svc-auto-knob"></span><span class="svc-auto-text">Auto-Deploy</span>';
+    sw.innerHTML = '<span class="svc-auto-knob"></span><span class="svc-auto-text">Follow speaker</span>';
     const paintSwitch = () => {
       sw.classList.toggle('on', !!item.auto);
       sw.setAttribute('aria-checked', String(!!item.auto));
@@ -377,6 +391,111 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
   });
 }
 
+// ── Is the slide built so every screen can show it? (slide_fit_logic.js) An attention icon by its number, saying where not. ──
+let fitScreensNow = null;
+function fitScreens() {
+  if (fitScreensNow) return fitScreensNow;
+  const SC = window.KairoScreens, modes = outputModeMap(), fits = outputFitMap();
+  const list = SC.fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
+  const styles = outputStyleMap();
+  fitScreensNow = list.filter(x => x.kind !== 'stage' && x.shows.layers.slide !== false)
+    .map(x => Object.assign({ name: x.name, words: (styles[x.id] || {}).words || null, textOnly: modes[x.id] === 'text', cover: fits[x.id] === 'cover' }, SC.wordsSize((settings.screenSetup || {})[x.id], x.size.width, x.size.height)));
+  setTimeout(() => { fitScreensNow = null; }, 0);   // one reading serves a whole deck of cards
+  return fitScreensNow;
+}
+const wordWidths = new Map();
+let wordPen = null;
+function wordWidth(word, font) {
+  const face = `${font.italic ? 'italic ' : ''}${font.weight || 400} 100px ${textFontFamilyCss(font)}`, said = font.transform === 'uppercase' ? word.toUpperCase() : word, key = `${face}|${said}`;
+  if (!wordWidths.has(key)) {
+    if (wordWidths.size > 20000) wordWidths.clear();
+    wordPen = wordPen || document.createElement('canvas').getContext('2d');
+    wordPen.font = face;
+    wordWidths.set(key, wordPen.measureText(said).width);
+  }
+  return wordWidths.get(key);
+}
+// A slide to try a screen's style on while nothing is up: the open deck's or song's first with something on it, else the
+// playlist's. Told the way an output tells what it shows (display.html KairoOutputNow). Null: no slides.
+function sampleSlide() {
+  const fits = (i) => i && (i.type === 'slides' || i.type === 'song');
+  const items = (service && service.items) || [], open = items.find(i => i.id === activeItemId);
+  for (const item of [open, ...items].filter(fits)) {
+    const all = slidesFor(item), i = all.findIndex(s => s.image || shownText(s) || (s.layers || []).some(l => l.type !== 'background'));
+    if (i < 0) continue;
+    const s = all[i];
+    // An item on the output's own theme has none here: each screen draws it in its own.
+    const look = s.image ? null : s.isScene || item.themeId || slideThemeIdOf(item, i) ? slideLook(item, s, i) : undefined;
+    return { look, image: s.image || null, style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
+  }
+  return null;
+}
+const FIT_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg>';
+const fitLine = (x) => (x.screen ? `${x.screen}: ${x.why}` : x.why);
+function markSlideFit(card) {
+  const { item, s, i } = card.__fit;
+  let found = [];
+  try {
+    found = window.KairoSlideFit.check({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, fitScreens(), wordWidth);
+  } catch (err) { console.warn('[Slides] Could not check the slide against the screens:', err && err.message); }
+  card.querySelector('.svc-fit-mark')?.remove();
+  if (!found.length) return;
+  const mark = document.createElement('span');
+  mark.className = 'svc-fit-mark';
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', `May not display as designed. ${found.map(fitLine).join('. ')}`);
+  mark.innerHTML = FIT_ICON;
+  mark.addEventListener('mouseenter', () => showFitTip(mark, found));
+  mark.addEventListener('mouseleave', hideFitTip);
+  card.querySelector('.svc-slide-label').appendChild(mark);
+}
+// How many slides of the open playlist come out too small to read on a screen with these words settings (Style this
+// screen's text box), so the box can be set where it is set rather than found on the wall (owner, 19 Dec 2026).
+function slidesTooSmallIn(words, size) {
+  const screen = Object.assign({ name: 'here', words: words || null, textOnly: false, cover: false }, size || {});
+  let small = 0, all = 0;
+  for (const item of (service ? service.items : [])) {
+    if (item.type === 'timer') continue;
+    slidesFor(item).forEach((s, i) => {
+      if (s.image || !String(shownText(s) || '').trim()) return;
+      all++;
+      try {
+        const found = window.KairoSlideFit.check({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, [screen], wordWidth);
+        if (found.some(x => x.screen && /too small to read/.test(x.why))) small++;
+      } catch { /* not measurable: left out */ }
+    });
+  }
+  return { small, all };
+}
+// The note beside the icon, at once (a browser's own tooltip takes a second and would say the card's).
+let fitTip = null, fitTitle = null;
+function showFitTip(mark, found) {
+  hideFitTip();
+  const card = mark.closest('.svc-slide'), label = mark.closest('.svc-slide-label');
+  fitTitle = [[card, card.title], [label, label.title]];
+  fitTitle.forEach(([n]) => n.removeAttribute('title'));
+  fitTip = document.createElement('div');
+  fitTip.className = 'svc-fit-tip';
+  fitTip.setAttribute('role', 'tooltip');
+  fitTip.appendChild(Object.assign(document.createElement('b'), { textContent: 'May not display as designed' }));
+  found.forEach(x => { const p = document.createElement('p'); if (x.screen) p.append(Object.assign(document.createElement('span'), { textContent: `${x.screen}: ` })); p.append(`${x.why}.`); fitTip.appendChild(p); });
+  document.body.appendChild(fitTip);
+  const r = mark.getBoundingClientRect(), t = fitTip.getBoundingClientRect();
+  fitTip.style.left = `${Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2))}px`;
+  fitTip.style.top = `${r.top - t.height - 8 < 8 ? r.bottom + 8 : r.top - t.height - 8}px`;
+  window.addEventListener('scroll', hideFitTip, { capture: true, once: true });
+}
+function hideFitTip() {
+  if (fitTip) fitTip.remove();
+  if (fitTitle) fitTitle.forEach(([n, title]) => { n.title = title; });
+  fitTip = fitTitle = null;
+}
+// A screen's text area, shape or layers changed: the cards on show are checked again.
+function refreshSlideFit() {
+  fitScreensNow = null; hideFitTip();
+  document.querySelectorAll('.svc-slide').forEach(c => { if (c.__fit) markSlideFit(c); });
+}
+
 function slideCard(item, s, i, prev) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
@@ -392,7 +511,7 @@ function slideCard(item, s, i, prev) {
     // Words only: no thumbnail is painted, so a long deck opens at once and every slide reads in one look.
     card.classList.add('svc-slide-text');
     preview.classList.add('svc-slide-textbody');
-    preview.textContent = s.image && !s.text ? '(picture)' : String(s.text || '').replace(/\n+/g, '\n').trim();
+    preview.textContent = !s.text && (s.image || s.layers?.some(l => l.type === 'image') || hasAddedPicture(item.slideStyles?.[i])) ? '(picture)' : String(s.text || '').replace(/\n+/g, '\n').trim();
   } else if (s.image) {
     preview.style.backgroundImage = cssUrl(window.kairoSmall(s.image, 480));
     preview.classList.add('is-image');
@@ -468,8 +587,20 @@ function slideCard(item, s, i, prev) {
   }
   // A song section's label is a coloured bar under the picture, as ProPresenter shows it; a bare slide number is a
   // quiet caption in the same place.
+  const secs = window.KairoServiceLogic.slideSeconds(item, s, i);
+  if (secs) label.appendChild(Object.assign(document.createElement('em'), { className: 'svc-slide-secs', textContent: `${secs} s` }));
   card.appendChild(preview);
   card.appendChild(label);
+  card.__fit = { item, s, i };
+  markSlideFit(card);
+  // How long the live slide has left, under its picture (the picture itself is painted over later).
+  const left = isLive && advanceProgress(`${item.id}:${i}`);
+  if (left) {
+    const bar = Object.assign(document.createElement('i'), { className: 'svc-slide-clock' });
+    bar.style.animationDuration = `${left.ms}ms`;
+    bar.style.animationDelay = `-${left.elapsed}ms`;   // a redraw picks up where the clock is
+    card.insertBefore(bar, label);
+  }
   if (isLive) {
     const tag = document.createElement('span');
     tag.className = 'svc-live-tag';
@@ -492,28 +623,32 @@ function slideCard(item, s, i, prev) {
     }
     sendSlide(item, i);
   });
-  card.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
+  // One menu for the card, opened by right-click and by the ⋯ button on the card.
+  const openCardMenu = (x, y) => {
     const sections = [];
-    // Edit/Change Theme were only ever reachable for the WHOLE item
+    // Design/Theme were only ever reachable for the WHOLE item
     // (openItemContextMenu, the sidebar/stack-head menu) — a slide's own
     // right-click had Duplicate/Copy/Paste/Delete but no way to actually
     // style it or re-theme it without leaving to find that other menu.
-    // Edit jumps straight to THIS slide (index i), not always slide 0.
+    // Both jump straight to THIS slide (index i), not always slide 0.
     sections.push([
-      { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) },
-      { label: 'Quick edit', onClick: () => openFullEdit(item.id, i) },
+      { label: 'Edit text', onClick: () => openFullEdit(item.id, i) },
+      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) },
       (() => {
         // Right-clicking inside a multi-slide selection re-themes the whole
         // selection; otherwise just this slide. Songs and other items keep
         // one theme for the whole item.
         const many = hasSlideThemes(item) && selectedSlideIndices.size > 1 && selectedSlideIndices.has(i);
         const idx = many ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
-        return { label: many ? `Change Theme (${idx.length} slides)` : 'Change Theme', theme: true, onClick: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
+        return { label: many ? `Theme (${idx.length} slides)` : 'Theme', theme: true, beside: () => openThemePopover(card, item, hasSlideThemes(item) ? { slideIndices: idx } : {}) };
       })(),
-      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? `Slide design (${selectedSlideIndices.size} slides)` : 'Slide design', onClick: () => openDesignPopover(card, item, { slideIndices: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i] }) }] : []),
+      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? `Style (${selectedSlideIndices.size} slides)` : 'Style', beside: () => openDesignPopover(card, item, { slideIndices: selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i] }) }] : []),
     ]);
-    if (s.image) sections.push([{ label: 'Fit Mode', submenu: fitModeMenuItems(item) }]);
+    if (canTime(item)) {
+      const indices = selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
+      sections[0].push({ label: indices.length > 1 ? `Timer (${indices.length} slides)` : 'Slide timer', beside: () => openTimerPopover(card, item, { indices }) });
+    }
+    if (s.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     // Real gap: a song's section label (Verse/Chorus/Bridge/etc) was only
@@ -527,7 +662,7 @@ function slideCard(item, s, i, prev) {
     }
     const editGroup = [];
     if (canDuplicateSlide(item, s)) {
-      editGroup.push({ label: 'Duplicate', onClick: () => duplicateSlide(item, i) });
+      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
     }
     const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
     if (anySlidesDuplicable(item, selection)) {
@@ -540,9 +675,23 @@ function slideCard(item, s, i, prev) {
       editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
     }
     if (editGroup.length) sections.push(editGroup);
+    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
     sections.push([{ label: 'Delete this slide', danger: true, onClick: () => deleteFlowSlideOrSong(item, i, s) }]);
-    openContextMenu(e.clientX, e.clientY, sections);
+    openContextMenu(x, y, sections);
+  };
+  card.addEventListener('contextmenu', (e) => { e.preventDefault(); openCardMenu(e.clientX, e.clientY); });
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'svc-slide-more';
+  more.title = 'Slide options';
+  more.setAttribute('aria-label', `Slide ${i + 1} options`);
+  more.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();   // a menu, not a send
+    const r = more.getBoundingClientRect();
+    openCardMenu(r.left, r.bottom + 2);
   });
+  card.appendChild(more);
   // A deck's slides reorder by dragging. Followed with the mouse itself, not the browser's drag and drop: that one
   // started on these cards (they dim) but never reached the drop target in the desktop app (owner, 26 Nov 2026).
   // A press that moves a few pixels is a drag; one that doesn't is still a click that sends the slide.

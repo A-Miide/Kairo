@@ -59,6 +59,18 @@ test('everyone hears of a save right away', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(events[0].detail)), { reason: 'saved', keys: ['stream'] });
 });
 
+test('the outcome of a save is announced once the server has answered', async () => {
+  const results = (events) => events.filter((e) => e.type === 'kairo:settings-result').map((e) => JSON.parse(JSON.stringify(e.detail)));
+  const good = load(async () => ({ ok: true }));
+  const sent = good.api.saveSettingsPatch({ autoSend: false });
+  assert.deepEqual(results(good.events), []);
+  await sent;
+  assert.deepEqual(results(good.events), [{ ok: true, keys: ['autoSend'] }]);
+  const bad = load(async () => ({ ok: false, status: 500 }));
+  await bad.api.saveSettingsPatch({ autoSend: true });
+  assert.deepEqual(results(bad.events), [{ ok: false, keys: ['autoSend'] }]);
+});
+
 test('reads in flight are shared but each caller gets its own copy', async () => {
   let calls = 0;
   const { api } = load(async () => { calls++; return { ok: true, json: async () => ({ k: { n: 1 } }) }; });

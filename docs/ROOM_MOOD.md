@@ -7,14 +7,71 @@ What is on screen sets a shared colour, and the lights follow it.
    (`primary`), a gradient's second colour (`secondary`) and the first visible text colour (`text`). Colours come from the look, not
    the pixels, so a picture background gives nothing and the room keeps its last colour.
 2. **Mood.** `kairo-server/src/mood.rs` keeps the last mood.
-3. **Lights follow.** On the PC that sends the slide, the lights ease to the screen colour (the Lights tab's Follow the screen).
+3. **Lights follow.** On the PC that sends the slide, the lights ease to the screen colour (Lights → Controls → Colours).
 4. **Other PCs.** The director's status (link/sync.rs, the "Show what is live" switch per worker) carries the mood. A worker's lights
    follow it only if Settings → Linked PCs → "Lights follow the room's colour" is on.
 
-Screens do not follow the mood. Tinting each screen's clips toward it was built and cut on 4 Dec 2026: it recoloured
+Screens do not follow this colour. A mood can have its own three colours, which its backgrounds and the lights take (MOOD_COLOURS_PLAN.md). Tinting each screen's clips toward it was built and cut on 4 Dec 2026: it recoloured
 backgrounds that were chosen on purpose, and no one asked for it.
 
 ## Not built / not verified
 - Colour from pixels (pictures and video).
 - Two real PCs on a network and Windows were not run. Covered by tests: the palette, mood cleaning, the status carrying the mood,
   a worker applying it.
+
+## Where the order of service lives
+
+- **The card** at the top of the left column is the only place the service is started and moved on (Start service, Next part, +5 min,
+  Finish). Its body, and Plan it, open the **order of service editor** (`service_strip.js`, the same one as the Timer tab's Order of
+  service button): the start time, each part's length, its **Mood**, its lights, and "Start each part on its time".
+- **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens the mood window at that part
+  (`KairoShow.openMoods`, which opens Screens behind it when it is not open and closes it again with the window); the editor steps
+  aside and comes back with its edits. A row not saved yet has no part, so its Mood waits for Save.
+- **Room → Screens** has two tabs: Room (the screens) and Moods (the mood window). A part's background on each screen, its
+  colours, lights and sound are the mood window's, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
+  (Ctrl+Z / Ctrl+Y on Windows) still undo and redo what was changed in Screens.
+
+## A screen's own style
+
+Room → a screen → **Style this screen** (also on right-click or a double-click on the screen; **Style this canvas** for screens sharing one picture) opens
+an editor on that screen alone: background, colours, shade, which overlays it may show, what it shows, and its text with
+the box to drag. Changes go to the screen at once. Monitors have their own themes and no style. A mood never changes any of
+this (MOOD_COLOURS_PLAN.md, "The mood window"); a screen with a style of its own wears an **Own style** tag wherever screens are listed.
+
+- Kept in `settings.screenStyles[id]` `{ words, overlay (the shade), overlays (ids, or none for all) }`; the background and its
+  colours stay in `screenSetup[id].media` (a canvas's in `screenCanvases`).
+- Order on the output: the theme, then the screen's own text style (`screens_logic.js` `outputStyle`, sent as `moods`, a name
+  kept for the wire and the `kairo-output-moods` key).
+- Ticked overlays are a filter: they show while they are on in Settings → Overlays, and the rest never do.
+- A background chosen by hand is also kept in `screenStyles[id].media` (a canvas's under the canvas's id). A mood's background
+  replaces it; it comes back when the next mood leaves that screen's background alone, or when a part with no mood starts
+  (`ownBack`). A screen that was never given one keeps what it has. The lights keep their last look.
+- **Text areas** (`words.areas`, up to 6): the countdown, the time, the reference and lines of your own text, each in its own
+  box beside the verse or song, on a screen (`cleanAreas`; drawn by `screen_areas.js`). A countdown with an area
+  shows only there, not in its design.
+
+- Over a picture in a mood's colours the theme's words are white (`whiteWords`). A text colour picked for the screen
+  wins, words on a panel of the theme's own keep their colour, and countdown designs are left alone.
+
+## A picture from the Media Bin on a canvas
+
+Fit Mode is Contain unless another is picked (right-click), so a flyer on a wide canvas is shown whole. Its sides are filled with
+its own colours, spread until nothing can be read and dimmed (`softCopy` in screens_logic.js, placed by `fillSides` in
+display.html). Colourful and dark parts lead over white, or a mostly white flyer would give a grey wall. It is worked out once on
+a copy 96 pixels wide, so it costs the screens almost nothing. Not for videos (it would be redrawn every frame), pictures with
+see-through parts, or a wide screen that is not on a canvas; a tall screen gets it above and below. Cover fills and crops, Stretch
+fills out of shape, and Repeat on each screen (offered while there is a canvas) shows the whole picture or video on every screen of
+it. The Fit Mode picked for a file is kept after a restart (`kairo-media-fits`).
+
+## Mood pictures on NDI, Syphon and DeckLink (Mac)
+
+The hidden page behind these outputs draws a mood's picture, and the screen's own shade and text areas, into its snapshots. A video it hands to the
+app (`display.html` `wholeClip`, `output_video`, `video_bg.rs`), which plays it at 30 frames a second in the mood's colours and
+cut to the output's part of its canvas, starting at the moment the canvas is at. Words go on top.
+
+- The video stays in the snapshots (about 14 a second at best) when it is see-through or blended, has a Motion clip over it, or
+  the output has panels, rounded corners or a mask.
+- A keyed output (Transparent, Chroma, Luma) shows no mood picture.
+- Two outputs sharing a canvas start together to a fraction of a second, not to the frame.
+- **Windows:** these outputs draw plain words themselves there (`capture::supported`), so they get no theme and no mood picture.
+  Screens on a display cable are not affected.

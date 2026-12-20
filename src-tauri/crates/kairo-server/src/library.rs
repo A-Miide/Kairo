@@ -257,6 +257,7 @@ impl Triggers {
         let hub = self.hub.clone();
         let (tid, label) = (id.to_string(), fired["label"].clone());
         let handle = if kind == "stage-timer" {
+            hub.timer_started();
             let end = end_at(&fired).unwrap_or_else(epoch_ms);
             let total = end as i64 - epoch_ms() as i64;
             let style = fired["params"]["style"].clone();
@@ -320,17 +321,15 @@ pub struct Segments {
     pub styles: TimerStyles,
 }
 
-/// Saved looks for a timer: the slides (scenes), their pace, and the design under them. The two designs Kairo shipped
-/// as "Preservice" and "Preservice 2" are the first two; anything edited can be saved as another and applied to any timer.
-/// (id, name, key in the announcement pack): a welcome with invitations, a plain starting-soon countdown, Reach
-/// (a raised hand in blue light, with the big words behind it), Highlands (a lake and a mountain path in blue, one
-/// serif and one sans) and Ember (warm red, the tree in front of the words).
-const BUILT_IN_TEMPLATES: [(&str, &str, &str); 5] = [
+/// Saved looks for a timer: the slides (scenes), their pace, and the design under them. Anything edited can be saved as
+/// another and applied to any timer.
+/// (id, name, key in the announcement pack) of the ones Kairo ships: a welcome with invitations (the built-in
+/// "Preservice"), Reach (a raised hand in blue light, with the big words behind it) and Highlands (a lake and a mountain
+/// path in blue, one serif and one sans).
+const BUILT_IN_TEMPLATES: [(&str, &str, &str); 3] = [
     ("builtin-welcome-to-church", "Welcome and invite", "preservice"),
-    ("builtin-welcome", "Starting soon", "preservice2"),
     ("builtin-reach", "Reach", "reach"),
     ("builtin-highlands", "Highlands", "highlands"),
-    ("builtin-ember", "Ember", "ember"),
 ];
 
 /// The names of a timer's slides, in order: two designs with the same ones are the same design.
@@ -395,7 +394,7 @@ impl TimerStyles {
         crate::util::lock(&self.items).iter().find(|s| s["id"] == id).cloned()
     }
 
-    /// The two built-in styles stay; any other can be removed.
+    /// The built-in styles stay; any other can be removed.
     pub fn remove(&self, id: &str) -> bool {
         let mut items = crate::util::lock(&self.items);
         let before = items.len();
@@ -680,13 +679,6 @@ impl Segments {
     pub fn has_live(&self) -> bool {
         crate::util::lock(&self.items).iter().any(|s| s["status"] == "live")
     }
-
-    pub fn stop_live(&self) {
-        let live = crate::util::lock(&self.items).iter().find(|s| s["status"] == "live").and_then(|s| s["id"].as_str().map(str::to_string));
-        if let Some(id) = live {
-            self.stop(&id, true);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -706,7 +698,7 @@ mod template_tests {
         std::fs::write(dir.join("segments").join("timer_styles.json"), old.to_string()).unwrap();
         let styles = TimerStyles::open(&dir).list();
         let names: Vec<&str> = styles.iter().map(|s| s["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Starting soon", "Mine", "Welcome and invite", "Reach", "Highlands", "Ember"]);
+        assert_eq!(names, ["Mine", "Welcome and invite", "Reach", "Highlands"]);
         for s in styles.iter().filter(|s| s["builtIn"] == true) {
             let scenes = s["scenes"].as_array().unwrap();
             assert!(scenes.len() >= 3, "{} has {} slides", s["name"], scenes.len());

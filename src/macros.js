@@ -11,6 +11,8 @@
 (function () {
   const MAX_WAIT = 600;
   const running = new Set();
+  const done = new Set();   // finished a moment ago, shown green until the mark times out
+  const DONE_MS = 4000;
   let editing = null;   // the macro being edited (a copy), or null
 
   const { el } = window.KairoUI;
@@ -43,6 +45,7 @@
   // ── Running ──
   async function run(macro) {
     if (!macro || running.has(macro.id)) return;
+    done.delete(macro.id);
     running.add(macro.id);
     renderTop(); renderPane();
     try {
@@ -60,10 +63,15 @@
           case 'wait': await new Promise(r => setTimeout(r, Math.min(MAX_WAIT, Math.max(0, Number(s.seconds) || 0)) * 1000)); break;
           default: break;
         } } catch (err) {
-          window.kairoProblem?.(`Macro “${macro.name || 'Macro'}”, step ${i + 1} (${describe(s)}) didn't work: ${err && err.message ? err.message : err}`);
+          window.kairoProblem?.(`Macro “${macro.name || 'Macro'}”, step ${i + 1} (${describe(s)}) didn't work: ${err && err.message ? err.message : err}`, 'macro-step');
         }
         // A beat between steps, so each lands before the next (a Look before its Send).
         await new Promise(r => setTimeout(r, 120));
+      }
+      // Stopped by hand is not done.
+      if (running.has(macro.id)) {
+        done.add(macro.id);
+        setTimeout(() => { done.delete(macro.id); renderTop(); renderPane(); }, DONE_MS);
       }
     } finally {
       running.delete(macro.id);
@@ -79,9 +87,9 @@
   function openPop() {
     const menu = el('div');
     list().forEach((m, i) => {
-      const b = el('button', 'mc-pop-item' + (running.has(m.id) ? ' is-running' : ''));
+      const b = el('button', 'mc-pop-item' + (running.has(m.id) ? ' is-running' : done.has(m.id) ? ' is-done' : ''));
       b.type = 'button'; b.setAttribute('role', 'menuitem');
-      b.append(el('span', 'mc-pop-name', m.name || `Macro ${i + 1}`), el('span', 'mc-pop-key', running.has(m.id) ? 'Running…' : (i < 9 ? `macro-${i + 1}` : '')));
+      b.append(el('span', 'mc-pop-name', m.name || `Macro ${i + 1}`), el('span', 'mc-pop-key', running.has(m.id) ? 'Running…' : done.has(m.id) ? 'Done' : (i < 9 ? `macro-${i + 1}` : '')));
       b.addEventListener('click', () => { closePop(); if (running.has(m.id)) stop(m); else run(m); });
       menu.appendChild(b);
     });
@@ -99,8 +107,10 @@
       const stream = document.getElementById('stream-btn');
       listen.parentNode.insertBefore(topBtn, stream || listen);
     }
+    nameMenu();
     topBtn.hidden = list().length === 0;
     topBtn.classList.toggle('is-running', running.size > 0);
+    topBtn.classList.toggle('is-done', !running.size && done.size > 0);
   }
 
   // ── Settings → Macros ──
@@ -167,7 +177,7 @@
     card.appendChild(head);
     const body = el('div', 'st-card-body');
     const all = list();
-    if (!all.length && !editing) body.appendChild(el('p', 'setting-hint mc-empty', 'A macro does several things with one press: for example load Look 2, switch the welcome overlay on, start the music and Send. Run it from the Macros button in the top bar, a Stream Deck or OSC.'));
+    if (!all.length && !editing) body.appendChild(el('p', 'setting-hint mc-empty', 'A macro does several things with one press: for example set a mood, switch the welcome overlay on, start the music and Send. Run it from the Macros button in the top bar, a Stream Deck or OSC.'));
     all.forEach((m, i) => {
       if (editing && editing.id === m.id) { body.appendChild(editor()); return; }
       const row = el('div', 'mc-row');
@@ -181,12 +191,30 @@
       edit.addEventListener('click', () => { editing = JSON.parse(JSON.stringify(m)); renderPane(); });
       tools.append(runB, edit);
       row.append(text, tools);
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (editing) return;
+        window.KairoService.openContextMenu(e.clientX, e.clientY, [
+          [{ label: running.has(m.id) ? 'Stop' : 'Run', onClick: () => runB.click() }, { label: 'Edit', onClick: () => edit.click() }, { label: 'Duplicate', onClick: () => duplicate(m) }],
+          [{ label: 'Delete', danger: true, onClick: () => remove(m, row) }],
+        ]);
+      });
       body.appendChild(row);
     });
     if (editing && editing.isNew) body.appendChild(editor());
     body.appendChild(el('p', 'setting-hint mc-foot', 'A control surface or OSC runs the first nine as /kairo/macro-1 to /kairo/macro-9, in the order shown here.'));
     card.appendChild(body);
     h.appendChild(card);
+  }
+
+  function remove(m, from) {
+    confirmDeletePopover(from, `Delete “${m.name || 'this macro'}”?`, () => { save(list().filter(x => x.id !== m.id)); editing = null; renderPane(); });
+  }
+  function duplicate(m) {
+    const all = list(), copy = JSON.parse(JSON.stringify(m));
+    copy.id = uid(); copy.name = `${m.name || 'Macro'} copy`.slice(0, 40);
+    all.splice(all.findIndex(x => x.id === m.id) + 1, 0, copy);
+    save(all); renderPane();
   }
 
   function editor() {
@@ -205,7 +233,7 @@
     const foot = el('div', 'st-form-buttons');
     if (!m.isNew) {
       const del = el('button', 'modal-btn secondary st-delete', 'Delete'); del.type = 'button';
-      del.addEventListener('click', () => { save(list().filter(x => x.id !== m.id)); editing = null; renderPane(); });
+      del.addEventListener('click', () => remove(m, del));
       foot.appendChild(del);
     }
     const cancel = el('button', 'modal-btn secondary', 'Cancel'); cancel.type = 'button';
@@ -253,16 +281,27 @@
     .mc-add-step { align-self: flex-start; }
     .tb-macro-btn { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-md, rgba(255,255,255,0.14)); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; margin-right: 8px; }
     .tb-macro-btn[hidden] { display: none; }
-    .tb-macro-btn.is-running { border-color: #b5832c; }
+    .tb-macro-btn.is-running { border-color: var(--brand); color: var(--brand); }
+    .tb-macro-btn.is-done { border-color: var(--green); color: var(--green); }
     .mc-pop { width: 240px; max-height: 60vh; padding: 6px; border-radius: 10px; }
     .mc-pop-item { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
     .mc-pop-item:hover, .mc-pop-item:focus-visible { background: rgba(255,255,255,0.06); }
-    .mc-pop-item.is-running .mc-pop-key { color: #e0a64a; }
+    .mc-pop-item.is-running .mc-pop-key { color: var(--brand); }
+    .mc-pop-item.is-done .mc-pop-key { color: var(--green); }
     .mc-pop-key { font-size: 11px; color: var(--text-3, #8b8b96); }
   `;
   document.head.appendChild(style);
 
-  window.KairoMacros = { runIndex };
+  // The menu bar's Run Macro lists them by name (the first nine, which is what it, a control surface and OSC can call).
+  let named = '';
+  function nameMenu() {
+    const names = list().slice(0, 9).map((m, i) => m.name || `Macro ${i + 1}`), now = JSON.stringify(names);
+    if (now === named || !window.__TAURI__?.core) return;
+    named = now;
+    window.__TAURI__.core.invoke('name_macros', { names }).catch(kairoLogFailure('macro-menu-failed'));
+  }
+  const edit = (id) => { const m = list().find(x => x.id === id); if (m) { editing = JSON.parse(JSON.stringify(m)); renderPane(); } };
+  window.KairoMacros = { runIndex, edit, searchList: () => list().map(m => ({ id: m.id, name: m.name })) };
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-pane="macros"]');
     if (b) loadOverlays().then(renderPane);

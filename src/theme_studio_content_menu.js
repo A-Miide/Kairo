@@ -37,7 +37,7 @@ function addMonitorProgressBar() {
 // A text layer made for content of its own (scripture, the countdown…) in an ordinary theme.
 function addThemeText(c) {
   if (!activeLook) return;
-  const d = tsTypeDefaults;
+  const d = tsNewType();
   const layer = {
     id: tsComponentId('layer'), type: 'text', name: c.name, visible: true, binding: c.binding, customText: '',
     font: { family: d.family, size: c.size || d.size, weight: d.weight, italic: d.italic, lineHeight: d.lineHeight, letterSpacing: d.letterSpacing, transform: d.transform },
@@ -65,7 +65,7 @@ function tsAddCategories() {
   if (tsMode !== 'item' && activeLook && activeLook.groupId === 'grp-monitor') {
     for (const g of [...new Set(MONITOR_COMPONENTS.map(c => c.group))]) {
       const entries = MONITOR_COMPONENTS.filter(c => c.group === g).map(c => entry(c.name, `Add: ${c.label}`, () => addMonitorComponent(c), c.sample || TS_ADD_SAMPLES[c.binding]));
-      if (g === 'Order of service') entries.push(entry('Progress bar', 'Add a bar that fills as the running segment goes', addMonitorProgressBar));
+      if (g === 'Order of service') entries.push(entry('Progress bar', 'Add a bar that fills as the running part goes', addMonitorProgressBar));
       cats.push({ title: g, entries });
     }
   } else if (tsMode !== 'item') {

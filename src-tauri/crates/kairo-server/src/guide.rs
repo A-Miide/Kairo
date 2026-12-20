@@ -168,6 +168,10 @@ fn engine(app: &Shared, stop: &AtomicBool) -> Result<crate::offline::Worker, Str
         return Err("The guide needs the offline speech model: download it in Settings → Language.".into());
     }
     let coreml = if crate::offline::uses_coreml("en") { crate::offline::coreml_worker(app) } else { None };
+    // Not beside the engine Kairo loads at launch: two loading at once, after an update, ran an 8 GB Mac out of memory.
+    if !crate::offline::wait_prepared(stop) {
+        return Err("The guide was stopped.".into());
+    }
     let w = crate::offline::spawn_worker(&dir, &None, coreml.as_deref())?;
     crate::offline::wait_ready(w, stop, crate::offline::START_WAIT)
 }

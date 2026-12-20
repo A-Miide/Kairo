@@ -123,25 +123,75 @@ function keepDeckThemeVersions() {
     savedThemeJson.set(l.id, now);
   }
 }
-// "Used by 3 decks · 2 keep the earlier version · Update all", under the
-// selected theme's name.
+// Where the selected theme is used. Every output counts but the Monitors, which have their own themes.
+function themeScreens() {
+  const own = window.KairoScreens.cleanScreenStyles(settings.screenStyles);
+  return themeTargets(allConfiguredOutputs(), PRIMARY_DISPLAY).map(t => Object.assign(t, { ownStyle: !!window.KairoScreens.ownStyleText(own[t.id]) }));
+}
+// The theme of what is live, by the same order the output uses: the slide's own, else the item's.
+function liveThemeId() {
+  const S = window.KairoService;
+  const key = S?.liveSlideKey?.();
+  if (!key) return null;
+  const at = key.lastIndexOf(':');
+  const item = playlists.flatMap(p => p.items || []).find(it => it.id === key.slice(0, at));
+  if (!item) return null;
+  return S.slideThemeIdOf?.(item, Number(key.slice(at + 1))) || S.themeForItem?.(item)?.id || null;
+}
+function usersOfTheme(id) {
+  return themeUsers(id, {
+    screens: themeScreens(), themeMap: outputThemeMap(), playlists, itemThemeIds: window.KairoService.themeIdsOf, liveThemeId: liveThemeId(),
+  });
+}
 function refreshThemeUsage() {
   const el = document.getElementById('ts-theme-usage');
   const S = window.KairoService;
   if (!el || !activeLook || !S?.themeUsage) return;
-  const u = S.themeUsage(activeLook.id);
   el.innerHTML = '';
-  if (!u.decks) return;
-  el.append(`Used by ${u.decks} deck${u.decks === 1 ? '' : 's'}`);
+  const u = S.themeUsage(activeLook.id);
   if (u.older) {
-    el.append(` · ${u.older} on the earlier version `);
+    const older = document.createElement('span');
+    older.className = 'ts-theme-usage-older';
+    older.append(`${u.older} on the earlier version `);
     const btn = document.createElement('button');
     btn.className = 'ts-theme-usage-btn';
     btn.textContent = u.older === 1 ? 'Update it' : 'Update all';
     btn.title = 'Bring the decks still on the earlier version of this theme up to date';
     btn.addEventListener('click', (e) => { e.stopPropagation(); S.updateToCurrentTheme(null, activeLook.id); refreshThemeUsage(); });
-    el.appendChild(btn);
+    older.appendChild(btn);
+    el.appendChild(older);
   }
+}
+
+// What is live changed (a slide went up or came off): the Live badge follows.
+window.addEventListener('kairo-live-changed', () => {
+  refreshThemeUsage();
+  window.KairoLiveEdit.drop('theme', (key) => usersOfTheme(key.slice('theme:'.length)).onScreen);
+});
+
+// Edits to a theme that is on a screen are saved, and drawn in the preview, but not sent to the screens until Save (live_edit.js).
+// Leaving Theme Studio with changes held asks once: Not now keeps the edits in the theme and leaves the screens as they are, so
+// an output draws the theme it was last sent and the next slide or verse shows the new version.
+function themeHeldBack() {
+  return !!activeLook && tsMode !== 'item' && !looksModal.classList.contains('hidden') && looks.includes(activeLook)
+    && !!window.KairoService?.themeIdsOf && usersOfTheme(activeLook.id).onScreen;
+}
+function pushThemeToScreens() {
+  try {
+    outputsChanged();
+    applyOutputThemes();
+    // A layout frame follows edits to its screen theme too (and goes when the theme is deleted).
+    if (typeof applyOutputFrames === 'function') applyOutputFrames();
+    if (typeof applyMonitorLooks === 'function') applyMonitorLooks();
+  } catch (err) { console.warn('[KAIRO] outputs refresh after saveLooks failed:', err); }
+}
+function resendLiveTheme(id) {
+  try { window.KairoService?.resendLiveForThemeEdit?.(id); } catch (err) { kairoLogFailure('theme-resend-failed')(err); }
+}
+// Theme Studio closed by something other than its own ways out (askBeforeLeaving, theme_studio_modal.js), such as Find or Lights:
+// asked after, and closing the prompt is Not now.
+function offerThemeUpdate(anchor) {
+  window.KairoLiveEdit.askToSave(anchor, 'theme');
 }
 
 rememberSavedThemes(); // the themes as loaded, before any edit this session
@@ -154,8 +204,7 @@ function saveLooks() {
   // loadVideoFile's own size cap) can push `looks` past the origin's
   // storage quota; setItem throws SYNCHRONOUSLY. Uncaught, that used to
   // abort the callers below for THIS edit and, since the quota stays over
-  // the limit, every theme edit for the rest of the session — with
-  // toast() a deliberate no-op, silently and invisibly.
+  // the limit, every theme edit for the rest of the session.
   try {
     localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
     window.kairoProblemCleared?.('themes-save');
@@ -164,17 +213,14 @@ function saveLooks() {
     window.kairoProblem?.('Theme changes aren’t being saved: this computer’s storage for Kairo is full. A theme with a large picture or video inside it is the usual cause.', 'themes-save');
     return;
   }
-  // Keep every live output in step with the edit (by design: an output showing
-  // this theme follows it). The Outputs pane itself is only rebuilt while
-  // Settings is actually open — rebuilding hidden DOM on every autosave burst
-  // was pure waste.
-  try {
-    if (settingsModal && !settingsModal.classList.contains('hidden')) renderOutputsPane();
-    applyOutputThemes();
-    // A layout frame follows edits to its screen theme too (and goes when the theme is deleted).
-    if (typeof applyOutputFrames === 'function') applyOutputFrames();
-    if (typeof applyMonitorLooks === 'function') applyMonitorLooks();
-  } catch (err) { console.warn('[KAIRO] outputs refresh after saveLooks failed:', err); }
+  // Keep every live output in step with the edit (by design: an output showing this theme follows it) - except a theme
+  // being edited in Theme Studio while it is on a screen: that waits for Save. Screens draws again if open.
+  if (themeHeldBack()) {
+    const id = activeLook.id;
+    window.KairoLiveEdit.edited(`theme:${id}`, true, () => { pushThemeToScreens(); resendLiveTheme(id); });
+    return;
+  }
+  pushThemeToScreens();
 }
 
 // hexToRgb/hexOpacity now live in color_utils.js (shared with service.js and
@@ -224,6 +270,7 @@ function buildLookRow(look, indented) {
     const label = document.createElement('div');
     label.className = 'ts-theme-label';
     label.appendChild(name);
+    // Only for decks still on an earlier version of this theme: how many, and the button that brings them up to date.
     const usage = document.createElement('div');
     usage.className = 'ts-theme-usage';
     usage.id = 'ts-theme-usage';
@@ -251,7 +298,18 @@ function buildLookRow(look, indented) {
     item.appendChild(del);
   }
 
-  item.addEventListener('click', () => selectLook(look));
+  // Right-click: the same three actions as double-click and the row's icons. A built-in has no Delete, as above.
+  item.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    window.KairoService.openContextMenu(e.clientX, e.clientY, [[
+      { label: 'Rename', onClick: () => { const n = item.querySelector('.ts-theme-name'); if (n) startRenamingLook(n, look); } },
+      { label: 'Duplicate', onClick: () => duplicateLook(look) },
+      ...(isBuiltInLook(look) ? [] : [{ label: 'Delete', danger: true, onClick: () => deleteLook(look) }]),
+    ]]);
+  });
+
+  // Not again on the row already open: redrawing it under the pointer lost the second click of a rename.
+  item.addEventListener('click', () => { if (look.id !== activeLook?.id) selectLook(look); });
   return item;
 }
 
@@ -373,6 +431,9 @@ function renderLooksList() {
       el.appendChild(buildGroupHeader(look.groupId, look.groupName || 'Imported theme', groupLooks));
       if (!collapsedThemeGroups.has(look.groupId)) {
         groupLooks.forEach(gl => el.appendChild(buildLookRow(gl, true)));
+      } else if (groupLooks.includes(activeLook)) {
+        // The open theme stays in view, with its Live badge and where it is used, under its folded group.
+        el.appendChild(buildLookRow(activeLook, true));
       }
       return;
     }
@@ -382,6 +443,13 @@ function renderLooksList() {
 
 function selectLook(look) {
   tsCommitActiveEdit(null);
+  if (look !== activeLook) {
+    // An edit still waiting to save is saved (and held back) under the theme it was made on, before the choice moves.
+    if (tsMode !== 'item') themeHistory.settle();
+    // Another theme picked: the choice waits for the answer.
+    const row = document.querySelector('#ts-props-tabs .ts-tab-btn.active');
+    if (tsMode !== 'item' && window.KairoLiveEdit.askToSave(row, 'theme', { dismiss: 'stay', onDone: () => selectLook(look) })) return;
+  }
   activeLook  = look;
   activeLayer = null; multiSelectedLayerIds.clear();
   resetThemeHistory();

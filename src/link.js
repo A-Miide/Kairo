@@ -11,6 +11,7 @@
   const pane = () => document.querySelector('.settings-pane[data-pane="linked"]');
   let state = null;
   let joinNote = '';
+  let ownerNote = '';
   let draftAddr = '';
   let draftCode = '';
   let timer = null;
@@ -172,6 +173,9 @@
       joinNote ? hint(joinNote) : null);
   }
 
+  const lightsArea = () => (state.liveAreas || []).find((a) => a.id === 'lights') || {};
+  const runsLights = (peer) => lightsArea().owner === peer.id;
+
   function areaRows(peer, mode) {
     const policy = state.policy && state.policy.areas;
     return state.areas.map((a) => {
@@ -182,7 +186,9 @@
       if (mode === 'send' && peer.areas[a.id] && policy && policy[a.id]) {
         side.push(button('Send everything', 'secondary', async () => { await call('POST', '/push', { area: a.id }); refresh(true); }));
       }
-      if (mode === 'accept') {
+      if (mode === 'accept' && a.id === 'lights' && runsLights(peer) && !lightsArea().old) {
+        sub = `${peer.name} runs the lights, so your looks go there. ${sub}`;
+      } else if (mode === 'accept') {
         side.push(el('span', 'set-row-sub', 'Send my copy'), toggle(peer.share && peer.share[a.id], `Send my copy of ${a.label} to ${peer.name}`, async (on) => { await call('PUT', `/peers/${peer.id}`, { area: a.id, share: true, on }); refresh(true); }));
       }
       if (mode === 'accept') side.push(el('span', 'set-row-sub', 'Accept'));
@@ -207,7 +213,8 @@
     return section('Workers', null, [], ...ws.map((w) => rows([
       peerHeader(w),
       ...areaRows(w, 'accept'),
-      row('Show what is live', `${w.name} sees the segment, screen, message and look that are live, and the room’s colour. It can’t change them.`, toggle(w.status, 'Show what is live', async (on) => { await call('PUT', `/peers/${w.id}`, { status: on }); refresh(true); })),
+      runsLights(w) ? row('Show what is live', `${w.name} runs the lights, so it sees the order of service and what is live. It can’t change them.`)
+      : row('Show what is live', `${w.name} sees the part, screen, message and look that are live, and the room’s colour. It can’t change them.`, toggle(w.status, 'Show what is live', async (on) => { await call('PUT', `/peers/${w.id}`, { status: on }); refresh(true); })),
     ])));
   }
 
@@ -231,23 +238,28 @@
       const nameOf = (id) => (ws.find((w) => w.id === id) || {}).name || 'a PC';
       const now = (a) => {
         if (!a.owner) return 'Runs on this PC.';
-        if (!a.connected) return `${nameOf(a.owner)} isn’t connected, so they run here for now.`;
-        const s = a.state;
-        if (!s) return `Runs on ${nameOf(a.owner)}.`;
-        const what = s.blackout ? 'Blackout' : s.look || 'No look yet';
-        return `${what}.`;
+        const what = window.KairoLightsLink.nowText(a.state);
+        if (!a.connected) return `${nameOf(a.owner)} isn’t answering. The lights hold their look. Pick This PC to take over.`;
+        if ((a.missed || []).length) return `${a.missed.map((m) => `${m.what} didn’t reach the lights: ${m.why}.`).join(' ')} Send it from Room → Lights.`;
+        return `Runs on ${nameOf(a.owner)}.${what} ${window.KairoLightsLink.leftText({ ...a, name: nameOf(a.owner) })}`.trim();
       };
       const pick = (a) => {
         const sel = el('select', 'setting-input link-runs');
         sel.setAttribute('aria-label', `${a.label} run on`);
         sel.append(new Option('This PC', ''), ...ws.map((w) => new Option(w.name, w.id)));
         sel.value = a.owner || '';
-        sel.addEventListener('change', async () => { await call('PUT', '/owner', { area: a.id, peer: sel.value || null }); refresh(true); });
+        sel.addEventListener('change', async () => {
+          const r = await call('PUT', '/owner', { area: a.id, peer: sel.value || null });
+          ownerNote = !r.ok ? (r.data.message || 'That didn’t work.')
+            : !r.data.looksGo ? '' : `${nameOf(sel.value)} gets your looks, the order of service and what is live.`;
+          refresh(true);
+        });
         return sel;
       };
       return section('Live areas', null, [],
-        hint('Give a part of the service to another PC. The order of service still leads: each segment’s cue goes to the PC that runs it. Pick This PC to take it back.'),
-        rows(list.map((a) => row(a.label, now(a), pick(a)))));
+        hint('Give a part of the service to another PC. The order of service still leads: each part’s cue goes to the PC that runs it. Your looks and what is live go with it. Pick This PC to take it back.'),
+        rows(list.map((a) => row(a.label, now(a), pick(a)))),
+        ownerNote ? hint(ownerNote) : null);
     }
     return null;
   }
@@ -261,7 +273,7 @@
     const swatch = (m) => { const s = el('span', 'set-row-sub', m && m.primary ? m.primary : 'None yet'); if (m && m.primary) { s.style.borderLeft = `14px solid ${m.primary}`; s.style.paddingLeft = '8px'; } return s; };
     const follow = row('Lights follow the room’s colour', 'This PC’s lights ease to the colour of what is on the director’s screen.',
       toggle(!!settings.moodLights, 'Lights follow the room’s colour', (on) => { settings.moodLights = on; saveSettingsPatch({ moodLights: on }); }));
-    return section('Live on the director', null, [], rows([item('Segment', l.segment), item('On screen', l.screen), item('Message', l.message), item('Lights', l.lights), row('Room colour', null, swatch(l.mood)), follow]));
+    return section('Live on the director', null, [], rows([item('Part', l.segment), item('On screen', l.screen), item('Message', l.message), item('Lights', l.lights), row('Room colour', null, swatch(l.mood)), follow]));
   }
 
   function render(force) {
@@ -274,7 +286,7 @@
     const key = JSON.stringify({ ...state, code: state.code && state.code.code, log: undefined });
     if (key === drawn && !force) return;
     drawn = key;
-    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), workers(), director(), liveAreas(), live()].filter(Boolean));
+    root.replaceChildren(...[thisPc(), codePanel(), joinPanel(), liveAreas(), workers(), director(), live()].filter(Boolean));
   }
 
   function open() {

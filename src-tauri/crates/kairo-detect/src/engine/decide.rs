@@ -482,8 +482,15 @@ impl Engine {
                     // Said earlier and held back for its book: from where it was said.
                     let said_at = self.screen.cited_heard.remove(&top).filter(|(at, _)| now.saturating_sub(*at) < 30_000).map_or_else(|| self.t.words.end(), |(_, w)| w);
                     self.screen.last_citation = Some((top, now, said_at));
-                } else if c.method != Method::Continuation {
-                    self.note_replaced_citation(top, now);
+                } else {
+                    if c.method != Method::Continuation {
+                        self.note_replaced_citation(top, now);
+                    }
+                    // A chapter and verse said (book from context, or said before) is a citation too: the next
+                    // verse called in the same breath waits for this one's reading (called.rs).
+                    if c.method == Method::ContextCitation && !c.returning {
+                        self.screen.last_citation = Some((top, now, self.t.words.end()));
+                    }
                 }
                 // "verse N" now means a verse of the passage on screen.
                 if c.method != Method::Direct && c.method != Method::DirectPartial {

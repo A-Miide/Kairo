@@ -60,7 +60,8 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #outputs-detail .out-card>.outputs-detail-header .outputs-detail-title{grid-column:2;grid-row:1;margin:0;font-size:14px}
 #outputs-detail .out-card>.outputs-detail-header .native-output-status{grid-column:2;grid-row:2;margin:0;font-size:11.5px;color:var(--text-3)}
 #outputs-detail .out-card>.outputs-detail-header .output-toggle{grid-column:3;grid-row:1/3;display:inline-flex;align-items:center;gap:10px}
-#outputs-detail .out-card>.outputs-detail-header .output-toggle::before{content:"Enable";font-size:12px;font-weight:600;color:var(--text)}
+#outputs-detail .out-card>.outputs-detail-header .output-toggle::before{content:"Off";font-size:12px;font-weight:600;color:var(--text-2)}
+#outputs-detail .out-card>.outputs-detail-header .output-toggle:has(input:checked)::before{content:"On";color:var(--text)}
 #outputs-detail .out-card>.out-preview{grid-column:2;grid-row:2/span 5;align-self:start;width:314px;display:flex;flex-direction:column;align-items:center;gap:6px}
 #outputs-detail .out-card .out-shot{position:relative;overflow:hidden;border-radius:6px;border:1px solid var(--border-md,var(--border));background:#000}
 #outputs-detail .out-card .out-shot-cap{font-size:11px;color:var(--text-3)}
@@ -74,9 +75,8 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #outputs-detail .out-card>.outputs-theme-row>.theme-pick{grid-column:1;grid-row:2;width:100%;height:38px;justify-content:flex-start}
 #outputs-detail .out-card>.outputs-theme-row>select,#outputs-detail .out-card>.outputs-theme-row>.cs-select-wrapper{grid-column:2;grid-row:2}
 #outputs-detail .out-card .out-fit-note{margin:0;font-size:11px}
-#outputs-detail .out-card>.display-output-del{grid-column:1/-1;justify-self:start}#outputs-detail .out-card:has(>.out-preview)>.outputs-theme-row{grid-column:1}#outputs-detail .out-card>.outputs-theme-row.theme-moved{grid-template-columns:minmax(0,1fr)}#outputs-detail .out-card>.outputs-theme-row.theme-moved::before{display:none}#outputs-detail .out-card>.outputs-theme-row.theme-moved>label,#outputs-detail .out-card>.outputs-theme-row.theme-moved>select,#outputs-detail .out-card>.outputs-theme-row.theme-moved>.cs-select-wrapper{grid-column:1}#outputs-detail .out-card .out-actions{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%}#outputs-detail .out-card .out-actions>.theme-pick,#outputs-detail .out-card .out-actions>.out-identify{width:auto;height:36px;min-width:0;box-sizing:border-box;padding:0 14px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border-md)!important;border-radius:var(--radius-sm);background:transparent!important;color:var(--text)!important;font-size:12px;font-weight:600}#outputs-detail .out-card .out-actions>.out-identify:hover{background:var(--bg-hover)!important}#outputs-detail .out-card .out-actions>.theme-pick{border-color:rgba(139,92,246,.35)!important;background:rgba(139,92,246,.08)!important;color:var(--purple)!important}#outputs-detail .out-card .out-actions>.theme-pick:hover{border-color:var(--purple)!important;background:rgba(139,92,246,.16)!important}
+#outputs-detail .out-card>.display-output-del{grid-column:1/-1;justify-self:start}#outputs-detail .out-card:has(>.out-preview)>.outputs-theme-row{grid-column:1}#outputs-detail .out-card>.outputs-theme-row.theme-moved{grid-template-columns:minmax(0,1fr)}#outputs-detail .out-card>.outputs-theme-row.theme-moved::before{display:none}#outputs-detail .out-card>.outputs-theme-row.theme-moved>label,#outputs-detail .out-card>.outputs-theme-row.theme-moved>select,#outputs-detail .out-card>.outputs-theme-row.theme-moved>.cs-select-wrapper{grid-column:1}#outputs-detail .out-card .out-actions{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%}#outputs-detail .out-card .out-actions>.theme-pick,#outputs-detail .out-card .out-actions>.out-identify{width:auto;height:36px;min-width:0;box-sizing:border-box;padding:0 14px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border-md)!important;border-radius:var(--radius-sm);background:transparent!important;color:var(--text)!important;font-size:12px;font-weight:600}#outputs-detail .out-card .out-actions>.out-identify:hover,#outputs-detail .out-card .out-actions>.theme-pick:hover{background:var(--bg-hover)!important}
 #outputs-detail{container-type:inline-size}@container (max-width:560px){#outputs-detail .out-card:has(>.out-preview){grid-template-columns:minmax(0,1fr)}#outputs-detail .out-card>.out-preview{grid-column:1;grid-row:auto;justify-self:center}}
-#settings-modal .modal-footer{display:none!important}
 /* Sound output: two parts, divided, not boxed */
 #settings-modal #audio-out-host{display:flex;flex-direction:column;gap:22px}
 .so-sub+.so-sub{border-top:1px solid var(--border-md);padding-top:18px}
@@ -112,7 +112,7 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-level-meter{grid-column:1;grid-row:2;width:100%;min-width:0;flex:none}
 #settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-level-db{grid-column:2;grid-row:2}
 #settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-level-status{grid-column:3;grid-row:2}
-#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row)>.input-missing,#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-missing{grid-column:1/-1}
+#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row)>.input-missing,#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-missing,#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-problem{grid-column:1/-1}
 @container (max-width:560px){#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row){grid-template-columns:1fr}#settings-modal .settings-pane .setting-group.setting-group:has(.au-input-row) .input-level{grid-column:1;grid-row:auto}}
 
 /* Bible "On screen": tiles with the control next to its label, two to a row */
@@ -140,7 +140,6 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #settings-modal .settings-pane[data-pane="language"] .lang-chain{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
 #settings-modal .settings-pane[data-pane="language"] .lang-chain>.settings-section{margin:0}
 @container (max-width:680px){#settings-modal .settings-pane[data-pane="language"] .lang-chain{grid-template-columns:1fr}}
-.lang-sources summary{font-size:12px;color:var(--text-3,#8f8f97);cursor:pointer}
 #settings-modal .settings-pane[data-pane="language"] .lang-chain>.settings-section:nth-child(-n+2){grid-column:1/-1}
 
 /* Streaming: one grid per card, label above each field, two to a row, one gap everywhere */
@@ -153,15 +152,6 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #settings-modal #streaming-panel .st-row .setting-input,#settings-modal #streaming-panel .st-row .cs-select-wrapper{max-width:none;width:100%}
 #settings-modal #streaming-panel .st-row.st-row-toggle{flex-direction:row;align-items:center;justify-content:space-between;border:1px solid var(--border-md)!important;border-radius:10px;padding:12px 14px!important}
 @container (max-width:620px){#settings-modal #streaming-panel .st-card-body{grid-template-columns:1fr}#settings-modal #streaming-panel .st-card-body>.st-row{grid-column:1/-1}}
-/* Outputs list: wide enough to read, name and kind always visible, no inner scrolling */
-#settings-modal .outputs-master-detail{grid-template-columns:260px minmax(0,1fr);gap:24px}
-#settings-modal .outputs-list{border:0;padding:0;gap:4px;max-height:none;overflow:visible}
-#settings-modal .outputs-list-item{padding:10px 12px;min-height:0;gap:10px;border-radius:10px;border:1px solid transparent}
-#settings-modal .outputs-list-item:hover{border-color:var(--border-md)}
-#settings-modal .outputs-list-item.active{border-color:var(--brand)}
-#settings-modal .outputs-list-item-name{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
-#settings-modal .outputs-list-item-type{font-size:10px;letter-spacing:.5px}
-@container (max-width:700px){#settings-modal .outputs-master-detail{grid-template-columns:1fr}}
 /* Streaming sound: input | mute icon | level | dB | quality on one line */
 #settings-modal #streaming-panel .st-card-body:has(.mx-ch){grid-template-columns:minmax(0,1fr) auto minmax(0,1.2fr) auto minmax(0,1fr);align-items:end;gap:12px 14px}
 #settings-modal #streaming-panel .st-card-body:has(.mx-ch)>div:not(.st-row):not(.st-colhead),#settings-modal #streaming-panel .mx-ch,#settings-modal #streaming-panel .mx-top,#settings-modal #streaming-panel .mx-bottom{display:contents}
@@ -207,20 +197,19 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 /* MIDI: its own page, the two features side by side */
 #settings-modal .settings-pane[data-pane="midi"].active .midi-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
 #settings-modal .settings-pane[data-pane="midi"] .midi-cols>.settings-section{margin:0!important;min-width:0}
+/* A cue is one long row (name to Remove): with any there, MIDI out takes the whole width. */
+#settings-modal .settings-pane[data-pane="midi"] .midi-cols>#midi-out-section:has(.midi-cue){grid-column:1/-1}
 @container (max-width:760px){#settings-modal .settings-pane[data-pane="midi"].active .midi-cols{grid-template-columns:1fr}}
 /* Help: collapsed topics in two even columns; an opened topic takes the full width to read */
 #settings-modal .settings-pane[data-pane="help"] .help-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;align-items:start}
 #settings-modal .settings-pane[data-pane="help"] .help-group[open]{grid-column:1/-1}
 @container (max-width:620px){#settings-modal .settings-pane[data-pane="help"] .help-groups{grid-template-columns:1fr}}
-/* Outputs: the list runs across the top, the selected output gets the full width underneath */
-#settings-modal .outputs-master-detail{grid-template-columns:minmax(0,1fr)!important;gap:18px!important}
-#settings-modal .outputs-list{flex-direction:row;flex-wrap:wrap;gap:8px}
-#settings-modal .outputs-list-item{flex:0 1 230px;min-width:190px}
-#settings-modal .settings-section .outputs-detail-col{padding:18px 0 0!important;border-left:0!important;border-top:1px solid var(--border-md)!important;min-height:0}
 
 /* Guided tours */
-.kt-shade{position:fixed;inset:0;z-index:2147483000;background:transparent;display:none}
-.kt-ring{position:fixed;z-index:2147483001;display:none;border-radius:12px;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.62);pointer-events:none;transition:left .2s,top .2s,width .2s,height .2s}
+/* The control to use in a walkthrough (kairo_tours.js) is ringed, with a soft glow outside; nothing covers or dims it. */
+.kt-ring{position:fixed;z-index:2147483001;display:none;pointer-events:none;border:2px solid var(--brand);border-radius:10px;box-shadow:0 0 0 5px color-mix(in srgb,var(--brand) 22%,transparent);animation:kt-mark 1.4s ease-in-out infinite;transition:left .2s,top .2s,width .2s,height .2s}
+@keyframes kt-mark{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--brand) 8%,transparent)}}
+@media (prefers-reduced-motion:reduce){.kt-ring{animation:none;transition:none}}
 .kt-card{position:fixed;z-index:2147483002;display:none;width:340px;max-width:calc(100vw - 24px);background:#1b1b1f;border:1px solid var(--border-md);border-radius:14px;padding:16px 18px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 .kt-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .kt-tour{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--brand)}
@@ -237,15 +226,7 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 .help-tour-btn:hover{background:var(--brand-dim,rgba(232,85,45,.12))}
 
 
-/* Outputs: the old tile row and second section give way */
-#settings-modal .outputs-list-col{display:none!important}
-#settings-modal .settings-pane .outputs-master-detail{display:block!important}
 #settings-modal .outputs-shell-header{align-items:center}
-#settings-modal .outputs-shell-header .oc-compare{margin-left:auto;margin-right:8px}
-#settings-modal .oc-wrap{display:none}
-#settings-modal .oc-comparing .oc-wrap{display:block}
-#settings-modal .oc-comparing .outputs-master-detail{display:none!important}
-#settings-modal #output-control-matrix .oc-view-switch{display:none!important}
 #settings-modal .out-card>.oc-card{grid-column:1/-1!important;border:0;background:transparent;padding:14px 0 0;border-top:1px solid var(--border-md,var(--border));gap:10px}
 #settings-modal .out-card>.oc-card .oc-card-name,#settings-modal .out-card>.oc-card .oc-card-type,#settings-modal .out-card>.oc-card .oc-summary{display:none}
 #settings-modal .out-card>.oc-card .oc-card-head{flex-direction:column;align-items:flex-start;gap:8px}#settings-modal .out-card>.oc-card .oc-card-head .oc-copy{margin-left:0;font-size:inherit}#settings-modal .out-card>.oc-card .oc-card-head select,#settings-modal .out-card>.oc-card .oc-card-head .cs-select-wrapper{width:100%;max-width:260px}
@@ -271,10 +252,21 @@ kbd{font:600 10px var(--font);border:1px solid var(--border-md);border-radius:4p
 #outputs-detail .out-card>.outputs-theme-row>.theme-pick .theme-pick-chosen{margin-left:auto}
 #outputs-detail .out-card>.outputs-detail-header{border-bottom:0!important;padding-bottom:0!important}
 #settings-modal .out-card>.oc-card{border-top:0!important;padding-top:2px!important}
-/* The Enable switch sits at the far right of the card, over the picture's column too. */
+/* The On switch sits at the far right of the card, over the picture's column too. */
 #outputs-detail .out-card>.outputs-detail-header{grid-column:1/-1!important}
 @media (min-width:1000px){#outputs-detail .out-card:has(>.out-preview){grid-template-columns:repeat(2,minmax(0,1fr)) 314px}#outputs-detail .out-card:has(>.out-preview)>*{grid-column:auto}#outputs-detail .out-card:has(>.out-preview)>.out-preview+.setting-group{grid-column:1/3}#outputs-detail .out-card:has(>.out-preview)>.oc-card,#outputs-detail .out-card:has(>.out-preview)>.display-output-del{grid-column:1/3!important}#outputs-detail .out-card:has(>.out-preview)>.outputs-detail-header{grid-column:1/-1!important}#outputs-detail .out-card:has(>.out-preview)>.out-preview{grid-column:3;grid-row:2/span 3}}
 #outputs-detail .out-card>.outputs-theme-row.theme-moved{display:flex!important;flex-direction:column;align-items:stretch;align-self:start;gap:6px}
 #outputs-detail .out-card>.outputs-theme-row.theme-moved:not(:has(label,select,.cs-select-wrapper)){display:none!important}
 @container (min-width:760px){#outputs-detail .out-card:has(>.out-preview)>.setting-group:has(input[type=number]){grid-column:auto}}
 @container (min-width:760px){#outputs-detail .out-card:has(>.out-preview)>.outputs-obs-link,#outputs-detail .out-card:has(>.out-preview)>.outputs-obs-words{grid-column:1/3}}
+/* A note about the output runs across its fields, beside the picture. */
+#outputs-detail .out-card:has(>.out-preview)>.outputs-detail-notice{grid-column:1/-2;margin:0}
+/* A setting that saved: a small green "Saved" beside it for a moment; red when it could not be saved. */
+.set-saved{position:fixed;z-index:5;pointer-events:none;font-size:var(--fs-xs);font-weight:600;color:var(--green);white-space:nowrap}
+.set-saved.is-bad{color:var(--red)}
+.set-saved[hidden]{display:none}
+/* A shared setting shown where it is only read, with the link to its home. */
+.set-home{margin:0;font-size:var(--fs-sm);color:var(--text-2)}
+.set-home .lang-link{font-weight:600;text-decoration:none}
+/* Third-party notices (Settings → About): one short paragraph each. */
+#software-credits .setting-hint{margin:0 0 8px}

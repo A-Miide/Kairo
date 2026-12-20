@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { slideForLine, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, KEEPALIVE_MAX_BYTES } = require('./service_logic.js');
+const { scriptureItem, scriptureTitle, oneDefault, slideForLine, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, showHiddenPlaylists, removeSlide, takeItems, slideSeconds, nextTimedSlide, isTimedDeck, KEEPALIVE_MAX_BYTES } = require('./service_logic.js');
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -140,4 +140,198 @@ test('driven through a hymn line by line, the follower and the slide mapping kee
   console.log(`screen held the line sung ${right}/${total}, moves ${moves} for ${slides.length} slides`);
   assert.ok(right / total >= 0.85, `the screen held the line sung ${right} of ${total} times`);
   assert.ok(moves >= slides.length - 2, `moved ${moves} times for ${slides.length} slides`);
+});
+
+test('4.9.1 Doxology decks become an ordinary playlist, keeping their titles on screen', () => {
+  const service = { id: 'p1', name: 'Sunday', items: [{ id: 's', type: 'slides' }] };
+  const hidden = { id: 'p2', name: 'Doxology', hidden: true, pinnedId: 'd', items: [{ id: 'd', type: 'slides', title: 'Praise God' }] };
+  const moved = showHiddenPlaylists([service, hidden]);
+  assert.equal(moved.changed, true);
+  assert.deepEqual(moved.playlists, [service, { id: 'p2', name: 'Doxology', items: [{ id: 'd', type: 'slides', title: 'Praise God', titleHeader: true }] }]);
+  assert.equal(showHiddenPlaylists(moved.playlists).changed, false, 'a second start changes nothing');
+});
+
+test('an empty Doxology section leaves no playlist behind', () => {
+  const moved = showHiddenPlaylists([{ id: 'p1', items: [] }, { id: 'p2', name: 'Doxology', hidden: true, items: [] }]);
+  assert.deepEqual(moved.playlists.map((p) => p.id), ['p1']);
+  assert.equal(moved.changed, true);
+});
+
+test('deleted slides can be put back where they were', () => {
+  const blocks = [{ text: 'a' }, { text: 'b' }, { text: 'c' }];
+  const undo = [removeSlide('slides', blocks, 2), removeSlide('slides', blocks, 0)];
+  assert.deepEqual(blocks.map((b) => b.text), ['b']);
+  [...undo].reverse().forEach((u) => u(blocks));
+  assert.deepEqual(blocks.map((b) => b.text), ['a', 'b', 'c']);
+});
+
+test('a deleted song slide comes back, but never over a verse typed into since', () => {
+  const song = () => [{ lines: ['one', 'two', 'three', 'four'] }, { lines: ['chorus'] }];
+  const noBreaks = () => {};
+  const half = { blockIndex: 0, lineStart: 2, lineEnd: 4 };
+  let blocks = song();
+  let undo = removeSlide('song', blocks, 1, half, noBreaks);
+  assert.deepEqual(blocks[0].lines, ['one', 'two']);
+  undo(blocks);
+  assert.deepEqual(blocks, song());
+  undo = removeSlide('song', blocks, 1, half, noBreaks);
+  blocks[0].lines[0] = 'typed since';
+  undo(blocks);
+  assert.deepEqual(blocks[0].lines, ['typed since', 'two']);
+  blocks = song();
+  undo = removeSlide('song', blocks, 2, { blockIndex: 1, lineStart: 0, lineEnd: 1 }, noBreaks);
+  assert.equal(blocks.length, 1);
+  undo(blocks);
+  assert.deepEqual(blocks, song());
+});
+
+test('a removed playlist item goes back where it was, once', () => {
+  const lists = [{ id: 'a', items: [{ id: '1' }, { id: '2' }, { id: '3' }] }, { id: 'b', items: [{ id: '4' }] }];
+  const undo = takeItems(lists, (p, i) => i.id === '2' || i.id === '4');
+  assert.deepStrictEqual(lists.map((p) => p.items.map((i) => i.id)), [['1', '3'], []]);
+  undo(lists);
+  undo(lists);
+  assert.deepStrictEqual(lists.map((p) => p.items.map((i) => i.id)), [['1', '2', '3'], ['4']]);
+  assert.strictEqual(takeItems(lists, () => false), null);
+});
+
+test('a slide\'s own time wins over the deck\'s, and 0 makes it wait', () => {
+  const item = { type: 'slides', advanceSec: 10, blocks: [{}, { sec: 30 }, { sec: 0 }] };
+  assert.deepEqual([0, 1, 2].map(i => slideSeconds(item, {}, i)), [10, 30, 0]);
+  assert.equal(slideSeconds({ type: 'slides', blocks: [{}] }, {}, 0), 0);
+  // A song's slides are chunks of a stanza: the time belongs to the stanza.
+  assert.equal(slideSeconds({ type: 'song', blocks: [{}, { sec: 5 }] }, { blockIndex: 1 }, 3), 5);
+});
+
+test('a timed deck moves on, stops at the end, and loops only when asked', () => {
+  assert.equal(nextTimedSlide(3, 0, false), 1);
+  assert.equal(nextTimedSlide(3, 2, false), null);
+  assert.equal(nextTimedSlide(3, 2, true), 0);
+  assert.equal(nextTimedSlide(1, 0, true), null);
+  assert.equal(isTimedDeck({ blocks: [{}, { sec: 5 }] }), true);
+  assert.equal(isTimedDeck({ advanceSec: 0, blocks: [{ sec: 0 }] }), false);
+});
+
+const { playlistMenuPlan, exportableItems, exportNames, copyPlaylist } = require('./service_logic.js');
+const ids = (plan) => plan.map(g => g.map(m => m.id));
+const clean = (t) => String(t || '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+
+test('a playlist menu offers rename, duplicate and delete, then the exports, then the downloads', () => {
+  const p = { items: [{ type: 'slides', title: 'A' }] };
+  assert.deepEqual(ids(playlistMenuPlan(p)), [['rename', 'duplicate', 'delete'], ['export'], ['notes', 'transcript', 'verses']]);
+  const exp = playlistMenuPlan(p)[1][0];
+  assert.deepEqual(exp.submenu.map(m => m.id), ['export:pptx', 'export:pro', 'export:kairo']);
+  assert.equal(exp.disabled, false);
+  assert.equal(playlistMenuPlan(p)[0][2].danger, true);
+});
+
+test('Default can only be exported, and a playlist with nothing to export disables Export', () => {
+  assert.deepEqual(ids(playlistMenuPlan({ isDefault: true, items: [] })), [['export'], ['notes', 'transcript', 'verses']]);
+  assert.equal(playlistMenuPlan({ items: [{ type: 'timer' }] })[1][0].disabled, true);
+  assert.deepEqual(exportableItems({ items: [{ type: 'timer' }, { type: 'song' }, { type: 'image' }] }).map(i => i.type), ['song', 'image']);
+});
+
+test('each exported item gets its own file name, numbered when two share one', () => {
+  const names = exportNames([{ title: 'Welcome' }, { title: 'welcome' }, { title: 'A/B' }, { title: '' }], clean).map(n => n.name);
+  assert.deepEqual(names, ['Welcome', 'welcome 2', 'A B', 'Kairo slides']);
+});
+
+test('a copied playlist has its own ids and no link to the Default copy', () => {
+  let n = 0;
+  const uid = (p) => `${p}-new-${++n}`;
+  const p = { id: 'pl-1', name: 'Sunday', items: [{ id: 'song-a', type: 'song', libraryId: 'L1', title: 'X' }] };
+  const c = copyPlaylist(p, uid, 'Sunday copy');
+  assert.equal(c.name, 'Sunday copy');
+  assert.notEqual(c.id, p.id);
+  assert.notEqual(c.items[0].id, 'song-a');
+  assert.equal(c.items[0].libraryId, undefined);
+  assert.equal(p.items[0].libraryId, 'L1');
+});
+
+test('two Default playlists become one: the fuller one stays and takes the other one’s items', () => {
+  const pls = [
+    { id: 'new', name: 'Default', isDefault: true, items: [{ id: 'x' }] },
+    { id: 'old', name: 'Default', isDefault: true, items: [{ id: 'a' }, { id: 'b' }] },
+    { id: 'sun', name: 'Sunday', items: [] },
+  ];
+  assert.equal(oneDefault(pls), 'old');
+  assert.deepEqual(pls.map(p => p.id), ['old', 'sun']);
+  assert.deepEqual(pls[0].items.map(i => i.id), ['a', 'b', 'x']);
+  assert.equal(oneDefault(pls), null);
+});
+
+test('the add dialog asks for the playlist (or folder) first, then the title, then the theme', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
+  const dialog = html.slice(html.indexOf('id="add-confirm-modal"'));
+  const at = (id) => dialog.indexOf(`id="${id}"`);
+  const order = ['ac-playlist-group', 'ac-folder-group', 'ac-scripture-group', 'ac-title', 'ac-theme', 'ac-author', 'ac-words'].map(at);
+  assert.ok(order.every((n) => n > 0));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
+test('a found run of verses is one deck with a slide for each verse, each keeping its reference', () => {
+  const uid = (t) => `${t}-1`;
+  const verses = [
+    { reference: 'John 3:16', text: 'For God so loved', book: 'John', chapter: 3, verse: 16 },
+    { reference: 'John 3:17', text: 'For God sent not', book: 'John', chapter: 3, verse: 17 },
+  ];
+  assert.deepEqual(scriptureItem(verses, uid, 'warm-scripture'), {
+    id: 'slides-1', type: 'slides', title: 'John 3:16–17', themeId: 'warm-scripture',
+    blocks: [
+      { label: 'John 3:16', text: 'For God so loved', ref: 'John 3:16', book: 'John', chapter: 3, verse: 16 },
+      { label: 'John 3:17', text: 'For God sent not', ref: 'John 3:17', book: 'John', chapter: 3, verse: 17 },
+    ],
+  });
+  assert.equal(scriptureItem(verses, uid, null, 'Sunday reading').title, 'Sunday reading');
+  assert.equal(scriptureItem([], uid), null);
+});
+
+test('one found verse stays the scripture item the assistant adds', () => {
+  const item = scriptureItem([{ reference: 'John 3:16', text: 'For God so loved', book: 'John', chapter: 3, verse: 16 }], (t) => `${t}-1`, 'warm-scripture');
+  assert.deepEqual(item, { id: 'scr-1', type: 'scripture', title: 'John 3:16', ref: 'John 3:16', text: 'For God so loved', book: 'John', chapter: 3, verse: 16, themeId: 'warm-scripture' });
+});
+
+test('the title of a run of verses names the range', () => {
+  const v = (book, chapter, verse) => ({ reference: `${book} ${chapter}:${verse}`, book, chapter, verse });
+  assert.equal(scriptureTitle([]), '');
+  assert.equal(scriptureTitle([v('John', 3, 16)]), 'John 3:16');
+  assert.equal(scriptureTitle([v('John', 3, 16), v('John', 3, 17), v('John', 3, 18)]), 'John 3:16–18');
+  assert.equal(scriptureTitle([v('John', 3, 36), v('John', 4, 1), v('John', 4, 2)]), 'John 3:36–4:2');
+});
+
+test('a picture slide becomes an image layer on black that the slide editor can edit, once', () => {
+  const { pictureSlideLayers } = require('./service_logic.js');
+  const block = { label: 'Slide 1', image: 'data:image/png;base64,AAAA', imageFileName: 'Banner.png' };
+  assert.equal(pictureSlideLayers(block, 'cover', 1920, 1080), true);
+  assert.deepEqual(block.layers.map((l) => l.type), ['background', 'image']);
+  const pic = block.layers[1];
+  assert.equal(pic.src, block.image);
+  assert.equal(pic.fit, 'cover');
+  assert.equal(pic.name, 'Banner');
+  assert.deepEqual(pic.pos, { x: 0, y: 0, w: 1920, h: 1080 });
+  assert.equal(block.pictureLayers, true);
+  assert.equal(block.image, 'data:image/png;base64,AAAA');   // the follower and Replace still read it
+  assert.equal(pictureSlideLayers(block, 'fill', 1920, 1080), false);   // already layers: left as the operator edited it
+  assert.equal(block.layers[1].fit, 'cover');
+  assert.equal(pictureSlideLayers({ text: 'words' }, 'contain', 1920, 1080), false);
+});
+
+test('a picture dropped on a deck is a slide of the deck with the picture added to it', () => {
+  const { newPictureSlide } = require('./service_logic.js');
+  const b = newPictureSlide(3, 'data:image/jpeg;base64,AAAA', '11.PNG', 1080, 1350, 1920, 1080);
+  assert.equal(b.label, 'Slide 3');
+  assert.equal(b.text, '');
+  assert.equal(b.image, undefined);
+  assert.equal(b.imageFileName, '11.PNG');   // said aloud, the file's name brings it up
+  const [pic] = b.style.__customLayers;
+  assert.equal(pic.type, 'image');
+  assert.equal(pic.name, '11');
+  assert.deepEqual(pic.pos, { x: 528, y: 0, w: 864, h: 1080 });   // its own shape, in the middle
+  assert.equal(newPictureSlide(1, 's', 'a', 400, 300, 1920, 1080).style.__customLayers[0].pos.w, 400);   // never blown up
+});
+test('in a deck whose slides carry their own design, the picture lies on that background', () => {
+  const { newPictureSlide } = require('./service_logic.js');
+  const b = newPictureSlide(2, 's', 'a.png', 400, 300, 1920, 1080, { layers: [{ id: 'bg', type: 'background' }], canvasSize: { w: 1920, h: 1080 } });
+  assert.deepEqual(b.layers.map(l => l.type), ['background', 'image']);
+  assert.equal(b.style, undefined);
 });

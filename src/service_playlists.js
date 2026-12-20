@@ -119,6 +119,7 @@ async function mergePlaylistsFromDisk() {
   // What the disk holds is known now: something the page removes later isn't brought back.
   playlistKeys(disk.playlists).forEach(k => knownPlaylistKeys.add(k));
   if (!added) return;
+  if (ensureDefaultPlaylist()) putWanted = true;
   try { localStorage.setItem(PLAYLISTS_KEY, localCopy()); } catch {}
   if (!playlists.some(p => p.id === activePlaylistId)) activePlaylistId = playlists[0]?.id || null;
   service = playlists.find(p => p.id === activePlaylistId) || null;
@@ -218,6 +219,7 @@ async function syncPlaylistsFromDisk(attempt = 0) {
     storedKnownKeys = null;
     knownPlaylistKeys = playlistKeys(playlists);
     if (usable) playlistKeys(disk.playlists).forEach(k => knownPlaylistKeys.add(k));
+    if (added && ensureDefaultPlaylist()) diskPending = true;
     if (added) { markSlidesDirty(); syncFollowerToPlaylists(); renderPlaylistSwitcher(); renderSidebar(); renderStack(); }
     if (diskPending || !usable || added) { diskPending = false; playlistsSavedAt = Date.now(); saveToDisk(); }
     else diskSeq = editSeq;
@@ -227,17 +229,18 @@ async function syncPlaylistsFromDisk(attempt = 0) {
   diskSeq = editSeq;
   storedKnownKeys = null;
   knownPlaylistKeys = playlistKeys(disk.playlists);
-  playlists = disk.playlists;
+  const moved = window.KairoServiceLogic.showHiddenPlaylists(disk.playlists);
+  playlists = moved.playlists;
   playlistsSavedAt = disk.savedAt || 0;
   activePlaylistId = disk.activePlaylistId && playlists.some(p => p.id === disk.activePlaylistId)
     ? disk.activePlaylistId : (playlists[0]?.id || null);
   service = playlists.find(p => p.id === activePlaylistId) || null;
-  ensureDefaultPlaylist();
+  if (ensureDefaultPlaylist()) saveAll();
   markSlidesDirty();
   syncFollowerToPlaylists();
   renderSidebar(); renderStack();
   // Saved by an earlier Kairo with its pictures inline: they move to disk now (picturesToDisk).
-  if (text.includes('"data:image/')) saveToDisk();
+  if (moved.changed || text.includes('"data:image/')) saveToDisk();
 }
 
 // An assistant added to the saved playlists (hub 'playlists-changed', by: 'assistant'). Before the
@@ -299,6 +302,19 @@ function createPlaylist(name) {
   playlists.push(p);
   saveAll();
   return p;
+}
+
+// A copy right after the original, named "… copy" (then "… copy 2"); Default can't be copied.
+function duplicatePlaylist(id) {
+  const p = playlists.find(x => x.id === id);
+  if (!p || p.isDefault) return null;
+  let name = `${p.name} copy`;
+  for (let n = 2; playlists.some(x => x.name === name); n++) name = `${p.name} copy ${n}`;
+  const copy = window.KairoServiceLogic.copyPlaylist(p, uid, name);
+  playlists.splice(playlists.indexOf(p) + 1, 0, copy);
+  saveAll();
+  renderPlaylistsBlock();
+  return copy;
 }
 
 function renamePlaylist(id, name) {

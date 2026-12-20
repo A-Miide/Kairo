@@ -3,7 +3,7 @@
 // together, pages of 50, and bulk Add to / Dismiss. Import first asks what each file comes in as
 // (slides, a song, media, audio) and where that goes (a playlist, a song category, the Media Bin or
 // a linked folder), one row per kind of file, and remembers the answer per kind.
-// Opened from the count on the Settings button, the Import hub and Settings → Integrations.
+// Opened from the status dot's list, the Import hub and Settings → Integrations.
 // Nothing is marked imported until it is in: an import step closed without adding leaves it new.
 'use strict';
 (function () {
@@ -579,16 +579,15 @@
   // ── The count and the ways in ──
   // New files Kairo can bring in: files it can't read don't count.
   let newCount = 0;
+  // The count is a quiet row in the status dot's list (problems.js), shown again only when it changes,
+  // so dismissing it isn't undone by the next refresh.
   function setCount(n) {
+    const was = newCount;
     newCount = Math.max(0, Number(n) || 0);
-    const badge = $('settings-count');
-    if (!badge) return;
-    badge.hidden = newCount === 0;
-    badge.textContent = newCount > 99 ? '99+' : String(newCount);
-    badge.title = `${newCount} new in the shared folder`;
-    badge.setAttribute('aria-label', `${newCount} new in the shared folder. Open Received`);
+    if (newCount === was) return;
+    if (!newCount) { window.kairoProblemCleared?.('received'); return; }
+    window.kairoNote?.(`${newCount} new ${newCount === 1 ? 'file' : 'files'} in the shared folder.`, 'received', [{ label: 'Open Received', run: open }]);
   }
-  $('settings-count')?.addEventListener('click', (e) => { e.stopPropagation(); open(); });
 
   function syncEntryPoints(l) {
     const row = $('imp-received-row');

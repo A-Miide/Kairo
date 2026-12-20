@@ -156,7 +156,7 @@ let _kairoAuthDone;
 window.kairoAuthReady = new Promise(r => { _kairoAuthDone = r; });
 async function loadAuthToken(attempts = 5, delayMs = 200) {
   if (KAIRO_VIEW) { _kairoAuthDone(); return; }   // it has its view key, and no token to wait for
-  try { await _loadAuthToken(attempts, delayMs); } finally { _kairoLogFlush(); _kairoAuthDone(); }
+  try { await _loadAuthToken(attempts, delayMs); } finally { window.kairoAuthSettled = true; _kairoLogFlush(); _kairoAuthDone(); }
 }
 async function _loadAuthToken(attempts, delayMs) {
   if (window.parent !== window) {
@@ -164,6 +164,7 @@ async function _loadAuthToken(attempts, delayMs) {
       try {
         const t = window.parent.kairoAuthToken?.();
         if (typeof t === 'string' && t) { AUTH_TOKEN = t; return; }
+        if (window.parent.kairoAuthSettled) return;   // the window has finished asking and has none (a plain browser): nothing to wait for
       } catch { break; }   // not same-origin — fall through to the bridge
       await new Promise(r => setTimeout(r, delayMs * (i + 1)));
     }
@@ -281,6 +282,18 @@ function loadGoogleFont(family) {
 
 
 
+// The data URL a picture is kept as. A see-through one (a logo) stays PNG. An opaque PNG becomes JPEG when that is
+// under half the size (a photo saved as PNG is about ten times bigger, and every save carries it); flat artwork and
+// screenshots, which PNG already holds well, stay as sharp as they were.
+function encodePicture(canvas, type) {
+  if (!/png|webp|gif|svg/i.test(type || '')) return canvas.toDataURL('image/jpeg', 0.86);
+  const png = canvas.toDataURL('image/png');
+  const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  for (let i = 3; i < px.length; i += 4) if (px[i] < 255) return png;
+  const jpg = canvas.toDataURL('image/jpeg', 0.92);
+  return jpg.length < png.length / 2 ? jpg : png;
+}
+
 // A layer as one slide shows it: a slide's own change to a layer (its fill, its eye) counts over the design's. A timer
 // keeps "canvas off" this way, so reading the design alone missed it (owner, 29 Nov 2026).
 function layerAsShown(layer, styleByLayerId) {
@@ -306,6 +319,12 @@ function lookHasNoBackdrop(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 19
   // A clear canvas paints no full-screen Background shape either (display.html buildLayerDOM).
   const clear = lookCanvasClear(look, styleByLayerId);
   return !layers.some(l => l.visible && isFullScreenFill(l, W, H) && (l.opacity == null || l.opacity > 0) && !(clear && l.pos));
+}
+// A design whose own background hides what is under it: full screen and solid to the eye.
+function lookCoversScreen(look, styleByLayerId, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
+  const clear = lookCanvasClear(look, styleByLayerId);
+  return ((look && look.layers) || []).map(l => layerAsShown(l, styleByLayerId))
+    .some(l => l.visible && isFullScreenFill(l, W, H) && (l.opacity == null || l.opacity >= 95) && !(clear && l.pos));
 }
 function isFullScreenFill(layer, W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080) {
   return layer.type === 'background' && !!layer.fill && layer.fill !== 'none' && layer.fill !== 'transparent'

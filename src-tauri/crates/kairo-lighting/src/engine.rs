@@ -16,6 +16,53 @@ const BLINK_HZ: f32 = 2.0;
 const FOLLOW_EASE: f32 = 1.5;
 const FOLLOW_IN: f32 = 1.0;
 
+/// A colour lights follow: where it is going, the eased colour they are at, and how far they have moved from
+/// their look to it (0.0 to 1.0).
+#[derive(Clone, Copy, Default)]
+struct Followed {
+    to: Option<[f32; 3]>,
+    now: [f32; 3],
+    mix: f32,
+}
+
+impl Followed {
+    fn set(&mut self, color: [u8; 3]) {
+        let c = color.map(f32::from);
+        if self.mix < 0.002 { self.now = c; }
+        self.to = Some(c);
+    }
+
+    fn hex(&self) -> Option<String> {
+        if self.mix < 0.002 { return None; }
+        let [r, g, b] = self.now.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        Some(format!("#{r:02x}{g:02x}{b:02x}"))
+    }
+
+    /// Eases the colour and its weight on by `dt`. True while either is still moving.
+    fn ease(&mut self, wanted: bool, dt: f32) -> bool {
+        let want = if wanted && self.to.is_some() { 1.0 } else { 0.0 };
+        let mut moving = false;
+        if (want - self.mix).abs() > 0.002 {
+            self.mix += (want - self.mix) * (1.0 - (-dt / FOLLOW_IN).exp());
+            moving = true;
+        } else {
+            self.mix = want;
+        }
+        if let Some(to) = self.to {
+            let a = 1.0 - (-dt / FOLLOW_EASE).exp();
+            for (now, to) in self.now.iter_mut().zip(to) {
+                if (to - *now).abs() > 0.4 {
+                    *now += (to - *now) * a;
+                    moving = true;
+                } else {
+                    *now = to;
+                }
+            }
+        }
+        moving
+    }
+}
+
 pub struct Engine {
     cfg: Config,
     now: BTreeMap<u16, Universe>,
@@ -47,18 +94,16 @@ pub struct Engine {
     /// with none is at 1.0. A look's gain applies while that look is the one up.
     light_gain: BTreeMap<String, f32>,
     scene_gain: BTreeMap<String, f32>,
-    /// Follow the screen: the colour on the output (`follow_to`), the eased colour the lights are at
-    /// (`follow_now`) and how far the followed lights have moved from their look to it (`follow_mix`, 0.0 to 1.0).
-    follow_to: Option<[f32; 3]>,
-    follow_now: [f32; 3],
-    follow_mix: f32,
+    /// The colours lights can take in place of their look's: the screen's, the mood's main and its second
+    /// (`Follow::lists` says which groups take which).
+    followed: [Followed; 3],
     /// Each light in the live look: its level and the spot a head points at.
     live: BTreeMap<String, (u8, Option<[f32; 2]>)>,
 }
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new(), follow_to: None, follow_now: [0.0; 3], follow_mix: 0.0, live: BTreeMap::new() }
+        Engine { cfg: Config::default(), now: BTreeMap::new(), from: BTreeMap::new(), to: BTreeMap::new(), alt: BTreeMap::new(), effect: Default::default(), owner: BTreeMap::new(), lights: Vec::new(), steps: 0, aim_test: None, blink: None, clock: 0.0, bpm: None, elapsed: 0.0, duration: 0.0, scene: None, blackout: false, master: 1.0, light_gain: BTreeMap::new(), scene_gain: BTreeMap::new(), followed: Default::default(), live: BTreeMap::new() }
     }
 }
 
@@ -145,10 +190,18 @@ impl Engine {
     /// The colour now on the output, or `None` when it can't be told (the lights keep the last one). The first
     /// colour is taken as it is; after that the lights ease to each new one.
     pub fn set_follow_color(&mut self, color: Option<[u8; 3]>) {
-        let Some(c) = color else { return };
-        let c = c.map(f32::from);
-        if self.follow_to.is_none() && self.follow_mix < 0.002 { self.follow_now = c; }
-        self.follow_to = Some(c);
+        if let Some(c) = color { self.followed[0].set(c); }
+    }
+
+    /// The main and second colour of the mood that is up, or `None` for a mood with none: the lights set to take
+    /// them ease to them, or back to their look's own.
+    pub fn set_mood_colors(&mut self, colors: Option<[[u8; 3]; 2]>) {
+        for (i, f) in self.followed[1..].iter_mut().enumerate() {
+            match colors {
+                Some(c) => f.set(crate::live::lamp(c[i])),
+                None => f.to = None,
+            }
+        }
     }
 
     /// True when some light is set to follow the screen.
@@ -158,19 +211,24 @@ impl Engine {
 
     /// The colour the followed lights are at now (`#rrggbb`), once there is one and they are following it.
     pub fn follow_color(&self) -> Option<String> {
-        if !self.follows() || self.follow_mix < 0.002 { return None; }
-        let [r, g, b] = self.follow_now.map(|v| v.round().clamp(0.0, 255.0) as u8);
-        Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        if self.follows() { self.followed[0].hex() } else { None }
+    }
+
+    /// The mood's main and second colour as the lights that take them are at now.
+    pub fn mood_colors(&self) -> [Option<String>; 2] {
+        [self.followed[1].hex(), self.followed[2].hex()]
     }
 
     /// What a followed light takes in place of its look, per channel of universe `u` up to `top`:
     /// (weight 0.0 to 1.0, value). Weight 0 where nothing is followed. Empty when nothing is.
     fn follow_layer(&self, u: u16, top: usize) -> Vec<(f32, f32)> {
-        let Some(hex) = self.follow_color() else { return Vec::new() };
+        if self.followed.iter().all(|f| f.mix < 0.002) { return Vec::new(); }
         let t = if self.duration > 0.0 { (self.elapsed / self.duration).clamp(0.0, 1.0) } else { 1.0 };
-        let w = self.follow_mix * t;
         let mut out = vec![(0.0f32, 0.0f32); top];
-        for f in self.cfg.fixtures.iter().filter(|f| f.universe == u && self.cfg.follow.groups.iter().any(|g| g == &f.group)) {
+        for f in self.cfg.fixtures.iter().filter(|f| f.universe == u) {
+            let Some(followed) = self.cfg.follow.lists().iter().rposition(|l| l.contains(&f.group)).map(|i| &self.followed[i]) else { continue };
+            let Some(hex) = followed.hex() else { continue };
+            let w = followed.mix * t;
             let (level, aim) = self.live.get(&f.id).copied().unwrap_or((0, None));
             let values = fixture_values(f, level, &hex, aim);
             let steady = steady_channels(f);
@@ -349,28 +407,11 @@ impl Engine {
         true
     }
 
-    /// Eases the followed colour and its weight on by `dt`. True while either is still moving.
+    /// Eases each followed colour on by `dt`. True while any is still moving.
     fn ease_follow(&mut self, dt: f32) -> bool {
-        let dt = dt.max(0.0);
-        let want = if self.follows() && self.follow_to.is_some() { 1.0 } else { 0.0 };
+        let wanted = self.cfg.follow.lists().map(|l| !l.is_empty());
         let mut moving = false;
-        if (want - self.follow_mix).abs() > 0.002 {
-            self.follow_mix += (want - self.follow_mix) * (1.0 - (-dt / FOLLOW_IN).exp());
-            moving = true;
-        } else {
-            self.follow_mix = want;
-        }
-        if let Some(to) = self.follow_to {
-            let a = 1.0 - (-dt / FOLLOW_EASE).exp();
-            for c in 0..3 {
-                if (to[c] - self.follow_now[c]).abs() > 0.4 {
-                    self.follow_now[c] += (to[c] - self.follow_now[c]) * a;
-                    moving = true;
-                } else {
-                    self.follow_now[c] = to[c];
-                }
-            }
-        }
+        for (f, wanted) in self.followed.iter_mut().zip(wanted) { moving |= f.ease(wanted, dt.max(0.0)); }
         moving
     }
 
@@ -468,8 +509,8 @@ mod tests {
                 Fixture { id: "spot".into(), name: "Spot".into(), kind: FixtureKind::Dimmer, universe: 2, address: 10, group: String::new(), x: 0.5, y: 0.5, z: 0.7, profile: None, model: String::new(), placed: false, rdm: None },
             ],
             scenes: vec![
-                Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into(), color2: None, aim: None }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }), effect: Effect::default() },
-                Scene { id: "dark".into(), name: "Dark".into(), fade: 0.0, levels: vec![], cue: None, effect: Effect::default() },
+                Scene { id: "red".into(), name: "Red".into(), fade: 2.0, levels: vec![SceneLevel { fixture: "wash".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }, SceneLevel { fixture: "spot".into(), level: 50, color: "#ffffff".into(), color2: None, aim: None }], cue: Some(LightCue { page: "Sunday".into(), name: "Red".into() }), desk: None, effect: Effect::default() },
+                Scene { id: "dark".into(), name: "Dark".into(), fade: 0.0, levels: vec![], cue: None, desk: None, effect: Effect::default() },
             ],
             ..Config::default()
         });
@@ -575,7 +616,7 @@ mod tests {
         let mut e = Engine::default();
         let head = Fixture { id: "h".into(), name: "H".into(), kind: FixtureKind::Moving, universe: 1, address: 1, group: String::new(), x: 0.5, y: 0.5, z: 0.7, model: String::new(), placed: false, rdm: None,
             profile: Some(Profile { channels: vec![Role::Pan, Role::Dimmer, Role::Red, Role::None], aim: vec![], hold: vec![0, 0, 0, 40] }) };
-        e.set_config(Config { fixtures: vec![head], scenes: vec![Scene { id: "s".into(), name: "S".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "h".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }], cue: None, effect: Effect::default() }], ..Config::default() });
+        e.set_config(Config { fixtures: vec![head], scenes: vec![Scene { id: "s".into(), name: "S".into(), fade: 0.0, levels: vec![SceneLevel { fixture: "h".into(), level: 100, color: "#ff0000".into(), color2: None, aim: None }], cue: None, desk: None, effect: Effect::default() }], ..Config::default() });
         e.go("s", Some(0.0)).unwrap();
         e.set_light_gain("h", 0.5).unwrap();
         assert_eq!(frame(&e, 1), vec![128, 128, 255, 40], "pan stays, dimmer halves, colour stays with a dimmer, the held value stays");
@@ -715,6 +756,23 @@ mod tests {
         e.go("dark", Some(0.0)).unwrap();
         settle(&mut e, 8.0);
         assert_eq!(frame(&e, 1)[..3], [0, 0, 0]);
+    }
+
+    #[test]
+    fn groups_take_the_moods_colours_at_the_looks_level_and_give_them_back() {
+        let mut e = following(&[]);
+        let mut c = e.config().clone();
+        c.follow.main = vec!["Front".into()];
+        e.set_config(c);
+        // A dark blue is the same blue at the look's level; the unnamed group keeps its own colour.
+        e.set_mood_colors(Some([[0, 0, 64], [255, 0, 0]]));
+        settle(&mut e, 8.0);
+        assert_eq!(frame(&e, 1)[..3], [0, 0, 255]);
+        assert_eq!(frame(&e, 2)[9], 128);
+        assert_eq!(e.mood_colors(), [Some("#0000ff".into()), None], "only what a light takes is told");
+        e.set_mood_colors(None);
+        settle(&mut e, 12.0);
+        assert_eq!(frame(&e, 1)[..3], [255, 0, 0], "a mood with no colours gives the look back");
     }
 
     #[test]

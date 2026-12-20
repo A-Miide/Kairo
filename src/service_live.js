@@ -84,7 +84,7 @@ async function slideSendBody(item, index) {
       slideStyle: item.slideStyles?.[index] || null,
       // A Scripture item goes out as the verse it is, so each output's Scripture switch applies to it (sent as book
       // "Service" it went out as a slide: only "Slides and songs" hid it; review of the outputs, 19 Nov 2026).
-      ...(item.type === 'scripture' && slide.book && Number(slide.chapter) > 0
+      ...(slide.book && Number(slide.chapter) > 0
         ? { book: slide.book, chapter: Number(slide.chapter), verse: Number(slide.verse) || 1 }
         : { book: 'Service', chapter: 0, verse: index + 1 }),
       songSlide: item.type === 'song' ? true : undefined,   // lyrics can quote scripture: the detector holds back for them alone
@@ -93,11 +93,45 @@ async function slideSendBody(item, index) {
   };
 }
 
+// Timed slides (the deck's Timer): one clock, for the slide that is live. It only moves on if that slide is still
+// the one up when it runs out, so a Clear, a delete or another slide needs no call here. Sending a slide restarts it.
+let advance = null;   // { key, ms, startedAt, timer }
+function armAdvance(item, index) {
+  clearTimeout(advance?.timer);
+  advance = null;
+  const { slideSeconds, nextTimedSlide } = window.KairoServiceLogic;
+  const slides = slidesFor(item);
+  const sec = slideSeconds(item, slides[index], index);
+  if (!sec || nextTimedSlide(slides.length, index, item.advanceLoop) == null) return;
+  const key = `${item.id}:${index}`;
+  advance = {
+    key, ms: sec * 1000, startedAt: Date.now(),
+    timer: setTimeout(() => {
+      if (liveSlideKey !== key) return;
+      const now = playlists.flatMap(p => p.items || []).find(it => it.id === item.id);   // another playlist may be open
+      const next = now && nextTimedSlide(slidesFor(now).length, index, now.advanceLoop);
+      if (next != null) sendSlide(now, next, { direct: true, source: 'timer' });
+    }, sec * 1000),
+  };
+}
+
+// How far the live slide's clock has run, for its card.
+function advanceProgress(key) {
+  return advance && advance.key === key ? { ms: advance.ms, elapsed: Date.now() - advance.startedAt } : null;
+}
+
+// The deck's or a slide's time changed: the slide on screen starts again with the new one.
+function retimeLive(item) {
+  if (!liveSlideKey?.startsWith(item.id + ':')) return;
+  if (window.KairoServiceLogic.isTimedDeck(item) && followItemId === item.id && follower) stopFollower();
+  armAdvance(item, Number(liveSlideKey.slice(item.id.length + 1)));
+}
+
 // direct: skip Video director mode's staging (an explicit send, or a quick cut).
 // A slide goes on the slide layer and nothing else: a verse up on the Bible layer stays, with the slide beneath it
 // (owner, 26 Nov 2026: every output element owns its layer, the slide follower included).
 // `source` says which route sent it: 'click' (the default: a click, Enter, a numbered point), 'next' (Next/Previous),
-// 'follow' (the follower), 'find' (found from speech) or 'refresh' (the slide already up, sent again after an edit).
+// 'follow' (the follower), 'find' (found from speech), 'timer' (its time ran out) or 'refresh' (the slide already up, sent again after an edit).
 // A refresh never changes which slide is up, so it is not a move.
 async function sendSlide(item, index, { auto = false, follow = false, direct = false, source = null } = {}) {
   const slide = slidesFor(item)[index];
@@ -108,9 +142,13 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
   if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
   liveSlideKey = `${item.id}:${index}`;
+  window.dispatchEvent(new Event('kairo-live-changed'));
   if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
+  if (sentAs !== 'refresh') armAdvance(item, index);
   // Keep the follower in step with what's actually on screen.
-  if (item.type === 'song') {
+  if (window.KairoServiceLogic.isTimedDeck(item)) {
+    if (follower) stopFollower();
+  } else if (item.type === 'song') {
     const blockIdx = slide.blockIndex ?? 0;
     if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
     else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(blockIdx);
@@ -124,8 +162,13 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   }
   renderFollowHud(follower ? follower.snapshot() : null);
   renderStack();
-  if (activeItemId === item.id && !document.getElementById('svc-fullscreen')?.classList.contains('hidden')) {
-    renderFlowView(item); // refresh the "live" highlight onto this row
+  const full = document.getElementById('svc-fullscreen');
+  // A move never redraws the page under someone typing in it.
+  // Nor a click into the words of the slide being sent: the redraw would take the caret away.
+  const typing = full?.contains(document.activeElement) && document.activeElement.isContentEditable;
+  if (activeItemId === item.id && full && !full.classList.contains('hidden')) {
+    if (!typing) renderFlowView(item); // refresh the "live" highlight onto this row
+    else full.querySelectorAll('.svc-flow-row').forEach(r => r.classList.toggle('live', r.dataset.slide === String(index)));
   }
   // Resolved (not just kicked off) — this is the actual live output, so it
   // must carry the real translation rather than sending blank and letting
@@ -222,6 +265,15 @@ function cycleSectionLabel() {
   sendSlide(item, idx, { auto: true, source: 'refresh' });
 }
 
+// A verse of a scripture passage (a deck with a slide for each verse) is on screen: Next and Previous step through the
+// passage and stop at its ends, where the Bible's own step would run on into the verses after it.
+function liveIsPassageVerse(ref) {
+  const [id, idx] = String(liveSlideKey || '').split(':');
+  const item = id && findItem(id);
+  const slide = item && item.type === 'slides' ? slidesFor(item)[Number(idx)] : null;
+  return !!(slide && slide.book && slide.reference === ref);
+}
+
 // The operator's Clear Slide/Clear All action (app.js's clearOutputLayer)
 // wipes the real output and the top preview panel, but until this existed
 // never told the PLAYLIST what happened — the slide's row/thumbnail in the
@@ -235,6 +287,7 @@ function cycleSectionLabel() {
 function clearLive({ keepFollower = false } = {}) {
   if (!liveSlideKey) return;
   liveSlideKey = null;
+  window.dispatchEvent(new Event('kairo-live-changed'));
   // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.
   const followedItem = follower && findItem(followItemId);
   if (followedItem && followedItem.type === 'slides') keepFollower = true;

@@ -7,6 +7,7 @@
 pub mod artnet;
 pub mod catalog;
 pub mod chase;
+pub mod desk;
 pub mod discovery;
 pub mod engine;
 pub mod live;
@@ -22,6 +23,8 @@ pub use engine::Engine;
 pub use model::{AimPoint, Config, Direction, Effect, EffectKind, Fixture, FixtureKind, LightCue, Profile, Protocol, RdmRef, Role, Scene, SceneLevel, UsbOutput};
 pub use model::{Fader, FaderTarget};
 pub use chase::Chase;
+pub use desk::{DeskCue, DeskKind};
+pub use model::Control;
 pub use live::Follow;
 
 /// Channels in one DMX universe.

@@ -34,17 +34,30 @@ impl Engine {
             return false;
         }
         let (a, b) = (self.r(first), self.r(v));
-        if (a.book, a.chapter) == (b.book, b.chapter) || super::triggers::CORRECTION_WORD.is_match(text) {
+        let since = self.t.words.text(words_from..self.t.words.end());
+        let list_since = self.t.words.text(self.called_words.max(words_from)..self.t.words.end());
+        if (a.book, a.chapter) == (b.book, b.chapter) || takes_back(text) || takes_back(&since) {
             return false;
         }
-        let since = self.t.words.text(words_from..self.t.words.end());
         // Talk between the two is the preacher moving on, not a list: "John five verse nineteen … under
         // power controlled by the evil one, but John three verse thirty one" left John 3:31 waiting for
         // good, its loose reading ("he that is above is above") never enough (dev build, 24 Nov 2026).
-        if self.own_words(&since) > CALLED_TOGETHER_MAX_WORDS {
+        // …counted from the last verse called in the list, if any: "…verse fifteen and sorry um Luke chapter two and
+        // verse ten and first Peter one and verse eight again" has three references, none with talk between them.
+        if self.own_words(&list_since) > CALLED_TOGETHER_MAX_WORDS {
             return false;
         }
         self.share_said(first, &since) < FIRST_READ_SHARE
+    }
+
+    /// The words since the verse up was cited name a chapter or a book: a verse number said with the chapter
+    /// in this breath is a citation; a bare "verse twenty eight" in the chapter being read is not called with it.
+    pub(crate) fn names_chapter_since_citation(&self) -> bool {
+        let Some((_, _, from)) = self.screen.last_citation else { return false };
+        self.t.words.text(from..self.t.words.end()).split_whitespace().any(|w| {
+            let w = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+            w == "chapter" || self.k.books.alias(&w).is_some()
+        })
     }
 
     /// A verse just sent, heard again with its namesake book: "John five verse nineteen" re-heard as
@@ -81,6 +94,7 @@ impl Engine {
             self.called_waiting.remove(0);
         }
         self.called_waiting.push((v, now));
+        self.called_words = self.t.words.end();
         self.note(|e| format!("{} called with {}: waits for its reading", e.label(v), self_label_up(e)));
         self.effect(Effect::Called { verse: v });
     }
@@ -89,6 +103,19 @@ impl Engine {
     pub(crate) fn called_shown(&mut self, v: VerseId) {
         self.called_waiting.retain(|(w, _)| *w != v);
     }
+}
+
+/// "Romans 8:28, sorry, verse 31": a correction word that takes back the number just said. Not "and sorry" before the
+/// next reference of a list ("…nine and verse fifteen and sorry um Luke chapter two and verse ten and first Peter one
+/// and verse eight", live 18 Dec 2026): there the preacher stumbles on, nothing is replaced.
+fn takes_back(text: &str) -> bool {
+    use super::triggers::CORRECTION_WORD;
+    const LIST_WORDS: &[&str] = &["and", "also", "then", "plus", "but"];
+    const FILLERS: &[&str] = &["um", "uh", "er", "erm", "ah"];
+    CORRECTION_WORD.find_iter(text).any(|m| {
+        let before = text[..m.start()].split_whitespace().rev().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase());
+        !before.filter(|w| !FILLERS.contains(&w.as_str())).next().is_some_and(|w| LIST_WORDS.contains(&w.as_str()))
+    })
 }
 
 fn self_label_up(e: &Engine) -> String {

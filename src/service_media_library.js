@@ -39,7 +39,7 @@ function renderMediaFolderRail() {
   const rail = document.getElementById('media-folder-rail');
   if (!rail) return;
   renderChipRail(rail, {
-    items: mediaFolders,
+    items: [{ id: 'kairo', name: 'Kairo backgrounds', path: 'Backgrounds that come with Kairo, in the colours you choose', builtIn: true }, ...mediaFolders],
     getId: f => f.id,
     getLabel: f => f.name,
     chipTitle: f => f.path,
@@ -51,6 +51,7 @@ function renderMediaFolderRail() {
     // which is an invalid HTML content model, so this is a span with
     // role="button" + tabindex for keyboard/screen-reader access instead.
     buildExtra: (chip, f) => {
+      if (f.builtIn) return;   // comes with Kairo: nothing to unlink
       const del = document.createElement('span');
       del.className = 'media-folder-chip-del';
       del.textContent = '×';
@@ -160,10 +161,11 @@ function openAddMediaFolderPopover(anchor) {
 }
 
 async function fetchActiveMediaItems() {
+  // "All Media" is the same list as the Media Bin's: the bin and every linked folder.
+  if (!activeMediaFolderId) return fetchAllMediaItemsForBin();
+  if (activeMediaFolderId === 'kairo') return fetchKairoBackgrounds();
   try {
-    const url = activeMediaFolderId
-      ? `${SERVER}/api/media/folders/${activeMediaFolderId}/items`
-      : `${SERVER}/api/media/bin`;
+    const url = `${SERVER}/api/media/folders/${activeMediaFolderId}/items`;
     const r = await fetchWithTimeout(url);
     const d = await r.json();
     const items = d.items || [];
@@ -206,12 +208,21 @@ const lazyMediaObserver = (typeof IntersectionObserver === 'function')
 // silently drift.
 const MEDIA_THUMB_WIDTH = 640;   // the server rounds to a multiple of 160; wide enough for a card at twice the pixel density
 function buildMediaThumb(item) {
-  // Still in iCloud: a placeholder, not the file (loading it here would download every one).
+  // Still in the cloud: the server is downloading the whole folder, and the card is redrawn when
+  // this file lands (a click moves it to the front).
   if (item.cloud) {
     const ph = document.createElement('div');
     ph.className = 'media-cloud-thumb';
-    ph.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7z"/></svg><span>In iCloud · click to download</span>';
+    ph.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7z"/></svg><span></span>';
+    ph.lastElementChild.textContent = `Downloading from ${item.cloudName || 'iCloud'}…`;
     return ph;
+  }
+  // One of Kairo's own backgrounds: a still of it in its colours.
+  if (item.tint && window.KairoMoodColors) {
+    const still = document.createElement('img');
+    still.className = 'media-poster'; still.alt = '';
+    window.KairoMoodColors.stillIn(item.url, item.tint).then(url => { if (url) still.src = url; });
+    return still;
   }
   if (item.kind === 'video') {
     // A card shows one frame the server cut once (a picture), not a video element: with a few dozen clips in
@@ -317,20 +328,9 @@ function buildMediaCard(item, { isRecent } = {}) {
   card.addEventListener('click', () => sendMediaItem(item));
   card.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    // "Add to slide" lives in Theme Studio / Full-scale edit's own
-    // "Library" button instead of here — switching to the Media tab
-    // closes whichever slide editor was open first (showCenterView
-    // deliberately "closes it out rather than leaving it showing
-    // underneath"), so there's never a live slide context to add into
-    // from this side.
-    const currentFit = mediaFitPrefs.get(item.url) || 'contain';
-    const sections = [[{
-      label: 'Fit Mode',
-      submenu: [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']].map(([v, label]) => ({
-        label, selected: currentFit === v, onClick: () => sendMediaItem(item, v),
-      })),
-    }]];
-    if (canRenameMedia(item)) sections.push([{ label: 'Rename…', onClick: () => renameMediaItem(card, item) }]);
+    // "Add to slide" lives in Theme Studio / Full-scale edit's own "Library" button instead of here: switching to the
+    // Media tab closes whichever slide editor was open, so there is never a live slide to add into from this side.
+    const sections = mediaMenuSections(card, item, { noDelete: isRecent });   // a recent pick is a remembered copy, not the file
     openContextMenu(e.clientX, e.clientY, sections);
   });
   if (!isRecent) addMediaDelete(card, item); // a recent pick is a remembered copy, not the file
@@ -341,19 +341,16 @@ async function renderMediaGrid() {
   const grid = document.getElementById('media-grid');
   if (!grid) return;
 
-  // First run: no smart folder linked yet. Lead with a create-a-folder
-  // prompt rather than dropping the operator straight into the bin — a
-  // smart folder (auto-synced with a real directory) is the intended way
-  // to keep media, and "just drop files in the bin" buries that.
-  if (!mediaFolders.length && activeMediaFolderId === null) {
+  // First run: no smart folder linked and nothing in the bin. Lead with a create-a-folder prompt: a smart
+  // folder (synced with a real directory) is the intended way to keep media. Uploaded files are always shown.
+  const items = await fetchActiveMediaItems();
+  if (!mediaFolders.length && activeMediaFolderId === null && !items.length) {
     grid.innerHTML = '';
     const cta = document.createElement('div');
     cta.className = 'media-first-run';
     cta.innerHTML =
       '<div class="media-first-run-title">Choose a media folder</div>' +
-      '<div class="media-first-run-body">Pick any folder on your computer (or make a new one). ' +
-      'KAIRO keeps it in sync both ways — drop an image or video here and it lands in that folder; ' +
-      'add or remove files in Finder and they show up here.</div>';
+      '<div class="media-first-run-body">Kairo keeps it in step with the folder on your computer.</div>';
     const btn = document.createElement('button');
     btn.className = 'modal-btn primary';
     btn.style.cssText = 'margin-top:14px;justify-content:center;';
@@ -364,7 +361,6 @@ async function renderMediaGrid() {
     return;
   }
 
-  const items = await fetchActiveMediaItems();
   grid.innerHTML = '';
 
   // Recents only shown against the bin ("All Media") — a smart folder is
@@ -384,6 +380,7 @@ async function renderMediaGrid() {
     grid.appendChild(unreachableNote([folder?.name || 'this folder']));
     return;
   }
+  if (activeMediaFolderId === null && mediaBinUnreachable.length) grid.appendChild(unreachableNote(mediaBinUnreachable));
   if (!items.length) {
     grid.insertAdjacentHTML('beforeend', '<div class="svc-empty">Nothing here yet.<br>Drop an image or video, or use "+ Upload".</div>');
     return;
@@ -396,17 +393,52 @@ async function renderMediaGrid() {
   }
 }
 
-// Per-item fit choice for the independent media output — ephemeral,
-// client-side only (bin/smart-folder items are just filesystem entries,
-// no metadata store to persist this in server-side). Remembered by
-// item.url for the rest of the session so a plain click after picking a
-// Fit Mode from the right-click menu keeps using it.
-const mediaFitPrefs = new Map();
+// The Fit Mode picked for a file (right-click), by its address: a plain click keeps using it, after a restart too. Kept in
+// this app only; the files themselves are just files on disk. Saved in Kairo's settings (this page's own storage can be lost when the
+// app's address changes or its storage is cleared), with the page's copy read first so the menu is right before the settings arrive.
+const MEDIA_FITS_KEY = 'kairo-media-fits';
+const mediaFitPrefs = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem(MEDIA_FITS_KEY)) || {}); } catch { return []; } })());
+// Contain is what a file has until another is picked, so it isn't kept. `fit` undefined forgets the file.
+function setMediaFit(url, fit) {
+  if (fit && fit !== 'contain') mediaFitPrefs.set(url, fit); else mediaFitPrefs.delete(url);
+  try { localStorage.setItem(MEDIA_FITS_KEY, JSON.stringify(Object.fromEntries(mediaFitPrefs))); } catch {}
+  saveSettingsPatch({ mediaFits: Object.fromEntries(mediaFitPrefs) });
+}
+
+// A video repeats until another is picked; turning Repeat off is kept per file the same way, so only the off ones are stored.
+const MEDIA_LOOPS_KEY = 'kairo-media-loops';
+const mediaLoopOff = new Set((() => { try { return JSON.parse(localStorage.getItem(MEDIA_LOOPS_KEY)) || []; } catch { return []; } })());
+const mediaLoops = (url) => !mediaLoopOff.has(url);
+function setMediaLoops(url, on) {
+  if (on) mediaLoopOff.delete(url); else mediaLoopOff.add(url);
+  try { localStorage.setItem(MEDIA_LOOPS_KEY, JSON.stringify([...mediaLoopOff])); } catch {}
+  saveSettingsPatch({ mediaLoopOff: [...mediaLoopOff] });
+}
+// The saved choices come in once the settings are read: what Kairo saved wins; a choice only this page holds (made before this
+// version) is saved with them.
+fetchServerSettings().then((saved) => {
+  const fits = saved.mediaFits && typeof saved.mediaFits === 'object' ? saved.mediaFits : null;
+  const loops = Array.isArray(saved.mediaLoopOff) ? saved.mediaLoopOff : null;
+  if (fits) Object.entries(fits).forEach(([url, fit]) => mediaFitPrefs.set(url, fit));
+  if (loops) loops.forEach((url) => mediaLoopOff.add(url));
+  const patch = {};
+  if (mediaFitPrefs.size && Object.keys(fits || {}).length !== mediaFitPrefs.size) patch.mediaFits = Object.fromEntries(mediaFitPrefs);
+  if (mediaLoopOff.size && (loops || []).length !== mediaLoopOff.size) patch.mediaLoopOff = [...mediaLoopOff];
+  if (Object.keys(patch).length) saveSettingsPatch(patch);
+}).catch(() => {});
+
+// The Fit Mode menu of a file. Repeat (the whole of it on each screen of a canvas) is offered while there is a canvas.
+function mediaFitMenu(item) {
+  const modes = [['contain', 'Contain'], ['cover', 'Cover'], ['fill', 'Stretch']];
+  if ((settings.screenCanvases || []).some(c => c && c.spans !== false)) modes.push(['repeat', 'Repeat on each screen']);
+  const kept = mediaFitPrefs.get(item.url), now = modes.some(([v]) => v === kept) ? kept : 'contain';
+  return modes.map(([v, label]) => ({ label, selected: now === v, onClick: () => sendMediaItem(item, v) }));
+}
 
 // What the output is sent for a media item (a video that needs converting is made ready first).
 async function prepareMedia(item, fit) {
   const resolvedFit = fit || mediaFitPrefs.get(item.url) || 'contain';
-  if (fit) mediaFitPrefs.set(item.url, fit);
+  if (fit) setMediaFit(item.url, fit);
   let src = item.url;
   if (item.kind === 'video') {
     const badge = document.querySelector(`.media-card[data-url="${CSS.escape(item.url)}"] .media-card-badge`);
@@ -421,16 +453,16 @@ async function prepareMedia(item, fit) {
     }
     src = out;
   }
-  return { src, kind: item.kind, fit: resolvedFit };
+  return { src, kind: item.kind, fit: resolvedFit, tint: item.tint, loop: mediaLoops(item.url) };
 }
 
-// A file still in iCloud: asking for it has macOS download it; the folder is checked until it's
+// A file still in the cloud (iCloud, Google Drive, OneDrive, Dropbox): asking for it has macOS download it; the folder is checked until it's
 // here (up to 3 minutes), then the bin and Media tab show it like any other.
 const cloudFetching = new Set();
 async function downloadFromCloud(item) {
   if (cloudFetching.has(item.url)) return false;
   cloudFetching.add(item.url);
-  document.querySelectorAll(`.media-card[data-url="${CSS.escape(item.url)}"] .media-cloud-thumb span`).forEach(el => { el.textContent = 'Downloading from iCloud…'; });
+  document.querySelectorAll(`.media-card[data-url="${CSS.escape(item.url)}"] .media-cloud-thumb span`).forEach(el => { el.textContent = `Downloading from ${item.cloudName || 'iCloud'}…`; });
   try {
     await fetchWithTimeout(item.url);
     const folderUrl = item.url.replace(/\/file\/[^/]*$/, '/items');
@@ -445,9 +477,9 @@ async function downloadFromCloud(item) {
         return true;
       }
     }
-    window.kairoProblem?.(`"${mediaLabel(item)}" is still downloading from iCloud. It appears in the bin once it's on this Mac.`, 'media-cloud');
+    window.kairoProblem?.(`"${mediaLabel(item)}" isn't on this Mac yet. ${item.cloudName || 'iCloud'} may be offline or still downloading it; it appears here once it's on this Mac.`, 'media-cloud');
   } catch (err) {
-    window.kairoProblem?.(`"${mediaLabel(item)}" couldn't be downloaded from iCloud (${err.message}).`, 'media-cloud');
+    window.kairoProblem?.(`"${mediaLabel(item)}" couldn't be downloaded from ${item.cloudName || 'iCloud'} (${err.message}).`, 'media-cloud');
   } finally {
     cloudFetching.delete(item.url);
   }
@@ -483,7 +515,7 @@ async function sendMediaItem(item, fit, direct = false) {
   try {
     const res = await fetchWithTimeout(`${SERVER}/api/service/send-media`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ src: prepared.src, kind: prepared.kind, fit: prepared.fit }),
+      body: JSON.stringify({ src: prepared.src, kind: prepared.kind, fit: prepared.fit, tint: prepared.tint, loop: prepared.loop }),
     });
     // Refused (reported by problems.js): not on screen, so not "recent" and no transport.
     if (!res.ok) return false;
@@ -516,7 +548,7 @@ const MEDIA_UPLOAD_TIMEOUT_MS = 120_000;
 async function uploadMediaFiles(files) {
   const list = Array.from(files || []).filter(f => /^image\/|^video\//.test(f.type));
   if (!list.length) return;
-  const url = activeMediaFolderId
+  const url = activeMediaFolderId && activeMediaFolderId !== 'kairo'   // Kairo's own folder takes nothing: added files go in the bin
     ? `${SERVER}/api/media/folders/${activeMediaFolderId}/upload`
     : `${SERVER}/api/media/bin/upload`;
   for (const file of list) {
@@ -560,6 +592,10 @@ function mediaControl(action, value) {
     else if (action === 'mute') pv.muted = true;
     else if (action === 'unmute') { pv.muted = false; pv.play().catch(() => {}); }
     else if (action === 'volume' && typeof value === 'number') pv.volume = Math.max(0, Math.min(1, value));
+    else if (action === 'loop') {
+      pv.loop = value !== false;
+      if (pv.loop && pv.duration && pv.currentTime >= pv.duration) { pv.currentTime = 0; pv.play().catch(() => {}); }   // `ended` is false as soon as it loops
+    }
   }
   if (action === 'mute') mediaMutedState = true;
   if (action === 'unmute') mediaMutedState = false;
@@ -622,6 +658,6 @@ function onMediaStatus({ currentTime, duration, paused, kind, local }) {
 // (it aggregates every folder, so any folder's change is relevant to it)
 // whenever it's visible.
 function onMediaFolderChanged(folderId) {
-  if (activeMediaFolderId === folderId) renderMediaGrid();
+  if (!activeMediaFolderId || activeMediaFolderId === folderId) renderMediaGrid();
   refreshMediaBinIfVisible();
 }

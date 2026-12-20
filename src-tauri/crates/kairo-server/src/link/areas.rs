@@ -286,8 +286,10 @@ mod tests {
         Area::Lights.put(&app, "link-rig-look", "Blue", &look("link-rig-look", "fx-link-rig")).await.unwrap();
         let got = Area::Lights.get(&app, "link-rig-look").await.unwrap();
         assert_eq!(got.content["rig"][0]["id"], "fx-link-rig");
-        // Another light on the same channels can't come in with a look: the look is refused, nothing changes.
-        let e = Area::Lights.put(&app, "link-rig-clash", "Blue", &look("link-rig-clash", "fx-link-other")).await.unwrap_err();
+        // A light that overlaps one already here can't come in with a look: the look is refused, nothing changes.
+        let mut clash = look("link-rig-clash", "fx-link-other");
+        clash["rig"][0]["address"] = json!(501);
+        let e = Area::Lights.put(&app, "link-rig-clash", "Blue", &clash).await.unwrap_err();
         assert!(e.contains("share a channel"), "{e}");
         assert!(Area::Lights.get(&app, "link-rig-clash").await.is_none());
     }

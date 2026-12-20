@@ -114,7 +114,7 @@
       const test = Object.assign(document.createElement('button'), { type: 'button', className: 'modal-btn secondary', textContent: 'Send' });
       test.addEventListener('click', () => send(c));
       const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'modal-btn secondary', textContent: 'Remove' });
-      remove.addEventListener('click', () => { list.splice(i, 1); save(list, true); renderCues(true); });
+      remove.addEventListener('click', () => window.KairoService.confirmDeletePopover(remove, `Delete “${c.name || 'this cue'}”?`, () => { save(cues().filter((_, k) => k !== i), true); renderCues(true); }));
       row.append(name, kind, ch, number, value, test, remove);
       host.appendChild(row);
     });

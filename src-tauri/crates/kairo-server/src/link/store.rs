@@ -70,6 +70,9 @@ pub(crate) struct Store {
     /// On a director: the live areas given to a worker ("lights" to its id). Missing means the director runs it.
     #[serde(default)]
     pub owners: BTreeMap<String, String>,
+    /// On a worker: the live areas its director gave it, kept so a restart with the director away doesn't stop them.
+    #[serde(default)]
+    pub runs: Vec<String>,
 }
 
 pub(crate) const MAX_PEERS: usize = 8;
@@ -103,7 +106,7 @@ fn make_private_dir(d: &Path) {
 impl Store {
     pub(crate) fn load(app_data: &Path) -> Store {
         let path = dir(app_data).join("peers.json");
-        crate::util::read_store(&path, |b| serde_json::from_slice::<Store>(b).ok()).unwrap_or_else(|| Store { id: crate::util::random_hex(16), name: default_name(), role: Role::Standalone, paused: false, peers: Vec::new(), owners: BTreeMap::new() })
+        crate::util::read_store(&path, |b| serde_json::from_slice::<Store>(b).ok()).unwrap_or_else(|| Store { id: crate::util::random_hex(16), name: default_name(), role: Role::Standalone, paused: false, peers: Vec::new(), owners: BTreeMap::new(), runs: Vec::new() })
     }
 
     pub(crate) fn save(&self, app_data: &Path) {
@@ -117,6 +120,11 @@ impl Store {
             }
             Err(e) => eprintln!("[Link] The link setup couldn't be saved: {e}"),
         }
+    }
+
+    /// On a director: whether this worker has been given the lights. Its looks and what is live go there with them.
+    pub(crate) fn gave_lights(&self, peer: &str) -> bool {
+        self.owners.get("lights").is_some_and(|p| p == peer)
     }
 
     pub(crate) fn peer(&self, id: &str) -> Option<&Peer> {

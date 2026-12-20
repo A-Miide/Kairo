@@ -1,7 +1,11 @@
 # Lighting
 
-Kairo can drive stage lights. Settings → Lighting holds the setup (where to send, the lights and their
-groups); looks are made in the **Lights workspace** (the Lights tab in the top bar). A look comes
+Kairo can drive stage lights. The setup (where to send, the lights and their groups) and the looks are made in the
+**Lights workspace** (Room → Lights); Settings → Lighting is only the *Send to the lights* switch and an *Open Lights*
+button. When the first lights are added, the Add lights panel asks "Start sending to the lights?"; with looks and sending
+off the status dot says so (`lighting-not-sending`) and the Lights bar shows "Not sending — Turn on". Blackout is the one
+control that puts the lights out; *Hand back to desk* (Kairo stops sending) shows only while a MIDI input is found. MIDI
+faders are learned in Settings → MIDI only (Lights → Controls links there once MIDI is in use). A look comes
 up when a song section goes live (Verse, Chorus …), or when a slide or an item goes live. Code:
 `src-tauri/crates/kairo-lighting` (packets, patch, looks, fades and effects: no network code) and
 `kairo-server/src/lighting.rs` (sockets, clock, routes); UI in `src/lighting.js` (setup, top-bar menu,
@@ -19,7 +23,7 @@ A look (a `scene`) is called by any of these. Each ends in the same call, `light
 | A slide going live | Right-click a slide → Lights. Called each time the slide goes live. |
 | An item coming up | Right-click an item → Lights. Called once, when the item goes live, not on every slide. |
 | A song section | Verse, Chorus … each has one look for every song (the workspace's Song sections). |
-| An order-of-service segment | The segment's Lights column. Called when it starts, by hand, Next or Auto-Start. |
+| An order-of-service segment | The segment's Lights, picked in the order of service editor. Called when it starts: on its time (Start each part on its time), or with Next part. |
 | A macro | The macro step "Lights: <look>" (Lights 1 to 9, blackout on and off). |
 | OSC or a control surface | `/kairo/light-1` … `/kairo/light-9`, `/kairo/blackout-on`, `/kairo/blackout-off`. |
 | A Show moment | `column-1` … `column-9` over OSC and as macro steps fire a moment from the Show tab: its layers and its lights look together. A segment can also name a moment; the server then calls the moment's look (see `docs/CLIP_GRID_AND_LED_SCREENS.md`). |
@@ -30,7 +34,7 @@ and a light left out of a look goes dark; a slide's own look wins over its item'
 
 ## Guided setup
 
-Lights view → **Guided setup** (also Settings → Lighting → Set up my lights). For someone who has never set up
+Lights view → **Guided setup**. For someone who has never set up
 stage lights. Five steps, each reachable from the row at the top: **Find, Place, Pick moods, Try in practice, Go live.**
 Plain words throughout; "universe", "channel" and "DMX" appear only under **Advanced** (Go live). The
 **Workspace** button in the same view is the original editor for people who know lights.
@@ -170,9 +174,9 @@ of looks is new.
   naming a look that exists. Deleting a look removes its steps.
 - The pure logic is `kairo-lighting/src/chase.rs` (`Player`: start, stop, tap, tick); the server ticks it in `run()`.
 
-### Follow the screen
+### Colours
 
-Lights in the groups you tick (Moods step, "Follow the screen") take the colour of what is up on the output.
+Lights → Controls → Colours says where each group gets its colour: its look, one of the mood's three colours, or the screen. Groups set to the screen take the colour of what is up on the output.
 Off for every group until ticked (`config.follow.groups`; the unnamed group is `""`, shown as "Lights").
 
 - The colour is the background of the slide's look: a solid background's colour, or the middle of a gradient's two
@@ -220,8 +224,22 @@ are held by byte-level tests. Not tried on a real box or light:
 - Imported fixture definitions from real Open Fixture Library files and zips of the whole library.
 - MIDI faders and Learn with a real controller (tested with a fake source); the jump on a fader's first move.
 - Chases timing over a long run on a real rig.
-- Follow the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
+- Colours from the screen: how a real light looks in the screen's colour, and the two-second ease on a real rig.
 - The colour of a mood on a real light (the colours are chosen for the picture; a real wash may look different).
+
+## When a desk or a lighting program has to stay in charge
+
+Kairo controls the lights itself (`config.control` is `kairo`). A church that must keep its desk or program picks it in
+Lights → Controls → *Desk or program* (`desk` or `program`; UI in `src/lights_control.js`, with Back and *Back to Kairo*). Changing it turns
+sending off. Looks stay the same ones everything else calls, but each is then a name and a cue, and Kairo sends no
+levels (`outgoing` in `kairo-server/src/lighting.rs`; a test holds this).
+
+- **Desk:** `scene.desk` is sent over MIDI to the `midiOutput` setting: a MIDI Show Control GO with the cue number, a note,
+  or a program change (`kairo-lighting/src/desk.rs`). The port is looked for on every send, so an unplugged desk is
+  reported and works again once it is back.
+- **Program:** `scene.cue` is sent as OSC to `cueHost`:`cuePort`. OSC has no reply, so a wrong name can't be reported.
+- **Test** (`POST /api/lighting/cue-test {scene}`) sends one look's cue even while sending is off.
+- Tried with a stand-in MIDI input and a stand-in OSC listener on macOS, not with a real desk or program, and not on Windows.
 
 ## The workspace and the patch
 
@@ -268,7 +286,6 @@ Saved: `settings.lighting` (the setup, looks, `sections` and `swatches`), `item.
 - A look is a full look (no tracking); effects are the ones above, and chases of looks are in "Chases".
 - Section looks are the same for every song; a song's own slides can still call their own look.
 - Tested with a packet listener, a stand-in box and byte-exact unit tests, not with real lighting hardware (see "What is not tested on real hardware").
-- Console cues (MIDI, OSC) as an output kind are not built.
 - Moving heads have no aim-setting screen yet; the guided setup gives them a starting aim.
 
 The Lights tab (shown once Send lighting is on) opens the workspace; its top row is the live controls: each look as a button, Blackout and the master level.

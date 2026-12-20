@@ -8,18 +8,24 @@
 // itself no-ops when `playlist` already IS Default, so this is safe to
 // call unconditionally rather than needing every call site to flag its
 // own origin.
-function commitItem(playlist, item) {
+// stay: added from the song library, where the operator may be preparing the next song while a slide is up. The song
+// goes into its playlist and the library stays open, with a note to open it there; nothing is sent to the screens.
+function commitItem(playlist, item, stay) {
   archiveImportToDefault(item, playlist);
   playlist.items.push(item);
   saveService();
+  if (stay) { if (playlist.id === activePlaylistId) { renderSidebar(); renderStack(); } noteSongAdded(playlist, item); markAdded(playlist, item); return; }
   if (playlist.id !== activePlaylistId) switchPlaylist(playlist.id);
   focusInStack(item.id);
 }
 
 const MAKERS = {
   slides:    () => ({ id: uid('slides'), type: 'slides', title: 'New slides', blocks: [{ label: 'Slide 1', text: '' }] }),
-  scripture: () => ({ id: uid('scr'), type: 'scripture', title: 'Scripture', ref: '', text: '' }),
+  scripture: () => ({ id: uid('scr'), type: 'scripture', title: '', ref: '', text: '' }),
 };
+
+// File → New Slides: a new deck, asked about the way the Slides row of the Add menu does.
+function newSlidesDeck() { openAddConfirm(MAKERS.slides(), { showDelimiter: false }); }
 
 // ── Add / import confirmation ────────────────────────────────────────────
 // Every path that creates a new section — hymn bank, the add-menu, a file
@@ -55,6 +61,7 @@ function openAddConfirm(item, opts = {}) {
   acDraft = {
     item, showDelimiter: !!opts.showDelimiter, isImportBlocks: !!opts.isImportBlocks, rawBlocks: opts.rawBlocks || null,
     destination, libraryId: opts.libraryId || null, onDone: opts.onDone || null, alsoPlaylist: opts.alsoPlaylist || null,
+    stay: !!opts.stay,
   };
   // A block carrying `.layers` is a real ProPresenter scene (position/
   // font/color/images preserved as-authored — see slide_import.js's
@@ -67,6 +74,10 @@ function openAddConfirm(item, opts = {}) {
   // A sermon outline offers its designed deck (only into a playlist, not the Song Library).
   acDraft.outline = destination === 'playlist' && window.KairoSermonSlides?.newDeck ? opts.outline || null : null;
   document.getElementById('ac-sermon')?.classList.toggle('hidden', !acDraft.outline);
+  // One primary button: the sermon deck's, while it is offered; the plain Add steps back.
+  const addBtn = document.getElementById('ac-confirm');
+  addBtn?.classList.toggle('primary', !acDraft.outline);
+  addBtn?.classList.toggle('secondary', !!acDraft.outline);
   if (acDraft.outline) {
     // How the document was read, so a loose reading says so and the operator knows to check it.
     const how = acDraft.outline.how || { mode: 'points', points: acDraft.outline.items.filter(i => i.kind === 'point').length };
@@ -94,6 +105,8 @@ function openAddConfirm(item, opts = {}) {
 
   const titleInp = document.getElementById('ac-title');
   if (titleInp) titleInp.value = item.title || '';
+  acDraft.scripture = item.type === 'scripture';
+  setupAddScripture(acDraft.scripture);
 
   // Adding to the Song Library has nowhere for a playlist pick to go
   // (it's not landing in one) — a category pick replaces it instead.
@@ -135,7 +148,7 @@ function openAddConfirm(item, opts = {}) {
       }
       // `playlistId`: the playlist chosen before the step opened (the cloud folder's Add to).
       const preset = !acNewPlaylistName && playlists.some(p => p.id === opts.playlistId) ? opts.playlistId : null;
-      playlists.filter(p => !p.hidden).forEach(p => {
+      playlists.forEach(p => {
         const o = document.createElement('option');
         o.value = p.id; o.textContent = p.name;
         if (!acNewPlaylistName && p.id === (preset || activePlaylistId)) o.selected = true;
@@ -193,11 +206,79 @@ function openAddConfirm(item, opts = {}) {
   if (delimInput) delimInput.value = DEFAULT_LINES_PER_SLIDE;
   setAcStructureMode(opts.defaultKeepAsIs ? 'paragraph' : 'lines');
 
+  // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
+  acDraft.editWords = !!opts.newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
+  document.querySelectorAll('.ac-song-part').forEach(g => g.classList.toggle('hidden', !acDraft.editWords));
+  if (acDraft.editWords) {
+    document.getElementById('ac-author').value = item.author || '';
+    document.getElementById('ac-words').value = itemToText(item);
+  }
+  document.getElementById('ac-confirm').textContent = acDraft.libraryId || opts.newSong ? 'Save' : 'Add';
+
   document.getElementById('add-confirm-heading').textContent = destination === 'library'
-    ? (acDraft.libraryId ? 'Edit Song Library entry' : 'Add to Song Library')
+    ? (acDraft.libraryId ? 'Edit song' : opts.newSong ? 'New song' : 'Add to Song Library')
     : (opts.isImportBlocks ? 'Import into playlist' : 'Add to playlist');
   document.getElementById('add-confirm-modal')?.classList.remove('hidden');
-  titleInp?.focus();
+  (acDraft.scripture ? document.getElementById('ac-ref') : titleInp)?.focus();
+}
+
+// ── Sermon slides from notes (+ Add content, first row) ───────────────────
+// Notes pasted or read from a file, made into the designed sermon deck in the open playlist with the
+// last-used style. Read whatever the notes look like: with no points or headings each paragraph is a slide.
+let ssFile = null;   // { outline, title } of a chosen Word file; typing in the box lets it go
+
+function openSermonSlidesDialog() {
+  const box = document.getElementById('ss-notes');
+  if (!box) return;
+  ssFile = null;
+  box.value = '';
+  box.disabled = false;
+  setSermonSlidesHint();
+  document.getElementById('sermon-slides-modal').classList.remove('hidden');
+  box.focus();
+}
+
+function closeSermonSlidesDialog() {
+  document.getElementById('sermon-slides-modal')?.classList.add('hidden');
+  ssFile = null;
+}
+
+function setSermonSlidesHint(text) {
+  document.getElementById('ss-hint').textContent = text
+    || 'Each numbered point becomes a slide, with its scriptures. Notes without points get one slide for each paragraph.';
+}
+
+async function chooseSermonNotesFile(file) {
+  const S = window.KairoSermonSlides;
+  const title = file.name.replace(/\.[^.]+$/, '');
+  const box = document.getElementById('ss-notes');
+  try {
+    if (/\.docx$/i.test(file.name)) {
+      const outline = await S.readDocx(await file.arrayBuffer());
+      if (!outline) { setSermonSlidesHint('That Word file has no text Kairo can read.'); return; }
+      ssFile = { outline, title };
+      box.value = '';
+      setSermonSlidesHint(`${file.name}: ${outline.how.slides} ${outline.how.slides === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
+    } else {
+      ssFile = { outline: null, title };
+      box.value = await file.text();
+      setSermonSlidesHint();
+    }
+  } catch (err) {
+    setSermonSlidesHint(`Couldn’t read that file: ${err && err.message ? err.message : err}`);
+  }
+}
+
+function makeSermonSlidesFromNotes() {
+  const S = window.KairoSermonSlides;
+  const box = document.getElementById('ss-notes');
+  const outline = ssFile && ssFile.outline ? ssFile.outline : S.readNotes(box.value);
+  if (!outline) { setSermonSlidesHint('Paste your notes first, or choose a file.'); box.focus(); return; }
+  const { sermon, blocks } = S.newDeck(outline, S.lastChoice());
+  S.remember?.(sermon);
+  const item = { id: uid('slides'), type: 'slides', title: S.notesTitle(outline) || (ssFile && ssFile.title) || 'Sermon slides', blocks, sermon, themeId: null };
+  closeSermonSlidesDialog();
+  commitItem(service, item);
 }
 
 // The sermon deck's style and colours, chosen before it's made: the same Style button and
@@ -274,6 +355,127 @@ function closeAddConfirm() {
   acDraft = null;
 }
 
+// ── Scripture in the add dialog ───────────────────────────────────────────
+// The reference box takes what the Bible tab's search takes (a reference, a range, or words from the verse),
+// asks the server the same question (/api/search/lookup, which puts nothing on the screens), and the verses it
+// finds become one scripture item each.
+let acVerses = [];        // what the box resolved to
+let acMatches = [];       // verses that contain the typed words, until one is picked
+let acTitleAuto = '';     // the title the dialog filled in itself; a title the operator typed is never replaced
+let acRefSeq = 0, acRefTimer = null;
+const AC_MAX_VERSES = 40;   // the same cap as the assistant's add-to-playlist
+
+function setupAddScripture(on) {
+  document.getElementById('ac-scripture-group')?.classList.toggle('hidden', !on);
+  const title = document.getElementById('ac-title');
+  if (title) title.placeholder = on ? 'Fills in from the reference' : '';
+  clearTimeout(acRefTimer);
+  acRefSeq++;
+  acVerses = []; acMatches = []; acTitleAuto = '';
+  const add = document.getElementById('ac-confirm');
+  if (add) add.disabled = on;
+  if (!on) return;
+  const ref = document.getElementById('ac-ref');
+  if (ref) ref.value = '';
+  // The operator's own Bible version leads; the choices are the toolbar's.
+  const toolbar = document.getElementById('translation-select');
+  const version = document.getElementById('ac-version');
+  if (version && toolbar) {
+    version.replaceChildren(...[...toolbar.options].map(o => new Option(o.textContent, o.value)));
+    version.value = toolbar.value;
+  }
+  showAddScriptureResult();
+}
+
+// What the box holds now: the verses (or the choices) listed under it, the hint, the title, the Add button.
+function showAddScriptureResult(note) {
+  const box = document.getElementById('ac-ref-matches');
+  const hint = document.getElementById('ac-ref-hint');
+  const title = document.getElementById('ac-title');
+  const rows = acVerses.length ? acVerses : acMatches;
+  if (box) {
+    box.hidden = !rows.length;
+    box.replaceChildren(...rows.map((v) => {
+      const pick = !acVerses.length;
+      const row = document.createElement(pick ? 'button' : 'div');
+      if (pick) { row.type = 'button'; row.addEventListener('click', () => pickAddScripture(v)); }
+      row.className = 'cs-suggest-item';
+      const head = document.createElement('div'); head.className = 'cs-suggest-head';
+      const ref = document.createElement('span'); ref.className = 'cs-suggest-ref'; ref.textContent = v.reference;
+      const text = document.createElement('div'); text.className = 'cs-suggest-text'; text.textContent = cleanVerseText(v.text);
+      head.append(ref);
+      row.append(head, text);
+      return row;
+    }));
+  }
+  const n = acVerses.length;
+  if (hint) {
+    hint.textContent = note
+      || (n ? `${n} ${n === 1 ? 'verse' : 'verses, one slide each'}${n >= AC_MAX_VERSES ? ` (the first ${AC_MAX_VERSES})` : ''}.`
+        : acMatches.length ? 'Choose a verse, or press Enter for the first.' : 'Type a reference, e.g. John 3:16-18');
+  }
+  if (title && (!title.value.trim() || title.value === acTitleAuto)) {
+    acTitleAuto = KairoServiceLogic.scriptureTitle(acVerses);
+    title.value = acTitleAuto;
+  }
+  const add = document.getElementById('ac-confirm');
+  if (add) add.disabled = !n;
+}
+
+function pickAddScripture(v) {
+  acVerses = [v]; acMatches = [];
+  const ref = document.getElementById('ac-ref');
+  if (ref) { ref.value = v.reference; ref.focus(); }
+  showAddScriptureResult();
+}
+
+async function lookUpAddScripture() {
+  const query = document.getElementById('ac-ref')?.value.trim() || '';
+  const seq = ++acRefSeq;
+  if (!query) { acVerses = []; acMatches = []; showAddScriptureResult(); return; }
+  try {
+    const r = await fetch(`${SERVER}/api/search/lookup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, limit: AC_MAX_VERSES, translation: document.getElementById('ac-version')?.value || '' }),
+    });
+    const d = await r.json();
+    if (seq !== acRefSeq || !acDraft) return;   // the operator kept typing
+    acVerses = d.reference ? d.results || [] : [];
+    acMatches = d.reference ? [] : (d.results || []).slice(0, 8);
+    showAddScriptureResult(acVerses.length || acMatches.length ? '' : `Nothing found for "${query}"`);
+  } catch {
+    if (seq !== acRefSeq) return;
+    acVerses = []; acMatches = [];
+    showAddScriptureResult('Cannot reach Kairo to look that up.');
+  }
+}
+
+function onAddScriptureInput() {
+  // Nothing counts as found until the new words are looked up.
+  acVerses = []; acMatches = [];
+  showAddScriptureResult();
+  clearTimeout(acRefTimer);
+  acRefTimer = setTimeout(lookUpAddScripture, 220);
+}
+
+// Enter adds what the box found; with only word matches listed, it first takes the top one.
+async function onAddScriptureEnter() {
+  clearTimeout(acRefTimer);
+  if (!acVerses.length && !acMatches.length) await lookUpAddScripture();
+  if (!acVerses.length && acMatches.length) { pickAddScripture(acMatches[0]); return; }
+  confirmAddConfirm();
+}
+
+// The found verses as one item, into the chosen playlist, shown and sent like any other.
+function commitScripture() {
+  const item = KairoServiceLogic.scriptureItem(acVerses, uid, acDraft.item.themeId, document.getElementById('ac-title').value.trim());
+  const target = chosenPlaylist();
+  closeAddConfirm();
+  if (!item) return;
+  commitItem(target, item);
+  saveService(); renderStack(); renderSidebar();
+}
+
 // Toggles the add-confirm modal's "Slide structure" pair (Paragraph vs
 // Custom lines) — Paragraph hides the numeric input entirely (it's the
 // n=0 case, "keep each imported block/stanza as one slide"); Custom lines
@@ -290,12 +492,18 @@ function setAcStructureMode(mode) {
   linesBtn?.classList.toggle('secondary', mode !== 'lines');
   if (delimInput) delimInput.style.display = mode === 'paragraph' ? 'none' : '';
   if (hint) hint.textContent = mode === 'paragraph'
-    ? 'Each imported paragraph/stanza becomes its own slide, exactly as imported.'
-    : 'Re-flows the text into slides of this many lines each, ignoring the original paragraph breaks.';
+    ? 'One slide for each verse or chorus.'
+    : 'Lines per slide.';
 }
 
 function confirmAddConfirm() {
   if (!acDraft) return;
+  if (acDraft.scripture && !acVerses.length) { document.getElementById('ac-ref')?.focus(); return; }
+  // A new song needs a name and words before it can be saved.
+  if (acDraft.editWords && !acDraft.libraryId) {
+    const empty = ['ac-title', 'ac-words'].map(id => document.getElementById(id)).find(f => !f.value.trim());
+    if (empty) { empty.focus(); return; }
+  }
   // Told where it went: the playlist, or the Song Library and its category.
   if (acDraft.onDone) {
     const v = document.getElementById(acDraft.destination === 'library' ? 'ac-folder' : 'ac-playlist')?.value;
@@ -303,13 +511,19 @@ function confirmAddConfirm() {
       ? ['Song Library', SONG_CATEGORIES.find(c => c.id === v)?.name].filter(Boolean).join(' · ')
       : v === NEW_PLAYLIST ? acNewPlaylistName : (playlists.find(p => p.id === v) || service).name });
   }
-  const { item, showDelimiter, isImportBlocks, rawBlocks, destination, libraryId, alsoPlaylist } = acDraft;
+  const { item, showDelimiter, isImportBlocks, rawBlocks, destination, libraryId, alsoPlaylist, editWords, stay } = acDraft;
 
   const titleInp = document.getElementById('ac-title');
   if (titleInp?.value.trim()) item.title = titleInp.value.trim();
 
   const themeSel = document.getElementById('ac-theme');
   item.themeId = themeSel?.value || null;
+  if (acDraft.scripture) { commitScripture(); return; }
+  if (editWords) {
+    item.author = document.getElementById('ac-author').value.trim();
+    const blocks = textToBlocks(item, document.getElementById('ac-words').value);
+    if (blocks.length) item.blocks = blocks;   // all the words wiped out: the song keeps the ones it had
+  }
 
   if (showDelimiter) {
     const delimInput = document.getElementById('ac-delim-input');
@@ -368,7 +582,7 @@ function confirmAddConfirm() {
     const folderSel = document.getElementById('ac-folder');
     const record = {
       title: item.title, author: item.author || '', year: item.year || null,
-      themeId: item.themeId, category: folderSel?.value || null, blocks: toLibraryBlocks(item.blocks),
+      themeId: item.themeId, category: folderSel?.value || null, blocks: libraryId || editWords ? item.blocks : toLibraryBlocks(item.blocks),
       ...(item.ccli ? { ccli: item.ccli } : {}), ...(item.copyright ? { copyright: item.copyright } : {}),
     };
     const extras = pendingExtraBlockItems; pendingExtraBlockItems = [];
@@ -395,7 +609,7 @@ function confirmAddConfirm() {
   }
 
   const target = chosenPlaylist();
-  commitItem(target, item);
+  commitItem(target, item, stay);
   closeAddConfirm();
 
   // A multi-select image add confirms once, then the rest ride along with
@@ -550,7 +764,7 @@ function readImage(file) {
         c.width = Math.round(img.naturalWidth * scale);
         c.height = Math.round(img.naturalHeight * scale);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL(/png|webp/i.test(file.type) ? 'image/png' : 'image/jpeg', 0.86));
+        resolve(encodePicture(c, file.type));
       };
       img.src = fr.result;
     };
@@ -578,7 +792,7 @@ function readImageFromUrl(url) {
       c.width = Math.round(img.naturalWidth * scale);
       c.height = Math.round(img.naturalHeight * scale);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      resolve(c.toDataURL(/png|webp/i.test(blob.type) ? 'image/png' : 'image/jpeg', 0.86));
+      resolve(encodePicture(c, blob.type));
     };
     img.src = objectUrl;
   }));
@@ -607,8 +821,18 @@ async function fetchAllMediaItemsForPicker() {
   return items;
 }
 
-// Real drag-and-drop from the Media Bin strip (buildMediaBinCard) onto a 'slides' item's slides: the grid,
-// the Text view's list, or an empty deck's placeholder. A line in the app's colour marks the slot the
+// A picture as a new slide of a deck at `index` (service_logic.js newPictureSlide), measured first.
+function pictureSlide(item, index, src, name) {
+  return new Promise((ok, no) => {
+    const img = new Image();
+    img.onload = () => ok(window.KairoServiceLogic.newPictureSlide(index + 1, src, name, img.naturalWidth, img.naturalHeight, DESIGN_W, DESIGN_H, deckBackdropAt(item, index)));
+    img.onerror = () => no(new Error(`unreadable picture: ${name}`));
+    img.src = src;
+  });
+}
+
+// Drag-and-drop of a picture onto a 'slides' item's slides (the grid, the Text view's list, or an empty
+// deck's placeholder), from the Media Bin strip (buildMediaBinCard) or from a folder in Finder / Explorer. A line in the app's colour marks the slot the
 // picture will land in (between two slides, or before the first / after the last), and the drop copies
 // the picture into the deck itself (a data URL in the block, as a paste does), so the slide keeps it even
 // if the file later leaves the Media Bin.
@@ -659,7 +883,12 @@ function moveDeckSlide(item, from, to) {
   const [moved] = item.blocks.splice(from, 1); order.splice(from, 1);
   const at = to > from ? to - 1 : to;
   item.blocks.splice(at, 0, moved); order.splice(at, 0, from);
-  if (liveIndex >= 0) liveSlideKey = `${item.id}:${order.indexOf(liveIndex)}`;
+  if (liveIndex >= 0) {
+    const now = order.indexOf(liveIndex);
+    liveSlideKey = `${item.id}:${now}`;
+    // An edit held for the live slide moves with it, or Save would send the slide that now stands at the old place.
+    window.KairoLiveEdit.rekey('slide', `${item.id}:${liveIndex}`, `${item.id}:${now}`, slideEditPush(item.id, now));
+  }
   if (selectedSlideIndices.size) clearSlideSelection();
   saveService(); renderStack();
   if (activeItemId === item.id) renderFullEdit();
@@ -667,7 +896,7 @@ function moveDeckSlide(item, from, to) {
 function wireMediaBinDropTarget(el, item) {
   el.addEventListener('dragover', (e) => {
     const slide = e.dataTransfer.types.includes(SLIDE_DRAG_MIME);
-    if (slide ? slideDragFrom !== item.id : !e.dataTransfer.types.includes(MEDIA_DRAG_MIME)) return;
+    if (slide ? slideDragFrom !== item.id : !e.dataTransfer.types.includes(MEDIA_DRAG_MIME) && !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = slide ? 'move' : 'copy';
     const slot = dropSlot(el, '.svc-slide', e.clientX, e.clientY);
@@ -691,26 +920,42 @@ function wireMediaBinDropTarget(el, item) {
       return;
     }
     const raw = e.dataTransfer.getData(MEDIA_DRAG_MIME);
-    if (!raw) return;
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+    if (!raw && !files.length) return;
     e.preventDefault();
-    const at = dropSlot(el, '.svc-slide', e.clientX, e.clientY).index;
+    let at = dropSlot(el, '.svc-slide', e.clientX, e.clientY).index;
     hideMediaDropLine();
-    let mi;
-    try { mi = JSON.parse(raw); } catch { return; }
-    try {
-      const src = await readImageFromUrl(mi.url);
-      const index = Math.max(0, Math.min(at, item.blocks.length));
-      item.blocks.splice(index, 0, { label: `Slide ${index + 1}`, image: src, imageFileName: mi.name });
-      saveService(); renderStack();
-      if (activeItemId === item.id) renderFullEdit();
-    } catch {
-      if (typeof toast === 'function') toast('Could not load that image', 'error');
+    let pictures = files.map((f) => ({ name: f.name, read: () => readImage(f) }));
+    if (raw) {
+      try { const mi = JSON.parse(raw); pictures = [{ name: mi.name, read: () => readImageFromUrl(mi.url) }]; } catch { return; }
     }
+    let added = false;
+    for (const picture of pictures) {
+      try {
+        const src = await picture.read();
+        if (!src) throw new Error(`unreadable picture: ${picture.name}`);   // readImage answers null: no blank slide
+        const index = Math.max(0, Math.min(at, item.blocks.length));
+        item.blocks.splice(index, 0, await pictureSlide(item, index, src, picture.name));
+        at = index + 1;
+        added = true;
+      } catch (err) {
+        kairoLogFailure('image-drop-failed')(err);
+      }
+    }
+    if (added) refreshAfterSlideEdit(item);
   });
 }
 // A drag that ends anywhere else (Esc, dropped outside) leaves no line behind.
 document.addEventListener('dragend', hideMediaDropLine);
 document.addEventListener('drop', hideMediaDropLine);
+
+// A file let go anywhere that doesn't take files would otherwise be opened by the window, in place of Kairo.
+document.addEventListener('dragover', (e) => {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'none';
+});
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
 // "Add from Media Library" for an actual SLIDE (not a Theme Studio decor
 // layer — see app.js's openMediaLibraryPicker/addMediaToCurrentSlide,
@@ -769,8 +1014,8 @@ async function openSlideMediaLibraryPicker(item) {
       card.disabled = true;
       try {
         const src = await readImageFromUrl(mi.url);
-        item.blocks.push({ label: `Slide ${item.blocks.length + 1}`, image: src, imageFileName: mi.name });
-        saveService(); renderFullEdit(); renderStack();
+        item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
+        refreshAfterSlideEdit(item);
         closeSlideMediaLibraryPicker();
       } catch {
         if (typeof toast === 'function') toast('Could not load that image', 'error');
