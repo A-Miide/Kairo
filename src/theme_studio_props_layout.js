@@ -322,9 +322,9 @@ function renderThemeBackgroundAndText(panel) {
   const bgRows = [];
   const backOpacity = back && numField('Opacity', back.opacity ?? 100, { min: 0, max: 100, unit: '%', title: 'How see-through the background is', onChange: v => { back.opacity = v ?? 100; up(); } });
   if (back && back.fill === 'solid') {
-    bgRows.push(fieldRow([colorField(back.color, v => { back.color = v; back.color2 = v; up(); }, 'The background colour'), backOpacity], { cols: 2 }));
+    bgRows.push(fieldRow([colorField(back.color, v => { back.color = v; back.color2 = v; uncoverBackground(back); up(); }, 'The background colour'), backOpacity], { cols: 2 }));
   } else if (back && back.fill === 'gradient') {
-    bgRows.push(...gradientEditorRows(back, () => up(), backOpacity));
+    bgRows.push(...gradientEditorRows(back, () => { uncoverBackground(back); up(); }, backOpacity));
   } else if (pic) {
     bgRows.push(fieldRow([fieldBtn('Select the picture', () => { activeLayer = back; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); renderPreview(); }, 'Its crop, darkening and colour are in the layer\'s own Style'), backOpacity], { cols: 2 }));
   }

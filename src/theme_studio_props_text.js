@@ -177,11 +177,20 @@ function canvasFillLayer() {
   }
   return back;
 }
+// A chosen background has to show: a full-canvas picture or tint above it (the Warm themes' photo) would cover or
+// recolour it, so it is switched off. It stays in the Layers list, and a see-through shade stays on.
+function uncoverBackground(back) {
+  const above = activeLook.layers.slice(activeLook.layers.indexOf(back) + 1);
+  const covering = above.filter(l => l.visible !== false && (l.opacity ?? 100) === 100 && isFullScreenFill(l, TS_DESIGN_W, TS_DESIGN_H));
+  covering.forEach(l => { l.visible = false; });
+  if (covering.length) renderLayersList();
+}
 function afterCanvasFill(bg) {
   // A chosen background has to show: a see-through canvas (every new theme's) hides it. 'none', not a colour of its
   // own: saving would move a canvas colour onto the Background, over the choice just made (splitCanvasFill).
   const canvas = bg?.role === 'backdrop' && baseBgLayer();
   if (canvas && canvas.fill === 'transparent') { canvas.fill = 'none'; delete canvas.fillBefore; }
+  if (bg?.role === 'backdrop') uncoverBackground(bg);
   activeLayer = bg; multiSelectedLayerIds.clear();
   activePropsTab = 'props';
   up(); renderLayersList(); renderProps(); renderThemeCanvasSizeSelect();
