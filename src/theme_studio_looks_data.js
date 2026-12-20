@@ -1238,6 +1238,19 @@ window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
 
+// Built-in themes no longer offered (owner, 19 Dec 2026). They stay in Kairo so a deck or screen already using one keeps
+// its look; the theme lists leave them out (theme_studio_state.js, buildThemeTree in service_look_paint.js). One a church
+// renamed, restyled or gave its own picture is theirs, and stays listed.
+const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear']);
+function isRetiredTheme(look) {
+  if (!RETIRED_THEME_IDS.has(look.id)) return false;
+  const shipped = DEFAULT_LOOKS.find(d => d.id === look.id);
+  const words = (l) => JSON.stringify((l.layers || []).filter(ly => ly.type === 'text'));
+  const ownPicture = (look.layers || []).some(ly => ly.src && !String(ly.src).startsWith('backgrounds/'));
+  return look.name === shipped.name && words(look) === words(shipped) && !ownPicture;
+}
+window.isRetiredTheme = isRetiredTheme;
+
 // Load saved looks from localStorage and back-fill any NEW default-look IDs
 // the user doesn't have yet (so adding new built-in lower-third designs in
 // future releases shows up for existing users without nuking their custom themes).

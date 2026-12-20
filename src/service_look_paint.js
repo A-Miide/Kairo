@@ -503,6 +503,8 @@ function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {
   allLooks = allLooks.filter(l => l.groupId !== 'grp-screen');
   // Monitor layouts are only for Monitor outputs; everywhere else they aren't themes.
   allLooks = allLooks.filter(l => (l.groupId === 'grp-monitor') === !!opts.monitor);
+  // A theme Kairo no longer offers shows only where it is the one in use.
+  allLooks = allLooks.filter(l => l.id === currentId || !window.isRetiredTheme?.(l));
   // Picking a theme for one kind of content (opts.sections: its groups) lists those first, then every other section: any
   // theme can be used for anything. All closed, the one in use named on its section, so every section is in sight at once.
   if (opts.sections && opts.sections.length) {

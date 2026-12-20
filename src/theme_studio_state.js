@@ -422,7 +422,7 @@ function renderLooksList() {
   el.innerHTML = '';
   const renderedGroups = new Set();
   // Screen themes belong to Director mode.
-  const listed = looks.filter(l => l.groupId !== 'grp-screen' || isDirectorOn());
+  const listed = looks.filter(l => (l.groupId !== 'grp-screen' || isDirectorOn()) && (l === activeLook || !isRetiredTheme(l)));
   listed.forEach(look => {
     if (look.groupId) {
       if (renderedGroups.has(look.groupId)) return; // this group's block already rendered
