@@ -15,6 +15,33 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'layer_geometry.js'), 'u
 const { imageFillCss, withFillOverride } = sandbox.window;
 const { hasRoleLines, rolesHtml } = sandbox;
 const { scaleLayerToCanvas } = sandbox.window;
+const { hasNotes, notesHtml, notesOf } = sandbox.window;
+const plain = (o) => JSON.parse(JSON.stringify(o));
+
+test('sermon notes: the first line is the heading, the rest are points', () => {
+  assert.deepEqual(plain(notesOf('Faith\n\nTrust Him\n• Wait on Him\n3. Walk with Him')), {
+    heading: 'Faith',
+    points: [{ mark: '', text: 'Trust Him', marked: false }, { mark: '', text: 'Wait on Him', marked: true }, { mark: '3.', text: 'Walk with Him', marked: true }],
+  });
+});
+
+test('sermon notes: points with no heading, and a long first sentence, stay points', () => {
+  assert.equal(notesOf('1. One\n2. Two').heading, '');
+  assert.equal(notesOf(`${'word '.repeat(20)}\nnext`).heading, '');
+});
+
+test('sermon notes: a long single line is drawn plainly, a short one as a statement, and only by a theme made for notes', () => {
+  assert.equal(hasNotes('For God so loved the world, '.repeat(4), {}), false);
+  assert.equal(notesOf('God is faithful').heading, 'God is faithful');
+  assert.equal(hasNotes('', {}), false);
+  assert.equal(hasNotes('Faith\nTrust Him', undefined), false);
+  assert.equal(hasNotes('Faith\nTrust Him', {}), true);
+});
+
+test('sermon notes: typed text cannot add markup', () => {
+  const html = notesHtml('<img src=x>\n<b>a</b>', { color: 'red;x', font: "a';}" });
+  assert.ok(!html.includes('<img') && !html.includes('<b>') && !html.includes('red;x') && !html.includes("';}"));
+});
 
 test('a picture fill covers the box, over its loading colour', () => {
   const css = imageFillCss({ fill: 'image', src: 'backgrounds/midnight.jpg', color: '#1a2154' });
@@ -53,7 +80,7 @@ test('a slide\'s fill changes merge over the theme\'s without touching it', () =
   assert.equal(slide.fill, 'image');
   assert.equal(slide.src, 'backgrounds/royal.jpg');
   assert.equal(slide.dim, 20);
-  assert.equal(slide.pos, undefined, 'only fill fields merge');
+  assert.equal(slide.align, undefined, 'only fill fields merge');
   assert.equal(theme.fill, 'gradient', 'the theme layer is untouched');
 });
 
@@ -70,11 +97,11 @@ test('a slide\'s rotation, accent and photo look merge over the theme\'s; null t
   const { withLayerOverride, animOverride } = sandbox.window;
   const theme = { id: 'photo', type: 'image', rotation: 0, grayscale: 100, fade: { side: 'left', amount: 60 }, build: { type: 'fade' } };
   assert.equal(withLayerOverride(theme, {}), theme);
-  const slide = withLayerOverride(theme, { rotation: 12, grayscale: null, fade: { side: 'right', amount: 40 }, pos: { x: 1 } });
+  const slide = withLayerOverride(theme, { rotation: 12, grayscale: null, fade: { side: 'right', amount: 40 }, align: 'left' });
   assert.equal(slide.rotation, 12);
   assert.equal('grayscale' in slide, false, 'null removes the theme\'s value');
   assert.equal(JSON.stringify(slide.fade), JSON.stringify({ side: 'right', amount: 40 }));
-  assert.equal(slide.pos, undefined, 'only the listed keys merge');
+  assert.equal(slide.align, undefined, 'only the listed keys merge');
   assert.equal(theme.grayscale, 100, 'the theme layer is untouched');
   // Build-in and idle: the slide's own when it has one, null = none. (Objects
   // from the script's own context compare by value, not by prototype.)
@@ -151,4 +178,50 @@ test('the same canvas leaves a layer as it was', () => {
   const same = scaleLayerToCanvas(l, { w: 1920, h: 1080 }, { w: 1920, h: 1080 });
   assert.equal(JSON.stringify(same.pos), JSON.stringify(l.pos));
   assert.equal(same.font.size, 48);
+});
+
+test('the countdown keeps its place in the layers unless it would cost the words', () => {
+  const { timerStaysBack } = sandbox.window;
+  const top = { left: 50, top: 20, right: 1230, bottom: 230 }, middle = { left: 450, top: 260, right: 830, bottom: 460 };
+  const at = (o) => timerStaysBack({ words: true, timerBoxes: [middle], wordBoxes: [top], gap: 8, ...o });
+  assert.equal(at({ words: false, timerFull: true }), false, 'nothing else on screen');
+  assert.equal(at({}), false, 'words above it, both in view');
+  assert.equal(at({ wordBoxes: [{ ...top, bottom: 300 }] }), true, 'they run into each other');
+  assert.equal(at({ wordBoxes: [{ ...top, bottom: 255 }] }), true, 'too close to read apart');
+  assert.equal(at({ timerFull: true }), true, 'its background would cover the words');
+  assert.equal(at({ bibleFull: true }), true, 'the verse fills the screen');
+  assert.equal(at({ picture: true }), true, 'a picture slide');
+  assert.equal(at({ timerBoxes: [] }), true, 'only the small corner time');
+});
+
+test('typed text that sits clear is left alone; text over a title or off the slide gets the free part of its box', () => {
+  const { textRoom } = sandbox.window, slide = { x: 0, y: 0, w: 1920, h: 1080 };
+  const r = (x, y, w, h) => ({ x, y, w, h }), plain = (v) => JSON.parse(JSON.stringify(v));
+  const title = r(400, 10, 1100, 110), box = r(150, 0, 1620, 1080);
+  assert.equal(textRoom(box, r(200, 300, 1500, 480), [title], slide), null);
+  const room = textRoom(box, r(200, 50, 1500, 980), [title], slide);
+  assert.ok(room.y >= 120 && room.y + room.h <= 1080 && room.w === 1620, JSON.stringify(room));
+  assert.deepEqual(plain(textRoom(box, r(200, -100, 1500, 1280), [], slide)), box);
+  const under = textRoom(box, r(200, 50, 1500, 1000), [title, r(700, 980, 500, 60)], slide);
+  assert.ok(under.y >= 120 && under.y + under.h <= 980, JSON.stringify(under));
+  // Inside a screen's text area, the room never leaves the area.
+  const area = r(480, 270, 960, 540), kept = textRoom(r(480, 200, 960, 700), r(500, 200, 900, 700), [], area);
+  assert.deepEqual(plain(kept), area);
+});
+
+test('a picture changed on one slide is moved, stretched and cropped there by every renderer', () => {
+  const { withLayerOverride } = sandbox.window;
+  const pic = { id: 'p', type: 'image', src: 'a.jpg', fit: 'cover', pos: { x: 0, y: 0, w: 900, h: 900 } };
+  const out = withLayerOverride(pic, { src: 'b.jpg', fit: 'fill', pos: { x: 5, y: 6, w: 70, h: 80 }, crop: { l: 0.1, ar: 1 } });
+  assert.deepEqual({ ...out, pos: { ...out.pos }, crop: { ...out.crop } }, { id: 'p', type: 'image', src: 'b.jpg', fit: 'fill', pos: { x: 5, y: 6, w: 70, h: 80 }, crop: { l: 0.1, ar: 1 } });
+  assert.equal(withLayerOverride({ id: 't', type: 'text', pos: { x: 1 } }, { pos: { x: 9 } }).pos.x, 1);   // a text box's own place is read where it is drawn
+});
+
+test('a song line too wide for its box is made smaller to stay on one row, down to a readable size', () => {
+  const { songLineSize } = sandbox.window;
+  assert.equal(songLineSize(96, 1500, 1640, 44), 96);                       // it fits
+  const px = songLineSize(96, 2500, 1640, 44);
+  assert.ok(px > 60 && 2500 * px / 96 <= 1640, String(px));                 // one row, as large as it goes
+  assert.equal(songLineSize(96, 3600, 1640, 44), 96);                       // under half the size: it wraps instead
+  assert.equal(songLineSize(60, 2500, 1640, 44), 60);                       // under the readable size: it wraps instead
 });

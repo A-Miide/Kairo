@@ -1,6 +1,8 @@
 /* KAIRO — UI */
 
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+/* Buttons and fields don't take the page's font by themselves. */
+:where(button, input, select, textarea) { font-family: inherit; }
 
 :root {
   color-scheme: dark;   /* Windows draws scrollbars and dropdown lists dark to match */
@@ -8,6 +10,10 @@
   --bg-panel:   #161618;
   --bg-card:    #161618;
   --bg-hover:   #222224;
+  --bg-menu:    #232326;                  /* menus and dropdowns sit above the page */
+  --menu-hover: rgba(255,255,255,0.1);
+  --menu-text:  #ffffff;
+  --menu-weight: 500;
   --bg-input:   #121214;
   --bg-slide:   #121214;
 
@@ -83,8 +89,8 @@
   --blue:        #8f8f97;
   --blue-dim:    rgba(255,255,255,0.08);
   --blue-slide:  #57575f;
-  --notice:      #ffffff;   /* attention that isn't an error: white, never yellow (owner, 2026-11-05) */
   --purple:      #8b5cf6;
+  --notice:      #ffffff;   /* attention that isn't an error: white, never yellow (owner, 2026-11-05) */
 
   /* Neutral "this control is currently active/selected" indicator — tabs,
      chips, layout/align pickers, layer rows, the canvas selection outline,
@@ -110,7 +116,6 @@
   --trans:      150ms ease;
   --font:      'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-head: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-  --mono: 'SF Mono', 'Fira Code', monospace;
 
   --topbar-h: 48px; /* the top bar's own height, so the panels below end exactly at the window's edge */
 
@@ -203,7 +208,6 @@ svg[viewBox="0 0 10 10"] {
   stroke-linejoin: round;
 }
 /* Sizing utility for markup that opts in (keeps width/height off the SVG). */
-.ic    { width: var(--icon-md); height: var(--icon-md); flex: none; }
 
 html, body {
   height: 100%;
@@ -220,7 +224,6 @@ html, body {
 /* The page itself is not selectable text, but words being edited are: WebKit (the real app window) keeps a field's text
    unselectable when an ancestor says none, so what is edited says text itself. */
 [contenteditable="true"], [contenteditable="true"] *, input, textarea { -webkit-user-select: text; user-select: text; }
-
 
 /* The app never lays itself out smaller than the Director screen can hold: a window smaller than this scrolls
    (owner, 2026-10-19: "the UI breaks when we shrink it"). Only the app's own page; the output pages are other files. */
@@ -240,23 +243,14 @@ html.kairo-app, html.kairo-app body { min-width: 1180px; min-height: 700px; }
    entering rename mode. Left unstyled, the platform's default selection
    background (light, meant for light-background pages) sat behind this
    app's near-white text with almost no contrast. */
+/* Selected text is blue, as on the computer itself, inside the brand focus ring (owner, 13 Dec 2026). Words on a slide
+   can sit on any colour, so they have their own rule below. */
 ::selection {
-  /* --blue was teal (#4db6ac) when this was written, since made neutral
-     gray (see its own comment) — either way it was never used here.
-     --red isn't right either — it's the app's "danger/active/live" accent
-     everywhere else, alarming for plain text selection. The app's own
-     neutral --selected-solid (a dark gray) turned out just as wrong for a
-     DIFFERENT reason: this highlight has to work against whatever color a
-     user-authored slide's own text/background happens to be — a dark-gray
-     fill behind WHITE text on a typically-dark canvas barely registers,
-     which read as "no highlight at all". A near-opaque light fill with a
-     forced dark text color is the actual universal-contrast convention
-     (what macOS/every OS-native selection highlight does) — visible
-     regardless of the underlying canvas's own palette, and still neutral,
-     not borrowed from either brand accent. */
-  background: rgba(255, 255, 255, 0.82);
-  color: #14141a;
+  background: #2f6fed;
+  color: #fff;
 }
+/* Words being edited on a slide: their colour is set on focus (app_shell.js). */
+[contenteditable="true"]::selection, [contenteditable="true"] *::selection { background: var(--sel-bg, #fff); color: var(--sel-fg, #000); }
 
 /* Range sliders (svc-scale, media-seek/volume, Theme Studio's transition
    speed/intensity) — `accent-color` alone only paints the FILLED portion +
@@ -405,18 +399,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 
 .app-logo-icon { flex-shrink: 0; }
 
-.tb-edition-badge {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  background: var(--bg-hover);
-  border: 1px solid var(--border-md);
-  border-radius: 4px;
-  padding: 2px 7px;
-}
-
 /* ── Center: the Bible/Slides/Songs/Media/Theme Studio tab group — visually
    centered in the space actually left between the logo and the right-side
    controls, not the true center of the whole bar. Also the JS drag-region
@@ -479,6 +461,9 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .tb-group .tb-studio-btn, .tb-group .tb-room-btn { background: transparent; border-color: transparent; }
 .tb-group .tb-studio-btn:hover, .tb-group .tb-room-btn:hover { background: var(--bg-hover); }
 .tb-group .tb-studio-btn.active, .tb-group .tb-room-btn.active { background: var(--brand); border-color: var(--brand); }
+/* One tab is lit: while Theme Studio, Lights or Screens is over a tab, that tab waits unlit (its name is still on Back). */
+.tb-group:has(#looks-btn.active) > .tb-studio-btn.active:not(#looks-btn),
+.tb-group:has(.tb-room-btn.active) > .tb-studio-btn.active { background: transparent; border-color: transparent; color: var(--text-2); }
 /* Room: one button in the bar, its Lights and Screens in a menu under it. */
 .tb-room { position: relative; display: flex; }
 .tb-room-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px; color: var(--text-2); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all var(--trans); }
@@ -491,6 +476,11 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .top-bar:has(.tb-room-menu:not([hidden])) { z-index: 70; }
 .tb-room-menu .tb-studio-btn { width: 100%; height: 32px; justify-content: flex-start; border-radius: var(--radius); font-size: 12px; }
 .tb-room-menu .tb-studio-btn[hidden] { display: none; }
+/* A chosen entry, and the Media Bin while it is open, are neutral like every selected row; brand is for what is live. */
+.tb-room-menu .tb-studio-btn:hover,
+.tb-room-menu .tb-studio-btn.active { background: var(--selected-dim); border-color: transparent; color: var(--text); }
+#media-bin-toggle-btn.is-away { visibility: hidden; }
+#media-bin-toggle-btn.active { background: var(--selected-dim); border-color: var(--selected-border); color: var(--text); }
 
 .tb-divider {
   width: 1px;
@@ -511,25 +501,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   text-overflow: ellipsis;
   max-width: 110px;
 }
-
-/* Square icon buttons */
-.tb-icon-btn {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 999px;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: all var(--trans);
-  flex-shrink: 0;
-}
-
-.tb-icon-btn:hover { background: var(--bg-hover); color: var(--text); }
-.tb-icon-btn.active { color: var(--brand); background: var(--brand-dim); }
 
 /* Theme Studio button — icon + label pill */
 .tb-studio-btn {
@@ -556,23 +527,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
    which read as too many labeled buttons crammed into one bar; the name is
    still reachable via the title tooltip. */
 .tb-studio-btn.tb-icon-only { width: 30px; padding: 0; justify-content: center; gap: 0; }
-
-/* Keep .tb-btn as alias */
-.tb-btn {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 999px;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: all var(--trans);
-  flex-shrink: 0;
-}
-.tb-btn:hover { background: var(--bg-hover); color: var(--text); }
 
 /* Start / Stop Listening — pill-shaped
    Inactive (idle)  = outlined (transparent bg, red border + red text)
@@ -679,18 +633,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   50%       { opacity: 0.4; transform: scale(0.7); }
 }
 
-/* Elapsed badge */
-.elapsed-badge {
-  font-size: 11px;
-  font-family: var(--mono);
-  color: var(--text-3);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 2px 8px;
-  flex-shrink: 0;
-}
-
 /* (Old 2-column .main-layout removed — overridden by 3-column grid layout below) */
 
 /* (Old left-panel, section-header, action-btn, btn-red removed — dead code) */
@@ -703,34 +645,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 /* (Old .icon-action-btn, .count-badge removed — dead code) */
 
 /* ── Transcript body ── */
-.transcript-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px 14px;
-  min-height: 0;
-}
-
-.transcript-entry {
-  display: block;
-  margin-bottom: 8px;
-  padding: 0;
-  animation: fade-up 220ms ease-out;
-  position: relative;
-}
-
-.transcript-entry.live {
-  border-left: 2px solid var(--brand);
-  padding-left: 8px;
-  margin-left: -2px;
-}
-
-.transcript-time {
-  font-size: 9px;
-  color: var(--text-3);
-  font-family: var(--mono);
-  display: inline;
-  margin-right: 5px;
-}
 
 .transcript-text {
   font-size: 13px;
@@ -741,9 +655,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   -webkit-user-select: text;
   user-select: text;
 }
-
-.transcript-entry.live .transcript-time { color: var(--brand); }
-.transcript-entry.live .transcript-text { color: var(--text); }
 
 /* ── Detections body ── */
 .detections-body {
@@ -757,7 +668,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* Detection card (maps from scripture-card) */
-.scripture-card,
 .detection-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -769,7 +679,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   position: relative;
 }
 
-.scripture-card:hover,
 .detection-card:hover {
   background: var(--bg-hover);
   border-color: var(--border-md);
@@ -786,7 +695,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .detection-time {
   font-size: 9px;
   color: var(--text-3);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
@@ -807,7 +716,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   font-weight: 700;
   color: var(--green);
   flex-shrink: 0;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .detection-row-bottom {
@@ -823,37 +732,20 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   color: var(--blue);
 }
 
-.scripture-card.direct .detection-ref,
 .detection-card.direct .detection-ref { color: var(--green); }
 
 .detection-id {
   font-size: 9px;
   color: var(--text-3);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .detection-timing {
   font-size: 9px;
   color: var(--text-3);
   margin-left: auto;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
-
-/* Tag badges on cards */
-.scripture-tag {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  text-transform: uppercase;
-  flex-shrink: 0;
-}
-
-.scripture-tag.direct  { background: var(--green-dim); color: var(--green); }
-.scripture-tag.funnel  { background: rgba(251, 146, 60, 0.12); color: #f97316; }
-.scripture-tag.semantic { background: var(--blue-dim); color: var(--blue); }
-.scripture-card.funnel .scripture-ref { color: #f97316; }
 
 /* ── Funnel Tracker Banner ── */
 .funnel-tracker {
@@ -911,28 +803,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 
 /* Legacy card fields for JS compat */
 .scripture-card-top     { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; gap: 8px; }
-.scripture-ref          { font-size: 13px; font-weight: 700; color: var(--blue); flex-shrink: 0; }
-.scripture-card.direct .scripture-ref { color: var(--green); }
-.scripture-verse        { font-size: 12px; font-weight: 700; line-height: 1.55; color: var(--text-2); margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; -webkit-user-select: text; user-select: text; }
-.scripture-card:hover .scripture-verse { -webkit-line-clamp: unset; }
-.scripture-actions      { display: flex; align-items: center; gap: 5px; }
-.scripture-action-btn   { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-3); cursor: pointer; transition: all var(--trans); }
-.scripture-action-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border-md); }
-.scripture-note-btn     { margin-left: auto; padding: 4px 10px; background: var(--blue-dim); border: 1px solid rgba(255,255,255,0.25); border-radius: var(--radius-sm); color: var(--blue); font-size: 11px; font-weight: 600; cursor: pointer; transition: all var(--trans); }
-.scripture-note-btn:hover { background: var(--selected-solid); color: white; }
-
-/* Confidence badge — colour tiers for quick at-a-glance quality */
-.conf-badge      { display: inline-block; margin-left: 4px; }
-
-/* Locked verse card parts; the card itself is the "Unified verse card" block below. */
-.locked-verse-header    { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
-.locked-verse-num       { font-weight: 800; color: var(--blue); font-size: 10px; letter-spacing: 0.3px; }
-.locked-verse-content   { font-size: 12px; font-weight: 700; line-height: 1.5; color: var(--text); }
-/* Active (most recently sent) card in the sent history */
-.locked-verse-card.sent-active { border-left-color: var(--green) !important; background: var(--green-dim) !important; }
-.locked-verse-card.sent-active .locked-verse-num { color: var(--green); }
-/* Dimmed — previously sent, no longer active */
-.locked-verse-card.sent-verse-card:not(.sent-active) { opacity: 0.6; }
 
 /* ── Unified verse card (sent) ───────────────────────────────────────────── */
 .locked-verse-card {
@@ -962,20 +832,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   padding-right: 52px; /* leave room for the abs badge */
   letter-spacing: -0.01em;
 }
-
-.lvc-status {
-  font-family: var(--font-head);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 4px;
-}
-.locked-verse-card .lvc-status { color: var(--green); }
 
 .lvc-text {
   font-size: 12px;
@@ -1011,18 +867,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .locked-verse-card .lvc-send-btn:hover { background: var(--bg-hover); color: var(--text); }
 
 /* Confidence badge — absolute top-right of card */
-.conf-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  font-family: var(--font-head);
-  font-size: 9px;
-  font-weight: 800;
-  border-radius: 4px;
-  padding: 2px 6px;
-  letter-spacing: 0.05em;
-  line-height: 1.4;
-}
+
 .conf-high  { background: rgba(61,8,10,0.8);   color: #fca5a5; border: 1px solid rgba(237,28,36,0.25); }
 .conf-good  { background: rgba(42,42,46,0.8);  color: var(--blue); border: 1px solid rgba(255,255,255,0.28); }
 .conf-mid   { background: rgba(42,42,46,0.8);  color: #ffffff; border: 1px solid rgba(255,255,255,0.2);  }
@@ -1046,39 +891,14 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   border-radius: var(--radius);
 }
 
-.topic-chips-label {
-  font-family: var(--font-head);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  margin-bottom: 8px;
-}
-
 .topic-chips-wrap {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.topic-chip {
-  font-family: var(--font-head);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--blue);
-  background: var(--blue-dim);
-  border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 6px;
-  padding: 3px 8px;
-  animation: fade-up 200ms ease-out;
-}
-
 /* ── Range banner ── */
-.range-banner { display: flex; align-items: center; gap: 8px; background: var(--bg-card); border: 1px solid var(--blue); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; }
-.range-label { font-size: 10px; font-weight: 700; color: var(--blue); text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
+
 .range-next { font-size: 11px; color: var(--text-muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .range-next-btn { font-size: 11px; font-weight: 700; background: var(--selected-solid); color: white; border: none; border-radius: 4px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
 .range-next-btn:hover { opacity: 0.85; }
@@ -1095,29 +915,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 
 /* ── Live screen (matches the main output's real aspect ratio — see
    applyOutputAspect in app.js; falls back to 16:9 until detected) ── */
-#monitor-grid-toggle-btn.active { color: var(--selected-text); background: var(--selected-dim); }
-
-/* Monitor grid — one tile per configured output (renderMonitorGrid,
-   app.js), shown instead of the single .live-screen preview above. */
-.outputs-monitor-grid {
-  display: grid;
-  gap: 8px;
-  aspect-ratio: var(--kairo-output-aspect, 16 / 9);   /* columns, rows and the exact shape: renderMonitorGrid */
-  flex-shrink: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.monitor-grid-tile { min-width: 0; min-height: 0; }
+/* The box a live copy fits into, keeping the output's shape. */
 .monitor-frame-fit { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.monitor-grid-tile {
-  border: 1px solid var(--border-md);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 
 /* A live copy of one output (display.html?monitor=1), laid out at the
    output's real resolution and scaled down to fit — see buildMonitorFrame. */
@@ -1139,30 +938,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   opacity: 0;
 }
 .monitor-frame iframe.loaded { opacity: 1; }
-.monitor-grid-tile-header {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.monitor-grid-tile-body {
-  flex: 1;
-  font-size: 10px;
-  color: var(--text-2);
-  overflow: hidden;
-  margin-top: 2px;
-}
-.monitor-grid-tile-body.is-empty { color: var(--text-3); font-style: italic; }
-.monitor-grid-tile.is-disabled { opacity: 0.5; }
-.monitor-grid-tile-ref { font-weight: 700; color: var(--text); margin-bottom: 2px; }
-.monitor-grid-tile-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 
 .live-screen {
   aspect-ratio: var(--kairo-output-aspect, 16 / 9);
@@ -1178,87 +953,25 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   flex-shrink: 0;
 }
 
-.live-screen::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: none;
-  pointer-events: none;
-}
-
-.live-screen-inner {
-  padding: 10px 24px;
-  text-align: center;
-  position: relative;
-  z-index: 1;
-  max-width: 100%;
-  width: 100%;
-}
-
-.live-screen-themed {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-}
-.live-screen-themed.hidden { display: none; }
-/* With a theme or media up, the screen shows what the output shows: the
-   output's own black (display.html) behind a theme with no background of its
-   own, not this panel's resting gradient, top glow and vignette — those are
-   for the empty placeholder. A no-background theme read as a grey-to-black
-   gradient here while the output was plain black (2026-10-01: "let the
-   monitor be true to the set theme"). */
-.live-screen:has(> .live-screen-themed:not(.hidden)),
-.live-screen:has(> .live-screen-media:not(.hidden)) { background: #000; }
-.live-screen:has(> .live-screen-themed:not(.hidden))::before,
-.live-screen:has(> .live-screen-media:not(.hidden))::before { display: none; }
-
-/* Mirrors #media-layer on the real output — sits behind the slide/text
-   layer above (same z-order), so this preview reads the same as what's
-   actually composited on screen. */
-.live-screen-media {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-.live-screen-media.hidden { display: none; }
-.live-screen-media img, .live-screen-media video {
-  width: 100%; height: 100%;
-  object-fit: contain;
-}
-
-/* The content (Bible text, lyric line, slide body — whatever is bound to
-   "verse") is always what the audience is meant to read; the reference
-   (citation, song title, slide title — bound to "reference") is a caption.
-   That held for scripture, where a longer verse naturally reads as the
-   visual anchor beneath a short reference, but a short lyric chunk is about
-   the same length as its song title — and the old bold accent-coloured ref
-   style then read as the HEADLINE, backwards from the actual hierarchy. */
-.live-screen-text {
-  font-family: var(--font);
-  font-size: clamp(12px, 1.05vw, 16px);
-  font-weight: 700;
-  color: #fff;
-  line-height: 1.5;
-  font-style: normal;
-  margin-bottom: 6px;
-  letter-spacing: 0.01em;
-  -webkit-user-select: text;
-  user-select: text;
-  display: -webkit-box;
-  -webkit-line-clamp: 8;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.live-screen-ref {
-  font-family: var(--font-head);
-  font-size: clamp(8px, 0.65vw, 10px);
-  font-weight: 700;
-  color: var(--text-2);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  opacity: 0.75;
-}
+/* The live copy of the screen shown (renderPreviewCopy, app_preview.js) fills the box. */
+.live-screen-copy { position: absolute; inset: 0; }
+.live-screen-copy .monitor-frame-fit { width: 100%; height: 100%; }
+/* Nothing up: pitch black with a quiet line, and no LIVE badge (paintPreviewEmpty). */
+.live-screen-empty { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); pointer-events: none; }
+.live-screen.is-empty .live-screen-empty { display: flex; }
+/* The screen's name when it isn't Main. */
+.live-screen.is-empty .live-screen-badge, .live-screen[data-stage="1"] .live-screen-badge, .live-screen[data-off="1"] .live-screen-badge { display: none; }
+/* What is up but switched off for the screen shown (paintPreviewEmpty). */
+.live-screen-off { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.72); color: var(--text); font-size: var(--fs-xs); font-weight: 600; pointer-events: none; }
+.live-screen-off[hidden] { display: none; }
+/* Media on this screen, where it waits to be switched on (paintPreviewEmpty). */
+.live-screen-media-switch { position: absolute; right: 6px; bottom: 6px; padding: 3px 8px; border: 1px solid var(--border-md); border-radius: 4px; background: rgba(0, 0, 0, 0.72); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.live-screen-media-switch:hover { background: rgba(0, 0, 0, 0.88); border-color: var(--text-3); }
+.live-screen-media-switch:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.live-screen-media-switch[aria-pressed="true"] { border-color: var(--text-2); }
+.live-screen-media-switch[hidden] { display: none; }
+/* Plays a video's sound; the picture is in the copy. */
+.live-screen-sound { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 
 /* LIVE badge in corner */
 .live-screen-badge {
@@ -1289,16 +1002,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   flex-shrink: 0;
 }
 
-/* ── Locked verses list (below live screen) ── */
-.locked-list {
-  padding: 8px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
-}
-
 /* ── Queue body — fills card height, scrolls internally ── */
 .queue-body {
   padding: 8px 12px;
@@ -1327,9 +1030,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* ── PP Error State (blinking red) ── */
-.pp-error-state {
-  animation: pp-blink 1s ease-in-out infinite;
-}
+
 @keyframes pp-blink {
   0%, 100% { opacity: 1; }
   50%      { opacity: 0.3; }
@@ -1438,17 +1139,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   box-shadow: 0 1px 3px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.12);
 }
 .toggle-btn:hover:not(.active) { color: var(--text-2); background: rgba(255,255,255,0.03); }
-
-/* Test result */
-.test-result {
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-}
-
-.test-result.hidden { display: none; }
-.test-result.success { background: var(--green-dim); color: var(--green); border: 1px solid rgba(34,197,94,0.25); }
-.test-result.error   { background: var(--red-dim); color: var(--red); border: 1px solid rgba(237,28,36,0.25); }
 
 /* ══════════════════════════════════════
    SETTINGS MODAL (JS compat)
@@ -1660,100 +1350,18 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   text-align: left;
 }
 
-/* ── Outputs master-detail ─────────────────────────────────────────────
-   One screen configuration panel (owner) — a list of every output, detail for whichever's
-   selected) — replaces the old per-type stacked cards. "+ Add Output"
-   lives in its own full-width header row (own grid row, above both
-   columns) rather than inside the list column — the list/detail borders
-   then both start at the exact same y position (a real reported bug:
-   having the button inside the list column pushed ITS border down,
-   visibly misaligned against the detail column's border starting higher). */
-.outputs-shell-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 4px;
-}
-.outputs-add-btn { flex-shrink: 0; }
+/* Settings → Outputs: the title and its buttons; the cards are in settings_redesign.css. */
+.outputs-shell-header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.outputs-shell-header > div { flex: 1; min-width: 0; }
+.outputs-shell-header .settings-section-label { border-bottom: 0; padding-bottom: 0; margin-bottom: 2px; }
+.outputs-shell-header .setting-hint { margin: 0; }
+.outputs-shell-header .modal-btn { flex: none; }
+.outputs-advanced { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.outputs-advanced:hover { color: var(--brand); }
 
 /* Output Control matrix — layers as rows, outputs as columns (see
    renderOutputControlMatrix in app.js). */
 .output-control-matrix { overflow-x: auto; }
-.outputs-master-detail {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: 14px;
-  align-items: start;
-  min-height: 320px;
-}
-.outputs-list-col { display: flex; flex-direction: column; }
-.outputs-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  max-height: 420px;
-  overflow-y: auto;
-}
-.outputs-list-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 14px;
-  min-height: 52px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--trans), color var(--trans);
-}
-.outputs-list-item:hover { background: var(--bg-hover); color: var(--text); }
-.outputs-list-item.active { background: var(--selected-dim); color: var(--selected-text); }
-.outputs-list-item .bs-dot { flex-shrink: 0; }
-.outputs-list-item-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.outputs-list-item-name {
-  font-size: 13px; font-weight: 600;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.outputs-list-item-type {
-  font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase;
-  color: var(--text-3);
-}
-/* Per-row Slide/Media/Timer summary — owner: "you cannot see all of the
-   selected output per display" without opening each one's detail panel.
-   All three always shown (not just the off ones) so the row reads as a
-   real status line, not just an anomaly flag. */
-.outputs-layers-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 1px; }
-.outputs-layers-summary-item {
-  font-size: 9px; letter-spacing: 0.03em; text-transform: uppercase;
-  color: var(--text-2);
-}
-.outputs-layers-summary-item.is-off {
-  color: var(--text-3);
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-/* Plain-language version of the same summary, in the detail panel's own
-   Layers section (buildOutputLayersHint). */
-.outputs-layers-hint { margin-top: 6px; }
-/* On/off indicator per row (Display excluded — its "on" state is already
-   the screen-assignment picker itself, a separate concept from a plain
-   enable switch). Stops its own click from also selecting the row. */
-.outputs-list-item .output-toggle { flex-shrink: 0; }
-.outputs-detail-col {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 320px;
-}
 .outputs-detail-header {
   display: flex;
   align-items: center;
@@ -1801,30 +1409,39 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* Sidebar splitter is horizontal and sits between the two cards. */
-#ls-splitter {
+/* The grip is drawn inside the bottom of the card above it; the strip still reaches into the gap, so it is easy to catch. */
+#ls-splitter, #ls-playlists-splitter {
   flex: none;
-  height: 9px;
+  /* A strip over the card's bottom edge: pulled up over the column's 8px gap, so the cards keep only that gap between
+     them and the grip lands 7px inside the card. */
+  height: 21px;
+  margin: -29px 0 0;
   background: transparent;
   border: none;
   cursor: row-resize;
   position: relative;
+  z-index: 1;
 }
-#ls-splitter::after {
+#ls-splitter::after, #ls-playlists-splitter::after {
   content: '';
   position: absolute;
-  left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
+  left: 50%; top: 12px;
+  transform: translateX(-50%);
   width: 30px; height: 2px;
   border-radius: 2px;
   background: var(--border-md);
   transition: background var(--trans);
 }
-#ls-splitter:hover::after,
-#ls-splitter.dragging::after { background: var(--blue); }
+#ls-splitter:hover::after, #ls-playlists-splitter:hover::after,
+#ls-splitter.dragging::after, #ls-playlists-splitter.dragging::after { background: var(--blue); }
 .ls-playlist-body {
   flex: 1;
   overflow-y: auto;
   padding: 4px 6px 8px;
+}
+.svc-empty-add {
+  display: flex;
+  margin: 0 auto;
 }
 .svc-empty-sm {
   padding: 16px 10px;
@@ -1890,6 +1507,17 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .svc-playlist-row-del:hover:not(:disabled) { color: var(--red); }
 .svc-playlist-row-del:disabled { opacity: 0.25; cursor: not-allowed; }
 .svc-playlist-row-edit:hover:not(:disabled) { color: var(--text); }
+/* The ⋯ on a playlist row: on hover and on the open playlist; it opens the same menu as right-click. */
+.svc-playlist-row-more {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: none; align-items: center; justify-content: center;
+  width: 24px; height: 22px; padding: 0;
+  border: 0; border-radius: var(--radius-sm);
+  background: var(--bg-hover); color: var(--text-2);
+  cursor: pointer;
+}
+.svc-playlist-row-more:hover { color: var(--text); }
+.svc-playlist-row:hover .svc-playlist-row-more, .svc-playlist-row.active .svc-playlist-row-more, .svc-playlist-row-more:focus-visible { display: flex; }
 .svc-popover-add {
   margin-top: 4px;
   border-top: 1px solid var(--border);
@@ -1916,6 +1544,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   text-transform: uppercase;
   padding: 3px 6px;
 }
+/* On the playlist's own row: the row's type, so the name doesn't change as it is edited. */
+.svc-playlist-rename-input.on-row { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 0 8px; }
 
 .svc-text-wrap {
   display: grid;
@@ -1958,6 +1588,11 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 }
 .svc-delim-input:focus { outline: none; border-color: var(--blue); }
 
+.svc-timer-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: 12px; color: var(--text-2); }
+.svc-slide-secs { float: right; margin-left: auto; font-style: normal; color: var(--text-3); white-space: nowrap; }
+.svc-slide-clock { flex: none; height: 3px; margin: -3px 0 -5px; background: var(--brand); transform-origin: left; animation: svc-slide-clock linear both; }
+@keyframes svc-slide-clock { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
 .svc-popover-hint {
   font-size: var(--fs-xs);
   color: var(--text-3);
@@ -1996,15 +1631,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   font-size: var(--fs-sm);
   line-height: 1.6;
 }
-.svc-link-btn {
-  background: none;
-  border: none;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.svc-link-btn:hover { color: var(--text-1); }
 
 /* Follower status chip — docked at the foot of the playlist panel while a
    followable item is live (it used to float bottom-left, over the transcript). */
@@ -2045,18 +1671,6 @@ body > .lyric-follow-hud { position: fixed; left: 14px; bottom: 14px; z-index: 4
 
 /* Monitoring panel's timer layer — mirrors the real output's #timer-layer,
    rendered by paintLookLayers with the segment's full theme. */
-.live-screen-timer {
-  position: absolute;
-  inset: 0;
-  z-index: 3;           /* above #slide-preview-themed and -media */
-  overflow: hidden;
-}
-.live-screen-timer.hidden { display: none; }
-/* A Bible verse covers the countdown, as on the output (#slide-layer.is-bible): the preview showed
-   the timer over the verse (owner, 24 Nov 2026). Set from the server's layer-state (app.js). */
-.live-screen.is-bible > .live-screen-themed,
-.live-screen.is-bible > .live-screen-inner { z-index: 4; }
-
 /* Running-order rows */
 .svc-item {
   display: flex;
@@ -2106,9 +1720,11 @@ input.svc-item-title {
   appearance: none;
 }
 .svc-item-sub { font-size: var(--fs-xs); color: var(--text-3); }
-/* a deck still on the version of its theme it had before the theme was edited */
-.svc-theme-older { align-self: flex-start; margin-top: 3px; padding: 1px 7px; border: 1px solid var(--border-md); border-radius: 10px; background: none; font-size: 10px; font-weight: 600; color: var(--text-2); cursor: pointer; }
-.svc-theme-older:hover { border-color: var(--brand); color: #fff; }
+/* A deck whose theme was edited since: the theme icon, lit. It glows three times, then stays lit until pressed. */
+.svc-theme-older { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: rgba(139, 92, 246, 0.16); color: var(--purple); cursor: pointer; animation: theme-lit 1.4s ease-in-out 3; }
+.svc-theme-older:hover { background: var(--purple); color: #fff; }
+@keyframes theme-lit { 50% { box-shadow: 0 0 10px 1px var(--purple); } }
+@media (prefers-reduced-motion: reduce) { .svc-theme-older { animation: none; } }
 .svc-item-del {
   background: transparent; border: none; cursor: pointer;
   color: var(--text-3); font-size: 16px; line-height: 1;
@@ -2122,6 +1738,9 @@ input.svc-item-title {
    single destination, not a position between two rows, e.g. dragging an
    item onto a playlist in the switcher popover. */
 .svc-drop-target { box-shadow: inset 0 0 0 2px var(--blue); background: var(--bg-hover); }
+/* Just added: a short green mark where it landed, so the operator sees it without being moved there. */
+.svc-just-added { animation: svc-just-added 2.6s ease-out; }
+@keyframes svc-just-added { 0%, 60% { box-shadow: inset 0 0 0 2px var(--green); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
 
 /* Panel header */
 .svc-header { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
@@ -2194,6 +1813,17 @@ input.svc-item-title {
   transition: var(--trans);
 }
 .svc-slide .svc-slide-preview { outline: 1px solid var(--border-md); outline-offset: 0; }
+/* The ⋯ button: on hover, and on a selected slide; it opens the same menu as right-click. */
+.svc-slide-more {
+  position: absolute; top: 6px; left: 6px; z-index: 6;
+  display: none; align-items: center; justify-content: center;
+  width: 24px; height: 22px; padding: 0;
+  border: 0; border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.62); color: #fff;
+  cursor: pointer;
+}
+.svc-slide-more:hover { background: rgba(0, 0, 0, 0.85); }
+.svc-slide:hover .svc-slide-more, .svc-slide.selected .svc-slide-more, .svc-slide-more:focus-visible { display: flex; }
 .svc-slide:hover .svc-slide-preview { outline-color: var(--blue); }
 .svc-slide.live .svc-slide-preview { outline: 2px solid var(--brand); animation: svc-live-pulse 2.2s ease-out infinite; }
 /* A ring that breathes out from the slide that is on screen (or being followed), so the place is found at a glance. */
@@ -2215,6 +1845,16 @@ input.svc-item-title {
 }
 
 /* A slide's number with no section name: a quiet caption under the picture (on the picture it covered the words). */
+/* A slide whose parts run into each other, or that one of the screens can't show as designed: soft yellow, asked for by the owner (18 Dec 2026) for this icon only. */
+.svc-fit-mark { display: inline-flex; vertical-align: -2px; margin-left: 6px; padding: 2px; color: #ffcb6b; }
+.svc-fit-tip {
+  position: fixed; z-index: 5000; max-width: 280px; padding: 10px 12px; pointer-events: none;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border-md); border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 12px; line-height: 1.45;
+}
+.svc-fit-tip p { margin: 4px 0 0; color: var(--text-2); }
+.svc-fit-tip p span { color: var(--text); }
+
 .svc-slide-label {
   margin-top: -2px;
   padding: 0 2px;
@@ -2289,15 +1929,9 @@ input.svc-item-title {
 /* Wrap rather than truncate: the real output wraps too, so an ellipsis both
    hides the words the operator is choosing between and misrepresents the
    result. Overflow is still clipped so a runaway line can't stretch the card. */
-.svc-slide-line {
-  font-size: 12px;
-  line-height: 1.32;
-  font-weight: 600;
-  color: var(--text);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
+
 .svc-slide-preview.is-image {
+  background-repeat: no-repeat;
   background-size: cover;
   background-position: center;
   padding: 0;
@@ -2439,23 +2073,9 @@ input.svc-item-title {
 }
 .svc-card-icon-btn:hover { color: var(--blue); border-color: var(--blue); }
 .svc-card-icon-btn span { font-weight: 600; }
-
-/* Theme picker — tinted so it reads as its own kind of control (picks a
-   theme) rather than blending into the lines/edit/delete row as another
-   plain grey square. !important because this is also layered onto
-   .ls-icon-btn (bible-theme-btn, svc-item-theme-btn) which is declared
-   later in this file — same specificity, so without it the later base
-   button rule silently wins and the tint never showed up there. */
-.svc-card-theme-btn {
-  color: var(--purple) !important;
-  border-color: rgba(139, 92, 246, 0.35) !important;
-  background: rgba(139, 92, 246, 0.08) !important;
-}
-.svc-card-theme-btn:hover {
-  color: var(--purple) !important;
-  border-color: var(--purple) !important;
-  background: rgba(139, 92, 246, 0.16) !important;
-}
+/* Every Theme button is purple, so it reads as its own kind of control. !important: .ls-icon-btn is declared later. */
+.svc-card-theme-btn { color: var(--purple) !important; border-color: rgba(139, 92, 246, 0.35) !important; background: rgba(139, 92, 246, 0.08) !important; }
+.svc-card-theme-btn:hover { border-color: var(--purple) !important; background: rgba(139, 92, 246, 0.16) !important; }
 
 /* Deliberately NOT its own bounded/scrolling region — that was tried (a
    capped max-height + independent overflow, to keep the card's header
@@ -2486,12 +2106,29 @@ input.svc-item-title {
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   padding: 8px;
-  background: var(--bg-card);
+  background: var(--bg-menu);
   border: 1px solid var(--border-md);
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
 }
 .svc-popover.hidden { display: none; }
+/* A context menu row's submenu, beside the row. */
+.svc-submenu {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 160px;
+  max-width: 240px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border-md);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+.svc-submenu .svc-popover-list { max-height: none; overflow: visible; }   /* the panel itself scrolls */
 .svc-popover-label {
   font-size: var(--fs-xs);
   letter-spacing: 0.08em;
@@ -2500,30 +2137,24 @@ input.svc-item-title {
   font-weight: 700;
   margin-bottom: 6px;
 }
-.svc-popover-list { display: flex; flex-direction: column; gap: 1px; max-height: 240px; overflow-y: auto; }
+.svc-popover-list { display: flex; flex-direction: column; gap: 1px; max-height: min(56vh, 520px); overflow-y: auto; }
 /* Theme picker rows (openThemePopover/openBibleThemePopover, service.js) —
    a thumbnail alongside the name, same idea as Theme Studio's own list. */
 .svc-popover-item.has-thumb { display: flex; align-items: center; gap: 8px; }
-.svc-popover-group-label {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  font-weight: 700;
-  padding: 6px 8px 2px;
-}
+
 .svc-popover-item {
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
-  color: var(--text);
+  color: var(--menu-text);
   font-family: var(--font);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
+  font-weight: var(--menu-weight);
   text-align: left;
   padding: 6px 8px;
   cursor: pointer;
 }
-.svc-popover-item:hover { background: var(--bg-hover); }
+.svc-popover-item:hover, .svc-popover-item.is-open { background: var(--menu-hover); }
 /* background too, not just color/weight — --selected-text equals --text by
    design (see its definition) for rows that pair it with a solid background
    elsewhere; on its own here it left "active" almost indistinguishable from
@@ -2535,8 +2166,8 @@ input.svc-item-title {
 .svc-popover-item.danger { color: var(--red); }
 .svc-popover-item.danger:hover { background: var(--red-dim); }
 /* A Theme entry is purple, like the Theme buttons (.svc-card-theme-btn). */
-.svc-popover-item.theme { color: var(--purple); }
-.svc-popover-item.theme:hover { background: rgba(139, 92, 246, 0.16); }
+#svc-popover .svc-popover-item.theme, .svc-popover-item.theme { color: var(--purple); }
+.svc-popover-item.theme:hover, .svc-popover-item.theme.is-open { background: rgba(139, 92, 246, 0.16); }
 .svc-popover-item.has-submenu { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 /* Add-output menu (Outputs settings pane) — NDI/Syphon each carry a real
    external requirement (a separate runtime install, a single-platform
@@ -2549,7 +2180,7 @@ input.svc-item-title {
   font-weight: 400;
   margin-top: 1px;
 }
-.svc-popover-item.has-submenu::after { content: '\203A'; color: var(--text-3); margin-left: 8px; }
+.svc-popover-item.has-submenu::after { content: '\203A'; color: var(--menu-text); margin-left: 8px; }
 
 /* ── Full-scale edit ──────────────────────────────────────────────────────
    Back button + title (shown, not edited) + Actions menu, all on one line; strip of slides / WYSIWYG canvas / style inspector below. */
@@ -2568,7 +2199,6 @@ input.svc-item-title {
   font-size: var(--fs-md);
   font-weight: 600;
 }
-.svc-theme-icon-btn { width: 28px; height: 28px; }
 
 /* Flow — every slide of the section, stacked and editable at once. The one
    editing surface for every item type (slides/song/scripture/image). */
@@ -2705,12 +2335,12 @@ input.svc-item-title {
   margin: 10px 0 6px;
 }
 .svc-section-label:first-child { margin-top: 0; }
-.media-grid .svc-section-label { grid-column: 1 / -1; }
+.media-grid .svc-section-label, .media-grid > .svc-empty { grid-column: 1 / -1; }
 
 /* Hymn picker */
 .hymn-list { flex: 1; overflow-y: auto; padding: 10px 16px 16px; }
 .hymn-row {
-  display: flex; align-items: center; gap: var(--space-3);
+  display: flex; align-items: center; gap: var(--space-2);
   width: 100%;
   padding: 10px 12px;
   background: transparent;
@@ -2726,55 +2356,11 @@ input.svc-item-title {
 .hymn-row-main { flex: 1; min-width: 0; }
 .hymn-title { font-size: var(--fs-base); font-weight: 600; color: var(--text); }
 .hymn-sub { font-size: var(--fs-xs); color: var(--text-3); }
-.hymn-add {
-  font-size: var(--fs-xs); font-weight: 700;
-  color: var(--text);
-  border: 1px solid rgba(255,255,255,0.35);
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-/* Only shown on the operator's own persistent Song Library rows — bundled
-   hymns stay read-only, so they never get these. */
-.hymn-edit, .hymn-delete {
-  font-size: var(--fs-xs); font-weight: 600;
-  color: var(--text-3);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-.hymn-edit:hover { color: var(--text); border-color: var(--text-3); }
-.hymn-delete:hover { color: var(--red); border-color: var(--red); }
-
-/* ── Language packs ── */
-.lang-pack-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-}
-.lang-pack-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  min-width: 0;
-}
-.lang-pack-meta { flex: 1; min-width: 0; }
-.lang-pack-name {
-  font-size: var(--fs-md); font-weight: 600; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.lang-pack-sub {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-/* Two columns means roughly half the width a full-width row had — the
-   button needs a fixed floor so it can't get squeezed/overlapped by a
-   longer language name (found live: "Portuguese" ran into "Install"). */
-.lang-pack-row .modal-btn { padding: 5px 10px; font-size: var(--fs-xs); flex-shrink: 0; white-space: nowrap; }
-.lang-pack-remove { color: var(--red) !important; border-color: rgba(237,28,36,0.3) !important; }
+.hymn-row .modal-btn { flex: none; }
+.hymn-add.is-added { color: var(--green); border-color: var(--green); }
+/* As tall as the buttons beside it: the empty character gives it their line of text. */
+.hymn-more { display: inline-flex; align-items: center; padding-inline: 8px; }
+.hymn-more::before { content: '\200b'; }
 
 /* Optional downloads (Settings → Language → Slide translation): one compact
    row each — name, size or state, one action. A single bordered list, not
@@ -2793,10 +2379,8 @@ input.svc-item-title {
 }
 .dl-row + .dl-row { border-top: 1px solid var(--border); }
 .dl-name { font-size: var(--fs-md); font-weight: 600; color: var(--text); flex: none; min-width: 96px; }
-.dl-sub { font-size: var(--fs-xs); color: var(--text-3); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dl-sub.is-ready { color: var(--green); }
+
 .dl-row .dl-btn { padding: 5px 14px; font-size: var(--fs-xs); flex: none; white-space: nowrap; }
-.scripture-credits { margin-top: 4px; font-size: 11px; opacity: 0.8; }
 .settings-pane { display: none; }
 .settings-pane.active {
   display: flex;
@@ -2924,7 +2508,7 @@ select {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  background: #232326;
+  background: var(--bg-menu);
   border: 1px solid var(--border-md);
   border-radius: var(--radius-sm);
   box-shadow: 0 8px 32px rgba(0,0,0,0.5);
@@ -2947,14 +2531,13 @@ select {
 
 .cs-select-option {
   padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: var(--menu-weight);
+  color: var(--menu-text);
   border-radius: 4px;
   cursor: pointer;
   transition: background var(--trans), color var(--trans);
 }
-
 
 .modal-footer {
   padding: 12px 20px;
@@ -3093,26 +2676,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   margin-bottom: 4px;
 }
 
-/* Two settings groups side by side (e.g. Audio Input + Media Output). Stacks
-   on a narrow pane. */
-.setting-row-2col {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-}
-.setting-row-2col > .setting-group { min-width: 0; }
-/* The two columns' outer cells are already equal height (grid's default
-   align-items:stretch) — the mismatch was inside them: one hint wraps to
-   2 lines, the other to 1, so the visible content (and the border below
-   it) ends at different heights even though the cells themselves match.
-   Reserve 2 lines' worth (12px font, 1.45 line-height) on every hint in a
-   2-col row regardless of its own actual length, so short and long hints
-   both bottom out at the same point. */
-.setting-row-2col .setting-hint { min-height: 35px; }
-@media (max-width: 620px) {
-  .setting-row-2col { grid-template-columns: 1fr; }
-}
-
 /* Output card — collapsible integration row */
 .output-card {
   border: 1px solid rgba(255,255,255,0.08);
@@ -3169,7 +2732,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   gap: 6px;
   font-size: 11px;
   color: var(--text-3);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
@@ -3312,34 +2875,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 }
 
 /* ══════════════════════════════════════
-   TOAST
-══════════════════════════════════════ */
-.toast-container {
-  position: fixed; bottom: 16px; right: 16px;
-  display: flex; flex-direction: column; gap: 7px;
-  z-index: 2000; pointer-events: none;
-}
-
-.toast {
-  padding: 9px 14px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-md);
-  border-radius: var(--radius-sm);
-  color: var(--text-2); font-size: 12px;
-  pointer-events: auto;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-  animation: toast-in 180ms ease-out;
-}
-
-.toast.success { border-color: rgba(34,197,94,0.3); color: var(--green); }
-.toast.error   { border-color: rgba(237,28,36,0.3);  color: var(--red);   }
-
-@keyframes toast-in {
-  from { opacity: 0; transform: translateX(12px); }
-  to   { opacity: 1; transform: none; }
-}
-
-/* ══════════════════════════════════════
    EMPTY STATES
 ══════════════════════════════════════ */
 .empty-state-sm {
@@ -3369,16 +2904,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   min-height: 80px;
   gap: 8px;
 }
-
-.empty-hint {
-  font-size: 11px;
-  color: var(--text-3);
-  text-align: center;
-  line-height: 1.5;
-  max-width: 220px;
-}
-
-.empty-hint strong { color: var(--text-2); }
 
 /* ══════════════════════════════════════
    ANIMATIONS
@@ -3691,9 +3216,9 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   text-overflow: ellipsis;
 }
 
-.ls-bcast-pill.is-actionable { cursor: pointer; }
-
 .ls-bcast-pill {
+  min-width: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3713,6 +3238,9 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 .ls-bcast-dot.broadcasting { background: var(--green); animation: dot-pulse 1.8s ease-in-out infinite; }
 
 .ls-bcast-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-head);
   font-size: 10px;
   font-weight: 600;
@@ -3751,7 +3279,13 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   color: var(--text-3);
 }
 .monitor-message-bar.is-live .monitor-message-label { color: var(--red); }
-.monitor-message-head { justify-content: space-between; min-height: 22px; }
+.monitor-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.monitor-message-foot { display: flex; justify-content: flex-end; padding: 8px 10px 6px; }
+.monitor-message-add { padding: 0; border: 0; background: none; color: var(--brand); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.monitor-message-add:hover { text-decoration: underline; }
+.monitor-message-add[hidden] { display: none; }
+.monitor-message-input:disabled { opacity: 0.5; }
+.svc-popover .ts-tick + .svc-popover-label { margin-top: 8px; }
 .monitor-message-row { display: flex; gap: 6px; align-items: center; }
 .monitor-message-input {
   flex: 1;
@@ -3778,6 +3312,11 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 .outputs-detail-notice { color: var(--notice); margin: 2px 0 10px; }
 .ls-bcast-dot.error { background: var(--red); }
 .ls-bcast-label.error { color: var(--red); cursor: help; }
+/* Something to read behind the pill (problems.js): the dot's colour says which kind, over any listening state. */
+.ls-bcast-pill.has-items { cursor: pointer; }
+.ls-bcast-pill.has-items:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ls-bcast-dot.has-note { background: var(--notice); }
+.ls-bcast-dot.has-problem { background: var(--red); }
 .transcript-problem {
   margin: 10px 0 4px;
   padding: 10px 12px;
@@ -3985,6 +3524,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   font-family: var(--font);
 }
 .cs-suggest-item:hover, .cs-suggest-item.active { background: var(--bg-hover); }
+.cs-suggest-none { padding: var(--space-3); color: var(--text-2); font-size: 13px; }
 .cs-suggest-head { display: flex; align-items: baseline; gap: 8px; }
 .cs-suggest-ref { font-size: 12px; font-weight: 700; }
 .cs-suggest-why { font-size: 10px; color: var(--text-3); }
@@ -4010,18 +3550,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   border: none; border-radius: 3px;
   color: var(--text-3); cursor: pointer;
 }
-
-.cs-search-btn {
-  width: auto; height: 34px;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 0 14px;
-  background: var(--selected-solid);
-  border: none; border-radius: var(--radius);
-  color: white; cursor: pointer; flex-shrink: 0;
-  font-size: 12px; font-weight: 600; font-family: var(--font);
-  transition: opacity var(--trans);
-}
-.cs-search-btn:hover { opacity: 0.85; }
 
 /* .ls-icon-btn's 24px height is right for the icon-only transport
    controls it was built for, but next to the 34px Search button here it
@@ -4063,13 +3591,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   flex-shrink: 0;
 }
 
-/* Translation-to select (Off/French/Spanish/Portuguese) — full language
-   names, needs more room than the 3-5 letter version abbreviations above. */
-.cs-translate-to-select {
-  width: 92px;
-  flex-shrink: 0;
-}
-
 /* cs-preview-section removed — viewer now lives in right sidebar */
 
 .cs-section-header {
@@ -4084,31 +3605,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   font-family: var(--font-head);
 }
 
-.cs-on-air-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  background: var(--brand-dim);
-  border: 1px solid rgba(237,28,36,0.3);
-  border-radius: 20px;
-  font-family: var(--font-head);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--brand);
-}
-
-.cs-on-air-dot {
-  width: 5px; height: 5px;
-  border-radius: 50%;
-  background: var(--brand);
-  animation: dot-pulse 1.8s ease-in-out infinite;
-}
-
 /* Push sync toggle to the right */
-.cs-sync { margin-left: auto; }
 
 .cs-clear-btn {
   display: inline-flex;
@@ -4153,10 +3650,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  background: transparent;
-  border: 1px solid var(--border-md);
-  border-radius: 20px;
   font-family: var(--font-head);
   font-size: 8.5px;
   font-weight: 600;
@@ -4164,6 +3657,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   text-transform: uppercase;
   color: var(--text-2);
   margin-left: auto;
+  cursor: default;   /* plain text that says the state; the switch is Settings → Bible */
 }
 /* This badge used to be static markup — always claimed "Auto-Deploy" was
    live regardless of the real Settings > Bible > "Auto-send high
@@ -4175,8 +3669,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
    operator needs to know whether verses are auto-hitting the screen or
    sitting in Candidates waiting for a manual send. */
 .cs-auto-badge.off {
-  background: var(--bg-hover);
-  border-color: var(--border-md);
   color: var(--text-3);
 }
 .cs-auto-badge.off .cs-auto-dot { background: var(--text-3); animation: none; }
@@ -4269,10 +3761,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
 }
 .cs-live-queue-body .locked-verse-card:hover { border-color: var(--selected-border); background: var(--bg-hover); }
 
-/* Hide noisy elements inside queue cards */
-.cs-live-queue-body .locked-verse-card .lvc-status  { display: none; }
-.cs-live-queue-body .locked-verse-card .conf-badge  { display: none; }
-
 /* Ref — tight, single line */
 .cs-live-queue-body .locked-verse-card .lvc-ref {
   font-size: 11px;
@@ -4321,108 +3809,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   color: #fff;
   border-color: var(--brand);
 }
-
-/* History section */
-.cs-history-section {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* Single-column history grid — full width cards */
-.history-grid {
-  flex: 1;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-auto-rows: min-content;
-  gap: 6px;
-  align-content: start;
-  min-height: 0;
-  padding-bottom: 4px;
-}
-
-.history-grid .display-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 28px;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-/* Compact horizontal card inside the history grid */
-.history-grid .locked-verse-card {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 10px 10px 10px;
-  margin-bottom: 0;
-  border-left: none;
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  transition: border-color 0.15s, background 0.15s;
-  overflow: hidden;
-  cursor: default;
-  min-width: 0;
-}
-.history-grid .locked-verse-card:hover {
-  border-color: rgba(255,255,255,0.3);
-  background: var(--bg-hover);
-  transform: none;
-}
-
-/* Hide status dot and conf badge in compact mode */
-.history-grid .locked-verse-card .lvc-status { display: none; }
-.history-grid .locked-verse-card .conf-badge { display: none; }
-
-/* Reference text compact */
-.history-grid .locked-verse-card .lvc-ref {
-  font-family: var(--font-head);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-  padding-right: 0;
-  margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  letter-spacing: -0.01em;
-}
-
-/* Verse text compact — 2-line clamp */
-.history-grid .locked-verse-card .lvc-text {
-  font-size: 10px;
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--text-2);
-  font-style: normal;
-  margin-bottom: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* Push send button to the right */
-.history-grid .locked-verse-card .lvc-actions {
-  flex-shrink: 0;
-  margin-left: auto;
-  align-self: center;
-}
-
-.history-grid .locked-verse-card .lvc-send-btn {
-  padding: 4px 8px;
-  font-size: 9px;
-  font-weight: 700;
-  white-space: nowrap;
-  background: rgba(255,255,255,0.04);
-  color: var(--text-2);
-  border: 1px solid var(--border-md);
-}
-.history-grid .locked-verse-card .lvc-send-btn:hover { background: var(--selected-solid); color: #fff; border-color: var(--selected-solid); }
 
 /* Book abbreviation badge inside history card */
 .history-book-badge {
@@ -4537,20 +3923,19 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
    video, its controls — right under the screen it's on. */
 .rs-media-strip { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); }
 .rs-media-strip.hidden, .rs-media-video.hidden { display: none; }
-.rs-media-clear { flex: none; height: 24px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: transparent; color: var(--text-2); font-size: 11px; font-weight: 600; cursor: pointer; }
-.rs-media-clear:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.3); }
+
 /* Active/muted state uses the brand accent (see .tb-icon-btn.active,
    .settings-nav-item.active) rather than the neutral list-selection white.
    The two range inputs below get their brand-orange fill + dark track from
    the generic input[type="range"] rules near the top of this file. */
-.rs-media-strip #media-mute-btn.active { color: var(--brand); background: var(--brand-dim); border-color: var(--brand); }
+.rs-media-strip #media-mute-btn.active, .rs-media-strip #media-loop-btn.active { color: var(--brand); background: var(--brand-dim); border-color: var(--brand); }
 .media-seek { flex: 1; }
 .media-volume { width: 56px; flex: 0 1 56px; min-width: 32px; }
 .media-seek { min-width: 40px; }
 .rs-media-video { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .media-time {
   font-size: 10px;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-3);
   white-space: nowrap;
   flex: none;
@@ -4691,6 +4076,18 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   text-overflow: ellipsis;
   pointer-events: none; /* clicks pass through to .timer-card-preview — rename is a right-click action now, not a direct click on the label */
 }
+.timer-card-go {
+  position: absolute; z-index: 1; top: 7px; left: 8px;
+  padding: 2px 10px; border: 1px solid var(--border-md); border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.65); color: var(--text); font: 700 12px/1.4 var(--font); cursor: pointer;
+}
+.timer-card-go:hover, .timer-card-go:focus-visible { background: var(--brand); border-color: var(--brand); }
+.timer-card-more {
+  position: absolute; z-index: 3; right: 8px; bottom: 7px; padding: 0 8px; border: 1px solid var(--border-md); border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.65); color: var(--text); font: 700 13px/1.3 var(--font); cursor: pointer; pointer-events: auto;
+}
+.timer-card-preview .timer-card-foot { padding-right: 34px; }   /* room for the … button */
+.timer-card-more:hover, .timer-card-more:focus-visible { background: var(--bg-hover); border-color: var(--text-3); }
 .timer-card-status {
   position: absolute;
   z-index: 1;
@@ -4884,7 +4281,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   grid-auto-rows: max-content;
   align-content: start;
   gap: 8px;
-  padding: 0 12px 10px;
+  padding: 2px 12px 10px;   /* room for the on-air ring of the top row */
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -4924,40 +4321,10 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   font-size: 12px;
 }
 
-/* A Timer segment's Scenes list (renderItemTimerControls, app.js) — a
-   storyboard alternative to the single theme above it, see segments.js. */
-.ts-scenes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ts-scene-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ts-scene-row .ts-prop-input { flex: 1; min-width: 0; }
-.ts-scene-row .ts-prop-number { width: 56px; }
-.ts-scene-reorder {
-  width: 22px; height: 26px;
-  display: flex; align-items: center; justify-content: center;
-  background: transparent; border: 1px solid var(--border-md);
-  border-radius: 4px; color: var(--text-2); cursor: pointer;
-  font-size: 11px;
-  flex-shrink: 0;
-}
-.ts-scene-reorder:hover:not(:disabled) { background: var(--bg-hover); }
-.ts-scene-reorder:disabled { opacity: 0.35; cursor: default; }
-.ts-scene-row .modal-btn.secondary { padding: 5px 10px; flex-shrink: 0; }
-
 /* Image Cycle layer's "Images" list (renderImageCycleProps, Theme Studio's
    Style tab) — an ordered set of frames the layer advances through across
    a live Timer segment's countdown (see triggers.js/display.html). */
-.ts-cycle-add-row {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
+
 .ts-cycle-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
@@ -5064,9 +4431,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   flex-shrink: 0;
 }
 
-.rs-section-hdr--green { border-bottom-color: rgba(237,28,36,0.15); }
-.rs-section-hdr--green .rs-section-title { color: var(--green); }
-
 .rs-section-title {
   font-family: var(--font-head);
   font-size: 10px;
@@ -5074,39 +4438,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--text-3);
-}
-
-.rs-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 20px;
-  font-family: var(--font-head);
-  font-size: 8.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  flex-shrink: 0;
-}
-
-.rs-badge--green {
-  background: var(--green-dim);
-  color: var(--green);
-  border: 1px solid rgba(237,28,36,0.25);
-}
-
-.rs-badge--neutral {
-  background: var(--bg-card);
-  color: var(--text-3);
-  border: 1px solid var(--border);
-}
-
-.rs-badge-dot {
-  width: 5px; height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  flex-shrink: 0;
 }
 
 .rs-count-badge {
@@ -5137,14 +4468,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   margin-left: 2px;
 }
 .rs-clear-btn:hover { background: rgba(237,28,36,0.1); border-color: var(--red); color: var(--red); }
-
-.rs-empty-state {
-  padding: 18px 14px;
-  text-align: center;
-  font-size: 11px;
-  color: var(--text-3);
-  font-style: italic;
-}
 
 .rs-candidates-body {
   flex: 1;
@@ -5451,14 +4774,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   border-bottom: 1px solid var(--border);
   background: rgba(255,255,255,0.015);
 }
-.rs-preview-output-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  flex-shrink: 0;
-}
+
 /* Output transition quick picker — same row shape as the Monitoring
    output-select row right above it, so it reads as part of the same card
    even though it's technically a sibling section below. */
@@ -5467,16 +4783,9 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   align-items: center;
   margin-top: 8px;
 }
-.rs-transition-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  flex-shrink: 0;
-}
+
 .rs-duration { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.rs-transition-bar .rs-transition-label { display: none; } /* groups are labelled for screen readers; the buttons say what they are */
+ /* groups are labelled for screen readers; the buttons say what they are */
 .rs-duration.hidden { display: none; }
 /* One row, flat segmented controls: a shared track, the chosen option lifted. */
 .rs-transition-bar {
@@ -5502,17 +4811,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
    6-icon align row (.ts-align-group's shared 2px) — only 3 buttons here,
    so they read as separate choices rather than one fused block. */
 #rs-anim-picker { gap: 6px; }
-/* What the Monitor is showing: Main, or all outputs (the grid). */
-.rs-preview-output-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .range-nav-bar {
   border-radius: 0;
@@ -5530,26 +4828,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   min-height: 0;
   overflow-y: auto;
   padding: 8px 14px 12px;
-}
-
-/* History card ── */
-.cs-history-section {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  padding: 0;
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-.cs-history-section .cs-section-header {
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 0;
-}
-
-.cs-history-section .history-grid {
-  padding: 10px 12px 12px;
 }
 
 /* Candidates section → card */
@@ -5593,7 +4871,6 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   flex-direction: column;
   min-height: 0;
 }
-
 
 /* A destructive confirm button (confirmDeletePopover) — combined with
    .modal-btn.primary for its padding/layout, but only ever overrode the
@@ -5817,21 +5094,7 @@ body.ts-dragging-guide-v, body.ts-dragging-guide-v * { cursor: col-resize !impor
 body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !important; }
 
 /* ── Add-content buttons (in the tool bar under the canvas) ── */
-.ts-add-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  flex: none;
-}
-.ts-add-label {
-  font-size: var(--fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  font-weight: 600;
-  margin-right: var(--space-1);
-}
+
 .ts-add-btn {
   display: inline-flex;
   align-items: center;
@@ -5855,7 +5118,6 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-add-btn svg { width: 14px; height: 14px; }
 .ts-add-btn svg.ts-add-caret { width: 10px; height: 10px; margin-left: -2px; opacity: 0.7; }
 /* Sets Play (a preview, not something added) apart from the add buttons. */
-.ts-add-divider { width: 1px; height: 18px; background: var(--border-md); margin: 0 4px; flex-shrink: 0; }
 
 .ts-layers-hint {
   font-size: var(--fs-xs);
@@ -5879,16 +5141,23 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-layer-drop-before { box-shadow: inset 0 2px 0 0 var(--blue); }
 .ts-layer-drop-after  { box-shadow: inset 0 -2px 0 0 var(--blue); }
 
-/* Themes column header: Back at the left; New and a menu (Import, Export) at the right. */
+/* Themes list heading, with Save (when a change waits), New and a menu (Import, Export) at the right. The top bar's tabs leave Theme Studio. */
 .ts-col-header-wrap { gap: 6px; }
 .ts-col-header-actions { display: flex; align-items: center; gap: 6px; }
-.ts-add-btn-compact { padding: 4px 8px; font-size: 10px; gap: 4px; }
-.ts-add-btn-icon { padding: 4px 6px; }
+/* One row of controls, one height: New and ⋯. */
+.ts-col-header-actions > button { box-sizing: border-box; height: 28px; padding: 0 10px; gap: 5px; font-size: var(--fs-xs); font-weight: 600; line-height: 1; border-radius: var(--r-btn-sm); }
+.ts-col-header-actions > .ts-add-btn-icon { width: 28px; padding: 0; justify-content: center; }
 .ts-add-btn[hidden] { display: none; }
 .ts-add-btn:disabled { opacity: 0.35; cursor: default; pointer-events: none; }
 
 /* Item-mode (Full Edit) header: replaces the themes header wholesale. */
 .ts-item-mode-header { padding: 12px 12px 8px; }
+#ts-item-mode-header:not(.hidden) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+/* There only while a change is waiting for the screens. */
+.live-save[hidden] { display: none; }
+/* In a window's title bar Save sits at the right end, beside the close button. */
+.mw-top > .live-save, .me-top > .live-save { margin-left: auto; margin-right: var(--space-2); }
+.me-top > .live-save:not([hidden]) + .modal-close-btn { margin-left: 0; }
 .ts-item-mode-header .ts-add-btn { width: 100%; justify-content: center; }
 .ts-item-mode-header.ts-props-section { padding: 10px 10px 12px; }
 /* A countdown's settings are sections of their own, with their own padding. */
@@ -5919,17 +5188,6 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   text-transform: uppercase;
   color: var(--text-3);
 }
-
-.ts-icon-btn {
-  width: 22px; height: 22px;
-  display: flex; align-items: center; justify-content: center;
-  background: transparent; border: 1px solid var(--border-md);
-  border-radius: 4px; color: var(--text-2); cursor: pointer;
-  transition: all var(--trans);
-}
-.ts-icon-btn:hover { background: var(--bg-hover); color: var(--text); }
-.ts-icon-btn:disabled { opacity: 0.3; cursor: default; }
-.ts-icon-btn:disabled:hover { background: transparent; color: var(--text-2); }
 
 /* ── Col 1: Themes list ── */
 .ts-themes-col {
@@ -6168,10 +5426,12 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   text-overflow: ellipsis;
 }
 .ts-theme-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ts-theme-label .ts-theme-name { flex: none; }
-.ts-theme-usage { font-size: 10px; line-height: 1.35; color: var(--text-3); }
+.ts-theme-label .ts-theme-name { flex: 0 1 auto; }
+.ts-theme-usage { flex: none; display: flex; }
+.ts-update-prompt { display: flex; flex-direction: column; gap: 6px; padding: 14px; }
+.ts-update-title { font-size: var(--fs-sm); font-weight: 700; color: var(--text); }
+.ts-update-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .ts-theme-usage:empty { display: none; }
-.ts-theme-usage-btn { margin-left: 2px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--brand); cursor: pointer; }
 .ts-theme-name-input {
   flex: 1;
   min-width: 0;
@@ -6286,44 +5546,26 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
 
-/* In the Output preview the checkerboard sits under everything (the box itself), so a picture or video sent to the media
-   layer shows over it; on the themed layer above, it hid the media completely. */
-.live-screen-themed.is-alpha { background: none; }
-.live-screen:has(> .live-screen-themed.is-alpha) {
-  background-color: #1b1b1d;
-  background-image:
-    linear-gradient(45deg, #2c2c30 25%, transparent 25%),
-    linear-gradient(-45deg, #2c2c30 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2c2c30 75%),
-    linear-gradient(-45deg, transparent 75%, #2c2c30 75%);
-  background-size: 12px 12px;
-  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
-}
-
 /* ── Free-canvas selection ── */
 .ts-preview-stage .ts-el-selected {
   outline: 1.5px solid var(--selected-border);
   outline-offset: 0;
 }
+/* Pointing at a layer, and layers picked along with the primary one, show a faint fill: no outline, as on the Room stage. */
 .ts-preview-stage [data-layer-id]:hover:not(.ts-el-selected) {
-  outline: 1px dashed rgba(255,255,255,0.25);
-  outline-offset: 2px;
+  background-color: rgba(255,255,255,0.06);
 }
 /* In-place text editing (double-click a 'custom' text layer — see
-   beginInlineTextEdit) — a solid red caret-line outline instead of the
-   plain selection outline, so it reads as "typing into this now", not
-   just "this is selected". */
+   beginInlineTextEdit): just the text cursor, no outline while typing. */
 .ts-preview-stage .ts-el-editing {
-  outline: 1.5px solid var(--red) !important;
+  outline: none;
   cursor: text;
 }
 /* Multi-selected (Shift/Cmd/Ctrl+click — see tsToggleMultiSelect), but not
-   the primary layer — a lighter, dashed version of .ts-el-selected's solid
-   outline so "also selected, riding along" reads as visually distinct from
-   "the one with resize handles". */
+   the primary layer — the same faint fill, so "also selected, riding along"
+   differs from "the one with resize handles". */
 .ts-preview-stage .ts-el-multi-selected {
-  outline: 1.5px dashed var(--selected-border);
-  outline-offset: 0;
+  background-color: rgba(255,255,255,0.1);
 }
 /* ── Eight-point selection frame (design-tool style) ── */
 /* Border was var(--blue) on a white fill — ~2.4:1 contrast, under WCAG's
@@ -6391,6 +5633,36 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 /* A multi-selection's own frame: corner handles scale the whole group */
 .ts-group-frame { position: absolute; z-index: 29; pointer-events: none; outline: 1.5px solid rgba(255,255,255,0.85); }
 .ts-group-frame .ts-handle { pointer-events: auto; }
+/* A picture hanging over the canvas: faint behind it, its frame and handles in front (tsPaintBleed). */
+.ts-bleed { position: absolute; pointer-events: none; }
+.ts-bleed > * { position: absolute; }
+.ts-bleed-pic { opacity: 0.3; pointer-events: auto; cursor: move; }
+.ts-bleed-frame { outline: 1.5px solid var(--selected-border); }
+.ts-bleed-frame .ts-handle { pointer-events: auto; }
+/* Cropping (theme_studio_crop.js): the whole picture, darkened outside the frame. */
+.ts-crop { position: absolute; z-index: 40; pointer-events: none; }
+.ts-crop-turn { position: absolute; inset: 0; }
+.ts-crop-pic { position: absolute; overflow: hidden; }
+.ts-crop-pic > :is(div, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; background-size: 100% 100%; }
+.ts-crop-pic > .ts-crop-shade { inset: auto; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6); }
+.ts-crop-frame {
+  position: absolute; box-sizing: border-box; cursor: grab; pointer-events: auto; border: 1.5px solid #fff;
+  /* the rule of thirds */
+  background:
+    linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255,255,255,0.35) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgba(255,255,255,0.35) 0 calc(66.66% + 0.5px), transparent 0),
+    linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255,255,255,0.35) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgba(255,255,255,0.35) 0 calc(66.66% + 0.5px), transparent 0);
+}
+.ts-crop-frame:active { cursor: grabbing; }
+.ts-crop-bar {
+  position: absolute; z-index: 41; left: 50%; bottom: 8px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--bg-menu); border: 1px solid var(--border-md); border-radius: var(--radius); box-shadow: var(--shadow-md);
+}
+.ts-crop-btn { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: 600 var(--fs-sm)/1 var(--font); white-space: nowrap; cursor: pointer; }
+.ts-crop-btn:hover { background: var(--bg-hover); }
+.ts-crop-btn[aria-pressed="true"] { background: var(--selected-dim); }
+.ts-crop-btn.is-done { background: var(--brand); color: #fff; }
+.ts-tool-btn:disabled { opacity: 0.35; cursor: default; pointer-events: none; }
 /* Drag-a-box selection */
 .ts-marquee {
   position: absolute; z-index: 44; pointer-events: none;
@@ -6399,13 +5671,11 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 
 /* ── Alignment/breakpoint guides — shown only while dragging/resizing a
    layer, marking canvas breakpoints (edges/quarters/center) or another
-   layer's edge that the current drag just snapped onto. Brand orange: reads
-   clearly against the blue selection outline and handles without being
-   confused for either. ── */
-.ts-guide { position: absolute; background: var(--accent); pointer-events: none; z-index: 40; }
+   layer's edge that the current drag just snapped onto. Faint white, as on the
+   Room stage. ── */
+.ts-guide { position: absolute; background: rgba(255,255,255,0.35); pointer-events: none; z-index: 40; }
 .ts-guide-v { top: 0; bottom: 0; width: 1px; }
 .ts-guide-h { left: 0; right: 0; height: 1px; }
-
 
 .ts-chip-group {
   /* inline-flex + fit-content so the pill hugs its buttons — stretching it to
@@ -6439,22 +5709,6 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
    "List"); universal icon convention (grid-of-squares / list-rows)
    instead, same as every other app's grid/list view toggle. */
 .ts-chip-icon { padding: 5px; display: flex; align-items: center; justify-content: center; }
-
-.ts-name-input {
-  flex: 1;
-  min-width: 80px;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--border-md);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  outline: none;
-  padding: 2px 0 4px;
-  transition: border-color var(--trans);
-}
-.ts-name-input:focus { border-bottom-color: var(--blue); }
 
 /* ── Layers panel ── */
 /* ── Left column: Themes over Layers, split by a draggable divider ── */
@@ -6490,15 +5744,6 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 }
 .ts-splitter:hover::after,
 .ts-splitter.dragging::after { background: var(--blue); }
-
-.ts-layers-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border);
-  overflow: hidden;
-  min-height: 0;
-}
 
 .ts-layers-list {
   flex: 1;
@@ -6621,8 +5866,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
    a text layer, so its type controls are there to see, not to touch. A real
    box (not display:contents) so hovering it still shows why, even though
    its fields themselves (pointer-events:none) don't react to the mouse. */
-.ts-inert { display: flex; flex-direction: column; gap: 8px; cursor: default; }
-.ts-inert > * { opacity: 0.4; pointer-events: none; }
+
 :root { --ts-field-bg: #2c2c2e; }   /* the inspector's quiet field boxes, wherever they sit */
 
 /* Tab filtering for the props panel (renderProps in app.js) — a class, not
@@ -6712,13 +5956,6 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
   row-gap: 6px;
 }
 
-/* Effects tab (Shadow/Outline/Scroll — renderTextProps' effectSection) —
-   the on/off row and its detail controls now share ONE .ts-props-section
-   instead of two separate ones, so this is purely internal spacing
-   between them, not a second bordered box. */
-.ts-effect-header { justify-content: space-between; }
-.ts-effect-details { display: flex; flex-direction: column; gap: 10px; }
-
 /* Row labels read as plain words ("Opacity", "Highlight words"), a step
    brighter and larger than the small-caps section titles above them, so a
    section and its rows never look like two headings ("COLOR / COLOR"). */
@@ -6739,19 +5976,17 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
   font-size: 11px;
   color: var(--text-3);
 }
-.ts-inline-field { display: flex; align-items: center; gap: 6px; }
-/* Design-tool fields (numField/fieldRow in app_theme_studio.js): every row of
-   the inspector sits on one grid — its fields share the width equally (--cols
-   of them) and a narrow column on the right holds the row's icon button (the
-   W/H link, Play, Italic). So every field starts and ends where the ones
-   above and below it do, whatever the row holds. */
-.ts-field-row {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)) 22px;
-  column-gap: 6px;
-  align-items: center;
-}
-.ts-field-row > .ts-row-icon { grid-column: -2 / -1; }
+
+/* The inspector's rows (fieldRow, theme_studio_fields.js): each fills the panel. Two to a row leaves room between them
+   for the W/H chain, the same gap whether it has one or not, so the columns line up down the panel. Another small button
+   (Remove, Reset) sits at the end of its row. */
+.ts-field-row { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); column-gap: 8px; align-items: center; }
+.ts-field-row.is-pair { column-gap: 22px; position: relative; }
+.ts-field-row.has-end { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)) 22px; column-gap: 8px; }
+.ts-field-row > .ts-row-icon { width: 22px; height: 24px; padding: 0; }
+.ts-field-row > .ts-link-mid { position: absolute; left: calc(50% - 11px); }
+/* Every field, dropdown and button in a row or a named line: one height, one corner, one quiet box. */
+:root { --ts-control-h: 30px; --ts-control-r: 6px; }
 .ts-field {
   /* A quiet filled box, as in design editors: no border until the
      pointer is over it (or it has focus), so a panel of fields reads as
@@ -6759,17 +5994,36 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 10px;
+  height: var(--ts-control-h);
+  box-sizing: border-box;
+  padding: 0 8px;
   min-width: 0;
   background: var(--ts-field-bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--ts-control-r);
   cursor: text;
   transition: border-color var(--trans);
 }
 .ts-field:hover { border-color: var(--border-md); }
 .ts-field:focus-within { border-color: var(--blue); }
+/* A number (numField): its name or picture outside, to the left, and a box with the number and its unit. */
+.ts-field:has(> .ts-field-box), .ts-swatch-field { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none !important; }
+.ts-field-box {
+  flex: 1; min-width: 0; height: 100%; box-sizing: border-box;
+  display: flex; align-items: center; gap: 4px; padding: 0 8px;
+  background: var(--ts-field-bg); border: 1px solid transparent; border-radius: var(--ts-control-r);
+  transition: border-color var(--trans);
+}
+.ts-field-box:hover { border-color: var(--border-md); }
+.ts-field-box:focus-within { border-color: var(--brand); }
+/* An on/off setting: a tick and its name, in no box. */
+.ts-tick { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; font-size: 12px; color: var(--text); cursor: pointer; }
+.ts-tick input { flex: none; width: 15px; height: 15px; margin: 0; }
+.ts-tick:has(input:disabled) { opacity: .5; cursor: default; }
+/* What is picked, at the top of the panel. */
+.ts-kind { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; }
+.ts-kind > svg { flex: none; color: var(--text-2); }
+.ts-kind > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ts-field-label { font-size: 12px; color: var(--text-2); flex-shrink: 0; white-space: nowrap; }
 .ts-field-unit { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
 /* The value right after its name ("X 210"), in the interface's own font with
@@ -6784,24 +6038,28 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
   outline: none;
   color: var(--text);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
   text-align: left;
   -moz-appearance: textfield;
 }
 .ts-field input::-webkit-inner-spin-button { -webkit-appearance: none; }
-.ts-field-row > .ts-select, .ts-field-row > .ts-select-btn, .ts-field-row > .ts-shape-picker-btn { width: 100%; }
-/* A control with its name inside the box (prop()): "Shows  The verse ⌄",
-   "Name  Verse" — the dropdown or text fills the rest of the field. */
+/* A named control (labeledField): the name on the left, outside the box; the box holds only the value. */
+.ts-line { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
+.ts-line-bare { grid-template-columns: minmax(0, 1fr) auto; min-height: 32px; }
+.ts-line-bare > :last-child { justify-self: end; }
+.ts-line-label { font-size: 11.5px; line-height: 1.3; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.ts-line:has(textarea) { align-items: start; }
+.ts-line:has(textarea) > .ts-line-label { padding-top: 9px; }
 .ts-labeled-field { cursor: default; }
 .ts-labeled-field > .ts-select,
-.ts-labeled-field > .ts-select-btn,
-.ts-labeled-field > input[type="text"] {
+.ts-labeled-field > input[type="text"],
+.ts-labeled-field > input[type="number"] {
   flex: 1;
   min-width: 0;
-  height: 30px;
-  padding: 0 16px 0 4px;
+  height: 100%;
+  padding: 0 16px 0 0;
   background-color: transparent;
   background-position: right 0 center;
   border: 0;
@@ -6809,14 +6067,21 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
   outline: none;
   color: var(--text);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   font-family: inherit;
 }
-.ts-labeled-field > input[type="text"] { padding-right: 0; text-align: left; }
-.ts-labeled-field > .ts-select-btn:hover { border: 0; }
+.ts-labeled-field > input[type="text"], .ts-labeled-field > input[type="number"] { padding-right: 0; text-align: left; }
+
+/* Typed words can run to several lines: the field grows with its box. */
+.ts-labeled-field:has(> textarea) { height: auto; align-items: flex-start; }
+.ts-labeled-field > textarea.ts-prop-input {
+  min-width: 0; min-height: 30px; padding: 6px 0; resize: vertical;
+  background: transparent; border: 0; border-radius: 0;
+  font-size: 12px; font-weight: 500; line-height: 1.5;
+}
 /* A colour as design tools show one: its swatch and hex code (colorField). */
 .ts-color-field { gap: 6px; cursor: pointer; }
-.ts-color-field .ts-hex { font-family: var(--mono); font-size: 11px; color: var(--text); letter-spacing: 0.3px; }
+.ts-color-field .ts-hex { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A button the size of a field, filling its column (Reset to layout, Replace…). */
 .ts-field-btn {
   height: 24px;
@@ -6858,45 +6123,52 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .ts-layer-appearance.hidden { display: none; }
 .ts-layer-appearance .ts-field-row { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
-.ts-layer-appearance .ts-prop-slider { width: 100%; }
-/* Dropdowns and buttons in the inspector's rows: the same quiet box. */
+/* Dropdowns and buttons in the inspector's rows: the same box as a field. */
 .ts-field-row > .ts-select,
 .ts-field-row > .ts-field-btn,
+.ts-props-section-body > .ts-field-btn,
+.ts-field-row > .ts-shape-picker-btn,
+.ts-field-row > .cs-select-wrapper > .cs-select-trigger,
 .ts-field-row > .ts-font-picker .ts-font-picker-btn {
-  height: 24px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--ts-control-h);
+  padding-block: 0;
+  padding-left: 8px;
   background-color: var(--ts-field-bg);
-  border-color: transparent;
-  border-radius: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--ts-control-r);
+  font-size: 12px;
+  font-weight: 500;
 }
+.ts-field-row > .cs-select-wrapper > .cs-select-trigger { padding-right: 8px; }
 .ts-field-row > .ts-select:hover,
 .ts-field-row > .ts-field-btn:hover,
+.ts-props-section-body > .ts-field-btn:hover,
+.ts-field-row > .ts-shape-picker-btn:hover,
+.ts-field-row > .cs-select-wrapper > .cs-select-trigger:hover,
 .ts-field-row > .ts-font-picker .ts-font-picker-btn:hover { border-color: var(--border-md); }
-.ts-field-row > .ts-select:focus { border-color: var(--blue); }
 .ts-field-row > .ts-font-picker .ts-font-picker-btn {
-  padding: 0 24px 0 8px;
-  font-size: 11px;
+  padding-right: 24px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 7px center;
 }
-/* An icon button in the row's right-hand column (Play, the W/H link, Italic). */
-.ts-field-row > .ts-row-icon { width: 100%; height: 24px; padding: 0; }
 /* A row of icon buttons (alignment) fills its cell, buttons shared equally. */
 .ts-field-row > .ts-align-group {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0;
-  padding: 1px; background: var(--ts-field-bg); border-radius: 5px;
+  height: var(--ts-control-h); box-sizing: border-box; padding: 2px; background: var(--ts-field-bg); border-radius: var(--ts-control-r);
 }
 .ts-field-row > .ts-align-group .ts-align-btn {
-  width: 100%; height: 22px;
+  width: 100%; height: 100%;
   background: transparent; border: 0; border-radius: 4px;
   color: var(--text-3);
 }
 .ts-field-row > .ts-align-group .ts-align-btn:hover { background: var(--bg-hover); color: var(--text); }
 .ts-field-row > .ts-align-group .ts-align-btn.active { background: var(--selected-dim); color: var(--selected-text); }
-.ts-field-row > .ts-image-thumb { width: 100%; }
 .ts-field-row > .ts-font-picker { min-width: 0; }
 /* A named colour and a named switch, field-sized (swatchField/toggleField). */
-.ts-swatch-field, .ts-toggle-field { justify-content: space-between; cursor: default; }
+.ts-swatch-field { cursor: default; }
 .ts-field input.ts-swatch-mini {
   flex: 0 0 22px;
   width: 22px; height: 16px;
@@ -6905,34 +6177,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .ts-swatch-mini::-webkit-color-swatch-wrapper { padding: 0; }
 .ts-swatch-mini::-webkit-color-swatch { border: 1px solid rgba(255,255,255,0.15); border-radius: 3px; }
-.ts-toggle-field .ts-toggle { transform: scale(0.85); transform-origin: right center; }
 /* A picture's thumbnail beside its Replace… button. */
-.ts-image-thumb {
-  width: 46px; height: 26px;
-  border-radius: 4px;
-  border: 1px solid var(--border-md);
-  background: #111 center / cover no-repeat;
-}
-/* A small pressed/unpressed button (Italic). */
-.ts-icon-toggle {
-  width: 28px;
-  height: 26px;
-  flex-shrink: 0;
-  border: 1px solid var(--border-md);
-  border-radius: 4px;
-  background: #2c2c2e;
-  color: var(--text-2);
-  font: 600 12px var(--font);
-  cursor: pointer;
-  transition: background var(--trans), color var(--trans), border-color var(--trans);
-}
-.ts-icon-toggle:hover { color: var(--text); }
-.ts-icon-toggle.active { background: var(--selected-dim); color: var(--selected-text); border-color: var(--selected-border); }
-#ts-item-timer-header .ts-prop-number {
-  width: 64px;
-  font-family: inherit;
-  font-size: 12px;
-}
 
 .ts-prop-input {
   flex: 1;
@@ -6948,23 +6193,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .ts-prop-input:focus { border-color: var(--blue); }
 
-.ts-prop-number {
-  width: 56px;
-  padding: 5px 6px;
-  background: #2c2c2e;
-  border: 1px solid var(--border-md);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 11px;
-  font-family: var(--mono);
-  outline: none;
-  text-align: center;
-  transition: border-color var(--trans);
-  -moz-appearance: textfield;
-}
-.ts-prop-number::-webkit-inner-spin-button { -webkit-appearance: none; }
-.ts-prop-number:focus { border-color: var(--blue); }
-
 .ts-prop-color {
   width: 32px; height: 28px;
   border: 1px solid var(--border-md);
@@ -6975,24 +6203,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   flex-shrink: 0;
 }
 
-.ts-prop-slider {
-  flex: 1;
-}
-
-/* Transition speed — sits right next to the Fade/Slide/Cut chips, hidden
-   for Cut (an instant swap has no duration to tune). */
-.ts-anim-speed-slider {
-  width: 60px;
-}
-.ts-anim-speed-slider.hidden { display: none; }
-
-.ts-prop-val {
-  font-size: 10px;
-  color: var(--text-3);
-  min-width: 28px;
-  text-align: right;
-  font-family: var(--mono);
-}
 
 /* Align buttons */
 .ts-align-group {
@@ -7024,45 +6234,14 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ts-aspect-link:hover { color: var(--text-2); background: var(--bg-hover); }
 .ts-aspect-link.active { color: var(--selected-text); }
 
-/* Toggle switch inline */
-.ts-toggle {
-  position: relative; display: inline-flex;
-  align-items: center; cursor: pointer; flex-shrink: 0;
-}
-.ts-toggle input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
-.ts-toggle-track {
-  display: block; width: 28px; height: 16px;
-  background: var(--bg-hover); border: 1px solid var(--border-md);
-  border-radius: 10px; position: relative;
-  transition: background var(--trans), border-color var(--trans);
-}
-.ts-toggle-track::after {
-  content: ''; position: absolute; top: 2px; left: 2px;
-  width: 10px; height: 10px; border-radius: 50%;
-  background: var(--text-3); transition: transform var(--trans), background var(--trans);
-}
-.ts-toggle input:checked + .ts-toggle-track { background: var(--brand); border-color: var(--brand); }
-.ts-toggle input:checked + .ts-toggle-track::after { transform: translateX(12px); background: #fff; }
-
-/* Fill type chips */
-.ts-fill-group {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.ts-fill-chip {
-  padding: 4px 10px;
-  background: #2c2c2e;
-  border: 1px solid var(--border-md);
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: all var(--trans);
-}
-.ts-fill-chip.active { background: var(--selected-dim); color: var(--selected-text); border-color: var(--selected-border); }
+/* Four numbers around a chain (linkedFields): corners, edges. */
+.ts-linked { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); gap: 8px 0; align-items: center; }
+.ts-linked > .ts-field:nth-child(odd) { grid-column: 1; }
+.ts-linked > .ts-field:nth-child(even) { grid-column: 3; }
+.ts-linked > .ts-field:nth-child(-n+2) { grid-row: 1; }
+.ts-linked > .ts-field:nth-child(n+3) { grid-row: 2; }
+.ts-linked > .ts-aspect-link { grid-column: 2; grid-row: 1 / 3; justify-self: center; }
+.ts-field-label > svg { display: block; }
 
 /* Font family picker (makeFontSelect, app.js) — a real HTML dropdown, not
    a native <select>, specifically so each row can render in its OWN font;
@@ -7161,48 +6340,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   transition: border-color var(--trans);
 }
 .ts-select:focus { border-color: var(--blue); }
-/* A button that opens a chooser (an item's theme) drawn as the same field. */
-.ts-select-btn {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 24px 5px 8px;
-  background: #2c2c2e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 7px center;
-  border: 1px solid var(--border-md);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 11px;
-  font-family: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: border-color var(--trans);
-}
-.ts-select-btn:hover { border-color: var(--selected-border); }
-
-/* A label+input pair (X/Y, W/H — renderLayoutProps) that must wrap as ONE
-   unit within .ts-prop-row's own flex-wrap, never split across two lines —
-   see the fieldGroup comment at its call site for the exact bug this fixes. */
-.ts-field-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-/* Weight slider labels */
-.ts-weight-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ts-weight-label {
-  font-size: 10px;
-  color: var(--text-3);
-  min-width: 26px;
-  font-family: var(--mono);
-}
 
 /* ── Detection source badges ── */
 
@@ -7292,7 +6429,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   color: var(--text-2);
 }
 .osp-msg code {
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   background: rgba(255,255,255,0.06);
   padding: 1px 5px;
@@ -7325,12 +6462,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   color: white;
 }
 .osp-btn-primary:hover { background: var(--blue-slide); }
-.osp-btn-ghost {
-  background: transparent;
-  color: var(--text-2);
-  border-color: var(--border-md);
-}
-.osp-btn-ghost:hover { background: var(--bg-hover); color: var(--text); }
 
 /* State variants */
 /* Was a one-off hardcoded mint (#5fd6a8) never actually tied to the app's
@@ -7347,15 +6478,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .osp-loading  .osp-dot { background: var(--text-3); }
 
 /* Progress bar */
-.osp-progress-status {
-  margin: 10px 0 6px;
-  font-size: 11px;
-  color: var(--text-2);
-  font-family: var(--mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+
 .osp-progress-bar {
   height: 6px;
   background: rgba(255,255,255,0.06);
@@ -7372,7 +6495,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .osp-progress-meta {
   font-size: 10.5px;
   color: var(--text-3);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   margin-bottom: 10px;
 }
 /* ── Live Queue: the one verse on screen now ─────────────────────────────── */
@@ -7415,14 +6538,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .cand-card.is-stale { opacity: 0.75; }
 .cand-card.is-leaving { opacity: 0; transform: translateX(12px); transition: opacity 0.22s ease, transform 0.22s ease; pointer-events: none; }
 
-/* Six controls share the row since Back joined — labels stay on one line. */
+/* The controls share the row — labels stay on one line. */
 .rs-layer-clear-bar .rs-layer-clear-btn { white-space: nowrap; flex: 1 1 auto; min-width: 0; padding-left: 3px; padding-right: 3px; }
 /* The row reads "Clear" and then one square per layer, sharing the width evenly (owner, 2026-10-19: no balance with the icons alone). */
 .rs-layer-clear-bar .rs-layer-clear-all-icon { flex: 1 1 0; width: auto; height: 30px; }
 .rs-layer-clear-label { flex: 0 0 auto; align-self: center; padding: 0 6px 0 2px; font-size: 10px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3); }
-
-/* ── Back button ─────────────────────────────────────────────────────────── */
-.rs-layer-clear-btn.rs-layer-back:hover { color: var(--text); border-color: var(--selected-border); }
 
 /* ── Settings → Audio Input: the input's level ───────────────────────────── */
 /* A bar on a dB scale and a one-line verdict. Green is a usable level; orange
@@ -7476,6 +6596,8 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .input-level[data-state="quiet"] .input-level-status { color: var(--notice); }
 .input-level[data-state="hot"] .input-level-status { color: var(--red); }
 .input-missing { color: var(--notice); }
+/* The input is dead (no sound, only hiss, muted, or it would not open): an error, said beside the input. */
+.setting-hint.input-problem, .setting-control > .setting-hint.input-problem { color: var(--red); }
 
 /* ── Transcript: which words sent which verse ───────────────────────────── */
 /* Click a chip to send that verse to the screen again. */
@@ -7642,7 +6764,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
    edge, drag to move, click to select, click empty bar to add. */
 .ts-gradient-bar {
   position: relative;
-  width: 100%;
+  width: calc(100% - 18px); margin: 0 9px;   /* room for the handles at its ends */
   height: 28px;
   border-radius: 5px;
   border: 1px solid var(--border-md);
@@ -7731,7 +6853,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
    inside the panel instead of running off its edge. */
 .ts-chip-group { flex-wrap: wrap; max-width: 100%; row-gap: 2px; }
 
-
 /* A spoken "switch to the NIV": the toolbar's translation select says so. */
 .cs-translation-select.translation-flash {
   animation: translation-flash 2.4s ease-out;
@@ -7785,7 +6906,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ob-skip-link.is-off { visibility: hidden; } /* keeps its place, so Next doesn't move */
 .ob-label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .ob-link { display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--brand); text-decoration: none; }
-.ob-setup { margin-top: 22px; max-width: 520px; }
 
 /* 1 · the welcome and its feature reel: six chapters, one idea each
    (onboarding_reel.js plays them in turn). A chapter's motion only runs
@@ -7984,21 +7104,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .obr-s7.is-on .obr-s7-chip { animation: obr-chip-in 0.5s ease-out both; animation-delay: 3.1s; }
 @keyframes obr-chip-in { 0% { opacity: 0; transform: translateX(-50%) scale(0.6); } 40% { opacity: 1; transform: translateX(-50%) scale(0.55, 0.5); } 75% { transform: translateX(-50%) scale(1.08, 1.1); } 100% { opacity: 1; transform: translateX(-50%); } }
 
-/* 2 · how it listens: two choice cards */
-.ob-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 26px; max-width: 640px; background: none; border: none; padding: 0; }
-.ob-choice {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-  padding: 18px; text-align: left; cursor: pointer;
-  border: 1px solid var(--border-md); border-radius: 12px; background: rgba(255, 255, 255, 0.03);
-  color: var(--text); height: auto;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-.ob-choice:hover { border-color: rgba(255, 255, 255, 0.28); }
-.ob-choice.active { border-color: var(--brand); background: var(--brand-dim); }
-.ob-choice-badge { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--brand); }
-.ob-choice-name { font-size: 18px; font-weight: 700; color: #fff; }
-.ob-choice-desc { font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--text-2); }
-
 /* "Welcome" in every Bible language, large, each word rolling up out of view as the next rolls in
    (onboarding_reel.js fills [data-welcome-cycle] and marks the word leaving with is-out). */
 /* Sized so the longest ("Barka da zuwa") fits the column, and tall enough for marks above and below
@@ -8009,26 +7114,14 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .obw.is-out { transform: translateY(-105%); opacity: 0; }
 .obw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-
 /* The feature steps: the words and that group's setup on the left, the app on the right. */
 .ob-feature { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 56px; align-items: center; }
-.ob-need { margin-left: 10px; color: var(--text-3); letter-spacing: 0.1em; }
 .ob-feature .ob-title { font-size: clamp(28px, 3.4vw, 42px); }
-.ob-feature .ob-choices { margin-top: 22px; }
-.ob-feature .ob-setup { margin-top: 18px; }
+
 .ob-optional { font-weight: 400; color: var(--text-3); margin-left: 6px; }
-.ob-gap { margin-top: 18px; }
-.ob-input { margin: 22px 0 0; max-width: 460px; }
+
 .ob-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-3); }
-.ob-status { font-size: 12px; color: var(--text-3); margin-bottom: 8px; }
-.ob-install { cursor: pointer; width: 100%; }
-.ob-progress-wrap { margin-top: 6px; }
-.ob-bar { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.08); }
-.ob-bar-fill { width: 0%; height: 100%; background: var(--accent); transition: width 0.2s; }
-.ob-warning { margin: 14px 0 0; padding: 9px 12px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; background: rgba(255, 255, 255, 0.05); font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
-.ob-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.ob-chips span { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--border-md); border-radius: 9px; background: rgba(255, 255, 255, 0.03); font-size: 13px; font-weight: 600; color: var(--text); }
-.ob-files b { padding: 3px 6px; border-radius: 6px; background: var(--brand-dim); font-size: 11px; color: var(--brand); }
+
 /* A step's own action: brand-tinted with an icon, apart from the chips above it (which are only labels). */
 .ob-action { display: inline-flex; align-items: center; gap: 9px; margin-top: 24px; height: 42px; padding: 0 18px 0 14px; border: 1px solid rgba(245,66,26, 0.55); border-radius: 10px; background: var(--brand-dim); color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
 .ob-action svg { width: 18px; height: 18px; fill: none; stroke: var(--brand); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -8052,31 +7145,16 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ob-wave i:nth-child(2) { animation-delay: 0.15s; } .ob-wave i:nth-child(3) { animation-delay: 0.3s; }
 .ob-wave i:nth-child(4) { animation-delay: 0.45s; } .ob-wave i:nth-child(5) { animation-delay: 0.6s; }
 @keyframes ob-wave { 0%, 100% { height: 30%; } 50% { height: 100%; } }
-.ob-bi { display: grid; grid-template-columns: 1fr 1fr; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5); }
-.ob-bi div { display: flex; flex-direction: column; justify-content: center; padding: 8%; background: linear-gradient(160deg, #e8502e, #b52d0f); }
-.ob-bi div + div { background: linear-gradient(160deg, #283b8f, #16245e); }
-.ob-bi p { margin: 0 0 14px; font-size: 20px; font-weight: 600; line-height: 1.4; color: #fff; }
-.ob-bi b { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
-.ob-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
-.ob-pills span { padding: 5px 10px; border: 1px solid var(--border-md); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.ob-rows { display: flex; flex-direction: column; gap: 12px; }
-.ob-row { display: flex; align-items: center; gap: 18px; padding: 18px 20px; border: 1px solid var(--border-md); border-radius: 14px; background: rgba(255, 255, 255, 0.03); }
-.ob-row-ic { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 12px; background: var(--brand-dim); }
-.ob-row-ic svg { width: 24px; height: 24px; fill: none; stroke: var(--brand); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ob-row b { display: block; margin-bottom: 4px; font-size: 15px; color: #fff; }
-.ob-row p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
-.ob-row-where { margin-left: auto; padding: 5px 11px; border: 1px solid var(--border-md); border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--text-3); white-space: nowrap; }
 
 @media (max-width: 760px) {
   .ob-welcome, .ob-feature { grid-template-columns: 1fr; gap: 26px; }
   .ob-stack { min-height: 300px; }
   .ob-seg { width: auto; font-size: 0; }
-  .ob-choices { grid-template-columns: 1fr; }
+
 }
 @media (prefers-reduced-motion: reduce) {
   .onboarding *, .onboarding *::before { animation: none !important; transition: none !important; }
 }
-
 
 /* Settings polish (2026-10-12) ─────────────────────────────────────────── */
 /* A two-way switch sized to its two words, not the pane's full width. */
@@ -8088,6 +7166,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .setting-checks .bs-check-label input { margin-top: 2px; flex: none; }
 .setting-checks .bs-check-label strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
 .setting-checks .bs-check-label .setting-hint { display: block; margin-top: 2px; }
+.settings-section > .hotkeys-list { border: 0; border-radius: 0; }
 .hotkeys-list .dl-name { flex: 1; min-width: 0; font-weight: 500; }
 .hotkey-keys { display: flex; gap: 3px; flex: none; min-width: 72px; justify-content: flex-end; }
 .hotkey-keys kbd {
@@ -8096,6 +7175,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   background: rgba(255, 255, 255, 0.04); color: var(--text); font: 600 11px/1 var(--font, inherit);
 }
 .hotkey-unset { font-size: 11px; color: var(--text-3); }
+.hotkey-gap { display: flex; gap: var(--space-3); visibility: hidden; }
+.hotkey-or { align-self: center; margin: 0 4px; font-size: 11px; color: var(--text-3); }
+/* A Settings row the search just opened: a faint brand tint that fades. */
+.gs-found { animation: gs-found 1.5s ease-out; border-radius: var(--radius-sm); }
+@keyframes gs-found { 0%, 35% { background-color: var(--brand-dim); } 100% { background-color: transparent; } }
 /* Room between one setting and the next, now that hints are readable. */
 .settings-pane .settings-section { gap: 18px; }
 .settings-pane .settings-section + .settings-section { margin-top: 26px; }
@@ -8105,9 +7189,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
    rows don't stack three solid red buttons (one solid red per panel). */
 .dl-row .modal-btn.primary.dl-btn { background: transparent; border: 1px solid var(--brand); color: var(--brand); }
 .dl-row .modal-btn.primary.dl-btn:hover { background: var(--brand-dim); }
-
-/* Second language + its models, stacked in one column of the On screen row. */
-.setting-col-stack { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 
 /* Section title with an action on the same line (Help & Guide's tour button). */
 .settings-section-head {
@@ -8127,6 +7208,10 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .theme-pick .theme-pick-chosen[hidden] { display: none; }
 .ac-title-row { display: flex; align-items: center; gap: 8px; }
 .ac-title-row .setting-input { flex: 1; min-width: 0; }
+.ac-title-row .ac-version-slot { flex: 0 0 110px; }
+.ac-ref-matches { margin-top: 6px; max-height: 200px; overflow-y: auto; border: 1px solid var(--border-md); border-radius: var(--radius); padding: 4px; }
+.ac-ref-matches[hidden] { display: none; }
+.ac-words { height: 300px; resize: vertical; padding: 10px; line-height: 1.5; }
 .ac-theme-slot.hidden, .ac-theme-slot select, .ac-theme-slot .cs-select-wrapper { display: none; }
 .svc-popover.over-modal { z-index: 1100; }
 .ts-tool-theme { display: inline-flex; align-items: center; gap: 4px; }
@@ -8139,17 +7224,12 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .thm-group-head {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px;
   border: none; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+  color: var(--text); font: inherit; font-weight: var(--menu-weight); text-align: left; cursor: pointer;
 }
-.thm-group-head:hover { background: var(--bg-hover); }
+.thm-group-head:hover, .thm-group-head.is-open { background: var(--menu-hover); }
 .thm-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thm-group-count { font-size: 11px; color: var(--text-3); }
-.thm-group-chev { color: var(--text-3); font-size: 11px; transition: transform var(--trans); transform: rotate(-90deg); }
-.thm-group.is-open > .thm-group-head .thm-group-chev { transform: none; }
-.thm-group-body { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px 18px; border-left: 1px solid var(--border); margin-left: 16px; }
-.thm-group-body[hidden] { display: none; }
-.thm-more { margin-top: 4px; padding: 6px 8px; border: 0; background: none; color: var(--brand); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
-.thm-more:hover { background: var(--bg-hover); }
+.thm-group-chev { color: var(--menu-text); }
 
 .audio-out-row { display: flex; gap: 6px; }
 .audio-out-row select { flex: 1; min-width: 0; }
@@ -8173,7 +7253,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ls-transcript-header > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .audio-out-volume { flex: 1; min-width: 0; accent-color: var(--accent); }
 .audio-out-volume-val { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12px; }
-.audio-cols { align-items: start; }
 
 /* ── Import hub (#import-options-modal, import_hub.js) ── */
 .modal-content.imp-hub { width: 560px; }
@@ -8190,14 +7269,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .imp-drop-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
 .imp-drop-title u { text-decoration-color: var(--brand); text-underline-offset: 3px; }
 .imp-drop-sub { font-size: 11px; color: var(--text-3); }
-.imp-dest { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); flex-wrap: wrap; }
-.imp-dest > span { margin-right: 2px; }
-.imp-dest-btn {
-  background: transparent; border: 1px solid var(--border-md); border-radius: 999px;
-  color: var(--text-2); font: inherit; font-size: 11px; padding: 3px 10px; cursor: pointer;
-}
-.imp-dest-btn:hover { color: var(--text); }
-.imp-dest-btn.active { color: var(--text); background: var(--bg-hover); border-color: var(--text-3); font-weight: 600; }
 .imp-list { display: flex; flex-direction: column; gap: 2px; }
 .imp-sep { height: 1px; background: var(--border); margin: 6px 2px; }
 .imp-row[hidden] { display: none; }
@@ -8239,17 +7310,9 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   border: 1px dashed var(--border-md);
 }
 
+/* Settings → Integrations (app_integrations.js): the cloud folder's Received list and the AI assistant.
+   Brand, white, green for done. */
 
-/* Settings → Integrations (app_integrations.js): the cloud folder's Received list, the AI assistant,
-   and the count of new files on the Settings button. Brand, white, green for done. */
-#settings-btn { position: relative; }
-/* The count is its own button on Settings' corner: it opens Received (received.js). */
-.tb-count-wrap { position: relative; display: inline-flex; }
-.tb-count { position: absolute; z-index: 1; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border: 0; border-radius: 8px; background: var(--brand); color: #fff; font: inherit; font-size: 9.5px; font-weight: 700; line-height: 16px; text-align: center; cursor: pointer; }
-.tb-count:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.tb-count[hidden] { display: none; }
-/* Changes on this page are sent as they are made: Save and Cancel don't apply to them. */
-.int-pane-note { margin: 0; }
 /* As tall as a field, so the row's name lines up with it like every other row's. */
 .int-folder-row { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 34px; }
 .int-folder-row > .set-btn { flex: none; }
@@ -8272,12 +7335,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ls-source-row .dl-name { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-source-row .output-toggle { margin-left: auto; }
 .svc-online-note { padding: 10px 14px; font-size: 12px; color: var(--text-3); }
-.svc-online-row { margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--border-md); border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; }
+.svc-online-row { margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--border-md); border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; }
 .svc-online-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .svc-online-title { font-size: 13px; font-weight: 700; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-online-text { font-size: 12px; font-style: italic; color: var(--text-2); }
-.svc-online-add { flex: none; width: 100%; padding: 6px 0; background: transparent; color: var(--text); border: 1px solid var(--border-md); }
-.svc-online-add:hover { background: var(--bg-hover); opacity: 1; }
+.svc-online-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .cand-globe { display: inline-flex; align-items: center; color: var(--brand); flex: none; }
 /* A song card has one button, and it is the primary one. */
 .cand-card .cand-send.cand-primary { background: var(--brand) !important; color: #fff !important; border-color: var(--brand) !important; padding: 5px 0; }
@@ -8288,6 +7350,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .cand-version { display: flex; align-items: center; gap: 6px; }
 .cand-version-artist { flex: 1; min-width: 0; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cand-card .cand-version .cand-send { flex: none; padding: 3px 10px; }
+.cand-song-by { color: var(--text-3); }
 .svc-web-link { display: block; text-decoration: none; color: var(--text); cursor: pointer; }
 .svc-web-link:hover { color: var(--brand); }
 #mcp-status.is-on { color: var(--green); }
@@ -8385,25 +7448,22 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .al-track-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-row { flex-wrap: wrap; }
 
-/* Overlays on the Monitor preview */
-.live-screen-overlays { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
-.live-screen-overlays.empty { display: none; }
-.live-screen-overlays .kairo-overlay { position: absolute; height: auto; transform: translate(-50%, -50%); }
+/* Overlays on the mood window's preview */
+.mood-overlays .kairo-overlay { position: absolute; height: auto; transform: translate(-50%, -50%); }
 
 /* Settings → Overlays */
-.ov-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
 .ov-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .ov-item { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .ov-item.selected { border-color: var(--brand); background: var(--brand-dim); }
 .ov-thumb { width: 44px; height: 28px; object-fit: contain; background: #000; border-radius: 3px; }
 .ov-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-on { display: flex; align-items: center; gap: 4px; font-size: 12px; }
-.ov-editor { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+
 .ov-stage { position: relative; width: min(420px, 100%); aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: 0 0 auto; }
 .ov-stage-layer { position: absolute; inset: 0; }
 .ov-stage .kairo-overlay { position: absolute; height: auto; transform: translate(-50%, -50%); }
 .ov-stage .kairo-overlay.selected { outline: 1px dashed var(--brand); cursor: move; pointer-events: auto; touch-action: none; }
-.ov-side { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 220px; }
+
 .ov-row { display: flex; align-items: center; gap: 8px; }
 .ov-label { width: 100px; font-size: 12px; }
 .ov-row input[type=range] { flex: 1; }
@@ -8417,22 +7477,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 /* Compact label-left rows for the audio lane settings */
 .al-row { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; margin: 4px 0; }
 .al-row .setting-input { max-width: 240px; }
-
-/* Output Control: where does it go */
-.oc-row { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--border); }
-.oc-row:first-child { border-top: none; }
-.oc-label { font-size: 13px; padding-top: 4px; }
-.oc-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.oc-chip { padding: 4px 12px; border: 1px solid var(--border); border-radius: 14px; background: transparent; color: var(--text-secondary, inherit); font-size: 12px; cursor: pointer; opacity: 0.7; }
-.oc-chip.on { border-color: var(--brand); background: var(--brand-dim); color: inherit; opacity: 1; }
-.oc-chip.na { cursor: default; opacity: 0.4; }
-.oc-chip.na.on { opacity: 0.7; }
-.oc-tools { display: inline-flex; gap: 4px; margin-left: 8px; flex-wrap: wrap; }
-.oc-link { padding: 2px 8px; border: none; background: transparent; color: var(--text-secondary, inherit); font-size: 11px; text-decoration: underline; cursor: pointer; }
-.oc-group.on { color: var(--brand); }
-.oc-gchip { display: inline-flex; align-items: center; gap: 6px; opacity: 1; cursor: default; }
-.oc-x { border: none; background: transparent; color: inherit; cursor: pointer; font-size: 11px; padding: 0; }
-.oc-groupform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 /* ── Settings, row layout ───────────────────────────────────────────────
    Each setting is a row: its name and one line of explanation on the left,
@@ -8461,15 +7505,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 /* In a section head the title takes the free space, so its buttons sit top right. */
 .settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section-head .settings-section-label { margin-right: auto; }
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section > .setting-group,
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section > .setting-row-2col > .setting-group {
+.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section > .setting-group {
   padding: 14px 0;
   border-top: 1px solid var(--border);
 }
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section-label + .setting-group,
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section-label + .setting-row-2col > .setting-group:first-child { border-top: none; }
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .setting-row-2col { display: block; }
-.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .setting-row-2col .setting-hint { min-height: 0; }
+.settings-pane:not([data-pane="help"]):not([data-pane="outputs"]) .settings-section-label + .setting-group { border-top: none; }
 
 /* Wide panes: the name in a column just wider than the longest one ("Other devices allowed"), the
    control right beside it, and any action straight after its value, so no row has a wide gap. The
@@ -8520,8 +7560,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .settings-section .bi-api-card, .settings-section .bi-file-card { border: 0; border-top: 1px solid var(--border); border-radius: 0; padding-left: 0; padding-right: 0; }
 .settings-section .set-rows { border: 0; border-top: 1px solid var(--border); border-radius: 0; }
-.settings-section .outputs-list, .settings-section .outputs-detail-col { border: 0; }
-.settings-section .outputs-detail-col { padding: 0 0 0 14px; border-left: 1px solid var(--border); border-radius: 0; }
 
 #audio-out-host .setting-group { padding: 14px 0; border-top: 1px solid var(--border); }
 #audio-out-host > .setting-group:first-child { border-top: none; }
@@ -8560,8 +7598,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 @media (max-width: 760px) { .ov-body { grid-template-columns: 1fr; } .ov-right { position: static; order: -1; } }
 
 .lang-link { border: none; background: transparent; padding: 0; color: var(--brand); text-decoration: underline; cursor: pointer; font-size: 12px; }
-.lang-sources { margin-top: 6px; font-size: 12px; color: var(--text-3); }
-.lang-sources summary { cursor: pointer; }
 /* What the service language gets: heard, verses found, shows in */
 .lang-capability { margin-top: 10px; display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
 .lang-cap-row { display: flex; gap: 8px; align-items: baseline; }
@@ -8574,10 +7610,10 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .lang-cap-row.missing { color: var(--text); }
 .lang-cap-row .lang-link { white-space: nowrap; }
 .lang-cap-row.missing .lang-cap-mark { color: var(--notice); }
-.lang-more > summary { cursor: pointer; list-style: revert; }
+
 /* Language page: the two numbered setup places, then the optional second language */
 .lang-step { display: flex; align-items: center; gap: 8px; }
-.lang-step-n { width: 20px; height: 20px; border-radius: 10px; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+
 .lang-step-hint { margin-left: 8px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-3); }
 .lang-theme-tip { margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 12px; color: var(--text-2); }
 .lang-theme-tip[hidden] { display: none; }
@@ -8622,7 +7658,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress, mete
 .oc-switch:first-child { border-top: none; }
 .oc-switch.na { opacity: 0.45; cursor: default; }
 .oc-summary { margin: 0; font-size: 12px; color: var(--text-2); }
-.dl-row .dl-what { color: var(--text-3); flex: 1 1 auto; white-space: normal; }
 
 /* Video zone in Theme Studio (screen themes, Director mode only). */
 #ts-add-videozone-btn, #ts-add-contentzone-btn, #ts-add-slidezone-btn, #ts-add-mediazone-btn, #ts-add-timerzone-btn { display: none; }
@@ -8637,20 +7672,15 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
 }
 
 /* Output Control: the order the layers stack in. */
-.oc-order { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: rgba(255,255,255,0.015); display: flex; flex-direction: column; gap: 4px; }
+.oc-order { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: rgba(255,255,255,0.015); display: flex; flex-direction: column; gap: 4px; }
 .oc-order-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted, #8b8b96); margin-bottom: 4px; }
 .oc-order-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,calc(0.07 - var(--n, 0) * 0.008)); font-size: 12.5px; }
 .oc-order-name { font-weight: 600; color: var(--text); white-space: nowrap; }
 .oc-order-note { color: var(--text-muted, #8b8b96); font-size: 11.5px; text-align: right; }
 
-
-
-/* With more than one Monitor: which one, at the far right of the header. */
+/* Alerts header: the name, and the link to add a screen when none takes alerts. */
 .monitor-message-head { display: flex; align-items: center; gap: 8px; }
 .monitor-message-head .monitor-message-label { white-space: nowrap; }
-.monitor-message-head .cs-select-wrapper { margin-left: auto; width: auto; max-width: 150px; }
-.monitor-message-head .cs-select-trigger { height: 24px; padding: 0 8px; font-size: 11.5px; }
-.monitor-message-head .cs-select-wrapper[hidden], .monitor-message-to[hidden] { display: none; }
 
 /* Back, in every editor: the header of where you are, naming where it goes. No outline: it leaves
    the screen, while the outlined buttons beside it act on it. */
@@ -8667,7 +7697,6 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
 .ts-nav-back:hover { background: var(--bg-hover); }
 .ts-nav-back:focus-visible { outline: 2px solid var(--selected-border); outline-offset: 1px; }
 .ts-nav-back svg, .ts-item-mode-header .ts-nav-back svg { width: 16px; height: 16px; }
-
 
 /* ── Report a problem ─────────────────────────────────────────────────────── */
 .rp-back { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); padding: 24px; }
@@ -8701,6 +7730,7 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
 
 /* The card (or button) a popover belongs to, while it is open. */
 .is-popover-anchor { outline: 2px solid var(--selected-border); outline-offset: 2px; }
+#svc-ctxmenu-anchor { outline: 0; }   /* only a point on the page, where a right-click menu opens */
 
 /* The top bar: the app icon, then the KAIRO wordmark from the splash screen (not text). */
 .app-logo .app-wordmark { display: block; height: 12px; width: auto; }
@@ -8748,9 +7778,6 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
 /* Chips and tabs: pills that lift on hover. */
 :is(.tb-studio-btn, .vd-chip, .tb-icon-btn):hover:not(:disabled):not(.active):not(.is-on) { background: var(--btn-hover); color: var(--text); }
 
-/* Back (undo) has no button on the screen (owner, 2026-10-19): Cmd/Ctrl+Z, the menu and Director's Undo press this one. */
-#output-back-btn[hidden] { display: none; }
-
 /* Theme Studio → the QR tool (app_theme_studio.js openQrDialog): the code on the left, its design on the right. */
 .ts-qr-content { width: 760px; max-width: calc(100vw - 32px); }
 .ts-qr-body { display: grid; grid-template-columns: 280px 1fr; gap: 24px; align-items: start; padding: 20px; }
@@ -8776,30 +7803,21 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
 /* Settings → Bible → Your Bibles */
 /* Settings → Bible */
 .setting-input.bp-version { width: 180px; flex: none; }
-.bi-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.bi-actions { display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
-.bi-action { font: inherit; font-size: 12px; font-weight: 600; color: var(--text); background: var(--bg-hover, rgba(255,255,255,.06)); border: 1px solid var(--border-md); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
-.bi-action:hover, .bi-action[aria-expanded="true"] { border-color: var(--brand); color: var(--brand); }
+
 .bi-empty { margin: 10px 0 0; font-size: 13px; color: var(--text-3, var(--text-2)); }
 .bi-empty[hidden] { display: none; }
-.bi-panel { margin-top: 12px; padding: 12px 14px 14px; border: 1px solid var(--border-md); border-radius: 10px; display: grid; gap: 10px; }
-.bi-panel-head { display: flex; align-items: center; justify-content: space-between; }
+
 .bi-panel-body { display: grid; gap: 10px; }
 .bi-panel-body[hidden] { display: none; }
-.bi-close { background: none; border: 0; color: var(--text-2); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; }
-.bi-close:hover { color: var(--text); }
+
 .bi-field { width: 100%; box-sizing: border-box; }
 div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-trash { background: none; border: 0; padding: 4px; border-radius: 6px; color: var(--text-2); cursor: pointer; display: inline-flex; }
 .bi-trash:hover { color: var(--danger, #e5604d); background: var(--bg-hover, rgba(255,255,255,.06)); }
-.bi-panel[hidden] { display: none; }
-.bi-panel .setting-hint { margin: 0; }
-.bi-panel-title { font-size: 13px; font-weight: 600; color: var(--text); }
-.bi-panel-sub { font-weight: 400; color: var(--text-2); margin-left: 6px; }
+
 .bi-row { display: flex; align-items: center; gap: 8px; }
 .bi-btn { width: auto; flex: none; padding: 6px 14px; cursor: pointer; }
-.bi-code { width: 124px; flex: none; text-transform: uppercase; }
-.bi-key { flex: 1; min-width: 0; max-width: 320px; }
+
 .bi-combo { position: relative; }
 .bi-combo input { width: 100%; }
 .bi-combo-list { margin-top: 4px !important; max-height: 240px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface, #1b1b1d); border: 1px solid var(--border-md); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
@@ -8837,7 +7855,7 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .bi-account-dot { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; flex: none; }
 .bi-account-key { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .bi-account-actions { margin-left: auto; display: flex; }
-.bi-file-line { margin: 12px 0 0; }
+
 .bi-ways { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: stretch; }
 .bi-file-card { display: flex; flex-direction: column; gap: 10px; }
 .bi-file-card #bible-file-start, .bi-file-card #bible-file-panel { margin-top: auto; }
@@ -8942,14 +7960,20 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .range-nav-bar.is-idle .range-nav-label { color: var(--text-2); }
 .range-nav-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
 
-/* The transition, in the monitor's header beside Main, as the original grouped control: one shared
+/* The preview's screen dropdown sits on the left of the header.
+   The transition, in the monitor's header, as the original grouped control: one shared
    track, the chosen option lifted. Fade and Slide's length floats under it the same way. */
 .rs-preview-output-row { position: relative; }
-.rs-transition-inline { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: inline-flex; align-items: center; }
+.rs-view-select { flex: none; max-width: 130px; }
+/* The panel's own colour, no box: just the name and a chevron, lit on hover. */
+.rs-preview-output-row .cs-select-trigger.rs-view-select { background: transparent; border-color: transparent; color: var(--text); font-weight: 600; }
+.rs-preview-output-row .cs-select-trigger.rs-view-select:hover, .rs-preview-output-row .cs-select-trigger.rs-view-select.open { background: var(--bg-hover); border-color: transparent; }
+.rs-transition-inline { margin-left: auto; display: inline-flex; align-items: center; }
+.rs-transition-inline .rs-anim-btn svg { display: none; }   /* words only: the row also holds the screen dropdown */
 .rs-transition-inline .ts-align-group, .rs-transition-inline #rs-anim-picker { gap: 0; padding: 2px; border-radius: 8px; background: rgba(255,255,255,0.05); }
 .rs-transition-inline .rs-anim-btn { width: auto; height: 22px; gap: 4px; padding: 0 7px; font-size: 10.5px; font-weight: 600; border-color: transparent; background: transparent; }
 .rs-transition-inline .rs-anim-btn.active { background: var(--bg-hover); color: var(--text); border-color: transparent; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
-.rs-duration-float { position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0; z-index: 60; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); box-shadow: 0 8px 24px rgba(0,0,0,0.45); animation: fade-up 140ms ease-out; }
+.rs-duration-float { position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); box-shadow: 0 8px 24px rgba(0,0,0,0.45); animation: fade-up 140ms ease-out; }
 .rs-duration-float.hidden { display: none; }
 
 /* ── Settings → Language, Audio's offline models, Downloads (settings_language.js) ──
@@ -9033,6 +8057,37 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 /* The chosen option is a raised neutral tab, not a brand fill: the dialog's one brand button is its action (Export). */
 .ob-seg .toggle-btn.active { background: rgba(255, 255, 255, 0.10); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); color: #fff; }
 .ob-seg .toggle-btn.active small { color: var(--text-2); }
+/* Tour: three steps, so each name gets room. */
+.ob-progress .ob-seg { width: 150px; }
+/* Tour: a key and what became of it (saved, or why not), the Identify button in a panel's title, the engine link. */
+.ob-key { display: grid; gap: 6px; min-width: 0; }
+.ob-key-state { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+.ob-key-state:empty { display: none; }
+.ob-key-state.is-ok { color: var(--green); }
+.ob-key-state.is-bad { color: var(--red); }
+.ob-key .lang-link { justify-self: start; }
+.ob-field-link > :only-child { grid-column: 2; justify-self: start; }
+.ob-service-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ob-service .set-rows[hidden] { display: none; }
+.ob-service .ob-action { justify-self: start; margin-top: 4px; }
+.ob-service .ob-hint { margin: 0; }
+.ob-service .input-level { margin-top: 0; }
+/* Add a screen, opened from the tour, sits above it. */
+body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
+/* Offline chosen, model not downloaded: the offer above the transcript. */
+.listen-model-offer { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 8px 12px 0; }
+/* The notice and the words share a small panel: with nothing said yet it has it to itself, else the words keep a readable strip. */
+.listen-model-offer:not([hidden]) + .ls-transcript-body { min-height: 72px; }
+.listen-model-offer:not([hidden]) + .ls-transcript-body:has(> .empty-state-sm) { display: none; }
+.listen-model-offer[hidden] { display: none; }
+.listen-model-offer .set-row { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.listen-model-offer .set-row-side { justify-content: flex-start; }
+/* One-time tips on a tab the tour no longer covers. */
+.first-tip { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) var(--space-3) 0; padding: 10px var(--space-3); border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-hover); }
+.first-tip-text { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); }
+.first-tip-close { flex: none; padding: 0 4px; border: none; background: none; font-size: 18px; line-height: 1; color: var(--text-3); cursor: pointer; }
+.first-tip-close:hover { color: var(--text); }
+.tb-room-menu .first-tip { width: 260px; margin: var(--space-1) 0 0; flex-wrap: wrap; }
 /* A free offer, said by one big green number (owner, 2026-11-05: catches the eye, little text). */
 .free-badge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; box-sizing: border-box; width: 100%; padding: 10px 14px; border: 1px solid rgba(34, 197, 94, 0.35); border-radius: 10px; background: rgba(34, 197, 94, 0.07); }
 .free-badge b { font-size: 30px; font-weight: 700; line-height: 1; color: #4ade80; font-variant-numeric: tabular-nums; }
@@ -9046,9 +8101,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .monitor-message-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-2); cursor: pointer; }
 .monitor-message-clear:hover { background: var(--bg-hover); color: var(--text); }
 .monitor-message-row .monitor-message-btn.is-ready { background: var(--brand); border-color: var(--brand); color: #fff; }
-/* Nothing up: pitch black, a quiet placeholder, and no LIVE badge (app.js watchPreviewLive). */
-.live-screen.is-empty .live-screen-badge { display: none; }
-.live-screen.is-empty .live-screen-text { color: var(--text-2); font-weight: 600; }
 
 /* ── Sermon slides (sermon_slides.js, sermon_slides_ui.js) ── */
 /* The import dialog's offer, when a document reads as a sermon outline. */
@@ -9058,13 +8110,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .ac-sermon-head > div { display: grid; gap: 2px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
 .ac-sermon b { font-size: 13px; color: var(--text); }
 .ac-sermon .modal-btn { flex: none; }
-/* The deck's layout, picked before it's made: a point slide drawn in each. */
-.ac-layouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.ac-layouts .ac-layout { font-size: 11px; gap: 4px; padding: 4px; }
-.ac-layout { display: grid; gap: 6px; padding: 5px; border: 1px solid var(--border-md); border-radius: 9px; background: none; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
-.ac-layout:hover { border-color: var(--text-3); color: var(--text); }
-.ac-layout.is-on { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 1px var(--accent); }
-.ac-layout-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: repeating-conic-gradient(#2a2a2e 0 25%, #222225 0 50%) 0 0 / 12px 12px; }
 
 /* A sermon deck's panel in the slide editor (sermon_slides_ui.js), under the Look tab. */
 .ts-sermon-pane { display: block; }
@@ -9079,9 +8124,7 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .ssp-part-text { font-size: 11.5px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ssp-part.is-off .ssp-part-text, .ssp-part.is-off .ssp-part-tag { color: var(--text-3); }
 .ssp-sec { display: grid; gap: 8px; }
-.ssp-cut { font-size: 11.5px; color: var(--text-2); }
-.ssp-cut summary { cursor: pointer; color: var(--text); }
-.ssp-cut p { margin: 6px 0 0; line-height: 1.45; }
+
 .ssp-flag { margin: 0; font-size: 11.5px; color: var(--text); }
 /* A sermon deck's shared part changed: offer it to every slide (app_theme_studio.js offerApplyToAll). */
 .ts-apply-all { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border: 1px solid var(--border-md); border-radius: 12px; background: #1d1d20; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); font-size: 13px; color: var(--text); white-space: nowrap; }
@@ -9095,58 +8138,65 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .ssp-color-name { font-size: 11px; color: var(--text-2); }
 /* The sermon deck's Look (one button and its list) and the Colours it uses (one strip of four). */
 .ac-sermon-choices { display: grid; gap: 12px; min-width: 0; }
+.ss-notes { width: 100%; height: 200px; resize: vertical; line-height: 1.5; }
+#ss-file-btn { margin-top: var(--space-3); }
 .ac-colours { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .ac-choice { display: grid; gap: 5px; }
 .ac-choice-label { font-size: 11px; font-weight: 600; color: var(--text-2); }
-.ac-look-pick { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 6px; border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
-.ac-look-pick:hover { border-color: var(--text-3); }
-.ac-look-pick svg { color: var(--text-3); }
-.ac-look-swatch { position: relative; flex: none; width: 34px; height: 22px; border-radius: 4px; border: 1px solid var(--border-md); }
-.ac-look-swatch::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, transparent); }
+
 .ac-palette { display: flex; height: 34px; border: 1px solid var(--border-md); border-radius: var(--radius); overflow: hidden; }
 .ac-palette-swatch { position: relative; width: 38px; cursor: pointer; }
 .ac-palette-swatch + .ac-palette-swatch { border-left: 1px solid rgba(0, 0, 0, 0.35); }
 .ac-palette-swatch:hover { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6); }
 .ac-palette-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-/* The colour picker every swatch opens (color_picker.js): shade square, hue bar, hex and RGB, recents. */
-.kcp { position: fixed; z-index: 4000; width: 248px; padding: 12px; border: 1px solid var(--border-md); border-radius: 12px;
+/* The colour picker every swatch opens (color_picker.js): shade square and hue strip, new over old, HSB and RGB, swatches. */
+.kcp { position: fixed; z-index: 4000; width: 272px; padding: 12px; border: 1px solid var(--border-md); border-radius: 12px;
   background: #1c1c1f; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); display: grid; gap: 10px; color: var(--text); }
 .kcp[hidden] { display: none; }
-.kcp-sv { position: relative; height: 150px; border-radius: 8px; cursor: crosshair; touch-action: none; }
+.kcp-top { display: grid; grid-template-columns: minmax(0, 1fr) 18px; gap: 12px; height: 184px; }
+.kcp-sv { position: relative; border-radius: 4px; cursor: crosshair; touch-action: none; }
 .kcp-sv:focus-visible, .kcp-hue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kcp-thumb { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.4); pointer-events: none; }
-.kcp-row { display: flex; align-items: center; gap: 10px; }
-.kcp-preview { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.18); }
-.kcp-hue { position: relative; flex: 1; height: 12px; border-radius: 6px; cursor: pointer; touch-action: none;
-  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-.kcp-hue-thumb { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%;
-  background: transparent; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4); pointer-events: none; }
-.kcp-dropper { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border-md); border-radius: 7px;
+.kcp-hue { position: relative; border-radius: 4px; cursor: pointer; touch-action: none;
+  background: linear-gradient(to bottom, #f00, #f0f, #00f, #0ff, #0f0, #ff0, #f00); }
+.kcp-hue-thumb { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.kcp-row { display: flex; align-items: center; gap: 8px; }
+.kcp-pair { flex: none; display: grid; grid-template-rows: 1fr 1fr; width: 46px; height: 40px; border: 1px solid var(--border-md); border-radius: 5px; overflow: hidden; }
+.kcp-was { width: 100%; padding: 0; border: 0; cursor: pointer; }
+.kcp-was:hover { transform: none; }
+.kcp-was:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kcp-dropper { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border-md); border-radius: 6px;
   background: none; color: var(--text-2); cursor: pointer; }
 .kcp-dropper:hover { color: var(--text); border-color: var(--text-3); }
-.kcp-fields { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr; gap: 6px; }
-.kcp-field { display: flex; align-items: center; height: 28px; padding: 0 6px; border: 1px solid var(--border-md); border-radius: 6px; background: var(--bg-input); }
+.kcp-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.kcp-field { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: var(--ts-field-bg); }
+.kcp-field:hover { border-color: var(--border-md); }
 .kcp-field:focus-within { border-color: var(--accent); }
-.kcp-field span { color: var(--text-3); font: 500 12px var(--mono); }
-.kcp-field input { width: 100%; min-width: 0; border: 0; background: none; color: var(--text); font: 500 12px var(--mono); text-transform: uppercase; outline: none; text-align: center; }
-.kcp-hex input { text-align: left; padding-left: 2px; }
+.kcp-field span { flex: none; color: var(--text-2); font-size: 12px; }
+.kcp-field .kcp-unit { color: var(--text-3); font-size: 11px; }
+.kcp-field input { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; outline: none; }
+.kcp-hex { flex: 1; min-width: 0; }
+.kcp-hex input { text-transform: uppercase; }
 .kcp-field input.is-invalid { color: #ff6b5e; }
-.kcp-labels { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr; gap: 6px; margin-top: -6px; font-size: 10.5px; color: var(--text-3); text-align: center; }
-.kcp-recent { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.kcp-recent[hidden] { display: none; }
-.kcp-recent-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 4px; cursor: pointer; }
-.kcp-recent-swatch:hover { transform: none; outline: 2px solid var(--text-2); outline-offset: 1px; }
+.kcp-swatches { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.kcp-group { display: grid; gap: 5px; }
+.kcp-title { font-size: 11px; color: var(--text-3); }
+.kcp-chips { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; }
+.kcp-swatch { aspect-ratio: 1; width: 100%; padding: 0; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 4px; cursor: pointer; }
+.kcp-swatch:hover { transform: none; outline: 2px solid var(--text-2); outline-offset: 1px; }
+.kcp-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kcp-add { display: grid; place-items: center; background: none; border-style: dashed; color: var(--text-2); font-size: 13px; line-height: 1; }
 /* The deck's look and layout: a picker each, opening a grid (sermon_slides_ui.js). */
-.ssp-picker-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 8px; }
-.ssp-picker-label { font-size: 11.5px; color: var(--text-2); }
+
 .ssp-picker { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 10px 0 5px; border: 1px solid var(--border-md); border-radius: 8px;
   background: var(--bg-input); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
 .ssp-picker:hover { border-color: var(--text-3); }
 .ssp-picker svg { flex: none; color: var(--text-3); margin-left: auto; }
 .ssp-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ssp-picker-thumb { position: relative; flex: none; width: 44px; height: 25px; border-radius: 4px; overflow: hidden; display: grid; place-items: center; }
-.svc-popover:has(.ssp-pop-grid) { max-width: none; width: 340px; max-height: 420px; overflow-y: auto; }
+:is(.svc-popover, .svc-submenu):has(> .ssp-pop-grid) { max-width: none; width: 340px; max-height: 420px; overflow-y: auto; }
 .ssp-pop-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 4px; }
 .ssp-pop-item { display: grid; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 11px; cursor: pointer; text-align: left; }
 .ssp-pop-item:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
@@ -9210,38 +8260,34 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 /* The Text button is a "T": the words, with everything else stripped out. */
 .ts-chip-t .ts-t { font: 800 14px/1 var(--font); letter-spacing: 0; }
 
-/* The order of service on every tab (service_strip.js): one compact row in the left column, red once over time.
-   The whole plan floats over the column when opened, so nothing below is pushed out of view. */
-.svp-strip { position: relative; margin: 6px 0; padding: 7px 10px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 10px; }
-.svp-strip[hidden] { display: none; }
-.svp-strip.over { border-color: var(--red, #ed1c24); }
-.svp-line { display: flex; align-items: center; gap: 7px; min-height: 22px; cursor: pointer; user-select: none; }
-.svp-ico { display: inline-flex; color: var(--text-3); flex: none; }
+/* The order of service on every tab (service_strip.js): a compact card at the top of the left column, a fixed height for
+   each state (one line, or two lines and the bar when a service is on or about to start). Over time reads in the brand colour. */
+.svp-card { flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); box-sizing: border-box; height: 40px; padding: 0 var(--space-3); background: var(--bg-panel); border: 1px solid var(--border-md); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); cursor: pointer; user-select: none; }
+.svp-card[hidden] { display: none; }
+.svp-card.running { height: 96px; }
+.svp-card.before, .svp-card.done { height: 68px; }
+.svp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; height: 18px; }
+.svp-when { font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+.svp-card:hover { background: var(--bg-hover); }
 .svp-svg { display: block; }
-.svp-strip.over .svp-ico { color: var(--red, #ed1c24); }
-.svp-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svp-count { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); flex: none; }
-.svp-count.dim { font-size: 12px; font-weight: 500; color: var(--text-3); }
-.svp-count.red, .svp-drift.bad, .svp-row .red { color: var(--red, #ed1c24); }
-.svp-drift { font-size: 11px; flex: none; }
-.svp-row .okc { color: var(--green, #34c759); }
-.svp-bar { height: 3px; border-radius: 2px; background: var(--border-md); margin-top: 6px; overflow: hidden; }
-.svp-bar i { display: block; height: 100%; background: var(--green, #34c759); transition: width 0.4s linear; }
-.svp-bar.red i { background: var(--red, #ed1c24); }
-.svp-btns { display: flex; gap: 5px; margin-top: 7px; }
-.svp-btns button, .svp-foot button, .svp-go, .svp-ebtns button { font: 600 11px/1.2 var(--font); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); cursor: pointer; }
-.svp-btns button { flex: 1; }
-.svp-btns button:hover, .svp-foot button:hover, .svp-go:hover, .svp-ebtns button:hover { background: var(--bg-input); }
-.svp-skip { flex: none; width: 24px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-md); border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; }
-.svp-skip:hover { background: var(--bg-input); color: var(--text); }
-.svp-plan { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60; max-height: 55vh; overflow: auto; padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45); }
-.svp-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.svp-row .svp-rname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svp-row.live { color: var(--text); font-weight: 600; }
-.svp-row .warn { color: var(--yellow, #e8a64a); }
-.svp-row .muted { color: var(--text-3); }
-.svp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-md); font-size: 11px; color: var(--text-3); }
-.svp-foot button { flex: none; padding: 3px 12px; }
+.svp-row1, .svp-row2 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 24px; }
+.svp-name { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svp-name.dim { font-weight: 600; color: var(--text-2); }
+.svp-count { flex: none; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.svp-count.red { color: var(--brand); }
+.svp-more { flex: none; height: 18px; padding: 0 var(--space-2); border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.svp-more:hover { background: var(--bg-hover); color: var(--text); }
+.svp-next { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svp-main { flex: none; height: 22px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--brand); color: #fff; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.svp-main:hover { background: var(--brand-hover); }
+.svp-link { flex: none; padding: 0; border: 0; background: transparent; color: var(--text); font: 600 var(--fs-xs)/1 var(--font); text-decoration: underline; cursor: pointer; }
+.svp-hint { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-top: -4px; padding: 0 var(--space-2); font-size: var(--fs-xs); color: var(--text-3); }
+.svp-hint span { flex: 1; }
+.svp-hint button { border: 0; background: transparent; color: var(--text-3); font-size: var(--fs-md, 14px); cursor: pointer; }
+.svp-hint button:hover { color: var(--text); }
+.svp-bar { height: 3px; border-radius: 2px; background: var(--border-md); overflow: hidden; }
+.svp-bar.none { background: transparent; }
+.svp-bar i { display: block; height: 100%; transition: width 0.4s linear; }
 .svp-editor-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.5); }
 .svp-editor { width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 20px 22px 0; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 14px; color: var(--text); overflow: hidden; }
 .svp-editor h3 { margin: 0; font-size: 16px; }
@@ -9255,19 +8301,9 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 #timer-view .svc-header-right { display: flex; align-items: center; gap: 8px; }
 #timer-view .svc-header-right .svc-edit-btn { height: 34px; display: inline-flex; align-items: center; }
 
-
-.svp-field .svp-addbtn { padding: 5px 10px; }
 .svp-startnote { font-size: 12px; color: var(--text-2); }
 .svp-startnote.late { color: var(--red, #ed1c24); }
 
-/* The strip's progress bar starts white and fills green, like the stage monitor's; the last half minute and the
-   overtime prompt get the next segment's button. */
-.svp-bar { background: #fff; }
-.svp-strip.cue { border-color: var(--brand); }
-.svp-cue { margin-top: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brand); }
-.svp-btns button.svp-main { flex: 2; background: var(--brand); border-color: var(--brand); color: #fff; }
-.svp-btns button.svp-main:hover { background: var(--brand-hover); }
-.svp-late { margin-top: 6px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 /* The order of service editor: the title and the saved order of service on the left, the time now large on the
    right; one start bar with Start service; rows of in, drag, name, length, worked-out start and a "…" menu. */
 .svp-editor.oos { width: min(820px, 94vw); }
@@ -9298,23 +8334,31 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .oos-mnew { width: 100%; }
 .oos-startbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px; background: var(--bg-input); font-size: 14px; }
 .oos-startbar label { display: flex; align-items: center; gap: 10px; }
+.oos-why { flex-basis: 100%; text-align: right; color: var(--red); font-size: 13px; }
 .oos-startbar input[type="time"] { font: 14px var(--font); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-dim { color: var(--text-2); }
 .oos-dim.late { color: var(--red, #ed1c24); }
 .oos-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green, #34c759); }
 .oos-startbtn, .oos-endbtn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px; font: 600 14px var(--font); cursor: pointer; }
 .oos-startbtn { border: 1px solid var(--brand); background: var(--brand); color: #fff; }
-.oos-startbtn:hover { background: var(--brand-hover); }
+.oos-startbtn:hover:not(:disabled) { background: var(--brand-hover); }
+.oos-startbtn:disabled { opacity: .45; cursor: default; }
 .oos-endbtn { border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-endbtn:hover { background: var(--bg-card); }
-.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) 110px 96px 30px; gap: 10px; align-items: center; }
+.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) 110px 130px 96px 30px; gap: 10px; align-items: center; }
 .oos-cols { margin-top: 16px; padding-bottom: 6px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border-md); }
 .oos-row { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 14px; }
 .oos-row.dragging { opacity: 0.4; }
 .svp-editor.oos.with-lights { width: min(940px, 94vw); }
-.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1fr) 90px 140px 96px 30px; }
+.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1fr) 90px 130px 140px 96px 30px; }
+.oos-row .oos-mood { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid var(--border-md); border-radius: 6px; background: var(--bg-input); color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
+.oos-row .oos-mood:hover:not(:disabled) { border-color: var(--text-3); }
+.oos-row .oos-mood:disabled { opacity: 0.45; cursor: default; }
+.oos-row .oos-mood.none { color: var(--text-3); }
+.oos-swatch { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border-md); }
+.oos-mood-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oos-row .svp-light { font: 13px var(--font); padding: 5px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; }
-.oos-row.out .oos-name, .oos-row.out .svp-len, .oos-row.out .svp-ewhen { opacity: 0.45; }
+.oos-row.out .oos-name, .oos-row.out .svp-len, .oos-row.out .svp-ewhen, .oos-row.out .oos-mood { opacity: 0.45; }
 .oos-in { display: inline-flex; }
 .oos-grip { color: var(--text-3); cursor: grab; display: inline-flex; }
 .oos-row .oos-name { font: 600 14px var(--font); padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); min-width: 0; }
@@ -9322,17 +8366,15 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .oos-row .svp-len { font: 14px var(--font); padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; }
 .oos-row .svp-ewhen { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .oos-more { position: relative; }
-.oos-rowmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: grid; min-width: 160px; padding: 6px; background: var(--bg-card); border: 1px solid var(--border-md); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
-.oos-rowmenu[hidden] { display: none; }
-.oos-rowmenu button { padding: 6px 8px; border: 0; background: transparent; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; border-radius: 6px; }
-.oos-rowmenu button:hover { background: var(--bg-input); }
-.oos-rowmenu [data-rowact="delete"] { color: var(--red, #ed1c24); }
-.oos-pintime { font: 13px var(--font); margin: 4px 0; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); }
+/* The time field of Pin to a time drops under the … so it doesn't squeeze the row. */
+.oos-pintime { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; font: 13px var(--font); margin: 0; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); }
 .oos-pintime[hidden] { display: none; }
 .oos-addrow { padding: 10px 0 0; }
 .oos-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px -22px 0; padding: 12px 22px; border-top: 1px solid var(--border-md); }
 .oos-foot #oos-end { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.oos-auto { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.oos-auto { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0 0; color: var(--text-2); }
+.oos-auto b { display: block; color: var(--text); font-weight: 600; }
+.oos-auto-hint { display: block; font-size: var(--fs-xs); color: var(--text-3); }
 .oos-footbtns { display: flex; gap: 8px; }
 .oos-footbtns button { padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: 600 13px var(--font); cursor: pointer; }
 .oos-footbtns #svp-save { background: var(--bg-input); }
@@ -9348,13 +8390,13 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
    time can fill the card and sit in the middle, with the name staying small at the bottom left. */
 .timer-card-preview:not(.is-designed) .timer-card-foot { display: contents; }
 .timer-card-preview:not(.is-designed) .timer-card-foot > :not(.timer-card-readout) { position: absolute; left: 8px; right: 8px; bottom: 7px; z-index: 2; }
+.timer-card-preview:not(.is-designed) .timer-card-foot > .timer-card-label { right: 40px; }   /* clear of the … button */
 
 /* Layers: a text layer whose words don't fit its box. */
 .ts-layer-warn { display: inline-flex; flex: none; margin-left: 6px; color: #e8a64a; }
 .ts-layer-row.active .ts-layer-warn { color: #ffcb6b; }
 
 .timer-card-preview.has-own-timer .timer-card-readout { display: none; }
-
 
 /* ── Export dialog (service.js openExportDialog) ── */
 #export-modal .ex-box { width: 460px; }
@@ -9368,34 +8410,35 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 
 /* Output Control: routing view */
 #output-control-matrix.is-routing { display: block; }
-.oc-view-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; grid-column: 1 / -1; justify-self: start; }
+.oc-view-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; }
 .oc-view-btn { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
 .oc-view-btn.is-on { background: var(--bg-card); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
-.oc-route-stage { position: relative; width: 100%; max-width: 760px; }
+.oc-route-stage { position: relative; width: 100%; }
 .oc-route-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
-.oc-route-layer { position: absolute; left: 0; width: 156px; height: 38px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); font-size: 13px; cursor: pointer; user-select: none; }
+.oc-route-layer { position: absolute; left: 0; width: 180px; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); font-size: 13px; cursor: pointer; user-select: none; }
 .oc-route-layer.is-sel { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
 .oc-route-swatch { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
-.oc-route-out { position: absolute; right: 0; width: 190px; box-sizing: border-box; padding: 10px 12px 10px 28px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); font-size: 13px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.oc-route-out { position: absolute; right: 0; width: 220px; box-sizing: border-box; padding: 12px 12px 12px 28px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); font-size: 13px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
 .oc-route-out.is-sel { border-color: var(--text-2); }
 .oc-route-out.is-target { border-color: var(--text); border-style: dashed; }
 .oc-route-out-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oc-route-out-type { font-size: 11px; color: var(--text-3); }
-.oc-route-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 1.5px solid var(--text-3); background: var(--bg-card); cursor: pointer; }
+.own-style-tag { font-size: 11px; color: var(--text-2); padding: 1px 8px; border: 1px solid var(--border-md); border-radius: 10px; flex: none; cursor: pointer; }
+.own-style-tag:hover, .own-style-tag:focus-visible { color: var(--text); border-color: var(--text-2); }
+.oc-route-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 1.5px solid var(--text-3); background: var(--bg-card); cursor: pointer; }
 .oc-route-dot.is-on { background: var(--c); border-color: var(--c); }
 .oc-route-dot.na { cursor: default; opacity: 0.4 !important; }
 .oc-route-stage.is-dragging .oc-route-out { border-color: var(--text-3); }
-.oc-route-hint { margin: 10px 0 0; font-size: 12px; color: var(--text-2); }
+.oc-route-hint { margin: 16px 0 0; font-size: 12px; color: var(--text-2); }
 .oc-route-port { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--c); border: 2px solid var(--bg-card); box-shadow: 0 0 0 1px var(--c); cursor: crosshair; touch-action: none; }
 .oc-route-port:hover { box-shadow: 0 0 0 1px var(--c), 0 0 10px var(--c); }
 .oc-route-grip { position: absolute; left: 8px; top: 12px; width: 8px; height: 22px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--text-3) 1.2px, transparent 1.6px) 0 0 / 8px 7px; opacity: .7; }
 .oc-route-grip:hover { opacity: 1; }
 .oc-route-out.is-moving { z-index: 5; opacity: .92; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); border-color: var(--text-2); }
 .oc-route-out.is-moving .oc-route-grip { cursor: grabbing; }
-.oc-route-ins { position: absolute; right: 0; width: 190px; height: 2px; margin-top: -1px; background: var(--text); border-radius: 2px; pointer-events: none; }
+.oc-route-ins { position: absolute; right: 0; width: 220px; height: 2px; margin-top: -1px; background: var(--text); border-radius: 2px; pointer-events: none; }
 .oc-route-dot { padding: 0; touch-action: none; }
 .oc-route-stage.is-dragging, .oc-route-stage.is-dragging * { cursor: grabbing !important; }
-
 
 /* "Also delete from Default" in the delete confirmation (service.js confirmDeletePopover). */
 .svc-popover-check { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--text-2); cursor: pointer; }
@@ -9435,21 +8478,6 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .link-dot.on { background: var(--green); }
 .link-status { display: inline-flex; align-items: center; }
 
-/* Notifications list (notices.js): one line per change, time on the right. */
-.ntf-modal { width: min(520px, calc(100vw - 2 * var(--space-6))); }
-.ntf-modal .ntf-clear { margin: 0 var(--space-3) 0 auto; }
-.ntf-body { display: block; padding: 0; max-height: min(60vh, 560px); overflow-y: auto; }
-.ntf-rows { display: flex; flex-direction: column; }
-.ntf-row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: var(--space-4); width: 100%; padding: var(--space-3) var(--space-5); border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; font-size: 13px; line-height: 1.45; text-align: left; }
-.ntf-row:last-child { border-bottom: 0; }
-button.ntf-row { cursor: pointer; }
-button.ntf-row:hover { background: var(--bg-hover); }
-button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.ntf-row.new { color: var(--text); }
-.ntf-row.new .ntf-text::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 var(--space-2) 1px 0; border-radius: 50%; background: var(--brand); }
-.ntf-text { min-width: 0; overflow-wrap: anywhere; }
-.ntf-time { color: var(--text-3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ntf-empty { margin: 0; padding: var(--space-6) var(--space-5); color: var(--text-3); font-size: 13px; }
 .link-code { font-size: 28px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; color: var(--text); }
 .link-name, .link-addr { width: 220px; }
 .link-codein { width: 110px; letter-spacing: 3px; }
@@ -9459,7 +8487,7 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 /* Linked PCs: a card's flag when a worker has a newer version of it, or filled an empty slot. White for "look at this", green for ready. */
 
 /* Fields in the Room workspaces (Lights, Screens) and the Looks window match Settings: one field colour everywhere. */
-:is(.ls-overlay, .ss-looks) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), .setting-input, .ts-select, .cs-select-trigger, .ts-field, .ts-field-btn, .modal-btn.secondary) {
+:is(.ls-overlay, .ss-looks) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), .setting-input, .ts-select, .cs-select-trigger, .ts-field:not(:has(> .ts-field-box)), .ts-field-box, .ts-field-btn, .modal-btn.secondary) {
   background-color: var(--field-bg);
   border-color: var(--field-line);
 }
@@ -9468,17 +8496,12 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 /* Dropdowns in the theme and slide editors' panels: the same quiet field as W/H and the buttons beside them.
    One that sits inside a named field ("Layout  Full screen") fills it, with no second box. */
 .ts-field-row .cs-select-wrapper { min-width: 0; }
-.ts-field-row > .cs-select-wrapper > .cs-select-trigger {
-  height: 32px; padding: 0 10px;
-  background-color: var(--ts-field-bg); border: 1px solid transparent; border-radius: 6px;
-}
-.ts-field-row > .cs-select-wrapper > .cs-select-trigger:hover { border-color: var(--border-md); }
-.ts-field-row > .cs-select-wrapper > .cs-select-trigger.open { border-color: var(--blue); }
 .ts-labeled-field > .cs-select-wrapper { flex: 1; min-width: 0; width: auto; }
 .ts-labeled-field > .cs-select-wrapper > .cs-select-trigger {
-  height: 30px; padding: 0 0 0 4px; background: transparent; border: 0; border-radius: 0;
+  height: 100%; padding: 0; background: transparent; border: 0; border-radius: 0;
 }
-.ts-labeled-field > .cs-select-wrapper > .cs-select-trigger .cs-select-value { font-weight: 700; }
+.ts-labeled-field > .cs-select-wrapper > .cs-select-trigger:focus { box-shadow: none; }   /* the field round it has the ring */
+.ts-labeled-field > .cs-select-wrapper > .cs-select-trigger .cs-select-value { font-weight: 500; }
 
 /* The Content list in the dock: a category label, then what each adds with a sample of its words. */
 .ts-content-flyout { min-width: 220px; max-height: 70vh; overflow-y: auto; }
@@ -9491,8 +8514,6 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
    coloured ring. A field that merely has the pointer over it keeps the quiet hover border. */
 .ts-select:focus,
 .ts-field-row > .ts-select:focus,
-.ts-select-btn:focus-visible,
-.ts-select-btn[aria-expanded="true"],
 .ts-font-picker-btn:focus-visible,
 .ts-field-row > .ts-font-picker .ts-font-picker-btn:focus-visible,
 .ts-font-picker-btn[aria-expanded="true"],
@@ -9500,21 +8521,22 @@ button.ntf-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 
 .ts-field-row > .ts-field-btn[aria-haspopup]:focus-visible,
 .ts-field-row > .ts-field-btn[aria-expanded="true"] { border-color: var(--field-focus); }
 .ts-select:focus-visible,
-.ts-select-btn:focus-visible,
 .ts-font-picker-btn:focus-visible,
 .ts-field-row > .ts-field-btn:focus-visible { outline: none; }
 
 #ts-props-layer { flex: none; }
 #ts-props-layer:empty { display: none; }
+#ts-props-layer .ts-props-section-body { padding-top: 12px; }
 
 /* One look for every list a person picks from — a dropdown, a menu, a picker, the font list, a right-click menu: each
-   choice in full-strength text, the one under the pointer lifted, the chosen one in the app's neutral grey, bold, with
-   a tick where the row has room, so hover and chosen never read as the same thing. */
+   choice in full-strength text, the one under the pointer lifted, the chosen one in the same soft tint as a chosen
+   row in any panel, bold, with a tick where the row has room, so hover and chosen never read as the same thing.
+   Settings keeps its own brand highlight. */
 :root {
   --field-focus: rgba(255, 255, 255, 0.38);
   --menu-hover: rgba(255, 255, 255, 0.11);
-  --menu-selected: var(--selected-solid);
-  --menu-selected-hover: #55555e;
+  --menu-selected: var(--selected-dim);
+  --menu-selected-hover: var(--selected);
 }
 .cs-select-option,
 .svc-popover-item,
@@ -9547,13 +8569,72 @@ select option:checked { background: var(--menu-selected); }
 .ssp-photo .ts-field-btn { width: auto; flex: none; }
 /* ── Readings tab (reading_view.js) ─────────────────────────────────────── */
 /* The sidebar line: between the playlist and the transcript. It opens the slides in the middle section. */
-.ls-doxology-section { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex: none; width: 100%; padding: var(--space-3) var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-panel); box-shadow: var(--shadow-sm); font-family: var(--font); cursor: pointer; }
-.ls-doxology-section:hover { background: var(--bg-hover); }
-.ls-doxology-section.active { border-color: var(--brand); }
-.dox-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-sm); background: var(--brand); color: #fff; }
-.dox-go { color: var(--text-3); margin-left: auto; }
-.dox-live { position: static; flex: none; margin-left: auto; }
-.dox-live[hidden] { display: none; }
-.svc-pin-tag { flex: none; font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--brand); border: 1px solid var(--brand); border-radius: 20px; padding: 1px 8px; }
-.reading-pin { font-family: var(--font); font-size: var(--fs-xs); font-weight: var(--fw-field); color: var(--text); background: transparent; border: 1px solid var(--border-md); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reading-pin:hover { background: var(--bg-hover); }
+
+.ts-shrunk-note { font-size: 11px; color: var(--text-2); }
+.ts-shrunk-note:empty { display: none; }
+
+/* A file held over the slide editor: the picture will land here. */
+.ts-center-col.is-file-over { outline: 2px dashed var(--brand); outline-offset: -6px; }
+
+/* "How to …" answers in Help's search (guide_index.js). */
+.help-howto { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.help-howto:empty { display: none; }
+
+/* An error, said where the thing was done (inline_errors.js). */
+.inline-error { flex: none; flex-basis: 100%; grid-column: 1 / -1; padding: var(--space-2) var(--space-3); color: var(--red); font-size: 13px; line-height: 1.4; }
+
+/* Focus is the brand colour everywhere (owner, 13 Dec 2026): one rule over the many field and button styles. */
+*:focus-visible { outline-color: var(--brand) !important; }
+:is(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea, select, .cs-select-trigger, .ts-font-picker-btn):focus,
+.cs-select-trigger.open, .cs-select-trigger:focus-visible, .ts-field:focus-within, .kcp-field:focus-within,
+.imp-drop:focus-visible, .vd-lk-opt:focus-visible { border-color: var(--brand) !important; }
+.setting-input:focus { box-shadow: inset 0 0 0 1px var(--brand); }   /* inside its edge: a halo outside was cut off by scrolling panels */
+.svc-canvas-text.is-verse:focus { box-shadow: 0 0 0 1px var(--brand); }
+
+/* The order of service's own menus read like every other menu. */
+.oos-menu { background: var(--bg-menu) !important; }
+.oos-menu button { font-weight: var(--menu-weight) !important; }
+.oos-menu button:not(.oos-danger) { color: var(--menu-text) !important; }
+.oos-menu button:hover { background: var(--menu-hover) !important; }
+
+/* Menus and dropdowns: pure white, over the shared row colour above. */
+.cs-select-option, .cs-select-option:hover, .cs-select-option.selected,
+.svc-popover-item:not(.danger, .theme), .svc-popover-item:not(.danger, .theme):hover:not(:disabled),
+.svc-popover-item.active { color: var(--menu-text); }
+
+/* Clear buttons say which layer they clear. */
+.rs-layer-clear-bar .rs-layer-clear-all-icon { height: 44px; flex-direction: column; gap: 3px; font-size: 10px; }
+.rs-layer-clear-bar .rs-layer-clear-all-icon[hidden] { display: none; }
+
+/* The status dot sits on the transcript header, before Clear. */
+.ls-transcript-section .ls-transcript-header { padding-left: 12px; padding-right: 12px; }
+.ls-transcript-section .ls-transcript-header .ls-section-label { flex: none; }
+.ls-transcript-section .ls-transcript-header .ls-bcast-pill { margin-left: auto; margin-right: var(--space-1); }
+.ls-metrics-bar[hidden] { display: none; }
+
+/* Playlists block: the top of the left column, above the open playlist's files. */
+.ls-playlists-section { flex: none; display: flex; flex-direction: column; height: 168px; min-height: 168px; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-panel); box-shadow: var(--shadow-sm); }
+.ls-playlists-body { position: relative; overflow-y: auto; padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 1px; }
+.ls-playlists-body .svc-playlist-row { position: relative; }
+/* In the panel a playlist under the pointer lifts like the items below it. */
+.ls-playlists-body .svc-playlist-row:not(.active) .svc-popover-item:hover { background: var(--bg-hover); }
+.svc-playlist-row .svc-popover-item { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ls-playlists-empty { margin: 0; padding: var(--space-2) var(--space-2); color: var(--text-3); font-size: var(--fs-sm); }
+.ls-playlists-empty-add { display: flex; margin: 0 auto; }
+.oc-empty-add { align-self: flex-start; }
+.svc-empty-primary { display: flex; margin: 0 auto; }
+/* The open playlist's name is a title now, not a menu. */
+.ls-playlist-section .svc-playlist-switcher { cursor: default; }
+.ls-playlist-section .svc-playlist-switcher:hover { background: transparent; }
+.ls-playlists-body .svc-playlist-row .svc-popover-item > :first-child,
+.ls-playlists-body .svc-playlist-row .svc-popover-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The left column's boxes read as separate boxes. */
+.ls-playlists-section, .ls-playlist-section, .ls-transcript-section { border-color: var(--border-md); }
+/* Focus rings sit just inside the control's edge: outside it, any box that hides its overflow (the Clear bar, the
+   search field, lists) cut them off. A text field shows focus with its brand border instead, so no second ring. */
+*:focus-visible { outline-offset: -2px !important; }
+:is(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea, select):focus-visible { outline: none !important; }
+:is(input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible { outline-offset: 1px !important; }
+/* A control inside a field's box: the box shows focus (one ring), not the control inside it as well. */
+.ts-field:focus-within, .ts-field-box:focus-within { box-shadow: inset 0 0 0 1px var(--brand); }
+.ts-field :focus-visible:not(input[type="checkbox"]) { outline: none !important; }

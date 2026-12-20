@@ -151,7 +151,7 @@ const LIVE_NAMES: [&str; 13] = ["start", "stop", "go", "show", "clear", "lights"
 pub(crate) fn admit(local: Role, t: &str) -> Admit {
     let allowed: &[&str] = match local {
         // From a worker: preparation and housekeeping only.
-        Role::Director => &["hello", "ping", "unlink", "change", super::live::STATE],
+        Role::Director => &["hello", "ping", "unlink", "change", super::live::STATE, super::live::DONE],
         // From the director: housekeeping, answers to changes, read-only live status, a read-only copy of its items,
         // and live actions for an area it gave this PC (live.rs takes them only for such an area).
         Role::Worker => &["hello", "ping", "unlink", "policy", "ack", "nack", "status", "copy", super::live::CUE],
@@ -214,6 +214,8 @@ mod tests {
         assert_eq!(admit(Role::Worker, "status"), Admit::Ok);
         assert_eq!(admit(Role::Worker, "cue"), Admit::Ok, "the director's live action for an area it gave");
         assert_eq!(admit(Role::Director, "state"), Admit::Ok, "what the PC running an area reports");
+        assert_eq!(admit(Role::Director, "done"), Admit::Ok, "its answer to a cue");
+        assert_eq!(admit(Role::Worker, "done"), Admit::Unknown);
         assert_eq!(admit(Role::Standalone, "hello"), Admit::Unknown);
     }
 }

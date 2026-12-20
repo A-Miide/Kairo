@@ -170,11 +170,11 @@ function beginImportResult(d, fallbackTitle, opts = {}) {
     const firstItem = toBlocksItem(first.blocks, first.name || fallbackTitle);
     if (first.author) firstItem.author = first.author;
     if (opts.category) firstItem.category = opts.category;
-    openAddConfirm(firstItem, { showDelimiter: true, isImportBlocks: true, rawBlocks: first.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone });
+    openAddConfirm(firstItem, { showDelimiter: true, isImportBlocks: true, rawBlocks: first.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone, stay: destination === 'playlist' });
   } else {
     const item = toBlocksItem(d.blocks, fallbackTitle);
     if (opts.category) item.category = opts.category;
-    openAddConfirm(item, { showDelimiter: true, isImportBlocks: true, rawBlocks: d.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, outline: d.outline, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone });
+    openAddConfirm(item, { showDelimiter: true, isImportBlocks: true, rawBlocks: d.blocks, defaultKeepAsIs: keepAsIs, destination, note: d.note, warnings: d.warnings, outline: d.outline, newPlaylistName: ownPlaylist, playlistId, alsoPlaylist: opts.alsoPlaylist, onDone, stay: destination === 'playlist' });
   }
 }
 
@@ -182,7 +182,7 @@ function beginImportResult(d, fallbackTitle, opts = {}) {
 // no confirmation dialog beyond the shared Add-to-playlist/Song-Library
 // step, since a folder should be quick to fill. `destination` ('playlist'
 // or 'library') is the one thing that varies between the Slides add-menu
-// and the Songs tab's own "+ Import Song" — see openSongImportPopover.
+// and the Songs tab's own "+ Add song" — see openSongImportPopover.
 // A Kairo deck (.kairo, kairoDeckFile): its pictures go into the Media Bin, and the item lands in the
 // playlist exactly as it was made, with no re-flowing of its slides. Answers whether it was added.
 async function importKairoDeck(file, target = service) {
@@ -205,9 +205,10 @@ async function importKairoDeck(file, target = service) {
     archiveImportToDefault(opened, target);
     target.items.push(opened);
     saveService();
-    if (target.id !== activePlaylistId) switchPlaylist(target.id);
-    else { renderSidebar(); renderStack(); }
-    if (addresses.some(a => a === null)) window.kairoProblem?.(`“${opened.title || file.name}” opened, but some of its pictures couldn’t be added to the Media Bin.`);
+    // It stays where the operator is (they may be preparing while something is up); the new item is marked in its list.
+    if (target.id === activePlaylistId) { renderSidebar(); renderStack(); }
+    markAdded(target, opened);
+    if (addresses.some(a => a === null)) window.kairoProblem?.(`“${opened.title || file.name}” opened, but some of its pictures couldn’t be added to the Media Bin.`, 'import-pictures');
     refreshMediaBinIfVisible();
     return true;
   } catch (err) {
@@ -218,17 +219,14 @@ async function importKairoDeck(file, target = service) {
   }
 }
 
-async function quickImportFile(file, destination = 'playlist', companions = []) {
+// `more`: { playlistId } when the file was dropped on a playlist, so the add step starts on it.
+async function quickImportFile(file, destination = 'playlist', companions = [], more = {}) {
   try {
     const d = await importArrayBufferAsFile(file, companions);
-    beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination });
+    beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination, playlistId: more.playlistId || null });
   } catch (err) {
-    // toast() is a deliberate no-op in this app (see its own comment in
-    // app.js) — this used to call it anyway, so a failed quick-import
-    // (a real incident: a .proplaylist that failed to parse) produced
-    // literally no feedback at all, not even a console trace a user
-    // would think to check. Reuse the SAME inline-error surface the
-    // dialog-based import path already has (#import-status inside
+    // A failed quick-import shows in the import dialog's own error line.
+    // Reuse the SAME inline-error surface the dialog-based import path already has (#import-status inside
     // #import-modal) rather than inventing a new one — open that dialog
     // straight into its error state so the failure is visible exactly
     // where every other import failure already shows up.
@@ -275,7 +273,7 @@ async function quickImportClipboard(destination = 'playlist') {
 }
 
 // Fallback dialog (manual paste when clipboard read is blocked) — also
-// reused as-is by the Songs tab's "+ Import Song" button, just tagged with
+// reused as-is by the Songs tab's "+ Add song" button, just tagged with
 // a different destination so confirmImport() routes the result into the
 // Song Library instead of a playlist.
 let importPending = null;

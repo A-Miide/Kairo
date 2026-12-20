@@ -12,8 +12,8 @@ const CONFIG = {
   sections: { Verse: 'verse', Chorus: 'chorus' }, swatches: [],
 };
 
-async function load() {
-  const calls = [];
+async function load(enabled = true) {
+  const calls = [], problems = [];
   const node = () => ({ appendChild() {}, append() {}, addEventListener() {}, setAttribute() {}, classList: { toggle() {}, add() {}, remove() {}, contains: () => true }, style: {} });
   const sandbox = {
     console, setTimeout, clearTimeout, SERVER: 'http://x',
@@ -25,16 +25,19 @@ async function load() {
       const body = init && init.body ? JSON.parse(init.body) : undefined;
       if (url.endsWith('/api/lighting/go')) calls.push(body.scene);
       const status = { scene: body && body.scene };
-      return { ok: true, json: async () => (url.endsWith('/api/lighting') ? { config: JSON.parse(JSON.stringify(CONFIG)), status: {} } : { status }) };
+      return { ok: true, json: async () => (url.endsWith('/api/lighting') ? { config: { ...JSON.parse(JSON.stringify(CONFIG)), enabled }, status: {} } : { status }) };
     },
   };
   sandbox.window = sandbox;
+  sandbox.window.KairoLightsSetupLogic = require('./lights_setup_logic.js');
+  sandbox.window.kairoProblem = (msg, key) => problems.push(['on', key]);
+  sandbox.window.kairoProblemCleared = (key) => problems.push(['off', key]);
   sandbox.window.KairoUI = { el: () => node(), toggle: () => node(), headSwitch: () => node() };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(require.resolve('./lighting.js'), 'utf8'), sandbox);
   await new Promise(r => setTimeout(r, 10)); // the setup loads
   const settle = () => new Promise(r => setTimeout(r, 5));
-  return { L: sandbox.KairoLighting, calls, settle };
+  return { L: sandbox.KairoLighting, calls, problems, settle };
 }
 
 const song = (extra = {}) => ({ id: 'song', type: 'song', slides: [{ label: 'Verse 1' }, { label: 'Verse 1' }, { label: 'Chorus' }, { label: 'Bridge' }], ...extra });
@@ -72,4 +75,14 @@ test('the guided setup takes the setup the server hands back, and save says whet
   assert.equal(L.status().scene, 'chorus');
   assert.equal(await L.save(true), true, 'the stand-in server keeps it');
   assert.equal(L.lastError(), '');
+});
+
+test('looks with sending off raise the status dot, a deliberate hand back to the desk does not, and turning sending on clears it', async () => {
+  const { L, problems } = await load(false);
+  assert.deepEqual(problems.filter(p => p[1] === 'lighting-not-sending').pop(), ['on', 'lighting-not-sending']);
+  L.config().enabled = true; await L.save(true);
+  assert.deepEqual(problems.filter(p => p[1] === 'lighting-not-sending').pop(), ['off', 'lighting-not-sending']);
+  await L.handBack();
+  assert.deepEqual(problems.filter(p => p[1] === 'lighting-not-sending').pop(), ['off', 'lighting-not-sending'], 'handed back on purpose, so no problem');
+  assert.equal(L.config().enabled, false);
 });

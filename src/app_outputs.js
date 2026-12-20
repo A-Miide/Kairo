@@ -36,9 +36,9 @@ function extraDisplays() {
 
 // Every install has a Monitor among them — the basic one, off until it's
 // given a screen, always there the way External Display is (owner,
-// 2026-10-01: "setting has no monitor" — it was only under + Add Output, and
+// 2026-10-01: "setting has no monitor" — it was only under Add a screen, and
 // the Monitor message bar stays hidden without one — and "They can add more,
-// but there should be the basic output"). More come from + Add Output; the
+// but there should be the basic output"). More come from Add a screen; the
 // last one has no Remove, and loadSettings calls this once the saved
 // settings are in, to put one back if none is left.
 // Once: Alerts used to be on for every output by default, and that was saved with each output's switches. Alerts
@@ -74,7 +74,7 @@ function switchOffDisplay(id) {
   const label = `kairo-${id}`;
   if (typeof closeDisplayWindow === 'function') closeDisplayWindow(label);
   else logDisplayLifecycleFallback('switchOffDisplay', { outputId: id, reason: 'closeDisplayWindow not a function' });
-  if (typeof renderOutputsList === 'function') { renderOutputsList(); if (outputShown(id) && typeof renderOutputsDetail === 'function') renderOutputsDetail(); }
+  outputsChanged();
 }
 
 // An output on the screen the app itself is on covers the app. Which outputs those are is published for
@@ -122,6 +122,7 @@ function genOutputId(prefix) { return `${prefix}-${Date.now().toString(36)}${Mat
 // real to carry forward for it beyond the enabled state).
 function ndiOutputs() {
   if (!Array.isArray(settings.ndiOutputs)) {
+    if (!settingsFetched) return [];
     settings.ndiOutputs = [{ id: genOutputId('ndi'), name: 'NDI Output', sourceName: 'KAIRO Scripture', width: 1920, height: 1080, enabled: !!settings.ndiEnabled }];
     saveSettingsPatch({ ndiOutputs: settings.ndiOutputs });
   }
@@ -129,6 +130,7 @@ function ndiOutputs() {
 }
 function syphonOutputs() {
   if (!Array.isArray(settings.syphonOutputs)) {
+    if (!settingsFetched) return [];
     settings.syphonOutputs = [{ id: genOutputId('syphon'), name: `${nativeSenderLabel()} Output`, sourceName: 'KAIRO Scripture', width: 1920, height: 1080, enabled: !!settings.syphonEnabled }];
     saveSettingsPatch({ syphonOutputs: settings.syphonOutputs });
   }
@@ -165,7 +167,7 @@ function allOutputKeys() {
 // device/resolution per screen rather than guessing from whatever's first
 // in the OS's list. Used both to open a display window on the right
 // physical screen (openDisplayOutput) and to shape the Live preview panel
-// when it's monitoring that output (applyLivePreviewAspect).
+// when it's showing that output (refreshMonitor).
 let cachedScreens = [];
 
 function outputScreenMap() {
@@ -252,6 +254,32 @@ function logDisplayLifecycleFallback(where, detail) {
   kairoLog('display-lifecycle-fallback', { where, ...detail });
 }
 
+// Sends an output to a connected screen, or takes it off (null).
+function putOutputOnScreen(outputId, s) {
+  // One output per screen: another output already there comes off it, or both windows stack on one screen
+  // and only the top one shows (live app, 19 Nov 2026: the Monitor covered the External Display).
+  if (s) {
+    for (const d of displayOutputs()) {
+      if (d.id === outputId || outputOnScreen(s)?.id !== d.id) continue;
+      setOutputScreen(d.id, null);
+      if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${d.id}`);
+      kairoLog('display-screen-taken', { outputId: d.id, by: outputId });
+      window.kairoProblem?.(`${d.name || 'Another output'} was on that screen, so it is now off. Pick a screen for it under Settings → Outputs.`, `screen-taken-${d.id}`);
+    }
+  }
+  setOutputScreen(outputId, s ? { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top } : null);
+  if (s) {
+    if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: outputId, name: outputId });
+  } else if (typeof closeDisplayWindow === 'function') {
+    closeDisplayWindow(`kairo-${outputId}`);
+  } else {
+    logDisplayLifecycleFallback('putOutputOnScreen', { outputId, reason: 'closeDisplayWindow not a function' });
+  }
+}
+// The output a connected screen is showing, or null.
+function outputOnScreen(s) {
+  return displayOutputs().find(d => { const on = outputScreenMap()[d.id]; return on && on.left === s.left && on.top === s.top; }) || null;
+}
 function buildScreenSelect(outputId) {
   const sel = document.createElement('select');
   sel.className = 'setting-input output-screen-select';
@@ -267,31 +295,9 @@ function buildScreenSelect(outputId) {
     // showing up on my machine." Explicit empty-string check first, rather
     // than trusting Number() to produce NaN for invalid input the way it
     // does for every OTHER non-numeric string.
-    const s = sel.value === '' ? null : cachedScreens[Number(sel.value)];
-    // One output per screen: another output already there comes off it, or both windows stack on one screen
-    // and only the top one shows (live app, 19 Nov 2026: the Monitor covered the External Display).
-    if (s) {
-      for (const d of displayOutputs()) {
-        const on = outputScreenMap()[d.id];
-        if (d.id === outputId || !on || on.left !== s.left || on.top !== s.top) continue;
-        setOutputScreen(d.id, null);
-        if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${d.id}`);
-        kairoLog('display-screen-taken', { outputId: d.id, by: outputId });
-        window.kairoProblem?.(`${d.name || 'Another output'} was on that screen, so it is now off. Pick a screen for it under Outputs.`, `screen-taken-${d.id}`);
-      }
-    }
-    setOutputScreen(outputId, s ? { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top } : null);
-    const label = `kairo-${outputId}`;
-    if (s) {
-      if (typeof openDisplayOutput === 'function') openDisplayOutput({ id: outputId, name: outputId });
-    } else if (typeof closeDisplayWindow === 'function') {
-      closeDisplayWindow(label);
-    } else {
-      logDisplayLifecycleFallback('buildScreenSelect', { outputId, reason: 'closeDisplayWindow not a function' });
-    }
+    putOutputOnScreen(outputId, sel.value === '' ? null : cachedScreens[Number(sel.value)]);
     // The list's on/off switch and the panel's own header follow the pick.
-    renderOutputsList();
-    if (outputShown(outputId)) renderOutputsDetail();
+    outputsChanged();
   });
   return sel;
 }
@@ -306,6 +312,8 @@ function buildScreenSelect(outputId) {
 // A display's resolution: the connected screen's size as the system reports it now. With no screen picked the output
 // page lays out for 1920 × 1080; a screen that is assigned but not connected keeps its last size, marked.
 function displayResolutionOf(id) {
+  const own = outputResolutionOf(id);
+  if (own) return { text: `${own.width} × ${own.height}`, why: 'Set in Screens: the output draws at this size, scaled to fill its screen.' };
   const assigned = outputScreenMap()[id];
   if (!assigned) return { text: '1920 × 1080', why: 'The default: no screen is picked for this output.' };
   const live = liveScreenFor(assigned, id);
@@ -313,13 +321,32 @@ function displayResolutionOf(id) {
   return { text: `${assigned.width} × ${assigned.height} (off)`, why: 'The screen is not connected: this is its last size.' };
 }
 
+// A display output's own resolution, set in Screens (settings.outputResolutions[id] = { width, height }), or null for
+// the screen's own size. The output window draws at it, scaled to fill the screen (display.html ?res=).
+function outputResolutionOf(id) {
+  const r = (settings.outputResolutions || {})[id];
+  const ok = (v) => Number.isInteger(v) && v >= 16 && v <= 16384;
+  return r && ok(r.width) && ok(r.height) ? { width: r.width, height: r.height } : null;
+}
+function setOutputResolution(id, res) {
+  const map = { ...(settings.outputResolutions || {}) };
+  if (res) map[id] = { width: res.width, height: res.height }; else delete map[id];
+  settings.outputResolutions = map;
+  saveSettingsPatch({ outputResolutions: map });
+  // An open window draws at its new size from scratch.
+  if (outputScreenMap()[id] && typeof closeDisplayWindow === 'function') {
+    closeDisplayWindow(`kairo-${id}`);
+    setTimeout(() => openDisplayOutput({ id, name: id }), 400);
+  }
+}
+
 function refreshDisplayDetailInPlace() {
   document.querySelectorAll('input[data-resolution-for]').forEach(el => { const r = displayResolutionOf(el.dataset.resolutionFor); el.value = r.text; el.title = r.why; });
   const connected = cachedScreens.length > 1;
-  document.getElementById('external-detail-dot')?.classList.toggle('connected', connected);
-  const status = document.getElementById('external-detail-status');
-  if (status?.lastChild?.nodeType === Node.TEXT_NODE) {
-    status.lastChild.textContent = displayStatusFor(PRIMARY_DISPLAY) || (connected ? 'External display connected' : 'No external display connected');
+  // Both can be there twice: Settings → Outputs opened over Room → Screens.
+  document.querySelectorAll('#external-detail-dot').forEach(dot => dot.classList.toggle('connected', connected));
+  for (const status of document.querySelectorAll('#external-detail-status')) {
+    if (status.lastChild?.nodeType === Node.TEXT_NODE) status.lastChild.textContent = displayStatusFor(PRIMARY_DISPLAY) || (connected ? 'External display connected' : 'No external display connected');
   }
   document.querySelectorAll('[data-display-status]').forEach(el => {
     const t = displayStatusFor(el.dataset.displayStatus);
@@ -343,6 +370,18 @@ let noScreenNoticeFor = null;
 // one fixed button+dropdown pair, since there's no longer one static
 // "the" screen picker to read from).
 let identifyWindowsOpen = false;
+// A number on one connected screen for three seconds, in a window of its own (label `kairo-identify-<slot>`).
+async function showScreenNumber(s, slot) {
+  const label = `kairo-identify-${slot}`;
+  await openDisplayWindow(
+    label,
+    `/identify.html?n=${screensInOrder().indexOf(s) + 1}&label=${encodeURIComponent(screenName(s))}`,
+    { width: s.width, height: s.height, x: s.left, y: s.top, fullscreen: false }
+  );
+  await new Promise((done) => setTimeout(done, 3000));
+  if (typeof closeDisplayWindow === 'function') closeDisplayWindow(label);
+  else logDisplayLifecycleFallback('identifyScreen/auto-close', { label, reason: 'closeDisplayWindow not a function' });
+}
 async function identifyScreen(screenIdx) {
   if (identifyWindowsOpen) return;
   if (typeof openDisplayWindow !== 'function') {
@@ -352,22 +391,22 @@ async function identifyScreen(screenIdx) {
   const s = Number.isInteger(screenIdx) ? cachedScreens[screenIdx] : null;
   if (!s) { toast('Select a display first', 'error'); return; }
   identifyWindowsOpen = true;
-  const label = 'kairo-identify-0';
-  await openDisplayWindow(
-    label,
-    `/identify.html?n=${screensInOrder().indexOf(s) + 1}&label=${encodeURIComponent(screenName(s))}`,
-    { width: s.width, height: s.height, x: s.left, y: s.top, fullscreen: false }
-  );
-  setTimeout(() => {
-    if (typeof closeDisplayWindow === 'function') closeDisplayWindow(label);
-    else logDisplayLifecycleFallback('identifyScreen/auto-close', { label, reason: 'closeDisplayWindow not a function' });
-    identifyWindowsOpen = false;
-  }, 3000);
+  try { await showScreenNumber(s, 0); } finally { identifyWindowsOpen = false; }
+}
+// Every connected screen at once, each with its own number (the first-run tour's Identify).
+async function identifyAllScreens() {
+  if (identifyWindowsOpen) return;
+  if (typeof openDisplayWindow !== 'function') {
+    logDisplayLifecycleFallback('identifyAllScreens', { reason: 'openDisplayWindow not a function' });
+    return;
+  }
+  identifyWindowsOpen = true;
+  try { await Promise.all(screensInOrder().map((s, i) => showScreenNumber(s, i))); } finally { identifyWindowsOpen = false; }
 }
 
-function outputThemeMap() {
-  const map = settings.outputThemes && typeof settings.outputThemes === 'object'
-    ? { ...settings.outputThemes } : {};
+function outputThemeMap(src = settings) {
+  const map = src.outputThemes && typeof src.outputThemes === 'object'
+    ? { ...src.outputThemes } : {};
   // Carry the pre-multi-display assignment onto the first screen.
   if (map.external && !map['display-1']) map['display-1'] = map.external;
   // Any output without a valid choice falls back to the first theme.
@@ -417,10 +456,6 @@ function renderLangPacks() {
       bibleSel.appendChild(o);
     });
     bibleSel.value = settings.bibleLanguage || 'en';
-  }
-  const credits = document.getElementById('scripture-credits');
-  if (credits) {
-    credits.textContent = LANG_PACKS.map(p => `${p.name}: ${p.translations}`).join(' \u00b7 ');
   }
   renderLangPills();
   renderLangCapability();
@@ -515,9 +550,7 @@ function renderThemeTip() {
 }
 document.getElementById('lang-theme-tip-btn')?.addEventListener('click', () => {
   const key = typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : 'display-1';
-  settings.outputThemes = { ...outputThemeMap(), [key]: 'multi-language' };
-  saveSettingsPatch({ outputThemes: settings.outputThemes });
-  if (typeof applyOutputThemes === 'function') applyOutputThemes();
+  pickOutputTheme(key, 'multi-language');
   renderThemeTip();
 });
 
@@ -545,7 +578,7 @@ window.renderLangPills = renderLangPills;
 // entirely. One flat list (owner confirmed: no Audience/Stage-style
 // grouping needed) of every configured output — External Display + extra
 // displays, every NDI output, every Syphon output, OBS — click one to see/
-// edit its full settings on the right. A single "+ Add Output" button asks
+// edit its full settings on the right. A single "Add a screen" button asks
 // which kind (Display/NDI/Syphon/DeckLink; OBS opens the one OBS entry, whose
 // panel has the link to paste) rather than the old one-"+Add"-button-per-type layout.
 let selectedOutputId = null;
@@ -604,7 +637,7 @@ function nativeSenderLabel() {
   return document.documentElement.classList.contains('platform-win32') ? 'Spout' : 'Syphon';
 }
 function outputTypeLabel(type) {
-  return type === 'display' ? 'Display' : type === 'ndi' ? 'NDI' : type === 'syphon' ? nativeSenderLabel() : type === 'decklink' ? 'DeckLink' : 'OBS';
+  return window.KairoScreens.typeName(type, nativeSenderLabel());
 }
 
 // Entry point — called from loadSettings and from every add/remove/rename
@@ -612,20 +645,62 @@ function outputTypeLabel(type) {
 // renderOutputLayerPickers/renderDisplayOutputs/renderNdiOutputs/
 // renderSyphonOutputs — one function per concern, all folded into the two
 // halves of this one list+detail pair now.
-function renderOutputsPane() {
+// Once settings are read: the Monitor follows the outputs there are, and saved senders start again.
+function startOutputs() {
   if (!selectedOutputId) selectedOutputId = PRIMARY_DISPLAY;
-  renderOutputsList(); // also renders the Output Control matrix — see its own comment
-  renderOutputsDetail();
-  refreshMonitor(); // keep the Monitor in step with the configured outputs
-  wireOutputsAddMenu();
   autoResumeNativeOutputs();
+  outputsChanged();
 }
+
+// An output was added, removed, switched or renamed: Settings → Outputs, the Routing window and Room → Screens all show the
+// same saved outputs, so whichever is open is drawn again.
+function outputsChanged() {
+  window.KairoService?.refreshSlideFit?.();
+  renderOutputControlMatrix();
+  renderOutputsPane();
+  window.KairoShow?.outputsChanged?.();
+  refreshMonitor();   // the big preview's list of screens follows (it loads a new copy only when the screen shown changed)
+}
+
+// Settings → Outputs: one card per output, with its settings and what it shows (settings_redesign.js folds and pictures them).
+// The everyday page; canvases, moods and the room are in Room → Screens. `openId`: the card to open, for one just added.
+function renderOutputsPane(openId) {
+  const host = document.getElementById('outputs-detail');
+  if (!host || document.getElementById('settings-modal')?.classList.contains('hidden')) return;
+  const map = outputLayerMap(), textOnly = outputTextOnlyMap();
+  host.replaceChildren(...allConfiguredOutputs().map((o) => {
+    const card = document.createElement('section');
+    card.className = 'out-card';
+    card.dataset.outputId = o.id;
+    card.dataset.type = o.type;
+    if (o.id === openId) card.dataset.openNow = '';
+    if (o.type === 'display') renderDisplayDetail(card, o);
+    else if (o.type === 'obs') renderObsDetail(card, o);
+    else if (o.type === 'decklink') renderDeckLinkDetail(card, o);
+    else renderNativeOutputDetail(card, o);
+    if (o.type !== 'obs') card.appendChild(outputSwitchCard(o, map, textOnly));
+    return card;
+  }));
+}
+function openOutputsSettings() {
+  showSettingsPane('outputs');
+}
+document.getElementById('settings-btn')?.addEventListener('click', () => setTimeout(renderOutputsPane, 0));
+document.getElementById('outputs-routing-btn')?.addEventListener('click', () => window.KairoShow?.openRouting());
+document.getElementById('outputs-advanced-btn')?.addEventListener('click', () => window.KairoShow?.openRoom());
+// "Add a screen" opens the same window as Room → Screens → Add a screen; the new output is then picked and drawn here.
+document.getElementById('outputs-add-btn')?.addEventListener('click', () => {
+  window.KairoShow?.openAddScreen(() => {
+    renderOutputsPane(selectedOutputId);
+    document.querySelector(`#outputs-detail .out-card[data-output-id="${CSS.escape(selectedOutputId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+});
 
 // Any NDI/Syphon output saved as enabled starts itself once, on the first
 // real render after settings load — matches how the old per-type card
 // rendering used to auto-resume every enabled row, and how External
 // Display's own auto-reopen already works (wireExternalDisplayStatus).
-// One-shot: renderOutputsPane/renderOutputsList re-run often (every
+// One-shot: startOutputs runs again when settings are reloaded (every
 // add/remove/rename), which must NOT re-trigger a start() on an output
 // the operator may have deliberately stopped since launch.
 let nativeOutputsAutoResumeDone = false;
@@ -646,7 +721,7 @@ function autoResumeNativeOutputs() {
           if (o.lastError) updateNativeOutput(kind, o.id, { lastError: null });
           window.kairoProblemCleared?.(`native-${o.id}`);
           window.KairoNativeOutputs?.pushToOne?.(kind, o.id);
-          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
+          outputsChanged();
         })
         .catch(err => {
           // It stays switched on (it is tried again next launch), but it isn't sending: say so
@@ -655,84 +730,10 @@ function autoResumeNativeOutputs() {
           const msg = String(err && err.message || err || 'unknown error').replace(/^Error:\s*/, '');
           updateNativeOutput(kind, o.id, { lastError: msg });
           window.kairoProblem?.(`${o.name || kind.toUpperCase()} isn't sending: ${msg}`, `native-${o.id}`);
-          renderOutputsList(); if (outputShown(o.id)) renderOutputsDetail();
+          outputsChanged();
         });
     }
   }
-}
-
-function renderOutputsList() {
-  const host = document.getElementById('outputs-list');
-  if (!host) return;
-  const outputs = allConfiguredOutputs();
-  if (!outputs.some(o => o.id === selectedOutputId)) selectedOutputId = outputs[0]?.id || null;
-  host.innerHTML = '';
-  outputs.forEach(o => {
-    // A plain <div> (not <button>) — a real on/off <input> lives inside
-    // each row (see below), and a checkbox/label nested inside a <button>
-    // is invalid HTML that behaves inconsistently across browsers. Keyboard/
-    // click selection still works via tabindex + a click handler on the row.
-    const row = document.createElement('div');
-    row.className = 'outputs-list-item' + (o.id === selectedOutputId ? ' active' : '');
-    row.dataset.outputId = o.id;
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
-
-    const dot = document.createElement('span');
-    dot.className = 'bs-dot';
-    // Stable ids for the two outputs that already have their own live
-    // status-polling logic elsewhere (wireExternalDisplayStatus,
-    // pollOBSStatus) — everything else (extra displays, NDI/Syphon
-    // instances) gets a plain per-row dot with no separate poller,
-    // updated directly by that row's own detail-panel actions instead.
-    if (o.id === PRIMARY_DISPLAY) dot.id = 'external-header-dot';
-    else if (o.type === 'obs')    dot.id = 'obs-header-dot';
-    else if (o.type === 'ndi' || o.type === 'syphon' || o.type === 'decklink') dot.classList.toggle('connected', !!o.raw?.enabled);
-
-    const info = document.createElement('span');
-    info.className = 'outputs-list-item-info';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'outputs-list-item-name';
-    nameEl.textContent = o.name;
-    const typeEl = document.createElement('span');
-    typeEl.className = 'outputs-list-item-type';
-    typeEl.textContent = o.monitor ? 'Monitor' : outputTypeLabel(o.type);
-    info.appendChild(nameEl);
-    // The kind, only when the name doesn't already say it ("Monitor" over
-    // MONITOR read twice; "Stage screen" still gets "Display").
-    if (!String(o.name || '').toLowerCase().includes(typeEl.textContent.toLowerCase())) info.appendChild(typeEl);
-    // A per-row Bible/Slide/Media/Timer summary used to render here too —
-    // owner (2026-09-21): redundant now that the Monitor grid
-    // (renderMonitorGrid, above) is the dedicated place for exactly this
-    // at-a-glance view; duplicating it in this compact list row was just
-    // clutter. Removed here; buildOutputLayersSummary itself stays, still
-    // used by the Monitor grid.
-
-    row.appendChild(dot);
-    row.appendChild(info);
-
-    // On/off indicator, right in the list — owner: "each output should
-    // have an indicator to turn it on or off. All displays" — every type
-    // including Display now gets one (buildOutputRowToggle's own 'display'
-    // case mirrors the Physical Screen picker's assign/None toggle).
-    // OBS has none here: its link needs no switch, and the words push has its own in its panel.
-    if (o.type !== 'obs') row.appendChild(buildOutputRowToggle(o));
-
-    row.addEventListener('click', () => {
-      selectedOutputId = o.id;
-      renderOutputsList();
-      renderOutputsDetail();
-    });
-    row.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
-    });
-    host.appendChild(row);
-  });
-  // Folded in here (not called separately at each of this function's many
-  // call sites) so the Output Control matrix — which lists the exact same
-  // outputs this list does — can never drift out of sync with an output
-  // being added/removed/renamed just because some call site forgot it.
-  renderOutputControlMatrix();
 }
 
 // The on/off switch embedded directly in each list row (see its own call
@@ -741,7 +742,7 @@ function renderOutputsList() {
 // implementation per output type, called from two places, not duplicated.
 // Whether an output is actually ON right now — the same per-type check
 // buildOutputRowToggle's own `input.checked` logic below already
-// determines, factored out so other callers (renderMonitorGrid) don't
+// determines, factored out so other callers (the pop-out and the screens switch) don't
 // re-derive it a second way.
 function isOutputEnabled(o) {
   if (o.type === 'obs') return settings.obsEnabled === true;
@@ -752,7 +753,7 @@ function isOutputEnabled(o) {
 function buildOutputRowToggle(o) {
   const label = document.createElement('label');
   label.className = 'output-toggle';
-  label.title = `Enable this ${outputTypeLabel(o.type)} output`;
+  label.title = `On: send to this ${outputTypeLabel(o.type)} output`;
   const input = document.createElement('input');
   input.type = 'checkbox';
   const track = document.createElement('span');
@@ -767,8 +768,7 @@ function buildOutputRowToggle(o) {
     input.addEventListener('change', () => {
       settings.obsEnabled = input.checked;
       saveSettingsPatch({ obsEnabled: input.checked });
-      renderOutputsList();
-      if (outputShown(o.id)) renderOutputsDetail();
+      outputsChanged();
     });
     return label;
   }
@@ -800,8 +800,7 @@ function buildOutputRowToggle(o) {
           input.checked = false;
           noScreenNoticeFor = o.id;
           selectedOutputId = o.id;
-          renderOutputsList();
-          renderOutputsDetail();
+          outputsChanged();
           return;
         }
         setOutputScreen(o.id, { name: s.name || '', width: s.width, height: s.height, left: s.left, top: s.top });
@@ -809,8 +808,7 @@ function buildOutputRowToggle(o) {
       } else {
         switchOffDisplay(o.id);
       }
-      renderOutputsList();
-      if (outputShown(o.id)) renderOutputsDetail();
+      outputsChanged();
     });
     return label;
   }
@@ -832,12 +830,8 @@ function buildOutputRowToggle(o) {
         window.KairoNativeOutputs?.pushToOne?.(kind, o.id);
       } catch (e) {
         input.checked = false;
-        // toast() is a permanent no-op in this app (by design) — the native
-        // side's actual failure reason (e.g. "NDI runtime not found...") has
-        // to reach the user some other way, or the toggle just silently
-        // reverts with zero explanation. Surfaced in the detail panel's own
-        // status text instead (see renderNativeOutputDetail) — still calling
-        // toast() too in case that ever changes, but not relying on it.
+        // The native side's reason (e.g. "NDI runtime not found") is shown in the output's own
+        // detail panel too (renderNativeOutputDetail), so the switch never just flips back.
         const msg = String(e && e.message || e || 'unknown error').replace(/^Error:\s*/, '');
         updateNativeOutput(kind, o.id, { enabled: false, lastError: msg });
         if (kind === 'ndi' && /runtime not found/i.test(msg)) selectedOutputId = o.id; // show the download offer
@@ -847,10 +841,43 @@ function buildOutputRowToggle(o) {
       try { await nativeStop(invokeFn, kind, o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind, id: o.id })(err); }
       updateNativeOutput(kind, o.id, { enabled: false });
     }
-    renderOutputsList();
-    if (outputShown(o.id)) renderOutputsDetail();
+    outputsChanged();
   });
   return label;
+}
+
+// Audience Screens On/Off and Stage Screens On/Off (⌘1, ⌘2): every screen of a kind switched together, with the same switches
+// Settings → Outputs has. Audience is every screen but the Monitors, Stage is the Monitors. Nothing is added, removed or
+// changed: the screens that were on are remembered (also across a restart) and are the ones switched back on. DeckLink and
+// OBS are not switched: they need their card or program set up, not just a switch.
+const SCREENS_KEPT_KEY = 'kairo-screens-switched-off';
+const screensOf = (group) => allConfiguredOutputs().filter(o => ['display', 'ndi', 'syphon'].includes(o.type) && (group === 'stage') === !!o.monitor);
+const keptScreens = (group) => window.KairoScreens.keptScreens(localStorage.getItem(SCREENS_KEPT_KEY), group);
+function keepScreens(group, entries) {
+  try { localStorage.setItem(SCREENS_KEPT_KEY, window.KairoScreens.withKeptScreens(localStorage.getItem(SCREENS_KEPT_KEY), group, entries)); } catch {}   // storage full: the next press finds none to bring back
+}
+// The same press can arrive twice, from the menu's accelerator and from the in-app key; the second must not undo the first.
+const screensGate = { audience: stepGate(), stage: stepGate() };
+function toggleScreens(group) {
+  if (!screensGate[group]()) return;
+  const name = group === 'stage' ? 'Stage' : 'Audience';
+  const flip = (o, on) => { const box = buildOutputRowToggle(o).querySelector('input'); box.checked = on; box.dispatchEvent(new Event('change')); };
+  const running = screensOf(group).filter(isOutputEnabled);
+  if (running.length) {
+    // Switching a display off forgets its screen, so each is noted first.
+    keepScreens(group, running.map(o => ({ id: o.id, screen: outputScreenMap()[o.id] || null })));
+    running.forEach(o => flip(o, false));
+    return;
+  }
+  const kept = keptScreens(group);
+  const back = screensOf(group).filter(o => kept.some(k => k.id === o.id));
+  if (!back.length) { window.kairoNotice?.({ text: `No ${name.toLowerCase()} screens were on. Switch them on under Room → Screens.` }); return; }
+  back.forEach(o => {
+    // Back on the screen it had, when that is still connected; otherwise the switch picks one as it always has.
+    const saved = kept.find(k => k.id === o.id).screen;
+    if (saved && o.type === 'display' && liveScreenFor(saved, o.id)) setOutputScreen(o.id, saved);
+    flip(o, true);
+  });
 }
 
 // ── Audio Output ──────────────────────────────────────────────────────────
@@ -1035,7 +1062,7 @@ function renderAudioOutputDetail(host) {
     testBtn.disabled = !routable;
     note.textContent = routable ? '' : 'Can\u2019t pick a device here. Use your system Sound settings.';
   };
-  sel.addEventListener('change', () => { setMediaOutput(sel.value); window.applyMediaSink?.(); renderOutputsList(); });
+  sel.addEventListener('change', () => { setMediaOutput(sel.value); window.applyMediaSink?.(); outputsChanged(); });
   refresh.addEventListener('click', fill);
   testBtn.addEventListener('click', async () => {
     try {
@@ -1071,28 +1098,6 @@ function renderAudioOutputDetail(host) {
 }
 
 // Every output is shown at once, one card each, so a change to any of them redraws the stack.
-function outputShown() { return true; }
-
-function renderOutputsDetail() {
-  const host = document.getElementById('outputs-detail');
-  if (!host) return;
-  host.innerHTML = '';
-  const all = allConfiguredOutputs();
-  if (!all.length) { host.textContent = 'No outputs yet.'; return; }
-  all.forEach((o) => {
-    const card = document.createElement('section');
-    card.className = 'out-card';
-    card.dataset.outputId = o.id;
-    card.dataset.type = o.type;
-    host.appendChild(card);
-    if (o.type === 'display') renderDisplayDetail(card, o);
-    else if (o.type === 'obs') renderObsDetail(card, o);
-    else if (o.type === 'decklink') renderDeckLinkDetail(card, o);
-    else renderNativeOutputDetail(card, o); // ndi/syphon
-  });
-  if (typeof renderOutputControlMatrix === 'function') renderOutputControlMatrix();
-}
-
 // Small local helpers shared by every detail-panel builder below — keeps
 // each builder itself readable (just the fields that actually differ per
 // type) instead of repeating this boilerplate four times.
@@ -1149,17 +1154,33 @@ function themeRow(outputId) {
 // The theme picker for an output: a dropdown whose rows carry a tiny preview
 // of each theme (the same thumbnail the Slides/Bible theme picker and Theme
 // Studio draw), which a native <select> can't show.
+// The operator picks an output's theme, wherever the picker is. Screens sharing one picture across a canvas change together.
+function pickOutputTheme(outputId, themeId) {
+  const ids = outputsAcross()[outputId]?.members || [outputId];
+  settings.outputThemes = { ...outputThemeMap(), ...Object.fromEntries(ids.map(id => [id, themeId])) };
+  const patch = { outputThemes: settings.outputThemes };
+  // Where the text was put by hand was measured on the old theme: kept, it would hold the new theme's words there too
+  // (a split theme's right half, owner 19 Dec 2026). The rest of the screen's own text style stays.
+  for (const id of ids) {
+    const own = settings.screenStyles?.[id], words = own?.words;
+    if (!words || !(words.box || words.place)) continue;
+    const { box, place, ...rest } = words, { words: _, ...style } = own;
+    const next = Object.keys(rest).length ? { ...style, words: rest } : style;
+    patch.screenStyles = { ...(patch.screenStyles || settings.screenStyles) };
+    if (Object.keys(next).length) patch.screenStyles[id] = next; else delete patch.screenStyles[id];
+  }
+  if (patch.screenStyles) settings.screenStyles = patch.screenStyles;
+  saveSettingsPatch(patch);
+  applyOutputThemes();
+  if (patch.screenStyles) applyOutputStyles();   // or the screens would keep the old place until the next start
+}
 function buildThemeSelect(outputId) {
   return buildThemeDropdown({
     value: () => {
       const id = outputThemeMap()[outputId];
       return (looks.find(l => l.id === id) || defaultLook())?.id;
     },
-    onPick: (id) => {
-      settings.outputThemes = { ...outputThemeMap(), [outputId]: id };
-      saveSettingsPatch({ outputThemes: settings.outputThemes });
-      applyOutputThemes();
-    },
+    onPick: (id) => pickOutputTheme(outputId, id),
   });
 }
 
@@ -1209,7 +1230,7 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     b.append(thumb, lbl);
     b.addEventListener('click', () => {
       onPick(id);
-      // The same output's picker can be on the page twice (Settings → Outputs and the Screens inspector, which borrows it).
+      // The same output's picker can be on the page twice (the Screens inspector and the routing cards, which borrows it).
       document.querySelectorAll('.theme-pick').forEach(t => t.refresh && t.refresh());
       paint();
       window.KairoService.closePopover();
@@ -1255,7 +1276,7 @@ function renderDisplayDetail(host, o) {
     statusEl.prepend(dot);
   } else {
     const assigned = !!outputScreenMap()[o.id];
-    statusEl.textContent = assigned ? (displayStatusFor(o.id) || 'Assigned') : 'Not assigned';
+    statusEl.textContent = assigned ? (displayStatusFor(o.id) || 'Display chosen') : 'No display chosen';
     statusEl.dataset.displayStatus = o.id;
     statusEl.classList.toggle('is-active', assigned);
     const dot = document.createElement('span');
@@ -1292,7 +1313,7 @@ function renderDisplayDetail(host, o) {
       settings.extraDisplays = list;
       saveSettingsPatch({ extraDisplays: list });
     }
-    renderOutputsList();
+    outputsChanged();
   });
   nameGroup.appendChild(nameInput);
   host.appendChild(nameGroup);
@@ -1319,7 +1340,7 @@ function renderDisplayDetail(host, o) {
   const identifyBtn = document.createElement('button');
   identifyBtn.type = 'button';
   identifyBtn.className = 'modal-btn secondary';
-  identifyBtn.textContent = 'Identify Display';
+  identifyBtn.textContent = 'Identify screens';
   identifyBtn.style.marginBottom = '4px';
   identifyBtn.addEventListener('click', () => identifyScreen(screenSel.value === '' ? null : Number(screenSel.value)));
   host.appendChild(identifyBtn);
@@ -1327,8 +1348,8 @@ function renderDisplayDetail(host, o) {
   if (o.monitor) {
     // Its own layout, words only — no theme or key to choose.
     const about = document.createElement('p');
-    about.className = 'setting-hint';
-    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the segment countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own. Or pick an order of service layout: what’s running, its time left, and what’s next.';
+    about.className = 'setting-hint monitor-about';
+    about.textContent = 'For whoever is up front: what’s on screen now with the next slide right under it, the time, the part countdown, and any message you send from Monitor message under the preview. A single scripture called out shows on its own. Or pick an order of service layout: what’s running, its time left, and what’s next.';
     host.appendChild(about);
     // Its layout: the built-in one, or a Monitor layout made in Theme Studio.
     const layoutRow = document.createElement('div');
@@ -1346,7 +1367,7 @@ function renderDisplayDetail(host, o) {
       label: 'Theme',
     }));
     const how = document.createElement('p');
-    how.className = 'setting-hint';
+    how.className = 'setting-hint monitor-how';
     how.textContent = 'Make your own in Theme Studio: New → New monitor theme.';
     host.appendChild(how);
   } else {
@@ -1364,7 +1385,7 @@ function renderDisplayDetail(host, o) {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'modal-btn secondary display-output-del';
-    del.textContent = o.monitor ? 'Remove this monitor' : 'Remove this display';
+    del.textContent = 'Remove screen';
     del.addEventListener('click', () => {
       // Its window goes too: nothing else would close it once the output is gone.
       if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${o.id}`);
@@ -1378,7 +1399,7 @@ function renderDisplayDetail(host, o) {
       saveSettingsPatch({ extraDisplays: settings.extraDisplays, outputScreens: screens, outputThemes: themes, outputLayers: layers });
       selectedOutputId = PRIMARY_DISPLAY;
       applyOutputThemes(); applyOutputLayers(); applyOutputModes();
-      renderOutputsList(); renderOutputsDetail();
+      outputsChanged();
     });
     host.appendChild(del);
   }
@@ -1398,7 +1419,7 @@ function renderObsDetail(host, o) {
   nameInput.addEventListener('change', () => {
     settings.obsName = nameInput.value.trim() || o.name;
     saveSettingsPatch({ obsName: settings.obsName });
-    renderOutputsList();
+    outputsChanged();
   });
   nameGroup.appendChild(nameInput);
   host.appendChild(nameGroup);
@@ -1545,8 +1566,7 @@ function buildNdiRuntimeOffer(o, invokeFn) {
       btn.textContent = 'Try again';
       note.textContent = String(e?.message || e).replace(/^Error:\s*/, '');
     }
-    renderOutputsList();
-    if (outputShown(o.id)) renderOutputsDetail();
+    outputsChanged();
   });
   return box;
 }
@@ -1581,17 +1601,17 @@ function renderNativeOutputDetail(host, o) {
     host.appendChild(buildNdiRuntimeOffer(o, invokeFn));
   }
 
-  const nameGroup = detailGroup('Label (Settings only)');
+  const nameGroup = detailGroup('Name');
   const nameInput = document.createElement('input');
   nameInput.type = 'text'; nameInput.className = 'setting-input'; nameInput.value = raw.name || o.name;
   nameInput.addEventListener('change', () => {
     updateNativeOutput(kind, o.id, { name: nameInput.value.trim() || raw.name });
-    renderOutputsList();
+    outputsChanged();
   });
   nameGroup.appendChild(nameInput);
   host.appendChild(nameGroup);
 
-  const srcGroup = detailGroup('Network Source Name');
+  const srcGroup = detailGroup('Network source name');
   const srcInput = document.createElement('input');
   srcInput.type = 'text'; srcInput.className = 'setting-input'; srcInput.value = raw.sourceName || 'KAIRO Scripture';
   srcGroup.appendChild(srcInput);
@@ -1637,7 +1657,7 @@ function renderNativeOutputDetail(host, o) {
         // The restart after a rename or size change failed: it is off now, not "on".
         const msg = String(err && err.message || err || 'unknown error').replace(/^Error:\s*/, '');
         updateNativeOutput(kind, o.id, { enabled: false, lastError: msg });
-        renderOutputsList(); renderOutputsDetail();
+        outputsChanged();
         window.kairoProblem?.(`${srcInput.value.trim() || kind.toUpperCase()} stopped sending after the change: ${msg}`, `native-${o.id}`);
       }
     }, 600);
@@ -1665,7 +1685,7 @@ function renderNativeOutputDetail(host, o) {
     saveSettingsPatch({ [`${kind}Outputs`]: list, outputThemes: themes, outputLayers: layers });
     selectedOutputId = PRIMARY_DISPLAY;
     applyOutputThemes(); applyOutputLayers();
-    renderOutputsList(); renderOutputsDetail();
+    outputsChanged();
   });
   host.appendChild(del);
 }
@@ -1706,7 +1726,7 @@ function renderDeckLinkDetail(host, o) {
     try { await nativeStop(invokeFn, 'decklink', o.id); } catch {}   // restarting: it may not be running
     try { await nativeStart(invokeFn, 'decklink', { id: o.id }); updateNativeOutput('decklink', o.id, { lastError: null }); }
     catch (e) { updateNativeOutput('decklink', o.id, { enabled: false, lastError: String(e?.message || e) }); }
-    renderOutputsList(); renderOutputsDetail();
+    outputsChanged();
   };
 
   decklinkCards().then((info) => {
@@ -1719,7 +1739,7 @@ function renderDeckLinkDetail(host, o) {
         : `${escapeHtml(info?.error || 'DeckLink is unavailable.')} Install <a href="https://www.blackmagicdesign.com/support/family/capture-and-playback" target="_blank" rel="noopener">Blackmagic Desktop Video</a>, then `;
       const again = document.createElement('button');
       again.type = 'button'; again.className = 'modal-btn secondary dl-btn'; again.textContent = 'look again';
-      again.addEventListener('click', () => { decklinkCache = null; renderOutputsDetail(); });
+      again.addEventListener('click', () => { decklinkCache = null; outputsChanged(); });
       p.appendChild(again);
       cardsBox.appendChild(p);
       return;
@@ -1805,7 +1825,7 @@ function renderDeckLinkDetail(host, o) {
     saveSettingsPatch({ decklinkOutputs: list, outputThemes: themes, outputLayers: layers });
     selectedOutputId = PRIMARY_DISPLAY;
     applyOutputThemes(); applyOutputLayers();
-    renderOutputsList(); renderOutputsDetail();
+    outputsChanged();
   });
   host.appendChild(del);
 }
@@ -1817,82 +1837,55 @@ function updateNativeOutput(kind, id, patch) {
   if ('enabled' in patch && typeof refreshMonitor === 'function') refreshMonitor();
 }
 
-// "+ Add Output" — a small type-chooser popover (mirrors the existing
-// .svc-popover pattern used elsewhere, e.g. the Add-to-playlist menu)
-// instead of one separate "+Add" button per output type.
-function wireOutputsAddMenu() {
-  const btn = document.getElementById('outputs-add-btn');
-  const menu = document.getElementById('outputs-add-menu');
-  if (!btn || !menu || btn.dataset.wired) return;
-  btn.dataset.wired = '1';
-  // Same-machine sender option: label/hint follow the OS (Syphon on macOS,
-  // Spout on Windows); neither exists on Linux yet, so the option itself is
-  // hidden there rather than offering something that can't work.
-  const syphonBtn = document.getElementById('add-output-syphon-btn');
-  if (syphonBtn) {
-    const isWin = document.documentElement.classList.contains('platform-win32');
-    const isMac = document.documentElement.classList.contains('platform-darwin');
-    if (!isWin && !isMac) {
-      syphonBtn.remove();
-    } else {
-      const label = nativeSenderLabel();
-      syphonBtn.firstChild.textContent = label;
-      syphonBtn.title = `${label} is ${isWin ? 'Windows' : 'macOS'}-only`;
-      const hint = syphonBtn.querySelector('.svc-popover-item-hint');
-      if (hint) hint.textContent = isWin ? 'Windows only' : 'macOS only';
-    }
+// Adds an output of one kind and picks it. Called by the add window (show_studio.js), from Settings → Outputs and from Screens.
+// `own` is what was chosen for it: { name, size, screen } and, for a sender, its own fields (sourceName, device…).
+function addOutput(type, own = {}) {
+  const { name, size, screen, ...fields } = own;
+  const add = (key, list, item, apply) => {
+    settings[key] = [...list, item];
+    saveSettingsPatch({ [key]: settings[key] });
+    selectedOutputId = item.id;
+    apply?.();
+  };
+  if (type === 'display' || type === 'monitor') {
+    const list = extraDisplays();
+    const item = { id: genOutputId(type), name: name || newOutputName(type) };
+    if (type === 'monitor') item.kind = 'monitor';
+    add('extraDisplays', list, item, type === 'monitor' ? applyOutputModes : applyOutputThemes);
+    if (size) setOutputResolution(item.id, size);   // before its screen, so it opens at this size
+    if (screen) putOutputOnScreen(item.id, screen);
+  } else if (type === 'decklink') {
+    add('decklinkOutputs', decklinkOutputs(), { id: genOutputId('decklink'), name: name || newOutputName(type), device: 0, mode: null, keying: false, ...fields, enabled: true });
+  } else {
+    const { width, height } = size || { width: 1920, height: 1080 };
+    add(`${type}Outputs`, nativeOutputsOf(type), { id: genOutputId(type), name: name || newOutputName(type), sourceName: 'KAIRO Scripture', ...fields, width, height, enabled: true });
   }
-  btn.addEventListener('click', () => {
-    if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
-    const r = btn.getBoundingClientRect();
-    menu.style.top = `${r.bottom + 4}px`;
-    menu.style.left = `${r.left}px`;
-    menu.classList.remove('hidden');
-  });
-  document.addEventListener('click', (e) => {
-    if (!menu.classList.contains('hidden') && !menu.contains(e.target) && !btn.contains(e.target)) {
-      menu.classList.add('hidden');
-    }
-  });
-  menu.querySelectorAll('[data-add-type]').forEach(item => {
-    item.addEventListener('click', () => {
-      const type = item.dataset.addType;
-      menu.classList.add('hidden');
-      if (type === 'obs') {
-        selectedOutputId = 'obs';   // always there: its panel has the link to paste
-      } else if (type === 'display') {
-        const list = extraDisplays();
-        const next = [...list, { id: `display-${Date.now().toString(36)}`, name: `Display ${list.filter(d => d.kind !== 'monitor').length + 2}` }];
-        settings.extraDisplays = next;
-        saveSettingsPatch({ extraDisplays: next });
-        selectedOutputId = next[next.length - 1].id;
-        applyOutputThemes();
-      } else if (type === 'monitor') {
-        const list = extraDisplays();
-        const n = list.filter(d => d.kind === 'monitor').length;
-        const next = [...list, { id: genOutputId('monitor'), name: n ? `Monitor ${n + 1}` : 'Monitor', kind: 'monitor' }];
-        settings.extraDisplays = next;
-        saveSettingsPatch({ extraDisplays: next });
-        selectedOutputId = next[next.length - 1].id;
-        applyOutputModes();
-      } else if (type === 'decklink') {
-        const list = decklinkOutputs();
-        const next = [...list, { id: genOutputId('decklink'), name: list.length ? `DeckLink ${list.length + 1}` : 'DeckLink', device: 0, mode: null, keying: false, enabled: false }];
-        settings.decklinkOutputs = next;
-        saveSettingsPatch({ decklinkOutputs: next });
-        selectedOutputId = next[next.length - 1].id;
-      } else {
-        const outputsFn = type === 'ndi' ? ndiOutputs : syphonOutputs;
-        const list = outputsFn();
-        const next = [...list, { id: genOutputId(type), name: `${outputTypeLabel(type)} Output ${list.length + 1}`, sourceName: 'KAIRO Scripture', width: 1920, height: 1080, enabled: false }];
-        settings[`${type}Outputs`] = next;
-        saveSettingsPatch({ [`${type}Outputs`]: next });
-        selectedOutputId = next[next.length - 1].id;
-      }
-      renderOutputsList();
-      renderOutputsDetail();
-    });
-  });
+  outputsChanged();
+  if (type !== 'display' && type !== 'monitor') startNewSender(type, selectedOutputId);
+}
+// A new sender is switched on, so it starts as its switch would. Where it can't start (no NDI runtime yet, no DeckLink card or
+// video format chosen) it goes back to off with the reason on its card. Outside the app there is nothing to start: it stays on
+// and starts when the app opens it.
+async function startNewSender(kind, id) {
+  const invokeFn = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+  const o = nativeOutputsOf(kind).find(x => x.id === id);
+  if (!invokeFn || !o) return;
+  try {
+    await nativeStart(invokeFn, kind, { id, sourceName: o.sourceName || 'KAIRO Scripture', width: o.width || 1920, height: o.height || 1080 });
+    window.KairoNativeOutputs?.pushToOne?.(kind, id);
+  } catch (e) {
+    const msg = String(e && e.message || e || 'unknown error').replace(/^Error:\s*/, '');
+    updateNativeOutput(kind, id, { enabled: false, lastError: msg });
+    toast(`${outputTypeLabel(kind)} failed: ` + msg, 'error');
+  }
+  outputsChanged();
+}
+// The name a new output starts with.
+function newOutputName(type) {
+  if (type === 'display') return `Display ${extraDisplays().filter(d => d.kind !== 'monitor').length + 2}`;
+  if (type === 'monitor') { const n = extraDisplays().filter(d => d.kind === 'monitor').length; return n ? `Monitor ${n + 1}` : 'Monitor'; }
+  if (type === 'decklink') { const n = decklinkOutputs().length; return n ? `DeckLink ${n + 1}` : 'DeckLink'; }
+  return `${outputTypeLabel(type)} Output ${nativeOutputsOf(type).length + 1}`;
 }
 
 // Report whether a second screen is actually attached, so the operator knows
@@ -1991,7 +1984,8 @@ function displayStatusFor(id) {
 }
 
 async function openDisplayOutput(d) {
-  const url = `/display.html?output=${encodeURIComponent(d.id)}`;
+  const res = outputResolutionOf(d.id);
+  const url = `/display.html?output=${encodeURIComponent(d.id)}` + (res ? `&res=${res.width}x${res.height}` : '');
   const assigned = outputScreenMap()[d.id];
   let scr = assigned || d.screen || {};
   if (assigned) {
@@ -2106,7 +2100,7 @@ async function verifyDisplayWindowOpened(label) {
 // A Monitor is its own output, added from the Outputs list (owner, 2026-10-01:
 // "a confidence monitor ... Caters to the minister up front" — "stage should be an output option, in output",
 // "call it Monitor, not stage"): a screen showing what's on screen now with
-// the next slide right under it, the time, the segment countdown and messages
+// the next slide right under it, the time, the part countdown and messages
 // from Monitor message under the preview — words only (display.html's
 // confidence view). Kept with the extra displays (kind: 'monitor'): a screen
 // and a window like any display.
@@ -2124,7 +2118,7 @@ function setOutputTextOnly(outputId, on) {
   settings.outputTextOnly = { ...outputTextOnlyMap(), [outputId]: !!on };
   saveSettingsPatch({ outputTextOnly: settings.outputTextOnly });
   applyOutputModes();
-  renderOutputsList();   // the Output Control matrix too
+  outputsChanged();
   if (selectedOutputId === outputId) {
     const cb = document.querySelector('.output-layer-checks input[data-text-only]');
     if (cb && cb.checked !== !!on) cb.checked = !!on;
@@ -2156,36 +2150,62 @@ async function applyOutputModes() {
   }
 }
 
-// ── Monitor message — a line from the booth to the Monitor outputs ─────────
-// Under the preview while there is a Monitor output; monitors only, never the audience
-// screens (owner, 2026-11-05). "to" is "monitors" (every one) or "monitor:<output id>".
+// ── Alerts — a line from the booth ─────────────────────────────────────────
+// Always under the preview. It goes to the screens that take alerts: every Monitor (the stage line) and each audience
+// screen whose Alerts switch is on (a scrolling line along the bottom: announcements like "please move a car").
+// One such screen: Send goes straight there. Two or more: Send (or Enter) asks which, ticked as last time, and the
+// list's own Send is the final click (confirmAlertTargets).
+// "to" is "out:<id>,<id>" for the screens picked; "monitors", "monitor:<id>", "screens" and "all" still work for macros.
+const ALERT_PROBLEM_KEY = 'alert-send';
+let alertLiveTo = '';          // where the alert on screen was sent, so ✕ takes it down there and nowhere else
+let alertPending = null;       // { text, to } a send the server has not yet accepted
 function stageMonitors() {
   const mv = isDirectorOn() ? settings.videoMultiview : '';
   return monitorOutputs().filter(m => m.id !== mv);
 }
+// The screens that take alerts now, in the order the popover lists them.
+function alertTargets() {
+  const stage = stageMonitors();
+  const monitorIds = new Set(monitorOutputs().map(m => m.id));
+  const layers = outputLayerMap();
+  const audience = displayOutputs().filter(d => !monitorIds.has(d.id) && layers[d.id]?.message === true);
+  return [
+    ...stage.map(m => ({ id: m.id, name: m.name || 'Monitor', group: 'Stage' })),
+    ...audience.map(d => ({ id: d.id, name: d.name || 'Screen', group: 'Audience' })),
+  ];
+}
+// Where the next alert goes: the screens last ticked that still take alerts, else every one that does.
+const ALERT_CHOICE_KEY = 'kairo-alert-to';
+function alertChoice(targets) {
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem(ALERT_CHOICE_KEY) || '[]'); } catch {}
+  const still = targets.filter(t => saved.includes(t.id));
+  return still.length ? still : targets;
+}
 function refreshMonitorMessageBar() {
-  const monitors = stageMonitors();
-  document.getElementById('monitor-message-bar')?.classList.toggle('hidden', monitors.length === 0);
-  // More than one Monitor: which one, at the right of the header.
-  const to = document.getElementById('monitor-message-to');
-  if (!to) return;
-  const keep = to.value;
-  to.replaceChildren(new Option('All monitors', 'monitors'), ...monitors.map(m => new Option(m.name || 'Monitor', `monitor:${m.id}`)));
-  to.value = [...to.options].some(o => o.value === keep) ? keep : 'monitors';
-  to.hidden = monitors.length < 2;
-  to.nextElementSibling?.classList?.contains('cs-select-wrapper') && (to.nextElementSibling.hidden = to.hidden);
+  const targets = alertTargets();
+  const none = !targets.length;
+  const input = document.getElementById('monitor-message-input');
+  if (input) { input.disabled = none; input.placeholder = none ? 'No screen takes alerts yet' : 'e.g. 5 minutes left'; }
+  const add = document.getElementById('monitor-message-add');
+  if (add) add.hidden = !none;
 }
 function monitorMessageWhere(to) {
-  if (!to || to === 'monitors' || to === 'all') return 'On monitors:';
-  const m = stageMonitors().find(x => `monitor:${x.id}` === to);
-  return `On ${m?.name || 'one monitor'}:`;
+  if (to === 'screens') return 'On the audience screens:';
+  if (to === 'all') return 'On every screen:';
+  if (!to || to === 'monitors') return 'On monitors:';
+  const names = new Map(displayOutputs().map(o => [o.id, o.name || 'Screen']));
+  const ids = to.startsWith('out:') ? to.slice(4).split(',') : [to.replace(/^monitor:/, '')];
+  const named = ids.map(id => names.get(id)).filter(Boolean);
+  return named.length ? `On ${named.join(', ')}:` : 'On the screens:';
 }
 function showMonitorMessageState(text, to) {
   const bar = document.getElementById('monitor-message-bar');
   if (!bar) return;
   const live = !!String(text || '').trim();
+  alertLiveTo = live ? (to || 'monitors') : '';
   bar.classList.toggle('is-live', live);
-  // What's up on the monitors, with its own ✕, just above the box.
+  // What's up on screen, with its own ✕, just above the box.
   const line = document.getElementById('monitor-message-live');
   if (line) line.hidden = !live;
   const shown = document.getElementById('monitor-message-live-text');
@@ -2198,17 +2218,91 @@ function showMonitorMessageState(text, to) {
     send.setAttribute('aria-label', send.title);
   }
 }
+// Resolves true once the server has taken it. Till then the text stays in the box; a send that can't get through
+// lights the status dot (problems.js) and is tried again when the connection comes back.
 async function sendMonitorMessage(text, to) {
-  to = to || document.getElementById('monitor-message-to')?.value || 'monitors';
-  try {
-    await fetch(`${SERVER}/api/monitor-message`, {
+  to = to || 'monitors';
+  alertPending = { text, to };
+  const post = async () => {
+    const res = await fetch(`${SERVER}/api/monitor-message`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, to }),
     });
-  } catch (err) {
-    console.warn('[Monitor] message failed:', err.message);
+    return res.ok ? true : res.status >= 400 && res.status < 500 ? 'refused' : false;
+  };
+  const sent = await KairoAlertSend.deliver(post);
+  if (alertPending && alertPending.text === text && alertPending.to === to) {
+    if (sent) {
+      alertPending = null;
+      window.kairoProblemCleared?.(ALERT_PROBLEM_KEY);
+      const input = document.getElementById('monitor-message-input');
+      if (text && input && input.value.trim() === text) { input.value = ''; input.dispatchEvent(new Event('input')); }
+    } else {
+      window.kairoProblem?.(text ? "The alert didn't reach the screens. It is still in the box." : "The alert couldn't be taken down.", ALERT_PROBLEM_KEY);
+    }
   }
+  return sent;
+}
+function retryAlertAfterReconnect() {
+  if (alertPending) sendMonitorMessage(alertPending.text, alertPending.to);
+}
+// Where the alert goes, asked at the moment of sending when two or more screens take alerts: a tick for each screen,
+// grouped Stage and Audience, the last choice ticked again, and Send as the final click. Esc or a click away cancels;
+// the text stays in the box.
+function confirmAlertTargets(text) {
+  const targets = alertTargets();
+  const picked = new Set(alertChoice(targets).map(t => t.id));
+  const bar = document.getElementById('monitor-message-bar');
+  openPopover(bar, (pop) => {   // anchored to the whole box, so it lines up with its edges
+    pop.style.width = pop.style.maxWidth = `${bar.offsetWidth}px`;
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'modal-btn primary set-btn monitor-message-go';
+    const sync = () => {
+      go.disabled = !picked.size;
+      go.textContent = picked.size === 1 ? 'Send' : `Send to ${picked.size} screens`;
+    };
+    for (const group of ['Stage', 'Audience']) {
+      const list = targets.filter(t => t.group === group);
+      if (!list.length) continue;
+      const head = document.createElement('div');
+      head.className = 'svc-popover-label';
+      head.textContent = group;
+      pop.appendChild(head);
+      for (const t of list) {
+        const row = document.createElement('label');
+        row.className = 'ts-tick';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = picked.has(t.id);
+        box.addEventListener('change', () => { box.checked ? picked.add(t.id) : picked.delete(t.id); sync(); });
+        const name = document.createElement('span');
+        name.textContent = t.name;
+        row.append(box, name);
+        pop.appendChild(row);
+      }
+    }
+    const send = () => {
+      if (!picked.size) return;
+      const ids = targets.filter(x => picked.has(x.id)).map(x => x.id);
+      try { localStorage.setItem(ALERT_CHOICE_KEY, JSON.stringify(ids)); } catch {}
+      closePopover();
+      sendMonitorMessage(text, `out:${ids.join(',')}`);
+    };
+    go.addEventListener('click', send);
+    const foot = document.createElement('div');
+    foot.className = 'monitor-message-foot';
+    foot.appendChild(go);
+    pop.appendChild(foot);
+    sync();
+    pop.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); send(); }
+      // The shared Escape ignores a focused tick; here it closes and hands focus back to the box.
+      if (e.key === 'Escape') { e.preventDefault(); closePopover(); document.getElementById('monitor-message-input')?.focus(); }
+    });
+    setTimeout(() => go.focus(), 0);
+  });
 }
 (function wireMonitorMessageBar() {
   const input = document.getElementById('monitor-message-input');
@@ -2217,13 +2311,26 @@ async function sendMonitorMessage(text, to) {
   if (!input || !send || !clear) return;
   // The send button wakes up (brand colour) once there's something to send.
   const ready = () => send.classList.toggle('is-ready', !!input.value.trim());
-  const show = () => { const t = input.value.trim(); if (t) { sendMonitorMessage(t); input.value = ''; ready(); } };
+  const show = () => {
+    const t = input.value.trim();
+    const targets = alertTargets();
+    if (!t || !targets.length) return;
+    if (targets.length > 1) confirmAlertTargets(t);
+    else sendMonitorMessage(t, `out:${targets[0].id}`);
+  };
   send.addEventListener('click', show);
   input.addEventListener('input', ready);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); show(); }
   });
-  clear.addEventListener('click', () => sendMonitorMessage('', 'monitors'));
+  document.getElementById('monitor-message-add')?.addEventListener('click', openOutputsSettings);
+  document.getElementById('monitor-message-bar')?.addEventListener('focusin', refreshMonitorMessageBar);
+  clear.addEventListener('click', async () => {
+    const to = alertLiveTo || 'monitors';
+    // A screen taken out since the send can't be named any more: then take it down everywhere.
+    if (!(await sendMonitorMessage('', to)) && to.startsWith('out:')) sendMonitorMessage('', 'all');
+  });
+  refreshMonitorMessageBar();
   ready();
 })();
 
@@ -2276,27 +2383,84 @@ function buildKeyingSelect(outputId) {
 }
 
 // ── Canvases — one picture across several screens (screens_logic.js) ─────
-// Each output is told the part of its canvas it shows and the canvas's own media, or null to show its own media. A canvas
+// Each output is told the part of its canvas it shows, the canvas's own media and, when the words go across it too, its
+// size; or null to show its own media. A canvas
 // with no media of its own that does not follow the cue's background shows nothing.
-function outputCanvasMap() {
+function outputsAcross(src = settings) {
+  return window.KairoScreens.acrossMap(src, allConfiguredOutputs().filter(o => o.type !== 'obs').map(o => o.id));
+}
+// "Style this screen" saves each change as it is made but, while its screen is live, holds the push until Save (live_edit.js).
+// Whatever else sends the screens' styles, layers or pictures in the meantime must not carry the held change: the senders read
+// the settings through sentSettings(), which gives a held screen the values it had before the first held edit.
+const heldStyleBefore = new Map();   // the held key → { ids, canvasIds, before }
+function holdStyleBefore(key, ids, canvasIds) {
+  if (window.KairoLiveEdit.keys('style').includes(key)) return;   // already held: the first edit's picture stands
+  const before = JSON.parse(JSON.stringify({ screenStyles: settings.screenStyles, outputLayers: settings.outputLayers, screenSetup: settings.screenSetup, outputThemes: outputThemeMap(), screenCanvases: settings.screenCanvases }));
+  heldStyleBefore.set(key, { ids, canvasIds, before });
+}
+// A layer switched from anywhere but the style window (the Director's looks, Room's own toggles) is not part of the held change:
+// it goes into the held screen's "before" picture, so it reaches the screens now instead of waiting for Save.
+function rebaseHeldLayer(outputId, layerKey, value) {
+  heldStyleBefore.forEach((hold) => {
+    if (!hold.ids.includes(outputId)) return;
+    const layers = hold.before.outputLayers || (hold.before.outputLayers = {});
+    layers[outputId] = Object.assign({}, layers[outputId], { [layerKey]: value });
+  });
+}
+function sentSettings() {
+  const held = window.KairoLiveEdit.keys('style');
+  [...heldStyleBefore.keys()].forEach(k => { if (!held.includes(k)) heldStyleBefore.delete(k); });
+  return held.length ? window.KairoScreens.withoutHeld(settings, held.map(k => heldStyleBefore.get(k)).filter(Boolean)) : settings;
+}
+// Not now (or the window closing) on a held "Style this screen" change: the screens never got it, so the screen's own settings go
+// back to what they sent, and nothing leaks out the next time something else sends the styles. `keys` were held when the question
+// was asked (the hold is gone by now, the picture of "before" is not).
+function revertHeldStyle(keys) {
+  const holds = keys.map(k => heldStyleBefore.get(k)).filter(Boolean);
+  keys.forEach(k => heldStyleBefore.delete(k));
+  if (!holds.length) return;
+  const back = window.KairoScreens.withoutHeld(settings, holds);
+  const patch = { screenStyles: back.screenStyles, outputLayers: back.outputLayers, screenSetup: back.screenSetup, outputThemes: back.outputThemes, screenCanvases: back.screenCanvases };
+  Object.assign(settings, patch);
+  saveSettingsPatch(patch);
+  applyOutputThemes(); applyOutputStyles(); applyOutputLayers(); applyOutputCanvases();
+  if (typeof paintPreviewEmpty === 'function') paintPreviewEmpty();
+}
+let acrossSent = null;   // which screens shared a picture when their themes and mood were last sent
+function outputCanvasMap(src = settings) {
   const S = window.KairoScreens;
-  const setup = S.cleanSetup(settings.screenSetup), canvases = S.cleanCanvases(settings.screenCanvases);
+  const across = outputsAcross(src);
+  const setup = S.cleanSetup(src.screenSetup), canvases = S.cleanCanvases(src.screenCanvases);
   const map = {};
   for (const o of allConfiguredOutputs()) {
     if (o.type === 'obs') continue;
     const c = S.mediaCanvas(canvases, setup[o.id] || null);
-    map[o.id] = c ? { part: setup[o.id].canvas.part, media: c.media, empty: !c.media && !c.followsMain } : null;
+    const own = setup[o.id] && setup[o.id].media;
+    // An LED processor's feed in panels: the video across the panels as they stand, the words in one of them.
+    const ps = setup[o.id] && setup[o.id].panels;
+    if (ps && ps.length) {
+      const { w, h } = typeof monitorResolution === 'function' ? monitorResolution(o) : { w: 1920, h: 1080 };
+      map[o.id] = Object.assign({ part: { x: 0, y: 0, w: 1, h: 1 }, media: own || (c && c.media) || null, empty: false }, S.panelPlan(ps, setup[o.id].wordsPanel, w, h));
+      continue;
+    }
+    map[o.id] = own ? { part: { x: 0, y: 0, w: 1, h: 1 }, media: own, empty: false } // its own video wins over a canvas
+      : c ? { part: setup[o.id].canvas.part, media: c.media, empty: !c.media && !c.followsMain, across: across[o.id] ? { w: c.width, h: c.height } : null } : null;
   }
   return map;
 }
+let canvasesSent = Promise.resolve();   // one at a time, in order: sent together, an older map could land last and win
 async function applyOutputCanvases() {
-  const map = outputCanvasMap();
+  if (window.KairoLiveEdit.holding()) return;
+  const map = outputCanvasMap(sentSettings());
   storeLocal('kairo-output-canvases', JSON.stringify(map));
-  try {
-    await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvases: map }) });
-  } catch (err) {
-    console.warn('[Look] per-output canvas broadcast failed:', err.message);
-  }
+  canvasesSent = canvasesSent.then(() => fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvases: map }) }))
+    .catch((err) => console.warn('[Look] per-output canvas broadcast failed:', err.message));
+  await canvasesSent;
+  // Screens that start or stop sharing a picture change theme and words style with it.
+  const now = JSON.stringify(Object.entries(outputsAcross()).map(([id, a]) => [id, a.lead]));
+  if (acrossSent !== null && acrossSent !== now) { applyOutputThemes(); applyOutputFit(); }
+  applyOutputStyles();   // screens sharing one picture share a style
+  acrossSent = now;
 }
 
 // ── Shapes — corners, a mask picture and edge blends per screen (screens_logic.js) ─────
@@ -2318,6 +2482,30 @@ async function applyOutputShapes() {
   }
 }
 
+// ── A screen's own style — the shade, words style and overlays it keeps (Screens → Room → Style this screen) ─────
+// settings.screenStyles[id]. A mood never changes it. The look-update part and the stored key keep their older name, "moods".
+function outputStyleMap(src = settings) {
+  const S = window.KairoScreens;
+  const map = {}, across = outputsAcross(src);
+  for (const o of allConfiguredOutputs()) {
+    if (o.type === 'obs') continue;
+    map[o.id] = isMonitorOutput(o.id) ? null : S.outputStyle(src, o.id, across[o.id]?.members);
+  }
+  return map;
+}
+let stylesSending = Promise.resolve();   // one after the other, so the last one sent is the one that stays
+function applyOutputStyles() {
+  if (window.KairoLiveEdit.holding()) return;   // an editor holding its change for Save (live_edit.js)
+  const map = outputStyleMap(sentSettings());
+  storeLocal('kairo-output-moods', JSON.stringify(map));
+  window.KairoService?.refreshSlideFit?.();
+  if (typeof paintPreviewEmpty === 'function') paintPreviewEmpty();
+  stylesSending = stylesSending
+    .then(() => fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ moods: map }) }))
+    .catch(err => console.warn('[Look] per-output style broadcast failed:', err.message));
+  return stylesSending;
+}
+
 // ── Fit — how a design whose shape differs from the output's meets it ──────
 // Each output's own choice, like keying: Contain shows the whole design with bands where the shapes
 // differ; Cover fills the output and crops the design's edges. A design is never stretched.
@@ -2333,6 +2521,7 @@ function outputFitMap() {
 }
 async function applyOutputFit() {
   const map = outputFitMap();
+  for (const [id, a] of Object.entries(outputsAcross())) map[id] = map[a.lead];
   storeLocal('kairo-output-fit', JSON.stringify(map));
   try {
     await fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fit: map }) });
@@ -2442,12 +2631,15 @@ function pushLook(part, what) {
 }
 
 async function applyOutputThemes() {
-  const map = outputThemeMap();
+  if (window.KairoLiveEdit.holding()) return;   // an editor holding its change for Save (live_edit.js)
+  const map = outputThemeMap(sentSettings());
   const themes = {};
   for (const [key, id] of Object.entries(map)) {
     const look = looks.find(l => l.id === id);
     if (look) themes[key] = look;
   }
+  // Screens that show one picture across a canvas are drawn in one theme: the leftmost one's.
+  for (const [id, a] of Object.entries(outputsAcross())) if (id !== a.lead) themes[id] = themes[a.lead] || defaultLook();
   // Same-origin display windows pick this up via the storage event.
   storeLocal('kairo-output-themes', JSON.stringify(themes));
   storeLocal('kairo-active-look-ts', Date.now().toString());
@@ -2458,12 +2650,7 @@ async function applyOutputThemes() {
 
   await pushLook({ themes, look: primary || null }, 'per-output broadcast');
 
-  // Whatever's already showing in the in-app preview only carries its own
-  // look when the sent item had one — anything using the output-default
-  // fallback (renderPreviewScreen's primaryOutputLook()) is now stale the
-  // instant the assignment changes. Re-paint it immediately instead of
-  // leaving the operator staring at yesterday's theme until the next send.
-  repaintPreviewWithOutputLook();
+  if (typeof refreshThemeUsage === 'function') refreshThemeUsage();
 }
 
 // ── Output Looks — per-output Bible/Slide/Media/Timer visibility ───────────
@@ -2518,8 +2705,8 @@ function outputSupportsVideo(outputId) {
   return displayOutputs().some(d => d.id === outputId);
 }
 
-function outputLayerMap() {
-  const src = settings.outputLayers && typeof settings.outputLayers === 'object' ? settings.outputLayers : {};
+function outputLayerMap(from = settings) {
+  const src = from.outputLayers && typeof from.outputLayers === 'object' ? from.outputLayers : {};
   const map = {};
   const monitors = new Set(monitorOutputs().map(m => m.id));
   for (const key of [...allOutputKeys(), 'ndi', 'syphon']) {
@@ -2527,7 +2714,8 @@ function outputLayerMap() {
     map[key] = {
       bible: entry.bible !== false,
       slide: entry.slide !== false,
-      media: entry.media !== false,
+      // Keyed, or on a background of its own, a screen shows Media only when switched on (screens_logic.js mediaWaits).
+      media: window.KairoScreens.mediaWaits(from, key) ? entry.media === true : entry.media !== false,
       timer: entry.timer !== false,
       overlay: entry.overlay !== false,
       // Alerts are for the Monitors (owner, 19 Nov 2026): an audience screen shows them only when switched on.
@@ -2597,10 +2785,12 @@ function buildOutputLayersHint(outputId, map) {
 // their own gating in wireNdiBridge below, which reads this same map
 // directly rather than through a broadcast round-trip).
 async function applyOutputLayers() {
-  const map = outputLayerMap();
+  if (window.KairoLiveEdit.holding()) return;
+  const map = outputLayerMap(sentSettings());
   storeLocal('kairo-output-layers', JSON.stringify(map));
   storeLocal('kairo-active-look-ts', Date.now().toString());
   window.KairoNativeOutputs?.refresh?.();
+  if (typeof paintPreviewEmpty === 'function') paintPreviewEmpty();
   await pushLook({ layers: map }, 'per-output layer broadcast');
 }
 
@@ -2615,19 +2805,15 @@ async function applyOutputLayers() {
 // save+apply+re-render sequence, so it's factored out here instead of a
 // second near-copy of it.
 function setOutputLayer(outputId, layerKey, value) {
-  const current = outputLayerMap();
-  current[outputId] = { ...current[outputId], [layerKey]: value };
+  if (!window.KairoLiveEdit.holding()) rebaseHeldLayer(outputId, layerKey, value);
+  // Only the switch changed is kept: the others keep following their defaults (a key set or taken off later moves Media).
+  const current = { ...(settings.outputLayers && typeof settings.outputLayers === 'object' ? settings.outputLayers : {}) };
+  current[outputId] = { ...(current[outputId] && typeof current[outputId] === 'object' ? current[outputId] : {}), [layerKey]: value };
   settings.outputLayers = current;
   saveSettingsPatch({ outputLayers: current });
   applyOutputLayers();
   if (layerKey === 'video' && typeof onVideoLayerChanged === 'function') onVideoLayerChanged();
-  // Keep the list's own per-row summary (buildOutputLayersSummary) in sync
-  // live — owner: "you cannot see all of the selected output per display"
-  // was as much about staying current after a toggle as about being
-  // visible at all. renderOutputsList also re-renders the Output Control
-  // matrix itself (folded in there — see its own comment) so both stay
-  // consistent from this one call.
-  renderOutputsList();
+  outputsChanged();
   // Update the detail panel's plain-language hint in place, if it's open
   // on this same output — without rebuilding the checkboxes themselves
   // (that would interrupt whichever control the click is still bubbling
@@ -2792,11 +2978,13 @@ function setRowForOutputs(row, ids, value) {
   if (row.key === 'textOnly') { ids.forEach(id => setOutputTextOnly(id, value)); return; }
   const current = outputLayerMap();
   ids.forEach(id => { current[id] = { ...current[id], [row.key]: value }; });
+  // A switch from Routing or Output Control reaches the screens now, and Not now on a held style keeps it.
+  if (!window.KairoLiveEdit.holding()) ids.forEach(id => rebaseHeldLayer(id, row.key, value));
   settings.outputLayers = current;
   saveSettingsPatch({ outputLayers: current });
   applyOutputLayers();
   if (row.key === 'video' && typeof onVideoLayerChanged === 'function') onVideoLayerChanged();
-  renderOutputsList();
+  outputsChanged();
 }
 
 // A Look applied to ONE display (owner, 2026-10-17: layouts at an individual display level): the layers it
@@ -2851,83 +3039,95 @@ function clearLayoutFromDisplay(o, mode) {
 // Director mode on or off changes what a card offers (the layout picker, the video switch).
 if (typeof onDirectorChange === 'function') onDirectorChange(() => renderOutputControlMatrix());
 
+function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
 function renderOutputControlMatrix() {
   const host = document.getElementById('output-control-matrix');
   if (!host) return;
   const outputs = ocOrderOutputs(allConfiguredOutputs().filter(o => o.type !== 'obs'));
   host.innerHTML = '';
-  if (!outputs.length) { host.innerHTML = '<p class="setting-hint">No outputs yet.</p>'; return; }
+  if (!outputs.length) {
+    host.innerHTML = '<p class="setting-hint">No outputs yet.</p>';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'modal-btn primary oc-empty-add';
+    add.textContent = 'Add a screen';
+    add.addEventListener('click', () => window.KairoShow?.openAddScreen(() => renderOutputsPane(selectedOutputId)));
+    host.appendChild(add);
+    return;
+  }
   const map = outputLayerMap();
   const textOnly = outputTextOnlyMap();
-  const rows = OC_ROWS;
-  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
   // Cards or Routing: the same switches, laid out per output or as lines from each layer to its outputs.
   const routing = ocView() === 'routing';
   host.classList.toggle('is-routing', routing);
-  host.appendChild(ocViewSwitch(mk, renderOutputControlMatrix));
+  document.getElementById('output-control-view')?.replaceChildren(ocViewSwitch(mk, renderOutputControlMatrix));
   if (routing) { host.appendChild(buildOutputRouting(outputs, map, textOnly, mk)); return; }
 
-  outputs.forEach((o) => {
-    const card = mk('div', 'oc-card');
-    card.dataset.outputId = o.id;
-    const head = mk('div', 'oc-card-head');
-    head.appendChild(mk('span', 'oc-card-title', 'Shown on this screen'));
-    head.appendChild(mk('span', 'oc-card-name', o.name));
-    head.appendChild(mk('span', 'oc-card-type', o.monitor ? 'Monitor' : outputTypeLabel(o.type)));
-    // A Look for this display alone: which layers it shows, its theme and its video input. Its theme
-    // takes over from the display's own theme while it is set; None gives the display its own back.
-    // ("Copy from" another output was removed, owner 2026-10-18: a display is set up here, directly.)
-    // The Director's own Looks: the same list, seeded with the starters if Director mode has not made it yet.
-    // Only where it can apply: Director mode is on, and not on a Monitor (it has its own layout).
-    const layouts = isDirectorOn() && !o.monitor ? (window.KairoVideoLooks && window.KairoVideoLooks.load && window.KairoVideoLooks.load()) || [] : [];
-    if (layouts.length) {
-      const pick = document.createElement('select');
-      pick.className = 'setting-input oc-copy';
-      pick.title = 'Use the Look picked in Director mode, give this screen one of its own, or None to keep its own theme.';
-      pick.setAttribute('aria-label', `Look for ${o.name}`);
-      const known = (settings.outputLayouts || {})[o.id];
-      const current = layouts.find(l => l.id === known);
-      pick.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: 'Look: same as Director mode' }));
-      pick.appendChild(Object.assign(document.createElement('option'), { value: '@none', textContent: 'Look: None (its own theme)' }));
-      layouts.forEach(l => pick.appendChild(Object.assign(document.createElement('option'), { value: l.id, textContent: `Look: ${l.name}` })));
-      pick.value = current ? current.id : known === '@none' ? '@none' : '';
-      pick.addEventListener('change', () => {
-        const look = layouts.find(l => l.id === pick.value);
-        if (look) applyLayoutToDisplay(look, o, map, textOnly);
-        else clearLayoutFromDisplay(o, pick.value === '@none' ? 'none' : 'follow');
-        renderOutputControlMatrix();
-      });
-      head.appendChild(pick);
-    }
-    card.appendChild(head);
-
-    const grid = mk('div', 'oc-switches');
-    const shown = [], hidden = [];
-    rows.forEach((row) => {
-      const st = ocChipState(row, o, map, textOnly);
-      if (row.key !== 'textOnly' && !(row.key === 'video' && !isDirectorOn())) (st.on ? shown : hidden).push(row.label);
-      const item = mk('label', 'oc-switch' + (st.disabled ? ' na' : ''));
-      if (st.why) item.title = st.why;
-      const text = mk('span', 'oc-switch-label', row.label);
-      const pill = mk('span', 'output-toggle');
-      const input = document.createElement('input');
-      input.type = 'checkbox'; input.checked = st.on; input.disabled = st.disabled;
-      input.addEventListener('change', () => { setRowForOutputs(row, [o.id], input.checked); renderOutputControlMatrix(); });
-      pill.append(input, mk('span', 'output-toggle-track'));
-      item.append(text, pill);
-      grid.appendChild(item);
-    });
-    card.appendChild(grid);
-
-    const words = ocChipState(rows.find(r => r.key === 'textOnly'), o, map, textOnly).on;
-    const line = shown.length
-      ? `${words ? 'Words only: ' : 'Shows '}${shown.join(', ')}${hidden.length ? `. Hidden: ${hidden.join(', ')}` : ''}.`
-      : 'Shows nothing right now.';
-    card.appendChild(mk('p', 'oc-summary', line));
-    host.appendChild(card);
-  });
+  outputs.forEach(o => host.appendChild(outputSwitchCard(o, map, textOnly)));
   host.appendChild(layerOrderDiagram(mk));
+}
+
+// One output and a switch for each kind of content it can show.
+function outputSwitchCard(o, map, textOnly) {
+  const card = mk('div', 'oc-card');
+  card.dataset.outputId = o.id;
+  const head = mk('div', 'oc-card-head');
+  head.appendChild(mk('span', 'oc-card-name', o.name));
+  head.appendChild(mk('span', 'oc-card-type', outputTypeLabel(o.monitor ? 'monitor' : o.type)));
+  const own = o.monitor ? null : ownStyleTag([o.id], mk);
+  if (own) head.appendChild(own);
+  // A Look for this display alone: which layers it shows, its theme and its video input. Its theme
+  // takes over from the display's own theme while it is set; None gives the display its own back.
+  // ("Copy from" another output was removed, owner 2026-10-18: a display is set up here, directly.)
+  // The Director's own Looks: the same list, seeded with the starters if Director mode has not made it yet.
+  // Only where it can apply: Director mode is on, and not on a Monitor (it has its own layout).
+  const layouts = isDirectorOn() && !o.monitor ? (window.KairoVideoLooks && window.KairoVideoLooks.load && window.KairoVideoLooks.load()) || [] : [];
+  if (layouts.length) {
+    const pick = document.createElement('select');
+    pick.className = 'setting-input oc-copy';
+    pick.title = 'Use the Look picked in Director mode, give this screen one of its own, or None to keep its own theme.';
+    pick.setAttribute('aria-label', `Look for ${o.name}`);
+    const known = (settings.outputLayouts || {})[o.id];
+    const current = layouts.find(l => l.id === known);
+    pick.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: 'Look: same as Director mode' }));
+    pick.appendChild(Object.assign(document.createElement('option'), { value: '@none', textContent: 'Look: None (its own theme)' }));
+    layouts.forEach(l => pick.appendChild(Object.assign(document.createElement('option'), { value: l.id, textContent: `Look: ${l.name}` })));
+    pick.value = current ? current.id : known === '@none' ? '@none' : '';
+    pick.addEventListener('change', () => {
+      const look = layouts.find(l => l.id === pick.value);
+      if (look) applyLayoutToDisplay(look, o, map, textOnly);
+      else clearLayoutFromDisplay(o, pick.value === '@none' ? 'none' : 'follow');
+      outputsChanged();
+    });
+    head.appendChild(pick);
+  }
+  card.appendChild(head);
+
+  const grid = mk('div', 'oc-switches');
+  const shown = [], hidden = [];
+  OC_ROWS.forEach((row) => {
+    const st = ocChipState(row, o, map, textOnly);
+    if (row.key !== 'textOnly' && !(row.key === 'video' && !isDirectorOn())) (st.on ? shown : hidden).push(row.label);
+    const item = mk('label', 'oc-switch' + (st.disabled ? ' na' : ''));
+    if (st.why) item.title = st.why;
+    const text = mk('span', 'oc-switch-label', row.label);
+    const pill = mk('span', 'output-toggle');
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.checked = st.on; input.disabled = st.disabled;
+    input.addEventListener('change', () => { setRowForOutputs(row, [o.id], input.checked); });
+    pill.append(input, mk('span', 'output-toggle-track'));
+    item.append(text, pill);
+    grid.appendChild(item);
+  });
+  card.appendChild(grid);
+
+  const words = ocChipState(OC_ROWS.find(r => r.key === 'textOnly'), o, map, textOnly).on;
+  const line = shown.length
+    ? `${words ? 'Words only: ' : 'Shows '}${shown.join(', ')}${hidden.length ? `. Hidden: ${hidden.join(', ')}` : ''}.`
+    : 'Shows nothing right now.';
+  card.appendChild(mk('p', 'oc-summary', line));
+  return card;
 }
 
 // How the layers stack on every screen, top to bottom: a small fixed diagram, so the order is

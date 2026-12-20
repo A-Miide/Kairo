@@ -1,4 +1,4 @@
-// KAIRO — the Lights workspace: where looks are made (the setup itself is in Settings → Lighting).
+// KAIRO — the Lights workspace: where the lights are set up and looks are made (Settings → Lighting is only the on/off switch).
 //
 // The stage shows the lights where they hang. Pick lights (click, Shift, a dragged box or a group), then a colour
 // and a brightness; a look can hold still, slowly fade to a second colour and back, or pulse to the beat
@@ -22,7 +22,10 @@
 
   let lookFilter = '';
   let controlOpen = null; // which control panel is showing over the workspace: faders, chases, follow, words
+  let choosing = false; // asking what controls the lights (lights_control.js)
   let addOpen = false; // the Add lights panel (scan the network) is showing over the workspace
+  let addStartedEmpty = false; // that panel opened with no lights yet, so it asks to start sending once there are some
+  let midiInputs = []; // the MIDI inputs found: a desk or console among them is what Hand back to desk is for
   let lookId = null;
   let sel = new Set();     // ids of the picked lights
   let altHeld = false;     // Option/Alt is down: dragging a light on the stage moves it
@@ -36,6 +39,7 @@
   let cuePos = 0; // the cue GO will call next
   let cueLast = -1; // the cue called last
   let popAt = null; // the grid square whose menu is open: { col, row }
+  let renaming = null; // what is being named in the left column: { kind: 'look' | 'group' | 'light', id }
 
   const cfg = () => L().config();
   const look = () => cfg().scenes.find(s => s.id === lookId) || null;
@@ -45,8 +49,40 @@
     cfg().fixtures.forEach(f => { const g = groupOf(f); if (!m.has(g)) m.set(g, []); m.get(g).push(f); });
     return [...m.entries()].map(([name, fixtures]) => ({ name, fixtures }));
   };
+  const livePill = () => el('span', 'svc-live-tag', 'Live');   // the app's one live badge (styles.css)
   const uid = (kind) => kind + '-' + Math.random().toString(36).slice(2, 8);
   const save = () => L().save();
+  const segs = () => (typeof segmentList !== 'undefined' ? segmentList : []);
+  // A look called by a part of the service (null: none), kept on the server.
+  function callLook(seg, light) {
+    seg.light = light;
+    return fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light }) })
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+      .catch((err) => { kairoLogFailure('segment-light-save-failed')(err); window.kairoProblem?.('The part’s look wasn’t saved.', 'lights-segment'); });
+  }
+
+  // ── Undo (undo_steps.js): what is made here. Looks going live, Blackout and the master are not steps. ──
+  const LISTS = ['scenes', 'fixtures', 'buttons', 'cueList', 'chases', 'faders', 'swatches'], MAPS = ['sections', 'follow'];
+  const steps = window.KairoUndoSteps.track({
+    read: () => window.KairoUndoSteps.copy(Object.assign(
+      Object.fromEntries(LISTS.map(k => [k, cfg()[k] || []])), Object.fromEntries(MAPS.map(k => [k, cfg()[k] || {}])),
+      { parts: Object.fromEntries(segs().map(x => [x.id, x.light || null])) })),
+    write(next, was) {
+      const differs = (k) => JSON.stringify(next[k]) !== JSON.stringify(was[k]);
+      const changed = LISTS.concat(MAPS).filter(differs);
+      changed.forEach(k => { cfg()[k] = next[k]; });
+      segs().filter(x => next.parts[x.id] !== undefined && next.parts[x.id] !== was.parts[x.id]).forEach(x => callLook(x, next.parts[x.id]));
+      const here = new Set(cfg().fixtures.map(f => f.id));
+      sel = new Set([...sel].filter(id => here.has(id)));
+      if (changed.length) L().save(true);
+    },
+    changed(moved) {
+      if (moved) { renaming = null; popAt = null; if (document.activeElement && overlay && overlay.contains(document.activeElement)) document.activeElement.blur(); }
+      render();
+    },
+  });
+  window.KairoUI.undoKeys(() => !!overlay, steps);
+
   const button = (label, cls, fn, title) => { const b = el('button', cls, label); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); return b; };
 
   // The state in the look of the first of these lights that is in it; off when none is.
@@ -106,13 +142,15 @@
     const list = el('div', 'ls-looks' + (many ? ' scroll' : ''));
     const live = L().status().blackout ? null : L().status().scene;
     cfg().scenes.forEach((s, i) => {
-      const row = button('', 'ls-look' + (s.id === lookId ? ' active' : ''), () => { lookId = s.id; confirmDelete = null; render(); });
+      if (isNaming('look', s.id)) { list.appendChild(nameLine(s.name, 'Look name', (v) => { s.name = v; })); return; }
+      const row = button('', 'ls-look' + (s.id === lookId ? ' active' : ''), () => { lookId = s.id; render(); });
+      onRightClick(row, () => { lookId = s.id; render(); return lookMenu(s); });
       const dots = el('span', 'ls-look-dots');
       groups().forEach(g => { const st = groupState(s, g); const d = el('i'); d.style.background = st.on ? st.color : 'transparent'; d.style.opacity = st.on ? Math.max(0.25, st.level / 100) : 1; if (!st.on) d.classList.add('off'); dots.appendChild(d); });
       row.dataset.name = s.name.toLowerCase();
       if (many && lookFilter.trim() && !row.dataset.name.includes(lookFilter.trim().toLowerCase())) row.hidden = true;
       row.append(el('span', 'ls-look-name', s.name), dots);
-      if (s.id === live) row.appendChild(el('span', 'ls-live', 'Live'));
+      if (s.id === live) row.appendChild(livePill());
       if (i < 9) row.title = `OSC and macros: /kairo/light-${i + 1}`;
       list.appendChild(row);
     });
@@ -127,91 +165,128 @@
     return col;
   }
 
-  // ── Right-click menu: move the picked lights to a group, rename a group, turn them off in this look ──
-  let menuEl = null;
+  // ── Right-click menus: the app's own (service_popovers.js openContextMenu) ──
   const isMac = /Mac/.test(navigator.platform);
-  // On a Mac, Control-click is how a right click is sent: treat it as "add to the picked lights", like Ctrl-click elsewhere.
+  // On a Mac, Control-click is how a right click is sent: on a light it adds to the picked lights, like Ctrl-click elsewhere.
   const ctrlClick = (e) => isMac && e.ctrlKey;
-  function closeMenu() {
-    if (!menuEl) return;
-    menuEl.remove(); menuEl = null;
-    document.removeEventListener('pointerdown', menuOutside, true);
-    document.removeEventListener('keydown', menuKey, true);
+  function onRightClick(node, items, ctrlPick) {
+    node.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (ctrlPick && ctrlClick(e)) { ctrlPick(); return; }
+      openContextMenu(e.clientX, e.clientY, items());
+    });
   }
-  function menuOutside(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
-  function menuKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }
+  // Right click on a light or a group: pick it if it isn't picked yet, then open the menu.
+  function onMenu(node, ids, groupName, ctrlPick) {
+    onRightClick(node, () => {
+      if (!ids.every(i => sel.has(i))) { sel = new Set(ids); render(); }
+      return lightsMenu(groupName);
+    }, ctrlPick || (() => {}));
+  }
+  const isNaming = (kind, id) => !!renaming && renaming.kind === kind && renaming.id === id;
+  function nameIt(kind, id) { renaming = { kind, id }; render(); const i = overlay && overlay.querySelector('.ls-naming input'); if (i) { i.focus(); i.select(); } }
+  // A row of the left column while it is named: Enter or leaving it keeps the name, Escape doesn't.
+  function nameLine(value, label, done) {
+    const line = el('div', 'ts-field ls-naming'), inp = el('input');
+    inp.type = 'text'; inp.value = value; inp.maxLength = 40; inp.setAttribute('aria-label', label);
+    let over = false;
+    const end = (keep) => {
+      if (over) return;
+      over = true; renaming = null;
+      const v = inp.value.trim();
+      inp.blur();
+      if (keep && v && v !== value) { done(v); save(); }
+      render();
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(e.key === 'Enter'); } });
+    inp.addEventListener('blur', () => end(true));
+    line.appendChild(inp);
+    return line;
+  }
   function moveToGroup(name) {
     cfg().fixtures.filter(f => sel.has(f.id)).forEach(f => { f.group = name; });
-    save(); closeMenu(); render();
+    save();
   }
-  // Renaming keeps Follow the screen pointed at the same lights.
+  // Renaming keeps Colours pointed at the same lights.
   function renameGroup(from, to) {
-    to = to.trim();
-    if (!to || to === from) return;
     cfg().fixtures.forEach(f => { if (groupOf(f) === from) f.group = to; });
     const fo = cfg().follow;
-    if (fo && Array.isArray(fo.groups)) fo.groups = [...new Set(fo.groups.map(g => (g === from ? to : g)))];
+    ['groups', 'main', 'second'].forEach(k => { if (fo && Array.isArray(fo[k])) fo[k] = [...new Set(fo[k].map(g => (g === from ? to : g)))]; });
     if (closedGroups.delete(from)) closedGroups.add(to);
-    save(); closeMenu(); render();
   }
-  // A line in the menu that turns into a text field (New group…, Rename group…).
-  function askLine(label, start, done) {
-    const row = el('div', 'ls-menu-ask');
-    const inp = el('input', 'setting-input'); inp.type = 'text'; inp.value = start; inp.placeholder = label; inp.setAttribute('aria-label', label); inp.maxLength = 40;
-    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(inp.value); });
-    row.append(inp, button('OK', 'modal-btn primary', () => done(inp.value)));
-    return row;
-  }
-  function showMenu(x, y, groupName) {
-    closeMenu();
-    const picked = cfg().fixtures.filter(f => sel.has(f.id));
-    if (!picked.length) return;
-    const menu = el('div', 'ls-menu');
-    menu.setAttribute('role', 'menu');
-    const item = (label, fn, mark) => { const b = button('', 'ls-menu-item', fn); b.setAttribute('role', 'menuitem'); b.append(el('span', '', label), el('span', 'ls-menu-mark', mark ? '✓' : '')); return b; };
-    menu.appendChild(el('div', 'ls-menu-head', picked.length === 1 ? picked[0].name : `${picked.length} lights`));
-    menu.appendChild(el('div', 'ls-menu-sec', 'Move to group'));
-    groups().forEach(g => menu.appendChild(item(g.name || 'No group', () => moveToGroup(g.name), picked.every(f => groupOf(f) === g.name))));
-    const fresh = item('New group…', () => { fresh.replaceWith(askLine('Group name', '', (v) => { if (v.trim()) moveToGroup(v.trim()); })); menu.querySelector('input').focus(); });
-    menu.appendChild(fresh);
-    if (groupName) {
-      const ren = item('Rename group…', () => { ren.replaceWith(askLine('Group name', groupName, (v) => renameGroup(groupName, v))); const i = menu.querySelector('input'); i.focus(); i.select(); });
-      menu.appendChild(ren);
+  // The first name of its kind not taken yet: Group 1, Group 2 …
+  const freeName = (word, taken) => { let n = 1; while (taken.includes(`${word} ${n}`)) n++; return `${word} ${n}`; };
+  let copied = null;   // { level, color, color2 } or { off: true }, to paste on other lights
+  function lightsMenu(groupName) {
+    const picked = cfg().fixtures.filter(f => sel.has(f.id)), s = look();
+    const whole = groupName && picked.length && picked.every(f => groupOf(f) === groupName);
+    const menu = [];
+    const names = [];
+    if (picked.length === 1) names.push({ label: 'Rename', onClick: () => nameIt('light', picked[0].id) });
+    if (whole) names.push({ label: `Rename ${groupName}`, onClick: () => nameIt('group', groupName) });
+    names.push({ label: 'Group', submenu: groups().map(g => ({ label: g.name || 'No group', selected: picked.every(f => groupOf(f) === g.name), onClick: () => moveToGroup(g.name) }))
+      .concat(groups().some(g => !g.name) ? [] : [{ label: 'No group', onClick: () => moveToGroup('') }])
+      .concat([{ label: 'New group', onClick: () => { const n = freeName('Group', groups().map(g => g.name)); moveToGroup(n); nameIt('group', n); } }]) });
+    menu.push(names);
+    if (s) {
+      const st = stateOf(s, picked);
+      menu.push([{ label: 'Full', onClick: () => setPicked({ level: 100 }) }, { label: 'Turn off in this look', onClick: () => setPicked({ off: true }) }]);
+      menu.push([{ label: 'Copy colour and level', onClick: () => { copied = st.on ? { level: st.level, color: st.color, color2: st.color2 } : { off: true }; } },
+        { label: 'Paste colour and level', disabled: !copied, onClick: () => setPicked(copied) }]);
     }
-    if (look()) {
-      menu.appendChild(el('div', 'ls-menu-sep'));
-      menu.appendChild(item('Turn off in this look', () => { closeMenu(); setPicked({ off: true }); }));
-    }
-    overlay.appendChild(menu);
-    const r = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - r.width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - r.height - 8))}px`;
-    menuEl = menu;
-    document.addEventListener('pointerdown', menuOutside, true);
-    document.addEventListener('keydown', menuKey, true);
+    const placed = picked.filter(f => f.placed);
+    if (placed.length) menu.push([{ label: 'Take off the stage', onClick: () => { placed.forEach(f => { f.placed = false; }); save(); } }]);
+    return menu;
   }
-  // Right click on a light or a group: pick it if it isn't picked yet, then open the menu. A Mac Control-click adds instead.
-  function onMenu(node, ids, groupName, ctrlPick) {
-    node.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      if (ctrlClick(e)) { if (ctrlPick) ctrlPick(); return; }
-      if (!ids.every(i => sel.has(i))) sel = new Set(ids);
-      render();
-      showMenu(e.clientX, e.clientY, groupName);
-    });
+  const isLive = (id) => !L().status().blackout && L().status().scene === id;
+  // GO: the look goes up (out of a blackout if need be). Taking lights out is Blackout's job alone.
+  async function goLive(id) {
+    if (L().status().blackout) await L().blackout(false);
+    await L().go(id);
+  }
+  function lookMenu(s) {
+    return [
+      [{ label: 'Go live', onClick: () => goLive(s.id) }],
+      [{ label: 'Rename', onClick: () => nameIt('look', s.id) },
+        { label: 'Duplicate', onClick: () => { const c = window.KairoUndoSteps.copy(s); c.id = uid('look'); c.name = `${s.name} copy`.slice(0, 40); cfg().scenes.splice(cfg().scenes.indexOf(s) + 1, 0, c); lookId = c.id; save(); } },
+        { label: 'Add to the cue list', onClick: () => { cueSteps().push({ id: uid('cue'), scene: s.id }); cueTab = 'list'; save(); } }],
+      [{ label: 'Delete', danger: true, onClick: () => removeLook(s.id) }],
+    ];
+  }
+  function stageMenu() {
+    const Setup = window.KairoLightsSetupLogic, all = cfg().fixtures;
+    return [
+      [{ label: 'Select all', disabled: !all.length, onClick: () => { sel = new Set(all.map(f => f.id)); render(); } }, { label: 'Select none', disabled: !sel.size, onClick: () => { sel = new Set(); render(); } }],
+      [{ label: 'View', submenu: Setup.VIEWS.map(v => ({ label: Setup.VIEW_LABEL[v], selected: stageView === v, onClick: () => { stageView = v; render(); } })) },
+        { label: 'Line up the rest', disabled: all.every(f => f.placed), onClick: lineUp }],
+      [{ label: 'Add lights', onClick: openAdd }],
+    ];
+  }
+  function lineUp() {
+    window.KairoLightsSetupLogic.lineUp(cfg()).forEach(p => { const f = cfg().fixtures.find(x => x.id === p.id); if (f) Object.assign(f, { x: p.x, y: p.y, placed: true }); });
+    save();
+  }
+  // A square of the cue buttons: its look and how it acts, or a look to put there.
+  function squareMenu(col, row) {
+    const btns = cfg().buttons, b = btns.find(x => x.col === col && x.row === row);
+    const pick = (id) => { if (b) b.scene = id; else btns.push({ id: uid('btn'), scene: id, col, row, mode: 'toggle' }); save(); };
+    const lk = { label: b ? 'Look' : 'Add a button for', disabled: !cfg().scenes.length, submenu: cfg().scenes.map(s => ({ label: s.name, selected: !!b && b.scene === s.id, onClick: () => pick(s.id) })) };
+    if (!b) return [[lk]];
+    const mode = (k, label) => ({ label, selected: b.mode === k, onClick: () => { b.mode = k; save(); } });
+    return [[lk], [mode('toggle', 'Click to switch on or off'), mode('flash', 'On only while held')], [{ label: 'Remove', danger: true, onClick: () => { cfg().buttons = btns.filter(x => x !== b); popAt = null; save(); } }]];
   }
 
   // What calls a look: the segments that start with it, the song sections that bring it up, and its macro / OSC number.
   function usedBy(s) {
     if (!s) return '';
     const parts = [];
-    const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.light === s.id).map(x => x.name);
-    if (segs.length) parts.push(`${segs.length === 1 ? 'segment' : 'segments'} ${segs.join(', ')}`);
+    const parts$ = segs().filter(x => x.light === s.id).map(x => x.name);
+    if (parts$.length) parts.push(`${parts$.length === 1 ? 'part' : 'parts'} ${parts$.join(', ')}`);
     const secs = Object.entries(cfg().sections || {}).filter(([, id]) => id === s.id).map(([n]) => n);
     if (secs.length) parts.push(`song ${secs.length === 1 ? 'section' : 'sections'} ${secs.join(', ')}`);
     const n = cfg().scenes.indexOf(s) + 1;
     if (n >= 1 && n <= 9) parts.push(`macro and OSC number ${n}`);
-    return parts.length ? `Called by ${parts.join('; ')}.` : 'Nothing calls this look yet. Pick it in a segment, a song section or a slide (right-click → Lights).';
+    return parts.length ? `Called by ${parts.join('; ')}.` : 'Nothing calls this look yet. Pick it in a part, a song section or a slide (right-click → Lights).';
   }
 
   // Your lights, by group. A click picks the group on the stage; the dot shows what the open look gives it.
@@ -234,9 +309,10 @@
       const chev = button(shut ? '▸' : '▾', 'ls-chev', () => { if (shut) closedGroups.delete(g.name); else closedGroups.add(g.name); render(); }, shut ? 'Show the lights in this group' : 'Hide the lights in this group');
       chev.setAttribute('aria-expanded', shut ? 'false' : 'true');
       const line = el('div', 'ls-light-line');
-      line.append(chev, row);
+      line.append(chev, g.name && isNaming('group', g.name) ? nameLine(g.name, 'Group name', (v) => renameGroup(g.name, v)) : row);
       box.appendChild(line);
       if (!shut) g.fixtures.forEach(f => {
+        if (isNaming('light', f.id)) { box.appendChild(nameLine(f.name, 'Light name', (v) => { f.name = v; })); return; }
         const on = sel.has(f.id);
         const fs = s ? fxState(s, f) : { on: false };
         const r = button('', 'ls-light-fx' + (on ? ' picked' : ''), (e) => {
@@ -256,19 +332,24 @@
   }
 
   // Controls: the ways to run the lights beyond looks and cues. Each row opens its own panel.
+  // [id, name, why, count, what a click does instead of opening a panel here, whether to list it]
+  const openMidiSettings = () => showSettingsPane('midi');
+  const openChoice = () => { controlOpen = null; choosing = true; render(); };
   const CONTROLS = [
-    ['faders', 'MIDI faders', 'Move a slider on your controller to set a look or a light.', () => (cfg().faders || []).length],
+    ['midi', 'MIDI faders', 'Faders are learned in Settings → MIDI.', () => 'Settings', openMidiSettings, () => window.KairoLightsSetupLogic.midiSetUp(settings, cfg())],
     ['chases', 'Chases', 'Go through looks one after another.', () => (cfg().chases || []).length],
-    ['follow', 'Follow the screen', 'Lights take the colour of the slide on screen.', () => ((cfg().follow || {}).groups || []).length],
+    ['follow', 'Colours', 'Lights take the mood’s colours, or the slide’s.', () => window.KairoLightsSetupLogic.groupsInColor(cfg())],
+    ['hand', 'Edit by hand', 'Each light’s universe and first channel, for someone who knows them.', () => cfg().fixtures.length],
+    ['desk', 'Desk or program', 'For a church whose lighting desk or lighting program has to stay in charge.', () => '', openChoice],
   ];
   function controlsList() {
     const box = el('div', 'ls-lights');
     const head = el('div', 'ls-head ls-sub');
     head.appendChild(el('div', 'ls-title', 'Controls'));
     box.appendChild(head);
-    CONTROLS.forEach(([id, name, why, count]) => {
+    CONTROLS.filter(c => !c[5] || c[5]()).forEach(([id, name, why, count, act]) => {
       const n = count();
-      const row = button('', 'ls-light-group', () => { controlOpen = id; addOpen = false; render(); }, why);
+      const row = button('', 'ls-light-group', act || (() => { controlOpen = id; addOpen = false; render(); }), why);
       row.append(el('span', 'ls-light-name', name), el('span', 'ls-light-count', n ? String(n) : ''));
       box.appendChild(row);
     });
@@ -282,8 +363,8 @@
     wrap.addEventListener('click', (e) => { if (e.target === wrap) { controlOpen = null; render(); } });
     const card = el('div', 'ls-modal-card');
     const foot = el('div', 'ls-modal-foot');
-    foot.appendChild(button('Done', 'modal-btn secondary', () => { controlOpen = null; render(); }));
-    card.append(el('div', 'ls-title', name), window.KairoLightsSetup.controlView(controlOpen, render), foot);
+    foot.appendChild(button('Done', 'modal-btn primary', () => { controlOpen = null; render(); }));
+    card.append(el('div', 'ls-title', name), controlOpen === 'hand' ? L().handView(render) : window.KairoLightsSetup.controlView(controlOpen, render), foot);
     wrap.appendChild(card);
     return wrap;
   }
@@ -348,17 +429,18 @@
           cell.addEventListener('click', (e) => { if (e.detail === 0) press(b, true); });
         }
       } else {
-        cell = el('button', 'ls-cue-btn empty', gridEdit ? '+' : '');
+        cell = el('button', 'ls-cue-btn empty' + (gridEdit ? ' can' : ''), gridEdit ? '+' : '');
         cell.type = 'button';
-        cell.disabled = !gridEdit;
+        cell.tabIndex = gridEdit ? 0 : -1;
         cell.setAttribute('aria-label', 'Empty square');
         if (gridEdit) cell.addEventListener('click', () => { popAt = { col, row }; render(); });
       }
+      onRightClick(cell, () => squareMenu(col, row));
       grid.appendChild(cell);
     }
     box.appendChild(grid);
     if (gridEdit && popAt) box.appendChild(buttonMenu());
-    if (!gridEdit && !btns.length) box.appendChild(el('p', 'setting-hint', 'No buttons yet. Edit buttons, then pick a square.'));
+    if (!gridEdit && !btns.length) box.appendChild(el('p', 'setting-hint', 'No buttons yet. Right-click a square to add one.'));
     return box;
   }
   const BUTTON_GRID_ROWS = 6;
@@ -370,27 +452,14 @@
     const cur = at >= 0 ? btns[at] : null;
     const menu = el('div', 'ls-bmenu');
     menu.appendChild(el('div', 'ls-title', cur ? 'This button' : 'New button'));
-    const sel = el('select', 'setting-input');
-    sel.setAttribute('aria-label', 'Look this button calls');
-    if (!cur) sel.appendChild(new Option('Choose a look…', ''));
-    cfg().scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
-    sel.value = cur ? cur.scene : '';
-    sel.addEventListener('change', () => {
-      if (!sel.value) return;
-      if (cur) cur.scene = sel.value;
-      else btns.push({ id: uid('btn'), scene: sel.value, col: popAt.col, row: popAt.row, mode: 'toggle' });
-      save(); render();
-    });
-    menu.appendChild(sel);
+    menu.appendChild(prop('Look', makeSelect([...(cur ? [] : [{ label: 'Choose a look', value: '' }]), ...cfg().scenes.map(s => ({ label: s.name, value: s.id }))], cur ? cur.scene : '', (id) => {
+      if (!id) return;
+      if (cur) cur.scene = id;
+      else btns.push({ id: uid('btn'), scene: id, col: popAt.col, row: popAt.row, mode: 'toggle' });
+      save();
+    })));
     if (cur) {
-      const seg = el('div', 'ls-seg');
-      seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'How the button acts');
-      [['toggle', 'Toggle'], ['flash', 'Flash']].forEach(([k, label]) => {
-        const b = button(label, 'ls-seg-btn' + (cur.mode === k ? ' on' : ''), () => { cur.mode = k; save(); render(); });
-        b.setAttribute('aria-pressed', cur.mode === k ? 'true' : 'false');
-        seg.appendChild(b);
-      });
-      menu.append(seg, el('p', 'setting-hint', 'Toggle: click to switch on or off. Flash: on only while held.'));
+      menu.appendChild(prop('Acts', makeSelect([{ label: 'Click to switch on or off', value: 'toggle' }, { label: 'On only while held', value: 'flash' }], cur.mode, (k) => { cur.mode = k; save(); })));
       menu.appendChild(button('Remove button', 'modal-btn secondary', () => { btns.splice(at, 1); popAt = null; save(); render(); }));
     } else if (!cfg().scenes.length) menu.appendChild(el('p', 'setting-hint', 'Make a look first.'));
     menu.appendChild(button('Close', 'modal-btn secondary', () => { popAt = null; render(); }));
@@ -405,67 +474,55 @@
     box.appendChild(head);
     box.appendChild(el('div', 'ls-title ls-sub', 'Song sections'));
     const secs = el('div', 'ls-sections');
-    L().sectionNames().forEach(name => {
-      const sel = el('select', 'setting-input');
-      sel.setAttribute('aria-label', `Look for ${name}`);
-      sel.appendChild(new Option('No change', ''));
-      cfg().scenes.forEach(s => sel.appendChild(new Option(s.name, s.id)));
-      sel.value = (cfg().sections || {})[name] || '';
-      sel.addEventListener('change', () => {
-        const m = Object.assign({}, cfg().sections);
-        if (sel.value) m[name] = sel.value; else delete m[name];
-        cfg().sections = m;
-        save();
-      });
-      const r = el('label', 'ls-section');
-      r.append(el('span', '', name), sel);
-      secs.appendChild(r);
-    });
+    const looksFor = (now, set) => makeSelect([{ label: 'No change', value: '' }, ...cfg().scenes.map(x => ({ label: x.name, value: x.id }))], cfg().scenes.some(x => x.id === now) ? now : '', set);
+    L().sectionNames().forEach(name => secs.appendChild(prop(name, looksFor((cfg().sections || {})[name], (id) => {
+      const m = Object.assign({}, cfg().sections);
+      if (id) m[name] = id; else delete m[name];
+      cfg().sections = m;
+      save();
+    }))));
     secs.title = 'A slide or an item can still call its own look (right-click → Lights)';
     box.appendChild(secs);
 
     // Order of service: a look for each segment, called as it starts (the server does it, so Auto-Start and
     // Next call it too). Kept on the segment; the order-of-service editor shows the same choice.
-    const segs = (typeof segmentList !== 'undefined' ? segmentList : []).filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
-    if (segs.length) {
+    // A PC that runs the lights for another one shows that PC's, to look at: this PC's own never starts.
+    const remote = L().status().remote;
+    if (remote && remote.plan) {
+      box.appendChild(el('div', 'ls-title ls-sub', `Order of service on ${remote.runsFor}`));
+      const list = el('div', 'ls-sections');
+      remote.plan.forEach(p => {
+        const side = el('span', 'ls-plan-look', p.look || 'No change');
+        if (p.status === 'live') side.prepend(livePill());
+        list.appendChild(prop(p.name, side));
+      });
+      box.appendChild(list);
+      return box;
+    }
+    const parts = segs().filter(x => x.included !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+    if (parts.length) {
       box.appendChild(el('div', 'ls-title ls-sub', 'Order of service'));
       const list = el('div', 'ls-sections');
-      segs.forEach(seg => {
-        const sel = el('select', 'setting-input');
-        sel.setAttribute('aria-label', `Look when ${seg.name} starts`);
-        sel.appendChild(new Option('No change', ''));
-        cfg().scenes.forEach(x => sel.appendChild(new Option(x.name, x.id)));
-        sel.value = cfg().scenes.some(x => x.id === seg.light) ? seg.light : '';
-        sel.addEventListener('change', async () => {
-          seg.light = sel.value || null;
-          try {
-            const r = await fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light: seg.light }) });
-            if (!r.ok) throw new Error(String(r.status));
-          } catch (err) { kairoLogFailure('segment-light-save-failed')(err); window.kairoProblem?.('The segment’s look wasn’t saved.', 'lights-segment'); }
-        });
-        const r = el('label', 'ls-section');
-        const name = el('span', 'ls-seg-name', seg.name);
-        name.title = seg.name;
-        r.append(name, sel);
-        list.appendChild(r);
-      });
+      parts.forEach(seg => list.appendChild(prop(seg.name, looksFor(seg.light, (id) => { callLook(seg, id || null); steps.touched(); }))));
       box.appendChild(list);
     }
     return box;
   }
 
-  function tabSwitch() {
-    const seg = el('div', 'ls-seg');
-    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Cue buttons, cue list or triggers');
-    [['buttons', 'Cue buttons'], ['list', 'Cue list'], ['triggers', 'Triggers']].forEach(([k, label]) => {
-      const b = button(label, 'ls-seg-btn' + (cueTab === k ? ' on' : ''), () => { cueTab = k; popAt = null; render(); });
-      b.setAttribute('aria-pressed', cueTab === k ? 'true' : 'false');
+  // The app's round switch, one chosen.
+  function tabs(label, list, now, pick) {
+    const seg = el('div', 'ss-tabs');
+    seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', label);
+    list.forEach(([k, name, hint]) => {
+      const b = button(name, 'ss-tab' + (now === k ? ' on' : ''), () => pick(k), hint);
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(now === k));
       seg.appendChild(b);
     });
     return seg;
   }
+  const tabSwitch = () => tabs('Cue buttons, cue list or triggers', [['buttons', 'Cue buttons'], ['list', 'Cue list'], ['triggers', 'Triggers']], cueTab, (k) => { cueTab = k; popAt = null; render(); });
 
-  // The cue list: looks in the order GO calls them. The row marked Next is the one GO calls.
+  // The cue list: looks in the order Next look calls them. The row marked Next is the one it calls.
   async function callCue(i) {
     const c = (cfg().cueList || [])[i];
     if (!c) return;
@@ -487,39 +544,41 @@
       save(); render();
     }, 'Add the open look to the end of the list'));
     box.appendChild(head);
-    const steps = cueSteps();
-    if (cuePos > steps.length) cuePos = 0;
+    const cues = cueSteps();
+    if (cuePos > cues.length) cuePos = 0;
     const live = L().status();
     const ctl = el('div', 'ls-cue-ctl');
-    const go = button('GO', 'modal-btn primary', () => callCue(cuePos >= steps.length ? 0 : cuePos), 'Call the Next cue');
-    go.disabled = !steps.length;
+    const go = button('Next look', 'modal-btn primary', () => callCue(cuePos >= cues.length ? 0 : cuePos), 'Call the cue marked Next');
+    go.disabled = !cues.length;
     const back = button('Back', 'modal-btn secondary', () => callCue(Math.max(0, cueLast - 1)), 'Call the cue before the last one');
     back.disabled = cueLast <= 0;
-    const rel = button('Release', 'modal-btn secondary', async () => { await L().blackout(true); }, 'Turn the lights off; the list keeps its place');
-    rel.disabled = !steps.length;
-    ctl.append(go, back, rel);
+    ctl.append(go, back);
     box.appendChild(ctl);
-    if (!steps.length) { box.appendChild(el('p', 'setting-hint', 'No cues yet. Open a look, then choose + Cue to add it. GO calls them in order.')); return box; }
+    if (!cues.length) { box.appendChild(el('p', 'setting-hint', 'No cues yet. Open a look, then choose + Cue to add it. Next look calls them in order.')); return box; }
     const list = el('div', 'ls-cuelist');
-    steps.forEach((c, i) => {
+    cues.forEach((c, i) => {
       const sc = cfg().scenes.find(s => s.id === c.scene);
       const isLive = !live.blackout && i === cueLast && live.scene === c.scene;
       const row = el('div', 'ls-cuerow' + (isLive ? ' live' : '') + (i === cuePos ? ' next' : ''));
       const num = button(String(i + 1), 'ls-cuenum', () => { cuePos = i; render(); }, 'Make this the Next cue');
       const name = el('span', 'ls-cuename', sc ? sc.name : 'Missing look');
-      const fade = el('input', 'setting-input ls-cuefade'); fade.type = 'number'; fade.min = '0'; fade.max = '60'; fade.step = '0.5';
-      fade.placeholder = sc ? String(sc.fade) : '';
-      fade.value = c.fade != null ? c.fade : '';
-      fade.title = 'Fade in, seconds (empty: the look’s own)';
-      fade.setAttribute('aria-label', `Fade in for cue ${i + 1}, seconds`);
-      fade.addEventListener('change', () => { c.fade = fade.value === '' ? undefined : Math.max(0, Math.min(60, Number(fade.value) || 0)); if (c.fade === undefined) delete c.fade; save(); });
-      const up = button('↑', 'ls-icon-mini', () => { if (i > 0) { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; save(); render(); } }, 'Move up');
-      const dn = button('↓', 'ls-icon-mini', () => { if (i < steps.length - 1) { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; save(); render(); } }, 'Move down');
-      const del = button('×', 'ls-icon-mini', () => { steps.splice(i, 1); if (cuePos > i) cuePos--; if (cueLast >= i) cueLast--; save(); render(); }, 'Remove this cue');
-      up.disabled = i === 0; dn.disabled = i === steps.length - 1;
+      const fade = numBox('', c.fade != null ? c.fade : sc ? sc.fade : 0, { min: 0, max: 60, step: 0.5, unit: 's', title: 'Fade in, seconds', onChange: (v) => { c.fade = Math.max(0, Math.min(60, v)); save(); } });
+      fade.classList.add('ls-cuefade');
+      fade.querySelector('input').setAttribute('aria-label', `Fade in for cue ${i + 1}, seconds`);
+      const up = button('↑', 'ls-icon-mini', () => { if (i > 0) { [cues[i - 1], cues[i]] = [cues[i], cues[i - 1]]; save(); render(); } }, 'Move up');
+      const dn = button('↓', 'ls-icon-mini', () => { if (i < cues.length - 1) { [cues[i + 1], cues[i]] = [cues[i], cues[i + 1]]; save(); render(); } }, 'Move down');
+      const del = button('×', 'ls-icon-mini', (e) => confirmDeletePopover(e.currentTarget, `Remove cue ${i + 1}, ${sc ? sc.name : 'a missing look'}?`, () => { cues.splice(i, 1); if (cuePos > i) cuePos--; if (cueLast >= i) cueLast--; save(); render(); }), 'Remove this cue');
+      up.disabled = i === 0; dn.disabled = i === cues.length - 1;
       row.append(num, name);
+      if (isLive) row.appendChild(livePill());
       if (i === cuePos) row.appendChild(el('span', 'ls-cuetag', 'Next'));
-      row.append(fade, el('span', 'ls-cuesec', 's'), up, dn, del);
+      row.append(fade, up, dn, del);
+      onRightClick(row, () => [
+        [{ label: 'Call now', onClick: () => callCue(i) }, { label: 'Make it next', onClick: () => { cuePos = i; render(); } }],
+        [{ label: 'Look', submenu: cfg().scenes.map(x => ({ label: x.name, selected: x.id === c.scene, onClick: () => { c.scene = x.id; save(); } })) }, { label: 'Fade as the look’s', disabled: c.fade == null, onClick: () => { delete c.fade; save(); } }],
+        [{ label: 'Move up', disabled: i === 0, onClick: () => up.click() }, { label: 'Move down', disabled: i === cues.length - 1, onClick: () => dn.click() }],
+        [{ label: 'Remove', danger: true, onClick: () => del.click() }],
+      ]);
       list.appendChild(row);
     });
     box.appendChild(list);
@@ -530,18 +589,27 @@
   // where it hangs, lit as the open look has it. Click picks one, Shift adds, a dragged box picks several.
   // Holding Option (Alt) turns dragging on: a picked light and the others picked with it move together. Lights not yet
   // placed wait in the tray under the stage.
+  // Above the stage, as in Screens: undo on the left, the view in the middle, what is on the lights on the right.
   // Top, Front, Side and All: the same lights from each direction. Front and Side are where a light's height is set.
-  function viewBar() {
-    const L2 = window.KairoLightsSetupLogic;
-    const seg = el('div', 'ls-seg ls-views');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', 'Stage view');
-    L2.VIEWS.forEach(v => {
-      const b = button(L2.VIEW_LABEL[v], 'ls-seg-btn' + (stageView === v ? ' on' : ''), () => { stageView = v; render(); }, v === 'all' ? 'All three views together; for picking, not moving' : v === 'top' ? 'Seen from above' : v === 'front' ? 'Seen from the audience: left, right and height' : 'Seen from the side: back, front and height');
-      b.setAttribute('aria-pressed', stageView === v ? 'true' : 'false');
-      seg.appendChild(b);
-    });
-    return seg;
+  const VIEW_HINT = { top: 'Seen from above', front: 'Seen from the seats', side: 'Seen from the side', all: 'All three together; for picking, not moving' };
+  function dock() {
+    const V = window.KairoLightsSetupLogic, st = L().status(), up = cfg().scenes.find(x => x.id === st.scene);
+    const bar = el('div', 'ss-bar');
+    const right = el('div', 'ss-bar-right');
+    const away = !!(st.remote || {}).runsOn;   // another linked PC runs the lights: sending is that PC's to switch
+    const sending = cfg().enabled || away, live = sending && !st.blackout && up;
+    if (V.showHandBack(cfg(), midiInputs, away)) right.appendChild(button('Hand back to desk', 'modal-btn secondary', () => L().handBack(), 'Kairo stops sending, so the lighting desk has the lights'));
+    const state = el('span', 'ss-dim', !sending ? 'Not sending — ' : st.blackout ? 'Blackout' : up ? up.name : 'Nothing live');
+    if (!sending) state.appendChild(button('Turn on', 'bi-link', () => { cfg().enabled = true; L().save(true); }, 'Send to the lights'));
+    right.appendChild(state);
+    if (live) right.appendChild(livePill());
+    if (!away) {
+      const send = window.KairoUI.toggle(!!cfg().enabled, 'Send to the lights', (on) => { cfg().enabled = on; L().save(true); });
+      send.title = 'Send to the lights';
+      right.appendChild(send);
+    }
+    bar.append(window.KairoUI.undoButtons(steps), tabs('Stage view', V.VIEWS.map(v => [v, V.VIEW_LABEL[v], VIEW_HINT[v]]), stageView, (v) => { stageView = v; render(); }), right);
+    return bar;
   }
   function stage(s) {
     const fx = cfg().fixtures;
@@ -566,21 +634,33 @@
     const where = (f) => Setup.project(stageView, f);
     const additive = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
 
+    // The look that is up shows the colour really going out, when a mood or the slide sets it.
+    const showing = (f) => {
+      const st = Object.assign({}, s ? fxState(s, f) : { on: false });
+      const taken = s && L().status().scene === s.id && Setup.takenColor(cfg(), f, L().status());
+      if (taken) { st.color = taken; st.color2 = null; }
+      return st;
+    };
+    const paintDot = (dot, st) => {
+      if (st.on) { dot.style.background = s.effect?.kind === 'drift' && st.color2 ? `linear-gradient(135deg, ${st.color}, ${st.color2})` : st.color; dot.style.opacity = Math.max(0.2, st.level / 100); dot.style.boxShadow = `0 0 14px ${st.color}`; }
+    };
+    const dots = [];
+    repaintColors = () => dots.forEach(([f, dot]) => paintDot(dot, showing(f)));
     fx.filter(f => f.placed).sort((a, b) => where(a).depth - where(b).depth).forEach(f => {
-      const st = s ? fxState(s, f) : { on: false };
+      const st = showing(f);
       const spot = button('', 'ls-fx' + (sel.has(f.id) ? ' sel' : '') + (st.on ? '' : ' off'), () => {}, `${f.name}  ·  ${f.universe}/${f.address}`);
       const at0 = where(f);
       spot.style.left = `${at0.u * 100}%`;
       spot.style.top = `${at0.v * 100}%`;
       const dot = el('span', 'ls-fx-dot');
-      if (st.on) { dot.style.background = s.effect?.kind === 'drift' && st.color2 ? `linear-gradient(135deg, ${st.color}, ${st.color2})` : st.color; dot.style.opacity = Math.max(0.2, st.level / 100); dot.style.boxShadow = `0 0 14px ${st.color}`; }
+      paintDot(dot, st);
+      dots.push([f, dot]);
       spot.append(dot, el('span', 'ls-fx-name', f.name));
       spot.setAttribute('aria-pressed', sel.has(f.id) ? 'true' : 'false');
       onMenu(spot, [f.id], groupOf(f), null);
       spot.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault(); e.stopPropagation();
-        closeMenu();
         const add = additive(e);
         const start = { x: e.clientX, y: e.clientY };
         const arr = arranging();
@@ -624,7 +704,7 @@
     });
 
     // A box dragged over empty stage picks every light it touches.
-    box.addEventListener('contextmenu', (e) => e.preventDefault());
+    onRightClick(box, stageMenu);
     box.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.ls-fx')) return;
       const r = rect();
@@ -667,7 +747,7 @@
       requestAnimationFrame(() => overlay && overlay.querySelector('.ls-stage')?.focus());
     });
 
-    wrap.append(viewBar(), box);
+    wrap.append(box);
     box.appendChild(el('span', 'ls-hint', Setup.canMoveIn(stageView) ? 'Hold Option (Alt) and drag to move lights' : 'Choose Top, Front or Side to move lights'));
 
     const waiting = fx.filter(f => !f.placed);
@@ -701,9 +781,10 @@
           document.addEventListener('pointerup', end);
           document.addEventListener('pointercancel', end);
         });
+        onMenu(chip, [f.id], groupOf(f));
         tray.appendChild(chip);
       });
-      tray.appendChild(button('Line them up', 'modal-btn secondary', () => { Setup.lineUp(cfg()).forEach(p => { const f = fx.find(x => x.id === p.id); if (f) Object.assign(f, { x: p.x, y: p.y, placed: true }); }); save(); render(); }, 'Put them in a row near the back of the stage'));
+      tray.appendChild(button('Line them up', 'modal-btn secondary', lineUp, 'Put them in a row near the back of the stage'));
       wrap.appendChild(tray);
     }
     return wrap;
@@ -782,40 +863,46 @@
     return wrap;
   }
 
-  function controls(s) {
-    const box = el('div', 'ls-controls');
+  // The right panel, drawn with the inspector's own pieces (theme_studio_fields.js), as in Screens and Theme Studio. The
+  // colour wheel and quick colours are the Lights' own.
+  let folded = false;
+  function properties(s) {
+    if (!folded) { folded = true; closedSections.add('lights/Lighting program'); }   // rarely needed: starts folded
+    const box = el('div', 'ls-props ss-props');
     const sf = cfg().fixtures.filter(f => sel.has(f.id));
-    // Effect first: Slow fade needs a second colour, so it is chosen before the colours.
+    const names = [...new Set(sf.map(groupOf))];
+    const whole = names.length === 1 && sf.length === cfg().fixtures.filter(f => groupOf(f) === names[0]).length;
+    box.append(kindHeader('light', !sf.length ? 'No lights picked' : sf.length === 1 ? sf[0].name : whole ? groupLabel(names[0]) : `${sf.length} lights`), lightSection(s, sf), lookSection(s), programSection(s));
+    return box;
+  }
+  function lookSection(s) {
+    const name = el('input'); name.type = 'text'; name.value = s.name; name.maxLength = 40; name.setAttribute('aria-label', 'Look name');
+    name.addEventListener('input', () => { s.name = name.value.trim() || s.name; save(); const row = overlay?.querySelector('.ls-look.active .ls-look-name'); if (row) row.textContent = s.name; });
     const eff = s.effect || { kind: 'still', period: 8 };
-    const seg = el('div', 'ls-seg');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', 'Effect');
-    EFFECTS.forEach(([k, label]) => {
-      const b = button(label, 'ls-seg-btn' + (eff.kind === k ? ' on' : ''), () => { s.effect = Object.assign({ period: 8 }, s.effect, { kind: k }); save(); render(); });
-      b.setAttribute('aria-pressed', eff.kind === k ? 'true' : 'false');
-      seg.appendChild(b);
-    });
-    const effRow = el('div', 'ls-row');
-    effRow.append(el('span', 'ls-label', 'Effect'), seg);
-    box.appendChild(effRow);
-    if (eff.kind !== 'still') {
-      const sp = el('div', 'ls-row');
-      const r = el('input'); r.type = 'range'; r.min = '0.5'; r.max = '30'; r.step = '0.5'; r.value = eff.period;
-      r.setAttribute('aria-label', 'Speed in seconds');
-      const v = el('span', 'ls-pct', `${eff.period}s`);
-      r.addEventListener('input', () => { v.textContent = `${r.value}s`; });
-      r.addEventListener('change', () => { s.effect = Object.assign({}, eff, { period: Number(r.value) }); save(); });
-      sp.append(el('span', 'ls-label', eff.kind === 'pulse' ? 'Beat' : 'Speed'), r, v);
-      box.appendChild(sp);
-      if (eff.kind === 'pulse') sp.title = 'Follows MIDI clock when your tracks send it; otherwise one pulse every this many seconds';
-    }
+    const kind = makeSelect(EFFECTS.map(([value, label]) => ({ label, value })), eff.kind, (k) => { s.effect = Object.assign({ period: 8 }, s.effect, { kind: k }); save(); });
+    const rows = [prop('Name', name), prop('Effect', kind)];
+    const times = [numBox('Fade in', s.fade, { min: 0, max: 60, step: 0.5, unit: 's', onChange: (v) => { s.fade = v; save(); } })];
+    if (eff.kind !== 'still') times.push(numBox(eff.kind === 'pulse' ? 'Beat' : 'Speed', eff.period, { min: 0.5, max: 30, step: 0.5, unit: 's',
+      title: eff.kind === 'pulse' ? 'Follows MIDI clock when your tracks send it; otherwise one pulse every this many seconds' : '', onChange: (v) => { s.effect = Object.assign({}, eff, { period: v }); save(); } }));
+    rows.push(fieldRow(times, { cols: 2 }));
+    rows.push(button('Delete look', 'ts-field-btn', (e) => confirmDeletePopover(e.currentTarget, `Delete “${s.name}”?`, () => removeLook(s.id))));
+    return section('lights', 'Look', ...rows);
+  }
+  // Optional: a cue in a lighting program that takes OSC, fired with the look.
+  function programSection(s) {
+    const cue = Object.assign({ page: '', name: '' }, s.cue);
+    const set = () => { s.cue = cue.page.trim() && cue.name.trim() ? { page: cue.page.trim(), name: cue.name.trim() } : null; save(); };
+    const field = (key, label) => { const i = el('input'); i.type = 'text'; i.value = cue[key]; i.maxLength = 64; i.setAttribute('aria-label', `Lighting program ${label.toLowerCase()}`); i.addEventListener('input', () => { cue[key] = i.value; set(); }); return prop(label, i); };
+    const sec = section('lights', 'Lighting program', field('page', 'Page'), field('name', 'Cue'));
+    sec.title = 'Optional: this look also starts a cue in another lighting program';
+    return sec;
+  }
+  function lightSection(s, sf) {
+    const box = el('div', 'ls-controls');
     if (!sf.length) {
-      box.appendChild(el('p', 'setting-hint', 'Pick lights on the stage. Right-click for groups.'));
+      box.appendChild(el('p', 'setting-hint', 'Pick lights on the stage.'));
     } else {
       const st = fxState(s, sf[0]);
-      const names = [...new Set(sf.map(groupOf))];
-      const whole = names.length === 1 && sf.length === cfg().fixtures.filter(f => groupOf(f) === names[0]).length;
-      box.appendChild(el('div', 'ls-title', sf.length === 1 ? sf[0].name : whole ? groupLabel(names[0]) : `${sf.length} lights`));
       const pad = el('div', 'ls-pad');
       // Dimmer: a tall fader with Off and Full under it.
       const dim = el('div', 'ls-dimmer');
@@ -862,21 +949,7 @@
         box.appendChild(swatchRow(st.color2, c => setPicked({ color2: c }), 'Fades to'));
       }
     }
-
-    // Optional program cue, under its own heading.
-    box.appendChild(el('div', 'ls-title ls-props-head', 'Look'));
-    // Optional: a cue in a lighting program that takes OSC, fired with the look (Settings → Lighting → Lighting program).
-    const cue = Object.assign({ page: '', name: '' }, s.cue);
-    const set = () => { s.cue = cue.page.trim() && cue.name.trim() ? { page: cue.page.trim(), name: cue.name.trim() } : null; save(); };
-    const cueRow = el('div', 'ls-row ls-gap');
-    const page = el('input', 'setting-input ls-cue'); page.value = cue.page; page.placeholder = 'Page'; page.maxLength = 64; page.setAttribute('aria-label', 'Lighting program page');
-    const name = el('input', 'setting-input ls-cue'); name.value = cue.name; name.placeholder = 'Cue'; name.maxLength = 64; name.setAttribute('aria-label', 'Lighting program cue');
-    page.addEventListener('input', () => { cue.page = page.value; set(); });
-    name.addEventListener('input', () => { cue.name = name.value; set(); });
-    cueRow.append(el('span', 'ls-label', 'Program cue'), page, name);
-    cueRow.title = 'Optional: also fires this cue in your lighting program';
-    box.appendChild(cueRow);
-    return box;
+    return section('lights', 'Colour and level', box);
   }
 
   // The live dock under the stage: the look GO puts up, Blackout, GO, Master.
@@ -884,27 +957,18 @@
     const st = L().status();
     const bar = el('div', 'ls-livebar');
     const sel = look();
-    const isLive = !!sel && !st.blackout && st.scene === sel.id;
-    // GO puts the look up; while it is up the same button turns it off (Blackout under the hood).
-    const go = button(isLive ? 'OFF' : 'GO', 'ls-go' + (isLive ? ' on' : ''), async () => {
-      if (!sel) return;
-      if (isLive) { await L().blackout(true); return; }
-      if (st.blackout) await L().blackout(false);
-      L().go(sel.id);
-    }, !sel ? 'Make a look first' : isLive ? `Turn “${sel.name}” off` : `Put “${sel.name}” on the lights`);
+    const go = button('GO', 'ls-go', () => { if (sel) goLive(sel.id); }, !sel ? 'Make a look first' : `Put “${sel.name}” on the lights`);
     go.disabled = !sel;
     // The look GO will put up: pick it here (it is also the one open for editing).
-    const pick = el('label', 'ls-pick');
-    const dd = el('select', 'setting-input');
+    const pick = el('label', 'ts-field ts-labeled-field ls-pick');
+    const dd = makeSelect(cfg().scenes.length ? cfg().scenes.map(x => ({ label: x.name + (isLive(x.id) ? '  ·  live' : ''), value: x.id })) : [{ label: 'No look yet', value: '' }], sel ? sel.id : '', (id) => { lookId = id; render(); });
     dd.setAttribute('aria-label', 'Look');
-    cfg().scenes.forEach(s => { const o = new Option(s.name + (!st.blackout && st.scene === s.id ? '  ·  live' : ''), s.id); dd.appendChild(o); });
-    if (!cfg().scenes.length) dd.appendChild(new Option('No look yet', ''));
-    dd.value = sel ? sel.id : '';
     dd.disabled = !cfg().scenes.length;
-    dd.addEventListener('change', () => { lookId = dd.value; render(); });
-    dd.title = 'The look GO puts on the lights';
+    pick.title = 'The look GO puts on the lights';
     pick.append(dd);
-    const dark = button(st.blackout ? 'Lights back on' : 'Blackout', 'modal-btn ' + (st.blackout ? 'primary' : 'secondary'), () => L().blackout(!st.blackout));
+    // The one way to put the lights out. It keeps its name and place; while it is on it is filled, and pressing it again brings the lights back.
+    const dark = button('Blackout', 'modal-btn ls-blackout' + (st.blackout ? ' on' : ''), () => L().blackout(!st.blackout), st.blackout ? 'Blackout is on. Press to bring the lights back' : 'Put every light out');
+    dark.setAttribute('aria-pressed', String(!!st.blackout));
     const range = el('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.value = st.master ?? 100;
     range.className = 'ls-master';
     range.setAttribute('aria-label', 'Master level');
@@ -920,48 +984,32 @@
     return bar;
   }
 
-  let confirmDelete = null;   // the look whose Delete was pressed once
-  // Order-of-service segments that called a deleted look call nothing now (they are kept on the server).
-  function unlinkSegments(id) {
-    (typeof segmentList !== 'undefined' ? segmentList : []).filter(seg => seg.light === id).forEach(seg => {
-      seg.light = null;
-      fetch(`${SERVER}/api/segments/${encodeURIComponent(seg.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ light: null }) })
-        .then(r => { if (!r.ok) throw new Error(String(r.status)); })
-        .catch(kairoLogFailure('segment-light-clear-failed'));
-    });
+  function removeLook(id) {
+    const i = cfg().scenes.findIndex(x => x.id === id);
+    if (i < 0) return;
+    cfg().scenes.splice(i, 1);
+    const m = Object.assign({}, cfg().sections);
+    Object.keys(m).forEach(k => { if (m[k] === id) delete m[k]; });
+    cfg().sections = m;
+    // Chase steps and sliders that used this look go with it.
+    (cfg().chases || []).forEach(c => { c.steps = c.steps.filter(x => x.scene !== id); });
+    cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === id));
+    cfg().buttons = (cfg().buttons || []).filter(b => b.scene !== id);
+    cfg().cueList = (cfg().cueList || []).filter(c => c.scene !== id);
+    cuePos = Math.min(cuePos, cfg().cueList.length); cueLast = -1;
+    segs().filter(x => x.light === id).forEach(x => callLook(x, null));
+    lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
+    save();
   }
-  function header(s) {
-    const bar = el('div', 'ls-bar');
-        if (s) {
-      const name = el('input', 'setting-input ls-name'); name.value = s.name; name.maxLength = 40; name.setAttribute('aria-label', 'Look name');
-      name.addEventListener('input', () => { s.name = name.value.trim() || s.name; save(); const row = overlay?.querySelector('.ls-look.active .ls-look-name'); if (row) row.textContent = s.name; });
-      const fade = el('input', 'setting-input ls-fade'); fade.type = 'number'; fade.min = '0'; fade.max = '60'; fade.step = '0.5'; fade.value = s.fade;
-      fade.setAttribute('aria-label', 'Fade in, seconds');
-      fade.addEventListener('change', () => { s.fade = Math.max(0, Math.min(60, Number(fade.value) || 0)); fade.value = s.fade; save(); });
-      bar.append(name, el('span', 'ls-label', 'Fade in'), fade, el('span', 'ls-label', 's'),
-        button(confirmDelete === s.id ? 'Really delete?' : 'Delete', 'modal-btn secondary', () => {
-          if (confirmDelete !== s.id) { confirmDelete = s.id; render(); return; }
-          confirmDelete = null;
-          const i = cfg().scenes.findIndex(x => x.id === s.id);
-          cfg().scenes.splice(i, 1);
-          const m = Object.assign({}, cfg().sections);
-          Object.keys(m).forEach(k => { if (m[k] === s.id) delete m[k]; });
-          cfg().sections = m;
-          // Chase steps and sliders that used this look go with it.
-          (cfg().chases || []).forEach(c => { c.steps = c.steps.filter(x => x.scene !== s.id); });
-          cfg().faders = (cfg().faders || []).filter(f => !(f.target.kind === 'scene' && f.target.id === s.id));
-          cfg().buttons = (cfg().buttons || []).filter(b => b.scene !== s.id);
-          cfg().cueList = (cfg().cueList || []).filter(c => c.scene !== s.id);
-          cuePos = Math.min(cuePos, cfg().cueList.length); cueLast = -1;
-          unlinkSegments(s.id);
-          lookId = (cfg().scenes[i] || cfg().scenes[i - 1] || {}).id || null;
-          save();
-        }));
-    }
-    return bar;
+  const leaveChoice = () => { choosing = false; render(); };
+  // Escape closes whatever is open over the Lights (a menu or a field being typed in takes it first).
+  function escape(e) {
+    if (e.key !== 'Escape' || !overlay || e.defaultPrevented || document.querySelector('.svc-popover:not(.hidden), .modal:not(.hidden)')) return;
+    if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox])')) return;
+    if (controlOpen) { controlOpen = null; render(); } else if (addOpen) closeAdd(); else if (choosing) leaveChoice(); else if (popAt) { popAt = null; render(); } else return;
+    e.preventDefault();
   }
-
-  function openAdd() { window.KairoLightsSetup.rescan(); controlOpen = null; addOpen = true; render(); }
+  function openAdd() { window.KairoLightsSetup.rescan(); controlOpen = null; addStartedEmpty = !cfg().fixtures.length; addOpen = true; render(); }
   function closeAdd() { addOpen = false; render(); }
 
   // The Add lights panel: scans the network when it opens and lists what answers.
@@ -971,7 +1019,7 @@
     wrap.setAttribute('aria-label', 'Add lights');
     wrap.addEventListener('click', (e) => { if (e.target === wrap) closeAdd(); });
     const card = el('div', 'ls-modal-card');
-    const form = window.KairoLightsSetup.addView(render);
+    const form = window.KairoLightsSetup.addView(render, { startedEmpty: addStartedEmpty });
     const foot = el('div', 'ls-modal-foot');
     foot.appendChild(button('Done', 'modal-btn ' + (form.dataset.primary === 'done' ? 'primary' : 'secondary'), closeAdd));
     card.append(el('div', 'ls-title', 'Add lights'), form, foot);
@@ -980,13 +1028,14 @@
   }
   async function starterLooks() {
     const r = await window.KairoLighting.api('/moods', {});
-    if (r.ok && r.data.config) window.KairoLighting.adopt(r.data);
+    if (r.ok && r.data.config) { window.KairoLighting.adopt(r.data); window.kairoProblemCleared?.('lights-starter'); }
     else if (!r.ok) window.kairoProblem?.(r.data.message || 'The starter looks weren’t made.', 'lights-starter');
     render();
   }
 
   function render() {
     if (!overlay || busy) return;
+    steps.touched();
     if (overlay.contains(document.activeElement) && document.activeElement.matches('input[type=text], input:not([type]), input[type=number]')) return; // typing: keep the field
     if (lookId && !look()) lookId = null;
     if (!lookId && cfg().scenes.length) lookId = cfg().scenes[0].id;
@@ -999,13 +1048,32 @@
     shown = statusKey();
     const masterFocused = document.activeElement && document.activeElement.classList.contains('ls-master');
     panel.innerHTML = '';
+    repaintColors = null;
+    const C = window.KairoLightsControl;
+    if (choosing || C.external()) {
+      const body = el('div', 'ls-body ls-body-empty');
+      const center = el('div', 'ls-center');
+      const inner = el('div', 'ls-center-in');
+      const away = remoteBar();
+      if (choosing) {
+        body.style.gridTemplateColumns = 'minmax(0, 1fr)';
+        inner.appendChild(C.chooser((id) => { choosing = false; if (id === 'kairo' && !cfg().fixtures.length) openAdd(); else render(); }, leaveChoice));
+      } else {
+        body.appendChild(C.side({ redraw: render }));
+        inner.appendChild(C.looks({ redraw: render, remove: removeLook }));
+      }
+      if (away) inner.prepend(away);
+      center.appendChild(inner);
+      body.appendChild(center);
+      panel.appendChild(body);
+      return;
+    }
     // Three columns, like Theme Studio: looks on the left, the stage in the middle, the picked lights' and
     // the look's settings on the right.
     const body = el('div', 'ls-body');
     const center = el('div', 'ls-center');
-    const props = el('div', 'ls-props');
     const inner = el('div', 'ls-center-in');
-    if (s) { inner.append(stage(s), cueTab === 'list' ? cueListPanel() : cueTab === 'triggers' ? triggersPanel() : buttonGrid()); props.append(header(s), controls(s)); }
+    if (s) { inner.append(stage(s), cueTab === 'list' ? cueListPanel() : cueTab === 'triggers' ? triggersPanel() : buttonGrid()); }
     else {
       const none = el('div', 'ls-empty');
       none.appendChild(el('p', 'setting-hint', cfg().fixtures.length ? 'Make a look with + New look, or start from the usual ones.' : 'No lights yet. Scan the network to find them.'));
@@ -1015,10 +1083,10 @@
     // The stage fills the middle; the live dock floats over its bottom, like Theme Studio's tools.
     const away = remoteBar();
     if (away) inner.prepend(away);
-    else if (!cfg().enabled) inner.prepend(el('p', 'ls-off', 'Lighting is off: turn on Send lighting in Settings → Lighting.'));
-    center.append(inner, liveStrip());
+    center.classList.add('ls-docked');
+    center.append(dock(), inner, liveStrip());
     if (!s) { body.classList.add('ls-body-empty'); body.append(looksColumn(), center); }
-    else body.append(looksColumn(), center, props);
+    else body.append(looksColumn(), center, properties(s));
     panel.appendChild(body);
     SCROLLERS.forEach((q, i) => { const n = panel.querySelector(q); if (n && tops[i]) n.scrollTop = tops[i]; });
     if (masterFocused) panel.querySelector('.ls-master')?.focus();
@@ -1032,14 +1100,41 @@
     const r = L().status().remote;
     if (!r) return null;
     const bar = el('div', 'ls-remote');
+    const act = (text, method, path, body, primary) => {
+      const b = el('button', `modal-btn ${primary ? 'primary' : 'secondary'}`, text);
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const a = await fetch('/api/link' + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+          .then(async x => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: {} }));
+        if (a.ok) window.kairoProblemCleared?.('lighting-link-act');
+        else { b.disabled = false; window.kairoProblem?.(a.data.message || 'That didn\u2019t work. Try again.', 'lighting-link-act'); }
+      });
+      return b;
+    };
     if (r.runsFor) {
-      bar.append(el('span', '', `This PC runs the lights for ${r.runsFor}. Its cues play here, and you can change them by hand.`));
+      bar.append(el('span', '', r.connected
+        ? `This PC runs the lights for ${r.runsFor}. Its cues play here, and you can change them by hand. ${window.KairoLightsLink.planText(r.plan)}`.trim()
+        : `${r.runsFor} isn\u2019t answering. You still run the lights here, by hand.`));
     } else if ('state' in r) {
-      const st = r.state;
-      const now = !st ? '' : st.blackout ? ' Now: blackout.' : st.look ? ` Now: ${st.look}.` : '';
-      bar.append(el('span', '', `Lights run on ${r.runsOn}. What you press here goes there.${now}`));
+      const now = window.KairoLightsLink.nowText(r.state), missed = r.missed || [];
+      if (!r.connected) {
+        bar.append(el('span', '', `${r.runsOn} isn\u2019t answering. The lights hold their look.${now}${missed.length ? ` Not sent: ${missed.map(m => m.what).join(', ')}.` : ''}`));
+        const take = act('Take over', 'PUT', '/owner', { area: 'lights', peer: null }, true);
+        take.title = `The lights run from this PC. If ${r.runsOn} is still on, switch its sending off.`;
+        bar.append(take);
+      } else if (missed.length) {
+        bar.append(el('span', '', `${missed.map(m => `${m.what} didn\u2019t reach the lights: ${m.why}.`).join(' ')}${now}`),
+          act('Send now', 'POST', '/missed', { send: true }, true), act('Leave it', 'POST', '/missed', { send: false }));
+      } else {
+        bar.append(el('span', '', r.state && r.state.on === false
+          ? `Lights run on ${r.runsOn}, but sending is off there.`
+          : `Lights run on ${r.runsOn}. What you press here goes there.${now}`));
+        const left = window.KairoLightsLink.leftText(r);
+        if (left) bar.append(el('span', '', left));
+      }
     } else {
-      bar.append(el('span', '', `${r.runsOn} runs the lights. You can make and try looks here with Send lighting off.`));
+      bar.append(el('span', '', `${r.runsOn} runs the lights. You can make and try looks here with Send to the lights off.`));
     }
     return bar;
   }
@@ -1049,11 +1144,12 @@
   let shown = '';
   let sliding = false;
   const statusKey = () => { const st = L().status(); return JSON.stringify([st.scene, st.blackout, st.master, st.remote]); };
+  // The colours a mood or the slide sets change about five times a second while they ease: only the stage's dots are painted
+  // again, so a button being pressed is never swapped out from under the pointer.
+  let repaintColors = null;
   function onStatus() {
     if (!overlay || busy || sliding || holding) return;
-    const k = statusKey();
-    if (k === shown) return;
-    render();
+    if (statusKey() !== shown) render(); else repaintColors?.();
   }
   function slideStart(e) { if (e.target.matches && e.target.matches('input[type=range], .ls-vtrack')) sliding = true; }
   function slideEnd() { if (!sliding) return; sliding = false; onStatus(); }
@@ -1066,14 +1162,16 @@
     overlay?.querySelector('.ls-stage')?.classList.toggle('arranging', arranging());
   }
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
-  // `view` 'add' opens the Add lights panel; it also opens by itself when there are no lights yet.
-  function open(view) {
-    if (overlay) { if (view === 'add') openAdd(); return; }
+  // With no lights yet it opens the Add lights panel by itself.
+  function open() {
+    if (overlay) return;
     addOpen = false; busy = false; sliding = false; holding = false;
-    if (view === 'faders') controlOpen = 'faders';
-    // No lights here opens the scan, unless another linked PC runs them (its lights aren't here to find).
+    // Kairo controls the lights itself: with none here yet it opens the scan, unless another linked PC runs them, or the church
+    // chose a desk or a lighting program instead (Controls).
     const elsewhere = !!(L().status().remote || {}).runsOn;
-    if (view === 'add' || (!cfg().fixtures.length && !elsewhere)) window.KairoLightsSetup.rescan(), addOpen = true;
+    const outside = window.KairoLightsControl.external();
+    choosing = false;
+    if (!outside && !cfg().fixtures.length && !elsewhere) window.KairoLightsSetup.rescan(), addStartedEmpty = !cfg().fixtures.length, addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -1081,6 +1179,8 @@
     overlay.setAttribute('aria-label', 'Lights');
     overlay.appendChild(el('div', 'ls-panel'));
     ['keydown', 'keyup', 'blur'].forEach(n => window.addEventListener(n, trackAlt));
+    document.addEventListener('keydown', escape);
+    steps.start();
     overlay.addEventListener('pointerdown', slideStart, true);
     window.addEventListener('pointerup', slideEnd, true);
     window.addEventListener('pointercancel', slideEnd, true);
@@ -1089,14 +1189,16 @@
     document.getElementById('lights-btn')?.classList.add('active');
     if (!lookId) sel = new Set(cfg().fixtures.map(f => f.id));
     render();
+    fetch(`${SERVER}/api/midi/inputs`).then(r => r.json()).then(d => { midiInputs = d.inputs || []; render(); }).catch(kairoLogFailure('midi-inputs-failed'));
   }
   function close$() {
     if (!overlay) return;
     ['keydown', 'keyup', 'blur'].forEach(n => window.removeEventListener(n, trackAlt));
+    document.removeEventListener('keydown', escape);
+    steps.end(); renaming = null;
     window.removeEventListener('pointerup', slideEnd, true);
     window.removeEventListener('pointercancel', slideEnd, true);
     altHeld = false; busy = false; sliding = false; holding = false;
-    closeMenu();
     overlay.remove();
     overlay = null;
     document.getElementById('lights-btn')?.classList.remove('active');
@@ -1113,31 +1215,27 @@
     .ls-overlay { position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); display: flex; }
     .ls-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
     .ls-modal { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: var(--space-6); }
-    .ls-modal-card { width: min(680px, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-md); border-radius: var(--radius-lg); padding: var(--space-4) 18px var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
-    .ls-modal-foot { display: flex; justify-content: flex-end; padding-top: var(--space-3); border-top: 1px solid var(--border); }
+    .ls-modal-card { width: min(680px, 100%); min-height: min(300px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-md); border-radius: var(--radius-lg); padding: var(--space-4) 18px var(--space-5); gap: var(--space-3); }
+    .ls-modal-card > * { flex: none; }
+    .ls-modal-foot { margin-top: auto; display: flex; justify-content: flex-end; padding-top: var(--space-3); border-top: 1px solid var(--border); }
     .ls-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); margin: var(--space-10) auto; text-align: center; }
-    .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 40px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
-    .ls-dock-side { display: flex; align-items: center; gap: 10px; flex: none; }
-    .ls-livebar .modal-btn { width: 140px; white-space: nowrap; text-align: center; padding-left: var(--space-2); padding-right: var(--space-2); }
+    .ls-livebar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-4); border-radius: 999px; background: rgba(20,20,22,0.94); border: 1px solid var(--border-md); box-shadow: 0 8px 28px rgba(0,0,0,0.5); z-index: 2; }
+    .ls-dock-side { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }   /* both sides the same width, so GO stays in the middle */
+    .ls-livebar :is(.ls-pick, .modal-btn) { box-sizing: border-box; height: 34px; border-radius: 999px; }
+    .ls-livebar .modal-btn { width: 116px; flex: none; white-space: nowrap; text-align: center; padding: 0 var(--space-2); }
     .ls-livebar .ls-pct { width: 38px; text-align: right; white-space: nowrap; flex: none; }
-    .ls-go { flex: none; width: 56px; height: 56px; padding: 0; border-radius: 50%; border: none; background: var(--brand); color: #fff; font: inherit; font-size: var(--fs-base); font-weight: 800; letter-spacing: 0.5px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+    .ls-go { flex: none; width: 52px; height: 52px; padding: 0; border-radius: 50%; border: none; background: var(--brand); color: #fff; font: inherit; font-size: var(--fs-base); font-weight: 800; letter-spacing: 0.5px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
     .ls-go:disabled { opacity: 0.4; cursor: default; }
-    .ls-go.on { background: transparent; box-shadow: inset 0 0 0 2px var(--brand); color: var(--brand); }
+    .ls-livebar .ls-blackout { background: transparent; border: 1px solid var(--red); color: var(--red); }
+    .ls-livebar .ls-blackout.on { background: var(--red); color: #fff; }
     .ls-master-icon { display: inline-flex; color: var(--text-2); }
-    .ls-pick { display: flex; align-items: center; gap: var(--space-2); }
-    .ls-pick .setting-input { width: 150px; }
-    .ls-master { width: 110px; }
-    .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) 6px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
-    .ls-name { flex: 1 1 100%; min-width: 0; }
-    .ls-fade { width: 68px; padding-left: var(--space-2); padding-right: var(--space-1); }
-    .ls-bar .modal-btn:first-of-type { margin-left: auto; }
-    .ls-props .ls-bar .ls-label { flex: none; }
-    .ls-bar .modal-btn { padding-left: var(--space-3); padding-right: var(--space-3); }
+    .ls-pick { width: 150px; flex: none; padding: 0 14px; }
+    .ls-master { flex: 1; min-width: 0; width: 110px; }
     .ls-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; }
     .ls-body-empty { grid-template-columns: 300px minmax(0, 1fr); }
     .ls-col { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-2); }
     .ls-head { display: flex; align-items: center; justify-content: space-between; }
-    .ls-title { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand); }
+    .ls-title { font-size: var(--fs-md); font-weight: 700; color: var(--text); }
     .ls-sub { margin-top: 14px; }
     .ls-used { margin: 2px 2px 0; }
     .ls-looks { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -1151,21 +1249,14 @@
     .ls-look-dots { display: flex; gap: 3px; }
     .ls-look-dots i { width: 9px; height: 9px; border-radius: 50%; }
     .ls-look-dots i.off { border: 1px solid var(--border-md); }
-    .ls-live { font-size: var(--fs-xs); font-weight: 700; color: var(--brand); }
+    .ls-panel .svc-live-tag { position: static; flex: none; }
     .ls-sections { display: flex; flex-direction: column; gap: 6px; }
-    .ls-section { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-2); }
-    .ls-section .setting-input { width: 100%; min-width: 0; }
-    .ls-seg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ls-center { position: relative; min-width: 0; overflow: hidden; background: var(--bg-hover); border-right: 1px solid var(--border); }
     .ls-center-in { height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 18px; padding: 56px var(--space-6) 130px; }
+    .ls-docked { display: flex; flex-direction: column; }
+    .ls-docked > .ss-bar { padding: var(--space-4) var(--space-6) 0; }
+    .ls-docked > .ls-center-in { flex: 1; min-height: 0; height: auto; padding-top: var(--space-4); }
     .ls-props { min-width: 0; padding: 14px var(--space-4); overflow-y: auto; }
-    .ls-props-head { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-    .ls-props .ls-row { flex-wrap: wrap; gap: var(--space-2) 10px; }
-    .ls-props .ls-row input[type=range] { flex: 1 1 120px; min-width: 0; }
-    .ls-props .ls-label { min-width: 0; flex-basis: 100%; }
-    .ls-props .ls-cue { flex: 1 1 0; min-width: 0; width: auto; }
-    .ls-props .ls-seg { width: 100%; }
-    .ls-props .ls-seg-btn { flex: 1; padding-left: var(--space-1); padding-right: var(--space-1); }
     .ls-stage-wrap { position: relative; width: 100%; max-width: 1100px; }
     .ls-stage { position: relative; aspect-ratio: 2.2 / 1; min-height: 200px; width: 100%; border-radius: var(--radius); background-color: #08080a; border: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 10% 20%; overflow: hidden; touch-action: none; user-select: none; outline: none; }
     .ls-stage:focus-visible, .ls-stage.over, .ls-stage.arranging { border-color: var(--text-2); }
@@ -1180,7 +1271,6 @@
     .ls-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .ls-guides polygon, .ls-guides polyline { fill: none; stroke: rgba(255,255,255,0.14); stroke-width: 1; vector-effect: non-scaling-stroke; }
     .ls-guides polygon { fill: rgba(255,255,255,0.025); }
-    .ls-views { width: auto; align-self: flex-start; margin-bottom: var(--space-2); }
     .ls-fx { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: var(--space-1); border: 1.5px solid transparent; border-radius: var(--radius); background: none; color: var(--text); font: inherit; cursor: pointer; touch-action: none; }
     .ls-stage.arranging .ls-fx { cursor: grab; }
     .ls-fx:hover .ls-fx-dot { outline: 2px solid rgba(255,255,255,0.25); outline-offset: 3px; }
@@ -1191,15 +1281,7 @@
     .ls-fx-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: -2px; font-size: var(--fs-xs); color: var(--text-2); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
     .ls-stage.dense .ls-fx-name { display: none; }
     .ls-stage.dense .ls-fx:hover .ls-fx-name, .ls-stage.dense .ls-fx.sel .ls-fx-name { display: block; z-index: 3; background: rgba(0,0,0,0.8); padding: 1px 5px; border-radius: var(--radius-sm); }
-    .ls-menu { position: fixed; z-index: 10000; min-width: 190px; max-width: 260px; padding: 6px; background: var(--bg); border: 1px solid var(--border-md); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 1px; }
-    .ls-menu-head { padding: 6px 10px 2px; font-size: var(--fs-sm); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ls-menu-sec { padding: var(--space-2) 10px 2px; font-size: var(--fs-xs); color: var(--text-3); }
-    .ls-menu-item { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; }
-    .ls-menu-item:hover, .ls-menu-item:focus-visible { background: var(--bg-hover); }
-    .ls-menu-mark { color: var(--text-2); }
-    .ls-menu-sep { height: 1px; margin: var(--space-1) 6px; background: var(--border); }
-    .ls-menu-ask { display: flex; gap: 6px; padding: var(--space-1); }
-    .ls-menu-ask input { flex: 1; min-width: 0; padding: 5px var(--space-2); }
+    .ls-naming { margin: 2px 0; }
     .ls-marquee { position: absolute; border: 1px solid var(--text-2); background: var(--selected-dim); pointer-events: none; }
     .ls-tray { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: 10px; }
     .ls-tray-label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--text-3); }
@@ -1243,14 +1325,14 @@
     .ls-cue-btn.on { box-shadow: inset 0 0 0 2px var(--brand); }
     .ls-cue-btn.editing { box-shadow: inset 0 0 0 2px var(--text); }
     .ls-cue-btn.empty { background: none; border-style: dashed; color: var(--text-3); align-items: center; font-size: var(--fs-lg); cursor: default; }
-    .ls-cue-btn.empty:disabled { opacity: 0.35; }
+    .ls-cue-btn.empty:not(.can) { border-color: var(--border-md); opacity: 0.7; }
     .ls-cue-name { font-size: var(--fs-sm); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ls-cue-mode { font-size: var(--fs-xs); color: var(--text-3); }
     .ls-bmenu { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) 10px; padding: 10px var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--border-md); background: var(--bg); }
-    .ls-bmenu .setting-input { flex: 1 1 140px; min-width: 0; }
-    .ls-bmenu .setting-hint { flex: 1 1 100%; margin: 0; }
+    .ls-bmenu > .ts-line { flex: 1 1 200px; }
     .ls-center-in > :first-child { margin-top: auto; }
     .ls-center-in > :last-child { margin-bottom: auto; }
+    .ls-docked > .ls-center-in > :first-child { margin-top: 0; }   /* the tabs stay put when what is under them changes */
     .ls-grid-wrap .ls-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
     .ls-cue-ctl { display: flex; gap: var(--space-2); }
     .ls-cue-ctl .modal-btn { min-width: 80px; }
@@ -1261,8 +1343,7 @@
     .ls-cuenum { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-md); background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
     .ls-cuename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); font-weight: 600; }
     .ls-cuetag { flex: none; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.5px; }
-    .ls-cuefade { width: 62px; padding-left: var(--space-2); padding-right: var(--space-1); }
-    .ls-cuesec { font-size: var(--fs-sm); color: var(--text-3); }
+    .ls-cuefade { flex: none; width: 70px; }
     .ls-icon-mini { flex: none; width: 26px; height: 26px; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: none; color: var(--text-2); font: inherit; cursor: pointer; }
     .ls-icon-mini:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
     .ls-icon-mini:disabled { opacity: 0.3; cursor: default; }
@@ -1271,31 +1352,37 @@
     .ls-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.12); cursor: pointer; padding: 0; }
     .ls-swatch.on { border-color: var(--bg); box-shadow: 0 0 0 2px var(--text); }
     .ls-custom { width: 34px; height: 30px; padding: 0; border: 1px dashed var(--border-md); border-radius: var(--radius); background: transparent; cursor: pointer; }
-    .ls-row { display: flex; align-items: center; gap: var(--space-3); }
-    .ls-row input[type=range] { flex: 0 1 280px; }
     .ls-label { font-size: var(--fs-sm); color: var(--text-2); min-width: 70px; }
     .ls-pct { font-size: var(--fs-sm); color: var(--text-3); width: 40px; }
     .ls-gap { margin-top: 6px; }
     .ls-save-color { align-self: flex-start; }
-    .ls-seg { display: inline-flex; border: 1px solid var(--border-md); border-radius: var(--radius); overflow: hidden; }
-    .ls-seg-btn { padding: 7px var(--space-3); background: none; border: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-    .ls-seg-btn + .ls-seg-btn { border-left: 1px solid var(--border-md); }
-    .ls-seg-btn.on { background: var(--brand); color: #fff; }
     .ls-remote { flex: none; align-self: center; display: flex; align-items: center; gap: 14px; margin: 0; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--brand); font-size: var(--fs-xs); color: var(--text); }
-    .ls-off { flex: none; align-self: center; margin: 0; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border-md); font-size: var(--fs-xs); color: var(--notice); }
-    @media (max-width: 1100px) {
-      .ls-body { grid-template-columns: 220px minmax(0, 1fr) 290px; }
-      .ls-master { width: 80px; }
-      .ls-pick .setting-input { width: 110px; }
-      .ls-livebar { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
-      .ls-dock-side { gap: 6px; }
-      .ls-livebar .modal-btn { width: 128px; }
+    @media (max-width: 1100px) { .ls-body { grid-template-columns: 270px minmax(0, 1fr) 270px; } }
+    @media (max-width: 1300px) {
+      .ls-docked > .ss-bar { padding-left: var(--space-3); padding-right: var(--space-3); }
+      .ls-docked > .ss-bar .ss-tab { min-width: 0; padding: 6px 10px; }
+      .ls-docked > .ss-bar .ss-bar-right { min-width: 0; }
+      .ls-docked > .ss-bar .ss-dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ls-livebar { grid-template-columns: auto auto auto; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+      .ls-pick { width: 110px; }
+      .ls-livebar .modal-btn { width: 104px; }
+      .ls-livebar .ls-master { flex: none; width: 80px; }
+      .ls-livebar .ls-pct { display: none; }
     }
   `;
   document.head.appendChild(style);
 
-  // Settings → MIDI → Lighting faders.
-  document.getElementById('midi-faders-open')?.addEventListener('click', () => open('faders'));
+  function showLights() { if (!overlay) document.getElementById('lights-btn')?.click(); }
+  // The menu's GO and Next look: the look open for editing goes up; the cue marked Next is called.
+  function goOpenLook() { const s = look(); if (s) goLive(s.id); else window.kairoProblem?.('Make a look in Lights first.', 'lighting-go'); }
+  function nextLook() {
+    const cues = cueSteps();
+    if (!cues.length) { window.kairoProblem?.('There are no cues yet. Add looks to the cue list in Lights.', 'lighting-go'); return; }
+    callCue(cuePos >= cues.length ? 0 : cuePos);
+  }
 
-  window.KairoLightsStudio = { open, close: close$, render, onStatus };
+  window.KairoLightsStudio = { open, close: close$, render, onStatus, go: goOpenLook, nextLook,
+    searchList: () => cfg().scenes.map(s => ({ id: s.id, name: s.name })),
+    openLook: (id) => { showLights(); lookId = id; render(); },
+    newLook: () => { showLights(); newLook(); } };
 })();

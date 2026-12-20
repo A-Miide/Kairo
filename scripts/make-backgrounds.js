@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // Paints Kairo's bundled background pool (src/backgrounds/) — original, royalty-
-// free abstract backgrounds for themes and slides: soft light, stage beams,
-// bokeh, stars, paper. Each is drawn in linear light at 1920×1080 from a short
+// free backgrounds for themes and slides: stage beams and stars. Each is drawn in linear light at 1920×1080 from a short
 // recipe below, dithered so smooth gradients don't band on a projector, then
 // written as PNG and converted to JPEG (and a 720×405 thumbnail) with macOS's
 // own `sips`. The list the app shows lives in src/backgrounds/backgrounds.js,
 // written from the same recipes.
 //
 //   node scripts/make-backgrounds.js            all of them
-//   node scripts/make-backgrounds.js midnight   just one
+//   node scripts/make-backgrounds.js starfield   just one
 //   node scripts/make-backgrounds.js --list     only rewrite the list
 'use strict';
 
@@ -192,57 +191,6 @@ function png(rgb) {
 // ── The pool ───────────────────────────────────────────────────────────────
 // tone: which text reads on it — 'dark' backgrounds take light text.
 const RECIPES = [
-  { id: 'midnight', name: 'Midnight', tone: 'dark', tags: ['blue', 'soft light'], paint(b) {
-    gradient(b, '#070a18', '#101a3a', 160);
-    glow(b, { x: 0.18, y: 0.2, r: 0.32, color: '#3b5bdb', amount: 0.17 });
-    glow(b, { x: 0.82, y: 0.78, r: 0.36, color: '#6741d9', amount: 0.14 });
-    glow(b, { x: 0.55, y: 0.45, r: 0.22, color: '#1c7ed6', amount: 0.06 });
-    vignette(b, 0.35);
-  } },
-  { id: 'aurora', name: 'Aurora', tone: 'dark', tags: ['teal', 'violet'], paint(b) {
-    gradient(b, '#03070d', '#0a1420', 180);
-    glow(b, { x: 0.3, y: 0.3, r: 0.3, sx: 2.2, sy: 0.6, color: '#12b886', amount: 0.2 });
-    glow(b, { x: 0.64, y: 0.38, r: 0.28, sx: 2.4, sy: 0.55, color: '#7048e8', amount: 0.17 });
-    glow(b, { x: 0.5, y: 0.22, r: 0.2, sx: 3, sy: 0.45, color: '#22b8cf', amount: 0.1 });
-    vignette(b, 0.4);
-  } },
-  { id: 'teal-studio', name: 'Teal Studio', tone: 'dark', tags: ['teal', 'announcements'], paint(b) {
-    gradient(b, '#1d3b3f', '#0b1e21', 160);
-    glow(b, { x: 0.28, y: 0.12, r: 0.38, color: '#6aa3a8', amount: 0.22 });
-    glow(b, { x: 0.8, y: 0.85, r: 0.3, color: '#0f3a40', amount: 0.3 });
-    vignette(b, 0.3);
-  } },
-  { id: 'ember', name: 'Ember', tone: 'dark', tags: ['warm', 'amber'], paint(b) {
-    gradient(b, '#0a0705', '#140b06', 180);
-    glow(b, { x: 0.5, y: 1.08, r: 0.42, sx: 1.6, color: '#e8590c', amount: 0.14 });
-    glow(b, { x: 0.25, y: 1.0, r: 0.24, color: '#f59f00', amount: 0.08 });
-    glow(b, { x: 0.78, y: 0.96, r: 0.22, color: '#c2410c', amount: 0.09 });
-    vignette(b, 0.35);
-  } },
-  { id: 'royal', name: 'Royal', tone: 'dark', tags: ['purple', 'magenta'], paint(b) {
-    gradient(b, '#0e0618', '#1f0b2e', 150);
-    glow(b, { x: 0.22, y: 0.3, r: 0.34, color: '#9c36b5', amount: 0.15 });
-    glow(b, { x: 0.8, y: 0.7, r: 0.34, color: '#c2255c', amount: 0.11 });
-    vignette(b, 0.35);
-  } },
-  { id: 'emerald', name: 'Emerald', tone: 'dark', tags: ['green'], paint(b) {
-    gradient(b, '#03110b', '#082117', 165);
-    glow(b, { x: 0.7, y: 0.25, r: 0.36, color: '#2b8a3e', amount: 0.24 });
-    glow(b, { x: 0.2, y: 0.8, r: 0.3, color: '#0ca678', amount: 0.16 });
-    vignette(b, 0.35);
-  } },
-  { id: 'crimson', name: 'Crimson', tone: 'dark', tags: ['red', 'velvet'], paint(b) {
-    gradient(b, '#140306', '#2a0710', 170);
-    glow(b, { x: 0.5, y: 0.35, r: 0.4, sx: 1.4, color: '#a51d2d', amount: 0.13 });
-    glow(b, { x: 0.15, y: 0.9, r: 0.26, color: '#6b0f1a', amount: 0.3 });
-    vignette(b, 0.45);
-  } },
-  { id: 'charcoal', name: 'Charcoal', tone: 'dark', tags: ['neutral', 'grey'], paint(b) {
-    gradient(b, '#111214', '#1c1e22', 165);
-    glow(b, { x: 0.3, y: 0.18, r: 0.4, color: '#868e96', amount: 0.1 });
-    texture(b, { seed: 7, amount: 0.12 });
-    vignette(b, 0.4);
-  } },
   { id: 'stage', name: 'Stage Lights', tone: 'dark', tags: ['worship', 'beams'], paint(b) {
     gradient(b, '#07080c', '#12141c', 180);
     beams(b, { x: 0.5, y: -0.12, count: 9, spread: 70, color: '#dbe4ff', amount: 0.2, seed: 3 });
@@ -257,45 +205,6 @@ const RECIPES = [
     stars(b, { count: 900, seed: 21, amount: 0.9 });
     vignette(b, 0.3);
   } },
-  { id: 'ocean', name: 'Ocean', tone: 'dark', tags: ['blue', 'calm'], paint(b) {
-    gradient(b, '#021120', '#041c31', 180);
-    glow(b, { x: 0.35, y: -0.05, r: 0.4, sx: 1.8, color: '#1c7ed6', amount: 0.14 });
-    glow(b, { x: 0.75, y: 1.05, r: 0.34, sx: 1.6, color: '#0b7285', amount: 0.12 });
-    vignette(b, 0.4);
-  } },
-  { id: 'dawn', name: 'Dawn', tone: 'light', tags: ['pastel', 'sunrise'], paint(b) {
-    gradient(b, '#fde2d4', '#d9d3f5', 160);
-    glow(b, { x: 0.2, y: 0.85, r: 0.34, color: '#ffc9a9', amount: 0.35, mix: true });
-    glow(b, { x: 0.85, y: 0.15, r: 0.3, color: '#cfd8ff', amount: 0.3, mix: true });
-    glow(b, { x: 0.55, y: 0.5, r: 0.25, color: '#fff4e6', amount: 0.25, mix: true });
-  } },
-  { id: 'linen', name: 'Linen', tone: 'light', tags: ['paper', 'warm'], paint(b) {
-    gradient(b, '#f4efe6', '#e9e1d3', 170);
-    texture(b, { seed: 31, amount: 0.06, cells: [260, 40, 6] });
-    glow(b, { x: 0.3, y: 0.2, r: 0.4, color: '#fffaf0', amount: 0.25, mix: true });
-    vignette(b, 0.12);
-  } },
-  { id: 'mist', name: 'Mist', tone: 'light', tags: ['cool', 'grey-blue'], paint(b) {
-    gradient(b, '#e7edf3', '#c9d6e3', 180);
-    texture(b, { seed: 41, amount: 0.07, cells: [420, 160] });
-    glow(b, { x: 0.5, y: 0.35, r: 0.4, sx: 1.8, color: '#f8fbff', amount: 0.35, mix: true });
-    vignette(b, 0.1);
-  } },
-];
-
-// Artwork the owner chose, cut from a mesh gradient pack (2026-10-01: "I gave
-// you some samples so you could just replicate 1:1") — the pack's own render,
-// not repainted here: each tile rendered from its vector file, fitted to
-// 1920×1080, copied in as JPEG. Their thumbnails are the 720×405 tiles of the
-// preview the owner approved, byte for byte ("I want the exact same gradients
-// as the html you shared"). Listed so a re-run keeps them.
-const PACK = [
-  { id: 'mesh-ember-glow', name: 'Ember Glow', tone: 'dark', tags: ['mesh', 'magenta', 'gold'], color: '#83136f' },
-  { id: 'mesh-nebula', name: 'Nebula', tone: 'dark', tags: ['mesh', 'violet', 'blue'], color: '#5840e0' },
-  { id: 'mesh-northern-lights', name: 'Northern Lights', tone: 'dark', tags: ['mesh', 'blue', 'green'], color: '#4236cf' },
-  { id: 'mesh-lagoon', name: 'Lagoon', tone: 'light', tags: ['mesh', 'aqua', 'blue'], color: '#18a5f5' },
-  { id: 'mesh-tropical', name: 'Tropical', tone: 'dark', tags: ['mesh', 'pink', 'orange'], color: '#e83079' },
-  { id: 'mesh-twilight', name: 'Twilight', tone: 'dark', tags: ['mesh', 'violet', 'gold'], color: '#8532a4' },
 ];
 
 function main() {
@@ -327,10 +236,10 @@ function main() {
     console.log(`${r.id}: ${(fs.statSync(jpg).size / 1024).toFixed(0)} KB in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
   // The list the app reads.
-  const entries = [...RECIPES.map(r => ({ id: r.id, name: r.name, tone: r.tone, tags: r.tags, color: colors[r.id] })), ...PACK]
+  const entries = [...RECIPES.map(r => ({ id: r.id, name: r.name, tone: r.tone, tags: r.tags, color: colors[r.id] }))]
     .map(e => ({ ...e, src: `backgrounds/${e.id}.jpg`, thumb: `backgrounds/thumbs/${e.id}.jpg` }));
   fs.writeFileSync(path.join(OUT, 'backgrounds.js'),
-    `// KAIRO — the bundled background pool: original abstract backgrounds that ship\n`
+    `// KAIRO — the bundled background pool: original backgrounds that ship\n`
     + `// with the app (src/backgrounds/), reusable by any theme or slide. Written by\n`
     + `// scripts/make-backgrounds.js — edit the recipes there and re-run it rather\n`
     + `// than editing this list by hand. tone: which text reads on it ('dark' takes\n`

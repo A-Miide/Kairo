@@ -147,7 +147,9 @@ function slidesFor(item) {
       // Its boxes converted to Kairo's own (pp_boxes.js), a theme restyles the slide instead: the theme's background
       // and text style, every box kept in its place with its words (church PC, 25 Nov 2026: choosing a theme merged
       // "PRAYER 4", the prayer and "Ezk. 37:12" into one centred box).
-      return (item.blocks || []).map((b, i) => b.layers && (b.themeId || item.themeId) && window.KairoPPBoxes?.mainBox(b.layers)
+      return (item.blocks || []).map((b, i) => b.layers && b.pictureLayers
+        ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: '', reference: '' }
+        : b.layers && (b.themeId || item.themeId) && (window.KairoPPBoxes?.mainBox(b.layers) || b.layers.some(l => l.type === 'image'))
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: themedSceneLayers(b, themeLookFor(item, b.themeId || item.themeId)), canvasSize: b.canvasSize, text: b.text || '', reference: '', themeId: b.themeId || null }
         : b.layers && !(b.themeId || item.themeId)
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '', reference: '' }
@@ -156,8 +158,10 @@ function slidesFor(item) {
         : {
             label: b.label || `Slide ${i + 1}`,
             lines: (b.text || '').split('\n'),
-            // A Doxology deck's title is its header (the theme's reference line).
-            text: b.text || '', reference: (typeof doxologyPlaylist === 'function' && doxologyPlaylist()?.items.includes(item)) ? (item.title || '') : '', themeId: b.themeId || null,
+            // A call-and-response deck's title is its header (the theme's reference line).
+            text: b.text || '', reference: b.ref || ((item.titleHeader || String(b.themeId || item.themeId || '').startsWith('dox-')) ? (item.title || '') : ''), themeId: b.themeId || null,
+            // A verse of a scripture passage keeps its place in the Bible, so it goes out as that verse.
+            ...(b.book && Number(b.chapter) > 0 ? { book: b.book, chapter: b.chapter, verse: b.verse || null } : {}),
           });
     case 'image':
       return [{ label: item.title, image: item.src, text: '', reference: item.title }];
@@ -189,8 +193,9 @@ function slidesFor(item) {
 // Whether a 'slides' item can become a chunked 'song' — image blocks
 // (ProPresenter picture slides, see the 'slides' case above) have no
 // .lines to chunk, so re-flowing one into a song would silently drop it.
+const hasAddedPicture = (style) => (style?.__customLayers || []).some(l => l.type === 'image');
 function slidesHasImages(item) {
-  return (item.blocks || []).some(b => b.image);
+  return (item.blocks || []).some(b => b.image || (b.layers && b.imageFileName) || hasAddedPicture(b.style));
 }
 
 // The delimiter's display value for whichever type the item currently is —
@@ -305,18 +310,29 @@ function themeIdsOf(item) {
 // An imported slide in a theme: the theme's own non-text layers (its background, shapes, pictures) under the slide's
 // boxes; each box keeps its place, size, words and alignment and takes the theme's text style (from its slide-words
 // box). The slide's own full-screen background gives way to the theme's.
+const isSlideBackdrop = (l, b) => {
+  const W = (b.canvasSize && b.canvasSize.w) || 1920, H = (b.canvasSize && b.canvasSize.h) || 1080;
+  return l.type === 'background' || (l.type === 'pp' && l.pos && l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95 && !String(window.KairoPP?.plainText?.(l) || '').trim());
+};
+// What a new slide at `index` stands on in an imported deck with no theme of its own, where each slide carries its
+// design: the background of the slide before it (else after it). Null: the deck's theme does that.
+function deckBackdropAt(item, index) {
+  if (item.themeId) return null;
+  const near = item.blocks[index - 1] || item.blocks[index];
+  if (!near || !near.layers || near.pictureLayers || near.themeId) return null;
+  const layers = near.layers.filter(l => isSlideBackdrop(l, near));
+  return layers.length ? JSON.parse(JSON.stringify({ layers, canvasSize: near.canvasSize })) : null;
+}
 function themedSceneLayers(b, look) {
   const theme = (look && look.layers) || [];
   const style = theme.find(l => l.type === 'text' && l.binding === 'verse') || theme.find(l => l.type === 'text');
-  const W = (b.canvasSize && b.canvasSize.w) || 1920, H = (b.canvasSize && b.canvasSize.h) || 1080;
-  const fullScreen = (l) => l.type === 'background' || (l.type === 'pp' && l.pos && l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95 && !String(window.KairoPP?.plainText?.(l) || '').trim());
   const restyle = (l) => (l.type !== 'text' || !style ? l : {
     ...l,
     font: { ...l.font, family: style.font.family, ps: null, weight: style.font.weight, italic: style.font.italic },
     color: style.color, colorFill: style.colorFill, color2: style.color2, gradientStops: style.gradientStops, angle: style.angle,
     shadow: style.shadow, outline: style.outline,
   });
-  return [...theme.filter(l => l.type !== 'text' && l.type !== 'pp'), ...b.layers.filter(l => !fullScreen(l)).map(restyle)];
+  return [...theme.filter(l => l.type !== 'text' && l.type !== 'pp'), ...b.layers.filter(l => !isSlideBackdrop(l, b)).map(restyle)];
 }
 
 function themeLookFor(item, id) {
@@ -375,13 +391,13 @@ function updateToCurrentTheme(item, id) {
   if (liveSlideKey && targets.some(it => liveSlideKey.split(':')[0] === it.id)) resendLiveForThemeEdit(null);
 }
 
-// A theme on a whole deck restyles its slides: the background, colors and fonts, and the slide's words in the theme's
+// A theme on a whole deck (or a song, or a passage) restyles its slides: the background, colors and fonts, and the slide's words in the theme's
 // words box. Text typed into the theme itself ("WELCOME") belongs to a slide the theme was chosen for on its own, as in
 // ProPresenter where a theme's title slide is a template (owner, 26 Nov 2026). A copy without those boxes is what a deck
 // paints; a slide with a theme of its own paints the whole design.
 const deckLookCache = new WeakMap();
 function deckLevelLook(look, item) {
-  if (!look || !item || item.type !== 'slides' || !Array.isArray(look.layers)) return look;
+  if (!look || !item || !['slides', 'song', 'scripture'].includes(item.type) || !Array.isArray(look.layers)) return look;
   const fixed = (l) => l.type === 'text' && l.binding === 'custom' && !l.decor && String(l.customText || '').trim() && !/\{\w+\}/.test(l.customText);
   if (!look.layers.some(fixed)) return look;
   let own = deckLookCache.get(look);

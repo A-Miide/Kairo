@@ -6,23 +6,23 @@ const G = require('./clip_grid_logic.js');
 
 const layout = (id, extra = {}) => ({ id, name: id, videoId: '@first', layers: { bible: true, slide: true, media: true, timer: true, video: true }, overlays: null, themeId: null, ...extra });
 
-test('a Layout becomes a column and comes back as the same Layout', () => {
+test('a Layout becomes a column and comes back as the same Layout, without overlays (a mood holds none)', () => {
   const cases = [
     layout('a'),
-    layout('b', { videoId: null, layers: { bible: false, slide: true, media: false, timer: true, video: false }, overlays: ['logo'], themeId: 'screen-lower-third' }),
-    layout('c', { videoId: 'cam-2', overlays: [] }),
+    layout('b', { videoId: null, layers: { bible: false, slide: true, media: false, timer: true, video: false }, themeId: 'screen-lower-third' }),
+    layout('c', { videoId: 'cam-2' }),
   ];
   const grid = G.fromLayouts(cases);
   assert.equal(grid.columns.length, 3);
   cases.forEach((l, i) => assert.deepEqual(G.toLayout(grid.columns[i]), l));
 });
 
-test('nothing a Layout set is lost: video off, each words layer, the overlays and the theme', () => {
+test('what a mood can hold is kept from a Layout: video off, each words layer and the theme; its overlays are dropped', () => {
   const l = layout('x', { layers: { bible: false, slide: true, media: false, timer: true, video: false }, overlays: ['a', 'b'], themeId: 't1' });
   const c = G.fromLayouts([l]).columns[0];
   assert.deepEqual(c.cells.background, { kind: 'off' });
   assert.deepEqual(c.cells.words.layers, { bible: false, slide: true, media: false, timer: true });
-  assert.deepEqual(c.cells.overlay, { kind: 'overlays', ids: ['a', 'b'] });
+  assert.equal(c.cells.overlay, undefined);
   assert.equal(c.themeId, 't1');
 });
 
@@ -113,8 +113,7 @@ test('stored junk is cleaned: unknown kinds, wrong rows, long names, duplicate i
   assert.equal(g.columns.length, 2);
   assert.notEqual(g.columns[0].id, g.columns[1].id);
   assert.ok(g.columns[0].name.length <= 40);
-  assert.deepEqual(Object.keys(g.columns[0].cells), ['overlay']);
-  assert.deepEqual(g.columns[0].cells.overlay.ids, ['x', 'y']);
+  assert.deepEqual(Object.keys(g.columns[0].cells), [], 'a mood no longer holds overlays');
   const many = G.normalize({ columns: Array.from({ length: 200 }, (_, i) => ({ id: 'c' + i, name: 'n' })) });
   assert.equal(many.columns.length, G.MAX_COLUMNS);
   assert.equal(G.normalize('x').columns.length, 0);
@@ -261,4 +260,28 @@ test('a cue note that Settings → MIDI also uses is named, on overlapping chann
   assert.equal(G.triggerSettingsClash({ note: 2, channel: 16 }, s, midi), null);                // a blank section name is no marker
   assert.equal(G.triggerSettingsClash({ note: 3, channel: 16 }, { midiMapEnabled: true }, midi), null);
   assert.equal(G.triggerSettingsClash(null, s, midi), null);
+});
+
+test('a mood keeps each screen it was built on and its switches, and drops the text style and shade older moods had', () => {
+  const style = { overlay: { kind: 'fade', color: '#000000', opacity: 70 }, words: { place: 'upper' }, overlays: ['logo'] };
+  const grid = G.normalize({ columns: [{ id: 'c1', name: 'Worship', cells: { overlay: { kind: 'overlays', ids: ['x'] } }, every: Object.assign({ layers: { slide: false } }, style), screens: {
+    'display-2': { built: true },
+    'display-3': Object.assign({ layers: { bible: true } }, style),
+    'display-4': { overlay: { kind: 'nope' } },
+  } }] });
+  const c = grid.columns[0], sc = c.screens;
+  assert.deepEqual(sc['display-2'], { layers: {}, built: true });
+  assert.deepEqual(sc['display-3'], { layers: { bible: true } });
+  assert.equal(sc['display-4'], undefined);
+  assert.deepEqual(c.every, { layers: { slide: false } });
+  assert.equal(c.cells.overlay, undefined);
+});
+test('a canvas set up in a mood keeps its switches and not a text style', () => {
+  const g = G.normalize({ columns: [{ id: 'c1', name: 'Worship', canvases: { wall: { built: true, layers: { bible: false, nope: true }, words: { color: '#ffffff' }, overlay: { kind: 'tint' } } } }] });
+  const wall = G.columnPlan(g.columns[0]).canvases.wall;
+  assert.strictEqual(wall.built, true);
+  assert.deepStrictEqual(wall.layers, { bible: false });
+  assert.strictEqual(wall.words, undefined);
+  assert.strictEqual(wall.overlay, undefined);
+  assert.strictEqual(wall.plays, undefined, 'the picture is kept');
 });

@@ -51,7 +51,7 @@ function restoreSlideAnchor(a) {
   if (!el) return;
   host.scrollTop += el.getBoundingClientRect().top - host.getBoundingClientRect().top - a.offset;
 }
-function applyView() {
+function applyView(paint = true) {
   const saved = localStorage.getItem('kairo-svc-scale');
   const size = saved ? parseInt(saved, 10) : threeAcross();
   if (!saved) watchThreeAcross();
@@ -83,7 +83,28 @@ function applyView() {
   // card size drifted out of sync instead of the text scaling WITH the
   // slider like the rest of the thumbnail. Repainting here (not just after
   // a fresh renderStack rebuild) is what makes that live.
-  repaintSlidePreviews();
+  if (paint) repaintSlidePreviews();
+}
+
+// Paints the thumbnails on view and a screenful either side now, the rest as they scroll near: painting all of a
+// 150-slide deck took 0.4 s, on every redraw. One watcher per scrolling list, replaced at each repaint.
+const paintWaits = new WeakMap();
+function paintNearView(list, thumbs, paint) {
+  paintWaits.get(list)?.disconnect();
+  if (typeof IntersectionObserver !== 'function') return thumbs.forEach(paint);
+  const watch = new IntersectionObserver(entries => entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    watch.unobserve(e.target);
+    paint(e.target);
+  }), { root: list, rootMargin: '100% 0px' });
+  paintWaits.set(list, watch);
+  // Every place is read before anything is painted, so the page is laid out once.
+  const view = list.getBoundingClientRect();
+  const near = thumbs.map(t => {
+    const r = t.getBoundingClientRect();
+    return r.height > 0 && r.bottom > view.top - view.height && r.top < view.bottom + view.height;
+  });
+  thumbs.forEach((t, k) => (near[k] ? paint(t) : watch.observe(t)));
 }
 
 // Actually invokes paintLookLayers for every thumbnail slideCard tagged
@@ -106,24 +127,29 @@ function applyView() {
 // uses for the same "just refresh what's visible" case — cheap enough to
 // call on every single translation as it trickles in.
 function repaintSlidePreviews() {
-  document.querySelectorAll('#svc-stack-list .svc-slide-preview').forEach(preview => {
-    const pending = preview.__pendingPaint;
-    if (!pending) return;
-    const { item, s, i, label } = pending;
-    // A scene slide (s.layers — a ProPresenter import preserved
-    // as-authored, see slidesFor's 'slides' case) has no shared item
-    // theme to apply at all; themeForItem(item) would be either the
-    // wrong theme or nothing. Same convention Full-scale Edit's own
-    // thumbnail painter already uses for this (renderItemSlidesList).
-    const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
-    const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
-    paintLookLayers(preview, look, style, {
-      verseText: shownText(s), referenceText: s.reference || '',
-      translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
-    }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
-    if (label) preview.appendChild(label);
-    markClipped(preview);
-  });
+  const list = document.getElementById('svc-stack-list');
+  if (list) paintNearView(list, [...list.querySelectorAll('.svc-slide-preview')].filter(p => p.__pendingPaint), paintSlidePreview);
+}
+// The design a slide is drawn with: its own when it was made whole (a scene), else its theme.
+function slideLook(item, s, i) {
+  return s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
+}
+function paintSlidePreview(preview) {
+  const pending = preview.__pendingPaint;
+  const { item, s, i, label } = pending;
+  // A scene slide (s.layers — a ProPresenter import preserved
+  // as-authored, see slidesFor's 'slides' case) has no shared item
+  // theme to apply at all; themeForItem(item) would be either the
+  // wrong theme or nothing. Same convention Full-scale Edit's own
+  // thumbnail painter already uses for this (renderItemSlidesList).
+  const look = slideLook(item, s, i);
+  const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
+  paintLookLayers(preview, look, style, {
+    verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
+    translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
+  }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
+  if (label) preview.appendChild(label);
+  markClipped(preview);
 }
 
 // A slide thumbnail whose words run past a text box's edges (cut off on screen) gets a small
@@ -174,7 +200,7 @@ function paintSlideThumb(host, item, s, i) {
   const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
   const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
   paintLookLayers(host, look, style, {
-    verseText: shownText(s), referenceText: s.reference || '',
+    verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
     translatedText: getTranslatedText(item, s, () => { if (host.isConnected) paintSlideThumb(host, item, s, i); }),
   }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
 }
@@ -265,19 +291,8 @@ function initService() {
   // why nothing happened. Sync the real DOM state up front instead.
   updateMediaBinVisibility();
 
-  document.getElementById('playlist-switcher')?.addEventListener('click', (e) => openPlaylistSwitcherPopover(e.currentTarget));
-  // Cross-playlist drag: dragging a sidebar/stack item onto the switcher
-  // opens the playlist list so every playlist becomes an individually
-  // droppable target (see the per-row drag handlers in
-  // openPlaylistSwitcherPopover) — no live cross-playlist list preview
-  // needed since only one playlist is ever rendered at a time.
-  document.getElementById('playlist-switcher')?.addEventListener('dragenter', (e) => {
-    if (!dragItemId) return;
-    e.preventDefault();
-    if (document.getElementById('svc-popover')?.classList.contains('hidden')) {
-      openPlaylistSwitcherPopover(e.currentTarget);
-    }
-  });
+  // Double-click the open playlist's name to rename it; the Playlists block above switches between them.
+  document.getElementById('playlist-switcher')?.addEventListener('dblclick', () => startRenamingSwitcher());
   renderPlaylistSwitcher();
 
   if (typeof loadHymnBank === 'function') {
@@ -360,6 +375,14 @@ function initService() {
       if (!ok && mediaMutedLocal === asked) { mediaMutedLocal = !asked; btn.classList.toggle('active', mediaMutedLocal); }
     });
   });
+  // Repeat: applies to the video on screen now and is kept for that file (service_media_library.js).
+  document.getElementById('media-loop-btn')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const on = !btn.classList.contains('active');
+    btn.classList.toggle('active', on);
+    if (liveMediaSrc) setMediaLoops(liveMediaSrc, on);
+    mediaControl('loop', on);
+  });
   const mediaSeekInput = document.getElementById('media-seek');
   mediaSeekInput?.addEventListener('mousedown', () => { mediaSeeking = true; });
   mediaSeekInput?.addEventListener('touchstart', () => { mediaSeeking = true; });
@@ -389,7 +412,7 @@ function initService() {
   // Content-level "+": adding songs/slides/scripture/images only makes
   // sense once you're inside a playlist, so it lives on the stack view's
   // own toolbar rather than duplicated at the folder level.
-  document.getElementById('svc-add-section-btn')?.addEventListener('click', (e) => (stackPlaylist ? window.KairoDoxology?.add() : openAddContentPopover(e.currentTarget)));
+  document.getElementById('svc-add-section-btn')?.addEventListener('click', (e) => openAddContentPopover(e.currentTarget));
 
   // Keyword search across every slide's text in the current playlist —
   // see slideSearchQuery's own declaration and slideCard()'s use of it
@@ -463,7 +486,7 @@ function initService() {
     quickFileInput.value = '';
     // Set right before .click() by whichever quick-import trigger opened
     // the native file picker (Slides' add-menu, or the Songs tab's own
-    // "+ Import Song" — see openAddContentPopover/openSongImportPopover)
+    // "+ Add song" — see openAddContentPopover/openSongImportPopover)
     // — one shared hidden input, so this is the only way its change
     // handler knows which destination the pick was actually for.
     if (f) quickImportFile(f, quickFileInput.dataset.destination || 'playlist');
@@ -520,6 +543,22 @@ function initService() {
   document.getElementById('ac-cancel')?.addEventListener('click', closeAddConfirm);
   document.querySelector('#add-confirm-modal .modal-overlay')?.addEventListener('click', closeAddConfirm);
   document.getElementById('ac-confirm')?.addEventListener('click', confirmAddConfirm);
+  document.getElementById('ac-ref')?.addEventListener('input', onAddScriptureInput);
+  document.getElementById('ac-ref')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onAddScriptureEnter(); } });
+  document.getElementById('ac-version')?.addEventListener('change', () => { if (document.getElementById('ac-ref')?.value.trim()) lookUpAddScripture(); });
+  document.getElementById('ac-title')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); confirmAddConfirm(); } });
+  // Sermon slides from notes
+  document.getElementById('close-sermon-slides')?.addEventListener('click', closeSermonSlidesDialog);
+  document.getElementById('ss-cancel')?.addEventListener('click', closeSermonSlidesDialog);
+  document.querySelector('#sermon-slides-modal .modal-overlay')?.addEventListener('click', closeSermonSlidesDialog);
+  document.getElementById('ss-make')?.addEventListener('click', makeSermonSlidesFromNotes);
+  document.getElementById('ss-file-btn')?.addEventListener('click', () => document.getElementById('ss-file')?.click());
+  document.getElementById('ss-file')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) chooseSermonNotesFile(f);
+  });
+  document.getElementById('ss-notes')?.addEventListener('input', () => { if (ssFile && ssFile.outline) { ssFile = null; setSermonSlidesHint(); } });
   // The outline as a sermon deck, into the chosen playlist and straight into the slide editor:
   // its slides on the left, its look and contents under the Look tab (sermon_slides_ui.js).
   document.getElementById('ac-sermon-make')?.addEventListener('click', () => {
@@ -577,20 +616,26 @@ function initService() {
 
   // Full-edit view
   document.getElementById('svc-back-to-stack')?.addEventListener('click', closeFullEdit);
+  // Save for a slide that is up: at the right end of the header row, before Actions (live_edit.js).
+  const flowSave = window.KairoLiveEdit.saveButton('slide');
+  flowSave.id = 'svc-save-btn';
+  document.querySelector('#svc-fullscreen .svc-header-right')?.prepend(flowSave);
+  window.addEventListener('kairo-live-changed', () => window.KairoLiveEdit.drop('slide', (key) => { const [, id, at] = key.split(':'); return slideIsOnScreen(id, Number(at)); }));
   document.getElementById('svc-actions-btn')?.addEventListener('click', (e) => openFullEditActions(e.currentTarget));
-  // Space / arrows advance whichever slide is currently live — works from
-  // the stack (present mode) as well as full-edit, since that's where an
-  // operator actually runs a service from.
+  // On the Slides view Space and ↓ / ↑ also step the live slide (← and → do it from every tab: app_range.js). Only a slide
+  // that is live moves: with nothing up they do nothing, as Next does.
   document.addEventListener('keydown', (e) => {
     const stackOpen = !document.getElementById('svc-stack-view')?.classList.contains('hidden');
     const fsOpen = !document.getElementById('svc-fullscreen')?.classList.contains('hidden');
     if (!stackOpen && !fsOpen) return;
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+    if (e.defaultPrevented || liveKeysBlocked(e.target)) return;
     // In Director mode Space is Send (the staged slide or input goes to the screen), here too:
     // the arrow keys still move the slides.
     if (e.key === ' ' && typeof isDirectorOn === 'function' && isDirectorOn()) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); advanceLiveSlide(1); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); advanceLiveSlide(-1); }
+    const dir = e.key === 'ArrowDown' || e.key === ' ' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    if (liveSlideKey) advanceLiveSlide(dir);
   });
 
   // Multi-select for the playlist sidebar — Cmd/Ctrl+A selects every item
@@ -615,7 +660,7 @@ function initService() {
         ? `Remove "${service.items.find(i => i.id === ids[0])?.title || '(untitled)'}" from this playlist?`
         : `Remove ${ids.length} items from this playlist?`;
       confirmDeletePopover(document.getElementById('svc-items-list'), message, (o) => {
-        ids.forEach(id => removeItem(id, o));
+        removeItems(ids, o);
         selectedItemIds.clear();
       }, { offerDefault: ids.some(id => defaultCopyId(id)) });
     } else if (e.key === 'Escape' && selectedItemIds.size) {
@@ -634,12 +679,16 @@ function initService() {
   // KairoThemeStudio.isOpen() would say "open" for both) — isOpen() here
   // is the item-mode-specific flag, so this never fires during normal
   // theme editing, only Full-scale edit.
+  function slidesOnView() {
+    if (window.KairoThemeStudio?.isOpen?.() || window.KairoItemStyleEditor?.isOpen?.()) return false;
+    return ['svc-stack-view', 'svc-fullscreen'].some((id) => document.getElementById(id)?.checkVisibility());
+  }
   function activeSlideSurfaceItem() {
     if (window.KairoItemStyleEditor?.isOpen?.()) return window.KairoItemStyleEditor.getItem?.() || null;
     const fsOpen = !document.getElementById('svc-fullscreen')?.classList.contains('hidden');
     if (fsOpen) return activeItem();
     const stackOpen = !document.getElementById('svc-stack-view')?.classList.contains('hidden');
-    if (stackOpen && expanded.size) return stackItems().find(it => expanded.has(it.id)) || null;
+    if (stackOpen && expanded.size) return service?.items.find(it => expanded.has(it.id)) || null;
     return null;
   }
   document.addEventListener('keydown', (e) => {
@@ -647,8 +696,16 @@ function initService() {
     // editing a Quick Edit slide's contenteditable — only engage when the
     // click/focus target is the row/thumbnail itself, not text inside it.
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+    // ⌘Z / Ctrl+Z puts back deleted slides, while the slides are what's on view (no open deck needed), and a removed item from any tab.
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && canUndoSlideDelete() && (canUndoRemoval() ? !window.KairoItemStyleEditor?.isOpen?.() : slidesOnView())) {
+      e.preventDefault();
+      undoSlideDelete();
+      return;
+    }
     const item = activeSlideSurfaceItem();
     if (!item) return;
+    // The slide editor has its own keys (theme_studio_item_mode.js), so they don't fight its layers'.
+    if (window.KairoItemStyleEditor?.isOpen?.() && e.key !== 'Escape') return;
     const mod = e.metaKey || e.ctrlKey;
     const slides = slidesFor(item);
     if (mod && e.key.toLowerCase() === 'a') {

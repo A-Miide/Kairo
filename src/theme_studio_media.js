@@ -75,11 +75,7 @@ function loadImageFile(file) {
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         c.getContext('2d').drawImage(img, 0, 0, w, h);
-        const keepAlpha = /png|webp|gif|svg/i.test(file.type);
-        resolve({
-          src: keepAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86),
-          w, h,
-        });
+        resolve({ src: encodePicture(c, file.type), w, h });
       };
       img.src = fr.result;
     };
@@ -110,8 +106,7 @@ function loadImageFromUrl(url) {
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       c.getContext('2d').drawImage(img, 0, 0, w, h);
-      const keepAlpha = /png|webp|gif|svg/i.test(blob.type);
-      resolve({ src: keepAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86), w, h });
+      resolve({ src: encodePicture(c, blob.type), w, h });
     };
     img.src = objectUrl;
   }));
@@ -127,26 +122,7 @@ async function addMediaToCurrentSlide(url, nameHint) {
   if (!activeLook) return false;
   try {
     const { src, w, h } = await loadImageFromUrl(url);
-    // True original pixel size whenever it actually fits the canvas — only
-    // scale down if it wouldn't (a photo bigger than the whole 1920x1080
-    // design canvas), never just because it's bigger than some arbitrary
-    // "half the canvas" box. The ,1 cap still means never scaling UP past
-    // 100% for a small image.
-    const fit = Math.min(TS_DESIGN_W / w, TS_DESIGN_H / h, 1);
-    const pw = Math.round(w * fit), ph = Math.round(h * fit);
-    const layer = {
-      id: 'image-' + Date.now(), type: 'image', name: (nameHint || 'Image').replace(/\.[^.]+$/, '').slice(0, 24),
-      visible: true, src, fit: 'contain', opacity: 100, radius: 0,
-      // The image's real aspect ratio (w/h already downscaled together by
-      // loadImageFromUrl if huge, so the RATIO is still the true one even
-      // though absolute pixels may be capped) — nothing on the layer used
-      // to remember this after the initial box size, so a corner-drag
-      // resize had nothing to lock onto and let the box's aspect drift
-      // away from the image's own, which is what made a contain-fit image
-      // look like it was zooming while being resized (see tsDragMove).
-      naturalW: w, naturalH: h,
-      pos: { x: Math.round((TS_DESIGN_W - pw) / 2), y: Math.round((TS_DESIGN_H - ph) / 2), w: pw, h: ph },
-    };
+    const layer = window.KairoServiceLogic.pictureLayer(src, nameHint || 'Image', w, h, TS_DESIGN_W, TS_DESIGN_H);
     activeLook.layers.push(layer);
     activeLayer = layer;
     up();
@@ -157,6 +133,29 @@ async function addMediaToCurrentSlide(url, nameHint) {
     return false;
   }
 }
+
+// Pictures dragged in from Finder or Explorer land on the slide (or theme) being edited, as the Image button adds them.
+const tsFileDropArea = document.querySelector('.ts-center-col');
+const dragsFiles = (e) => !!e.dataTransfer?.types.includes('Files');
+tsFileDropArea?.addEventListener('dragover', (e) => {
+  if (!dragsFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  tsFileDropArea.classList.add('is-file-over');
+});
+tsFileDropArea?.addEventListener('dragleave', (e) => {
+  if (!tsFileDropArea.contains(e.relatedTarget)) tsFileDropArea.classList.remove('is-file-over');
+});
+tsFileDropArea?.addEventListener('drop', async (e) => {
+  if (!dragsFiles(e)) return;
+  e.preventDefault();
+  tsFileDropArea.classList.remove('is-file-over');
+  for (const file of [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))) {
+    const url = URL.createObjectURL(file);
+    await addMediaToCurrentSlide(url, file.name);
+    URL.revokeObjectURL(url);
+  }
+});
 
 // "Library" button — a lightweight thumbnail picker over the Media tab's
 // bin + smart folders, so an operator can add one of their own church media
@@ -265,20 +264,7 @@ tsImageFile?.addEventListener('change', async () => {
   const isVideo = isVideoFile(file);
   try {
     const { src, w, h } = isVideo ? await loadVideoFile(file) : await loadImageFile(file);
-    // True original pixel size whenever it fits the canvas at all — same
-    // reasoning as addMediaToCurrentSlide. A video with unknown dimensions
-    // (loadVideoFile's onerror fallback) still gets a sensible default box
-    // instead of a divide-by-zero.
-    const fit = (w && h) ? Math.min(TS_DESIGN_W / w, TS_DESIGN_H / h, 1) : 1;
-    const pw = (w && h) ? Math.round(w * fit) : Math.round(TS_DESIGN_W * 0.5);
-    const ph = (w && h) ? Math.round(h * fit) : Math.round(TS_DESIGN_H * 0.5);
-    const layer = {
-      id: 'image-' + Date.now(), type: 'image', name: file.name.replace(/\.[^.]+$/, '').slice(0, 24) || (isVideo ? 'Video' : 'Image'),
-      visible: true, src, fit: 'contain', opacity: 100, radius: 0,
-      // See the matching comment in addMediaToCurrentSlide — same reason.
-      naturalW: w, naturalH: h,
-      pos: { x: Math.round((TS_DESIGN_W - pw) / 2), y: Math.round((TS_DESIGN_H - ph) / 2), w: pw, h: ph },
-    };
+    const layer = window.KairoServiceLogic.pictureLayer(src, file.name || (isVideo ? 'Video' : 'Image'), w, h, TS_DESIGN_W, TS_DESIGN_H);
     activeLook.layers.push(layer);
     activeLayer = layer;
     // up() (not a bare render) — see the Add Text handler above for why.

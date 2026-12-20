@@ -26,6 +26,7 @@
     "allow-signal-main-ready",
     "allow-install-update",
     "allow-check-updates",
+    "allow-name-macros",
     "allow-ndi-available",
     "allow-ndi-start",
     "allow-ndi-stop",

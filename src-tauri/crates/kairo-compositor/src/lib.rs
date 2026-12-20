@@ -283,6 +283,8 @@ pub struct Layer<'a> {
     pub opacity: f32,
     /// BGRA only: the picture this one is fading in over, and how far the fade is (0..1).
     pub fade_from: Option<(&'a Source, f32)>,
+    /// NV12 only: the mood's main, second and light colours (RGB, 0..1) in place of its own.
+    pub tint: Option<[[f32; 3]; 3]>,
 }
 
 #[repr(C)]
@@ -291,6 +293,7 @@ struct LayerUniform {
     dst: [f32; 4],
     uv: [f32; 4],
     params: [f32; 4],
+    tint: [[f32; 4]; 3],
 }
 
 const IDLE: u8 = 0;
@@ -369,6 +372,7 @@ impl Canvas {
                 ],
                 uv: [crop.x / sw, crop.y / sh, (crop.x + crop.w) / sw, (crop.y + crop.h) / sh],
                 params: [l.opacity.clamp(0.0, 1.0), l.fade_from.map_or(1.0, |(_, t)| t.clamp(0.0, 1.0)), matrix, full],
+                tint: l.tint.map_or([[0.0; 4]; 3], |t| t.map(|[r, g, b]| [r, g, b, 1.0])),
             };
             let at = i * SLOT as usize;
             bytes[at..at + std::mem::size_of::<LayerUniform>()].copy_from_slice(bytemuck::bytes_of(&u));
@@ -544,14 +548,31 @@ mod tests {
         }
         page.upload_bgra(&g, &p).unwrap();
         canvas.render(&g, [0.0, 0.0, 0.0, 1.0], &[
-            Layer { source: &video, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: None },
-            Layer { source: &page, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: None },
+            Layer { source: &video, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: None, tint: None },
+            Layer { source: &page, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: None, tint: None },
         ]);
         let mut out = Vec::new();
         assert!(canvas.read_bgra_now(&g, &mut out));
         assert_eq!(px(&out, w, 5, 5), [255, 255, 255, 255], "page over video");
         let grey = px(&out, w, w - 5, 5);
         assert!(grey[..3].iter().all(|&c| (126..=130).contains(&c)) && grey[3] == 255, "video shows through: {grey:?}");
+    }
+
+    #[test]
+    fn video_takes_the_mood_colours() {
+        let Some(g) = gpu() else { return };
+        let (w, h) = (16, 16);
+        let mut canvas = Canvas::new(&g, w, h);
+        let video = Source::nv12(&g, w, h);
+        let mut frame = vec![126u8; (w * h) as usize]; // mid grey: between the main and second colours
+        frame.extend(vec![128u8; (w * h / 2) as usize]);
+        video.upload_nv12(&g, &frame).unwrap();
+        let tint = Some([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
+        canvas.render(&g, [0.0, 0.0, 0.0, 1.0], &[Layer { source: &video, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: None, tint }]);
+        let mut out = Vec::new();
+        assert!(canvas.read_bgra_now(&g, &mut out));
+        let p = px(&out, w, 8, 8);
+        assert!(p[2] > 150 && (60..110).contains(&p[0]) && p[1] == 0, "mostly main, some second: {p:?}");
     }
 
     #[test]
@@ -563,7 +584,7 @@ mod tests {
         let b = Source::bgra(&g, w, h);
         a.upload_bgra(&g, &[0, 0, 255, 255].repeat((w * h) as usize)).unwrap(); // red
         b.upload_bgra(&g, &[255, 0, 0, 255].repeat((w * h) as usize)).unwrap(); // blue
-        canvas.render(&g, [0.0, 0.0, 0.0, 1.0], &[Layer { source: &b, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: Some((&a, 0.5)) }]);
+        canvas.render(&g, [0.0, 0.0, 0.0, 1.0], &[Layer { source: &b, rect: Rect::full(w, h), crop: None, opacity: 1.0, fade_from: Some((&a, 0.5)), tint: None }]);
         let mut out = Vec::new();
         assert!(canvas.read_bgra_now(&g, &mut out));
         let p = px(&out, w, 8, 8);

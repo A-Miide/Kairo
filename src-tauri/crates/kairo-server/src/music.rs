@@ -25,7 +25,7 @@ pub static SINGING: AtomicBool = AtomicBool::new(false);
 /// Music heard now, singing or not (`kairo_detect::music::music_heard`). Looser than singing, which also needs speech
 /// low: a loud choir with a lead singer, or a band through a clipping input, can keep the speech score up and singing
 /// off. The offline engine's watchdog uses it: music without words is not
-/// a stuck engine (29 Nov 2026, church PC: it was restarted every 30 s through the worship, and heard nothing).
+/// an engine with nothing to say (29 Nov 2026, church PC: it was restarted every 30 s through the worship, and heard nothing).
 pub static MUSIC_HEARD: AtomicBool = AtomicBool::new(false);
 
 /// One model frame: 0.975 s of 16 kHz audio, scored every 0.48 s.

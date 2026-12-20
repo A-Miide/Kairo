@@ -10,10 +10,11 @@
 // two views never disagree.
 'use strict';
 
-const OC_VIEW_KEY = 'kairo-oc-view';
+const OC_VIEW_KEY = 'kairo-shows-where-view';
 const OC_ORDER_KEY = 'kairo-oc-output-order';
 const ROUTE_COLORS = { bible: '#3D9BFF', slide: '#8C82FF', timer: '#2BD4E8', media: '#4FD27A', overlay: '#FF5C9A', message: '#FF8A4C', video: '#A8AEB4' };
-const ROUTE_NODE_H = 38, ROUTE_GAP = 8, ROUTE_PAD = 6, ROUTE_OUT_GAP = 18, ROUTE_LEFT_W = 156, ROUTE_RIGHT_W = 190;
+const ROUTE_NODE_H = 40, ROUTE_GAP = 12, ROUTE_MAX_STEP = 96, ROUTE_OUT_GAP = 12, ROUTE_OUT_MIN_H = 104, ROUTE_LEFT_W = 180, ROUTE_RIGHT_W = 220;
+const ROUTE_DOT_INSET = 10, ROUTE_DOT_OUT = 20;   // from a screen's top edge to its first dot, and from its left edge out to them
 const ROUTE_DRAG_MIN_PX = 4;
 
 function ocView() {
@@ -55,16 +56,18 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
   svg.setAttribute('aria-hidden', 'true');
   stage.appendChild(svg);
 
-  const leftH = ROUTE_PAD * 2 + rows.length * ROUTE_NODE_H + (rows.length - 1) * ROUTE_GAP;
-  const outH = Math.max(110, Math.floor((leftH - (outputs.length - 1) * ROUTE_OUT_GAP) / outputs.length));
-  const slotTop = (n) => ROUTE_PAD + n * (outH + ROUTE_OUT_GAP);
-  const totalH = Math.max(leftH, outputs.length * outH + (outputs.length - 1) * ROUTE_OUT_GAP + ROUTE_PAD * 2);
+  const leftH = rows.length * ROUTE_NODE_H + (rows.length - 1) * ROUTE_GAP;
+  const outH = Math.max(ROUTE_OUT_MIN_H, Math.floor((leftH - (outputs.length - 1) * ROUTE_OUT_GAP) / outputs.length));
+  const slotTop = (n) => n * (outH + ROUTE_OUT_GAP);
+  const totalH = Math.max(leftH, outputs.length * outH + (outputs.length - 1) * ROUTE_OUT_GAP);
+  // The content tiles spread down the same height as the screens, so the two columns start and end together.
+  const rowStep = Math.min(ROUTE_MAX_STEP, (totalH - ROUTE_NODE_H) / (rows.length - 1));
   stage.style.height = totalH + 'px';
 
   const sel = { layer: null, out: null };
   const layerEls = [], outEls = [], dots = [], ports = [];
   let drag = null, move = null;
-  const rowY = (li) => ROUTE_PAD + li * (ROUTE_NODE_H + ROUTE_GAP) + ROUTE_NODE_H / 2;
+  const rowY = (li) => li * rowStep + ROUTE_NODE_H / 2;
   const colorOf = (row) => ROUTE_COLORS[row.key] || '#9AA0A6';
 
   function saveOrderFrom(list) {
@@ -76,7 +79,7 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
 
   rows.forEach((row, i) => {
     const tile = mk('div', 'oc-route-layer');
-    tile.style.top = (ROUTE_PAD + i * (ROUTE_NODE_H + ROUTE_GAP)) + 'px';
+    tile.style.top = i * rowStep + 'px';
     tile.style.setProperty('--c', colorOf(row));
     tile.tabIndex = 0;
     tile.title = 'Click to see where it goes. Pull a string from the dot on its right edge to an output.';
@@ -104,7 +107,9 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
     grip.title = 'Drag to put this output in a different place';
     grip.setAttribute('aria-hidden', 'true');
     grip.addEventListener('pointerdown', (e) => startMove(e, oi));
-    box.append(grip, mk('span', 'oc-route-out-name', o.name), mk('span', 'oc-route-out-type', o.monitor ? 'Monitor' : outputTypeLabel(o.type)));
+    box.append(grip, mk('span', 'oc-route-out-name', o.name), mk('span', 'oc-route-out-type', outputTypeLabel(o.monitor ? 'monitor' : o.type)));
+    const own = o.monitor ? null : ownStyleTag([o.id], mk);
+    if (own) box.appendChild(own);
     box.addEventListener('click', () => { sel.out = sel.out === oi ? null : oi; sel.layer = null; paint(); });
     box.addEventListener('keydown', (e) => {
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey) {
@@ -189,9 +194,9 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
   }
   function updateMove(y) {
     const m = move, box = outEls[m.oi];
-    const top = Math.max(ROUTE_PAD, Math.min(slotTop(outputs.length - 1), m.base + (y - m.startY)));
+    const top = Math.max(0, Math.min(slotTop(outputs.length - 1), m.base + (y - m.startY)));
     box.style.top = top + 'px';
-    m.slot = Math.max(0, Math.min(outputs.length - 1, Math.round((top - ROUTE_PAD) / (outH + ROUTE_OUT_GAP))));
+    m.slot = Math.max(0, Math.min(outputs.length - 1, Math.round(top / (outH + ROUTE_OUT_GAP))));
     m.marker.style.top = (slotTop(m.slot) + (m.slot > m.oi ? outH + ROUTE_OUT_GAP / 2 : -ROUTE_OUT_GAP / 2)) + 'px';
   }
   function endMove(cancelled) {
@@ -231,7 +236,7 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
         const st = ocChipState(row, o, map, textOnly);
         const color = colorOf(row);
         const x1 = ROUTE_LEFT_W, y1 = rowY(li);
-        const x2 = rx - 16, y2 = top + 16 + li * ((outH - 32) / (rows.length - 1));
+        const x2 = rx - ROUTE_DOT_OUT, y2 = top + ROUTE_DOT_INSET + li * ((outH - ROUTE_DOT_INSET * 2) / (rows.length - 1));
         const lit = (sel.layer === null && sel.out === null) || sel.layer === li || sel.out === oi;
         const d = curve(x1, y1, x2, y2);
         const path = document.createElementNS(NS, 'path');
@@ -281,7 +286,7 @@ function buildOutputRouting(outputs, map, textOnly, mk) {
   }
 
   root.appendChild(stage);
-  root.appendChild(mk('p', 'oc-route-hint', 'Pull a string from a content dot to an output. Drag a string, or its dot, to move it, or off the outputs to take it away. Click a dot to switch one. Drag an output by its grip to reorder.'));
+  root.appendChild(mk('p', 'oc-route-hint', 'Drag from a dot on the left to a screen to show it there. Click a dot to switch it on or off.'));
   paint();
   if (typeof ResizeObserver === 'function') {
     let last = 0;

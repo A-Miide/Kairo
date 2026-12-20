@@ -29,6 +29,9 @@ pub fn is_audio(name: &str) -> bool {
     matches!(ext.as_str(), "mp3" | "wav" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "flac" | "aif" | "aiff")
 }
 
+/// The folder of motion backgrounds that comes with Kairo: read only, and not one of the operator's linked folders.
+const BUILT_IN: &str = "kairo";
+
 #[derive(Clone)]
 struct Folder {
     id: String,
@@ -41,6 +44,7 @@ pub struct Media {
     audio: PathBuf,
     manifest: PathBuf,
     folders: Mutex<Vec<Folder>>,
+    built_in: PathBuf,
 }
 
 /// What went wrong: a snake_case code and a sentence for the operator.
@@ -77,9 +81,141 @@ fn icloud_placeholder(file: &str) -> Option<&str> {
     file.strip_prefix('.')?.strip_suffix(".icloud").filter(|n| !n.is_empty())
 }
 
+/// A file a cloud app (Google Drive, OneDrive, Dropbox) keeps online-only: its name and size are
+/// here, its content isn't ("dataless"), so reading it waits on the download or fails.
+fn online_only(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const SF_DATALESS: u32 = 0x4000_0000;
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Which cloud a folder is kept by, by where macOS puts each app's files, for the words on its cards.
+fn cloud_name(dir: &Path) -> &'static str {
+    let d = dir.to_string_lossy();
+    if d.contains("/Library/CloudStorage/GoogleDrive") { "Google Drive" }
+    else if d.contains("/Library/CloudStorage/OneDrive") { "OneDrive" }
+    else if d.contains("/Library/CloudStorage/Dropbox") || d.contains("/Dropbox") { "Dropbox" }
+    else if d.contains("/Library/Mobile Documents/") { "iCloud" }
+    else { "the cloud" }
+}
+
+/// A file failed to come down is not asked for again on its own for this long (a click still asks).
+const FETCH_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+/// Cloud files waiting to come to this Mac, fetched one at a time so a folder of videos doesn't
+/// start dozens of downloads at once.
+#[derive(Default)]
+struct Fetches {
+    queue: std::collections::VecDeque<PathBuf>,
+    pending: std::collections::HashSet<PathBuf>,
+    failed: std::collections::HashMap<PathBuf, std::time::Instant>,
+    running: bool,
+}
+
+static FETCHES: Mutex<Option<Fetches>> = Mutex::new(None);
+
+/// Queues `path` (an online-only file, or an iCloud placeholder) to be brought to this Mac.
+/// `urgent` (the operator clicked it) puts it first and ignores an earlier failure.
+fn fetch_cloud_file(path: PathBuf, urgent: bool) {
+    let mut guard = crate::util::lock(&FETCHES);
+    let q = guard.get_or_insert_with(Default::default);
+    if urgent {
+        q.failed.remove(&path);
+    } else if q.failed.get(&path).is_some_and(|t| t.elapsed() < FETCH_RETRY_AFTER) {
+        return;
+    }
+    if q.pending.contains(&path) {
+        if urgent {
+            q.queue.retain(|p| p != &path);
+            q.queue.push_front(path);
+        }
+        return;
+    }
+    q.pending.insert(path.clone());
+    if urgent { q.queue.push_front(path) } else { q.queue.push_back(path) }
+    if !q.running {
+        q.running = true;
+        std::thread::spawn(fetch_worker);
+    }
+}
+
+fn fetch_worker() {
+    loop {
+        let Some(path) = ({
+            let mut guard = crate::util::lock(&FETCHES);
+            let q = guard.get_or_insert_with(Default::default);
+            let next = q.queue.pop_front();
+            if next.is_none() {
+                q.running = false;
+            }
+            next
+        }) else {
+            return;
+        };
+        let ok = fetch_now(&path);
+        let mut guard = crate::util::lock(&FETCHES);
+        let q = guard.get_or_insert_with(Default::default);
+        q.pending.remove(&path);
+        if ok { q.failed.remove(&path); } else { q.failed.insert(path, std::time::Instant::now()); }
+    }
+}
+
+/// Brings one file down. An online-only file is read through: reading is what has the cloud app
+/// download it. An iCloud placeholder is handed to macOS, which downloads it on its own.
+fn fetch_now(path: &Path) -> bool {
+    let placeholder = path.file_name().and_then(|n| n.to_str()).and_then(icloud_placeholder).is_some();
+    if placeholder {
+        #[cfg(target_os = "macos")]
+        return std::process::Command::new("/usr/bin/brctl").arg("download").arg(path).status().is_ok_and(|s| s.success());
+        #[cfg(not(target_os = "macos"))]
+        return false;
+    }
+    match std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())) {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("[Media] a cloud file could not be downloaded: {e}");
+            false
+        }
+    }
+}
+
+/// Queues every media file in `dir` that is still only in the cloud, so a linked cloud folder is
+/// all on this Mac without a click on each file. Pictures and small files go first, so most cards
+/// show their picture before one long video has finished downloading.
+fn fetch_cloud_folder(dir: &Path) {
+    for p in cloud_download_order(dir) {
+        fetch_cloud_file(p, false);
+    }
+}
+
+fn cloud_download_order(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut wanted: Vec<(bool, u64, PathBuf)> = rd.flatten().filter_map(|e| {
+        let name = e.file_name().into_string().ok()?;
+        let p = dir.join(&name);
+        let kind = match icloud_placeholder(&name) {
+            Some(real) => kind_for(real)?,
+            None if online_only(&p) => kind_for(&name)?,
+            None => return None,
+        };
+        let size = e.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
+        Some((kind != "image", size, p))
+    }).collect();
+    wanted.sort();
+    wanted.into_iter().map(|(_, _, p)| p).collect()
+}
+
 /// The media in `dir`, newest first, and whether there were more than are listed. A file still
-/// in iCloud (only its placeholder here) is listed with `"cloud": true`; asking for it starts
-/// the download (see [`Media::folder_file`]). Err when the folder can't be read at all (a cloud
+/// in the cloud (an iCloud placeholder, or online-only) is listed with `"cloud": true` while the
+/// folder watch downloads it; asking for it moves it to the front (see [`Media::folder_file`]). Err when the folder can't be read at all (a cloud
 /// folder whose app isn't running, a drive unplugged): said, not shown as an empty folder.
 fn items_in(dir: &Path, url: impl Fn(&str) -> String) -> Result<(Vec<Value>, bool), String> {
     let names: Vec<String> = std::fs::read_dir(dir).map_err(|e| e.to_string())?
@@ -99,6 +235,10 @@ fn items_in(dir: &Path, url: impl Fn(&str) -> String) -> Result<(Vec<Value>, boo
             let mut v = json!({ "name": name, "kind": kind, "mtimeMs": m, "url": url(&name) });
             if cloud {
                 v["cloud"] = json!(true);
+                v["cloudName"] = json!("iCloud");
+            } else if online_only(&dir.join(&name)) {
+                v["cloud"] = json!(true);
+                v["cloudName"] = json!(cloud_name(dir));
             }
             (m, v)
         })
@@ -155,7 +295,8 @@ fn urlencode(s: &str) -> String {
 }
 
 impl Media {
-    pub fn open(app_data: &Path, hub: Arc<Hub>) -> Arc<Media> {
+    /// `ui_dir` is the app's `src` folder; the backgrounds that come with Kairo sit beside it.
+    pub fn open(app_data: &Path, ui_dir: &Path, hub: Arc<Hub>) -> Arc<Media> {
         let bin = app_data.join("media").join("bin");
         let manifest = app_data.join("media").join("folders.json");
         let audio = app_data.join("media").join("audio");
@@ -165,7 +306,7 @@ impl Media {
             .into_iter()
             .filter_map(|f| Some(Folder { id: f["id"].as_str()?.into(), name: f["name"].as_str().unwrap_or("").into(), dir: PathBuf::from(f["dirPath"].as_str()?) }))
             .collect();
-        let me = Arc::new(Media { bin, audio, manifest, folders: Mutex::new(folders) });
+        let me = Arc::new(Media { bin, audio, manifest, folders: Mutex::new(folders), built_in: ui_dir.parent().unwrap_or(ui_dir).join("backgrounds") });
         let watcher = me.clone();
         tokio::spawn(async move { watcher.watch(hub).await });
         me
@@ -184,7 +325,7 @@ impl Media {
 
     /// Tells the UI when a linked folder's contents change.
     async fn watch(self: Arc<Self>, hub: Arc<Hub>) {
-        let mut seen: std::collections::HashMap<String, Vec<(String, u64)>> = std::collections::HashMap::new();
+        let mut seen: std::collections::HashMap<String, Vec<(String, u64, bool)>> = std::collections::HashMap::new();
         let mut tick = tokio::time::interval(WATCH_EVERY);
         loop {
             tick.tick().await;
@@ -192,8 +333,14 @@ impl Media {
             for f in folders {
                 let dir = f.dir.clone();
                 let sig = tokio::task::spawn_blocking(move || {
-                    let mut s: Vec<(String, u64)> = std::fs::read_dir(&dir)
-                        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| kind_for(n).is_some()).map(|n| (n.clone(), mtime_ms(&dir.join(&n)))).collect())
+                    fetch_cloud_folder(&dir);
+                    // A file arriving from the cloud keeps its name and time, so being online-only
+                    // is part of what is compared: the cards change when the download lands.
+                    let mut s: Vec<(String, u64, bool)> = std::fs::read_dir(&dir)
+                        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| kind_for(n).is_some() || icloud_placeholder(n).is_some()).map(|n| {
+                            let p = dir.join(&n);
+                            (n, mtime_ms(&p), online_only(&p))
+                        }).collect())
                         .unwrap_or_default();
                     s.sort();
                     s
@@ -275,6 +422,21 @@ impl Media {
         self.audio_file(name).is_some_and(|p| std::fs::remove_file(p).is_ok())
     }
 
+    /// The backgrounds that come with Kairo, by name. Empty when the folder isn't there.
+    pub fn built_in(&self) -> Vec<Value> {
+        let mut items = self.folder_items(BUILT_IN).and_then(Result::ok).map(|(items, _)| items).unwrap_or_default();
+        items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        items
+    }
+
+    /// A folder that can be read: a linked one, or the one that comes with Kairo.
+    fn readable(&self, id: &str) -> Option<Folder> {
+        if id == BUILT_IN {
+            return Some(Folder { id: id.into(), name: String::new(), dir: self.built_in.clone() });
+        }
+        crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned()
+    }
+
     pub fn folders(&self) -> Vec<Value> {
         crate::util::lock(&self.folders).iter().map(|f| json!({ "id": f.id, "name": f.name, "path": f.dir })).collect()
     }
@@ -324,20 +486,23 @@ impl Media {
 
     /// None for no such folder; Some(Err) when it can't be read right now.
     pub fn folder_items(&self, id: &str) -> Option<Result<(Vec<Value>, bool), String>> {
-        let f = crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned()?;
+        let f = self.readable(id)?;
         Some(items_in(&f.dir, |n| format!("/api/media/folders/{}/file/{}", f.id, urlencode(n))))
     }
 
     pub fn folder_file(&self, id: &str, name: &str) -> Option<FolderFile> {
-        let f = crate::util::lock(&self.folders).iter().find(|f| f.id == id).cloned()?;
+        let f = self.readable(id)?;
         if let Some(p) = inside(&f.dir, name) {
+            // Online-only: not served (it would hang or come back empty); it goes first in the downloads.
+            if online_only(&p) {
+                fetch_cloud_file(p, true);
+                return Some(FolderFile::Downloading);
+            }
             return Some(FolderFile::Here(p));
         }
         // Still in iCloud: macOS is asked to download it, and it is listed normally once it's here.
         let placeholder = inside(&f.dir, &format!(".{name}.icloud"))?;
-        #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("/usr/bin/brctl").arg("download").arg(&placeholder).spawn();
-        let _ = placeholder;
+        fetch_cloud_file(placeholder, true);
         Some(FolderFile::Downloading)
     }
 
@@ -424,6 +589,29 @@ mod rename_tests {
     use super::{rename_in, sync_app_for};
     use std::path::Path;
 
+    #[tokio::test]
+    async fn the_backgrounds_that_come_with_kairo_are_read_only() {
+        use super::{FolderFile, Hub, Media};
+        use std::sync::Arc;
+        let d = crate::util::test_util::temp_dir("built-in");
+        std::fs::create_dir_all(d.join("backgrounds")).unwrap();
+        for n in ["Rays.mp4", "Arches.mp4"] {
+            std::fs::write(d.join("backgrounds").join(n), b"video").unwrap();
+        }
+        let m = Media::open(&d.join("data"), &d.join("src"), Arc::new(Hub::new()));
+        let items = m.built_in();
+        assert_eq!(items.iter().map(|i| i["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Arches.mp4", "Rays.mp4"]);
+        assert_eq!(items[0]["url"], "/api/media/folders/kairo/file/Arches.mp4");
+        assert!(matches!(m.folder_file("kairo", "Arches.mp4"), Some(FolderFile::Here(_))));
+        assert!(m.folder_file("kairo", "../data/media/folders.json").is_none());
+        assert!(m.folders().is_empty(), "not one of the operator's folders");
+        assert!(m.write_into_folder("kairo", "x.png", &mut |_| Ok(())).is_err());
+        assert!(m.rename_folder_item("kairo", "Arches.mp4", "Mine").is_err());
+        assert!(!m.remove_folder("kairo").unwrap());
+        assert!(d.join("backgrounds").join("Arches.mp4").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn cloud_storage_folders_name_their_sync_app() {
         let drive = Path::new("/Users/a/Library/CloudStorage/GoogleDrive-a@b.com/.shortcut-targets-by-id/x/Folder");
@@ -476,6 +664,44 @@ mod cloud_tests {
         got.sort();
         assert_eq!(got, vec![("away.mp4".to_string(), true), ("here.jpg".to_string(), false)]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pictures_and_small_files_download_before_videos() {
+        let d = crate::util::test_util::temp_dir("cloud-order");
+        for (f, len) in [(".big.mov.icloud", 900), (".small.mp4.icloud", 10), (".poster.png.icloud", 500), (".a.jpg.icloud", 50), ("local.jpg", 1), (".notes.txt.icloud", 1)] {
+            std::fs::write(d.join(f), vec![0u8; len]).unwrap();
+        }
+        let got: Vec<String> = super::cloud_download_order(&d).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(got, [".a.jpg.icloud", ".poster.png.icloud", ".small.mp4.icloud", ".big.mov.icloud"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn state(p: &std::path::Path) -> (bool, Option<std::time::Instant>) {
+        let mut g = crate::util::lock(&super::FETCHES);
+        let q = g.get_or_insert_with(Default::default);
+        (q.pending.contains(p), q.failed.get(p).copied())
+    }
+
+    #[test]
+    fn a_failed_download_waits_before_retrying_unless_clicked() {
+        let p = std::env::temp_dir().join(format!("kairo-gone-{}.jpg", std::process::id()));
+        let before = std::time::Instant::now();
+        crate::util::lock(&super::FETCHES).get_or_insert_with(Default::default).failed.insert(p.clone(), before);
+
+        super::fetch_cloud_file(p.clone(), false);
+        assert_eq!(state(&p), (false, Some(before)), "a recent failure is not asked for again on its own");
+
+        super::fetch_cloud_file(p.clone(), true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let (pending, failed) = state(&p);
+            if !pending && failed.is_some_and(|t| t > before) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "a click asks again, and the new failure is recorded");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }
 

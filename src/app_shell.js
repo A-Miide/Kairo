@@ -1,8 +1,13 @@
 'use strict';
 
-// ── This service's downloads (Settings → Downloads, and the File menu) ─────────────────────
+// ── This service's downloads (File → Export) ─────────────────────
 // Sermon notes (PDF, through its dialog), the live transcript and the verse list (.txt).
+// The transcript and the verse list are offered only once there is something in them: an empty file is never saved.
+const NOTHING_YET = { transcript: 'Nothing heard yet.', verses: 'No verses shown yet.' };
+const sessionHas = (kind) => (kind === 'transcript' ? sessionTranscriptParts : sessionVerses).length > 0;
+
 async function downloadSession(kind) {
+  if (NOTHING_YET[kind] && !sessionHas(kind)) { toast(NOTHING_YET[kind], 'error'); return; }   // the File menu
   try {
     if (kind === 'notes') openSermonNotesDialog();
     else if (kind === 'verses' || kind === 'transcript') await exportSession(kind);
@@ -10,11 +15,6 @@ async function downloadSession(kind) {
     toast('Download failed: ' + (err.message || err), 'error');
   }
 }
-document.getElementById('dl-service')?.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-download]');
-  if (b) downloadSession(b.dataset.download);
-});
-
 // Exports are written to Downloads by the server and opened there — the app's
 // webview can't save a page-side download (see /api/export).
 async function exportSession(kind, name = '') {
@@ -27,7 +27,7 @@ async function exportSession(kind, name = '') {
   return out;
 }
 
-// Sermon notes (Settings → Downloads): ask for the sermon's name, then build the PDF.
+// Sermon notes (File → Export): ask for the sermon's name, then build the PDF.
 let sermonNotesWritten = false;   // this Mac writes the notes (Apple Intelligence) rather than outlining them
 function openSermonNotesDialog() {
   const modal = document.getElementById('sermon-notes-modal');
@@ -132,6 +132,17 @@ if (document.documentElement.classList.contains('platform-darwin')) {
     win()?.toggleMaximize?.().catch(kairoLogFailure('window-maximize-failed'));
   });
 })();
+
+// ── Selected words on a slide ──────────────────────────────────────────────
+// Filled with their own colour and lettered black or white: text already stands out from its slide, so the selection
+// does too, on any background (owner, 13 Dec 2026).
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el?.contentEditable !== 'true') return;
+  const [r, g, b] = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
+  el.style.setProperty('--sel-bg', `rgb(${r}, ${g}, ${b})`);
+  el.style.setProperty('--sel-fg', 0.299 * r + 0.587 * g + 0.114 * b > 140 ? '#000' : '#fff');
+});
 
 // ── Boot ───────────────────────────────────────────────────────────────────
 populateAudioDevices();

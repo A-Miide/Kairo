@@ -138,7 +138,7 @@
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M7 20h10"/><path d="M12 16v4"/></svg>
                     <span>Slides</span>
                 </button>
-                <button id="timer-btn" class="tb-studio-btn" title="Timer — service segment countdowns, sent to the output's own timer layer">
+                <button id="timer-btn" class="tb-studio-btn" title="Timer — service part countdowns, sent to the output's own timer layer">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M9 2h6"/></svg>
                     <span>Timer</span>
                 </button>
@@ -170,7 +170,7 @@
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
                     <span>Lights</span>
                 </button>
-                        <button id="show-btn" class="tb-studio-btn" title="Screens — every screen in the room, and the cues that run them">
+                        <button id="show-btn" class="tb-studio-btn" title="Screens — your room, and the moods for each part of the service">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span>Screens</span>
                 </button>
@@ -197,19 +197,9 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15l4.5-4.5a2 2 0 0 1 2.8 0L15 15"/><path d="M14 14l1.5-1.5a2 2 0 0 1 2.8 0L21 15"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>
                 <span>Media Bin</span>
             </button>
-            <!-- The count of new files in the cloud folder: its own button on the corner, opening Received (received.js). -->
-            <span class="tb-count-wrap">
-            <span class="tb-count" id="notices-count" aria-hidden="true" hidden></span>
-            <button id="notices-btn" class="tb-studio-btn tb-icon-only" title="Notifications" aria-label="Notifications" hidden>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            </button>
-            </span>
-            <span class="tb-count-wrap">
-            <button type="button" class="tb-count" id="settings-count" hidden></button>
             <button id="settings-btn" class="tb-studio-btn tb-icon-only" title="Settings" aria-label="Settings">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
-            </span>
             <!-- Window controls: hidden on macOS -->
             <div class="window-controls">
                 <button id="minimize-btn" class="win-btn" aria-label="Minimize">
@@ -233,16 +223,64 @@
         <!-- ─── LEFT SIDEBAR: Status + Transcript ─── -->
         <aside class="left-sidebar">
 
-            <!-- Live status + compact metrics -->
-            <div class="ls-status-bar">
-                <div class="ls-status-row">
-                    <span class="ls-section-label">Live Status</span>
+            <!-- The order of service on every tab (service_strip.js): the part running and its time, the next part, Next part. -->
+            <div class="svp-card" id="svp-strip" hidden></div>
+
+            <!-- Every playlist, one click to open (renderPlaylistsBlock, service_sidebar.js); the open one's files are below. -->
+            <div class="ls-playlists-section">
+                <div class="ls-transcript-header">
+                    <span class="ls-section-label">Playlists</span>
+                    <!-- Folder-level action: makes a new playlist (folder), the
+                         way "New Folder" works in a file browser. Content is
+                         added from INSIDE a playlist via "+ Add content" in
+                         the stack view — see svc-add-section-btn below. -->
+                    <button id="svc-add-menu-btn" class="ls-icon-btn ls-icon-btn-labeled" title="New playlist">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>New</span>
+                    </button>
+                </div>
+                <div id="ls-playlists-list" class="ls-playlists-body"></div>
+            </div>
+            <div class="ts-splitter ls-splitter" id="ls-playlists-splitter" title="Drag to resize"></div>
+
+            <!-- Transcript body -->
+            <!-- Playlist / service order. Lives beside the transcript so the
+                 operator drives the whole service from one column. -->
+            <div class="ls-playlist-section">
+                <div class="ls-transcript-header">
+                    <button id="playlist-switcher" class="svc-playlist-switcher" title="Switch or create a playlist">
+                        <span id="playlist-switcher-name">Playlist</span>
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                </div>
+                <div id="svc-items-list" class="ls-playlist-body"></div>
+                <input type="file" id="svc-image-file" accept="image/*" multiple style="display:none">
+            </div>
+
+            <div class="ts-splitter ls-splitter" id="ls-splitter" title="Drag to resize"></div>
+
+
+            <div class="ls-transcript-section">
+                <div class="ls-transcript-header">
+                    <span class="ls-section-label">Transcript</span>
                     <div class="ls-bcast-pill">
                         <span class="ls-bcast-dot" id="ls-bcast-dot"></span>
                         <span class="ls-bcast-label" id="ls-bcast-label">Idle</span>
                     </div>
+                    <!-- Icon only: the column is narrow, and the listening status beside it must stay readable. -->
+                    <button id="clear-transcript" class="ls-icon-btn" title="Clear transcript" aria-label="Clear transcript">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                    </button>
                 </div>
-                <div class="ls-metrics-bar">
+                <!-- Offline chosen but its model not downloaded yet: the download and its progress (settings_language.js renderListenOffer). -->
+                <div id="listen-model-offer" class="set-rows listen-model-offer" hidden></div>
+                <div id="transcript-content" class="ls-transcript-body">
+                    <div class="empty-state-sm"><p>Press <strong>Start Listening</strong> to begin live transcription</p></div>
+                </div>
+            </div>
+
+            <!-- Service counters: still kept up to date, no longer shown (owner, 14 Dec: the playlist takes this place). -->
+                <div class="ls-metrics-bar" hidden>
                     <div class="ls-metric">
                         <span class="ls-metric-val" id="verse-count">0</span>
                         <span class="ls-metric-lbl">Verses</span>
@@ -263,56 +301,6 @@
                         <span class="ls-metric-lbl">Words</span>
                     </div>
                 </div>
-            </div>
-
-            <!-- The order of service on every tab (service_strip.js): the running segment, overtime, and Next. -->
-            <div class="svp-strip" id="svp-strip" hidden></div>
-
-            <!-- Transcript body -->
-            <!-- Playlist / service order. Lives beside the transcript so the
-                 operator drives the whole service from one column. -->
-            <div class="ls-playlist-section">
-                <div class="ls-transcript-header">
-                    <button id="playlist-switcher" class="svc-playlist-switcher" title="Switch or create a playlist">
-                        <span id="playlist-switcher-name">Playlist</span>
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
-                    </button>
-                    <!-- Folder-level action: makes a new playlist (folder), the
-                         way "New Folder" works in a file browser. Content is
-                         added from INSIDE a playlist via "+ Add content" in
-                         the stack view — see svc-add-section-btn below. -->
-                    <button id="svc-add-menu-btn" class="ls-icon-btn ls-icon-btn-labeled" title="New playlist">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        <span>New</span>
-                    </button>
-                </div>
-                <div id="svc-items-list" class="ls-playlist-body"></div>
-                <input type="file" id="svc-image-file" accept="image/*" multiple style="display:none">
-            </div>
-
-            <div class="ts-splitter" id="ls-splitter" title="Drag to resize"></div>
-
-            <!-- One line: the church's doxology. It opens the middle section with all its slides; each sends as a normal slide (doxology.js). -->
-            <button type="button" id="dox-line" class="ls-doxology-section dox-line" title="Doxology: open its slides">
-                <span class="dox-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M6 8h12"/><path d="M5 20h14"/></svg></span>
-                <span class="ls-section-label">Doxology</span>
-                <span id="dox-live" class="svc-live-tag dox-live" hidden>Live</span>
-                <svg class="dox-go" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
-            </button>
-
-            <div class="ls-transcript-section">
-                <div class="ls-transcript-header">
-                    <span class="ls-section-label">Live Transcript Log</span>
-                    <button id="clear-transcript" class="ls-icon-btn ls-icon-btn-labeled" title="Clear transcript">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-                        <span>Clear</span>
-                    </button>
-                </div>
-                <div id="transcript-content" class="ls-transcript-body">
-                    <div class="empty-state-sm"><p>Click <strong>Start</strong> to begin live transcription</p></div>
-                </div>
-            </div>
-
             <!-- Funnel tracker (JS compat) -->
             <div id="funnel-tracker" class="funnel-tracker" style="display:none;">
                 <div class="funnel-tracker-row">
@@ -450,7 +438,7 @@
                         <div class="cs-search-wrap"><svg class="cs-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                         <input type="text" id="hymn-search" class="cs-search-input" placeholder="Search songs by title, author or a line">
                         <button type="button" class="cs-search-clear" data-clears="hymn-search" title="Clear" aria-label="Clear the search" style="display:none;"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
-                        <button id="song-import-btn" class="modal-btn primary svc-edit-btn">+ Import Song</button>
+                        <button id="song-import-btn" class="modal-btn primary svc-edit-btn">+ Add song</button>
                     </div>
                 </div>
                 <div class="media-folder-rail" id="song-folder-rail"></div>
@@ -491,7 +479,7 @@
                 <div class="cs-section-header svc-header">
                     <span class="cs-section-label">Timer</span>
                     <div class="svc-header-right">
-                        <button id="segment-add-btn" class="modal-btn secondary svc-edit-btn">+ Add Segment</button>
+                        <button id="segment-add-btn" class="modal-btn secondary svc-edit-btn">+ Countdown</button>
                         <button id="segment-plan-btn" class="modal-btn primary svc-edit-btn" title="Set the service start time and how long each segment runs. The order of service then runs from the left column on every tab.">Order of service</button>
                     </div>
                 </div>
@@ -502,7 +490,7 @@
             <div class="cs-live-queue-section cs-live-queue-main" id="live-queue-section">
                 <div class="cs-section-header">
                     <span class="cs-section-label">Live Queue</span>
-                    <span class="cs-auto-badge" id="cs-auto-badge"><span class="cs-auto-dot pulse" id="cs-auto-dot"></span><span id="cs-auto-badge-label">Auto-Deploy</span></span>
+                    <span class="cs-auto-badge" id="cs-auto-badge"><span class="cs-auto-dot pulse" id="cs-auto-dot"></span><span id="cs-auto-badge-label">Auto-send</span></span>
                     <button id="clear-locked-btn" class="cs-clear-btn" style="margin-left:8px;">
                         <svg width="8" height="8" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                         Clear
@@ -529,7 +517,7 @@
                  handle) — see initMediaBinResize/toggleMediaBin in
                  service.js. -->
             <div class="media-bin hidden" id="media-bin">
-                <div class="media-bin-splitter" id="media-bin-splitter" title="Drag to resize · double-click to line up with the transcript"></div>
+                <div class="media-bin-splitter" id="media-bin-splitter" title="Drag to resize · double-click to reset"></div>
                 <div class="media-bin-header">
                     <span class="cs-section-label cs-label-quiet">Media Bin</span>
                     <select id="media-bin-folder" class="media-bin-folder" title="Show one folder" aria-label="Folder"></select>
@@ -561,11 +549,9 @@
             <!-- Per-layer output clear — the output composites an
                  independent media layer (image/video) and a timer/clock
                  layer behind/over the slide layer (theme background/text);
-                 each clears on its own. Clearing the timer layer actually
-                 stops the live segment server-side (see clearOutputLayer
-                 in app.js) — a cosmetic-only hide would just have the
-                 still-running countdown silently bring the badge back a
-                 second later. -->
+                 each clears on its own. Clearing the timer takes it off
+                 the screens; the segment goes on running, and Monitors
+                 keep its countdown. -->
             <div class="rs-layer-clear-bar">
                 <span class="rs-layer-clear-label">Clear</span>
                 <!-- Output layers, bottom to top: media, slide, Bible. A
@@ -573,28 +559,23 @@
                      Bible brings the slide back (lit while that applies),
                      Clear Slide removes only the slide. See the server's
                      output-layer rule by sendServiceSlide. -->
-                <!-- Back: puts back whatever was on screen before the last change — a
-                     wrong verse, or an accidental clear (server screenBack). -->
-                <button id="output-back-btn" hidden class="rs-layer-clear-btn rs-layer-clear-all-icon rs-layer-back" title="Back — put back what was on screen before (⌘←)" aria-label="Back">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
-                </button>
                 <!-- In the order the layers stack, bottom to top, read left to right (owner, 2026-10-19): Media, Slide, Timer, Bible; then everything. -->
-                <button id="clear-media-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the media layer only" aria-label="Clear the media layer only"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></button>
-                <button id="clear-slide-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the slide/text layer only" aria-label="Clear the slide/text layer only"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h6"/></svg></button>
-                <button id="clear-timer-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Stop the live segment timer/clock" aria-label="Stop the live segment timer/clock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 13V9M9.5 3h5"/></svg></button>
-                <button id="clear-bible-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the Bible layer (⌘K)" aria-label="Clear the Bible layer (⌘K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19v-3M12 7v6M9.5 9.5h5"/></svg></button>
+                <button id="clear-media-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the media layer only" aria-label="Clear the media layer only"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><span>Media</span></button>
+                <button id="clear-slide-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the slide/text layer only" aria-label="Clear the slide/text layer only"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h6"/></svg><span>Slide</span></button>
+                <button id="clear-timer-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Take the timer off the screens (it keeps running, and Monitors keep it)" aria-label="Take the timer off the screens"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 13V9M9.5 3h5"/></svg><span>Timer</span></button>
+                <button id="clear-bible-layer-btn" class="rs-layer-clear-btn rs-layer-clear-all-icon" title="Clear the Bible layer (⌘K)" aria-label="Clear the Bible layer (⌘K)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19v-3M12 7v6M9.5 9.5h5"/></svg><span>Bible</span></button>
                 <!-- Icon-only — was full text ("Clear All"), too wide once
                      Clear Bible joined the row. -->
                 <button id="clear-all-layers-btn" class="rs-layer-clear-btn rs-layer-clear-all rs-layer-clear-all-icon" title="Clear everything on the output">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span>All</span>
                 </button>
             </div>
 
-            <!-- Live preview — compact 16:9 in right sidebar: Main, or with
-                 the grid on, every output that's on. Nothing to pick. -->
+            <!-- Live preview — compact 16:9 in right sidebar: the main screen. -->
             <div class="rs-preview-card">
                 <div class="rs-preview-output-row">
-                    <span class="rs-preview-output-name" id="monitor-showing">Main</span>
+                    <!-- Which screen the preview shows: Main, or any other screen, one at a time (app_preview.js). -->
+                    <select id="monitor-view-select" class="media-bin-folder rs-view-select" aria-label="Screen shown" title="The screen shown here"><option value="main">Main</option></select>
                     <!-- The transition a verse or slide goes up with, right in the header (owner,
                          2026-10-30). Each named, not icon-only (2026-10-12: "tools should be well
                          labeled"); Fade and Slide's length in chips that float under it. -->
@@ -620,47 +601,22 @@
                             </span>
                         </span>
                     </span>
-                    <!-- Toggles between Main below and a grid of live copies
-                         of Main and every output that's on (renderMonitorGrid
-                         in app.js). -->
-                    <button id="monitor-grid-toggle-btn" class="ls-icon-btn" title="Show all outputs at once" aria-pressed="false">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                    </button>
-                    <!-- Pops every output that's on out into its own
-                         resizable window, as the grid (monitor.html). -->
-                    <button id="monitor-popout-btn" class="ls-icon-btn" title="Open all outputs in their own window">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+                    <!-- Room → Screens: each screen seen and rerouted. -->
+                    <button id="monitor-screens-btn" class="ls-icon-btn" title="Screens" aria-label="Screens">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>
                     </button>
                 </div>
-                <div class="live-screen" id="slide-preview">
-                    <!-- Mirrors the real output's media layer — sits behind
-                         the slide/text layer below, same z-order as
-                         #media-layer/#slide-layer in display.html. Without
-                         this, sending media had zero visible feedback
-                         anywhere in the operator's own window: nothing here
-                         ever updates on a media send, so "Nothing on
-                         display" kept showing even when the real output
-                         was working correctly. -->
-                    <div class="live-screen-media hidden" id="slide-preview-media"></div>
-                    <div class="live-screen-inner">
-                        <div class="live-screen-text" id="preview-verse-text">Nothing on screen</div>
-                        <div class="live-screen-ref" id="preview-verse-ref"></div>
-                    </div>
-                    <!-- Shown instead of live-screen-inner when the sent item
-                         carries its own theme (e.g. a ProPresenter import) —
-                         paintLookLayers renders straight into this. -->
-                    <div class="live-screen-themed hidden" id="slide-preview-themed"></div>
-                    <!-- Mirrors the real output's #timer-layer — a live
-                         segment's themed countdown renders here on top of
-                         whatever slide/media is showing, same as the output. -->
-                    <div class="live-screen-timer hidden" id="slide-preview-timer"></div>
-                    <!-- Overlays (Settings → Overlays), above everything like on the output. -->
-                    <div class="live-screen-overlays empty" id="slide-preview-overlays"></div>
+                <!-- A live copy of the screen shown: its own page (display.html), so this is exactly what the room sees.
+                     It is loaded only while it can be seen (app_preview.js). -->
+                <div class="live-screen is-empty" id="slide-preview">
+                    <div class="live-screen-copy" id="slide-preview-copy"></div>
+                    <div class="live-screen-empty">Nothing on screen</div>
+                    <!-- Plays a video's sound and drives the transport below; its picture is in the copy. -->
+                    <div class="live-screen-sound" id="slide-preview-media"></div>
                     <div class="live-screen-badge">LIVE</div>
+                    <div class="live-screen-off" id="slide-preview-off" hidden></div>
+                    <button type="button" class="live-screen-media-switch" id="slide-preview-media-switch" title="Pictures and video from Media on this screen" hidden>Show media here</button>
                 </div>
-                <!-- Grid mode — Main plus one live copy per output that's on
-                     (renderMonitorGrid). -->
-                <div class="outputs-monitor-grid hidden" id="outputs-monitor-grid"></div>
                 <!-- What's on the Media layer, under the screen it's on (2026-10-12:
                      the owner wanted media output here). Shown whenever media
                      is on air: its picture and name, and Clear; a video also
@@ -678,6 +634,9 @@
                 <span class="media-time" id="media-time">0:00 / 0:00</span>
                 <button id="media-mute-btn" class="ls-icon-btn" title="Mute / Unmute">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="media-mute-icon"><polygon points="3 9 8 9 13 4 13 20 8 15 3 15 3 9" fill="currentColor" stroke="none"/><path d="M16 8a5 5 0 0 1 0 8"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
+                </button>
+                <button id="media-loop-btn" class="ls-icon-btn active" title="Repeat" aria-label="Repeat">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
                 </button>
                 <input type="range" id="media-volume" class="media-volume" min="0" max="100" value="100" title="Volume">
                     </div>
@@ -724,19 +683,20 @@
                 </div>
             </div>
 
-            <!-- Monitor message — a line from the booth to the stage: Monitor outputs only
-                 (owner, 2026-11-05), shown while there is one (refreshMonitorMessageBar,
-                 app_outputs.js). With more than one Monitor, a picker at the right says which.
-                 While a message is up, it shows above the box with its own ✕ to take it down. -->
-            <div class="monitor-message-bar hidden" id="monitor-message-bar">
+            <!-- Alerts — a line from the booth, to the screens that take alerts: every Monitor and each audience screen
+                 with its Alerts switch on (an audience screen shows it as a scrolling line along the bottom). Always
+                 here; with none, a link opens where screens are added. With two or more, Send asks which ones,
+                 ticked as last time, and its own Send is the final click (confirmAlertTargets, app_outputs.js). While an alert is up, it shows above the box with its own ✕
+                 that takes it down where it was sent. -->
+            <div class="monitor-message-bar" id="monitor-message-bar">
                 <div class="monitor-message-head">
-                    <span class="monitor-message-label">Alerts to monitors</span>
-                    <select id="monitor-message-to" class="setting-input monitor-message-to" aria-label="Which monitor sees the alert" hidden></select>
+                    <span class="monitor-message-label">Alerts</span>
+                    <button type="button" id="monitor-message-add" class="monitor-message-add" hidden>Add a monitor screen</button>
                 </div>
                 <div class="monitor-message-live" id="monitor-message-live" hidden>
                     <span class="monitor-message-live-where" id="monitor-message-live-where">On monitors:</span>
                     <span class="monitor-message-live-text" id="monitor-message-live-text"></span>
-                    <button type="button" id="monitor-message-clear" class="monitor-message-clear" title="Take the alert off the monitors" aria-label="Take the alert off the monitors">
+                    <button type="button" id="monitor-message-clear" class="monitor-message-clear" title="Take the alert down" aria-label="Take the alert down">
                         <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                     </button>
                 </div>
@@ -828,6 +788,32 @@
             </div>
         </div>
     </div>
+    <!-- Sermon slides from notes (the first row of + Add content): paste the notes or pick a file, one button makes the deck. -->
+    <div id="sermon-slides-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content" style="width:520px;">
+            <div class="modal-header">
+                <h2>Sermon slides from notes</h2>
+                <button id="close-sermon-slides" class="modal-close-btn">
+                    <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                    <span>Close</span>
+                </button>
+            </div>
+            <div class="modal-body" style="display:block;padding:16px 20px;">
+                <div class="setting-group">
+                    <label class="setting-label" for="ss-notes">Notes</label>
+                    <textarea id="ss-notes" class="setting-input ss-notes" spellcheck="true" placeholder="Paste your sermon notes here"></textarea>
+                    <p class="setting-hint" id="ss-hint">Each numbered point becomes a slide, with its scriptures. Notes without points get one slide for each paragraph.</p>
+                </div>
+                <button type="button" id="ss-file-btn" class="modal-btn secondary">Choose a Word or text file…</button>
+                <input type="file" id="ss-file" accept=".docx,.txt,.md,text/plain" hidden>
+            </div>
+            <div class="modal-footer">
+                <button id="ss-cancel" class="modal-btn secondary">Cancel</button>
+                <button id="ss-make" class="modal-btn primary">Make slides</button>
+            </div>
+        </div>
+    </div>
     <div id="add-confirm-modal" class="modal hidden">
         <div class="modal-overlay"></div>
         <div class="modal-content" style="width:460px;">
@@ -838,7 +824,25 @@
                     <span>Close</span>
                 </button>
             </div>
-            <div class="modal-body" style="display:block;padding:16px 20px;">
+            <div class="modal-body" style="display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:16px 20px;">
+                <div class="setting-group" id="ac-playlist-group">
+                    <label class="setting-label">Playlist</label>
+                    <select id="ac-playlist" class="setting-input"></select>
+                </div>
+                <div class="setting-group hidden" id="ac-folder-group">
+                    <label class="setting-label">Folder</label>
+                    <select id="ac-folder" class="setting-input"></select>
+                </div>
+                <!-- Scripture only: the verses to add, found as in the Bible tab. -->
+                <div class="setting-group hidden" id="ac-scripture-group">
+                    <label class="setting-label" for="ac-ref">Reference</label>
+                    <div class="ac-title-row">
+                        <input type="text" id="ac-ref" class="setting-input" autocomplete="off" spellcheck="false" placeholder="John 3:16-18, or words from the verse">
+                        <span class="ac-version-slot"><select id="ac-version" class="setting-input" aria-label="Bible version"></select></span>
+                    </div>
+                    <div id="ac-ref-matches" class="ac-ref-matches" hidden></div>
+                    <p class="setting-hint" id="ac-ref-hint">Type a reference, e.g. John 3:16-18</p>
+                </div>
                 <!-- The theme sits beside the title, the same Theme button as the Bible bar's. -->
                 <div class="setting-group">
                     <label class="setting-label" for="ac-title">Title</label>
@@ -847,13 +851,14 @@
                         <span id="ac-theme-group" class="ac-theme-slot"><select id="ac-theme" class="setting-input" aria-label="Theme" hidden></select></span>
                     </div>
                 </div>
-                <div class="setting-group" id="ac-playlist-group">
-                    <label class="setting-label">Playlist</label>
-                    <select id="ac-playlist" class="setting-input"></select>
+                <div class="setting-group ac-song-part hidden">
+                    <label class="setting-label" for="ac-author">Writer or artist</label>
+                    <input type="text" id="ac-author" class="setting-input" autocomplete="off">
                 </div>
-                <div class="setting-group hidden" id="ac-folder-group">
-                    <label class="setting-label">Folder</label>
-                    <select id="ac-folder" class="setting-input"></select>
+                <div class="setting-group ac-song-part hidden">
+                    <label class="setting-label" for="ac-words">Words</label>
+                    <textarea id="ac-words" class="setting-input ac-words" spellcheck="true"></textarea>
+                    <p class="setting-hint">[Chorus] starts a part. A blank line starts a new slide.</p>
                 </div>
                 <!-- Owner: "when I import a file .proplaylist it still asks me
                      to select theme, but it doesn't include options to
@@ -878,7 +883,7 @@
                 <div class="ac-sermon hidden" id="ac-sermon">
                     <div class="ac-sermon-head">
                         <div><b>This reads as a sermon outline</b><span id="ac-sermon-detail"></span></div>
-                        <button type="button" class="modal-btn primary" id="ac-sermon-make">Make sermon slides</button>
+                        <button type="button" class="modal-btn primary" id="ac-sermon-make">Make slides</button>
                     </div>
                     <div class="ac-sermon-choices" id="ac-sermon-layouts"></div>
                 </div>
@@ -888,8 +893,8 @@
                         <button type="button" id="ac-structure-paragraph" class="modal-btn secondary" style="flex:1;justify-content:center;">Paragraph</button>
                         <button type="button" id="ac-structure-lines" class="modal-btn secondary" style="flex:1;justify-content:center;">Custom lines</button>
                     </div>
-                    <input type="number" id="ac-delim-input" class="setting-input" min="0" value="2" style="max-width:100px;">
-                    <p class="setting-hint" id="ac-delim-hint">Lines per slide. 0 keeps each imported block/stanza as one slide (“keep as-is”).</p>
+                    <input type="number" id="ac-delim-input" class="setting-input" min="0" value="2" style="max-width:100px;" aria-label="Lines per slide">
+                    <p class="setting-hint" id="ac-delim-hint">Lines per slide.</p>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1035,11 +1040,6 @@
                     <span class="imp-drop-title">Drop a file here, or <u>choose one</u></span>
                     <span class="imp-drop-sub">Kairo works out what it is from the file type</span>
                 </label>
-                <div class="imp-dest" role="radiogroup" aria-label="Add content to">
-                    <span>Add content to</span>
-                    <button type="button" class="imp-dest-btn active" data-dest="playlist">Current playlist</button>
-                    <button type="button" class="imp-dest-btn" data-dest="library">Song Library</button>
-                </div>
                 <div class="imp-list" id="imp-list">
                     <button type="button" class="imp-row" data-kind="kairo">
                         <span class="imp-ico imp-ico-kairo">K</span>
@@ -1147,10 +1147,7 @@
                         </button>
                     </div>
                     <div class="ts-col-header ts-col-header-wrap">
-                        <button id="ts-back-btn" class="ts-nav-back" title="Leave Theme Studio" aria-label="Back">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                            <span>Back</span>
-                        </button>
+                        <span class="ts-col-label">Themes</span>
                         <div class="ts-col-header-actions">
                         <!-- Undo/redo has no dedicated buttons — Cmd/Ctrl+Z
                              (and Shift+Z or Ctrl+Y for redo) already works
@@ -1239,6 +1236,10 @@
                                 <button class="ts-tool-btn" id="ts-add-image-btn" data-tool-name="Image" title="Add a picture — from your computer or your Media Library" aria-label="Add a picture">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15.5l-5.5-5.5a1.5 1.5 0 0 0-2.1 0L5 18"/></svg><span class="ts-tool-label">Image</span>
                                 </button>
+                                <!-- Crops the selected picture (theme_studio_crop.js); dimmed when no picture is chosen. -->
+                                <button class="ts-tool-btn" id="ts-crop-btn" data-tool-name="Crop" title="Crop the picture — or double-click it" aria-label="Crop" aria-pressed="false" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+                                </button>
                                 <!-- A QR code (a giving page, a sign-up form): a link typed, then added
                                      as a picture (app_theme_studio.js openQrDialog). -->
                                 <button class="ts-tool-btn" id="ts-add-qr-btn" data-tool-name="QR code" title="Add a QR code — type a link, and it goes on the slide as a picture" aria-label="Add a QR code">
@@ -1268,22 +1269,11 @@
 
                 <!-- Col 3: Properties panel -->
                 <div class="ts-props-col" id="ts-props-col">
-                    <!-- The panel's tabs, at the top, with nothing above them:
-                         editing an item or a countdown, the first is the whole
-                         thing (Look / Timer — #ts-props-item-pane below);
-                         Layout/Style/Animate are the selected layer's, or with
-                         the Canvas or nothing selected the slide's (see
-                         renderProps in app_theme_studio.js). Style holds every
-                         look setting for what's selected — shadow, outline and
-                         scroll included, not a separate Effects tab: they're
-                         the same kind of thing, not a different one. A tab
-                         with nothing to show for the selection hides itself. -->
-                    <!-- The selected layer's tabs (Position, Style, Animate), then its name and what it shows, the same
-                         whichever tab is open. -->
+                    <!-- Properties is one list of sections for what is picked; Animate is how it arrives and moves
+                         (renderProps, theme_studio_fields.js). What is picked is named under the tabs. -->
                     <div class="ts-props-tabs" id="ts-props-tabs">
                         <button class="ts-tab-btn hidden" data-tab="item" id="ts-props-tab-item">Theme</button>
-                        <button class="ts-tab-btn active" data-tab="layout" id="ts-props-tab-layout">Position</button>
-                        <button class="ts-tab-btn" data-tab="style" id="ts-props-tab-style">Style</button>
+                        <button class="ts-tab-btn active" data-tab="props" id="ts-props-tab-props">Properties</button>
                         <button class="ts-tab-btn" data-tab="animate" id="ts-props-tab-animate">Animate</button>
                     </div>
                     <div id="ts-props-layer"></div>
@@ -1356,6 +1346,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
                     <span>Integrations</span>
                 </button>
+                <button class="settings-nav-item" data-pane="songs">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                    <span>Songs</span>
+                </button>
                 <button class="settings-nav-item" data-pane="midi">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v8M12 5v14M16 5v8"/></svg>
                     <span>MIDI</span>
@@ -1424,6 +1418,8 @@
                                 <span class="input-level-status" id="input-level-status"></span>
                             </div>
                             <p class="setting-hint input-missing" id="audio-input-missing" hidden></p>
+                            <!-- In full, what the status dot says in short about this input (app_audio_capture.js renderInputProblem). -->
+                            <p class="setting-hint input-problem" id="audio-input-problem" role="status" hidden></p>
                     </div>
                 </div>
 
@@ -1450,7 +1446,7 @@
                                 <span class="au-engine-sub">Runs on this computer: no internet, no key.</span>
                             </button>
                             <!-- Both offline models, the one the service language needs marked, each downloadable
-                                 here (settings_language.js), the same rows as Language and Downloads. -->
+                                 here (settings_language.js): the one place the model is chosen and downloaded. Language and Downloads show it with a link. -->
                             <div class="au-engine-body" id="offline-summary-group">
                                 <div class="set-rows" id="offline-models"></div>
                                 <div id="offline-summary" class="lang-capability"></div>
@@ -1508,39 +1504,36 @@
 
             <section class="settings-pane" data-pane="bible">
             <!-- ── BIBLE ──────────────────────────────────────────
-                 1 On screen: the version a verse goes up in, Auto-Deploy, the confidence badge.
+                 1 On screen: the version a verse goes up in, Auto-send, the confidence badge.
                  2 Your Bibles: Bibles the church has the right to use, from a file or its own API.Bible
                    account. Kairo ships no copyrighted text it has no licence for (bible_import.js). -->
             <div class="settings-section">
                 <div class="settings-section-label lang-step">On screen</div>
 
-                <div class="setting-switch-row">
-                    <div class="setting-switch-text">
-                        <label class="setting-label" for="translation-select-settings">Bible version</label>
-                        <p class="setting-hint">What a verse goes up in. The preacher can switch it out loud (&ldquo;in the NIV&rdquo;, once your church has added it).</p>
-                    </div>
-                    <select id="translation-select-settings" class="setting-input bp-version">
-                        <optgroup label="Comes with Kairo">
-                            <option value="KJV" selected>KJV</option>
-                            <option value="BSB">BSB</option>
-                        </optgroup>
-                    </select>
-                </div>
+                <!-- Chosen in Language (the one list of every version); here the value and the link to it, drawn by
+                     settings_language.js. The select holds the English versions for the code that reads it. -->
+                <div class="setting-switch-row" id="bible-version-home"></div>
+                <select id="translation-select-settings" hidden>
+                    <optgroup label="Comes with Kairo">
+                        <option value="KJV" selected>KJV</option>
+                        <option value="BSB">BSB</option>
+                    </optgroup>
+                </select>
 
-                <!-- Auto-Deploy: the one place this is set, for the basic screen and Director mode alike
-                     (their Auto-Deploy badge only shows it). Applies the moment it is switched. -->
+                <!-- Auto-send: the one place this is set, for the basic screen and Director mode alike
+                     (their Auto-send badge only shows it). Applies the moment it is switched. -->
                 <div class="setting-switch-row">
                     <div class="setting-switch-text">
-                        <label class="setting-label" for="auto-send-settings">Auto-Deploy</label>
-                        <p class="setting-hint">Confident matches go on screen by themselves. Off: every verse waits in Possible Matches.</p>
+                        <label class="setting-label" for="auto-send-settings">Auto-send</label>
+                        <p class="setting-hint">Confident matches go up on their own.</p>
                     </div>
                     <label class="output-toggle"><input type="checkbox" id="auto-send-settings" checked><span class="output-toggle-track"></span></label>
                 </div>
 
                 <div class="setting-switch-row">
                     <div class="setting-switch-text">
-                        <label class="setting-label" for="show-confidence-settings">Show how accurate each match is</label>
-                        <p class="setting-hint">A percentage on each card in the Live Queue and Possible Matches: how often that kind of match was the right verse in recorded sermons.</p>
+                        <label class="setting-label" for="show-confidence-settings">Show match accuracy</label>
+                        <p class="setting-hint">A percentage on each match.</p>
                     </div>
                     <label class="output-toggle"><input type="checkbox" id="show-confidence-settings" checked><span class="output-toggle-track"></span></label>
                 </div>
@@ -1565,7 +1558,7 @@
                 <div class="bi-ways">
                 <div class="bi-api-card" id="api-bible">
                     <div id="api-bible-signin">
-                        <div class="bi-invite-title">Get Bibles free from API.Bible</div>
+                        <div class="bi-invite-title">Get free Bibles</div>
                         <!-- Spotlit like Deepgram's free credit in Audio (owner, 2026-11-05). -->
                         <div class="au-free">
                             <div class="free-badge"><b>3</b><span>Bibles of your choice, free<br>like the NIV, NLT or the Message</span><a class="modal-btn primary" href="https://api.bible/sign-up" target="_blank" rel="noopener">Get my free key</a></div>
@@ -1601,8 +1594,8 @@
                 </div>
 
                 <div class="bi-api-card bi-file-card">
-                    <div class="bi-invite-title">Upload a Bible file</div>
-                    <p class="setting-hint">Already have a Bible your church may use? Kairo reads USFM, USX, OSIS and Zefania XML, or a zip of them. The file stays on this computer.</p>
+                    <div class="bi-invite-title">Use your own file</div>
+                    <p class="setting-hint">USFM, USX, OSIS, Zefania XML, or a zip of them. The file stays on this computer.</p>
                     <div class="bi-row" id="bible-file-start">
                         <button type="button" id="bible-import-btn" class="setting-input btn-brand bi-btn">Choose a file</button>
                     </div>
@@ -1653,11 +1646,8 @@
                      separate, customizable in-app layer for the same
                      actions, like a key-mapping panel
                      panel. -->
-                <div class="settings-section">
-                    <div class="settings-section-label">Shortcuts</div>
-                    <p class="setting-hint" style="margin-bottom:12px;">Click Change, then press the keys. These work alongside the shortcuts in the app’s menus.</p>
-                    <div id="hotkeys-list"></div>
-                </div>
+                <p class="setting-hint" style="margin-bottom:12px;">Click Change, then press the keys. These work alongside the shortcuts in the app’s menus.</p>
+                <div id="hotkeys-list"></div>
             </section>
 
             <section class="settings-pane" data-pane="streaming">
@@ -1742,6 +1732,42 @@
                     </div>
                 </div>
 
+                <!-- OSC remote (kairo-server osc.rs): control surfaces,
+                     a lighting desk or a show controller sends /kairo/<action>
+                     over UDP; the UI runs it like the matching button
+                     (app_startup.js runRemoteAction). Off by default — any
+                     device on the network could send to it. -->
+                <div class="settings-section" id="osc-section">
+                    <div class="settings-section-label">Remote control (OSC)</div>
+                    <div class="setting-switch-row">
+                        <div class="setting-switch-text">
+                            <label class="setting-label" for="osc-enabled">Allow remote control over OSC</label>
+                            <p class="setting-hint">For a control surface, a lighting desk or another show controller. Only this computer can send to it, plus the devices listed below.</p>
+                        </div>
+                        <label class="output-toggle"><input type="checkbox" id="osc-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <div class="setting-group osc-port-row">
+                        <label class="setting-label" for="osc-port">UDP port</label>
+                        <input type="number" id="osc-port" class="setting-input" min="1024" max="65535" value="8765" style="max-width:120px;">
+                        <span class="setting-hint" id="osc-status"></span>
+                    </div>
+                    <div class="setting-group">
+                        <label class="setting-label" for="osc-allow">Other devices allowed</label>
+                        <input type="text" id="osc-allow" class="setting-input" placeholder="e.g. 192.168.1.40, 192.168.1.41" spellcheck="false" autocomplete="off">
+                        <span class="setting-hint">IP addresses, separated by commas. Leave empty for this computer only.</span>
+                    </div>
+                    <div class="setting-group">
+                        <details class="int-advanced" id="osc-addresses-details">
+                            <summary>Addresses</summary>
+                            <div id="osc-addresses" class="dl-list osc-addresses"></div>
+                        </details>
+                    </div>
+                </div>
+            </section>
+
+            <section class="settings-pane" data-pane="songs">
+                <!-- ── SONGS ── (app_songs_licensing.js, song_usage.js): the church's licence number and the report
+                     of songs shown, and where a song not in the library is looked up. -->
                 <!-- Songs and licensing (app_songs_licensing.js, song_usage.js): the church's licence number, the
                      songs shown (once a day each) with a CSV report, and the sites a song is looked up in. -->
                 <div class="settings-section" id="songs-licensing-section">
@@ -1791,45 +1817,13 @@
                     </div>
                     <p class="setting-hint">Sites are offered when a search finds no song. You are responsible for using their lyrics. Put <code>{query}</code> in an address where the song words go.</p>
                 </div>
-
-                <!-- OSC remote (kairo-server osc.rs): control surfaces,
-                     a lighting desk or a show controller sends /kairo/<action>
-                     over UDP; the UI runs it like the matching button
-                     (app_startup.js runRemoteAction). Off by default — any
-                     device on the network could send to it. -->
-                <div class="settings-section" id="osc-section">
-                    <div class="settings-section-label">Remote control (OSC)</div>
-                    <div class="setting-switch-row">
-                        <div class="setting-switch-text">
-                            <label class="setting-label" for="osc-enabled">Allow remote control over OSC</label>
-                            <p class="setting-hint">For a control surface, a lighting desk or another show controller. Only this computer can send to it, plus the devices listed below.</p>
-                        </div>
-                        <label class="output-toggle"><input type="checkbox" id="osc-enabled"><span class="output-toggle-track"></span></label>
-                    </div>
-                    <div class="setting-group osc-port-row">
-                        <label class="setting-label" for="osc-port">UDP port</label>
-                        <input type="number" id="osc-port" class="setting-input" min="1024" max="65535" value="8765" style="max-width:120px;">
-                        <span class="setting-hint" id="osc-status"></span>
-                    </div>
-                    <div class="setting-group">
-                        <label class="setting-label" for="osc-allow">Other devices allowed</label>
-                        <input type="text" id="osc-allow" class="setting-input" placeholder="e.g. 192.168.1.40, 192.168.1.41" spellcheck="false" autocomplete="off">
-                        <span class="setting-hint">IP addresses, separated by commas. Leave empty for this computer only.</span>
-                    </div>
-                    <div class="setting-group">
-                        <details class="int-advanced" id="osc-addresses-details">
-                            <summary>Addresses</summary>
-                            <div id="osc-addresses" class="dl-list osc-addresses"></div>
-                        </details>
-                    </div>
-                </div>
             </section>
 
             <section class="settings-pane" data-pane="midi">
                 <!-- MIDI in (kairo-server midi.rs, midi_settings.js): a track app's section markers move the
                      current song (section_cues.js), its clock gives the tempo, and the note map runs
                      Kairo's actions. Off by default. MIDI out (midi_out.js, kairo-server midi_out.rs): named
-                     cues sent when a slide or an item goes live. Lighting faders are learned in the Lights view. -->
+                     cues sent when a slide or an item goes live. Lighting faders are learned here (lights_setup.js). -->
                 <div class="midi-cols">
                 <div class="settings-section" id="midi-section">
                     <div class="settings-section-label">MIDI in</div>
@@ -1882,9 +1876,8 @@
                 <div class="settings-section" id="midi-faders-section">
                     <div class="settings-section-head">
                         <div class="settings-section-label">Lighting faders</div>
-                        <button type="button" class="modal-btn primary" id="midi-faders-open">Open faders</button>
                     </div>
-                    <p class="setting-hint">Move a slider on your controller to set a look or a light. Faders are learned in the Lights view.</p>
+                    <div id="midi-faders-body"></div>
                 </div>
             </section>
 
@@ -1944,12 +1937,13 @@
                             <div class="help-body">
                                 <p>Kairo listens to whoever's preaching, matches what's said against the Bible in real time, and puts the right verse on screen automatically — the same way a slide operator would, without someone driving it live.</p>
                                 <ol>
-                                    <li>Open <strong>Settings → Audio</strong> and pick the microphone (or audio-routing device, e.g. BlackHole) capturing the preacher. The level bar under it shows what that input is delivering; play something through it to check. Kairo evens out a quiet or loud feed on its own, and the line beside the bar says if the source is clipping.</li>
-                                    <li>Open <strong>Settings → Outputs</strong> and turn on at least one destination — usually External Display for the projector/screen.</li>
+                                    <li>Open <strong>Settings → Audio</strong> and pick the input that hears the preacher (a microphone, or an audio-routing device such as BlackHole). The input is chosen only here. The level bar shows what it delivers, and the line beside it says if the source is clipping.</li>
+                                    <li>Open <strong>Settings → Outputs</strong> and turn on at least one output, usually External Display for the projector.</li>
                                     <li>Check <strong>Settings → Language</strong>: Kairo starts in this computer's language, says what that language gets, and offers anything it needs.</li>
-                                    <li>Press <strong>Start Listening</strong>. Live Status switches from Idle to Listening, and the Live Transcript Log starts filling in as words are heard. <strong>Stop</strong> ends the session — nothing else does: if the internet drops, the status shows <em>Reconnecting…</em> and Kairo keeps listening; the words said meanwhile are caught up when it's back.</li>
+                                    <li>Press <strong>Start Listening</strong>. The status beside Transcript switches from Idle to Listening, and the transcript starts filling in. Only Stop ends it: if the internet drops, Kairo shows <em>Reconnecting…</em>, keeps listening and catches up.</li>
                                 </ol>
-                                <p>Everything else — playlists, slides, songs, themes — can be prepared before or during the service; detection runs independently in the background the whole time.</p>
+                                <p>Playlists, slides, songs and themes can be prepared before or during the service. The <strong>Order of service</strong> card at the top left runs the service (see Building a service).</p>
+                                <p>There is one status dot, beside Transcript. When something needs you it changes colour: click it to see each problem with a button to fix it.</p>
                                 <p>Cameras, layouts and the live stream are there when you want them: see <strong>Director mode</strong> and <strong>Streaming</strong> below.</p>
                             </div>
                         </details>
@@ -1965,12 +1959,12 @@
                                 </ul>
                                 <p>Once a passage is up, the preacher can move within it: "verse 5", a number said on its own, "next verse" / "the following verse", "previous verse", "go back to verse 3", "the last verse". A spoken range ("verses 1 to 9", "from verse 4 to the end") advances verse by verse as the reading continues.</p>
                                 <p>Kairo also follows a verse put in the preacher's <strong>own words</strong> ("the Bible says don't worry about anything, pray about everything…"). A paraphrase goes to the screen on its own only when every check agrees; otherwise it waits in Possible Matches. Modern wording counts too: a verse quoted from memory the way the NIV or NLT puts it ("plans to prosper you and not to harm you") is offered even when your church reads the KJV. Well-known passages named in passing ("the prodigal son", "the Lord's Prayer") are offered in Possible Matches too.</p>
-                                <p><strong>Possible Matches</strong> holds what Kairo found but isn't certain enough to put up on its own — click one to send it. This is deliberate: a wrong verse on screen is worse than a missed one. While a song or slide is live, only a spoken citation goes up on its own; lyrics that quote scripture are offered in Possible Matches instead.</p>
+                                <p><strong>Possible Matches</strong> holds what Kairo found but isn't certain enough to put up on its own. Press <strong>Send</strong> on a card, or double-click it, to put it on the screen (in Director mode, a single press stages it on Preview). This is deliberate: a wrong verse on screen is worse than a missed one. While a song or slide is live, only a spoken citation goes up on its own; lyrics that quote scripture are offered in Possible Matches instead.</p>
                                 <p><strong>Singing and interpreters.</strong> While the room is singing, the Live Transcript Log shows <em>(music)</em> and lyrics are never sent on their own, even when they quote scripture. When a service is interpreted, the interpreter's turns show as <em>(interpretation)</em> and only the preacher's words are used for detection.</p>
                                 <p><strong>Asking for a translation out loud.</strong> When the preacher asks for a version — "John 3:16 in the NIV", "Isaiah 7:7, NLT", "switch to the New King James" — the verse on screen changes to it and the translation select flashes. It lasts for that passage: reading on stays in it, and the next verse from another passage goes back to the church's translation. Choosing a translation yourself always wins. A translation that isn't installed (the Message) is ignored, and simply mentioning one ("the NIV says…") never switches.</p>
                                 <p><strong>Reading from another translation.</strong> When the preacher reads two verses of a passage word for word from the KJV or the BSB and it isn't the one on screen, the passage switches to it, the same way as asking for it out loud, and the next passage goes back to the church's translation.</p>
-                                <p>To decide every verse yourself, switch <strong>Auto</strong> off (the Auto-Deploy badge, or <em>Put confident matches on screen automatically</em> under Settings → Bible): nothing goes to the screen by itself, and every detected verse waits in Possible Matches for a click (in Director mode, on Preview for Send).</p>
-                                <p>The <strong>Live Queue</strong> marks the verse on screen right now with <strong>LIVE</strong>. If a wrong verse goes up — or something is cleared by mistake — press <strong>Back</strong> (the arrow by Clear Bible, or ⌘←) to put back what was showing before; Kairo won't immediately send the undone verse again. In the Live Transcript Log, a chip marks the words that sent each verse — click it to send that verse again.</p>
+                                <p>To decide every verse yourself, switch off <em>Auto-send</em> under Settings → Bible (the Auto-send text in the Live Queue header says whether it is on): nothing goes to the screen by itself, and every detected verse waits in Possible Matches for a click (in Director mode, on Preview for Send).</p>
+                                <p>The <strong>Live Queue</strong> marks the verse on screen right now with <strong>LIVE</strong>. <strong>⌘←</strong> (Ctrl+← on Windows) goes back to the previous verse or slide, as <strong>⌘→</strong> goes to the next. In the Live Transcript Log, a chip marks the words that sent each verse — click it to send that verse again.</p>
                             </div>
                         </details>
 
@@ -1990,7 +1984,8 @@
                         <details class="help-group">
                             <summary>Searching everything (⌘F)</summary>
                             <div class="help-body">
-                                <p>Press <strong>⌘F</strong> (Ctrl+F on Windows), or choose <strong>Edit → Find…</strong>, from anywhere in Kairo to search it all at once: Bible verses, songs, every playlist item and its slides, media files, timers and this Help.</p>
+                                <p>Press <strong>⌘F</strong> (Ctrl+F on Windows), or choose <strong>Edit → Find…</strong>, from anywhere in Kairo to search it all at once: Bible verses, songs, every playlist item and its slides, media files, service parts, timers, themes, moods, screens, canvases, light looks, macros, settings and this Help.</p>
+                                <p>Ask <strong>how to…</strong> (how to add a picture to a slide, how to set up the projector) and pick the answer under <strong>Show me how</strong>: Kairo opens the right screen and highlights what to use.</p>
                                 <ul>
                                     <li>Results are grouped by kind. What the search most clearly names comes first: a reference ("Jn 3:16", "Ps 23") puts the Bible first, a song or playlist item's title puts those first. Each group shows its best few; <strong>Show all</strong> lists the rest.</li>
                                     <li><strong>↑ ↓</strong> move through the results, <strong>Tab</strong> jumps to the next group, <strong>Esc</strong> closes.</li>
@@ -2005,17 +2000,19 @@
                             <div class="help-body">
                                 <p>The left sidebar is your run-of-show — a playlist of items in the order they'll go out. Each top tab is a different kind of content to add:</p>
                                 <ul>
-                                    <li><strong>Bible</strong> — search and add specific verses directly; also where Live Status, the transcript log, and Possible Matches live during a service.</li>
+                                    <li><strong>Bible</strong> — search and add specific verses directly; also where the transcript and Possible Matches live during a service.</li>
                                     <li><strong>Slides</strong> — your own slide decks (announcements, recaps, anything not scripture).</li>
-                                    <li><strong>Songs</strong> — hymns and lyrics, with section labels (Verse/Chorus/Bridge) and line-by-line/section navigation.</li>
-                                    <li><strong>Timer</strong> — countdowns for service segments, sent to the output's own timer layer independently of whatever slide/verse is showing.</li>
+                                    <li><strong>Songs</strong> — hymns and lyrics, with section labels (Verse/Chorus/Bridge). The Media Bin is here too.</li>
+                                    <li><strong>Timer</strong> — countdowns for service parts, sent to the output's own timer layer independently of whatever slide/verse is showing.</li>
                                     <li><strong>Media</strong> — images and video, sent to their own independent media layer (doesn't interrupt or get interrupted by slides/verses).</li>
                                 </ul>
                                 <p>Use <strong>+ New</strong> in the sidebar to create additional named playlists (e.g. one per service) — Default is just the one that's there from the start.</p>
+                                <p><strong>Order of service.</strong> The card at the top left, on every tab, runs the service. Before it starts it shows the start time; press <strong>Start service</strong> (the only place it starts from). While it runs it shows the part, its countdown, <strong>+5 min</strong> and <strong>Next part</strong>, with a bar in the part's mood colour. The countdown is a guide: you press <strong>Next part</strong> when the part ends. With nothing planned it says <strong>Plan it</strong>. Click the card to open the Order of service editor, where each part has a <strong>Mood</strong>. <strong>Start each part on its time</strong> is off until you switch it on there.</p>
+                                <p><strong>+ Add content.</strong> Pick the playlist, give it a title and choose a theme. Scripture asks for a <strong>Reference</strong>: a passage is one item with one slide per verse.</p>
                                 <p>Click any slide in an item to send it live; the currently-live slide is highlighted. Right-click a slide for more options (duplicate, delete, split, etc.).</p>
-                                <p><strong>Quick edit</strong> (right-click a song or deck, then Quick edit, or right-click one slide to open it at that slide) shows every slide as one line of its text, large, with the slide's number at the left and <strong>Send</strong> and a menu (⋯) at the right. A sermon slide also shows what it is (Title, Point 2 of 26, Section) and its scriptures under the words; click the scriptures to retype them, or choose <strong>Add scriptures</strong> in its menu. Shift+Enter or ⌘Enter splits a slide at the caret, and Backspace at the very start joins it onto the one before. The menu also duplicates, copies and deletes a slide. <strong>Actions</strong> at the top holds <strong>Edit as text</strong> (the whole song or deck as one piece of writing: a blank line starts a new slide, and a line like <code>[Chorus]</code> starts a part), <strong>Lines per slide</strong>, <strong>Theme</strong> and <strong>Edit design</strong>. To rename an item, double-click its name in the playlist.</p>
+                                <p><strong>Edit text</strong> (the ⋯ on a deck or song, or on a slide to open it at that slide) shows every slide as one line of its text, large, with the slide's number at the left and a menu (⋯) at the right. Click a slide to send it to the screens. A sermon slide also shows what it is (Title, Point 2 of 26, Section) and its scriptures under the words; click the scriptures to retype them, or choose <strong>Add scriptures</strong> in its menu. Shift+Enter or ⌘Enter splits a slide at the caret, and Backspace at the very start joins it onto the one before. The menu also duplicates, copies and deletes a slide. <strong>Actions</strong> at the top holds <strong>Text view</strong> (the whole song or deck as one piece of writing: a blank line starts a new slide, and a line like <code>[Chorus]</code> starts a part), <strong>Lines per slide</strong>, <strong>Theme</strong> and <strong>Design</strong>, the full slide editor. To rename an item, double-click its name in the playlist.</p>
                                 <p>While Kairo is listening, slides follow along by themselves: a live song or sermon deck advances as it's sung or preached (the bar under the playlist shows <strong>Following</strong> and where it is), and a slide deck in the playlist comes up on its own when its first slide is said. When the slides move on while a scripture is on screen, the slide takes the screen back — the preacher has moved on. A slide that is itself scripture (the sermon's verses put on slides) is left to Bible detection, which puts the verse up as it's read. Click any slide to take over — following carries on from there. Stop listening and it stops.</p>
-                                <p><strong>Media Bin.</strong> Drag the Media Bin's top edge to make it taller or shorter; it keeps that height. Double-click the edge to line it up with the Live Transcript box again.</p>
+                                <p><strong>Media Bin.</strong> It shows on Bible, Slides, Timer and Songs; the <strong>Media Bin</strong> button in the top bar hides or shows it. Drag its top edge to change its height; double-click the edge to line it up with the transcript again. A video has a <strong>Repeat</strong> button under the preview.</p>
                             </div>
                         </details>
 
@@ -2028,10 +2025,10 @@
                                     <li><strong>Paste from clipboard</strong> — pasted lyrics/text, split into slides automatically.</li>
                                 </ul>
                                 <p><strong>ProPresenter files are handled specially.</strong> Kairo auto-detects them and preserves the file's own design exactly as authored — fonts, colors, positions, images, layer structure — instead of reformatting it into a Kairo theme. The Add dialog shows a notice confirming this rather than asking you to pick a theme, since none is needed. A playlist file with several presentations imports all of them at once, each keeping its own original layout.</p>
-                                <p><strong>Exporting.</strong> Right-click a deck or song in the playlist (or open <strong>Actions</strong> in Quick edit) and choose <strong>Export…</strong>. Pick <strong>PowerPoint</strong> (opens in most slide apps) or <strong>ProPresenter</strong>, change the name if you like, and choose the folder: exports go to <strong>Documents &rarr; Kairo &rarr; Exports</strong> unless you pick another, and Kairo remembers your choice. Words stay real text and shapes stay shapes, so you can still edit them. Install the slides' fonts on the computer that opens the file.</p>
+                                <p><strong>Exporting.</strong> Right-click a deck or song in the playlist (or open <strong>Actions</strong> in Edit text) and choose <strong>Export…</strong>. Pick <strong>PowerPoint</strong> (opens in most slide apps) or <strong>ProPresenter</strong>, change the name if you like, and choose the folder: exports go to <strong>Documents &rarr; Kairo &rarr; Exports</strong> unless you pick another, and Kairo remembers your choice. Words stay real text and shapes stay shapes, so you can still edit them. Install the slides' fonts on the computer that opens the file. To export a whole playlist, open the <strong>⋯</strong> on its row in the Playlists list (or right-click it) and point at <strong>Export playlist</strong>: choose PowerPoint, ProPresenter or .kairo, pick the folder, and every slide deck, song, scripture and picture in it becomes its own file. The same menu holds <strong>Recap</strong>, <strong>Transcript</strong> and <strong>Verses</strong>, the downloads of File &rarr; Export.</p>
                                 <p><strong>For ProPresenter.</strong> A deck with pictures is saved as a <code>.probundle</code> (the presentation with its pictures inside), otherwise as a <code>.pro</code>. Import it in ProPresenter (File &rarr; Import &rarr; File).</p>
                                 <p>A plain text/Word import instead asks how to split it into slides (by paragraph, or a fixed number of lines each) and which theme to render it with, since there's no original design to preserve.</p>
-                                <p><strong>Sermon slides.</strong> A Word file always offers <strong>Make sermon slides</strong>, and so does pasted text that reads like a sermon. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. The import window says how it was read; check the result in the slide editor, where <strong>In the deck</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. Before making the deck, choose its <strong>Style</strong> and, beside it, its four <strong>Colours</strong> (background, second tone, text, accent: click one to open the colour picker, where you can also type its hex code).</p>
+                                <p><strong>Sermon slides.</strong> The first row of <strong>+ Add content</strong> is <strong>Sermon slides from notes…</strong>: paste your notes or choose a Word or text file, then press <strong>Make slides</strong>. The slides land in the open playlist. A Word file or pasted text that reads like a sermon outline brought in with <strong>Import…</strong> also offers <strong>Make slides</strong>. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. Check the result in the slide editor (<strong>Design</strong>), where <strong>In the deck</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. The deck uses the style you last chose; change it any time with <strong>Style</strong> in a slide's menu or in the editor, and its four colours (background, second tone, text, accent) there too.</p>
                                 <p><strong>Style</strong> opens one panel with a preview of your first point. Switch between <strong>Look</strong> (colours, fonts and background) and <strong>Layout</strong> (Left, Centred, Lower third, Split, Editorial, Statement, Card, Quote, Badge card, Worthy or Light); each is shown on your own words. What you pick is only tried out until you press <strong>Apply</strong>.</p>
                                 <p>The deck opens in the slide editor, where <strong>Style</strong> sits under <strong>Look</strong>. Every word is ordinary text: double-click it on the slide to change it, and its font and colour stay as they are. A slide you change by hand keeps its styling when the deck's look changes.</p>
                                 <p>Change a part that other slides have too (the footer, the card, a label, a ghost word, the background...) and Kairo asks where else it goes: <strong>Just this slide</strong>, <strong>This and later slides</strong>, or <strong>All slides</strong>. Its look and place carry; each slide keeps its own words (except the footer, the same everywhere). Sent to all slides, the change also stays when the deck's look changes. A slide whose words run past their box is tagged <strong>Text doesn&rsquo;t fit</strong> (top left of its thumbnail, in the editor and in Edit); ghost words and quote marks are cropped on purpose and never tagged.</p>
@@ -2045,12 +2042,13 @@
                                 <p>A ProPresenter-imported slide is the one exception: it carries its own preserved layout directly (see Importing above), independent of whichever theme is assigned to the rest of the item — editing it in Full-Scale Edit adjusts that one slide's own layers, not a shared theme.</p>
                                 <p><strong>QR codes.</strong> The <strong>QR</strong> tool (beside Image) turns a link or some text, such as a giving page or a sign-up form, into a QR code on the slide or theme, sharp at any size. Choose square, rounded or dot-shaped dots and corners, the code's colour, a background (or none), a border or a border with words ("SCAN ME", "GIVE HERE"), and a logo in the middle. Double-click it to change it in the same window, or select it and use <strong>Style</strong> to change just the link. Kairo warns when the colours are too close for phones to read it.</p>
                                 <p>The Multi-Language theme is a special split layout — the verse's own language on one side, a translated version on the other (see Multi-Language below).</p>
-                                <p><strong>Monitor themes</strong> design what a Monitor output shows for whoever is up front. Start from <strong>New → New monitor theme</strong> or edit one under <strong>Monitor themes</strong>, including the two order-of-service ones (focus and stacked). A text layer's <strong>Shows</strong> can be what is on screen now, its reference, the next slide, the time of day, the countdown, the message from the booth, or the order of service (the segment running, its countdown, what is next and what comes after). A shape can fill with the running segment's progress. Add backgrounds, logos and shapes like any theme. Pick it for a Monitor under <strong>Settings → Outputs</strong> (Theme); <strong>Built-in</strong> keeps the standard view. Monitor themes never show up as themes for slides or verses.</p>
+                                <p><strong>Monitor themes</strong> design what a Monitor output shows for whoever is up front. Start from <strong>New → New monitor theme</strong> or edit one under <strong>Monitor themes</strong>, including the two order-of-service ones (focus and stacked). A text layer's <strong>Shows</strong> can be what is on screen now, its reference, the next slide, the time of day, the countdown, the message from the booth, or the order of service (the part running, its countdown, what is next and what comes after). A shape can fill with the running segment's progress. Add backgrounds, logos and shapes like any theme. Pick it for a Monitor in <strong>Room → Screens</strong> or Settings → Outputs (Theme); <strong>Built-in</strong> keeps the standard view. Monitor themes never show up as themes for slides or verses.</p>
                                 <p><strong>Director themes</strong> (Director mode only, under <strong>Screens</strong>) are whole-screen designs for layouts: a background, frames and logos, a <strong>Video zone</strong> where the camera shows and a <strong>Content zone</strong> where slides and Bible verses show, each in its own theme. Add the zones with the two tools next to Image, or start from <strong>New → New Director theme</strong>. Put a verse text layer in a Director theme and it styles the verse itself instead of using a content zone.</p>
                                 <p><strong>Showing scripture by layer name.</strong> Besides choosing what a text layer shows under <strong>Shows</strong>, you can name it: a text layer named <strong>Verse</strong>, <strong>Reference</strong>, <strong>Translation</strong> or <strong>Countdown</strong> shows that. A layer of typed text offers the three names under its name, one click each. Rename it to anything else and it goes back to typed text.</p>
                                 <p><strong>Locking layers.</strong> Click the padlock beside a layer's eye in Layers (or right-click it, or press <kbd>⇧⌘L</kbd>) to lock it. A locked layer can't be clicked, dragged, resized, nudged, deleted or box-selected on the canvas, so you can work on what's above it without moving it; clicks go straight through to what's underneath. Choose it in Layers to change its settings in the panel. Click the padlock again to unlock.</p>
-                                <p><strong>Shapes.</strong> Under Style a shape has its kind and corners (one value, or <strong>Each corner</strong> on its own), its fill, a <strong>Stroke</strong> (colour and width), a <strong>Shadow</strong> (colour, strength, blur and offset) and <strong>Liquid glass</strong>, which frosts whatever is behind the shape.</p>
+                                <p><strong>Shapes.</strong> Under Style a shape has its kind and corners (one value for all four; press the chain between them to set each on its own), its fill, a <strong>Stroke</strong> (colour and width), a <strong>Shadow</strong> (colour, strength, blur and offset) and <strong>Liquid glass</strong>, which frosts whatever is behind the shape.</p>
                                 <p><strong>Choosing a colour.</strong> Click any colour swatch to open the colour picker: drag in the shade square and along the hue bar, or type the colour's hex code (<code>#1E6BD6</code>, or the short <code>#16D</code>) or its R, G and B values. Where your system allows, the eyedropper picks a colour from anywhere on screen. Your last colours sit along the bottom for one-click reuse.</p>
+                                <p><strong>Themes on screens.</strong> Changes to a theme that is on screen wait for <strong>Save</strong> (it appears beside New); leaving asks once, and <strong>Not now</strong> keeps the earlier version on the screens. A theme reaches a screen from a playlist item, the Bible tab's Theme button or <strong>Style this screen</strong>.</p>
                                 <p><strong>The Theme button.</strong> Wherever a theme is chosen (the Bible bar, a playlist item, the import step, the slide editor and each output in Settings → Outputs) it's the same <strong>Theme</strong> button: it shows a small preview of the chosen theme and opens the grouped list of themes with their previews.</p>
                             </div>
                         </details>
@@ -2058,18 +2056,19 @@
                         <details class="help-group">
                             <summary>Sending to outputs</summary>
                             <div class="help-body">
-                                <p><strong>Settings → Outputs</strong> lists every destination on the left; click one to see and edit its settings on the right. Use <strong>+ Add Output</strong> (top right) to add a Display/Projector, a Monitor, an NDI or Syphon output, or to set up OBS. Each one can be renamed and given its own theme. The switch in each output's header (list row or detail panel) turns that destination on or off; a dot next to it shows whether it's actually connected/broadcasting.</p>
+                                <p><strong>Settings → Outputs</strong> lists every screen and stream Kairo sends to; click one to open its settings. <strong>Add a screen</strong> adds a display, a monitor, or an NDI, Syphon or DeckLink feed. Each one can be renamed, given its own theme and told what to show. <strong>On</strong> turns it on or off; the line under its name says whether it is connected.</p>
+                                <p><strong>Advanced screen controls</strong> opens <strong>Room → Screens</strong>: the same outputs, plus canvases, moods, the room layout and LED shapes (see Screens below). A change in one shows in the other.</p>
                                 <ul>
-                                    <li><strong>External Display</strong> — a real window sent to a projector/screen/monitor. Enable at least one; it's what most services actually need. If it doesn't come back after restarting the app, reselect it here — this should happen automatically on launch, but a manual reselect always forces it.</li>
+                                    <li><strong>External Display</strong> — a real window sent to a projector/screen/monitor. Switch on at least one; it's what most services actually need. If it doesn't come back after restarting the app, reselect it here — this should happen automatically on launch, but a manual reselect always forces it.</li>
                                     <li><strong>NDI</strong> — broadcasts over the network to any NDI-aware app, on any platform. Requires the free <strong>NDI Tools</strong> runtime installed on this machine first (ndi.video/tools) — Kairo doesn't bundle it. If the toggle won't turn on, the output's status line will say why (usually "NDI runtime not found").</li>
-                                    <li><strong>Syphon (macOS) / Spout (Windows)</strong> — same idea as NDI but same-machine only, and bundled with Kairo (nothing extra to install). Any Syphon- or Spout-aware app on the same computer can pick it up directly. The Add Output menu only offers the one that matches the computer Kairo is running on.</li>
-                                    <li><strong>OBS</strong> — the easy way: click <strong>Copy link for OBS</strong> (in the OBS entry, or under any screen), then in OBS: <strong>+ → Browser → paste this link</strong>, size 1920 × 1080. It shows that output in full (verses, slides, media, timer), keeps working after a restart, and needs no plugin or password. Set the output's Keying to Transparent for words over the camera. <strong>Reset link</strong> makes a new one. Second choice: <em>Words only, into an OBS text source</em>, which sends plain verse text over OBS's WebSocket.</li>
+                                    <li><strong>Syphon (macOS) / Spout (Windows)</strong> — same idea as NDI but same-machine only, and bundled with Kairo (nothing extra to install). Any Syphon- or Spout-aware app on the same computer can pick it up directly. Add Output only offers the one that matches the computer Kairo is running on.</li>
+                                    <li><strong>OBS</strong> — the easy way: click <strong>Copy link for OBS</strong> (under OBS, or under any screen), then in OBS: <strong>+ → Browser → paste this link</strong>, size 1920 × 1080. It shows that output in full (verses, slides, media, timer), keeps working after a restart, and needs no plugin or password. Set the output's Keying to Transparent for words over the camera. <strong>Reset link</strong> makes a new one. Second choice: <em>Words only, into an OBS text source</em>, which sends plain verse text over OBS's WebSocket.</li>
                                 </ul>
-                                <p>The <strong>Monitor</strong> (right side, under Clear Bible) shows exactly what each output is showing right now. Pick <strong>Main</strong> or any output that's on from its list, or use the grid button to see them all side by side — click a tile to watch just that one. The arrow button opens the monitor in its own window, about the size of Settings: resize or move it as you like; it stays above Kairo while you keep working.</p>
+                                <p>The <strong>preview</strong> (right side) is a live copy of the screen. The borderless <strong>Main ▾</strong> list above it picks another screen to watch, one at a time. The <strong>Screens</strong> button beside it opens Room → Screens.</p>
+                                <p><strong>Alerts</strong> (under the preview) put a line from the booth on the screens that take alerts: stage monitors, and audience screens with Alerts switched on in Settings → Outputs. Audience screens show it as a crawl along the bottom on a dark band. Type the message and press <strong>Enter</strong>. With more than one screen taking alerts, a list opens to tick where it goes (as last time), and <strong>Send</strong> is the final click. <strong>F6</strong> takes it down.</p>
                                 <p>Each NDI/Syphon output also has its own configurable resolution and network/source name, editable any time under its detail panel.</p>
-                                <p>The same outputs are the screens in <strong>Room → Screens</strong>, drawn to scale, with canvases, shapes and cues (see Screens below).</p>
-                                <p><strong>Output Control</strong> (further down the same page) has one card per output with a switch for each kind of content: Scripture, Slides and songs, Timer, Media, Overlays, and Words only. Each card ends with one sentence saying what that output shows and what is hidden. <em>Layout</em> gives one display a Layout of its own; its theme takes over from the display's, and None gives the display its own theme back. A Monitor always shows words only, so Media is dimmed there.</p>
-                                <p><strong>Output layers</strong>, bottom to top: the background (the theme's, or a layout's in Director mode), <strong>Media</strong> (background image or video), <strong>Slide</strong>, <strong>Bible</strong>, the timer, and <strong>Overlays</strong> always on top. Output Control shows this order too. A <strong>Words only</strong> or keyed output shows the words alone: no media, overlays or layout frame. When a scripture goes up — called by the preacher or sent by you — it covers the live slide without ending it, and your view stays where it is. Slides that follow along while listening keep the slide underneath up to date. <strong>Clear Bible</strong> (lit while a scripture covers a slide) brings that slide back; <strong>Clear Slide</strong> removes only the slide; clicking a slide yourself sends it straight out.</p>
+                                <p><strong>Routing</strong> (top right in Settings → Outputs) shows every screen and what it gets: Scripture, Slides and songs, Timer, Media, Overlays, Alerts and Words only. Drag a line to another screen, or click a dot to switch one on or off. <strong>Cards</strong> shows the same as switches. A Monitor always shows words only, so Media is dimmed there.</p>
+                                <p><strong>Output layers</strong>, bottom to top: the background (the theme's, or a layout's in Director mode), <strong>Media</strong> (background image or video), <strong>Slide</strong>, the timer, <strong>Bible</strong>, and <strong>Overlays</strong> always on top. The timer steps back while it would run into the words or cover them.  A <strong>Words only</strong> or keyed output shows the words alone: no media, overlays or layout frame. When a scripture goes up — called by the preacher or sent by you — it covers the live slide without ending it, and your view stays where it is. Slides that follow along while listening keep the slide underneath up to date. <strong>Clear Bible</strong> (lit while a scripture covers a slide) brings that slide back; <strong>Clear Slide</strong> removes only the slide; clicking a slide yourself sends it straight out.</p>
                             </div>
                         </details>
 
@@ -2077,7 +2076,7 @@
                             <summary>Background music and overlays</summary>
                             <div class="help-body">
                                 <p><strong>Background music</strong> (<strong>Settings → Audio → Sound output</strong>) plays on its own while slides, scripture and video change. Add sound files with <strong>+ Add music</strong>, then play them there or from the small player that appears under the Monitor. Choose what happens after a track (stop, repeat all, repeat one), a fade length, whether the music lowers under a video with sound, and whether it starts when Kairo opens. <em>Play on</em> picks the sound device. Remote controls (OSC) can play, pause, stop, skip and fade it out.</p>
-                                <p><strong>Overlays</strong> (<strong>Settings → Overlays</strong>) are pictures and videos that sit on top of everything on the screens, like a logo, a "Live" badge or a lower-third. Add any number with <strong>+ Add overlay</strong> (png, jpg, gif, webp, svg, mp4, webm, mov). Switch each on or off, drag it in the preview or use the sliders for size, position and opacity, and choose whether it shows when Kairo opens. <strong>Sets</strong> group overlays, for example one for a special service: switch a whole set on together without touching the others. Which outputs show overlays is set under Output Control.</p>
+                                <p><strong>Overlays</strong> (<strong>Settings → Overlays</strong>) are pictures and videos that sit on top of everything on the screens, like a logo, a "Live" badge or a lower-third. Add any number with <strong>+ Add overlay</strong> (png, jpg, gif, webp, svg, mp4, webm, mov). Switch each on or off, drag it in the preview or use the sliders for size, position and opacity, and choose whether it shows when Kairo opens. <strong>Sets</strong> group overlays, for example one for a special service: switch a whole set on together without touching the others. Which screens show overlays is set in Room, under Content; a mood can choose its own.</p>
                             </div>
                         </details>
 
@@ -2104,7 +2103,7 @@
                                     <li><strong>Preview and Output</strong> — Preview is what is staged, Output is what is live. Under them: <strong>Send</strong> (Space), Cut or Fade with the fade length, Fade to black and Undo.</li>
                                     <li><strong>Looks</strong> — saved setups for Preview: the input, which layers are on, the overlays and a theme. Click one to load it into Preview, then Send. Alt+1 to 9 load the first nine. A Look's theme is drawn around the slide or verse: the slide or Bible verse keeps its own theme and branding inside it, unless that theme has its own verse text. Customize a Look's theme in Theme Studio (Video zone and Content zone tools) from the menu on a Look.</li>
                                     <li><strong>Remote</strong> — a control surface or OSC can drive Send, Fade to black, Undo, Looks 1 to 9 and Inputs 1 to 9.</li>
-                                    <li><strong>Menus</strong> — the <strong>Director</strong> menu has Send to Screen (⌘Return), Fade to Black (⌘⇧B), Undo Last Send, Inputs and Looks 1 to 9 (Inputs 1 to 4 on ⌘⌥1–4). The <strong>Production</strong> menu has Go Live, Recording, Run Macro and Auto-send.</li>
+                                    <li><strong>Menus</strong> — <strong>Presentation → Director</strong> has Send to Screen (⌘Return), Fade to Black (⌘⇧B), Undo Last Send, Inputs and Looks 1 to 9 (Inputs 1 to 4 on ⌘⌥1–4). <strong>Presentation → Production</strong> has Start stream, Recording and Auto-send, and <strong>Presentation → Run Macro</strong> runs a macro.</li>
                                     <li><strong>Keys</strong> — 1 to 9 put an input on air, Shift + 1 to 9 stage one on Preview, Alt + 1 to 9 load a layout, Space sends, Esc clears what is staged, ⌘Z (Ctrl+Z) undoes the last send. The <strong>?</strong> button lists them all. <strong>Ready check</strong> lists anything not ready (an input with no device, a missing camera) before the service.</li>
                                     <li><strong>Leaving Director mode</strong> puts the normal screen back as it was: the outputs' layers and overlays a layout changed are restored, the layout frame goes, and every camera is released.</li>
                                     <li><strong>Scripture sends</strong> — search, the Bible, Theme, the verse transition and the Live Queue in one place. The <strong>Auto</strong> switch decides whether detected verses go straight to the screen or wait on Preview for Send.</li>
@@ -2117,28 +2116,31 @@
                         <details class="help-group">
                             <summary>Screens</summary>
                             <div class="help-body">
-                                <p>Open it from <strong>Room → Screens</strong>. Every screen in the room is there: projectors, TVs, LED walls, stage monitors and video feeds, drawn to scale.</p>
+                                <p>Open <strong>Room → Screens</strong>, or press the <strong>Screens</strong> button beside the preview. It has three tabs.</p>
                                 <ul>
-                                    <li><strong>A screen</strong> — click it to set its kind, what it shows, where it goes, and a test pattern.</li>
-                                    <li><strong>Canvases</strong> — one picture across several screens. <strong>Join</strong> puts them side by side at their real sizes. A canvas plays the cue's background, nothing, or its own video or picture.</li>
-                                    <li><strong>Overlapping projectors</strong> — put them on one canvas and set <strong>Overlap</strong>. The shared edges fade so the light is even; raise <strong>Gamma</strong> under Shape if the overlap looks dark.</li>
-                                    <li><strong>Odd-shaped LED walls</strong> — under <strong>Shape</strong>, pick a mask picture from the Media Bin: white shows the picture, black hides it. <strong>Corners</strong> rounds the edges.</li>
-                                    <li><strong>Cues</strong> — a cue changes backgrounds, screens, canvases, lights, MIDI and sound in one go. Click to preview, double-click or <strong>Send to screens</strong> to put it up. Tick a segment under <strong>Comes up when</strong> and it fires when that segment starts.</li>
+                                    <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two picked, <strong>Join into one picture</strong> puts one picture across them. <strong>Style this screen</strong> is the one place to style a screen: it lists the slide's own texts and pictures. The eye or <kbd>Delete</kbd> hides one on this screen, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes; screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
+                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound, never slide text. Parts are on the left, controls in the middle, the room on the right. A warning shows when words would be hard to read.</li>
+                                    <li><strong>Stage setup</strong> — drag screens and LED pieces to where they stand. <strong>Scan a photo</strong> finds them from a photo, <strong>Numbers on the wall</strong> labels them, <strong>Arrange in rows</strong> lines them up, and an LED wall can be shown <strong>On the stage</strong> or <strong>In the feed</strong>.</li>
                                 </ul>
+                                <p><strong>Kind</strong> decides what is an LED wall. Any other kind puts a split wall back to one picture; <strong>Use as one screen</strong> in Stage setup does the same and keeps it an LED wall. ⌘Z (Ctrl+Z) undoes a change and ⇧⌘Z (Ctrl+Y) redoes it.</p>
+                                <p>Add a screen from <strong>Add a screen</strong> here or from Settings → Outputs: it is the same window.</p>
+                            
                             </div>
                         </details>
 
                         <details class="help-group">
                             <summary>Lights</summary>
                             <div class="help-body">
-                                <p>Open it from <strong>Room → Lights</strong>. Turn on <strong>Send lighting</strong> in <strong>Settings → Lighting</strong> first.</p>
+                                <p>Open <strong>Room → Lights</strong>, or <strong>Settings → Lighting</strong> (a switch for sending to the lights, and <strong>Open Lights</strong>).</p>
                                 <ul>
                                     <li><strong>Add lights</strong> — finds lights on the network or a USB adapter, or add them by hand. Addresses and the adapter type are under <strong>Output and addresses</strong>.</li>
                                     <li><strong>Looks</strong> — how the lights are set for a moment. Pick lights on the stage (drag a box for several), then set colour and level on the right. <strong>Make starter looks</strong> gives Welcome, Worship, Prayer, Preaching and Off.</li>
                                     <li><strong>Buttons, Cue list, Triggers</strong> — fire looks by hand, step through them, or tie them to the order of service.</li>
-                                    <li><strong>GO</strong> puts the picked look up; press again to turn it off. Blackout and the master fader sit beside it.</li>
-                                    <li><strong>Controls</strong> — follow the screen's colours, chases, MIDI faders.</li>
+                                    <li><strong>GO</strong> puts the picked look up. <strong>Next look</strong> calls the next cue. There is one <strong>Blackout</strong>, and the master fader beside it.</li>
+                                    <li><strong>Controls</strong> — MIDI faders (learned in Settings → MIDI), chases, colours, and <strong>Edit by hand</strong> for each light's channels.</li>
+                                    <li><strong>Hand back to desk</strong> — switches Kairo's lighting output off so a lighting desk has the lights.</li>
                                 </ul>
+                            
                             </div>
                         </details>
 
@@ -2151,6 +2153,8 @@
                                     <li>On each worker: pick the director from the list (or type its address) and enter the code.</li>
                                     <li>Turn on what may sync: <strong>Send</strong> on the worker and <strong>Accept</strong> on the director, for each area. Everything starts off.</li>
                                 </ol>
+                                <p><strong>Lights on another PC:</strong> on the director, under <strong>Live areas</strong>, pick the PC that runs the lights. Your looks, the order of service and what is live go to it by themselves. The order of service calls its looks there, and the person at that PC can change the lights by hand. A look that person changes stays changed on that PC. Sending has to be switched on there, with that PC’s own connection to the lights.</p>
+                                <p>If that PC drops off the network, its lights hold their look. The director says so on the status dot, with <strong>Take over</strong> in <strong>Lights</strong>. A cue that didn’t arrive is listed there with <strong>Send now</strong>; it is never played late by itself. Use network cables between the PCs, not the church Wi-Fi.</p>
                                 <p>If the director drops, workers keep working and reconnect on their own. The microphone and speech are never shared.</p>
                             </div>
                         </details>
@@ -2159,7 +2163,7 @@
                             <summary>Streaming</summary>
                             <div class="help-body">
                                 <p><strong>Settings → Streaming</strong> is where the destinations for a live stream are kept: YouTube, Facebook, Twitch or any RTMP or RTMPS address, each with its own switch, so one stream can go to several places. Pick the video size, frame rate and quality your internet upload can carry, and the audio quality. Audio always comes from the input chosen under <strong>Settings → Audio</strong>.</p>
-                                <p><strong>Go live</strong> (top bar, or on that page) starts every destination that is switched on; the button then shows LIVE and how long you have been on air, and each destination shows whether it is live. Click it again to stop. The stream is exactly what the output shows: scripture, slides, the layout, overlays, and in Director mode the camera on air, placed in the layout's video zone; switching cameras or layouts never drops the stream. If the connection drops, Kairo reconnects by itself.</p>
+                                <p><strong>Start stream</strong> (top bar, or on that page) starts every destination that is switched on; the button then shows LIVE and how long you have been on air, and each destination shows whether it is live. Click it again to stop. The stream is exactly what the output shows: scripture, slides, the layout, overlays, and in Director mode the camera on air, placed in the layout's video zone; switching cameras or layouts never drops the stream. If the connection drops, Kairo reconnects by itself.</p>
                                 <p>When there is more than one output, each destination can stream a different one (<strong>Streams</strong> in its settings). <strong>Check</strong> tests that this computer can reach a server without starting anything. Stream keys stay on this computer. A control surface, OSC and macros can start and stop the stream and recording.</p>
                                 <p><strong>Recording:</strong> <strong>Record</strong> (top bar in Director mode, or the Record button under Settings → Streaming → Recording) writes what the output shows to a file on this computer, in Movies → Kairo unless you choose another folder. Under Recording you choose the format (MP4, MOV or MKV), the size, the frame rate and the quality; while you are streaming, the recording is the stream's own picture, at the stream's size and quality. It is separate from going live: record without streaming, or stream without recording. The file is written as it goes, so a recording cut off by a crash or power cut still plays up to that moment; if something goes wrong mid-way, Kairo carries on in a second file beside the first instead of writing over it.</p>
                                 <p><strong>Sound mixer:</strong> under <strong>Settings → Streaming → Sound</strong>, the stream and recordings can take several inputs at once (say the desk feed and a room microphone), each with its own level, mute and meter. While live or recording, the <strong>Sound</strong> button in the top bar opens the same mixer; levels and mutes change straight away without interrupting anything. Double-click a fader to put it back to 0 dB.</p>
@@ -2183,9 +2187,9 @@
                                 <ul>
                                     <li><strong>Prepare only</strong> (the start): it finds and adds songs, looks up scripture in your translation, builds playlists and turns a sermon outline into slides. It can also tell you where to drop files it makes, such as a slide deck, so they show under <strong>Received</strong>.</li>
                                     <li><strong>Watch and suggest</strong>: it also sees what&rsquo;s on screen, the Live Queue, the lights and the last words heard, and offers verses in <strong>Possible Matches</strong> for you to send or not.</li>
-                                    <li><strong>Run the service</strong>: it can also put a verse or a slide of the open playlist on screen, clear a layer, press the same controls a remote can (next slide, Back, macros, layouts), call lighting looks and cues, set the room&rsquo;s mood colours and message the stage.</li>
+                                    <li><strong>Run the service</strong>: it can also put a verse or a slide of the open playlist on screen, clear a layer, press the same controls a remote can (next or previous slide, macros, layouts), call lighting looks and cues, set the room&rsquo;s mood colours and message the stage.</li>
                                 </ul>
-                                <p>Whatever you choose, it never starts or stops listening, streaming or recording, never changes settings and never deletes anything. Everything it does live shows in the bell (<strong>Recent changes</strong>) as &ldquo;Assistant: &hellip;&rdquo;, and <strong>Back</strong> puts back what was up before. To stop it, set <strong>Prepare only</strong> or turn it off.</p>
+                                <p>Whatever you choose, it never starts or stops listening, streaming or recording, never changes settings and never deletes anything. Everything it does live shows in the list under the status dot beside Transcript (click the dot) as &ldquo;Assistant: &hellip;&rdquo;, and <strong>⌘←</strong> puts back what was up before. To stop it, set <strong>Prepare only</strong> or turn it off.</p>
                             </div>
                         </details>
 
@@ -2193,12 +2197,10 @@
                             <summary>Multi-language</summary>
                             <div class="help-body">
                                 <p><strong>Settings → Language</strong> is set up in two places. <strong>1 Listening</strong>: pick what the <em>preacher speaks</em>. Three lines say what that language gets (heard, by Deepgram or offline; verses found; which Bible they show in), and the offline speech model it needs is offered right there. <strong>2 Bible language</strong>: which Bible verses come from. It follows the preacher, and every Bible comes with Kairo. Optionally, a <strong>second language</strong> shows verses and slides in two languages at once on the Multi-Language theme; its slide translator downloads when you pick it.</p>
-                                <p>For a guest minister, switch the language from the chip beside <strong>Start Listening</strong>, and switch it back after.</p>
+                                <p>For a guest minister, switch the language in <strong>Settings → Language</strong>, and switch it back after.</p>
                                 <p>For a service preached in <strong>Spanish, Portuguese, French or German</strong>, set the service language and Kairo understands citations in that language ("Juan capítulo tres versículo dieciséis", "siguiente versículo") and matches verses read aloud against that language's Bible. Other languages are transcribed, and verses are found when cited or read in English.</p>
                                 <p><strong>Service languages</strong> (Settings → Language): English (US, UK, Australia, India), Spanish, Portuguese (Brazil), French, German, Italian, Dutch, Swedish, Polish, Ukrainian, Russian, Hindi, Indonesian, Korean, Japanese, Chinese (Mandarin), or Auto-detect. Deepgram covers all of them. Offline, English uses the English model (about 465 MB) and the others the <em>offline model for other languages</em> (about 475 MB): only the one the preacher's language needs is offered.</p>
                                 <p><strong>Bibles that come with Kairo</strong>, all offline: English — the KJV and the Berean Standard Bible (BSB), both public domain (Settings → Bible translation; add the NIV, NLT and others under Your Bibles) — and, under <em>Bible language</em>, Spanish, Portuguese, French, German, Yoruba, Igbo, Hausa and Swahili (New Testament only). These change what a verse is shown in; what Kairo listens for is what the preacher speaks. In any language but English, the English translation setting doesn't apply.</p>
-                                <p><strong>Church vocabulary</strong> (same page) — names and words your services use that transcription may mishear: the pastor, the church, local places. One per line; used from the next Start Listening (English and auto-detect services).</p>
-                                
                                 <p><strong>Slide Translation Models</strong> are separate — they translate ordinary (non-scripture) slide/sermon text for the Multi-Language split theme, using a small bundled local model with no setup, API key, or internet connection required once downloaded.</p>
                             </div>
                         </details>
@@ -2206,7 +2208,15 @@
                         <details class="help-group">
                             <summary>Keyboard shortcuts</summary>
                             <div class="help-body">
-                                <p>See the <strong>Shortcuts</strong> section (just above this one) for the full customizable list — click Change next to any action, then press the new key combo.</p>
+                                <p>The <strong>Shortcuts</strong> page (just above) lists every key; click <strong>Change</strong> to set another. On Windows, ⌘ is Ctrl.</p>
+                                <ul>
+                                    <li><strong>Clear:</strong> F1 All, F2 Slide, F3 Media, F4 Timer, F6 Alert, ⌘K Bible.</li>
+                                    <li><strong>Screens:</strong> ⌘1 audience screens on/off, ⌘2 stage screens on/off, ⇧⌘1 Moods.</li>
+                                    <li><strong>Moving on:</strong> ⌘← Previous, ⌘→ Next, ⌘L Start or Stop Listening, ⌘F Find, <strong>/</strong> find a verse.</li>
+                                    <li><strong>Tabs:</strong> ⌃1–6 (Alt+1–6 on Windows). <strong>New slides</strong> ⌘N, <strong>Import</strong> ⇧⌘I.</li>
+                                </ul>
+                                <p>Keys without ⌘ (Ctrl) pause while you type or a window is open. The menu bar is KAIRO, File, Edit, Presentation, Service, Room (Screens, Lights), View, Window, Help.</p>
+                            
                             </div>
                         </details>
 
@@ -2214,37 +2224,21 @@
                             <summary>Troubleshooting</summary>
                             <div class="help-body">
                                 <ul>
-                                    <li><strong>Nothing is being detected</strong> — confirm the right microphone/audio device is selected under Settings → Audio and that Live Status shows Listening, not Idle.</li>
-                                    <li><strong>The transcript skips words or stops while the preacher is talking</strong> — open Settings → Audio and read the line beside the level bar. <em>Clipping</em>: the source is too loud before it reaches Kairo; turn it down at the desk or player. <em>Silent</em>: nothing is reaching that input (wrong input selected, or the source is muted). A quiet feed is raised automatically. When testing with a video on this computer through BlackHole, the player's own volume sets Kairo's input level.</li>
+                                    <li><strong>Nothing is being detected</strong> — confirm the right microphone/audio device is selected under Settings → Audio and that the status beside Transcript shows Listening, not Idle.</li>
+                                    <li><strong>The transcript skips words or stops while the preacher is talking</strong> — open Settings → Audio and read the line beside the level bar. <em>Clipping</em>: the source is too loud before it reaches Kairo; turn it down at the desk or player. <em>Silent</em>: nothing is reaching that input (wrong input selected, or the source is muted); the status dot offers an <strong>Audio settings</strong> button. A quiet feed is raised automatically. When testing with a video on this computer through BlackHole, the player's own volume sets Kairo's input level.</li>
                                     <li><strong>A verse is correct but never appears live</strong> — check Possible Matches; a lower-confidence detection waits there for a manual click rather than auto-sending.</li>
-                                    <li><strong>The output window is blank or on the wrong screen</strong> — reselect it under Settings → Outputs → External Display.</li>
+                                    <li><strong>The output window is blank or on the wrong screen</strong> — pick it again in Settings → Outputs → External Display → Physical screen.</li>
                                     <li><strong>An NDI output won't turn on</strong> — the output's own status line shows the exact reason. The first time, Kairo offers to download NDI's free runtime from NDI (one click; on Windows, one permission prompt). Installing NDI Tools from ndi.video works too.</li>
                                     <li><strong>An imported file lost its look</strong> — only ProPresenter files preserve their own design automatically; a plain text/Word import always uses a Kairo theme instead, by design.</li>
                                     <li><strong>A slide disappeared when the preacher cited a verse</strong> — the verse covers the slide; the slide is still live underneath. Press <strong>Clear Bible</strong> (lit while this is the case) to bring it back, or it comes back by itself when the slides follow the preacher on to the next one.</li>
                                     <li><strong>Something odd happened in a live service</strong> — Kairo keeps a log of what it heard and did in <em>server.log</em>, in its app-data folder (on a Mac: ~/Library/Application Support/com.kairo.scripture). Send it along with what you saw.</li>
-                                    <li><strong>Live Status says Reconnecting…</strong> — the internet connection dropped. Kairo keeps listening and reconnects by itself; words said in the meantime are caught up. Nothing to do.</li>
-                                    <li><strong>A name keeps being misheard</strong> (the pastor, the church) — add it under Settings → Language → Church vocabulary.</li>
+                                    <li><strong>The status says Reconnecting…</strong> — the internet connection dropped. Kairo keeps listening and reconnects by itself; words said in the meantime are caught up. Nothing to do.</li>
                                     <li><strong>A citation's book or verse number comes through wrong</strong> ("Philippians" for Ephesians, "John" for First John, 53 for 63) — Kairo switches once the words around it show which verse is meant. If the preacher only names the verse and moves on, nothing tells them apart: send the right one from Possible Matches or the search box.</li>
                                     <li><strong>A stream destination says Reconnecting</strong> — that server dropped the connection; Kairo keeps trying while the others stay live. If it stays that way, check the key with the service (a key is often only valid for one event) and use <strong>Check</strong> on the Streaming page.</li>
-                                    <li><strong>A camera is missing from the stream</strong> — the Streaming page says which camera couldn't be opened; it is left out so the stream keeps going. Close any other app using it, then stop and go live again.</li>
-                                    <li><strong>Go live says no FFmpeg can stream</strong> — install a current FFmpeg (on a Mac: <code>brew install ffmpeg</code>), or set <code>KAIRO_FFMPEG</code> to one.</li>
+                                    <li><strong>A camera is missing from the stream</strong> — the Streaming page says which camera couldn't be opened; it is left out so the stream keeps going. Close any other app using it, then stop and start the stream again.</li>
+                                    <li><strong>Start stream says no FFmpeg can stream</strong> — install a current FFmpeg (on a Mac: <code>brew install ffmpeg</code>), or set <code>KAIRO_FFMPEG</code> to one.</li>
                                     <li><strong>A camera light stays on after leaving Director mode</strong> — that shouldn't happen; quit and reopen Kairo, and send <code>server.log</code> (see above).</li>
                                 </ul>
-                            </div>
-                        </details>
-
-                        <!-- Notices the bundled third-party software requires
-                             (docs/THIRD_PARTY.md has the full texts). -->
-                        <details class="help-group">
-                            <summary>About &amp; credits</summary>
-                            <div class="help-body">
-                                <p><strong>NDI®</strong> — NDI® is a registered trademark of Vizrt NDI AB. Kairo uses NDI's free runtime, downloaded from NDI on first use; see <a href="https://ndi.video" target="_blank" rel="noopener">ndi.video</a>. Its licence notices ship with Kairo (libndi_licenses.txt).</p>
-                                <p><strong>FFmpeg</strong> — Kairo carries a build of <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> (LGPL 2.1 or later), run as a separate program to convert video the app can't play directly. It is also the encoder for live streaming.</p>
-                                <p><strong>Blackmagic Design</strong> — Kairo is compatible with Blackmagic Design DeckLink. DeckLink is a trademark of Blackmagic Design Pty. Ltd.</p>
-                                <p><strong>Offline speech</strong> — run with <a href="https://github.com/k2-fsa/sherpa-onnx" target="_blank" rel="noopener">sherpa-onnx</a> (Apache 2.0), downloaded on first use. English: NVIDIA Nemotron Speech Streaming 0.6B, licensed by NVIDIA Corporation under the <a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/" target="_blank" rel="noopener">NVIDIA Open Model License</a>. Multi-language: NVIDIA Nemotron 3.5 ASR Streaming 0.6B, under the <a href="https://openmdw.ai/license/1-1/" target="_blank" rel="noopener">OpenMDW License 1.1</a>.</p>
-                                <p><strong>Meaning and sound models</strong> — bge-small-en-v1.5 by BAAI (MIT) finds a verse put in other words, and ms-marco-MiniLM-L-6-v2 (Apache 2.0) rereads the shortlist, both as ONNX exports by Xenova. <a href="https://github.com/snakers4/silero-vad" target="_blank" rel="noopener">Silero VAD</a> (MIT) tells speech from silence. YAMNet, copyright 2022 Google LLC (Apache 2.0; its AudioSet labels CC BY 4.0), tells singing from preaching, quantised to 8 bits from the ONNX conversion by audiomagic.</p>
-                                <p><strong>Yoruba, Igbo and Hausa Bibles</strong> — © Biblica, Inc., under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, from <a href="https://ebible.org" target="_blank" rel="noopener">eBible.org</a>. Kairo converted them to its own verse format; the text is unchanged.</p>
-                                <p><strong>Multi-Language theme Bibles</strong> — French: Martin (1744) and Spanish: Sagradas Escrituras (1569), public domain. Portuguese: Bíblia Livre, under <a href="https://creativecommons.org/licenses/by/3.0/br/" target="_blank" rel="noopener">CC BY 3.0 BR</a>. All from <a href="https://getbible.net" target="_blank" rel="noopener">getbible.net</a>, converted to Kairo's verse format.</p>
                             </div>
                         </details>
                     </div>
@@ -2291,14 +2285,28 @@
                     <p class="setting-hint">Where every Bible Kairo shows comes from.</p>
                     <dl class="about-credits" id="about-credits"></dl>
                 </div>
+
+                <!-- The notices the bundled third-party software requires (docs/THIRD_PARTY.md has the full texts):
+                     the one place credits are, with Bible copyrights above. -->
+                <div class="settings-section" id="software-credits">
+                    <div class="settings-section-label">Software credits</div>
+                    <p class="setting-hint"><strong>NDI®</strong> — NDI® is a registered trademark of Vizrt NDI AB. Kairo uses NDI's free runtime, downloaded from NDI on first use; see <a href="https://ndi.video" target="_blank" rel="noopener">ndi.video</a>. Its licence notices ship with Kairo (libndi_licenses.txt).</p>
+                    <p class="setting-hint"><strong>FFmpeg</strong> — Kairo carries a build of <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> (LGPL 2.1 or later), run as a separate program to convert video the app can't play directly. It is also the encoder for live streaming.</p>
+                    <p class="setting-hint"><strong>Blackmagic Design</strong> — Kairo is compatible with Blackmagic Design DeckLink. DeckLink is a trademark of Blackmagic Design Pty. Ltd.</p>
+                    <p class="setting-hint"><strong>Offline speech</strong> — run with <a href="https://github.com/k2-fsa/sherpa-onnx" target="_blank" rel="noopener">sherpa-onnx</a> (Apache 2.0), downloaded on first use. English: NVIDIA Nemotron Speech Streaming 0.6B, licensed by NVIDIA Corporation under the <a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/" target="_blank" rel="noopener">NVIDIA Open Model License</a>. Multi-language: NVIDIA Nemotron 3.5 ASR Streaming 0.6B, under the <a href="https://openmdw.ai/license/1-1/" target="_blank" rel="noopener">OpenMDW License 1.1</a>.</p>
+                    <p class="setting-hint"><strong>Meaning and sound models</strong> — bge-small-en-v1.5 by BAAI (MIT) finds a verse put in other words, and ms-marco-MiniLM-L-6-v2 (Apache 2.0) rereads the shortlist, both as ONNX exports by Xenova. <a href="https://github.com/snakers4/silero-vad" target="_blank" rel="noopener">Silero VAD</a> (MIT) tells speech from silence. YAMNet, copyright 2022 Google LLC (Apache 2.0; its AudioSet labels CC BY 4.0), tells singing from preaching, quantised to 8 bits from the ONNX conversion by audiomagic. MobileSAM by Chaoning Zhang et al. (Apache 2.0), built on Segment Anything by Meta (Apache 2.0), finds a screen you click in a stage photo, as the ONNX export by Acly (MIT).</p>
+                    <p class="setting-hint"><strong>Yoruba, Igbo and Hausa Bibles</strong> — © Biblica, Inc., under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, from <a href="https://ebible.org" target="_blank" rel="noopener">eBible.org</a>. Kairo converted them to its own verse format; the text is unchanged.</p>
+                    <p class="setting-hint"><strong>Multi-Language theme Bibles</strong> — French: Martin (1744) and Spanish: Sagradas Escrituras (1569), public domain. Portuguese: Bíblia Livre, under <a href="https://creativecommons.org/licenses/by/3.0/br/" target="_blank" rel="noopener">CC BY 3.0 BR</a>. All from <a href="https://getbible.net" target="_blank" rel="noopener">getbible.net</a>, converted to Kairo's verse format.</p>
+                </div>
             </section>
 
             <section class="settings-pane" data-pane="language">
             <!-- ── LANGUAGE ───────────────────────────────────────
                  One chain, each choice following from the one above (owner, 2026-11-05):
-                 1 what the preacher speaks; 2 how Kairo hears it (the Audio choice, with the
-                 offline model this language needs); 3 the Bible version shown and matched;
-                 4 slide translation, optional. settings_language.js; what it gives on the right. -->
+                 1 what the preacher speaks; 2 how Kairo hears it (set in Audio: the engine and the
+                 offline model this language needs, shown here with a link); 3 the Bible version shown and
+                 matched, set here; 4 slide translation, optional. settings_language.js; what it gives
+                 sits under the first choice. -->
             <div class="lang-layout">
             <div class="lang-chain">
             <div class="settings-section">
@@ -2330,16 +2338,18 @@
                                 <option value="multi">Auto-detect (multilingual)</option>
                         </optgroup>
                             </select>
-                    <p class="setting-hint">What Kairo listens for, and how it reads a reference like &ldquo;Romans 8, verse 5&rdquo;.</p>
+                    <p class="setting-hint">What Kairo listens for.</p>
                 </div>
             </div>
 
+            <aside class="settings-section lang-preview" data-unnumbered>
+                <div class="settings-section-label">What this gives you</div>
+                <div class="lang-capability" id="lang-capability" aria-live="polite"></div>
+            </aside>
+
             <div class="settings-section">
                 <div class="settings-section-label" data-n="2">Kairo hears it with</div>
-                <div class="setting-group">
-                    <div class="set-rows" id="lang-engine"></div>
-                    <p class="setting-hint">The same setting as Audio &rarr; Speech engine. If this language needs another offline model, it downloads here.</p>
-                </div>
+                <div class="setting-group" id="lang-engine"></div>
             </div>
 
             <div class="settings-section" id="lang-screen-section">
@@ -2347,9 +2357,9 @@
                 <div class="setting-group">
                     <select id="lang-bible-version" class="setting-input" aria-label="Bible version"></select>
                     <select id="bible-language" hidden></select>
-                    <p class="setting-hint">Shown on screen, and used to recognise verses read aloud. <button type="button" class="lang-link" id="lang-more-versions">Add more versions</button></p>
+                    <p class="setting-hint">Shown on screen and used to match verses. <button type="button" class="lang-link" id="lang-more-versions">Add more versions</button></p>
                     <p class="setting-hint lang-mismatch" id="lang-bible-mismatch" hidden></p>
-                    <details class="lang-sources"><summary>Bible sources</summary><p class="setting-hint scripture-credits" id="scripture-credits"></p></details>
+                    <p class="setting-hint">Bible sources: see <button type="button" class="lang-link" id="lang-sources-link">Bible copyrights</button> in About.</p>
                 </div>
             </div>
 
@@ -2368,32 +2378,16 @@
                 </div>
             </div>
             </div>
-
-            <aside class="settings-section lang-preview" data-unnumbered>
-                <div class="settings-section-label">What this gives you</div>
-                <div class="lang-capability" id="lang-capability" aria-live="polite"></div>
-            </aside>
             </div>
             </section>
 
             <section class="settings-pane" data-pane="downloads" data-unnumbered>
             <!-- ── DOWNLOADS ── everything Kairo can download, per language, in one list
                  (owner, 2026-11-05). Each is also offered where it's needed. settings_language.js. -->
-            <div class="dl-top"><p class="setting-hint">Everything Kairo can download. Each works offline once it&rsquo;s here.</p><span class="setting-hint" id="dl-space"></span></div>
-            <div class="settings-section" id="dl-service">
-                <div class="settings-section-label">This service <span class="lang-step-hint">Saved to your Downloads folder.</span></div>
-                <div class="setting-group"><div class="set-rows">
-                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Recap</span><span class="set-row-sub">Each part of the sermon with its scriptures, then the prayer points.</span></div>
-                        <div class="set-row-side"><span class="set-row-sub">PDF</span><button type="button" class="modal-btn primary set-btn" data-download="notes">Download</button></div></div>
-                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Transcript</span><span class="set-row-sub">Everything heard so far.</span></div>
-                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="transcript">Download</button></div></div>
-                    <div class="set-row"><div class="set-row-text"><span class="set-row-title">Verses</span><span class="set-row-sub">Every verse shown so far.</span></div>
-                        <div class="set-row-side"><span class="set-row-sub">TXT</span><button type="button" class="modal-btn primary set-btn" data-download="verses">Download</button></div></div>
-                </div></div>
-            </div>
+            <div class="dl-top"><div><p class="setting-hint">Everything Kairo can download. Each works offline once it&rsquo;s here.</p><p class="setting-hint">A service&rsquo;s recap, transcript and verses are under File &rarr; Export.</p></div><span class="setting-hint" id="dl-space"></span></div>
             <div class="settings-section">
                 <div class="settings-section-label">Listening <span class="lang-step-hint">Hears the preacher without internet. Not needed with Deepgram.</span></div>
-                <div class="setting-group"><div class="set-rows" id="dl-listening"></div></div>
+                <div class="setting-group" id="dl-listening"></div>
             </div>
             <div class="dl-cols">
             <div class="settings-section">
@@ -2407,92 +2401,31 @@
             </div>
             </section>
 
+            <!-- The everyday outputs page; its cards are drawn by renderOutputsPane (app_outputs.js). Canvases, moods and the room
+                 itself are in Room → Screens, which edits the same outputs. -->
             <section class="settings-pane" data-pane="outputs">
-                <!-- ── OUTPUTS ────────────────────────────────────────────
-                     Master-detail — one flat list of every configured
-                     output (External Display + extra displays, NDI, Syphon,
-                     OBS) on the left; the selected one's full settings
-                     (theme, Output Looks layers, source name, resolution,
-                     screen assignment, …) on the right. Presentation apps take
-                     Kairo as a normal NDI/Syphon input, like any other source.
-                     Everything below is built by renderOutputsPane() and
-                     friends (src/app.js) — no static per-type markup here
-                     beyond this shell + the add-type popover. -->
                 <div class="settings-section outputs-shell">
                     <div class="outputs-shell-header">
                         <div>
-                            <div class="settings-section-label" style="border-bottom:none;padding-bottom:0;margin-bottom:2px;">Outputs</div>
-                            <p class="setting-hint" style="margin:0;">The screens and streams Kairo sends to.</p>
+                            <div class="settings-section-label">Outputs</div>
+                            <p class="setting-hint">The screens and streams Kairo sends to. <button type="button" id="outputs-advanced-btn" class="outputs-advanced" title="Canvases, moods, room layout and LED shapes, in Room → Screens">Advanced screen controls</button></p>
                         </div>
-                        <button id="outputs-add-btn" class="modal-btn primary outputs-add-btn">+ Add Output</button>
+                        <button type="button" id="outputs-routing-btn" class="modal-btn secondary" title="Every screen and what it shows, in one picture">Routing</button>
+                        <button type="button" id="outputs-add-btn" class="modal-btn primary">Add a screen</button>
                     </div>
-                    <div class="outputs-master-detail">
-                        <div class="outputs-list-col">
-                            <div id="outputs-list" class="outputs-list"></div>
-                        </div>
-                        <div class="outputs-detail-col" id="outputs-detail"></div>
-                    </div>
-                </div>
-
-                <!-- Output Control — owner: "create a new subsection called
-                     output control, this will have a vertical list of all
-                     things that can be sent to the display": layers as rows,
-                     destinations as columns. Every output's own detail
-                     panel above already has its own Bible/Slide/Media/Timer
-                     checkboxes (buildLayerChecksRow) for editing one output
-                     at a time; this is the same outputLayerMap() data, just
-                     as one matrix so every output's layers are visible and
-                     editable together without clicking into each one.
-                     Built by renderOutputControlMatrix() (src/app.js). -->
-                <div class="settings-section outputs-shell">
-                    <div class="outputs-shell-header">
-                        <div>
-                            <div class="settings-section-label" style="border-bottom:none;padding-bottom:0;margin-bottom:2px;">Output Control</div>
-                            <p class="setting-hint" style="margin:0;">What each output shows.</p>
-                        </div>
-                    </div>
-                    <div id="output-control-matrix" class="output-control-matrix"></div>
-                </div>
-
-                <!-- Add-output type chooser — positioned near outputs-add-btn
-                     when opened. OBS opens the one OBS entry, whose panel
-                     has the link for OBS's Browser Source. -->
-                <div id="outputs-add-menu" class="svc-popover hidden">
-                    <div class="svc-popover-label">Add Output</div>
-                    <div class="svc-popover-list">
-                        <button type="button" class="svc-popover-item" data-add-type="obs">OBS<span class="svc-popover-item-hint">+ → Browser → paste one link</span></button>
-                        <button type="button" class="svc-popover-item" data-add-type="display">Display / Projector</button>
-                        <button type="button" class="svc-popover-item" data-add-type="monitor">Monitor<span class="svc-popover-item-hint">Confidence monitor for whoever is up front</span></button>
-                        <button type="button" class="svc-popover-item" data-add-type="ndi">NDI<span class="svc-popover-item-hint">Over the network; Kairo fetches NDI on first use</span></button>
-                        <button type="button" class="svc-popover-item" id="add-output-syphon-btn" data-add-type="syphon">Syphon<span class="svc-popover-item-hint">macOS only</span></button>
-                        <button type="button" class="svc-popover-item" data-add-type="decklink">DeckLink<span class="svc-popover-item-hint">Blackmagic SDI/HDMI card</span></button>
-                    </div>
+                    <div id="outputs-detail"></div>
                 </div>
             </section>
 
             </div><!-- /settings-panes -->
             </div><!-- /modal-body -->
-            <div class="modal-footer">
-                <button id="cancel-settings" class="modal-btn secondary">Cancel</button>
-                <button id="save-settings" class="modal-btn primary">Save</button>
-            </div>
         </div>
     </div>
 
     <!-- ═══ FIRST-RUN ONBOARDING WIZARD ═══
-         Multi-step tour for first-time users — one step per major area of
-         the app (speech setup, Playlist, Slides, Timer, Themes, Outputs),
-         plus a final "Get Started" step. Step 0 (speech engine) is the only
-         functional step; the rest are short explainer panels with a
-         "Next"/"Back" flow. Whole thing is skippable at any point (owner:
-         onboarding must never block someone who already knows the app). -->
-    <!-- First-run tour (2026-10-12 redesign): four short, full-window steps
-         in the brand colours — what Kairo does (a six-second live demo), how
-         it listens (the one real setup step), what's inside (slide
-         import, languages), and a spotlight on the real microphone and Start
-         Listening. No video: it would weigh megabytes and go stale with the
-         UI; these are CSS animations, and they stop for reduced motion.
-         Every id the wizard logic (app.js) uses is kept. -->
+         Three steps: language and Bible, microphone and speech engine, the projector. The first run ends on the Bible tab with
+         the search box focused. Skip (or Escape) at any step keeps what was entered. Songs and Production are one-time tips
+         on their own tabs (first_tips.js). Step choices live in onboarding_logic.js; the wiring is in app_settings.js. -->
     <div id="first-run-modal" class="onboarding hidden" role="dialog" aria-modal="true" aria-label="Welcome to Kairo">
         <div class="ob-backdrop"></div>
         <div class="ob-shell">
@@ -2508,11 +2441,10 @@
                         <p class="ob-hellos" data-welcome-cycle><span class="obw-sr">Welcome to Kairo</span></p>
                         <h2 class="ob-title">Scripture on screen the moment it&rsquo;s spoken.</h2>
                         <p class="ob-lede">Kairo listens to the sermon and puts up the verse &mdash; in your theme, on every screen, online or off.</p>
-                        <!-- Required before anything else: the language sets what Kairo listens for, the
-                             model it needs and the Bible it matches (owner, 2026-11-05). The same choices as
-                             Settings → Language (ONBOARDING_MIRRORS, app.js). -->
+                        <!-- The language sets what Kairo listens for, the model it needs and the Bible it matches. The same choices as
+                             Settings → Language (ONBOARDING_MIRRORS, app_settings.js). -->
                         <div class="ob-service" role="group" aria-labelledby="ob-service-title">
-                            <p class="ob-service-title" id="ob-service-title">Your service <span>Needed to start</span></p>
+                            <p class="ob-service-title" id="ob-service-title">Language and Bible</p>
                             <div class="ob-field">
                                 <label for="first-run-language" class="ob-label">The preacher speaks</label>
                                 <select id="first-run-language" class="setting-input"></select>
@@ -2524,6 +2456,13 @@
                             <div class="ob-field">
                                 <label for="first-run-second-lang" class="ob-label">Slide translation <span class="ob-optional">optional</span></label>
                                 <select id="first-run-second-lang" class="setting-input"></select>
+                            </div>
+                            <div class="ob-field">
+                                <label for="first-run-api-bible-key" class="ob-label">More Bibles <span class="ob-optional">optional</span><a href="https://api.bible/sign-up" target="_blank" rel="noopener" class="ob-link">Get a free key &rarr;</a></label>
+                                <div class="ob-key">
+                                    <input id="first-run-api-bible-key" type="password" class="setting-input" autocomplete="off" spellcheck="false" placeholder="Paste your API.Bible key" />
+                                    <p class="ob-key-state" id="first-run-bible-key-state" role="status"></p>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -2593,36 +2532,44 @@
                     </div>
                 </section>
 
-                <!-- 2 · Listening: the one setup Kairo needs before it can start -->
+                <!-- 2 · Listening: the microphone and the speech engine -->
                 <section class="onboarding-step ob-step ob-feature hidden" data-step="1">
                     <div class="ob-copy">
-                        <p class="ob-eyebrow">Listening <span class="ob-need">Needed to start</span></p>
+                        <p class="ob-eyebrow">Listening</p>
                         <h2 class="ob-title">Kairo listens to the sermon.</h2>
                         <p class="ob-lede">It catches a verse when it&rsquo;s cited, read aloud or quoted, and puts it on screen in your theme. Press <strong>Start Listening</strong> at the top when the service begins.</p>
-                        <!-- Everything this step asks for, in one panel like step 1's (owner, 2026-11-05):
-                             what Kairo hears first, then how it turns that into words. -->
                         <div class="ob-service" role="group" aria-labelledby="ob-listen-title">
-                            <p class="ob-service-title" id="ob-listen-title">How Kairo hears <span>Needed to start</span></p>
+                            <p class="ob-service-title" id="ob-listen-title">Microphone and engine</p>
                             <div class="ob-field">
                                 <label for="first-run-mic" class="ob-label">Input</label>
                                 <select id="first-run-mic" class="setting-input"><option value="">Finding inputs&hellip;</option></select>
                             </div>
+                            <!-- The Settings meter's own readout (app_audio_capture.js), drawn here while this step is open. -->
                             <div class="ob-field">
-                                <span class="ob-label">Speech</span>
-                                <div class="toggle-group ob-seg" id="first-run-engine-toggle" role="group" aria-label="Speech engine">
-                                    <button class="toggle-btn active" data-engine="deepgram">Deepgram<small>Most accurate</small></button>
-                                    <button class="toggle-btn" data-engine="browser">Offline<small>No internet</small></button>
+                                <span class="ob-label">Level</span>
+                                <div class="input-level" id="ob-input-level" data-state="idle">
+                                    <span class="input-level-meter" title="Audio level"><i></i></span>
+                                    <span class="input-level-db" title="Loudest point of the last second, in dB below full scale"></span>
+                                    <span class="input-level-status"></span>
                                 </div>
                             </div>
-                            <div class="ob-field" id="first-run-deepgram-group">
-                                <label for="first-run-deepgram-key" class="ob-label">Deepgram key<a href="https://console.deepgram.com/signup" target="_blank" rel="noopener" class="ob-link">Get a free key &rarr;</a></label>
-                                <input id="first-run-deepgram-key" type="password" class="setting-input" autocomplete="off" spellcheck="false" placeholder="Paste your Deepgram key" />
-                            </div>
-                            <div class="ob-field" id="first-run-offline-group" hidden>
+                            <!-- Offline needs no key and no internet. Its model downloads only when asked, here, with its progress. -->
+                            <div class="ob-field" id="first-run-offline-group">
                                 <span class="ob-label">Offline model</span>
                                 <div class="set-rows" id="first-run-model"></div>
                             </div>
-                            <p id="onboarding-speech-warning" class="ob-service-note hidden">No Deepgram key or offline model yet. You can finish this any time in Settings &rarr; Audio before the service.</p>
+                            <div class="ob-field ob-field-link" id="first-run-use-cloud-row">
+                                <button type="button" id="first-run-use-cloud" class="lang-link">Use a cloud engine</button>
+                            </div>
+                            <div class="ob-field" id="first-run-deepgram-group" hidden>
+                                <label for="first-run-deepgram-key" class="ob-label">Deepgram key<a href="https://console.deepgram.com/signup" target="_blank" rel="noopener" class="ob-link">Get a free key &rarr;</a></label>
+                                <div class="ob-key">
+                                    <input id="first-run-deepgram-key" type="password" class="setting-input" autocomplete="off" spellcheck="false" placeholder="Paste your Deepgram key" />
+                                    <p class="ob-key-state" id="first-run-key-state" role="status"></p>
+                                    <button type="button" id="first-run-use-offline" class="lang-link">Use the offline engine instead</button>
+                                </div>
+                            </div>
+                            <p class="ob-key-state" id="first-run-engine-state" role="status"></p>
                         </div>
                     </div>
                     <div class="ob-visual ob-listen">
@@ -2631,74 +2578,23 @@
                     </div>
                 </section>
 
-                <!-- 3 · Bibles and languages -->
+                <!-- 3 · The projector -->
                 <section class="onboarding-step ob-step ob-feature hidden" data-step="2">
                     <div class="ob-copy">
-                        <p class="ob-eyebrow">Bibles and languages <span class="ob-need">Optional</span></p>
-                        <h2 class="ob-title">Every Bible your church reads.</h2>
-                        <p class="ob-lede">Ten are built in, in nine languages. Add the NIV, NLT and more free through API.Bible; they keep working offline.</p>
-                        <div class="ob-service" role="group" aria-labelledby="ob-bibles-title">
-                            <p class="ob-service-title" id="ob-bibles-title">More versions <span class="is-quiet">Optional</span></p>
-                            <div class="ob-field">
-                                <label for="first-run-api-bible-key" class="ob-label">API.Bible key<a href="https://api.bible/sign-up" target="_blank" rel="noopener" class="ob-link">Get a free key &rarr;</a></label>
-                                <input id="first-run-api-bible-key" type="password" class="setting-input" autocomplete="off" spellcheck="false" placeholder="Paste your API.Bible key" />
-                            </div>
+                        <p class="ob-eyebrow">Screens</p>
+                        <h2 class="ob-title">Which screen is the projector?</h2>
+                        <p class="ob-lede">Switch on the screen your congregation sees and the verse goes there the moment it&rsquo;s heard.</p>
+                        <div class="ob-service" role="group" aria-labelledby="ob-screen-title">
+                            <p class="ob-service-title ob-service-head" id="ob-screen-title">Connected screens <button type="button" id="ob-identify" class="modal-btn secondary set-btn" title="Show a number on each screen">Identify</button></p>
+                            <div class="set-rows" id="ob-screens"></div>
+                            <p class="ob-service-note" id="ob-screens-note"></p>
+                            <button type="button" id="ob-add-screen" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Add a screen</button>
+                            <p class="ob-hint">Change this any time in Room &rarr; Screens.</p>
                         </div>
-                    </div>
-                    <div class="ob-visual">
-                        <div class="ob-bi" aria-hidden="true">
-                            <div><p>For God so loved the world, that he gave his only begotten Son&hellip;</p><b>John 3:16 &middot; KJV</b></div>
-                            <div lang="es"><p>Porque de tal manera am&oacute; Dios al mundo, que ha dado &aacute; su Hijo unig&eacute;nito&hellip;</p><b>John 3:16 &middot; Espa&ntilde;ol</b></div>
-                        </div>
-                        <div class="ob-pills"><span>KJV</span><span>BSB</span><span>Yor&ugrave;b&aacute;</span><span>Igbo</span><span>Hausa</span><span>Kiswahili</span><span>Fran&ccedil;ais</span><span>Espa&ntilde;ol</span><span>Portugu&ecirc;s</span><span>Deutsch</span><span>+ NIV, NLT and more via API.Bible</span></div>
-                    </div>
-                </section>
-
-                <!-- 4 · Screens -->
-                <section class="onboarding-step ob-step ob-feature hidden" data-step="3">
-                    <div class="ob-copy">
-                        <p class="ob-eyebrow">Screens <span class="ob-need">Set up any time</span></p>
-                        <h2 class="ob-title">One verse. Every screen. Its own look.</h2>
-                        <p class="ob-lede">Projector, livestream and lobby each get their own theme from the same verse. Spread one picture across several screens, from blended projectors to odd-shaped LED walls.</p>
-                        <div class="ob-chips"><span>HDMI</span><span>NDI</span><span>Syphon</span><span>Spout</span><span>DeckLink</span><span>OBS link</span></div>
-                        <button type="button" id="ob-add-screen" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Add a screen</button>
-                        <p class="ob-hint">Or later, in Room &rarr; Screens.</p>
                     </div>
                     <div class="ob-visual ob-stack">
                         <img class="ob-pic ob-pic-a" src="tour/tour-outputs.jpg" alt="The theme picker for an output, each theme with a small preview" loading="lazy">
                         <img class="ob-pic ob-pic-b" src="tour/tour-monitor.jpg" alt="The Monitor showing every output at once" loading="lazy">
-                    </div>
-                </section>
-
-                <!-- 5 · Songs and slides -->
-                <section class="onboarding-step ob-step ob-feature hidden" data-step="4">
-                    <div class="ob-copy">
-                        <p class="ob-eyebrow">Songs and slides <span class="ob-need">Optional</span></p>
-                        <h2 class="ob-title">Bring what you already have.</h2>
-                        <p class="ob-lede">Songs, schedules and slides come in looking as they did. 286 hymns are built in, and a recap is ready when the sermon ends.</p>
-                        <div class="ob-chips ob-files"><span><b>.pro</b>ProPresenter</span><span><b>.ewsx</b>EasyWorship</span><span><b>.pptx</b>PowerPoint</span><span><b>.docx</b>Word</span><span><b>&#9835;</b>286 hymns</span></div>
-                        <button type="button" id="ob-import-now" class="ob-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Import now</button>
-                        <p class="ob-hint">Or later, from + Add content.</p>
-                    </div>
-                    <div class="ob-visual">
-                        <img class="ob-pic" src="tour/tour-songs.jpg" alt="The Songs tab with the built-in hymns" loading="lazy">
-                    </div>
-                </section>
-
-                <!-- 6 · Production: everything here stays off until it's turned on -->
-                <section class="onboarding-step ob-step ob-feature hidden" data-step="5">
-                    <div class="ob-copy">
-                        <p class="ob-eyebrow">Production <span class="ob-need">For when you&rsquo;re ready</span></p>
-                        <h2 class="ob-title">Cameras, lights, the live stream and the extras.</h2>
-                        <p class="ob-lede">All of these stay off until you turn them on, so the screen stays simple on your first Sunday.</p>
-                        <p class="ob-hint">Settings &rarr; Help has a <strong>Show me</strong> for Screens, Lights and Linked PCs.</p>
-                    </div>
-                    <div class="ob-visual ob-rows">
-                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></span><div><b>Director mode</b><p>Cameras and inputs with Preview and Output, and layouts that put the verse beside the camera.</p></div><span class="ob-row-where">In Settings</span></div>
-                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></svg></span><div><b>Go live</b><p>Stream what the screen shows to YouTube, Facebook or any RTMP server, with the sound from your desk.</p></div><span class="ob-row-where">In Settings</span></div>
-                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.5 1 2.5h6c0-1 .4-1.9 1-2.5A6 6 0 0 0 12 3z"/></svg></span><div><b>Lights</b><p>Looks for each part of the service, called by the order of service, over the network or a USB adapter.</p></div><span class="ob-row-where">In Room</span></div>
-                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="8" height="7" rx="1"/><rect x="14" y="13" width="8" height="7" rx="1"/><path d="M6 11v3a2 2 0 0 0 2 2h6"/></svg></span><div><b>Linked PCs</b><p>Other PCs prepare the order of service, lights and setlists while this one runs the service.</p></div><span class="ob-row-where">In Settings</span></div>
-                        <div class="ob-row"><span class="ob-row-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><div><b>Overlays and background music</b><p>A logo over every screen, and music that keeps playing while slides change.</p></div><span class="ob-row-where">In Settings</span></div>
                     </div>
                 </section>
             </div>
@@ -2726,7 +2622,6 @@
     <span class="hidden-el" id="offline-indicator"></span>
 
     <!-- Toast Container -->
-    <div id="toast-container" class="toast-container"></div>
 
     <!-- Output card collapse / expand + display window -->
     <script>
@@ -3006,21 +2901,25 @@
             }, 250);
         })();
 
-        // Display windows are opened per-screen from the Outputs pane —
+        // Display windows are opened per-screen from Settings → Outputs —
         // see openDisplayOutput() in app.js, which tags each window with
         // ?output=<display id> so it renders that screen's assigned theme.
     })();
     </script>
 
     <script src="client_common.js"></script>
+    <script src="kept.js"></script>
     <script src="media_release.js"></script>
+    <script src="video_copies.js"></script>
     <script src="color_picker.js"></script>
     <script src="settings_store.js"></script>
     <script src="output_transitions.js"></script>
     <script src="problems.js"></script>
+    <script src="alert_send.js"></script>
+    <script src="inline_errors.js"></script>
     <script src="interpreter.js"></script>
     <script src="ui_kit.js"></script>
-    <script src="notices.js"></script>
+    <script src="live_edit.js"></script>
     <script src="audio_lane.js"></script>
     <script src="overlay_layer.js"></script>
     <script src="overlay_panel.js"></script>
@@ -3029,18 +2928,33 @@
     <script src="sound_mixer.js"></script>
     <script src="media_transition.js"></script>
     <script src="macros.js"></script>
+    <script src="undo_steps.js"></script>
     <script src="lights_setup_logic.js"></script>
     <script src="lighting.js"></script>
     <script src="lights_setup.js"></script>
+    <script src="lights_control.js"></script>
+    <script src="lights_link.js"></script>
     <script src="lights_studio.js"></script>
+    <script src="mood_colors.js"></script>
+    <script src="own_style_tag.js"></script>
     <script src="screens_logic.js"></script>
+    <script src="slide_fit_logic.js"></script>
+    <script src="screen_areas.js"></script>
+    <script src="service_table_logic.js"></script>
+    <script src="mood_logic.js"></script>
     <script src="test_patterns.js"></script>
+    <script src="stage_photo.js"></script>
     <script src="clip_grid_logic.js"></script>
     <script src="show_studio.js"></script>
+    <script src="mood_colors_field.js"></script>
+    <script src="mood_editor.js"></script>
+    <script src="led_wall.js"></script>
+    <script src="mood_window.js"></script>
     <script src="room_menu.js"></script>
     <script src="settings_layout.js"></script>
     <script src="settings_redesign.js"></script>
     <script src="kairo_tours.js"></script>
+    <script src="guide_index.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
     <script src="word_split.js"></script>
@@ -3070,6 +2984,7 @@
     <script src="video_looks.js"></script>
     <script src="slide_follow.js"></script>
     <script src="service_plan.js"></script>
+    <script src="service_card_logic.js"></script>
     <script src="service_logic.js"></script>
     <script src="service_state.js"></script>
     <script src="service_playlists.js"></script>
@@ -3095,23 +3010,27 @@
     <script src="service_segment_cards.js"></script>
     <script src="service_import.js"></script>
     <script src="service_init.js"></script>
-    <script src="doxology.js"></script>
     <script src="service_api.js"></script>
     <script src="service_strip.js"></script>
     <script src="audio_level.js"></script>
     <script src="queue_order.js"></script>
     <script src="app.js"></script>
     <script src="app_transcript.js"></script>
+    <script src="monitor_logic.js"></script>
     <script src="app_preview.js"></script>
     <script src="app_live_queue.js"></script>
     <script src="app_range.js"></script>
     <script src="app_audio_capture.js"></script>
+    <script src="onboarding_logic.js"></script>
+    <script src="settings_logic.js"></script>
+    <script src="first_tips.js"></script>
     <script src="app_settings.js"></script>
     <script src="book_complete.js"></script>
     <script src="app_search_devices.js"></script>
     <script src="app_models.js"></script>
     <script src="app_shell.js"></script>
     <script src="theme_studio_looks_data.js"></script>
+    <script src="theme_usage.js"></script>
     <script src="theme_studio_state.js"></script>
     <script src="theme_studio_layers.js"></script>
     <script src="theme_studio_stage.js"></script>
@@ -3122,9 +3041,11 @@
     <script src="theme_studio_content_menu.js"></script>
     <script src="theme_studio_props_media.js"></script>
     <script src="theme_studio_props_text.js"></script>
+    <script src="timer_templates.js"></script>
     <script src="theme_studio_modal.js"></script>
     <script src="theme_studio_item_mode.js"></script>
     <script src="theme_studio_tools.js"></script>
+    <script src="theme_studio_crop.js"></script>
     <script src="settings_panes.js"></script>
     <script src="settings_search.js"></script>
     <script src="theme_studio_media.js"></script>
@@ -3135,15 +3056,18 @@
     <script src="output_routing.js"></script>
     <script src="video_sim.js"></script>
     <script src="video_director_boot.js"></script>
+    <script src="shortcuts_logic.js"></script>
     <script src="app_startup.js"></script>
     <script src="import_hub.js"></script>
     <script src="received.js"></script>
     <script src="app_integrations.js"></script>
     <script src="song_usage.js"></script>
     <script src="app_songs_licensing.js"></script>
+    <script src="global_search_logic.js"></script>
     <script src="global_search.js"></script>
     <script src="onboarding_reel.js"></script>
     <script src="bible_import.js"></script>
+    <script src="settings_saved.js"></script>
     <script src="settings_language.js"></script>
     <script src="lab.js"></script>
     <script src="dev_reload.js"></script>

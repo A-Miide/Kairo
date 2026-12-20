@@ -340,7 +340,7 @@ async function renderSecondLangModel() {
       streamMtInstall(code, {
         onProgress: (pct) => { btn.textContent = `${pct}%`; },
         onComplete: () => { renderSecondLangModel(); window.refreshDownloads?.(); },
-        onError: (msg) => { toast(`The download stopped: ${msg}`, 'error'); renderSecondLangModel(); },
+        onError: (msg) => { toast(`The download stopped: ${msg}`, 'error', btn); renderSecondLangModel(); },
       });
     });
     rows.push(mk('Songs and slides', [span('set-row-sub', s?.approxMB ? `${s.approxMB} MB` : ''), btn]));

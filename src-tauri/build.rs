@@ -31,6 +31,7 @@ fn main() {
                 "pin_output_window",
                 "install_update",
                 "check_updates",
+                "name_macros",
                 "ndi_available",
                 "ndi_start",
                 "ndi_stop",

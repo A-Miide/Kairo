@@ -176,7 +176,7 @@ renderOscSettings();
   });
 
   // ── AI assistant ──
-  // What each access lets it do (mcp_live.rs Access). Every live change it makes shows in the bell.
+  // What each access lets it do (mcp_live.rs Access). Every live change it makes is a quiet row in the status dot's list.
   const MCP_ACCESS = {
     prepare: 'Songs, scripture, playlists and slide decks. Nothing on screen.',
     suggest: 'Also sees what’s live and what was just said, and offers verses in Possible Matches.',

@@ -89,8 +89,31 @@
       projectedEndMs,
       driftSec: Math.round((projectedEndMs - plannedEndMs) / 1000),
       liveIndex: rows.findIndex((r) => r.status === 'live'),
-      nextIndex: rows.findIndex((r) => r.status === 'pending'),
+      // The part Next part starts: after the one running. One skipped before it isn't next while it runs.
+      nextIndex: rows.findIndex((r, i) => r.status === 'pending' && i > rows.findIndex((x) => x.status === 'live')),
     };
+  }
+
+  // What starts by itself now (Auto-Start), in the order to try: a part fixed to a clock time, the first part at the
+  // service's start time, and the next part when the one running has had its time (with any minutes added). Only within
+  // `graceMs` of its moment, so opening Kairo late sets nothing off. -> [{ id, key }], a key being one moment, to be used once.
+  function dueParts(segments, serviceStart, nowMs, graceMs) {
+    const list = [...(segments || [])].filter((s) => s.included !== false || s.status === 'live').sort((a, b) => (a.order || 0) - (b.order || 0));
+    const due = (at) => at != null && nowMs >= at && nowMs < at + graceMs;
+    const out = list.filter((s) => s.status === 'pending' && due(clockToMs(s.fixedAt, nowMs))).map((s) => ({ id: s.id, key: `fixed:${s.id}:${s.fixedAt}` }));
+    const at = list.findIndex((s) => s.status === 'live');
+    if (at < 0) {
+      const first = list.find((s) => s.status === 'pending');
+      if (first && !list.some((s) => s.status === 'done') && due(clockToMs(serviceStart, nowMs))) out.push({ id: first.id, key: `start:${serviceStart}` });
+      return out;
+    }
+    const live = list[at], next = list.slice(at + 1).find((s) => s.status === 'pending');
+    if (!live.startedAt || !next) return out;
+    const len = lengthSec(live), extra = (Number(live.extendedSec) || 0) * 1000;
+    const end = len != null ? live.startedAt + len * 1000 : clockToMs(live.trigger && live.trigger.params && live.trigger.params.endAtTime, live.startedAt);
+    const fixed = clockToMs(next.fixedAt, nowMs);   // a part fixed to a later time waits for it
+    if (end != null && due(end + extra) && !(fixed != null && fixed > nowMs)) out.push({ id: next.id, key: `after:${live.id}:${live.startedAt}:${extra}` });
+    return out;
   }
 
   // 125 -> "2:05", 3725 -> "1:02:05"
@@ -105,7 +128,7 @@
     return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  const API = { buildPlan, lengthSec, clockToMs, clockText, timeOfDay };
+  const API = { buildPlan, dueParts, lengthSec, clockToMs, clockText, timeOfDay };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServicePlan = API;
 })(typeof window !== 'undefined' ? window : null);

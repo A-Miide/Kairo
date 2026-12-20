@@ -225,7 +225,7 @@
     const S = window.KairoStreaming;
     if (S && c.destinations.some(d => d.enabled !== false && d.url)) {
       const isLive = S.isLive();
-      const go = el('button', 'modal-btn ' + (isLive ? 'secondary st-stop' : 'secondary st-go'), isLive ? 'Stop stream' : 'Go live');
+      const go = el('button', 'modal-btn ' + (isLive ? 'secondary st-stop' : 'secondary st-go'), isLive ? 'Stop stream' : 'Start stream');
       go.type = 'button';
       go.disabled = !S.available;
       if (!S.available) go.title = 'Streaming needs the Kairo app';
@@ -339,7 +339,7 @@
     if (o.state !== 'off') {
       (o.warnings || []).concat(o.errors || []).forEach(t => h.appendChild(el('p', 'st-result bad st-foot', t)));
     }
-    if (S2 && S2.isLive()) h.insertBefore(el('p', 'st-result st-foot', 'Changes here take effect the next time you go live.'), h.firstChild);
+    if (S2 && S2.isLive()) h.insertBefore(el('p', 'st-result st-foot', 'Changes here take effect the next time you start the stream.'), h.firstChild);
     const note = el('p', 'setting-hint st-foot', 'The stream and recordings are what the output shows: scripture, slides, the layout, overlays and the camera on air in Director mode, with the sound of the audio input chosen under Audio (music played inside Kairo is not in them). Your stream keys stay on this computer.');
     h.appendChild(note);
   }

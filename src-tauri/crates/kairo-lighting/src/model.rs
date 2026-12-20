@@ -260,6 +260,17 @@ fn white() -> String {
     "#ffffff".into()
 }
 
+/// What controls the lights. Kairo sends light levels only when it is in control itself; a desk or a lighting program is
+/// sent each look's cue, and does the rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Control {
+    #[default]
+    Kairo,
+    Desk,
+    Program,
+}
+
 /// A cue in a lighting program that goes with the scene.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LightCue {
@@ -331,6 +342,9 @@ pub struct Scene {
     pub levels: Vec<SceneLevel>,
     #[serde(default)]
     pub cue: Option<LightCue>,
+    /// The cue on a lighting desk, sent when a desk controls the lights.
+    #[serde(default)]
+    pub desk: Option<crate::desk::DeskCue>,
     #[serde(default)]
     pub effect: Effect,
 }
@@ -372,6 +386,8 @@ pub struct CueButton {
 pub struct Config {
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default)]
+    pub control: Control,
     #[serde(default)]
     pub protocol: Protocol,
     /// Where DMX goes: an IPv4 address (a node, or a broadcast address such as
@@ -424,7 +440,7 @@ fn cue_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: false, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], cue_list: vec![], chases: vec![], follow: Default::default() }
+        Config { enabled: false, control: Control::Kairo, protocol: Protocol::Artnet, address: broadcast(), cue_host: local(), cue_port: cue_port(), fixtures: vec![], scenes: vec![], sections: BTreeMap::new(), swatches: vec![], usb: UsbOutput::default(), faders: vec![], buttons: vec![], cue_list: vec![], chases: vec![], follow: Default::default() }
     }
 }
 
@@ -540,11 +556,14 @@ impl Config {
                 }
             }
         }
+        for s in &self.scenes {
+            if let Some(Err(e)) = s.desk.as_ref().map(|d| d.messages()) { return Err(format!("{}: {e}.", s.name)); }
+        }
         for (section, scene) in &self.sections {
             if section.trim().is_empty() || section.chars().count() > 40 { return Err("A song section's name is empty or too long.".into()); }
             if !scene_ids.contains(scene.as_str()) { return Err(format!("{section}: its look isn't there any more.")); }
         }
-        crate::live::validate_groups("Follow the screen", &self.follow.groups)?;
+        for groups in self.follow.lists() { crate::live::validate_groups("Follow colours", groups)?; }
         if self.chases.len() > crate::chase::MAX_CHASES { return Err(format!("At most {} chases.", crate::chase::MAX_CHASES)); }
         let mut chase_ids = HashSet::new();
         for c in &self.chases {
@@ -677,7 +696,7 @@ mod tests {
                 name: "Worship".into(),
                 fade: 2.0,
                 levels: vec![SceneLevel { fixture: "wash".into(), level: 50, color: "#ff0000".into(), color2: None, aim: None }],
-                cue: None,
+                cue: None, desk: None,
                 effect: Effect::default(),
             }],
             ..Config::default()

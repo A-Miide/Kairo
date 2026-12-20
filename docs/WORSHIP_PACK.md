@@ -29,6 +29,28 @@ answers as the JavaScript one.
   A pack of thousands of songs also finds look-alikes in preaching, which is why.
 - Songs the church already holds (library or playlist) are not offered from the pack; the library's own path offers them.
 
+### Likely songs, from about three sung words
+
+Besides the one song offered, `song-heard` carries up to three `suggestions`: the songs it could be, for the operator to pick
+from (the Likely songs card, `KairoSongList`). The last 4, 7 and 12 words are each tried against single lines; a song's best
+lines add up and fade over 45 s. Only while singing. They never count as a match: they don't hold scripture back.
+
+Measured on 35 sung songs (a 23-song church service and 12 online videos, 17 Dec 2026), time from the song's start:
+
+| | Right song shown | Median | Sung words |
+|---|---|---|---|
+| Suggestions, church service | 23 of 23 | 13.6 s | 12 |
+| The one song offered, same service | 20 of 23 | 32.6 s | 21 |
+| Suggestions, online videos | 9 of 12 | 23.9 s | 18 |
+| The one song offered, same videos | 9 of 12 | 27.2 s | 24 |
+
+- The right song is on 78% of the lists shown during a church song, 68% for the videos. Improvised singing also gets lists
+  (142 of 462 finals heard there). 2,947 finals of four sermons, with the singing check off, gave none.
+- With the pack in use since 30 Nov (75,994 songs): 19 of 23 and 9 of 12, the same medians.
+- Looking through the pack takes about 13 ms for each stretch of speech, sermon or song (110 ms before, the same results), and about
+  23 ms while singing, with the suggestions. Peak memory for a whole service went from 379 to 320 MB, with the suggestions.
+- Scoring by how many of the last words a song holds, in any order, was far worse: 13 to 19 of 23, at 34 s and later.
+
 ## Refreshing it
 
 ```bash

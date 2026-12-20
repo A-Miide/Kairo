@@ -19,7 +19,7 @@ Code: `src-tauri/crates/kairo-server/src/link/`. UI: `src/link.js` (Settings, Li
 - "Make this PC the director" is explicit and confirmed on the PC itself. A worker joins by typing the director's pairing code, so both sides confirm.
 - Two directors are impossible: only a standalone PC can join; the joiner must send role `standalone`, the answer must say `director`; the `hello` frame re-checks roles on every connect; `normalize()` cuts any stored setup that breaks the rule back to standalone.
 - A worker refuses to start a segment or fire a trigger on its own PC (`Link::live_refusal`, 409 with a plain reason).
-- If the director drops, workers keep their data and keep working. Nothing goes live from a worker. They reconnect with 1 s to 30 s backoff and re-send what is pending.
+- If the director drops, workers keep their data and keep working. Nothing goes live from a worker. They reconnect with 1 s to 5 s backoff and re-send what they prepared.
 
 ## What a worker can prepare (areas)
 
@@ -57,7 +57,7 @@ The director keeps a version per `area/item` (`v`, content fingerprint, origin P
 | Same content as now | Nothing happens. |
 | Removed on the director, worker's `base` above 0 | Refused: "it was removed on the director". |
 
-A refused change is not sent again until the item changes on the worker. The worker sees why in the notification bell, and with "Send my copy" on it gets the director's version back.
+A refused change is not sent again until the item changes on the worker. The worker sees why in the status dot's list, and with "Send my copy" on it gets the director's version back.
 
 A segment is **reached** when it has started (status live) or passed (done). Nobody edits the past or what is live. Only the order of service has a timeline; a look is reached while it is the one lit; setlists have no time, so they are never reached.
 
@@ -72,8 +72,8 @@ Once a second the director sends workers a snapshot (segment, screen, message, l
 - Transport: WebSocket on the director's link port, path `/link/ws`. Frames are `{"b": body, "m": mac}`, body `{"q": seq, "t": type, "d": data}`.
 - Session key is HMAC(secret, "kairo-link-session-v1|" + dialer nonce). The MAC covers a direction byte plus the body. Sequence numbers strictly increase (replays refused). Max frame 320 KiB.
 - A worker's `change` is answered `ack` (with the new `version`) or `nack` (`refused` with a reason, `invalid`, `off`, `paused`).
-- Message types. Worker to director: `hello`, `ping`, `unlink`, `change`. Director to worker: `hello`, `ping`, `unlink`, `policy`, `ack`, `nack`, `status`, `copy`. Anything else is refused. A live-looking type from a worker is logged as "a live action ... Workers can't go live."
-- 15 s app ping, 50 s idle timeout.
+- Message types. Worker to director: `hello`, `ping`, `unlink`, `change`, `state`, `done`. Director to worker: `hello`, `ping`, `unlink`, `policy`, `ack`, `nack`, `status`, `copy`, `cue`. Anything else is refused. A live-looking type from a worker is logged as "a live action ... Workers can't go live."
+- A ping every second, 3 s without one ends the connection (50 s for a Kairo from 4.9.1 or older).
 
 ## Security model
 
@@ -147,16 +147,47 @@ Director and worker say who owns the **plan**. Live areas say who **runs** each 
 3. No Hold switch (cut 4 Dec 2026): the next cue simply takes over, which keeps the owner's controls simple.
 4. Everyone sees each area's state ("Lights: Warm").
 5. The director has the final say: **Take back** per area; Clear all and Blackout on the director reach every PC.
-6. An owner PC that drops gives its area back to the director quietly; the service carries on.
+6. An owner PC that drops keeps its area: its lights hold their look until it is back or someone on the director presses **Take over** (changed 17 Dec 2026; before, the director started driving them by itself).
 7. Starting and ending segments stays with the director: one clock for everyone.
 
 **Built: Lights** (`link/live.rs`, `lighting.rs` `elsewhere`/`run_cue`).
-- The director gives Lights to a worker: `PUT /api/link/owner {area, peer}`; `peer` null takes it back. Kept in `peers.json` (`owners`); the worker learns it from `policy.runs`.
-- On the director, every live lighting action (a segment's look, a look pressed by hand, blackout, master, a chase) goes to that worker as a `cue` frame while it is connected; otherwise it runs on the director. The page's answer says `runsOn`.
-- The worker takes a `cue` only for an area it runs. A look is found by id, then by name. Its operator may change the lights by hand at any time; the next cue takes over.
-- The worker reports a `state` frame (look, blackout, master) when it changes; the director takes it only from the PC that runs Lights, shows it under Live areas and in the live status workers see.
+- The director gives Lights to a connected worker: `PUT /api/link/owner {area, peer}`; `peer` null takes it back. Kept in `peers.json` (`owners`). The worker learns it from `policy.runs` and keeps it (`runs`), so it still runs the lights after a restart with the director away.
+- What is on the lights goes along when they change hands (`hand`), so the room doesn't change.
+- **Only the PC that runs the lights sends them levels** (`lights_here`, checked in the sending loop). Two PCs sending to the same lights would fight.
+- On the director, every live lighting action (a segment's look, a look pressed by hand, blackout, master, a chase, a mood's colours) goes to that worker as a `cue`. The page's answer says `runsOn`.
+- The worker takes a `cue` only for an area it runs. A look or chase is found by id, then by name. Its operator may change the lights by hand at any time; the next cue takes over.
+- The worker reports a `state` (look, chase, blackout, master, mood colours, whether sending is on) when it changes; the director takes it only from the PC that runs Lights.
 - A worker that doesn't run Lights refuses live lighting actions with sending on (409); in Practice it may still try its looks.
-- A worker that drops: the next cue runs on the director, logged once.
+- Unlinked by its director, a worker's sending goes off: the director has the lights again.
+
+### What goes along with Lights
+
+Giving Lights to a PC is one step. No switch is turned on for it; it follows from who owns Lights (`Store::gave_lights`), so taking Lights back ends it.
+
+- **The looks**, with the lights they use, before the PC is told to put anything up (`send_looks`, then `policy`). Later changes follow within 3 seconds, and a look made a moment ago goes ahead of its own cue. These copies carry `keep`: a look changed on the lights PC stays as it is there, and a look the director has under a name that PC already uses isn't added twice.
+- **The same light set up on both PCs** (same kind, universe and channel) is taken as one light. Any other clash refuses the look: the worker reports it in `state.refused`, the director shows it, and it is tried again every 3 seconds.
+- **The order of service**, as `plan` in `status`: each part, its look and how far it has got. To look at only (Lights, Triggers); it is never written into that PC's own order of service.
+- **What is live**, as with "Show what is live".
+- Not sent: chases, cue buttons, which lights take the mood's colours, and how the PC is connected to the lights. Sending is switched on at the lights PC.
+- Edits made on the lights PC don't come back to the director unless "Accept" is on for Lights.
+- A Kairo from 4.9.1 or older would put the copies over its own edits, so it isn't sent the looks; the director says so.
+
+### When the network fails (17 Dec 2026)
+
+| What happens | What Kairo does |
+|---|---|
+| The other PC goes quiet | Each side pings every second; 3 seconds without a word and it is gone. |
+| A cue isn't answered | Every cue carries a number and is answered `done`. None in 2 seconds: shown as missed, with **Send now** and **Leave it**. Never sent again by itself. |
+| A cue is held up on the way | Older than 2 seconds on arrival, it is refused. The age comes from comparing with the quickest recent ping, so the two clocks needn't agree. |
+| The PC slept, or everything arrives late | The connection is closed and made again. |
+| The lights PC drops | Its lights hold. The director shows it on the status dot and in Lights, with **Take over**. Cues meanwhile are listed as not sent. |
+| It comes back | Old cues aren't played. The director shows what is up there now. |
+| It comes back with nothing up (Kairo restarted) | The look, brightness and colours the room had are put back. |
+| The director drops | The lights PC carries on by hand. |
+
+Take over while the other PC is still on but unreachable: both may send until the link is back, when the lights PC stops by itself. Switch its sending off if the lights flicker.
+
+A Kairo from 4.9.1 or older says nothing about pings in its `hello`: it gets the old 50 second limit and its cues aren't waited for.
 
 **Timer: not built on purpose** (4 Dec 2026). A stage countdown is one more output on the director's PC (monitor outputs, Alerts to monitors), and once Screens exists the countdown goes wherever the screens are. A separate Timer area was built, judged not worth its weight, and removed. Revisit only if a church needs a stage manager to add time from their own PC.
 

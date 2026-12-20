@@ -9,7 +9,6 @@ const newLookBtn   = document.getElementById('new-look-btn');
 // Theme Studio is a full in-window view, not an overlay: opening it swaps the
 // dashboard out so the canvas gets the whole content region.
 function openThemeStudio() {
-  nameBackButtons();
   // The top-nav "Theme Studio" tab stays clickable even while item mode's
   // modal is showing (same modal, both reachable independent of each
   // other) — without this, tsMode would stay 'item' while the left panel
@@ -24,7 +23,7 @@ function openThemeStudio() {
     activeLook = looks[0];
     activeLayer = null; multiSelectedLayerIds.clear();
   }
-  activePropsTab = 'layout';
+  activePropsTab = 'props';
   document.querySelector('.main-layout')?.classList.add('hidden-el');
   // Only one full-window view at a time.
   document.getElementById('service-view')?.classList.add('hidden');
@@ -46,11 +45,38 @@ function openThemeStudio() {
   requestAnimationFrame(() => renderPreview());
 }
 
+// Leaving Theme Studio or a slide's editor with changes the screens have not got: asked first, and the editor stays until
+// answered. Returns true when it asked; `go` runs after Save or Not now.
+function askBeforeLeaving(anchor, go) {
+  let scope = null;
+  if (!looksModal.classList.contains('hidden')) {
+    if (tsMode === 'item') { settleItemEdits(); scope = 'slide'; } else { tsCommitActiveEdit(null); themeHistory.settle(); scope = 'theme'; }
+  } else if (document.getElementById('svc-fullscreen')?.checkVisibility()) scope = 'slide';
+  return !!scope && window.KairoLiveEdit.askToSave(anchor, scope, { dismiss: 'stay', onDone: go });
+}
+// Every way out is a top-bar tab or the slide editor's Back (the shortcuts and the menu bar press the same ones).
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('.tb-group .tb-studio-btn, #ts-item-back-btn, #svc-back-to-stack');
+  if (!btn || (btn === looksBtn && tsMode !== 'item' && !looksModal.classList.contains('hidden'))) return;
+  if (askBeforeLeaving(btn, () => btn.click())) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+
+// Changing tab puts the keyboard down: the Bible search is only out of sight behind an editor, and a number typed there with
+// no field picked went into it, where Return sends the verse.
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('.tb-group .tb-studio-btn')) return;
+  const at = document.activeElement;
+  if (at?.matches('input, textarea, [contenteditable]') && at.closest('.main-layout')) at.blur();
+}, true);
+
 function closeThemeStudio() {
   tsCommitActiveEdit(null);
+  // An edit still waiting to save is saved now, while the studio is open, so it is held back and offered.
+  if (tsMode !== 'item') themeHistory.settle();
   looksModal?.classList.add('hidden');
   looksBtn?.classList.remove('active');
   document.querySelector('.main-layout')?.classList.remove('hidden-el');
+  offerThemeUpdate(looksBtn);
 }
 
 // Item mode reuses this same modal shell (left/center/right three-pane
@@ -62,20 +88,18 @@ function closeThemeStudio() {
 // render paths. Adding new layers IS supported in item mode (per-slide custom
 // text/shape/image layers, stored on the item) — Text, Shape, Image and
 // Library all stay visible.
-// Back names where it goes: the top-bar tab whose screen is waiting behind the editor.
-function nameBackButtons() {
+// Back says in its tooltip where it goes: the top-bar tab whose screen is waiting behind the editor. The tab's name on the
+// button itself read as the list's heading ("Bible" over the Bible themes).
+function nameBackButton() {
+  const btn = document.getElementById('ts-item-back-btn');
+  if (!btn) return;
   const where = document.querySelector('.tb-group .tb-studio-btn.active:not(#looks-btn) span')?.textContent.trim();
-  for (const id of ['ts-back-btn', 'ts-item-back-btn']) {
-    const btn = document.getElementById(id);
-    if (!btn) continue;
-    btn.querySelector('span').textContent = where || 'Back';
-    btn.setAttribute('aria-label', where ? `Back to ${where}` : 'Back');
-    btn.title = where ? `Back to ${where}` : 'Back';
-  }
+  btn.title = where ? `Back to ${where}` : 'Back';
+  btn.setAttribute('aria-label', btn.title);
 }
 
 function toggleItemModeChrome(isItem) {
-  nameBackButtons();
+  nameBackButton();
   document.querySelector('#ts-pane-themes .ts-col-header')?.classList.toggle('hidden', isItem);
   document.getElementById('ts-item-mode-header')?.classList.toggle('hidden', !isItem);
   document.getElementById('ts-item-theme-header')?.classList.toggle('hidden', !isItem);
@@ -93,6 +117,15 @@ function toggleItemModeChrome(isItem) {
   renderProps();
 }
 document.getElementById('ts-item-back-btn')?.addEventListener('click', () => closeItemStyleEditor());
+// Save sits at the top of the left column, and shows only while a change is waiting for the screens (live_edit.js).
+{
+  const themeSave = window.KairoLiveEdit.saveButton('theme');
+  themeSave.id = 'ts-save-btn';
+  document.querySelector('#ts-pane-themes .ts-col-header-actions')?.prepend(themeSave);
+  const itemSave = window.KairoLiveEdit.saveButton('slide');
+  itemSave.id = 'ts-item-save-btn';
+  document.getElementById('ts-item-mode-header')?.appendChild(itemSave);
+}
 
 // Shows which theme this item is currently resolving to (its own override,
 // or the output default) on the right-panel theme picker button — same
@@ -147,27 +180,9 @@ function configuredTimerText(item) {
 // in the item-mode header rather than the per-layer props panel below
 // because it's a property of the SEGMENT, not of whichever text/image
 // layer happens to be selected (or unselected) on the canvas right now.
-// What a template changes is the LOOK: the slides' backgrounds, colours and fonts. The words, how many slides there are
-// and where things sit stay as they are. `sources` are the template's slides; slide i takes the look of source i
-// (the last one for any beyond).
-function restyleScenes(scenes, sources) {
-  return scenes.map((sc, i) => {
-    const src = sources[Math.min(i, sources.length - 1)] || { layers: [] };
-    const srcText = (src.layers || []).filter(l => l.type === 'text');
-    const decor = JSON.parse(JSON.stringify((src.layers || []).filter(l => l.type !== 'text')));
-    const text = (sc.layers || []).filter(l => l.type === 'text').map(l => {
-      const m = srcText.find(x => x.binding === l.binding && x.name === l.name) || srcText.find(x => x.binding === l.binding) || srcText[0];
-      return m ? { ...l, color: m.color ?? l.color, shadow: m.shadow ?? l.shadow, font: { ...l.font, family: m.font?.family ?? l.font?.family, weight: m.font?.weight ?? l.font?.weight } } : l;
-    });
-    // The old look's own layers (background, light, grain, lines) give way to the new look's; a picture the church
-    // added itself (not one of the built-in backgrounds) stays.
-    const own = (sc.layers || []).filter(l => l.type === 'image' && l.src && !/^backgrounds\//.test(l.src) && !String(l.id || '').startsWith('ss-'));
-    return { ...sc, layers: [...decor, ...own, ...text] };
-  });
-}
 
-// Templates: what a timer looks like, kept under a name, so any timer can use it. Choosing one restyles this timer's
-// slides (its words stay); edit freely, then "Save as template" to keep what you made. Five ship with Kairo.
+// Templates: what a timer looks like, kept under a name, so any timer can use it. Choosing one gives this timer's
+// slides its design (its words stay); edit freely, then "Save as template" to keep what you made. Three ship with Kairo.
 function timerStyleSection(item) {
   const sel = document.createElement('select');
   sel.className = 'ts-select';
@@ -187,7 +202,7 @@ function timerStyleSection(item) {
     const shown = select || item.templateId || ((item.scenes && item.scenes.length) ? '' : '__plain');
     sel.value = shown;
     if (sel.value !== shown) sel.value = '';
-  }).catch(kairoLogFailure('timer-styles-load-failed'));   // the two built-in choices stay
+  }).catch(kairoLogFailure('timer-styles-load-failed'));   // the two fixed choices stay
   refreshStyles();
   sel.addEventListener('change', async () => {
     if (!sel.value) return;
@@ -212,7 +227,7 @@ function timerStyleSection(item) {
         sources = null;
       }
       if (sources) {
-        const scenes = hasSlides ? restyleScenes(item.scenes, sources) : sources;
+        const scenes = hasSlides ? window.KairoTimerTemplates.restyleScenes(item.scenes, sources) : sources;
         await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes, themeId: null, slideStyles: {}, templateId: sel.value }) });
       }
       await window.KairoService.loadSegments();
@@ -461,6 +476,8 @@ function buildSyntheticLook(item, slideIndex) {
   // Same idea for a 'slides' item's own scene blocks (a ProPresenter
   // import preserved as-authored — see slidesFor's 'slides' case) — its
   // layers live directly on the block, not a separate item.scenes array.
+  // A picture slide becomes picture layers the first time it is opened here (service_logic.js pictureSlideLayers).
+  if (item.type === 'slides' && window.KairoServiceLogic?.pictureSlideLayers(item.blocks?.[slideIndex], item.fit, TS_DESIGN_W, TS_DESIGN_H)) window.KairoService?.saveService?.();
   if (item.type === 'slides' && item.blocks?.[slideIndex]?.layers) {
     return { id: `scene:${item.id}:${slideIndex}`, layers: deepClone(item.blocks[slideIndex].layers), ...(item.blocks[slideIndex].canvasSize ? { canvasSize: { ...item.blocks[slideIndex].canvasSize } } : {}) };
   }
@@ -490,8 +507,8 @@ function buildSyntheticLook(item, slideIndex) {
     if (ov.graphic) layer.graphic = deepClone(ov.graphic);
     // Rotation, accent colour, photo look, a background's fill, build-in and
     // idle motion — the same merge every renderer does (layer_geometry.js).
-    const ovKeys = [...LAYER_OVERRIDE_KEYS, ...(layer.type === 'background' ? FILL_OVERRIDE_KEYS : [])];
-    Object.assign(layer, withLayerOverride(layer, ov, ovKeys));
+    const ovKeys = [...overrideKeysOf(layer), ...(layer.type === 'background' ? FILL_OVERRIDE_KEYS : [])];
+    Object.assign(layer, withLayerOverride(layer, deepClone(ov), ovKeys));
     // null: the slide took the setting away (glows switched off, say).
     ovKeys.forEach(k => { if (ov[k] === null) delete layer[k]; });
     ['build', 'idle'].forEach(k => {

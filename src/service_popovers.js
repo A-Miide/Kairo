@@ -10,15 +10,20 @@ let activePopoverClose = null;
 let activePopoverScroll = null;   // follows the anchor while a grid behind it scrolls
 let activePopoverAnchor = null;
 function openPopover(anchor, build) {
+  if (flyoutHost) { flyoutHost.innerHTML = ''; build(flyoutHost); return; }
   const pop = document.getElementById('svc-popover');
   if (!pop) return;
+  shutFlyout(pop);
+  wireFlyouts(pop);
   if (activePopoverClose) { document.removeEventListener('mousedown', activePopoverClose, true); activePopoverClose = null; }
   if (activePopoverScroll) { document.removeEventListener('scroll', activePopoverScroll, true); activePopoverScroll = null; }
   activePopoverAnchor?.classList.remove('is-popover-anchor');
   pop.innerHTML = '';
+  pop.style.width = pop.style.maxWidth = '';   // a popover sized to its section (the alert box) must not leave its width behind
   build(pop);
   // Opened from inside a dialog, it shows over that dialog.
-  pop.classList.toggle('over-modal', !!anchor.closest('.modal'));
+  pop.classList.toggle('over-modal', !!anchor.closest('.modal, .me'));
+  pop.style.zIndex = windowZ(anchor);
   pop.classList.remove('hidden');
   // The thing being edited stays marked while its popover is open, and the popover moves with it when the
   // list behind scrolls (it used to stay put while the card slid away: "where am I editing?").
@@ -30,6 +35,7 @@ function openPopover(anchor, build) {
     if (!anchor.isConnected) { closePopover(); return; }
     const a = anchor.getBoundingClientRect();
     if (a.bottom < 40 || a.top > window.innerHeight - 20) { closePopover(); return; }
+    shutFlyout(pop);   // it stays where it was drawn; pointing at its row brings it back
     pop.style.left = Math.max(4, Math.min(a.left, window.innerWidth - pop.offsetWidth - 4)) + 'px';
     const below = a.bottom + 4;
     pop.style.top = (below + pop.offsetHeight > window.innerHeight - 4 ? Math.max(4, a.top - pop.offsetHeight - 4) : below) + 'px';
@@ -110,31 +116,122 @@ document.addEventListener('keydown', (e) => {
 // `sections` is MenuItem[][] — each inner array renders as one
 // .svc-popover-list, with a divider between groups (same idiom
 // openAddContentPopover already uses). MenuItem: { label, onClick,
-// disabled?, danger?, submenu?: MenuItem[] }. A submenu-bearing row
-// re-renders the SAME popover with that item's own sections (plus a
-// "‹ Back" row) — the same "append/replace within one popover" convention
-// openThemePopover already uses for its Multi-Language language picker,
-// rather than building separate flyout-positioning logic for two submenus.
+// disabled?, danger?, submenu?: MenuItem[], beside?: () => void }. A row
+// with a submenu opens it beside itself when pointed at (or clicked);
+// `beside` is a picker (openThemePopover…) shown there the same way.
 function openContextMenu(x, y, sections) {
   const anchor = document.getElementById('svc-ctxmenu-anchor');
   if (!anchor) return;
   anchor.style.left = x + 'px';
   anchor.style.top  = y + 'px';
-  openPopover(anchor, (pop) => buildContextMenu(pop, sections, sections));
+  const z = windowZ(document.elementFromPoint(x, y));
+  openPopover(anchor, (pop) => buildContextMenu(pop, sections));
+  if (z) document.getElementById('svc-popover').style.zIndex = z;
 }
 
-function buildContextMenu(pop, sections, topSections) {
-  pop.innerHTML = ''; // re-invoked directly (not via openPopover) when a submenu row is clicked — must clear the previous level's content first
-  if (sections !== topSections) {
-    const back = document.createElement('button');
-    back.className = 'svc-popover-item';
-    back.textContent = '‹ Back';
-    back.addEventListener('click', () => buildContextMenu(pop, topSections, topSections));
-    pop.appendChild(back);
-    const sep = document.createElement('div');
-    sep.className = 'svc-add-menu-sep';
-    pop.appendChild(sep);
+// The layer a popover needs to show over the window an element sits in (a dialog, the Moods window, the order of service
+// editor): one above that window's own. Empty when the element is on the page itself.
+function windowZ(el) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    const st = getComputedStyle(el);
+    const z = parseInt(st.zIndex, 10);
+    if (st.position === 'fixed' && z >= 500) return String(Math.max(z + 1, 1100));
   }
+  return '';
+}
+
+// ── Lists that open beside their row ────────────────────────────────────
+// A row with a chevron (`row._flyout = (panel) => …`, which fills the panel) opens its list to the right as soon as it is
+// pointed at, at any depth: a submenu, a theme section's themes. One list at a time for each menu. Leaving for another row
+// waits a moment, so a pointer heading diagonally into the list doesn't lose it on the way.
+let flyoutHost = null;   // set while a picker (theme, timer, lines, style) fills a panel beside a menu instead of a popover
+const besideMenu = (openPicker) => (panel) => {
+  flyoutHost = panel;
+  try { openPicker(); } finally { flyoutHost = null; }
+};
+function shutFlyout(box) {
+  clearTimeout(box._flyWait);
+  const f = box._fly;
+  if (!f) return;
+  box._fly = null;
+  shutFlyout(f.panel);
+  f.sizes.disconnect();
+  f.row.classList.remove('is-open');
+  f.row.setAttribute('aria-expanded', 'false');
+  f.panel.remove();
+}
+function openFlyout(box, row) {
+  clearTimeout(box._flyWait);
+  if (box._fly?.row === row && box._fly.panel.isConnected) return;
+  shutFlyout(box);
+  const panel = document.createElement('div');
+  panel.className = 'svc-submenu';
+  panel._from = box;
+  (box.closest('.svc-popover') || box).appendChild(panel);
+  const place = () => {
+    const p = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const right = p.right - 4;
+    panel.style.left = Math.max(4, right + panel.offsetWidth > window.innerWidth - 4 ? p.left - panel.offsetWidth + 4 : right) + 'px';
+    panel.style.top = Math.max(4, Math.min(r.top - 9, window.innerHeight - panel.offsetHeight - 4)) + 'px';
+  };
+  const sizes = new ResizeObserver(place);
+  box._fly = { row, panel, sizes };
+  row.classList.add('is-open');
+  row.setAttribute('aria-expanded', 'true');
+  wireFlyouts(panel);
+  row._flyout(panel);
+  place();
+  sizes.observe(panel);
+}
+function wireFlyouts(box) {
+  if (box._flyWired) return;
+  box._flyWired = true;
+  const mine = (e) => (e.target.closest('.svc-popover, .svc-submenu') === box ? e.target.closest('button') : null);
+  // Pointing anywhere in a list keeps every menu it came from as it is.
+  box.addEventListener('pointerenter', () => { for (let b = box._from; b; b = b._from) clearTimeout(b._flyWait); });
+  // pointermove, not pointerenter: a menu opens under the pointer, so its first row never gets an "enter".
+  box.addEventListener('pointermove', (e) => {
+    const row = mine(e);
+    if (!row || box._flyOver === row) return;
+    box._flyOver = row;
+    clearTimeout(box._flyWait);
+    const f = box._fly;
+    if (f?.row === row) return;
+    if (f && f.panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // being typed in
+    const act = () => (row._flyout && !row.disabled ? openFlyout(box, row) : shutFlyout(box));
+    if (f) box._flyWait = setTimeout(act, 250); else act();
+  });
+  box.addEventListener('pointerleave', () => { box._flyOver = null; });
+  box.addEventListener('click', (e) => {
+    const row = mine(e);
+    if (!row?._flyout || row.disabled) return;
+    openFlyout(box, row);
+    if (e.detail === 0) box._fly.panel.querySelector('button, input')?.focus();   // opened from the keyboard
+  });
+  // → opens the list of the row in focus; ← puts the focus back on its row.
+  box.addEventListener('keydown', (e) => {
+    if (e.target.closest('.svc-popover, .svc-submenu') !== box || e.target.tagName === 'INPUT') return;
+    const row = e.target.closest('button');
+    if (e.key === 'ArrowRight' && row?._flyout && !row.disabled) { e.preventDefault(); openFlyout(box, row); box._fly.panel.querySelector('button, input')?.focus(); }
+    if (e.key === 'ArrowLeft' && box._from) { e.preventDefault(); const back = box._from._fly?.row; shutFlyout(box._from); back?.focus(); }
+  });
+}
+
+function buildContextMenu(pop, sections) {
+  const row = (mi) => {
+    const b = document.createElement('button');
+    b.className = 'svc-popover-item'
+      + (mi.danger ? ' danger' : '')
+      + (mi.theme ? ' theme' : '')   // purple, like the Theme buttons
+      + (mi.submenu || mi.beside ? ' has-submenu' : '')
+      + (mi.selected ? ' active' : ''); // e.g. Fit mode's current value — marked, still clickable
+    b.textContent = mi.label;
+    b.disabled = !!mi.disabled;
+    if (mi.submenu) b._flyout = (panel) => mi.submenu.forEach(sub => panel.appendChild(row(sub)));
+    else if (mi.beside) b._flyout = besideMenu(mi.beside);
+    else b.addEventListener('click', () => { closePopover(); mi.onClick?.(); });
+    return b;
+  };
   sections.forEach((group, i) => {
     if (i > 0) {
       const sep = document.createElement('div');
@@ -143,26 +240,7 @@ function buildContextMenu(pop, sections, topSections) {
     }
     const list = document.createElement('div');
     list.className = 'svc-popover-list';
-    group.forEach(mi => {
-      const b = document.createElement('button');
-      b.className = 'svc-popover-item'
-        + (mi.danger ? ' danger' : '')
-        + (mi.theme ? ' theme' : '') // purple, like the Theme buttons
-        + (mi.submenu ? ' has-submenu' : '')
-        + (mi.selected ? ' active' : ''); // e.g. Fit Mode's current value — marked, still clickable
-      b.textContent = mi.label;
-      b.disabled = !!mi.disabled;
-      b.addEventListener('click', () => {
-        // mi.submenu is a flat MenuItem[] (one group) — buildContextMenu's
-        // own `sections` param is MenuItem[][] (groups of items), so it's
-        // wrapped here rather than requiring every submenu definition to
-        // remember to double-wrap itself.
-        if (mi.submenu) { buildContextMenu(pop, [mi.submenu], topSections); return; }
-        closePopover();
-        mi.onClick?.();
-      });
-      list.appendChild(b);
-    });
+    group.forEach(mi => list.appendChild(row(mi)));
     pop.appendChild(list);
   });
 }
@@ -170,22 +248,22 @@ function buildContextMenu(pop, sections, topSections) {
 // Whole-item menu — shared by the sidebar row and the stack card head,
 // both of which represent one item (as opposed to the per-slide menu in
 // flowRow/slideCard). `anchorEl` is whichever real element triggered the
-// menu, needed by Change Theme/Delete since they reuse openThemePopover/
+// menu, needed by Theme/Delete since they reuse openThemePopover/
 // confirmDeletePopover, which anchor to a real element rather than a
 // coordinate.
 function openItemContextMenu(x, y, item, titleEl, anchorEl) {
-  const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId && !p.hidden);
+  const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
   const sections = [
     [
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
-      ...(doxologyPinnable(item) ? [{ label: 'Pin as the Doxology', onClick: () => pinDoxology(item.id) }] : []),
-      { label: 'Change Theme', theme: true, onClick: () => openThemePopover(anchorEl, item) },
-      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: 'Slide design', onClick: () => openDesignPopover(anchorEl, item) }] : []),
-      ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchorEl, item) }] : []),
+      { label: 'Edit text', onClick: () => openFullEdit(item.id) },
+      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
+      { label: 'Theme', theme: true, beside: () => openThemePopover(anchorEl, item) },
+      ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: 'Style', beside: () => openDesignPopover(anchorEl, item) }] : []),
+      ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchorEl, item) }] : []),
+      ...(canTime(item) ? [{ label: timerLabel(item), beside: () => openTimerPopover(anchorEl, item) }] : []),
       ...(onOlderTheme(item) ? [{ label: 'Update to the current theme', onClick: () => updateToCurrentTheme(item) }] : []),
-      { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
-      { label: 'Quick edit', onClick: () => openFullEdit(item.id) },
       ...(window.KairoLighting?.available() ? [{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, null) }] : []),
       ...(window.KairoMidiOut?.available() ? [{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, null) }] : []),
       ...(canExportPptx(item) ? [{ label: 'Export…', onClick: () => openExportDialog(item) }] : []),
@@ -203,12 +281,12 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       // file header), which reads as a broken button rather than an
       // absent one.
       // Add keeps the item here and puts a copy in another playlist (or a new one); Default only collects imports.
-      { label: 'Add to Playlist', submenu: [
+      { label: 'Add to playlist', submenu: [
         ...otherPlaylists.filter(p => !p.isDefault).map(p => ({ label: p.name, onClick: () => copyItemToPlaylist(item.id, p.id) })),
         { label: '+ New playlist', onClick: () => copyItemToPlaylist(item.id, createPlaylist().id) },
       ] },
       ...(otherPlaylists.length && !service?.isDefault ? [{
-        label: 'Move to Playlist',
+        label: 'Move to playlist',
         submenu: otherPlaylists.map(p => ({
           label: p.name + (p.isDefault ? ' 📌' : ''),
           onClick: () => moveItemToPlaylist(item.id, p.id),
@@ -216,8 +294,9 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       }] : []),
     ],
     [
+      ...(canUndoRemoval() ? [{ label: 'Undo delete', onClick: undoSlideDelete }] : []),
       { label: 'Delete', danger: true, onClick: () =>
-        confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from ${stackPlaylist ? 'the Doxology' : 'this playlist'}?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
+        confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from this playlist?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
     ],
   ];
   openContextMenu(x, y, sections);
@@ -227,7 +306,7 @@ function duplicateItem(item) {
   const copy = JSON.parse(JSON.stringify(item));
   copy.id = uid(item.type);
   delete copy.libraryId; // a duplicate is a new, independent thing, not a linked Default copy
-  const list = itemList(item.id);
+  const list = service.items;
   list.splice(list.findIndex(i => i.id === item.id) + 1, 0, copy);
   saveService(); renderSidebar(); renderStack();
 }
@@ -280,7 +359,7 @@ function openLinesPopover(anchor, item) {
     input.value = linesPerSlideValue(item);
     const hint = document.createElement('div');
     hint.className = 'svc-popover-hint';
-    hint.textContent = '0 = keep each slide/stanza as-is';
+    hint.textContent = '0 keeps each slide as it is';
     input.addEventListener('change', () => {
       const requested = Math.max(0, Math.floor(Number(input.value)) || 0);
       const applied = setLinesPerSlide(item, requested);
@@ -289,12 +368,64 @@ function openLinesPopover(anchor, item) {
         hint.textContent = "Can't group image slides into a song";
         return;
       }
-      hint.textContent = '0 = keep each slide/stanza as-is';
+      hint.textContent = '0 keeps each slide as it is';
       refreshAfterSlideEdit(item);
     });
     pop.appendChild(input);
     pop.appendChild(hint);
-    requestAnimationFrame(() => input.focus());
+    requestAnimationFrame(() => { if (!pop.matches('.svc-submenu')) input.focus(); });
+  });
+}
+
+const canTime = (item) => item.type === 'slides' || item.type === 'song';
+const timerLabel = (item) => (item.advanceSec ? `Deck timer: ${item.advanceSec} s${item.advanceLoop ? ', loop' : ''}` : 'Deck timer');
+
+// Seconds before the deck moves on by itself. Without `indices` it is the whole deck's time (and its loop);
+// with them, those slides' own.
+function openTimerPopover(anchor, item, { indices = null } = {}) {
+  const slides = slidesFor(item);
+  const blocks = (indices || []).map(i => item.blocks[item.type === 'song' ? slides[i].blockIndex : i]).filter(Boolean);
+  openPopover(anchor, (pop) => {
+    const label = document.createElement('div');
+    label.className = 'svc-popover-label';
+    label.textContent = indices ? (indices.length > 1 ? `Timer: ${indices.length} slides` : 'Slide timer') : 'Deck timer';
+    const row = document.createElement('label');
+    row.className = 'svc-timer-row';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.className = 'svc-delim-input';
+    input.value = (indices ? blocks[0]?.sec : item.advanceSec) ?? '';
+    input.placeholder = indices && item.advanceSec ? String(item.advanceSec) : 'Off';
+    if (indices) input.title = '0 stays until you move on';
+    row.append(input, document.createTextNode('sec'));
+    const apply = () => {
+      refreshAfterSlideEdit(item);
+      retimeLive(item);
+    };
+    input.addEventListener('change', () => {
+      const sec = input.value.trim() === '' ? null : Math.max(0, Math.floor(Number(input.value)) || 0);
+      for (const target of indices ? blocks : [item]) {
+        const key = indices ? 'sec' : 'advanceSec';
+        // A slide's 0 means "wait here"; a deck's 0 is simply no timer.
+        if (sec == null || (!indices && !sec)) delete target[key];
+        else target[key] = sec;
+      }
+      apply();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    pop.append(label, row);
+    if (!indices) {
+      const loop = document.createElement('div');
+      loop.className = 'svc-timer-row';
+      loop.append(window.KairoUI.toggle(!!item.advanceLoop, 'Loop', (on) => {
+        if (on) item.advanceLoop = true;
+        else delete item.advanceLoop;
+        apply();
+      }), document.createTextNode('Loop'));
+      pop.appendChild(loop);
+    }
+    requestAnimationFrame(() => { if (!pop.matches('.svc-submenu')) input.focus(); });
   });
 }
 
@@ -317,7 +448,8 @@ function openAddContentPopover(anchor) {
         // Songs come from the Song Library now (bundled hymns + the
         // operator's own persistent collection, searchable/foldered) —
         // not a blank verse typed from scratch each time.
-        if (kind === 'song') showSongsLibrary();
+        if (kind === 'sermon') openSermonSlidesDialog();
+        else if (kind === 'song') showSongsLibrary();
         else if (kind === 'image') document.getElementById('svc-image-file')?.click();
         else if (MAKERS[kind]) openAddConfirm(MAKERS[kind](), { showDelimiter: false });
       });
@@ -326,7 +458,7 @@ function openAddContentPopover(anchor) {
 
     const list = document.createElement('div');
     list.className = 'svc-popover-list';
-    [['song', 'Song…'], ['slides', 'Slides'], ['scripture', 'Scripture'], ['image', 'Image…']]
+    [['sermon', 'Sermon slides from notes…'], ['song', 'Song…'], ['slides', 'Slides'], ['scripture', 'Scripture'], ['image', 'Image…']]
       .forEach(([k, t]) => list.appendChild(row(k, t)));
     pop.appendChild(list);
 
@@ -345,7 +477,7 @@ function openAddContentPopover(anchor) {
 // quick-import entry points every add-content menu offers alongside its
 // own type-specific options. Used by both openAddContentPopover (Slides,
 // destination:'playlist') and openSongImportPopover (Songs tab's own
-// "+ Import Song", destination:'library') so the two stay wired
+// "+ Add song", destination:'library') so the two stay wired
 // identically rather than drifting into separate implementations — see
 // this file's "Import (file / clipboard / paste-textarea fallback)"
 // section below for the destination-aware functions these call into.
@@ -372,14 +504,20 @@ function buildImportRows(list, destination) {
   list.appendChild(clipRow);
 }
 
-// Songs tab's own import entry point — the Song-Library equivalent of
-// Slides' "+ Add content" import rows (openAddContentPopover above),
-// scoped down to just the two quick-import options since a library entry
-// has no "blank slides/scripture" maker the way a playlist section does.
+// The Songs tab's Add song: type one, or bring it in (the Song-Library
+// equivalent of Slides' "+ Add content" import rows above).
 function openSongImportPopover(anchor) {
   openPopover(anchor, (pop) => {
     const list = document.createElement('div');
     list.className = 'svc-popover-list';
+    const typeRow = document.createElement('button');
+    typeRow.className = 'svc-popover-item';
+    typeRow.textContent = 'New song';
+    typeRow.addEventListener('click', () => {
+      closePopover();
+      openAddConfirm({ id: uid('song'), type: 'song', title: '', blocks: [] }, { destination: 'library', newSong: true });
+    });
+    list.appendChild(typeRow);
     buildImportRows(list, 'library');
     pop.appendChild(list);
   });
@@ -510,16 +648,19 @@ function openThemePopover(anchor, item, opts = {}) {
       closePopover();
     });
     list.appendChild(dflt);
-    if (item.type === 'slides' && window.KairoSermonSlides) {
+    if (item.type === 'slides' && window.KairoSermonSlides && !pop.matches('.svc-submenu')) {   // the right-click menu has its own Style row
       const design = document.createElement('button');
       design.className = 'svc-popover-item';
-      design.textContent = 'Slide designs…';
+      design.textContent = 'Style…';
       design.title = "Kairo's own slide designs, with your words kept";
       design.addEventListener('click', () => openDesignPopover(anchor, item, opts));
       list.appendChild(design);
     }
 
-    const all = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks : [];
+    // A song or a scripture needs a theme with a place for its words: a countdown or a ticker would show none of them.
+    const showsWords = (l) => (l.layers || []).some(x => x && x.binding === 'verse' && x.visible !== false);
+    const all = ((typeof looks !== 'undefined' && Array.isArray(looks)) ? looks : [])
+      .filter(l => !['song', 'scripture'].includes(item.type) || showsWords(l) || l.id === currentThemeId);
     // Same clustering as Theme Studio's own list (Bible/Lyrics/Slides,
     // plus any imported .protheme bundle) — this used to list every theme
     // as unrelated flat rows with no preview, which read as a completely
@@ -550,6 +691,8 @@ function openThemePopover(anchor, item, opts = {}) {
         // anything on the right panel — keep the popover open and show
         // the picker instead of closing on a half-finished choice.
         if (themeNeedsTranslation(l)) {
+          const beside = pop.matches('.svc-submenu') && pop.isConnected;
+          if (beside) { shutFlyout(pop); besideMenu(() => openThemePopover(anchor, item, opts))(pop); return; }
           // renderStack() just destroyed and rebuilt every card, so the
           // original `anchor` (that card's theme button) is now a detached
           // node — getBoundingClientRect() on it returns an all-zero rect,
@@ -641,11 +784,7 @@ function openBibleThemePopover(anchor) {
       b.appendChild(thumb);
       b.appendChild(lbl);
       b.addEventListener('click', () => {
-        if (typeof settings !== 'undefined' && typeof outputThemeMap === 'function') {
-          settings.outputThemes = { ...outputThemeMap(), [primaryKey]: l.id };
-          if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ outputThemes: settings.outputThemes });
-          if (typeof applyOutputThemes === 'function') applyOutputThemes();
-        }
+        if (typeof pickOutputTheme === 'function') pickOutputTheme(primaryKey, l.id);
         // Multi-Language needs a target language before the right panel
         // shows anything — keep the popover open and show the picker
         // instead of closing on a half-finished choice (same pattern as

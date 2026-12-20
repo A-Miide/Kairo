@@ -498,7 +498,9 @@ async fn search(State(app): State<Shared>, Json(body): Json<Value>) -> Response 
         }
     }
     let limit = body["limit"].as_u64().unwrap_or(8) as usize;
-    let results: Vec<Value> = bible.text_search(query, limit).into_iter().map(|v| bible.verse_json(v, 0.9, "text")).collect();
+    let p = app.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let mut results: Vec<Value> = bible.search_shown(query, limit, &p.translation, &p.language).into_iter().map(|v| bible.verse_json(v, 0.9, "text")).collect();
+    present(&app, bible, &mut results);
     Json(json!({ "results": results, "method": "text" })).into_response()
 }
 
@@ -516,14 +518,18 @@ async fn search_lookup(State(app): State<Shared>, Json(body): Json<Value>) -> Js
         }
         reference = !out.is_empty();
     }
+    // The Add dialog can ask for another version than the operator's own without changing it.
+    let p = app.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let translation = body["translation"].as_str().filter(|t| !t.is_empty()).unwrap_or(&p.translation);
     if !reference {
-        for v in bible.text_search(&query, limit) {
+        for v in bible.search_shown(&query, limit, translation, &p.language) {
             let mut j = bible.verse_json(v, 0.9, "text");
             j["match"] = json!("words");
             out.push(j);
         }
     }
-    present(&app, bible, &mut out);
+    bible.apply_translation(&mut out, translation);
+    bible.apply_language(&mut out, &p.language);
     Json(json!({ "results": out, "reference": reference }))
 }
 
@@ -546,10 +552,21 @@ async fn search_suggest(State(app): State<Shared>, Json(body): Json<Value>) -> J
     if out.is_empty() {
         // The verse's words in its order, gaps allowed: "cast not therefore away your confidence" finds
         // Hebrews 10:35 ("cast not away therefore"), "all things have become new" 2 Corinthians 5:17.
-        for h in kairo_detect::lexical::verbatim_in_order(&k.lexicon, &query, 3, 6) {
-            let mut j = bible.verse_json(h.verse, h.score, "verbatim");
-            j["match"] = json!("phrase");
-            out.push(j);
+        // It matches across wordings, so keep only verses whose shown text has the words typed (one may differ).
+        let words: Vec<String> = kairo_detect::lexical::text::norm(&query).split_whitespace().map(str::to_string).collect();
+        for h in kairo_detect::lexical::verbatim_in_order(&k.lexicon, &query, 3, 30) {
+            let mut j = [bible.verse_json(h.verse, h.score, "verbatim")];
+            present(&app, bible, &mut j);
+            let [mut j] = j;
+            let shown = kairo_detect::lexical::text::norm(j["text"].as_str().unwrap_or(""));
+            let shown: std::collections::HashSet<&str> = shown.split_whitespace().collect();
+            if words.iter().filter(|w| !shown.contains(w.as_str())).count() <= 1 {
+                j["match"] = json!("phrase");
+                out.push(j);
+            }
+            if out.len() == 6 {
+                break;
+            }
         }
     }
     present(&app, bible, &mut out);
@@ -857,18 +874,27 @@ async fn send_media(State(app): State<Shared>, Json(body): Json<Value>) -> Respo
         return crate::util::bad_request("src and kind required");
     };
     let fit = body["fit"].as_str().unwrap_or("contain");
-    app.hub.broadcast(json!({ "type": "media", "target": "viewer", "src": src, "kind": kind, "fit": fit, "timestamp": epoch_ms() }));
+    // One of Kairo's own backgrounds goes out in its three colours: kept only as three #rrggbb codes.
+    let tint = body["tint"].as_array().filter(|t| t.len() == 3 && t.iter().all(is_hex_colour)).cloned().map(Value::Array).unwrap_or(Value::Null);
+    app.hub.broadcast(json!({ "type": "media", "target": "viewer", "src": src, "kind": kind, "fit": fit, "tint": tint, "loop": body["loop"] != false, "timestamp": epoch_ms() }));
     Json(json!({ "ok": true })).into_response()
+}
+
+fn is_hex_colour(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 async fn send_timer(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
     if b["clear"] == true {
         // A window noticing that the segment before has stopped asks for the screen to be cleared; with another
-        // segment now running that would wipe its countdown, so it is ignored (Clear Timer stops the live one first).
+        // segment now running that would wipe its countdown, so it is ignored.
         if app.segments.has_live() {
             return Json(json!({ "ok": true, "kept": true }));
         }
         app.hub.broadcast(json!({ "type": "timer-slide", "target": "viewer", "clear": true }));
+    } else if b["resend"] == true && app.hub.timer_off() {
+        // An edit to a countdown that was cleared from the screens: it stays off them.
+        return Json(json!({ "ok": true, "kept": true }));
     } else {
         let or_null = |k: &str| if b[k].is_null() { Value::Null } else { b[k].clone() };
         app.hub.broadcast(json!({
@@ -882,21 +908,37 @@ async fn send_timer(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Val
 }
 
 /// Clears a layer, and only that layer: `bible` takes the verse down and the slide layer beneath it is simply there;
-/// `slide` clears the slide and leaves a verse up. `all` clears every layer.
+/// `slide` clears the slide and leaves a verse up. `all` clears every layer. The running segment is not stopped: its
+/// countdown leaves the screens and goes on for the operator and the Monitors (`Live::timer_off`).
 pub(crate) async fn clear_layer(app: &Shared, layer: &str) -> Value {
     if layer == "timer" || layer == "all" {
-        app.segments.stop_live();
         for id in app.triggers.active_clocks() {
             app.triggers.stop(&id);
         }
     }
     app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": layer }));
+    if layer == "all" {
+        clear_extras(app);
+    }
     app.hub.layer_state();
     // The detector hears the verse is off the screen, so the same verse can go up again.
     if layer == "bible" || layer == "all" {
         screen_cleared(app);
     }
     json!({})
+}
+
+/// Clear everything means everything on the screens: the overlays, the Show grid's clips and the stage message come
+/// down with the layers. A screen's own background (set in Screens, or by a mood) is its look, not something shown, and stays.
+fn clear_extras(app: &Shared) {
+    app.overlays.clear_live();
+    crate::overlays::changed(app);
+    let none = json!({ "*": { "background": null, "motion": null } });
+    app.hub.remember_look_part("clips", &none);
+    app.hub.broadcast(json!({ "type": "look-update", "clips": none }));
+    if !crate::util::lock(&app.hub.live).monitor_message.is_empty() {
+        app.hub.broadcast(json!({ "type": "monitor-message", "text": "", "to": "monitors" }));
+    }
 }
 
 fn screen_cleared(app: &Shared) {
@@ -943,7 +985,7 @@ fn note_likely_wrong_send(app: &Shared, undone: Option<&Value>, restored: Option
 
 /// Back: undoes the last change to what's on screen.
 /// An output covering the operator's own screen, left with its × (display.html): the operator
-/// window takes it off that screen, as choosing None for it in Settings → Outputs does.
+/// window takes it off that screen, as choosing None for it in Room → Screens does.
 async fn output_leave(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
     let Some(output) = b["output"].as_str().filter(|o| !o.is_empty()) else { return Json(json!({ "ok": false })) };
     app.hub.broadcast(json!({ "type": "output-leave", "output": output }));
@@ -1026,7 +1068,8 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
     //   patterns   a test pattern, drawn by the output page over everything: "grid" | null
     //   canvases   the output's part of its canvas and the canvas's own media (screens_logic.js): { part, media, empty } | null
     //   shapes     the screen's corners, mask picture and edge blends (screens_logic.js): { radius, mask, blend, gamma } | null
-    for part in ["monitors", "frames", "fit", "clips", "patterns", "canvases", "shapes"] {
+    //   moods      the mood that is up over the screen's own style: { overlay, words, own, overlays } | null (screens_logic.js outputStyle)
+    for part in ["monitors", "frames", "fit", "clips", "patterns", "canvases", "shapes", "moods"] {
         let v = &b[part];
         if v.is_object() && look.is_null() && themes.is_null() {
             app.hub.remember_look_part(part, v);
@@ -1046,12 +1089,37 @@ async fn look_apply(State(app): State<Shared>, Json(b): Json<Value>) -> Response
     Json(json!({ "ok": true })).into_response()
 }
 
-/// A message from the booth: to the Monitor outputs (the stage), the audience screens, or both.
-async fn monitor_message(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+/// A message from the booth: to the Monitor outputs (the stage), one Monitor ("monitor:<output id>"), the audience
+/// screens, or both.
+async fn monitor_message(State(app): State<Shared>, Json(b): Json<Value>) -> Response {
     let text: String = b["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
-    let to = match b["to"].as_str() { Some("screens") => "screens", Some("all") => "all", _ => "monitors" };
+    let outputs = app.settings.get("extraDisplays").await.unwrap_or(Value::Null);
+    let Some(to) = message_target(b["to"].as_str(), &outputs) else {
+        return crate::util::bad_request("That monitor is not one of Kairo's outputs.");
+    };
     app.hub.broadcast(json!({ "type": "monitor-message", "text": text, "to": to }));
-    Json(json!({ "ok": true, "text": text, "to": to }))
+    Json(json!({ "ok": true, "text": text, "to": to })).into_response()
+}
+
+/// Who a stage message is for. One Monitor must be a Monitor Kairo has (`extraDisplays`, kind "monitor"): a note meant for
+/// one is never widened to every Monitor, and an unknown one is refused (None). "out:<id>,<id>" names any set of screens
+/// (the main display or an extra one); every id must be one Kairo has, or the whole request is refused.
+pub(crate) fn message_target(to: Option<&str>, outputs: &Value) -> Option<String> {
+    match to {
+        None | Some("monitors") => Some("monitors".into()),
+        Some("screens") => Some("screens".into()),
+        Some("all") => Some("all".into()),
+        Some(t) if t.starts_with("out:") => {
+            let ids: Vec<&str> = t["out:".len()..].split(',').collect();
+            let known = |id: &str| id == "display-1" || outputs.as_array().is_some_and(|l| l.iter().any(|o| o["id"].as_str() == Some(id)));
+            (!ids.is_empty() && ids.iter().all(|id| known(id))).then(|| t.to_string())
+        }
+        Some(t) => {
+            let id = t.strip_prefix("monitor:")?;
+            let known = outputs.as_array().is_some_and(|l| l.iter().any(|o| o["id"].as_str() == Some(id) && o["kind"] == "monitor"));
+            known.then(|| t.to_string())
+        }
+    }
 }
 
 /// Where debug.log is, so code without the app state (the detection thread)
@@ -1210,8 +1278,52 @@ mod tests {
         for code in ["index.html", "display.html", "service_stack.js", "styles.css", "backgrounds/backgrounds.js", "x.json"] {
             assert_eq!(super::cache_policy(code), "no-store", "{code}");
         }
-        for asset in ["backgrounds/teal-studio.jpg", "backgrounds/thumbs/teal-studio.jpg", "fonts/a.woff2", "x.PNG"] {
+        for asset in ["backgrounds/starfield.jpg", "backgrounds/thumbs/starfield.jpg", "fonts/a.woff2", "x.PNG"] {
             assert_eq!(super::cache_policy(asset), "max-age=3600", "{asset}");
         }
+    }
+
+    #[tokio::test]
+    async fn clearing_everything_takes_down_the_clips_and_the_stage_message() {
+        let dir = crate::util::test_util::temp_dir("clear-all");
+        let ui = dir.join("ui");
+        std::fs::create_dir_all(&ui).unwrap();
+        let app = crate::util::test_util::app(&dir, ui);
+        app.hub.remember_look_part("clips", &serde_json::json!({ "*": { "background": { "kind": "file", "src": "/api/media/bin/file/a.mp4" } } }));
+        app.hub.broadcast(serde_json::json!({ "type": "monitor-message", "text": "Two minutes", "to": "monitors" }));
+        app.hub.broadcast(serde_json::json!({ "type": "media", "target": "viewer", "src": "/a.png", "kind": "image" }));
+        super::clear_layer(&app, "all").await;
+        let l = crate::util::lock(&app.hub.live);
+        assert!(l.monitor_message.is_empty(), "the stage message comes down");
+        assert!(l.media.is_none());
+        assert_eq!(l.looks["clips"]["*"]["background"], serde_json::Value::Null, "a window opened later shows no clip");
+    }
+
+    #[test]
+    fn a_stage_message_reaches_only_the_monitor_picked() {
+        use super::message_target as to;
+        let outputs = serde_json::json!([{ "id": "monitor-a", "kind": "monitor" }, { "id": "display-2", "kind": "screen" }]);
+        assert_eq!(to(Some("monitor:monitor-a"), &outputs).as_deref(), Some("monitor:monitor-a"));
+        assert_eq!(to(None, &outputs).as_deref(), Some("monitors"));
+        assert_eq!(to(Some("monitors"), &outputs).as_deref(), Some("monitors"));
+        assert_eq!(to(Some("screens"), &outputs).as_deref(), Some("screens"));
+        assert_eq!(to(Some("all"), &outputs).as_deref(), Some("all"));
+        // Never widened to every Monitor: an unknown Monitor, or an output that isn't one, is refused.
+        assert_eq!(to(Some("monitor:monitor-gone"), &outputs), None);
+        assert_eq!(to(Some("monitor:display-2"), &outputs), None);
+        assert_eq!(to(Some("stage"), &outputs), None);
+        assert_eq!(to(Some("monitor:monitor-a"), &serde_json::Value::Null), None);
+    }
+
+    #[test]
+    fn a_message_can_name_any_set_of_known_screens() {
+        use super::message_target as to;
+        let outputs = serde_json::json!([{ "id": "monitor-a", "kind": "monitor" }, { "id": "display-2", "kind": "screen" }]);
+        assert_eq!(to(Some("out:monitor-a,display-2"), &outputs).as_deref(), Some("out:monitor-a,display-2"));
+        assert_eq!(to(Some("out:display-1"), &outputs).as_deref(), Some("out:display-1"), "the main display is always there");
+        // One unknown id refuses the lot; an empty list is no list.
+        assert_eq!(to(Some("out:monitor-a,display-9"), &outputs), None);
+        assert_eq!(to(Some("out:"), &outputs), None);
+        assert_eq!(to(Some("out:monitor-a,"), &outputs), None);
     }
 }

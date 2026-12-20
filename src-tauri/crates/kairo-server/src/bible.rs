@@ -210,7 +210,47 @@ impl Bible {
         replace_text(verses, &pack, &name);
     }
 
-    /// Verses whose wording (KJV or another matched wording) contains the phrase.
+    /// Verses whose wording in the selected Bible (and service language) contains the phrase: a word
+    /// search shows only what that Bible says.
+    pub fn search_shown(&self, query: &str, limit: usize, code: &str, lang: &str) -> Vec<VerseId> {
+        use kairo_detect::lexical::text::norm;
+        let q = norm(query);
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let code = code.to_uppercase();
+        let app_data = self.user_translations.parent().unwrap_or(&self.user_translations);
+        // A connected API.Bible is read a chapter file at a time: look only where some wording has the phrase.
+        if crate::api_bible::connected(app_data, &code).is_some() {
+            let mut hits = Vec::new();
+            for v in self.text_search(query, 600) {
+                let mut j = [self.verse_json(v, 0.9, "text")];
+                self.apply_translation(&mut j, &code);
+                self.apply_language(&mut j, lang);
+                if j[0]["text"].as_str().is_some_and(|t| norm(t).contains(&q)) {
+                    hits.push(v);
+                    if hits.len() == limit {
+                        break;
+                    }
+                }
+            }
+            return hits;
+        }
+        let translation = if code.is_empty() || code == "KJV" { None } else { self.pack(&self.translations, &code, self.translation_path(&code)) };
+        let language = if lang.is_empty() || lang == "en" { None } else { self.pack(&self.languages, lang, self.pack_path(lang)) };
+        let k = self.k();
+        k.corpus
+            .ids()
+            .filter(|v| {
+                let reference = (language.is_some() || translation.is_some()).then(|| self.reference(*v));
+                let shown = reference.as_ref().and_then(|r| language.as_ref().and_then(|p| p.get(r)).or_else(|| translation.as_ref().and_then(|p| p.get(r))));
+                shown.map(String::as_str).or_else(|| k.corpus.kjv().text(*v)).is_some_and(|t| norm(t).contains(&q))
+            })
+            .take(limit)
+            .collect()
+    }
+
+    /// Verses whose wording (KJV or another matched wording) contains the phrase, for an assistant looking up a quote.
     pub fn text_search(&self, query: &str, limit: usize) -> Vec<VerseId> {
         let q = kairo_detect::lexical::text::norm(query);
         if q.is_empty() {

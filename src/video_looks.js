@@ -302,7 +302,7 @@
       item('Rename', () => { closeMenu(); renaming = look.id; render(); const i = modal.querySelector('.vd-card-input'); if (i) { i.focus(); i.select(); } });
       item('Update from current', () => { closeMenu(); updateFromCurrent(look.id); });
       item('Duplicate', () => { closeMenu(); duplicate(look.id); });
-      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor), 'is-theme');
+      if (ctx.screenThemes && ctx.screenThemes().length) item('Theme', () => openThemes(look, anchor));
       menu.appendChild(el('div', 'vd-lk-sep'));
       item('Delete', () => { closeMenu(); remove(look.id); }, 'is-danger');
       modal.querySelector('.modal-content').appendChild(menu);
@@ -476,7 +476,7 @@
 
       // Theme
       const themeBox = el('div', 'vd-lke-inline');
-      // The same Theme button as everywhere a theme is chosen (the Bible bar, Settings → Outputs); a plain list where it isn't loaded.
+      // The same Theme button as everywhere a theme is chosen (the Bible bar, Room → Screens); a plain list where it isn't loaded.
       const themes = ctx.screenThemes ? ctx.screenThemes() : [];
       let themeSel;
       if (typeof buildThemeDropdown === 'function') {

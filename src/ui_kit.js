@@ -106,5 +106,57 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => ownSelects(document.body));
   else ownSelects(document.body);
 
-  window.KairoUI = { el, toggle, headSwitch, popover, ownSelects };
+  // Undo and Redo for a workspace (undo_steps.js track): its two buttons, and ⌘Z / Ctrl+Z with Shift (or Ctrl+Y) to do it
+  // again while `isOpen()`. A field being typed in keeps its own undo.
+  const MAC = /Mac/.test(navigator.platform);
+  function undoButtons(steps) {
+    const box = el('div', 'ss-bar-left');
+    const add = (name, key, d, can, fn) => {
+      const b = el('button', 'ls-icon-btn ss-undo'); b.type = 'button'; b.title = `${name} (${key})`; b.setAttribute('aria-label', name); b.disabled = !can;
+      b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      b.addEventListener('click', fn);
+      box.appendChild(b);
+    };
+    add('Undo', MAC ? '⌘Z' : 'Ctrl+Z', '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', steps.canUndo(), steps.undo);
+    add('Redo', MAC ? '⇧⌘Z' : 'Ctrl+Y', '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>', steps.canRedo(), steps.redo);
+    return box;
+  }
+  let typing = null;
+  document.addEventListener('input', (e) => { typing = e.target; }, true);
+  document.addEventListener('change', () => { typing = null; }, true);
+  function undoKeys(isOpen, steps) {
+    document.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (!isOpen() || !(e.metaKey || e.ctrlKey) || e.altKey || (k !== 'z' && k !== 'y')) return;
+      if ((typing && typing === document.activeElement) || document.querySelector('.modal:not(.hidden)')) return;
+      e.preventDefault(); e.stopPropagation();
+      if (k === 'y' || e.shiftKey) steps.redo(); else steps.undo();
+    }, true);
+  }
+
+  // Enter finishes a field in a properties panel: what was typed is kept at once, as by clicking away.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented && e.target.matches?.('.ls-props input[type="text"]')) e.target.blur();
+  });
+
+  // Escape closes the dialog on top, as its Cancel does, and reaches nothing behind it: one guard for the dialogs in index.html
+  // without an Escape of their own, the one that opens over the others first. A menu open in the dialog closes before it, and
+  // in a box of many words the first press only leaves the box, so typed words are not lost to one key. Settings has no Cancel:
+  // its × closes it, and everything in it has saved. A search box with words in it, and a guided tour on screen, take the
+  // first Escape themselves.
+  const DIALOG_CANCEL = { 'generic-confirm-modal': 'gc-cancel', 'add-confirm-modal': 'ac-cancel', 'import-modal': 'close-import', 'sermon-notes-modal': 'sn-cancel', 'sermon-slides-modal': 'ss-cancel', 'settings-modal': 'close-settings' };
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    const id = Object.keys(DIALOG_CANCEL).find((x) => { const m = document.getElementById(x); return m && !m.classList.contains('hidden'); });
+    if (!id || document.querySelector('#svc-popover:not(.hidden), .kui-pop')) return;
+    if (document.querySelector('.kt-card')?.style.display === 'block') return;
+    if (e.target.matches?.('input[type="search"]') && e.target.value) return;
+    e.preventDefault(); e.stopPropagation();
+    const menu = document.querySelector('.cs-select-dropdown.open');
+    if (menu) menu.closest('.cs-select-wrapper')?.querySelector('.cs-select-trigger')?.click();
+    else if (e.target.tagName === 'TEXTAREA') e.target.blur();
+    else document.getElementById(DIALOG_CANCEL[id]).click();
+  }, true);
+
+  window.KairoUI = { el, toggle, headSwitch, popover, ownSelects, undoButtons, undoKeys };
 })();

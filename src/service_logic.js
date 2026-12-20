@@ -80,7 +80,193 @@
     return -1;
   }
 
-  const API = { slideForLine, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, KEEPALIVE_MAX_BYTES };
+  // 4.9.1 kept a Doxology section in a hidden playlist. It is an ordinary playlist now, so a church's decks stay, each
+  // keeping its title as the header it showed on screen; an empty one is dropped.
+  function showHiddenPlaylists(all) {
+    const playlists = all.filter((p) => !p.hidden || (p.items || []).length);
+    let changed = playlists.length !== all.length;
+    playlists.forEach((p) => {
+      if (!p.hidden) return;
+      delete p.hidden;
+      delete p.pinnedId;
+      (p.items || []).forEach((it) => { if (it.type === 'slides') it.titleHeader = true; });
+      changed = true;
+    });
+    return { playlists, changed };
+  }
+
+  // There is one Default playlist. A window that started with no playlists of its own makes an empty one, and
+  // reading the disk's playlists in beside it then left two. The one holding the most stays; any items the others
+  // hold move into it, so nothing is lost. Answers the id kept, or null when there was nothing to fix.
+  function oneDefault(playlists) {
+    const defaults = playlists.filter((p) => p.isDefault);
+    if (defaults.length < 2) return null;
+    const kept = defaults.reduce((a, b) => ((b.items || []).length > (a.items || []).length ? b : a));
+    kept.items = kept.items || [];
+    const have = new Set(kept.items.map((it) => it.id));
+    defaults.forEach((p) => {
+      if (p === kept) return;
+      (p.items || []).forEach((it) => { if (!have.has(it.id)) { kept.items.push(it); have.add(it.id); } });
+      playlists.splice(playlists.indexOf(p), 1);
+    });
+    return kept.id;
+  }
+
+  // Takes the items `gone(playlist, item)` picks out of every playlist and answers how to put them back where they
+  // were: a function of the playlists as they are then. null when nothing was taken.
+  function takeItems(playlists, gone) {
+    const taken = [];
+    for (const p of playlists) {
+      const kept = [];
+      p.items.forEach((item, at) => (gone(p, item) ? taken.push({ playlistId: p.id, at, item }) : kept.push(item)));
+      if (kept.length < p.items.length) p.items = kept;
+    }
+    if (!taken.length) return null;
+    return (now) => {
+      for (const { playlistId, at, item } of taken) {
+        const p = now.find((x) => x.id === playlistId);
+        if (p && !p.items.some((i) => i.id === item.id)) p.items.splice(Math.min(at, p.items.length), 0, item);
+      }
+    };
+  }
+
+  // Removes one slide's content from a deck or song and answers how to put it back: a function of the item's blocks
+  // as they are then. A song's verse that was typed into since is left alone rather than overwritten.
+  function removeSlide(type, blocks, index, slide, shiftBreaks) {
+    if (type === 'slides') {
+      const [gone] = blocks.splice(index, 1);
+      return gone ? (now) => { now.splice(Math.min(index, now.length), 0, gone); } : null;
+    }
+    const at = slide && slide.blockIndex;
+    if (type !== 'song' || at == null) return null;
+    const block = blocks[at];
+    const was = JSON.parse(JSON.stringify(block));
+    block.lines.splice(slide.lineStart, slide.lineEnd - slide.lineStart);
+    shiftBreaks(block, slide.lineStart, -(slide.lineEnd - slide.lineStart));
+    if (!block.lines.length && blocks.length > 1) {
+      blocks.splice(at, 1);
+      return (now) => { now.splice(Math.min(at, now.length), 0, was); };
+    }
+    const left = JSON.stringify(block);
+    return (now) => {
+      const k = now.findIndex((b) => JSON.stringify(b) === left);
+      if (k >= 0) now[k] = was;
+    };
+  }
+
+  // Seconds a slide stays up before the deck moves on by itself; 0 is "wait for the operator". The slide's own
+  // time (its block's `sec`, 0 included) wins over the deck's.
+  function slideSeconds(item, slide, index) {
+    const block = item?.blocks?.[item.type === 'song' ? slide?.blockIndex : index];
+    const sec = Number(block?.sec ?? item?.advanceSec ?? 0);
+    return sec > 0 ? sec : 0;
+  }
+
+  // Where a timed slide goes next, or null to stay. Looping goes back to the first slide.
+  function nextTimedSlide(count, index, loop) {
+    if (index + 1 < count) return index + 1;
+    return loop && count > 1 ? 0 : null;
+  }
+
+  // A deck with a time on it moves by the clock, not by what is heard.
+  function isTimedDeck(item) {
+    return !!item && (item.advanceSec > 0 || (item.blocks || []).some(b => b.sec > 0));
+  }
+
+  // ── The playlist menu (the ⋯ on a playlist row, and its right-click) ──────────────────────────────
+  // What it offers, in groups. `id` names the action for the page to run; Default can only be exported, because it
+  // can't be renamed, copied or deleted. Items that can't be exported (a timer, a Bible reading) are left out of
+  // the files, so a playlist with none has nothing to export.
+  const EXPORTABLE = ['slides', 'song', 'scripture', 'image'];
+  const exportableItems = (p) => ((p && p.items) || []).filter((i) => EXPORTABLE.includes(i.type));
+  function playlistMenuPlan(p) {
+    const none = !exportableItems(p).length;
+    return [
+      ...(p && p.isDefault ? [] : [[{ id: 'rename', label: 'Rename' }, { id: 'duplicate', label: 'Duplicate' }, { id: 'delete', label: 'Delete', danger: true }]]),
+      [{ id: 'export', label: 'Export playlist', disabled: none, submenu: [
+        { id: 'export:pptx', label: 'PowerPoint' }, { id: 'export:pro', label: 'ProPresenter' }, { id: 'export:kairo', label: '.kairo' }] }],
+      [{ id: 'notes', label: 'Recap' }, { id: 'transcript', label: 'Transcript' }, { id: 'verses', label: 'Verses' }],
+    ];
+  }
+
+  // One file name for each exported item: its title, made safe for a file, and a number after a name already used,
+  // so two items called the same never replace one another.
+  function exportNames(items, clean) {
+    const used = new Set();
+    return items.map((item) => {
+      const base = clean(item.title) || 'Kairo slides';
+      let name = base;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+      used.add(name.toLowerCase());
+      return { item, name };
+    });
+  }
+
+  // A playlist copied: its items made new (own ids, no link to the Default copy they came from), named after the original.
+  function copyPlaylist(p, uid, name) {
+    return { id: uid('pl'), name, items: (p.items || []).map((i) => { const c = JSON.parse(JSON.stringify(i)); c.id = uid(i.type); delete c.libraryId; return c; }) };
+  }
+
+  // The verses a reference or phrase found, as one playlist item. One verse is the scripture item the assistant's
+  // add-to-playlist makes (mcp.rs scripture_item). A run is a deck with a slide for each verse, which carries its own
+  // reference and book/chapter/verse so each slide shows and sends as the verse it is, and Next/Previous stay inside it.
+  function scriptureItem(verses, uid, themeId, title) {
+    const list = verses || [];
+    if (!list.length) return null;
+    if (list.length === 1) {
+      const v = list[0];
+      return { id: uid('scr'), type: 'scripture', title: title || v.reference, ref: v.reference, text: v.text || '', book: v.book || null, chapter: v.chapter || null, verse: v.verse || null, themeId: themeId || null };
+    }
+    return {
+      id: uid('slides'), type: 'slides', title: title || scriptureTitle(list), themeId: themeId || null,
+      blocks: list.map((v) => ({ label: v.reference, text: v.text || '', ref: v.reference, book: v.book || null, chapter: v.chapter || null, verse: v.verse || null })),
+    };
+  }
+
+  // The title a run of verses gets: "John 3:16–18", "John 3:16–4:2", or the one verse's own reference.
+  function scriptureTitle(verses) {
+    const list = verses || [];
+    if (!list.length) return '';
+    const first = list[0], last = list[list.length - 1];
+    if (list.length === 1 || !first.book || first.book !== last.book) return first.reference || '';
+    if (first.chapter === last.chapter) return `${first.book} ${first.chapter}:${first.verse}–${last.verse}`;
+    return `${first.book} ${first.chapter}:${first.verse}–${last.chapter}:${last.verse}`;
+  }
+
+  // A picture as a layer of its own: its real shape, its real size unless that is more than the canvas, in the middle.
+  function pictureLayer(src, name, w, h, W, H) {
+    const k = w && h ? Math.min(W / w, H / h, 1) : 0;
+    const pw = k ? Math.round(w * k) : Math.round(W / 2), ph = k ? Math.round(h * k) : Math.round(H / 2);
+    return {
+      id: 'image-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: 'image',
+      name: String(name || '').replace(/\.[^.]+$/, '').slice(0, 24) || 'Image', visible: true, src, fit: 'fill', opacity: 100, radius: 0,
+      naturalW: w, naturalH: h,
+      pos: { x: Math.round((W - pw) / 2), y: Math.round((H - ph) / 2), w: pw, h: ph },
+    };
+  }
+  // A picture dropped on a deck: a new slide of the deck (its theme behind), with the picture added to it as the editor's Image button does.
+  // `backdrop` { layers, canvasSize }: the deck's own background, where its slides carry their design. The file's name is kept for the slide follower.
+  function newPictureSlide(number, src, name, w, h, W, H, backdrop) {
+    const block = { label: `Slide ${number}`, text: '', imageFileName: name }, picture = pictureLayer(src, name, w, h, W, H);
+    return backdrop ? { ...block, ...backdrop, layers: [...backdrop.layers, picture] } : { ...block, style: { __customLayers: [picture] } };
+  }
+
+  // A picture slide (a block holding just `image`) made editable: the same picture as layers, on black, so the slide editor can move, resize,
+  // crop, reorder and delete it like any image the operator adds. `fit` is how the deck showed it until now. Does nothing to a slide that
+  // already has layers. The block keeps `image` (the slide follower and a later Replace read it) and gets `pictureLayers` so slidesFor draws the layers.
+  function pictureSlideLayers(block, fit, W, H) {
+    if (!block || !block.image || block.layers) return false;
+    const full = { x: 0, y: 0, w: W, h: H };
+    block.layers = [
+      { id: 'picture-bg', type: 'background', name: 'Background', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 0, radius: 0, pos: { ...full } },
+      { id: 'picture-1', type: 'image', name: String(block.imageFileName || 'Picture').replace(/\.[^.]+$/, '').slice(0, 24) || 'Picture', visible: true, src: block.image, fit: fit === 'cover' || fit === 'fill' ? fit : 'contain', opacity: 100, radius: 0, pos: { ...full } },
+    ];
+    block.canvasSize = { w: W, h: H };
+    block.pictureLayers = true;
+    return true;
+  }
+
+  const API = { pictureLayer, newPictureSlide, pictureSlideLayers, scriptureItem, scriptureTitle, oneDefault, playlistMenuPlan, exportableItems, exportNames, copyPlaylist, slideSeconds, nextTimedSlide, isTimedDeck, removeSlide, takeItems, showHiddenPlaylists, slideForLine, diskRetryDelay, serialSaves, fitsKeepalive, followerChange, playlistKeys, mergeAddedPlaylists, KEEPALIVE_MAX_BYTES };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServiceLogic = API;
 })(typeof window !== 'undefined' ? window : null);

@@ -527,3 +527,23 @@ test('a photo slide has no text outside the slide and the headline fits', () => 
     assert.ok(!b.gen.tooLong);
   }
 });
+
+// Sermon slides from notes: the operator chose to make slides, so nothing is turned away for not looking like an outline.
+test('notes with numbered points become a deck titled by the first line', () => {
+  const o = S.readNotes('Walking in Faith\nPastor Grace Okoye\n\n1. Faith begins with trust – Hebrews 11:1\n2. Faith acts on the word – James 2:17\n3. Faith endures the storm – Matthew 14:29');
+  assert.equal(o.how.points, 3);
+  assert.equal(S.notesTitle(o), 'Walking in Faith');
+  assert.equal(S.newDeck(o).blocks.filter(b => b.gen.kind === 'point').length, 3);
+});
+
+test('notes with no structure get one slide for each paragraph, and one line is still a deck', () => {
+  const o = S.readNotes('God is faithful when we are not.\n\nHe keeps every promise He makes.\n\nRest in Him today.');
+  assert.equal(o.how.mode, 'paragraphs');
+  assert.equal(S.newDeck(o).blocks.length, 3);
+  assert.equal(S.newDeck(S.readNotes('Just one line')).blocks.length, 1);
+});
+
+test('empty notes read as nothing', () => {
+  assert.equal(S.readNotes('  \n '), null);
+  assert.equal(S.readNotes(''), null);
+});

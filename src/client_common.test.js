@@ -49,6 +49,15 @@ test('the token is taken off a request to another host but kept for Kairo\'s ser
   assert.equal(authOf(sent[3]), 'Token user-key');   // the operator's own key for that service stays
 });
 
+test('a live copy of a screen stops waiting once its window has no token to lend', async () => {
+  const { ctx, window } = page();
+  let asked = 0;
+  window.parent = { kairoAuthToken: () => { asked++; return ''; }, kairoAuthSettled: true };
+  await ctx.loadAuthToken(5, 200);   // the sandbox's timers never fire: a wait would hang here
+  assert.equal(asked, 1);
+  assert.equal(window.kairoAuthToken(), '');
+});
+
 test('WebSocket and media addresses get the token only for Kairo\'s server', async () => {
   const { ctx } = page();
   await ctx.loadAuthToken(1, 0);
@@ -75,6 +84,19 @@ test('a link for OBS sends its view key, never a token, and only to Kairo\'s ser
   assert.equal(sent.length, 0, 'it writes nothing to Kairo\'s log');
 });
 
+// A verse hides the slide under it on a screen with a background of its own too, where its design's background is not painted.
+test('a design covers the screen when its background is full screen, solid and on', () => {
+  const { ctx } = page();
+  vm.runInContext('this.lookCoversScreen = lookCoversScreen;', ctx);
+  const bg = (o) => ({ layers: [Object.assign({ id: 'bg', type: 'background', visible: true, fill: 'solid', color: '#000000', opacity: 100 }, o)] });
+  assert.equal(ctx.lookCoversScreen(bg({}), {}), true);
+  assert.equal(ctx.lookCoversScreen(bg({ opacity: 60 }), {}), false, 'a shade over the slide');
+  assert.equal(ctx.lookCoversScreen(bg({ pos: { x: 0, y: 800, w: 1920, h: 280 } }), {}), false, 'a lower third');
+  assert.equal(ctx.lookCoversScreen(bg({ fill: 'transparent' }), {}), false);
+  assert.equal(ctx.lookCoversScreen(bg({}), { bg: { visible: false } }), false, 'hidden on this one');
+  assert.equal(ctx.lookCoversScreen(null), false);
+});
+
 // What the editor's canvas shows is what the output sends, and the thumbnails agree: one rule, with the slide's own changes.
 test('a design is see-through when its canvas is off, in the design or in the slide\'s own change', () => {
   const { ctx } = page();
@@ -95,3 +117,20 @@ test('a design is see-through when its canvas is off, in the design or in the sl
   assert.equal(ctx.lookHasNoBackdrop({ layers: [canvas('transparent'), words] }, { bg: { fill: 'solid' } }), false, 'a slide can make it opaque again');
   assert.equal(ctx.lookHasNoBackdrop({ layers: [words] }, {}), false, 'a design with no canvas layer is not judged');
 });
+
+test('a picture is kept as JPEG only when that is much smaller and nothing shows through', () => {
+  const ctx = { window: { fetch: async () => {} }, location: new URL('http://127.0.0.1:7777/'), URL, Headers, Request, setTimeout: () => 0, console };
+  ctx.window.parent = ctx.window;
+  vm.runInNewContext(src, ctx);
+  const canvas = (alpha, pngLength, jpgLength) => ({
+    width: 2, height: 1,
+    getContext: () => ({ getImageData: () => ({ data: [0, 0, 0, 255, 0, 0, 0, alpha] }) }),
+    toDataURL: (type) => `${type}:${'x'.repeat(type === 'image/png' ? pngLength : jpgLength)}`,
+  });
+  const kept = (c, type) => ctx.encodePicture(c, type).split(':')[0];
+  assert.equal(kept(canvas(255, 4000, 400), 'image/png'), 'image/jpeg', 'a photo');
+  assert.equal(kept(canvas(0, 4000, 400), 'image/png'), 'image/png', 'a see-through logo');
+  assert.equal(kept(canvas(255, 500, 400), 'image/png'), 'image/png', 'flat artwork');
+  assert.equal(kept(canvas(255, 500, 400), 'image/jpeg'), 'image/jpeg');
+});
+

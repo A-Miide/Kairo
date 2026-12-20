@@ -222,6 +222,36 @@ function rolesHtml(text, roles) {
   }).join('') + '</span>';
 }
 
+// Sermon notes: a text layer with `notes` ({ font, color, marker }) draws the slide's first line as its heading and every
+// line after it as a point. A point typed with its own number or bullet keeps the number; a bullet becomes the theme's
+// mark. One short line on its own is a statement, drawn like a heading; a longer one (a verse) is drawn plainly.
+const NOTES_HEADING_MAX = 70;   // a longer first line is a sentence, not a heading
+function notesOf(text) {
+  const lines = String(text).split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length || (lines.length === 1 && lines[0].length > NOTES_HEADING_MAX)) return null;
+  const pointOf = (l) => {
+    const m = /^(?:([0-9]{1,2}[.)])|[•●▪◦‣–—-])\s+(\S.*)$/.exec(l);
+    return m ? { mark: m[1] || '', text: m[2], marked: true } : { mark: '', text: l, marked: false };
+  };
+  const heading = !pointOf(lines[0]).marked && lines[0].length <= NOTES_HEADING_MAX ? lines.shift() : '';
+  return { heading, points: lines.map(pointOf) };
+}
+function hasNotes(text, notes) { return !!notes && typeof text === 'string' && !!notesOf(text); }
+function notesHtml(text, notes) {
+  const colour = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : 'inherit');
+  const words = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*([^*\n]+)\*/g, (_, w) => `<span class="kairo-accent" style="color:${colour(notes.marker)}">${w}</span>`);
+  const font = String(notes.font || '').replace(/[^\w \-]/g, '');
+  const { heading, points } = notesOf(text);
+  return '<span class="kairo-rich kairo-notes" style="display:block">'
+    + (heading ? `<span class="kairo-notes-heading" style="display:block;font-size:2.3em;line-height:1;text-wrap:balance;font-weight:400;${points.length ? 'margin-bottom:0.35em;' : ''}color:${colour(notes.color)};${font ? `font-family:'${font}',sans-serif` : ''}">${words(heading)}</span>` : '')
+    + points.map((p, i) => `<span class="kairo-notes-point" style="display:block;position:relative;padding-left:${p.mark ? '1.5em' : '0.95em'};${i ? 'margin-top:0.5em' : ''}">`
+      + (p.mark ? `<span style="position:absolute;left:0;font-weight:800;color:${colour(notes.marker)}">${words(p.mark)}</span>`
+        : `<span style="position:absolute;left:0;top:0.5em;width:0.34em;height:0.34em;background:${colour(notes.marker)}"></span>`)
+      + `${words(p.text)}</span>`).join('') + '</span>';
+}
+window.hasNotes = hasNotes; window.notesHtml = notesHtml; window.notesOf = notesOf;
+
 // Photo treatments for image and image-cycle layers: black & white
 // (layer.grayscale, 0-100) and a soft fade into whatever is behind it from
 // one edge (layer.fade: { side: 'left'|'right'|'top'|'bottom', amount: 0-100,
@@ -275,8 +305,11 @@ function imageFillCss(layer, opts = {}) {
 // went back to the theme's as soon as it was saved (owner, 2026-10-01: "when
 // you change the gradient, it doesn't save").
 const FILL_OVERRIDE_KEYS = ['fill', 'color', 'color2', 'angle', 'opacity', 'src', 'dim', 'gradientStops', 'gradientGlows', 'corners', 'stroke', 'drop', 'glass', 'glassBlur', 'lift', 'clip'];  // incl. a shape's corners, stroke, shadow and glass
-const LAYER_OVERRIDE_KEYS = ['rotation', 'accentColor', 'secondColor', 'grayscale', 'fade', 'blendMode'];
-function withLayerOverride(layer, ov, keys = LAYER_OVERRIDE_KEYS) {
+const LAYER_OVERRIDE_KEYS = ['rotation', 'accentColor', 'secondColor', 'grayscale', 'fade', 'blendMode', 'shrink', 'crop'];
+// A picture is its file and its box as well: moved, resized, stretched or replaced on one slide, it is so on every output.
+const PICTURE_OVERRIDE_KEYS = [...LAYER_OVERRIDE_KEYS, 'src', 'pos', 'fit', 'radius', 'opacity', 'naturalW', 'naturalH'];
+const overrideKeysOf = (layer) => (layer && layer.type === 'image' ? PICTURE_OVERRIDE_KEYS : LAYER_OVERRIDE_KEYS);
+function withLayerOverride(layer, ov, keys = overrideKeysOf(layer)) {
   if (!ov) return layer;
   let out = layer;
   keys.forEach(k => {
@@ -325,6 +358,7 @@ window.withLayerOverride = withLayerOverride;
 window.animOverride      = animOverride;
 window.FILL_OVERRIDE_KEYS = FILL_OVERRIDE_KEYS;
 window.LAYER_OVERRIDE_KEYS = LAYER_OVERRIDE_KEYS;
+window.overrideKeysOf   = overrideKeysOf;
 window.hasAccentMarkup   = hasAccentMarkup;
 window.accentHtml        = accentHtml;
 window.applyImageLook    = applyImageLook;
@@ -402,6 +436,88 @@ function stackFollowers(root) {
 }
 window.stackFollowers = stackFollowers;
 
+// ── Typed text that does not fit ────────────────────────────────────────────
+// A slide can have several text boxes, some of them as tall as the slide (a ProPresenter import). Words that sit clear are left
+// exactly as designed. Words that run past `within` (the slide, or the screen's text area) or over another box's words get the
+// part of their box that is free. Every rect is { x, y, w, h } in one unit. Returns the room, or null: nothing to do.
+function textRoom(box, drawn, others, within) {
+  const slack = within.h * 0.005, right = (r) => r.x + r.w, bottom = (r) => r.y + r.h;
+  const out = drawn.x < within.x - slack || drawn.y < within.y - slack || right(drawn) > right(within) + slack || bottom(drawn) > bottom(within) + slack;
+  const hits = others.filter(o => drawn.x < right(o) - slack && right(drawn) > o.x + slack && drawn.y < bottom(o) - slack && bottom(drawn) > o.y + slack);
+  if (!out && !hits.length) return null;
+  const x = Math.max(box.x, within.x), y = Math.max(box.y, within.y);
+  const room = { x, y, w: Math.min(right(box), right(within)) - x, h: Math.min(bottom(box), bottom(within)) - y };
+  if (!(room.w > 0 && room.h > 0)) return null;
+  let top = room.y, end = bottom(room);
+  const middle = room.y + room.h / 2, gap = within.h * 0.015;
+  others.filter(o => o.x < right(room) && right(o) > room.x && o.y < end && bottom(o) > top).forEach((o) => {
+    if (o.y + o.h / 2 < middle) top = Math.max(top, bottom(o) + gap); else end = Math.min(end, o.y - gap);
+  });
+  // Too little is left between the others: the box stays whole and its words are only made to fit it.
+  return end - top >= room.h * 0.3 ? { x: room.x, y: top, w: room.w, h: end - top } : room;
+}
+window.textRoom = textRoom;
+// Does it on a drawn slide: `root` is the output's layer or a preview. Starts from the design each time, so it can run again when
+// the size or the words change. The biggest block of words gives way first.
+function clearTexts(root) {
+  if (!root) return;
+  flowTexts(root);
+  const typed = [...root.querySelectorAll('[data-binding="custom"]')].filter(el => el.dataset.flow === undefined && !el.dataset.noShrink && !el.isContentEditable && !el.dataset.timerTemplate && !/rotate\((?!0deg)/.test(el.style.transform) && el.style.top.endsWith('%') && el.textContent.trim());
+  if (!typed.length) return;
+  typed.forEach((el) => {
+    if (!el.dataset.designed) { el.dataset.designed = JSON.stringify([el.style.top, el.style.height, el.style.fontSize]); return; }
+    [el.style.top, el.style.height, el.style.fontSize] = JSON.parse(el.dataset.designed);
+  });
+  const host = typed[0].offsetParent || root, stage = host.getBoundingClientRect();
+  if (stage.height < 20) return;
+  const rectOf = (r) => ({ x: r.left - stage.left, y: r.top - stage.top, w: r.width, h: r.height });
+  const drawnOf = (el) => { const r = document.createRange(); r.selectNodeContents(el); return rectOf(r.getBoundingClientRect()); };
+  const all = [...root.querySelectorAll('[data-binding]')].filter(el => el.style.display !== 'none' && el.textContent.trim() && !/^(timer|clock)/.test(el.dataset.binding));
+  const drawn = new Map(all.map(el => [el, drawnOf(el)]));
+  const size = (r) => r.w * r.h;
+  typed.sort((a, b) => size(drawn.get(b) || { w: 0, h: 0 }) - size(drawn.get(a) || { w: 0, h: 0 })).forEach((el) => {
+    if (!drawn.has(el)) return;
+    const area = el.dataset.within ? JSON.parse(el.dataset.within) : { x: 0, y: 0, w: 1, h: 1 };
+    const within = { x: area.x * stage.width, y: area.y * stage.height, w: area.w * stage.width, h: area.h * stage.height };
+    const room = textRoom(rectOf(el.getBoundingClientRect()), drawn.get(el), all.filter(o => o !== el).map(o => drawn.get(o)), within);
+    if (!room) return;
+    el.style.top = (room.y / stage.height * 100) + '%';
+    el.style.height = (room.h / stage.height * 100) + '%';
+    let px = parseFloat(el.style.fontSize) || 0, now = drawnOf(el);
+    for (let i = 0; i < 50 && px > 3 && (now.h > room.h || now.w > room.w + 1); i++) { px *= 0.95; el.style.fontSize = px.toFixed(2) + 'px'; now = drawnOf(el); }
+    drawn.set(el, now);
+  });
+}
+window.clearTexts = clearTexts;
+// A slide's text boxes as one block in a screen's text area (screens_logic.js groupInto): one under another in the middle of the
+// area, at their own sizes, all made smaller together until the block fits.
+function flowTexts(root) {
+  const list = [...root.querySelectorAll('[data-flow]')].filter(el => el.textContent.trim()).sort((a, b) => a.dataset.flow - b.dataset.flow);
+  if (!list.length) return;
+  const on = list[0].offsetParent || root, stage = on.getBoundingClientRect(), area = JSON.parse(list[0].dataset.within);
+  if (stage.height < 20) return;
+  const scale = stage.height / (on.offsetHeight || stage.height);   // an output draws the design scaled to its size: font sizes are the design's, heights measured the screen's
+  list.forEach((el) => { if (!el.dataset.designed) el.dataset.designed = parseFloat(el.style.fontSize) || 16; el.style.height = 'auto'; });
+  const measure = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const room = area.h * stage.height, wide = area.w * stage.width + 1;
+  let k = 1, tall = [], gaps = [], sum = 0;
+  for (let i = 0; i < 50; i++, k *= 0.95) {
+    const px = list.map(el => Number(el.dataset.designed) * k);
+    list.forEach((el, n) => { el.style.fontSize = px[n].toFixed(2) + 'px'; });
+    const drawn = list.map(measure);
+    tall = drawn.map(r => r.height);
+    gaps = px.slice(1).map((p, n) => Math.min(p, px[n]) * 0.35 * scale);
+    sum = tall.concat(gaps).reduce((a, b) => a + b, 0);
+    if ((sum <= room && drawn.every(r => r.width <= wide)) || Math.min(...px) < 4) break;
+  }
+  let y = area.y * stage.height + Math.max(0, (room - sum) / 2);
+  list.forEach((el, n) => {
+    el.style.top = (y / stage.height * 100) + '%';
+    el.style.height = (tall[n] / stage.height * 100) + '%';
+    y += tall[n] + (gaps[n] || 0);
+  });
+}
+
 // ── A text box's vertical alignment and font ───────────────────────────────
 // Every text box renderer (display.html, service_look_paint.js, theme_studio_stage.js) lays a box out as a flex
 // column; `valign` says where its words sit in it. Middle unless set: a box imported from ProPresenter keeps its own.
@@ -419,6 +535,31 @@ function textFontFamilyCss(font) {
 }
 window.textVAlignCss = textVAlignCss;
 window.textFontFamilyCss = textFontFamilyCss;
+
+// "Lines per slide" counts rows on the screen: a song's line too wide for its box is made smaller so it stays on one row, rather
+// than two lines showing as four. `natural` is the widest line's width at `size`, `room` the box's. Never under half the size set,
+// nor under `floor`: a line that needs less than that wraps at its full size.
+function songLineSize(size, natural, room, floor) {
+  if (!(natural > room) || !(room > 0)) return size;
+  const fits = size * room / natural * 0.985;
+  return fits >= Math.max(size * 0.5, floor) ? fits : size;
+}
+window.songLineSize = songLineSize;
+// The same for a drawn text box, at the size it has now. Returns the size it is left at. `unit` is one design pixel (of 1080).
+const SONG_LINE_FLOOR = 44;
+function fitSongLines(el, unit = 1) {
+  const size = parseFloat(el.style.fontSize) || 0;
+  if (el.dataset.songLines !== '1' || !size) return size;
+  const was = el.style.whiteSpace, range = document.createRange();
+  el.style.whiteSpace = 'pre';
+  range.selectNodeContents(el);
+  const natural = range.getBoundingClientRect().width;
+  el.style.whiteSpace = was;
+  const px = songLineSize(size, natural, el.getBoundingClientRect().width, SONG_LINE_FLOOR * unit);
+  if (px !== size) el.style.fontSize = px.toFixed(2) + 'px';
+  return px;
+}
+window.fitSongLines = fitSongLines;
 
 // Shrinks a text element's font until its text fits its box — what the
 // output window's auto-fit does for a long verse, for a preview, so the
@@ -467,7 +608,8 @@ function scaleLayerToCanvas(layer, from, to) {
   const sc = (v, min) => (typeof v === 'number' ? Math.max(min, Math.round(v * px * 10) / 10) : v);
   const p = out.pos;
   if (p) {
-    if (p.x <= 2 && p.y <= 2 && p.x + p.w >= 1918 && p.y + p.h >= 1078) out.pos = { x: 0, y: 0, w: 1920, h: 1080 };
+    const past = out.type === 'image' && (p.w > 1924 || p.h > 1084);   // larger than the canvas on purpose: it keeps its crop
+    if (!past && p.x <= 2 && p.y <= 2 && p.x + p.w >= 1918 && p.y + p.h >= 1078) out.pos = { x: 0, y: 0, w: 1920, h: 1080 };
     else {
       const ox = from.w / 1920, oy = from.h / 1080;
       const cx = to.w / 2 + ((p.x + p.w / 2) * ox - from.w / 2) * f;
@@ -483,3 +625,47 @@ function scaleLayerToCanvas(layer, from, to) {
   return out;
 }
 window.scaleLayerToCanvas = scaleLayerToCanvas;
+
+// ── A cropped picture ─────────────────────────────────────────────────
+// layer.crop is what is cut off each side, as parts of the whole picture (l, t, r, b), and `ar`, the shape of what is left.
+// `el` is the picture as it would be drawn uncropped (a background picture, a video or an img, already placed and styled);
+// answered is the same box showing only the kept part, fitted the way the layer says. An uncropped layer gets `el` back.
+function croppedBox(el, layer, fit) {
+  const c = layer && layer.crop;
+  if (!c || !(c.ar > 0)) return el;
+  const w = 1 - (c.l || 0) - (c.r || 0), h = 1 - (c.t || 0) - (c.b || 0);
+  if (!(w > 0 && h > 0)) return el;
+  const box = document.createElement('div');
+  box.className = el.className;
+  box.style.cssText = el.style.cssText;
+  ['background', 'objectFit'].forEach(p => { box.style[p] = ''; });
+  box.style.overflow = 'hidden';
+  box.dataset.cropped = '';
+  // Measured by the box itself (container units), so it holds at any size it is drawn.
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;inset:0;container-type:size;';
+  const region = document.createElement('div');
+  const pick = fit === 'cover' ? 'max' : 'min';
+  region.style.cssText = 'position:absolute;overflow:hidden;' + (fit === 'fill' ? 'inset:0;'
+    : `left:50%;top:50%;transform:translate(-50%,-50%);width:${pick}(100cqw, ${100 * c.ar}cqh);height:${pick}(100cqh, ${100 / c.ar}cqw);`);
+  const picture = el.style.backgroundImage;
+  el.className = '';
+  el.style.cssText = `position:absolute;left:${-100 * (c.l || 0) / w}%;top:${-100 * (c.t || 0) / h}%;width:${100 / w}%;height:${100 / h}%;max-width:none;object-fit:fill;background-size:100% 100%;background-repeat:no-repeat;`;
+  if (picture) el.style.backgroundImage = picture;
+  region.appendChild(el);
+  host.appendChild(region);
+  box.appendChild(host);
+  return box;
+}
+window.croppedBox = croppedBox;
+
+// ── The countdown among the other layers ─────────────────────────────
+// Bottom to top an output is media, slide, timer, Bible, overlays. The countdown stays back only where that order would
+// cost the words: a verse that fills the screen is over it, a countdown with a background of its own would cover them, and
+// one that runs into them would make both unreadable. Boxes are {left, top, right, bottom} of what is drawn.
+function timerStaysBack({ words, picture, timerFull, bibleFull, timerBoxes = [], wordBoxes = [], gap = 0 }) {
+  if (!words) return false;
+  if (picture || timerFull || bibleFull || !timerBoxes.length) return true;
+  return timerBoxes.some(a => wordBoxes.some(b => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap));
+}
+window.timerStaysBack = timerStaysBack;

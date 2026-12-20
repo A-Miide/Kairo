@@ -1,23 +1,14 @@
 // ── Render properties panel ───────────────────────────────────────────────
-// Which of the tabs a layer type actually has content for. Shadow/Outline/
-// Scroll are Style's too — not a separate "Effects" tab (the owner's call:
-// they're the same kind of thing as the rest of Style, and splitting them
-// off just cost a click to reach what's still right there).
-const PROPS_TABS_BY_LAYER_TYPE = {
-  background:  ['layout', 'style', 'animate'],
-  image:       ['layout', 'style', 'animate'],
-  'image-cycle': ['layout', 'style', 'animate'],
-  motion:      ['layout', 'style', 'animate'],
-  text:        ['layout', 'style', 'animate'],
-};
+// The panel is one list of sections, as image editors have it: what the thing picked is, then Transform, then how it
+// looks. Animate is its own tab.
 // Persists across layer switches within one Edit/Theme Studio session
-// (picking a different layer doesn't jump you back to Layout every time) —
+// (picking a different layer doesn't jump you back from Animate every time) —
 // reset only when it lands on a tab the newly-selected layer doesn't have.
 // 'item' is the first tab when editing a playlist item or a countdown: the
 // whole thing being edited (#ts-props-item-pane — its theme, or its timer
 // and slides). Theme Studio has no such tab: the theme's own settings are
 // the slide's (renderSlideLayout) and its verse layer's (revealRows).
-let activePropsTab = 'layout';
+let activePropsTab = 'props';
 
 // Which layer renderProps last drew the panel for — lets it tell "a new
 // layer just got selected" apart from "the same layer's props panel is
@@ -27,7 +18,7 @@ let activePropsTab = 'layout';
 let lastPropsLayerId = null;
 
 // The panel follows what is selected, the same for every editor that uses it (a theme, a slide, a timer): a layer shows
-// its own Position, Style and Animate; nothing, or the Canvas, shows the whole thing — a theme's layout, design and size,
+// its own Properties and Animate; nothing, or the Canvas, shows the whole thing — a theme's layout, design and size,
 // or a playlist item's Look / Timer.
 function propsIsDesignSelection() {
   return !multiSelectedLayerIds.size && (!activeLayer || activeLayer === baseBgLayer());
@@ -40,6 +31,7 @@ function renderProps() {
   if (!panel || !empty) return;
   const inItem = tsMode === 'item';
   if (typeof tsContentMenu !== 'undefined') tsContentMenu.sync();
+  if (typeof tsCrop !== 'undefined') tsCrop.sync();
   const designState = propsIsDesignSelection();
   const layerHost = document.getElementById('ts-props-layer');
   if (layerHost) layerHost.textContent = '';
@@ -62,9 +54,9 @@ function renderProps() {
   };
   if (designState) {
     hideAll();
-    if (lastPropsLayerId !== null) activePropsTab = 'layout';
+    if (lastPropsLayerId !== null) activePropsTab = 'props';
     lastPropsLayerId = null;
-    if (activePropsTab === 'item') activePropsTab = 'layout';
+    if (activePropsTab === 'item') activePropsTab = 'props';
     renderSlideLayout(panel);
     const hint = (tab, text) => {
       const p = document.createElement('div');
@@ -72,17 +64,17 @@ function renderProps() {
       p.textContent = text;
       panel.appendChild(section(tab, null, p));
     };
-    hint('style', 'Select a layer to style it.');
     hint('animate', 'Select a layer to animate it.');
-    showTabs(['layout', 'style', 'animate']);
-    itemPane?.classList.toggle('ts-tab-hidden', !(inItem && activePropsTab === 'layout'));
+    layerHost?.appendChild(kindHeader('canvas', 'Canvas'));
+    showTabs(['props', 'animate']);
+    itemPane?.classList.toggle('ts-tab-hidden', !(inItem && activePropsTab === 'props'));
     panel.style.display = 'block';
     panel.querySelectorAll('[data-tab]').forEach(el => el.classList.toggle('ts-tab-hidden', el.dataset.tab !== activePropsTab));
     return;
   }
 
   // A layer is selected: the tabs belong to it, so they follow it.
-  if (activePropsTab === 'item') activePropsTab = 'layout';
+  if (activePropsTab === 'item') activePropsTab = 'props';
   itemPane?.classList.add('ts-tab-hidden');
   // Multiple layers selected (Shift/Cmd/Ctrl+click — multiSelectedLayerIds) —
   // show the Align toolbar instead of one layer's own props. Per-layer
@@ -98,10 +90,7 @@ function renderProps() {
     itemPane?.classList.add('ts-tab-hidden');
     lastPropsLayerId = null;
     const count = tsSelectedLayers().length;
-    const header = document.createElement('div');
-    header.className = 'ts-props-section-label';
-    header.textContent = `${count} layers selected`;
-    panel.appendChild(header);
+    panel.appendChild(kindHeader('several', `${count} layers`));
     // Same icon set and behavior as a single layer's own "align to canvas"
     // row (transformControls/TS_ALIGN_ICONS) — this used to be a separate
     // plain-text-chip control, which read as a different feature instead
@@ -126,7 +115,7 @@ function renderProps() {
     });
     const linkBtn = document.createElement('button');
     linkBtn.type = 'button';
-    linkBtn.className = 'ts-aspect-link ts-row-icon' + (groupLinked ? ' active' : '');
+    linkBtn.className = 'ts-aspect-link ts-row-icon ts-link-mid' + (groupLinked ? ' active' : '');
     linkBtn.title = groupLinked ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
     linkBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/></svg>';
     linkBtn.addEventListener('click', () => {
@@ -149,13 +138,8 @@ function renderProps() {
     return;
   }
 
-  // Text is what an operator almost always opens Full-scale edit/Theme
-  // Studio to actually change (a font, a color, a size) — landing on
-  // Layout for a freshly-selected text layer meant an extra click to get
-  // anywhere useful nearly every time; and a layer picked while the first
-  // tab was showing opens on its own Style. Only fires on an actual NEW
-  // selection, not every re-render of the panel for the layer already open.
-  if (activeLayer.id !== lastPropsLayerId && activeLayer.type === 'text') activePropsTab = 'style';
+  // A layer just picked opens on its own Properties.
+  if (activeLayer.id !== lastPropsLayerId && activeLayer.type === 'text') activePropsTab = 'props';
   lastPropsLayerId = activeLayer.id;
 
   empty.style.display = 'none';
@@ -177,16 +161,16 @@ function renderProps() {
     renderTextProps(panel, activeLayer);
   }
   // The layer's name and what it shows sit under the tabs, not in one of them.
-  if (layerHost) panel.querySelectorAll('[data-tab="layer"]').forEach(s => layerHost.appendChild(s));
+  if (layerHost) {
+    layerHost.appendChild(kindHeader(...layerKind(activeLayer)));
+    panel.querySelectorAll('[data-tab="layer"]').forEach(s => layerHost.appendChild(s));
+  }
   // The canvas fill itself doesn't arrive or move — everything on it can.
   const isCanvasFill = activeLayer.type === 'background' && !activeLayer.pos;
   if (!isCanvasFill) renderAnimateProps(panel, activeLayer);
 
-  let available = PROPS_TABS_BY_LAYER_TYPE[activeLayer.type] || PROPS_TABS_BY_LAYER_TYPE.text;
-  // The canvas fill is always the whole screen: nothing to place, nothing to animate.
-  if (isCanvasFill) available = available.filter(t => t !== 'animate' && t !== 'layout');
-  // …and a tab with nothing in it for this layer isn't offered.
-  available = available.filter(t => panel.querySelector(`[data-tab="${t}"]`));
+  // A tab with nothing in it for this layer isn't offered.
+  const available = ['props', 'animate'].filter(t => panel.querySelector(`[data-tab="${t}"]`));
   if (!available.includes(activePropsTab)) activePropsTab = available[0];
   showTabs(available);
   panel.style.display = 'block';
@@ -206,27 +190,58 @@ document.querySelectorAll('#ts-props-tabs .ts-tab-btn').forEach(btn => {
   });
 });
 
-// A control with its name inside the same box ("Shows  The verse or lyrics ⌄",
-// "Name  Verse"), on its own line of the grid — the way the number fields
-// carry theirs, so a labelled row lines up with every other row.
+// The top of the panel: a picture and a name for what is picked.
+const KIND_ICONS = {
+  text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  shape: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+  motion: '<path d="M3 12c3-8 6-8 9 0s6 8 9 0"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  canvas: '<path d="M6 2v16h16M2 6h16v16"/>',
+  several: '<rect x="3" y="3" width="13" height="13" rx="2"/><path d="M20 8v10a2 2 0 0 1-2 2H8"/>',
+  light: '<path d="M8 3h8l1 8H7z"/><path d="M9 11v3a3 3 0 0 0 6 0v-3M12 17v4M8 21h8"/>',
+  screen: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+};
+function kindHeader(kind, name) {
+  const h = document.createElement('div');
+  h.className = 'ts-kind';
+  h.innerHTML = fieldIcon(KIND_ICONS[kind], 16);
+  h.appendChild(Object.assign(document.createElement('span'), { textContent: name }));
+  return h;
+}
+function layerKind(layer) {
+  if (layer.type === 'background') return ['shape', 'Shape layer'];
+  if (layer.type === 'image') return ['image', layer.qr ? 'QR code' : 'Picture layer'];
+  if (layer.type === 'image-cycle') return ['image', 'Slideshow layer'];
+  if (layer.type === 'motion') return ['motion', 'Motion layer'];
+  if (isZoneType(layer.type)) return ['video', ZONE_INFO[layer.type].name];
+  if (layer.type === 'pp') return ['shape', 'Imported layer'];
+  return ['text', 'Text layer'];
+}
+
+// A named control on its own line: the name on the left, outside the box, and the box holding only the value
+// ("Shows  [The verse or lyrics ⌄]"). Every inspector draws its dropdowns and text fields with this (Theme Studio,
+// the slide editor, Screens). `bare` is for a control that is its own box or none (a switch, a slider, a swatch):
+// it sits on the right, and the name takes the rest of the line.
 function prop(label, content, { cols } = {}) {
   return fieldRow([labeledField(label, content)], { cols });
 }
-function labeledField(label, content) {
-  const f = document.createElement('label');
-  f.className = 'ts-field ts-labeled-field';
+function labeledField(label, content, { bare = false } = {}) {
+  const line = document.createElement('div');
+  line.className = 'ts-line' + (bare ? ' ts-line-bare' : '');
   const l = document.createElement('span');
-  l.className = 'ts-field-label';
+  l.className = 'ts-line-label';
   l.textContent = label;
-  f.append(l, content);
-  return f;
+  const nodes = Array.isArray(content) ? content : [content];
+  if (bare) { line.append(l, ...nodes); return line; }
+  const box = document.createElement('label');
+  box.className = 'ts-field ts-labeled-field';
+  box.append(...nodes);
+  line.append(l, box);
+  return line;
 }
 
-// `tab` groups this section under one of the props panel's tabs (see
-// PROPS_TABS / renderProps below) — every render*Props function tags each
-// section it builds so the panel can show one tab's worth at a time instead
-// of every section stacked in one long scroll, which is what "the edit
-// controls feel very cluttered" was describing.
+// `tab` is the panel tab a section sits under: 'props' or 'animate' ('layer' goes above them, under the header).
 // A section's open/closed state survives the panel being rebuilt (renderProps
 // runs on every selection), so a section the operator closed stays closed.
 const closedSections = new Set();
@@ -236,7 +251,7 @@ function section(tab, label, ...children) {
   s.dataset.tab = tab;
   const body = document.createElement('div');
   body.className = 'ts-props-section-body';
-  children.forEach(c => body.appendChild(c));
+  children.forEach(c => { if (c) body.appendChild(c); });   // `x && row`: no row when it doesn't apply
   if (label) {
     const key = `${tab}/${label}`;
     const l = document.createElement('button');
@@ -262,19 +277,6 @@ function section(tab, label, ...children) {
   return s;
 }
 
-function makeToggle(checked, onChange) {
-  const label = document.createElement('label');
-  label.className = 'ts-toggle';
-  const cb = document.createElement('input');
-  cb.type = 'checkbox';
-  cb.checked = checked;
-  cb.addEventListener('change', () => onChange(cb.checked));
-  const track = document.createElement('span');
-  track.className = 'ts-toggle-track';
-  label.appendChild(cb);
-  label.appendChild(track);
-  return label;
-}
 
 function makeColor(val, onChange) {
   const inp = document.createElement('input');
@@ -288,6 +290,59 @@ function makeColor(val, onChange) {
 // The way design tools lay out an inspector: a number is a compact box with
 // its name inside ("X 140", "Delay 0.4 s"), two or three to a line, rather
 // than a whole row — label, slider, value — for each one.
+// The settings that image editors show as a picture: the picture stands for the name, which is in the tip and read aloud.
+const FIELD_ICONS = {
+  Size: '<path d="M2 8V5h11v3M7.5 5v14M5 19h5"/><path d="M14 13v-2h8v2M18 11v8M16.5 19h3" stroke-width="1.8"/>',
+  Line: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 5v14M2 7.5 4 5l2 2.5M2 16.5 4 19l2-2.5" stroke-width="1.8"/>',
+  Letter: '<path d="M7 14 12 3l5 11M8.8 10h6.4"/><path d="M3 20h18M5.5 17.5 3 20l2.5 2.5M18.5 17.5 21 20l-2.5 2.5" stroke-width="1.8"/>',
+  Angle: '<path d="M20 19H4L16 5"/><path d="M12 19a8 8 0 0 0-2.7-6"/>',
+  Corners: '<path d="M4 20v-7a9 9 0 0 1 9-9h7"/>',
+};
+const FIELD_ICON_NAMES = { Line: 'Line spacing', Letter: 'Letter spacing' };
+const fieldIcon = (inner, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+// Four numbers around a chain, as image editors set corners: each box has a picture of its corner or edge, and with the
+// chain on, one number sets all four. Boxes are in reading order (top left, top right, bottom left, bottom right).
+// `make(name, value, title, onChange)` builds a box; `onChange(values, linked)` gets all four.
+function linkedFields({ icons, names, values, linked, make, onLink, onChange }) {
+  const grid = document.createElement('div');
+  grid.className = 'ts-linked';
+  let now = values.slice();
+  const boxes = names.map((name, i) => {
+    const f = make(name, values[i], linked ? `${name}: changes all four` : name, (v) => {
+      now = linked ? now.map(() => v) : now.map((x, k) => (k === i ? v : x));
+      if (linked) boxes.forEach((b, k) => { if (k !== i) b.querySelector('input').value = v; });
+      onChange(now.slice(), linked);
+    });
+    f.querySelector('.ts-field-label').innerHTML = fieldIcon(icons[i]);
+    grid.appendChild(f);
+    return f;
+  });
+  const chain = document.createElement('button');
+  chain.type = 'button';
+  chain.className = 'ts-aspect-link ts-row-icon' + (linked ? ' active' : '');
+  chain.title = linked ? 'All four change together. Click to set each on its own.' : 'Each on its own. Click to change all four together.';
+  chain.setAttribute('aria-pressed', String(linked));
+  chain.setAttribute('aria-label', 'Change all four together');
+  chain.innerHTML = fieldIcon('<path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/>', 13);
+  chain.addEventListener('click', () => onLink(!linked));
+  grid.appendChild(chain);
+  return grid;
+}
+const CORNER_BOXES = {
+  names: ['Top left corner', 'Top right corner', 'Bottom left corner', 'Bottom right corner'],
+  icons: ['<path d="M6 18v-5a7 7 0 0 1 7-7h5"/>', '<path d="M6 6h5a7 7 0 0 1 7 7v5"/>', '<path d="M18 18h-5a7 7 0 0 1-7-7V6"/>', '<path d="M18 6v5a7 7 0 0 1-7 7H6"/>'],
+};
+
+// numField for a panel that redraws on every save (Screens, Lights): saved when typing ends or a drag lets go, not on every step.
+function numBox(label, value, { min, max, step = 1, unit = '', title = '', onChange }) {
+  let now = value;
+  const f = numField(label, value, { min, max, step, unit, title, onChange: (v) => { now = v; } });
+  const commit = () => { if (now != null && now !== value) onChange(now); };
+  f.querySelector('input').addEventListener('change', commit);
+  f.querySelector('.ts-field-label')?.addEventListener('pointerdown', () => window.addEventListener('pointerup', () => setTimeout(commit), { once: true }));
+  return f;
+}
+
 function numField(label, value, { min = -Infinity, max = Infinity, step = 1, unit = '', title = '', placeholder = '', onChange }) {
   const wrap = document.createElement('label');
   wrap.className = 'ts-field';
@@ -295,7 +350,8 @@ function numField(label, value, { min = -Infinity, max = Infinity, step = 1, uni
   if (label) {
     const l = document.createElement('span');
     l.className = 'ts-field-label';
-    l.textContent = label;
+    if (FIELD_ICONS[label]) { l.innerHTML = fieldIcon(FIELD_ICONS[label]); if (!title) title = wrap.title = FIELD_ICON_NAMES[label] || label; }
+    else l.textContent = label;
     wrap.appendChild(l);
   }
   const inp = document.createElement('input');
@@ -310,12 +366,30 @@ function numField(label, value, { min = -Infinity, max = Infinity, step = 1, uni
     if (inp.value === '') onChange(null);
     else if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)));
   });
-  wrap.appendChild(inp);
+  // Once left, the box shows the number that was kept: 640 typed past a 300 limit reads 300.
+  inp.addEventListener('blur', () => {
+    const v = parseFloat(inp.value);
+    if (Number.isFinite(v)) inp.value = Math.max(min, Math.min(max, v));
+  });
+  // Shift with the up and down arrows goes ten steps at a time.
+  inp.addEventListener('keydown', (e) => {
+    if (!e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const by = (Number(step) || 1) * (e.key === 'ArrowUp' ? 10 : -10), decimals = (String(step).split('.')[1] || '').length;
+    inp.value = Math.max(min, Math.min(max, (parseFloat(inp.value) || 0) + by)).toFixed(decimals);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // The name stands outside, to the left; the box holds the number and its unit.
+  const box = document.createElement('span');
+  box.className = 'ts-field-box';
+  box.appendChild(inp);
+  wrap.appendChild(box);
   if (unit) {
     const u = document.createElement('span');
     u.className = 'ts-field-unit';
     u.textContent = unit;
-    wrap.appendChild(u);
+    box.appendChild(u);
   }
   const nameEl = wrap.querySelector('.ts-field-label');
   if (nameEl) scrubbable(nameEl, inp, { min, max, step });
@@ -364,15 +438,15 @@ function scrubbable(nameEl, inp, { min = -Infinity, max = Infinity, step = 1 }) 
   // after a drag.
   nameEl.addEventListener('click', (e) => { if (justScrubbed) { e.preventDefault(); justScrubbed = false; } });
 }
-// Controls side by side on one line of the inspector's grid, sharing it
-// equally (`cols` keeps a lone field to its share of a wider line); a control
-// marked .ts-row-icon (the W/H link, Play, Italic) takes the row's icon column
-// on the right, so every field lines up with the ones above and below.
+// Controls side by side on one line, sharing it equally (`cols` keeps a lone field to its share of a wider line). The
+// W/H chain (.ts-link-mid) sits between its two; another small button (.ts-row-icon: Reset, Remove) at the line's end.
 function fieldRow(children, { cols } = {}) {
   const r = document.createElement('div');
   r.className = 'ts-field-row';
   const kids = children.filter(Boolean);
   r.style.setProperty('--cols', cols || Math.max(1, kids.filter(c => !c.classList.contains('ts-row-icon')).length));
+  if (r.style.getPropertyValue('--cols') === '2') r.classList.add('is-pair');
+  if (kids.some(c => c.classList.contains('ts-row-icon') && !c.classList.contains('ts-link-mid'))) r.classList.add('has-end');
   kids.forEach(c => r.appendChild(c));
   return r;
 }
@@ -384,23 +458,6 @@ function fieldBtn(text, onClick, title = '') {
   b.textContent = text;
   if (title) b.title = title;
   b.addEventListener('click', onClick);
-  return b;
-}
-// A small on/off button (Italic), pressed when on.
-function iconToggle(text, on, title, onChange, { italic = false } = {}) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'ts-icon-toggle' + (on ? ' active' : '');
-  b.textContent = text;
-  if (italic) b.style.fontStyle = 'italic';
-  b.title = title;
-  b.setAttribute('aria-pressed', String(!!on));
-  b.addEventListener('click', () => {
-    const now = !b.classList.contains('active');
-    b.classList.toggle('active', now);
-    b.setAttribute('aria-pressed', String(now));
-    onChange(now);
-  });
   return b;
 }
 // A colour with its name, field-sized ("Overtime ■").
@@ -431,13 +488,14 @@ function followVerseToggle(layer) {
 }
 
 function toggleField(label, on, onChange, title = '') {
-  const wrap = document.createElement('div');
-  wrap.className = 'ts-field ts-toggle-field';
+  const wrap = document.createElement('label');
+  wrap.className = 'ts-tick';
   if (title) wrap.title = title;
-  const l = document.createElement('span');
-  l.className = 'ts-field-label';
-  l.textContent = label;
-  wrap.append(l, makeToggle(on, onChange));
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = !!on;
+  cb.addEventListener('change', () => onChange(cb.checked));
+  wrap.append(cb, Object.assign(document.createElement('span'), { textContent: label }));
   return wrap;
 }
 // A colour as design tools show one: its swatch and hex code in one field.
@@ -513,10 +571,12 @@ function makeAlignBtns(current, onChange) {
   return wrap;
 }
 
-function makeWeightSelect(current, onChange) {
+function makeWeightSelect(current, onChange, family) {
   const sel = document.createElement('select');
   sel.className = 'ts-select';
-  FONT_WEIGHTS.forEach(w => {
+  const [lo, hi] = FONT_WEIGHT_RANGES[family] || [100, 900];
+  // The one already set stays listed, so opening a theme never changes it.
+  FONT_WEIGHTS.filter(w => (w.value >= lo && w.value <= hi) || w.value === Number(current)).forEach(w => {
     const opt = document.createElement('option');
     opt.value = w.value;
     opt.textContent = w.label;
@@ -759,6 +819,7 @@ function makeGroupedSelect(groups, current, onChange) {
 // only then says so), so even a single click has a real "before".
 function createHistory({ capture, restore, flush, settle, delay = 500, max = 50 }) {
   let undo = [], redo = [], pending = null, timer = null, baseline = null;
+  const same = (s) => JSON.stringify(s?.data ?? s);
   const h = {
     // Pending edits are settled first: switching away must never drop them.
     reset() {
@@ -778,6 +839,8 @@ function createHistory({ capture, restore, flush, settle, delay = 500, max = 50 
       clearTimeout(timer); timer = null;
       const wasPending = !!pending;
       if (flush && pending) flush();
+      // A click that changed nothing is not a step to undo.
+      if (pending && same(pending) === same(capture())) pending = null;
       if (pending) {
         undo.push(pending);
         if (undo.length > max) undo.shift();
@@ -786,12 +849,25 @@ function createHistory({ capture, restore, flush, settle, delay = 500, max = 50 
       baseline = capture();
       if (settle && wasPending) settle();
     },
+    // A change made outside the canvas (a slide's words, a slide added or removed): what was there before it is kept.
+    changed() {
+      if (pending) { h.settle(); return; }
+      const now = capture();
+      if (baseline && same(baseline) !== same(now)) {
+        undo.push(baseline);
+        if (undo.length > max) undo.shift();
+        redo = [];
+      }
+      baseline = now;
+    },
+    // Another slide is shown and nothing changed: an undo from here returns to it.
+    rebase() { if (!pending) baseline = capture(); },
     undo() {
       clearTimeout(timer); timer = null;
       if (flush && pending) flush();
       let prev;
-      if (pending) { prev = pending; pending = null; }
-      else { if (!undo.length) return false; prev = undo.pop(); }
+      if (pending && same(pending) !== same(capture())) { prev = pending; pending = null; }
+      else { pending = null; if (!undo.length) return false; prev = undo.pop(); }
       redo.push(capture());
       restore(prev);
       baseline = capture();
@@ -821,7 +897,7 @@ const themeHistory = createHistory({
     // Live-update the output: if the theme being edited is what's on screen right now (a
     // playlist item's own theme, or the live timer), re-push it so the operator doesn't have to
     // hit Send again. saveLooks() already re-broadcasts look-update for the output-default case.
-    try { window.KairoService?.resendLiveForThemeEdit?.(themeEditedId); } catch (err) { kairoLogFailure('theme-resend-failed')(err); }
+    if (!themeHeldBack()) resendLiveTheme(themeEditedId);
   },
 });
 function scheduleThemeAutosave() {

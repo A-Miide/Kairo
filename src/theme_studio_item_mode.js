@@ -18,7 +18,7 @@ function refreshItemSlideThumb() {
     const { item, slideIndex } = tsItemCtx;
     const s = window.KairoService.slidesFor(item)[slideIndex];
     if (!thumb || !s || s.image) return;
-    window.KairoService.paintLookLayers(thumb, activeLook, {}, { verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
+    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
     const label = document.createElement('span');
     label.className = 'ts-item-slide-label';
     label.textContent = String(slideIndex + 1) + '.';
@@ -116,12 +116,13 @@ function renderItemSlidesList() {
     });
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      settleItemEdits();
       const sections = [];
       const editGroup = [];
       if (isTimerScene) {
         editGroup.push({ label: 'Duplicate', onClick: () => duplicateTimerScene(item, s.sceneIndex) });
       } else if (window.KairoService.canDuplicateSlide(item, s)) {
-        editGroup.push({ label: 'Duplicate', onClick: () => window.KairoService.duplicateSlide(item, i) });
+        editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => window.KairoService.duplicateSlide(item, i) });
       }
       const selection = window.KairoService.selectedSlideIndices.size
         ? window.KairoService.selectedSlideIndices : new Set([i]);
@@ -164,38 +165,33 @@ function renderItemSlidesList() {
     el.appendChild(row);
   });
 
-  el.querySelectorAll('.ts-item-slide-thumb').forEach(thumb => {
+  // Each thumbnail's number goes on after its paint, which clears the thumbnail. A slide whose words run past a
+  // text box is tagged (service.js markClipped).
+  const paintThumb = (thumb) => {
     const pending = thumb.__pendingPaint;
-    if (!pending) return;
-    const { s, i } = pending;
-    // A scene slide has no shared base theme to diff against — its own
-    // layers are the whole thing, same as a real theme's are (see
-    // buildSyntheticLook's own scenes branch for why editing works the
-    // same way). Every other item type keeps the base-theme + per-slide-
-    // override painting it always had. `s.layers` (a 'slides' item's own
-    // scene slide — see slidesFor's 'slides' case — carries its layers
-    // directly, no separate item.scenes array to index into the way Timer
-    // needs) is checked first; Timer's own item.scenes lookup is the
-    // fallback for its differently-shaped isScene slides.
-    const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
-    const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
-    window.KairoService.paintLookLayers(thumb, look, style, {
-      verseText: s.text, referenceText: s.reference || '', translatedText: '',
-    }, { hideReference: true });
-  });
-
-  // Added last, after paintLookLayers' host.innerHTML = '' pass above — doing
-  // this any earlier would just get wiped out along with everything else it
-  // clears on text slides (image slides don't hit that path, but running
-  // this uniformly afterward for every thumb is simpler than branching).
-  el.querySelectorAll('.ts-item-slide-thumb').forEach((thumb, i) => {
+    if (pending) {
+      const { s, i } = pending;
+      // A scene slide has no shared base theme to diff against — its own
+      // layers are the whole thing, same as a real theme's are (see
+      // buildSyntheticLook's own scenes branch for why editing works the
+      // same way). Every other item type keeps the base-theme + per-slide-
+      // override painting it always had. `s.layers` (a 'slides' item's own
+      // scene slide — see slidesFor's 'slides' case — carries its layers
+      // directly, no separate item.scenes array to index into the way Timer
+      // needs) is checked first; Timer's own item.scenes lookup is the
+      // fallback for its differently-shaped isScene slides.
+      const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
+      const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
+      window.KairoService.paintLookLayers(thumb, look, style, {
+        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '',
+      }, { hideReference: true });
+    }
     const label = document.createElement('span');
     label.className = 'ts-item-slide-label';
-    label.textContent = String(i + 1) + '.';
+    label.textContent = String(thumb.__number) + '.';
     thumb.appendChild(label);
-  });
-  // A slide whose words run past a text box is tagged (service.js markClipped).
-  el.querySelectorAll('.ts-item-slide-thumb').forEach(t => window.KairoService.markClipped(t));
+    window.KairoService.markClipped(thumb);
+  };
 
   // The slide shown is in view: a sermon deck's contents list (and Next) pick a slide the list may
   // have scrolled past (owner, 15 Nov 2026). Only the list scrolls, only as far as needed, and only
@@ -213,12 +209,30 @@ function renderItemSlidesList() {
     }
   }
 
+  // Painted once the list is where it will stay.
+  let list = el;
+  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+  const thumbs = [...el.querySelectorAll('.ts-item-slide-thumb')];
+  thumbs.forEach((thumb, i) => { thumb.__number = i + 1; });
+  window.KairoService.paintNearView(list, thumbs, paintThumb);
+
   // "+ Add Slide" — a Timer segment's own affordance for building a
   // storyboard, right where the slides it creates will actually show up.
   // Available on every timer item, not just ones already using scenes:
   // the first click converts today's single placeholder slide into
   // scene 0 (carrying over whatever theme/background it already had, so
   // nothing already configured is lost) and adds a fresh scene 1 after it.
+  if (item.type === 'slides' || item.type === 'song') {
+    const addBtn = document.createElement('button');
+    addBtn.className = 'ts-item-add-slide-btn';
+    addBtn.textContent = '+ Add Slide';
+    addBtn.addEventListener('click', () => {
+      window.KairoService.clearSlideSelection();
+      window.KairoService.addSlide(item);
+      selectItemSlide(window.KairoService.slidesFor(item).length - 1);
+    });
+    el.appendChild(addBtn);
+  }
   if (item.type === 'timer') {
     const addBtn = document.createElement('button');
     addBtn.className = 'ts-item-add-slide-btn';
@@ -378,9 +392,10 @@ function selectItemSlide(index) {
   if (!tsItemCtx) return;
   tsCommitActiveEdit(null);
   settleItemEdits();   // the slide being left keeps its last edit
+  recordItemChange();  // and a slide just removed or added can be undone
   hideApplyToAll();
   tsItemCtx.slideIndex = index;
-  resetItemHistory();
+  rebaseItemHistory();
   activeLayer = null; multiSelectedLayerIds.clear();
   activeLook = buildSyntheticLook(tsItemCtx.item, index);
   renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();
@@ -424,6 +439,8 @@ function closeItemStyleEditor() {
   document.querySelector('.main-layout')?.classList.remove('hidden-el');
   try { toggleItemModeChrome(false); } catch (err) { console.warn('[Theme Studio] closing the slide editor:', err); }
   settleItemEdits();
+  // A slide that is up still has changes the screens have not got: ask once. Not now keeps the edits in the slide.
+  window.KairoLiveEdit.askToSave(document.querySelector('.tb-group .tb-studio-btn.active') || looksBtn, 'slide');
   tsMode = 'theme';
   tsItemCtx = null;
   activeLook = looks[0];
@@ -442,6 +459,7 @@ function refreshItemStyleEditorSlides(itemId) {
   if (tsMode !== 'item' || !tsItemCtx || tsItemCtx.item.id !== itemId) return;
   const slides = window.KairoService.slidesFor(tsItemCtx.item);
   tsItemCtx.slideIndex = Math.max(0, Math.min(tsItemCtx.slideIndex, slides.length - 1));
+  recordItemChange();
   activeLayer = null; multiSelectedLayerIds.clear();
   activeLook = buildSyntheticLook(tsItemCtx.item, tsItemCtx.slideIndex);
   renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();
@@ -501,7 +519,8 @@ document.addEventListener('keydown', (e) => {
     renderPreview();
     return;
   }
-  if (tsMode === 'item') closeItemStyleEditor(); else closeThemeStudio();
+  const item = tsMode === 'item', leave = item ? closeItemStyleEditor : closeThemeStudio;
+  if (!askBeforeLeaving(item ? document.getElementById('ts-item-back-btn') : looksBtn, leave)) leave();
 });
 
 // Select-all/copy/paste for layers — the same gesture as copying files or
@@ -540,12 +559,69 @@ function pasteLayers() {
   activeLook.layers.push(...pasted);
   const reveal = layerClipboardReveal && pasted.some(l => l.binding === 'verse') ? layerClipboardReveal : null;
   if (reveal) Object.assign(activeLook, deepClone(reveal));
-  multiSelectedLayerIds = new Set(pasted.map(l => l.id));
+  multiSelectedLayerIds = new Set(pasted.length > 1 ? pasted.map(l => l.id) : []);
   activeLayer = pasted[pasted.length - 1];
-  saveLooks();
+  if (tsMode === 'item') tsSave(); else saveLooks();
   renderLayersList(); renderPreview(); renderProps(); renderThemeCanvasSizeSelect();
   toast(`Pasted ${pasted.length} layer${pasted.length === 1 ? '' : 's'}${reveal ? `, with the ${revealName(reveal)} reveal` : ''}`, 'success');
 }
+// The slide editor has two lists the same keys could mean: the slides on the left and the layers. They go to
+// whichever was clicked last.
+let tsSlideListClicked = false;
+document.addEventListener('mousedown', (e) => {
+  if (e.target.closest?.('.svc-popover')) return;
+  tsSlideListClicked = tsMode === 'item' && !!e.target.closest?.('#looks-list');
+}, true);
+function tsSlidesFocused() { return tsMode === 'item' && !!tsItemCtx && tsSlideListClicked; }
+
+// With the slide list in focus: Delete, ⌘A, ⌘C, ⌘V, ⌘D and the up and down arrows act on slides.
+document.addEventListener('keydown', (e) => {
+  if (looksModal?.classList.contains('hidden') || !tsSlidesFocused()) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  const S = window.KairoService;
+  const { item, slideIndex } = tsItemCtx;
+  const slides = S.slidesFor(item);
+  const scenes = item.type === 'timer' && item.scenes?.length;
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  const picked = () => (S.selectedSlideIndices.size ? [...S.selectedSlideIndices] : [slideIndex]);
+  if (mod && (key === 'v' || key === 'd') || e.key === 'Delete' || e.key === 'Backspace') settleItemEdits();   // so Undo steps over this on its own
+
+  if (!mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    const next = slideIndex + (e.key === 'ArrowUp' ? -1 : 1);
+    if (next >= 0 && next < slides.length) { S.clearSlideSelection(); selectItemSlide(next); }
+  } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) {
+    e.preventDefault();
+    const indices = picked();
+    if (slides.length <= 1) { toast('This is the only slide.', 'error'); return; }
+    const row = document.getElementById('looks-list').children[indices[0]];
+    S.confirmDeletePopover(row, indices.length === 1 ? 'Remove this slide?' : `Remove ${indices.length} slides?`, () => {
+      if (scenes) {
+        [...indices].sort((a, b) => b - a).forEach(i => { if (item.scenes.length > 1) item.scenes.splice(i, 1); });
+        S.clearSlideSelection();
+        S.saveTimerScenes(item);
+      } else S.bulkDeleteSlides(item, new Set(indices));
+      selectItemSlide(Math.min(slideIndex, S.slidesFor(item).length - 1));
+    });
+  } else if (mod && key === 'a') {
+    e.preventDefault();
+    slides.forEach((_, i) => { if (!S.isSlideSelected(i)) S.handleSlideRowClick(i, { metaKey: true }, () => {}); });
+    renderItemSlidesList();
+  } else if (mod && key === 'c') {
+    e.preventDefault();
+    if (!scenes) S.copySlides(item, new Set(picked()));
+  } else if (mod && key === 'v') {
+    e.preventDefault();
+    if (S.slideClipboard && item.type === 'slides') S.pasteSlides(item, slideIndex);
+  } else if (mod && key === 'd') {
+    e.preventDefault();
+    if (scenes) duplicateTimerScene(item, slides[slideIndex].sceneIndex);
+    else S.duplicateSlide(item, slideIndex);
+  }
+});
+
 function copyStyle(layer) {
   if (!layer || layer === baseBgLayer()) return;
   styleClipboard = {
@@ -560,12 +636,12 @@ function pasteStyle(layer) {
   Object.assign(layer, deepClone(styleClipboard.style));
   const reveal = styleClipboard.reveal && layer.binding === 'verse' ? styleClipboard.reveal : null;
   if (reveal) Object.assign(activeLook, deepClone(reveal));
-  saveLooks();
+  if (tsMode === 'item') tsSave(); else saveLooks();
   renderLayersList(); renderPreview(); renderProps();
   toast(`Pasted style${reveal ? `, with the ${revealName(reveal)} reveal` : ''}`, 'success');
 }
 document.addEventListener('keydown', (e) => {
-  if (looksModal?.classList.contains('hidden') || !activeLook || tsMode === 'item') return;
+  if (looksModal?.classList.contains('hidden') || !activeLook || tsSlidesFocused()) return;
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (!(e.metaKey || e.ctrlKey)) return;
@@ -612,12 +688,12 @@ document.addEventListener('keydown', (e) => {
 // Delete/Backspace for the selected layer(s) — same gesture as removing a
 // file in Finder or a shape in a design tool. Not folded into the Cmd/Ctrl block
 // above since this needs no modifier key, and (unlike select-all/copy/paste)
-// works in item mode too — deleteLayer already only allows that for a
-// slide's own custom layers, never a theme layer, so no separate item-mode
-// exclusion is needed here.
+// works in item mode too — deleteLayer removes a slide's own layers and
+// only hides a theme layer on that slide, so no separate item-mode branch
+// is needed here.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-  if (looksModal?.classList.contains('hidden') || !activeLook) return;
+  if (looksModal?.classList.contains('hidden') || !activeLook || tsSlidesFocused()) return;
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (multiSelectedLayerIds.size) {
@@ -640,7 +716,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   const arrowDelta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (!arrowDelta) return;
-  if (looksModal?.classList.contains('hidden') || !activeLook) return;
+  if (looksModal?.classList.contains('hidden') || !activeLook || tsSlidesFocused()) return;
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const layers = tsSelectedLayers();

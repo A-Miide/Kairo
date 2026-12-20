@@ -39,10 +39,9 @@
   }
   function close() { modal.classList.add('hidden'); }
 
-  function setDestination(d) {
-    destination = d === 'library' ? 'library' : 'playlist';
-    modal.querySelectorAll('.imp-dest-btn').forEach(b => b.classList.toggle('active', b.dataset.dest === destination));
-  }
+  // Where content goes is set by where the window was opened: the Songs tab's Add song (the Song Library) or a
+  // playlist's Add content. The add step then asks which playlist, once.
+  function setDestination(d) { destination = d === 'library' ? 'library' : 'playlist'; }
 
   function importTheme(file) {
     if (typeof looksModal !== 'undefined' && looksModal?.classList.contains('hidden') && typeof openThemeStudio === 'function') openThemeStudio();
@@ -56,29 +55,30 @@
 
   // Several files picked or dropped at once: an EasyWorship library's two go in together
   // (Songs.db / Songs.DB first, the other as its companion); anything else, the first.
-  function routeAll(files, kind) {
+  // `to`: { destination, playlistId } for a file dropped on a playlist; otherwise this window's own.
+  function routeAll(files, kind, to = {}) {
     const list = [...(files || [])];
     if (!list.length) return;
     const ew = list.filter(f => KINDS.easyworship.includes(extOf(f.name)));
     if (ew.length > 1 && ew.length === list.length) {
       const main = ew.find(f => /^songs\.db$/i.test(f.name)) || ew[0];
       close();
-      window.KairoService?.quickImportFile?.(main, destination, ew.filter(f => f !== main));
+      window.KairoService?.quickImportFile?.(main, to.destination || destination, ew.filter(f => f !== main), to);
       return;
     }
-    route(list[0], kind);
+    route(list[0], kind, to);
   }
 
   // `kind` is the row the operator picked; a .json is only a theme when it
   // came from the Theme row (plain-text .json content imports as slides).
-  function route(file, kind) {
+  function route(file, kind, to = {}) {
     const ext = extOf(file.name);
     const isTheme = THEME_EXTS.includes(ext) || (ext === 'json' && kind === 'theme');
     if (isTheme) { close(); importTheme(file); return; }
-    if (ext === 'kairo') { close(); window.KairoService?.importKairoDeck?.(file); return; }
+    if (ext === 'kairo') { close(); window.KairoService?.importKairoDeck?.(file, playlists.find(p => p.id === to.playlistId) || service); return; }
     if (CONTENT_EXTS.includes(ext) || ext === 'json') {
       close();
-      window.KairoService?.quickImportFile?.(file, destination);
+      window.KairoService?.quickImportFile?.(file, to.destination || destination, [], to);
       return;
     }
     setStatus(ext === 'pdf'
@@ -106,7 +106,6 @@
     if (kind === 'received') { close(); window.KairoReceived?.open?.(); return; }
     choose(kind);
   }));
-  modal.querySelectorAll('.imp-dest-btn').forEach(b => b.addEventListener('click', () => setDestination(b.dataset.dest)));
 
   const drop = document.getElementById('imp-drop');
   drop?.addEventListener('click', (e) => { e.preventDefault(); choose(null); });
@@ -128,5 +127,14 @@
   modal.querySelector('.modal-overlay')?.addEventListener('click', close);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
 
-  window.KairoImport = { open, close, importTheme };
+  // Files dropped on a playlist: content and Kairo decks go into it, themes to Theme Studio. Answers whether any
+  // could be imported, so other drop targets can take the rest (pictures, videos).
+  function importFiles(files, to = {}) {
+    const known = [...(files || [])].filter(f => [...CONTENT_EXTS, ...THEME_EXTS].includes(extOf(f.name)));
+    if (!known.length) return false;
+    routeAll(known, null, { destination: 'playlist', ...to });
+    return true;
+  }
+
+  window.KairoImport = { open, close, importTheme, importFiles };
 })();

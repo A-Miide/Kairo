@@ -424,7 +424,7 @@ pub(crate) mod test_util {
             songs: crate::library::Songs::open(dir),
             segments: crate::library::Segments::open(dir, triggers.clone()),
             triggers,
-            media: crate::media::Media::open(dir, hub.clone()),
+            media: crate::media::Media::open(dir, &cfg.ui_dir, hub.clone()),
             overlays: crate::overlays::Overlays::open(dir),
             video: crate::video::Video::open(dir, &cfg.ui_dir),
             obs: crate::obs::Obs::new(),

@@ -16,6 +16,8 @@
 //  - Everyone hears of it: 'kairo:settings' fires on window right away (detail.reason is
 //    'saved', 'loaded' or 'rollback'; detail.keys the settings concerned), so a button that
 //    depends on a setting repaints from the event instead of a timer.
+//  - The outcome is announced too: 'kairo:settings-result' ({ ok, keys }) when the server has answered,
+//    which is what Settings' "Saved" beside a changed setting waits for (settings_saved.js).
 //
 // Loaded after client_common.js, before everything else. SERVER and `settings` are app.js's;
 // they are only used when a call is made, after app.js has run.
@@ -26,6 +28,10 @@ const SETTINGS_SAVE_TIMEOUT_MS = 15000;
 
 function notifySettings(reason, keys) {
   try { window.dispatchEvent(new CustomEvent('kairo:settings', { detail: { reason, keys: keys || [] } })); } catch {}
+}
+
+function notifySettingsResult(ok, keys) {
+  try { window.dispatchEvent(new CustomEvent('kairo:settings-result', { detail: { ok, keys: keys || [] } })); } catch {}
 }
 
 // fn(detail) on every settings change; returns the function that stops listening.
@@ -51,12 +57,13 @@ function saveSettingsPatch(patch, opts) {
         body: JSON.stringify(patch),
         signal: ctl.signal,
       });
-      if (r.ok) return true;
+      if (r.ok) { notifySettingsResult(true, Object.keys(patch || {})); return true; }
       failure = { status: r.status };
     } catch (err) {
       console.warn('[Settings] save failed:', err.message);
       failure = err;
     } finally { clearTimeout(timer); }
+    notifySettingsResult(false, Object.keys(patch || {}));
     if (o.rollback && typeof settings === 'object' && settings) {
       Object.assign(settings, o.rollback);
       notifySettings('rollback', Object.keys(o.rollback));

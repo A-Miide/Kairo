@@ -1,4 +1,4 @@
-//! Links for OBS's Browser Source (Settings → Outputs → Copy link for OBS). Each output can have a
+//! Links for OBS's Browser Source (Room → Screens → Copy link for OBS). Each output can have a
 //! view key, kept in `output-links.json` so a link pasted into OBS keeps working after a restart
 //! (the page token is new every launch). A view key reads one output's page and nothing else: the
 //! live socket (read-only, display messages only) and the pictures and media it shows. What a key

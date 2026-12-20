@@ -17,6 +17,12 @@
 const TS_TOOLS = { move: { key: 'v' }, type: { key: 't' }, shape: { key: 'u' } };
 let tsTool = 'move';
 const tsTypeDefaults = { family: 'Manrope', size: 72, weight: 600, italic: false, lineHeight: 1.2, letterSpacing: 0, transform: 'none', color: '#ffffff', align: 'left' };
+// New text takes the colour and typeface of the design's own words: fixed white was invisible on a light one.
+function tsNewType() {
+  const words = (activeLook?.layers || []).filter(l => l.type === 'text' && l.font);
+  const like = words.find(l => l.binding === 'verse') || words[0];
+  return { ...tsTypeDefaults, color: like?.color || tsTypeDefaults.color, family: like?.font.family || tsTypeDefaults.family };
+}
 const tsShapeDefaults = { shape: 'rect', color: '#ed1c24', radius: 0 };
 
 // showShapes: chosen by hand (a click, or U) — the Shape tool then opens its
@@ -139,7 +145,7 @@ function tsDrawBox(a, b, square, fromCentre) {
 const TS_TEXT_PLACEHOLDER = 'Type here';
 let tsFreshTextId = null;   // the text box just made, until its first typing ends
 function addTextBox(box, clicked) {
-  const d = tsTypeDefaults;
+  const d = tsNewType();
   const layer = {
     id: 'layer-' + Date.now(), type: 'text', name: 'Text', visible: true, binding: 'custom', customText: TS_TEXT_PLACEHOLDER,
     font: { family: d.family, size: d.size, weight: d.weight, italic: d.italic, lineHeight: d.lineHeight, letterSpacing: d.letterSpacing, transform: d.transform },
@@ -152,6 +158,7 @@ function addTextBox(box, clicked) {
   };
   activeLook.layers.push(layer);
   activeLayer = layer; multiSelectedLayerIds.clear();
+  selectTool('move');
   up(); renderProps();
   // Straight into typing, the placeholder selected so the first key replaces it.
   const div = tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
@@ -170,8 +177,23 @@ function addShape(box) {
   };
   activeLook.layers.push(layer);
   activeLayer = layer; multiSelectedLayerIds.clear();
+  // Back to Move, so what was just drawn can be dragged.
+  selectTool('move');
   up(); renderProps();
 }
+// A right-click on the canvas gives the same menu as the layer's row in the list.
+document.querySelector('.ts-preview-wrap')?.addEventListener('contextmenu', (e) => {
+  if (!activeLook || tsActiveEdit || e.target.closest?.('.ts-rulers')) return;
+  const id = e.target.closest?.('[data-layer-id]')?.dataset.layerId;
+  const layer = activeLook.layers.find(l => l.id === id) || baseBgLayer();
+  if (!layer) return;
+  e.preventDefault();
+  if (layer !== baseBgLayer() && !multiSelectedLayerIds.has(layer.id)) {
+    activeLayer = layer; multiSelectedLayerIds.clear();
+    renderLayersList(); renderProps(); renderPreview();
+  }
+  tsOpenLayerMenu(layer, e.clientX, e.clientY);
+});
 document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) => {
   if (tsTool === 'move' || e.button !== 0 || !activeLook) return;
   const stage = tsStageEl();

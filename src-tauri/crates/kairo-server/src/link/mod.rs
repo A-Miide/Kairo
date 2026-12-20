@@ -40,6 +40,7 @@ use crate::Shared;
 pub(crate) use api::router;
 pub use live::LightsRoute;
 pub use store::Role;
+pub(crate) use sync::send_looks;
 use store::{Data, Store};
 
 /// How many lines of the recent-actions log are kept.
@@ -56,6 +57,8 @@ pub(crate) struct LogEntry {
 pub(crate) struct Conn {
     pub tx: mpsc::Sender<(String, Value)>,
     pub gen: u64,
+    /// It runs a Kairo from before cues were answered (4.9.1 and older): nothing is waited for.
+    pub old: bool,
 }
 
 pub(crate) struct Listen {
@@ -103,8 +106,20 @@ pub(crate) struct Inner {
     pub hub: std::sync::OnceLock<Arc<crate::hub::Hub>>,
     /// On a worker: the last state reported for each area it runs.
     pub sent_state: Mutex<HashMap<String, String>>,
-    /// On a director: what the PC running each live area reports.
+    /// On a director: what the PC running each live area reports. Kept while that PC is away: its lights hold it.
     pub area_state: Mutex<HashMap<String, Value>>,
+    /// On a director: the newest cue of each kind sent to the PC that runs the lights, until it is answered (live.rs).
+    pub cues: Mutex<std::collections::BTreeMap<&'static str, live::Cue>>,
+    /// Numbers the cues. Starts from the clock, so a restarted director never repeats one.
+    pub cue_n: AtomicU64,
+    /// On a director: a PC that has just connected and hasn't reported what is up yet.
+    pub returned: Mutex<HashSet<String>>,
+    /// On a worker: the cues already taken, so one sent twice runs once.
+    pub taken: Mutex<VecDeque<u64>>,
+    /// On a worker: the director's looks that couldn't come in (id to the frame and why).
+    pub refused: Mutex<std::collections::BTreeMap<String, (Value, String)>>,
+    /// On a worker: how the director's clock compares with this one, on the current connection.
+    pub clock: Mutex<live::Clock>,
 }
 
 #[derive(Clone)]
@@ -144,6 +159,12 @@ impl Link {
                 hub: Default::default(),
                 sent_state: Default::default(),
                 area_state: Default::default(),
+                cues: Default::default(),
+                cue_n: AtomicU64::new(crate::util::epoch_ms() * 1000),
+                returned: Default::default(),
+                taken: Default::default(),
+                refused: Default::default(),
+                clock: Default::default(),
             }),
         }
     }
@@ -209,6 +230,11 @@ impl Link {
         lock(&self.inner.conns).contains_key(peer)
     }
 
+    /// Whether a connected PC has a Kairo from 4.9.1 or older.
+    pub(crate) fn old_kairo(&self, peer: &str) -> bool {
+        lock(&self.inner.conns).get(peer).is_some_and(|c| c.old)
+    }
+
     /// Queues a frame for a connected peer. False when it isn't connected or can't keep up (it re-syncs on reconnect).
     pub(crate) fn send(&self, peer: &str, t: &str, d: Value) -> bool {
         lock(&self.inner.conns).get(peer).is_some_and(|c| c.tx.try_send((t.to_string(), d)).is_ok())
@@ -268,6 +294,7 @@ impl Link {
             s.owners.retain(|_, p| p != id);
             if s.role == Role::Worker && s.peers.is_empty() {
                 s.role = Role::Standalone;
+                s.runs.clear();
             }
             s.save(&self.inner.dir);
             gone.name
@@ -337,6 +364,11 @@ impl Link {
         lock(&self.inner.sent_copy).retain(|k, _| !k.starts_with(&prefix));
     }
 
+    pub(crate) fn forget_looks(&self, peer: &str) {
+        let prefix = format!("{peer}|lights/");
+        lock(&self.inner.sent_copy).retain(|k, _| !k.starts_with(&prefix));
+    }
+
     pub(crate) fn set_status_switch(&self, peer: &str, on: bool) -> Result<(), &'static str> {
         {
             let mut s = lock(&self.inner.store);
@@ -351,15 +383,28 @@ impl Link {
 
     /// Tells a connected worker what the director accepts from it.
     pub(crate) fn send_policy(&self, peer: &str) {
-        let d = {
+        self.send_policy_with(peer, None);
+    }
+
+    /// The same, with what is on the lights when they are being handed over (live.rs `hand`).
+    pub(crate) fn send_policy_with(&self, peer: &str, start: Option<Value>) {
+        let old = self.old_kairo(peer);
+        let mut d = {
             let s = lock(&self.inner.store);
             if s.role != Role::Director {
                 return;
             }
             let Some(p) = s.peer(peer) else { return };
             let runs: Vec<&String> = s.owners.iter().filter(|(_, id)| *id == peer).map(|(a, _)| a).collect();
-            serde_json::json!({ "areas": p.areas, "status": p.status, "share": p.share, "runs": runs })
+            let mut share = p.share.clone();
+            if s.gave_lights(peer) && !old {
+                share.insert("lights".into(), true);
+            }
+            serde_json::json!({ "areas": p.areas, "status": p.status || s.gave_lights(peer), "share": share, "runs": runs })
         };
+        if let Some(s) = start {
+            d["start"] = s;
+        }
         self.send(peer, "policy", d);
     }
 
@@ -389,13 +434,18 @@ fn normalize(s: &mut Store) -> bool {
         Role::Worker => s.peers.len() == 1 && s.peers[0].role == Role::Director,
     };
     if ok {
+        let ran = s.runs.len();
+        if s.role != Role::Worker {
+            s.runs.clear();
+        }
         // A live area can only be given to one of this director's workers.
         let before = s.owners.len();
         let keep: Vec<String> = if s.role == Role::Director { s.peers.iter().map(|p| p.id.clone()).collect() } else { Vec::new() };
         s.owners.retain(|area, p| keep.contains(p) && live::LIVE_AREAS.iter().any(|(id, _)| *id == area));
-        return s.owners.len() != before;
+        return s.owners.len() != before || s.runs.len() != ran;
     }
     s.owners.clear();
+    s.runs.clear();
     s.peers.clear();
     s.role = Role::Standalone;
     true
@@ -412,19 +462,19 @@ mod normalize_tests {
 
     #[test]
     fn a_setup_with_two_directors_is_cut_back() {
-        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Director)], owners: Default::default() };
+        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Director)], owners: Default::default(), runs: Vec::new() };
         assert!(normalize(&mut s));
         assert_eq!((s.role, s.peers.len()), (Role::Standalone, 0));
-        let mut ok = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director)], owners: Default::default() };
+        let mut ok = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director)], owners: Default::default(), runs: Vec::new() };
         assert!(!normalize(&mut ok));
-        let mut two = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director), peer(Role::Director)], owners: Default::default() };
+        let mut two = Store { id: "i".into(), name: "n".into(), role: Role::Worker, paused: false, peers: vec![peer(Role::Director), peer(Role::Director)], owners: Default::default(), runs: Vec::new() };
         assert!(normalize(&mut two));
     }
 
     #[test]
     fn an_area_that_isnt_there_is_never_given_away() {
         let owners = [("lights", "p"), ("timer", "p"), ("screens", "p")].into_iter().map(|(a, p)| (a.to_string(), p.to_string())).collect();
-        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Worker)], owners };
+        let mut s = Store { id: "i".into(), name: "n".into(), role: Role::Director, paused: false, peers: vec![peer(Role::Worker)], owners, runs: Vec::new() };
         assert!(normalize(&mut s));
         assert_eq!(s.owners.keys().collect::<Vec<_>>(), ["lights"]);
     }

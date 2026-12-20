@@ -28,7 +28,7 @@ async function loadSegments() {
     // depends on item.type === 'timer' being reliably true, not
     // something that silently reverts after the first start.
     segmentList.forEach(s => { s.type = 'timer'; s.title = s.name; });
-    try { window.KairoServiceStrip?.segmentsChanged?.(segmentList); } catch (err) { debugLog('render-failed', { where: 'service-strip', msg: String((err && err.message) || err).slice(0, 200) }); }
+    try { window.KairoServiceStrip?.segmentsChanged?.(segmentList); window.KairoShow?.segmentsChanged?.(); } catch (err) { debugLog('render-failed', { where: 'service-strip', msg: String((err && err.message) || err).slice(0, 200) }); }
   } catch (err) {
     console.warn('[Timer] Could not load segments:', err);
     if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
@@ -50,7 +50,7 @@ function refreshTimerView() {
 }
 
 function statusLabel(status) {
-  return status === 'live' ? 'Live' : status === 'done' ? 'Done' : 'Pending';
+  return status === 'live' ? 'Live' : status === 'done' ? 'Done' : 'Not started';
 }
 
 // Persists a segment's countdown target (mode/endAtTime/durationSec) —
@@ -131,9 +131,8 @@ function getTimerItem(id) {
 // thumbnail is deliberately down to just a Start button now (everything
 // else moved to right-click), so this is the one remaining path to set
 // a time at all.
-// toast() is a permanent no-op in Kairo, so a network failure on this
-// dblclick-direct path (no popover/inline-error surface to write into)
-// used to fail completely silently — briefly swap the card's own readout
+// A failure on this dblclick-direct path (no popover/inline-error surface to
+// write into): briefly swap the card's own readout
 // text instead, the one piece of UI already sitting right where the
 // operator is looking. Truncated with the full message left in `title`
 // (hover tooltip) — the readout is a small mono-font strip sized for
@@ -204,9 +203,7 @@ async function toggleSegment(seg, anchorEl) {
 // two paths and sat untested until a real end-to-end check caught it.
 // Returns {ok, error} rather than a bare boolean — the actual reason
 // (from the server's Triggers (kairo-server library.rs)'s validate(), e.g. "That time has already
-// passed today") used to only reach toast(), a permanent no-op in this
-// codebase, so every caller saw a bare failure with the real message
-// thrown away and had to fall back to a made-up generic string instead.
+// passed today") comes back to the caller to show.
 // The segment being started: starting it stops the one before, and that one's "stopped" notice must not
 // wipe the countdown this one is about to put on screen (it sometimes arrived after, so the timer never showed).
 let startingSegId = null;

@@ -139,6 +139,7 @@ function renderTextView(item) {
     if (JSON.stringify(blocks) === JSON.stringify(item.blocks)) return;
     item.blocks = blocks;
     saveService(); renderSidebar();
+    holdLiveSlideEdit(item.id);
     updateTextCount(host, item);
   };
   ta.addEventListener('input', () => { typed = true; clearTimeout(t); t = setTimeout(apply, 350); });
@@ -209,7 +210,7 @@ function slideForExport(item, s, i, opts) {
     layers = [{ id: '__bg-media', type: 'image', visible: true, src: style.bgMedia.src, fit: 'cover', opacity: 100, pos: { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H } },
       ...layers.filter(l => l.type !== 'background')];
   }
-  const content = { verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
+  const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
   return R.itemsFromLayers(layers, style, content, opts || {});
 }
 // One slide as a picture: painted off screen at 1920 × 1080 exactly as the thumbnail and the output paint it.
@@ -236,7 +237,7 @@ async function slidePictureForExport(item, s, i, { withoutIds = null } = {}) {
         look = { ...look, layers: (look.layers || []).filter(l => !isMain(l)) };
         style = { ...style, __customLayers: (style.__customLayers || []).filter(l => !isMain(l)) };
       }
-      const content = { verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
+      const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
       paintLookLayers(host, look, style, content, { builds: false, still: true });
     }
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
@@ -298,9 +299,11 @@ const EXPORT_PREFS = 'kairo.export';
 const exportPrefs = () => { try { return JSON.parse(localStorage.getItem(EXPORT_PREFS) || '{}') || {}; } catch { return {}; } };
 const saveExportPrefs = (p) => { try { localStorage.setItem(EXPORT_PREFS, JSON.stringify(p)); } catch { /* not kept */ } };
 const exportBaseName = (t) => String(t || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
+const saveExportBytes = (dir, name, bytes, replace) => fetchWithTimeout(`${SERVER}/api/export/save?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}${replace ? '&replace=true' : ''}`,
+  { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }, MEDIA_UPLOAD_TIMEOUT_MS);
 async function openExportDialog(item) {
   const modal = document.getElementById('export-modal');
-  if (!modal || !slidesFor(item).length) { window.kairoProblem?.('There are no slides to export.'); return; }
+  if (!modal || !slidesFor(item).length) { window.kairoProblem?.('There are no slides to export.', 'export-empty'); return; }
   const $ = (id) => document.getElementById(id);
   const nameIn = $('ex-name'), dirEl = $('ex-dir'), extEl = $('ex-ext'), errEl = $('ex-error'), go = $('ex-go'), change = $('ex-change');
   const places = await fetchWithTimeout(`${SERVER}/api/export/places`).then(r => r.json()).catch(() => ({}));
@@ -325,8 +328,7 @@ async function openExportDialog(item) {
     if (picked) { dir = Array.isArray(picked) ? picked[0] : picked; draw(); }
   };
   const fail = (msg) => { errEl.textContent = msg; errEl.hidden = false; go.disabled = false; go.textContent = 'Export'; };
-  const save = (name, bytes, replace) => fetchWithTimeout(`${SERVER}/api/export/save?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}${replace ? '&replace=true' : ''}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }, MEDIA_UPLOAD_TIMEOUT_MS);
+  const save = (name, bytes, replace) => saveExportBytes(dir, name, bytes, replace);
   const onGo = async () => {
     const base = exportBaseName(nameIn.value);
     if (!base) { fail('Give the file a name.'); nameIn.focus(); return; }
@@ -348,7 +350,7 @@ async function openExportDialog(item) {
       close();
     } catch (err) {
       console.warn('[Export] failed:', err);
-      if (modal.classList.contains('hidden')) window.kairoProblem?.(`Couldn’t export: ${err && err.message ? err.message : err}`);
+      if (modal.classList.contains('hidden')) window.kairoProblem?.(`Couldn’t export: ${err && err.message ? err.message : err}`, 'export-failed');
       else fail(err && err.message ? err.message : String(err));
     }
   };
@@ -375,9 +377,46 @@ async function openExportDialog(item) {
   nameIn.select();
 }
 
+// A whole playlist: each item that can be exported becomes its own file in one folder. The desktop app asks which
+// folder; the browser build has no folder picker, so the files go to the remembered one (Documents/Kairo/Exports
+// to begin with). A name already in the folder is never replaced: the file gets a number after it.
+async function exportPlaylist(playlist, format) {
+  const items = window.KairoServiceLogic.exportableItems(playlist).filter(i => slidesFor(i).length);
+  if (!items.length) { window.kairoProblem?.('There are no slides to export.', 'export-empty'); return; }
+  const places = await fetchWithTimeout(`${SERVER}/api/export/places`).then(r => r.json()).catch(() => ({}));
+  const prefs = exportPrefs();
+  let dir = prefs.dir && !/[\\/]Documents[\\/]Kairo Exports$/.test(prefs.dir) ? prefs.dir : (places.exports || '');
+  const dlg = window.__TAURI__?.dialog;
+  if (dlg?.open) {
+    let picked;
+    try { picked = await dlg.open({ directory: true, multiple: false, title: 'Choose where the files go', defaultPath: dir || undefined, canCreateDirectories: true }); } catch (err) { debugLog('folder-dialog-failed', { msg: String((err && err.message) || err).slice(0, 200) }); return; }
+    if (!picked) return;
+    dir = Array.isArray(picked) ? picked[0] : picked;
+  }
+  if (!dir) { window.kairoProblem?.('Choose a folder for the files.', 'export-failed'); return; }
+  let saved = 0;
+  const failed = [];
+  for (const { item, name } of window.KairoServiceLogic.exportNames(items, exportBaseName)) {
+    try {
+      const file = await buildExportFile(item, format, name, places);
+      let r = await saveExportBytes(dir, `${name}.${file.ext}`, file.bytes, false);
+      for (let n = 2; r.status === 409 && n < 100; n++) r = await saveExportBytes(dir, `${name} ${n}.${file.ext}`, file.bytes, false);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.error) throw new Error(kairoErrorText(d, 'The file couldn’t be saved.'));
+      saved++;
+    } catch (err) {
+      console.warn('[Export] failed:', err);
+      failed.push(item.title || '(untitled)');
+    }
+  }
+  saveExportPrefs({ format, dir });
+  if (saved) window.kairoNotice?.({ text: `Exported ${saved} ${saved === 1 ? 'file' : 'files'} from “${playlist.name}” to ${dir}.` });
+  if (failed.length) window.kairoProblem?.(`Couldn’t export: ${failed.join(', ')}.`, 'export-failed');
+}
+
 const canExportPptx = (item) => !!item && ['slides', 'song', 'scripture', 'image'].includes(item.type);
 
-// The Actions menu in Quick edit's header: how to edit (as slides or as text), lines per slide, the
+// The Actions menu in Quick edit's header: how to see the item (slides or text view), lines per slide, the
 // theme, and the design canvas, all for this item.
 function openFullEditActions(anchor) {
   const item = activeItem();
@@ -388,14 +427,15 @@ function openFullEditActions(anchor) {
   const sections = [];
   if (multi) {
     sections.push([
-      { label: 'Edit as slides', selected: as === 'slides', onClick: () => setFlowMode('slides') },
-      { label: 'Edit as text', selected: as === 'text', disabled: !can, onClick: () => setFlowMode('text') },
+      { label: 'Slides view', selected: as === 'slides', onClick: () => setFlowMode('slides') },
+      { label: 'Text view', selected: as === 'text', disabled: !can, onClick: () => setFlowMode('text') },
     ]);
   }
   sections.push([
-    ...(multi ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, onClick: () => openLinesPopover(anchor, item) }] : []),
-    { label: 'Theme', theme: true, onClick: () => openThemePopover(anchor, item) },
-    { label: 'Edit design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
+    ...(multi ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchor, item) }] : []),
+    ...(multi ? [{ label: timerLabel(item), beside: () => openTimerPopover(anchor, item) }] : []),
+    { label: 'Theme', theme: true, beside: () => openThemePopover(anchor, item) },
+    { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
   ]);
   if (canExportPptx(item)) sections.push([{ label: 'Export…', onClick: () => openExportDialog(item) }]);
   const r = anchor.getBoundingClientRect();

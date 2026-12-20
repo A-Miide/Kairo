@@ -25,6 +25,7 @@ pub mod hub;
 pub mod meaning_multi;
 pub mod interpretation;
 mod clock;
+mod kept;
 mod learned;
 mod lab;
 mod lab_qwen3;
@@ -82,6 +83,7 @@ mod midi_rules;
 mod overlays;
 mod playlists;
 pub mod mcp;
+mod photo_select;
 mod stream_check;
 mod vocabulary;
 mod ws;
@@ -242,7 +244,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         songs: library::Songs::open(&cfg.app_data_dir),
         segments: library::Segments::open(&cfg.app_data_dir, triggers.clone()),
         triggers,
-        media: media::Media::open(&cfg.app_data_dir, hub.clone()),
+        media: media::Media::open(&cfg.app_data_dir, &cfg.ui_dir, hub.clone()),
         overlays: overlays::Overlays::open(&cfg.app_data_dir),
         video: video::Video::open(&cfg.app_data_dir, &cfg.ui_dir),
         obs: obs::Obs::new(),
@@ -265,13 +267,14 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     link::Link::start(&app);
     app.refresh_presentation().await;
     tokio::spawn(osc::run(app.clone()));
-    tokio::spawn(guide::run(app.clone()));
     tokio::spawn(midi::run(app.clone()));
     lighting::load(&app).await;
     tokio::spawn(lighting::run(app.clone()));
     audio_stats::spawn_reporter(app.clone());
     lab::load(&app).await;
     offline::prepare_at_launch(app.clone());
+    // After the launch load is under way, so the guide's own engine waits for it (offline::wait_prepared).
+    tokio::spawn(guide::run(app.clone()));
     // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
     installer::migrate_to_whisper(&app);
     // Singing heard in the room (a sound classifier beside the speech detector), when installed.
@@ -349,7 +352,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

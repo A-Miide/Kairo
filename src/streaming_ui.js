@@ -128,7 +128,7 @@
     const dests = (c.destinations || []).filter(ready);
     if (!dests.length) { alertMsg('Add a destination and switch it on under Settings → Streaming first.'); return; }
     const noKey = dests.filter(d => !String(d.key || '').trim());
-    if (noKey.length && !(await ask(`${noKey.map(d => d.name || d.url).join(', ')} ${noKey.length > 1 ? 'have' : 'has'} no stream key. Go live anyway?`, 'Go live'))) return;
+    if (noKey.length && !(await ask(`${noKey.map(d => d.name || d.url).join(', ')} ${noKey.length > 1 ? 'have' : 'has'} no stream key. Start the stream anyway?`, 'Start stream'))) return;
     // The camera, capture and FFmpeg checks take a few seconds: say so.
     preparing = true; renderTopButton();
     try { await startPrepared(c, dests); } finally { preparing = false; renderTopButton(); }
@@ -144,7 +144,7 @@
     }
     // The pictures first, so the stream starts with Kairo's graphics on it.
     captureOk = !!(window.KairoCapture && await window.KairoCapture.isSupported());
-    if (!captureOk && !(await ask('This computer can\'t capture Kairo\'s graphics for the stream yet, so it would carry the camera and sound only. Go live anyway?', 'Go live'))) return;
+    if (!captureOk && !(await ask('This computer can\'t capture Kairo\'s graphics for the stream yet, so it would carry the camera and sound only. Start the stream anyway?', 'Start stream'))) return;
     for (const p of pipelines) await useCapture(p.output, 'stream', p.width, p.height);
     try {
       await invoke('stream_start', { pipelines });
@@ -180,7 +180,7 @@
     return confirmDialog(message, { title: 'Streaming', confirmLabel: label, danger: !!danger });
   }
   function alertMsg(m) {
-    if (window.kairoProblem) { window.kairoProblem(m); return; }
+    if (window.kairoProblem) { window.kairoProblem(m, 'streaming-alert'); return; }
     window.alert(m);
   }
 
@@ -344,7 +344,7 @@
     const destDown = Object.values(status).some(s => s.state === 'live' && (s.destinations || []).some(d => d.state !== 'live'));
     topBtn.classList.toggle('is-trouble', live && (o.state === 'retrying' || o.state === 'failed' || destDown));
     topBtn.disabled = preparing && !live;
-    topBtn.textContent = preparing && !live ? '● Starting…' : !live ? 'Go live'
+    topBtn.textContent = preparing && !live ? '● Starting…' : !live ? 'Start stream'
       : o.state === 'live' ? `● LIVE ${clock(o.uptime || 0)}`
       : o.state === 'retrying' ? '● Reconnecting…' : o.state === 'failed' ? '● Stream failed' : '● Starting…';
     topBtn.title = live ? 'Click to stop the stream' : 'Start streaming to the destinations under Settings → Streaming';

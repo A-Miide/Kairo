@@ -37,6 +37,7 @@
   // ── The list of added Bibles ──
   let polling = null;
   let listShape = '';
+  let creditsDrawn = false;   // with no Bibles added the list's shape never changes, and the copyrights would stay blank
   // The nearest ancestor that scrolls (the Settings panel), so a redraw can leave the reader where they were.
   function scrollParent(el) {
     for (let n = el.parentElement; n; n = n.parentElement) {
@@ -59,6 +60,7 @@
     // Only the progress of a download moved: change that text where it is. Drawing the whole panel again
     // every few seconds threw the reader back to the top of Settings while a Bible downloaded.
     const shape = rows.map((r) => `${r.kind}:${r.code}:${r.downloading ? 1 : 0}`).join('|');
+    if (!creditsDrawn) { renderCredits(rows); creditsDrawn = true; }
     const sameShape = shape === listShape && apiConnected === !!api.connected && keyHint === (api.keyHint || '');
     if (sameShape) {
       [...list.children].forEach((li, i) => {
@@ -344,13 +346,11 @@
 
   refresh();
 
-  // The tour's last step can take an API.Bible key: connect it when the tour is saved, quietly; the
-  // Bibles are chosen afterwards in Settings → Bible.
-  $('first-run-save')?.addEventListener('click', async () => {
-    const key = $('first-run-api-bible-key')?.value.trim();
-    if (!key) return;
-    const r = await post('/api/api-bible/connect', { key }).catch(() => ({}));
+  // The tour's first step can take an API.Bible key: connected when it is left, the answer shown beside the field;
+  // the Bibles are chosen afterwards in Settings → Bible.
+  window.connectApiBibleKey = async (key) => {
+    const r = await post('/api/api-bible/connect', { key }).catch(() => ({ error: 'Kairo could not reach API.Bible.' }));
     if (r.ok) refresh();
-    else window.kairoProblem?.(`${r.error || 'API.Bible could not be reached.'} Add the key again in Settings → Bible.`);
-  });
+    return r;
+  };
 })();

@@ -108,3 +108,70 @@ test('the hymn bank is read clean: sung syllables joined, broken apostrophes and
   assert.equal(cleanBankLine('Nor our poor hymns disdainethMy soul'), 'Nor our poor hymns disdaineth My soul');
   assert.equal(cleanBankLine('McKinley and MacDonald'), 'McKinley and MacDonald');
 });
+
+// ── Fit lines: the slide's own lines on any screen shape ────────────────────────────────────────────────────────
+const { planRows, rowsFit, splitToFit } = require('./lyric_layout.js');
+const TWO = 'Amazing grace how sweet the sound\nThat saved a wretch like me';
+const SHAPES = { strip: { w: 1920, h: 200 }, ultrawide: { w: 3840, h: 400 }, wide: { w: 1640, h: 860 }, square: { w: 900, h: 900 }, tall: { w: 500, h: 1400 } };
+
+test('fit lines keeps the operator\'s two lines as two rows on every screen shape', () => {
+  for (const [name, b] of Object.entries(SHAPES)) {
+    const r = planRows(TWO, b, measure, { maxRows: 2 });
+    assert.equal(r.rows.length, 2, name);
+    assert.equal(r.rows[0].text, 'Amazing grace how sweet the sound', name);
+    assert.equal(r.rebroken, false, name);
+  }
+});
+
+test('fit lines: one size for every row, and every row inside the box', () => {
+  for (const [name, b] of Object.entries(SHAPES)) {
+    const r = planRows(TWO, b, measure, { maxRows: 2 });
+    const sizes = r.g.placed.map(p => p.s * r.g.scale);
+    assert.ok(Math.abs(sizes[0] - sizes[1]) < 1e-6, name);
+    r.g.placed.forEach(p => assert.ok(p.k.w * p.s * r.g.scale <= b.w + 0.5, `${name} width`));
+    assert.ok(r.g.H * r.g.scale <= b.h + 0.5, `${name} height`);
+  }
+});
+
+test('fit lines: a strip is limited by its height, a tall box by its width', () => {
+  const low = { w: 1920, h: 100 };
+  const strip = planRows(TWO, low, measure, { maxRows: 2 });
+  assert.ok(strip.g.H * strip.g.scale > low.h * 0.9, 'the strip is filled top to bottom');
+  assert.ok(strip.g.scale < 1, 'and the rows shrank to fit its height');
+  const tall = planRows(TWO, SHAPES.tall, measure, { maxRows: 2 });
+  assert.equal(tall.g.scale, 1, 'a tall box is not height-limited');
+});
+
+test('fit lines: one long line is split into the rows allowed, the same way every time', () => {
+  const a = planRows(JOHN, SHAPES.wide, measure, { maxRows: 2 }), b = planRows(JOHN, SHAPES.wide, measure, { maxRows: 2 });
+  assert.deepEqual(a.rows, b.rows);
+  assert.ok(a.rows.length <= 2);
+  assert.equal(clean(words(a.rows)).replace(/[,.]/g, ''), JOHN.replace(/[,.]/g, ''));
+});
+
+test('fit lines: never more rows than the budget, even when the words are many', () => {
+  const long = 'Holy holy holy Lord God almighty early in the morning our song shall rise to thee';
+  for (const b of Object.values(SHAPES)) assert.ok(planRows(long, b, measure, { maxRows: 2 }).rows.length <= 2);
+  assert.ok(planRows(long, SHAPES.wide, measure, { maxRows: 3 }).rows.length <= 3);
+});
+
+test('fit lines says when a slide cannot be read on a screen, and splitToFit then makes smaller slides', () => {
+  const four = ['Holy holy holy Lord God almighty', 'Early in the morning our song shall rise to thee', 'Holy holy holy merciful and mighty', 'God in three persons blessed Trinity and all the saints who from their labours rest and all the angels sing'];
+  const tiny = { w: 300, h: 60 };
+  assert.equal(rowsFit(four, tiny, measure, { maxRows: 4 }), false);
+  const slides = splitToFit(four, tiny, measure, { maxRows: 2 });
+  assert.deepEqual(slides.flat(), four, 'every line kept, in order');
+  assert.ok(slides.every(s => s.length >= 1 && s.length <= 2));
+  assert.ok(slides.length >= 2);
+  assert.deepEqual(splitToFit(four.slice(0, 2), SHAPES.wide, measure, { maxRows: 2 }), [four.slice(0, 2)], 'a roomy screen keeps two lines together');
+});
+
+test('fit lines: empty text plans nothing, a single word is one row', () => {
+  assert.equal(planRows('  \n ', SHAPES.strip, measure), null);
+  assert.equal(planRows('Hallelujah', SHAPES.strip, measure).rows.length, 1);
+});
+
+test('fit lines: capitals and coloured words go through', () => {
+  const r = planRows('For God so *loved* the world', SHAPES.wide, measure, { caps: true, maxRows: 2 });
+  assert.ok(r.rows.every(x => x.text === x.text.toUpperCase()));
+});

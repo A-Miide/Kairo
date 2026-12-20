@@ -5,11 +5,7 @@
 // (2026-10-01: "use those to be the bundled gradients that come with the
 // app") — a vector gradient colour set and a halftone gradient cover
 // collection — at their own RGB previews, so they read the way the designer
-// rendered them. The third pack, soft mesh gradients, isn't here: no CSS
-// gradient reproduces a mesh (an imitation with radial spots read as smudges —
-// "I gave you some samples so you could just replicate 1:1"), so its artwork
-// ships as bundled backgrounds instead (backgrounds/mesh-*.jpg, see
-// scripts/make-backgrounds.js). A preset's optional `glows` are radial spots
+// rendered them. A preset's optional `glows` are radial spots
 // over the linear base (gradientCss, layer_geometry.js), x/y the spot's centre
 // and rx/ry its reach, as % of the box. Angles are CSS degrees (0 = to top,
 // 90 = to right, 180 = to bottom).

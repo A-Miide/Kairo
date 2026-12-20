@@ -22,6 +22,13 @@ const FONTS = [
 
 
 // Weights named the way a font names them, not raw numbers.
+// The weights each built-in family really has (fonts/fonts.css); offering others drew a fake or nothing.
+const FONT_WEIGHT_RANGES = {
+  'Inter': [100, 900], 'Montserrat': [100, 900], 'Raleway': [100, 900], 'Fraunces': [100, 900], 'Manrope': [200, 800],
+  'Space Grotesk': [300, 700], 'Cormorant Garamond': [300, 700], 'Playfair Display': [400, 900], 'EB Garamond': [400, 800],
+  'Poppins': [400, 900], 'Anton': [400, 400], 'Bebas Neue': [400, 400], 'Archivo Black': [400, 400],
+  'DM Serif Display': [400, 400], 'Yellowtail': [400, 400], 'Open Sans': [300, 800], 'Cinzel': [400, 900],
+};
 const FONT_WEIGHTS = [
   { label: 'Thin',        value: 100 },
   { label: 'Extra Light', value: 200 },
@@ -108,16 +115,13 @@ const TXT_SHADOW_SOFT = { enabled: true,  color: '#000000', opacity: 70, blur: 1
 const TXT_SHADOW_NONE = { enabled: false, color: '#000000', opacity: 70, blur: 4,  x: 0, y: 1 };
 const NO_OUTLINE      = { enabled: false, color: '#000000', width: 2 };
 
-// A built-in theme's canvas filled with one of the bundled backgrounds
-// (src/backgrounds, see backgrounds/backgrounds.js). Its colour is the
-// picture's average — shown while it loads, and kept if the fill is switched
-// to Solid; color2/angle are the old default gradient, there for Gradient.
+// A bundled picture's average colour: what a layer shows while it loads.
 function poolColor(id) {
   return (window.KairoBackgrounds || []).find(b => b.id === id)?.color || '#0b0b0f';
 }
-function poolCanvas(id) {
-  return { id: 'bg', type: 'background', name: 'Canvas', visible: true,
-    fill: 'image', src: `backgrounds/${id}.jpg`, color: poolColor(id), opacity: 100, color2: '#1c1c30', angle: 160 };
+// A built-in theme's canvas as a quiet two-colour gradient.
+function shadeCanvas(color, color2, angle) {
+  return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'gradient', color, color2, opacity: 100, angle };
 }
 
 // A built-in theme's canvas filled with one of the bundled gradients
@@ -331,7 +335,7 @@ const DEFAULT_LOOKS = [
     id: 'multi-language', name: 'Multi-Language', layout: 'multi-language', animation: 'fade',
     groupId: 'grp-bible', groupName: 'Bible',
     layers: [
-      poolCanvas('midnight'),
+      shadeCanvas('#070a18', '#101a3a', 160),
       { id: 'panel-left', type: 'background', name: 'Left Panel', visible: true,
         fill: 'solid', color: '#000000', opacity: 10, color2: '#1c1c30', angle: 160, radius: 0,
         pos: { x: 0, y: 0, w: 960, h: 1080 } },
@@ -419,7 +423,7 @@ const DEFAULT_LOOKS = [
     id: 'scroll-fill', name: 'Scroll — Fill Screen', layout: 'scroll-fill', animation: 'cut',
     groupId: 'grp-slides', groupName: 'Slides',
     layers: [
-      poolCanvas('charcoal'),
+      shadeCanvas('#111214', '#1c1e22', 165),
       { id: 'text', type: 'text', name: 'Scroll Text', visible: true, binding: 'custom', customText: 'Type your announcement here…',
         font: { family: 'Manrope', size: 140, weight: 800, italic: false, lineHeight: 1, letterSpacing: 0, transform: 'none' },
         color: '#ffffff', opacity: 100, align: 'left',
@@ -598,24 +602,26 @@ const DEFAULT_LOOKS = [
         outline: { ...NO_OUTLINE } },
     ],
   },
-  // ── Doxology themes ──────────────────────────────────────────────────
+  // ── Call and response themes ──────────────────────────────────────────────────
   // A call and response on one slide (owner, 6 Dec 2026): the deck's title as a header, then each voice in its own
   // colour with its name small above (the text layer's `roles`, layer_geometry.js). Behind it a real photograph under a
-  // dark wash, not a drawn gradient; Clear has none, for keying. Words at 60 px or more.
+  // dark wash, or a deep green; Clear has none, for keying. Words at 60 px or more.
   ...[
-    { id: 'dox-harbour', name: 'Doxology — Lake', photo: 'highlands-3', wash: '#050c18', washOpacity: 52, family: 'Manrope', weight: 600, size: 60,
+    { id: 'dox-harbour', name: 'Call and response — Lake', photo: 'highlands-3', wash: '#050c18', washOpacity: 52, family: 'Manrope', weight: 600, size: 60,
       roles: { caller: '#ffffff', responder: '#ffb38a', both: '#9fd0ff' } },
-    { id: 'dox-ridge', name: 'Doxology — Ridge', photo: 'highlands-4', wash: '#070a0e', washOpacity: 55, family: 'EB Garamond', weight: 600, size: 66,
+    { id: 'dox-ridge', name: 'Call and response — Ridge', photo: 'highlands-4', wash: '#070a0e', washOpacity: 55, family: 'EB Garamond', weight: 600, size: 66,
       roles: { caller: '#f5f1ea', responder: '#f0b48c', both: '#a9dcbc' } },
-    { id: 'dox-chapel', name: 'Doxology — Emerald', photo: 'emerald', wash: '#02100a', washOpacity: 30, family: 'Manrope', weight: 600, size: 60,
+    { id: 'dox-chapel', name: 'Call and response — Emerald', shade: ['#03110b', '#0f3d26'], family: 'Manrope', weight: 600, size: 60,
       roles: { caller: '#ffffff', responder: '#ffc9a3', both: '#b5f0d0' } },
-    { id: 'dox-clear', name: 'Doxology — Clear', photo: null, family: 'Manrope', weight: 700, size: 60,
+    { id: 'dox-clear', name: 'Call and response — Clear', photo: null, family: 'Manrope', weight: 700, size: 60,
       roles: { caller: '#ffffff', responder: '#ffb38a', both: '#9fd0ff' } },
   ].map(t => ({
     id: t.id, name: t.name, layout: 'fullscreen', animation: 'fade',
-    groupId: 'grp-doxology', groupName: 'Doxology',
+    groupId: 'grp-slides', groupName: 'Slides',
     layers: [
-      t.photo
+      t.shade
+        ? shadeCanvas(...t.shade, 165)
+        : t.photo
         ? { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'image', src: `backgrounds/${t.photo}.jpg`, color: t.wash, color2: t.wash, opacity: 100, angle: 0 }
         : { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 0 },
       ...(t.photo ? [{ id: 'wash', type: 'background', name: 'Wash', visible: true, fill: 'solid', color: t.wash, color2: t.wash, opacity: t.washOpacity, angle: 0, radius: 0, pos: { x: 0, y: 0, w: 1920, h: 1080 } }] : []),
@@ -948,6 +954,10 @@ DEFAULT_LOOKS.push(
   lyricLook('lyrics-slide-in', 'Lyrics — Slide in', [
     lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 900, lineHeight: 1, transform: 'uppercase', pos: { x: 140, y: 110, w: 1640, h: 860 }, shadow: LYRIC_SOFT(30, 75) })],
     { textAnimation: 'slide-in', textHighlightColor: '#FFE11A' }),
+  // The slide's own lines, one to a row, all one size, whatever the screen's shape (lyric_layout.js planRows).
+  lyricLook('lyrics-fit-rows', 'Lyrics — Fit lines', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 800, lineHeight: 1.05, pos: { x: 120, y: 90, w: 1680, h: 900 }, shadow: LYRIC_SOFT(18, 80) })],
+    { textAnimation: 'fit-rows' }),
   // Smaller lines low on the screen, for camera shots and the stream.
   lyricLook('lyrics-lower-third', 'Lyrics — Lower third', [
     lyricText('verse', 'Lyrics', { family: 'Inter', size: 58, weight: 700, lineHeight: 1.18, align: 'left', pos: { x: 120, y: 840, w: 1500, h: 150 }, shadow: LYRIC_SOFT(14, 85) })]),
@@ -956,7 +966,7 @@ DEFAULT_LOOKS.push(
 // Monitor layouts (groupId 'grp-monitor'): what a Monitor output shows, for whoever is up
 // front. Text layers can show what is on screen now (the verse binding), its reference, the
 // next slide, the time of day, the countdown and the message from the booth. Picked per
-// Monitor under Settings → Outputs; never offered as a theme for slides or verses.
+// Monitor under Room → Screens; never offered as a theme for slides or verses.
 // The next line on a Monitor is yellow, so it reads apart from what is on screen now (owner, 2026-10-17).
 const MONITOR_NEXT_YELLOW = '#ffd23f';
 function monitorText(id, name, binding, pos, size, opts = {}) {
@@ -968,7 +978,7 @@ function monitorText(id, name, binding, pos, size, opts = {}) {
 function monitorCanvas() {
   return { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'solid', color: '#000000', color2: '#000000', opacity: 100, angle: 160 };
 }
-const MONITOR_GROUP = { groupId: 'grp-monitor', groupName: 'Monitor themes' };
+const MONITOR_GROUP = { groupId: 'grp-monitor', groupName: 'Monitor' };
 DEFAULT_LOOKS.push(
   { id: 'monitor-classic', name: 'Monitor — Now and next', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
     layers: [
@@ -1009,7 +1019,7 @@ DEFAULT_LOOKS.push(
       { ...monitorCanvas(), color: '#0d1530', color2: '#0d1530' },
       monitorText('clock-label', 'Time label', 'custom', { x: 60, y: 28, w: 520, h: 30 }, 22, { weight: 800, spacing: 3, transform: 'uppercase', opacity: 60, text: 'Time of day' }),
       monitorText('clock', 'Time', 'mon-clock', { x: 60, y: 62, w: 520, h: 80 }, 56, { weight: 800 }),
-      monitorText('timer-label', 'Countdown label', 'custom', { x: 620, y: 28, w: 520, h: 30 }, 22, { weight: 800, spacing: 3, transform: 'uppercase', opacity: 60, text: 'Segment countdown' }),
+      monitorText('timer-label', 'Countdown label', 'custom', { x: 620, y: 28, w: 520, h: 30 }, 22, { weight: 800, spacing: 3, transform: 'uppercase', opacity: 60, text: 'Part countdown' }),
       monitorText('timer', 'Countdown', 'timer', { x: 620, y: 62, w: 520, h: 80 }, 56, { weight: 800 }),
       ...monitorBox('message-box', 'Message box', { x: 1180, y: 24, w: 680, h: 136 }, '#3b4fb8'),
       monitorText('message', 'Message', 'mon-message', { x: 1204, y: 40, w: 632, h: 104 }, 40, { weight: 800, align: 'center' }),
@@ -1041,7 +1051,7 @@ DEFAULT_LOOKS.push(
 );
 
 // The order of service on a Monitor (owner, 29 Nov 2026: "an airport screen showing what's going on and what is next"),
-// built from the same parts as any Monitor theme: the svc- texts (the segment running, its countdown, what is next) and a
+// built from the same parts as any Monitor theme: the svc- texts (the part running, its countdown, what is next) and a
 // shape that fills with the segment's progress. Move, resize, restyle or delete any of them in Theme Studio.
 const SVC_GREY = '#8c8c8c';
 function monitorProgressBar(pos) {
@@ -1061,29 +1071,28 @@ DEFAULT_LOOKS.push(
     layers: [
       ...serviceHeader(),
       monitorText('now-label', 'Now or next up', 'svc-now-label', { x: 96, y: 270, w: 800, h: 50 }, 40, { weight: 700, spacing: 5, color: '#f5421a' }),
-      monitorText('now', 'Segment running', 'svc-now', { x: 96, y: 330, w: 800, h: 300 }, 110, { weight: 700, lineHeight: 1.02 }),
+      monitorText('now', 'Part running', 'svc-now', { x: 96, y: 330, w: 800, h: 300 }, 110, { weight: 700, lineHeight: 1.02 }),
       monitorText('now-sub', 'Its line', 'svc-now-sub', { x: 96, y: 650, w: 800, h: 60 }, 46, { weight: 500, color: SVC_GREY }),
       monitorText('time', 'Countdown', 'svc-time', { x: 900, y: 320, w: 924, h: 360 }, 250, { weight: 700, align: 'right', lineHeight: 0.9 }),
       monitorText('next-label', 'Next and its time', 'svc-next-label', { x: 1020, y: 870, w: 804, h: 44 }, 36, { weight: 600, spacing: 4, color: MONITOR_NEXT_YELLOW, opacity: 75, align: 'right' }),
-      monitorText('next', 'Next segment', 'svc-next', { x: 1020, y: 920, w: 804, h: 110 }, 86, { weight: 700, color: MONITOR_NEXT_YELLOW, align: 'right' }),
+      monitorText('next', 'Next part', 'svc-next', { x: 1020, y: 920, w: 804, h: 110 }, 86, { weight: 700, color: MONITOR_NEXT_YELLOW, align: 'right' }),
     ] },
   { id: 'monitor-service-stacked', name: 'Monitor — Order of service, stacked', layout: 'fullscreen', animation: 'cut', ...MONITOR_GROUP,
     layers: [
       ...serviceHeader(),
       monitorText('now-label', 'Now or next up', 'svc-now-label', { x: 96, y: 240, w: 800, h: 50 }, 40, { weight: 700, spacing: 5, color: '#f5421a' }),
-      monitorText('now', 'Segment running', 'svc-now', { x: 96, y: 295, w: 1050, h: 200 }, 92, { weight: 700, lineHeight: 1.02 }),
+      monitorText('now', 'Part running', 'svc-now', { x: 96, y: 295, w: 1050, h: 200 }, 92, { weight: 700, lineHeight: 1.02 }),
       monitorText('now-sub', 'Its line', 'svc-now-sub', { x: 96, y: 505, w: 1100, h: 60 }, 46, { weight: 500, color: SVC_GREY }),
       monitorText('time', 'Countdown', 'svc-time', { x: 1200, y: 270, w: 624, h: 280 }, 190, { weight: 700, align: 'right', lineHeight: 0.9 }),
       monitorText('next-label', 'Next and its time', 'svc-next-label', { x: 96, y: 650, w: 1100, h: 44 }, 36, { weight: 600, spacing: 4, color: MONITOR_NEXT_YELLOW, opacity: 75 }),
-      monitorText('next', 'Next segment', 'svc-next', { x: 96, y: 700, w: 1100, h: 130 }, 96, { weight: 700, color: MONITOR_NEXT_YELLOW }),
+      monitorText('next', 'Next part', 'svc-next', { x: 96, y: 700, w: 1100, h: 130 }, 96, { weight: 700, color: MONITOR_NEXT_YELLOW }),
       monitorText('next-in', 'When the next one starts', 'svc-next-in', { x: 1200, y: 720, w: 624, h: 100 }, 70, { weight: 600, color: MONITOR_NEXT_YELLOW, opacity: 80, align: 'right' }),
       monitorText('later', 'The ones after', 'svc-later', { x: 96, y: 950, w: 1728, h: 60 }, 42, { weight: 500, color: '#737373' }),
     ] },
 );
 
-// Warm (owner, 2026-10-17: "same colors" as a set of warm church slides): cream, amber,
-// burnt orange and deep brown. Original layouts built from layers, every shape, size,
-// colour and font editable in Theme Studio. Titles are custom text: type your own.
+// Warm, a theme for slides: scripture, lyrics and sermon notes in one set of colours (owner, 19 Dec 2026): cream,
+// amber, burnt orange and deep brown. Every shape, size, colour and font is editable in Theme Studio.
 const WARM = { cream: '#fbf1de', sand: '#f3d6a4', amber: '#f2a03d', orange: '#d9661f', rust: '#a8401a', brown: '#3a1d0c', night: '#1f0f06' };
 const WARM_GROUP = { groupId: 'grp-warm', groupName: 'Warm' };
 function warmCanvas(stops, angle) {
@@ -1107,6 +1116,36 @@ function warmText(id, name, binding, pos, family, size, weight, color, opts = {}
     shadow: opts.shadow ? { ...TXT_SHADOW_SOFT } : { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } };
 }
 DEFAULT_LOOKS.push(
+  { id: 'warm-scripture', name: 'Warm — Scripture', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 170),
+      warmText('verse', 'Verse', 'verse', { x: 210, y: 220, w: 1500, h: 560 }, 'Bebas Neue', 96, 400, WARM.rust, { align: 'center', lineHeight: 1.08, spacing: 1 }),
+      warmText('ref', 'Reference', 'reference', { x: 210, y: 820, w: 1500, h: 50 }, 'Montserrat', 32, 700, WARM.brown, { align: 'center', transform: 'uppercase', spacing: 5 }),
+    ] },
+  { id: 'warm-lower-third', name: 'Warm — Lower third', layout: 'lower-third', animation: 'slide-up', ...WARM_GROUP,
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      warmShape('band-verse', 'Verse band', { x: 0, y: 770, w: 1920, h: 200 }, WARM.brown, WARM.rust, 90, 94),
+      warmShape('band-ref', 'Reference band', { x: 0, y: 970, w: 1920, h: 70 }, WARM.amber, WARM.orange, 90),
+      warmText('verse', 'Verse', 'verse', { x: 96, y: 796, w: 1728, h: 150 }, 'Montserrat', 42, 600, WARM.cream, { align: 'center', lineHeight: 1.3 }),
+      warmText('ref', 'Reference', 'reference', { x: 96, y: 988, w: 1728, h: 0 }, 'Montserrat', 24, 800, WARM.night, { align: 'center', transform: 'uppercase', spacing: 6 }),
+    ] },
+  { id: 'warm-lyrics', name: 'Warm — Lyrics', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.orange], 160),
+      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
+      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 20),
+      warmText('verse', 'Lyrics', 'verse', { x: 160, y: 260, w: 1600, h: 560 }, 'Montserrat', 76, 700, WARM.cream, { align: 'center', lineHeight: 1.25, shadow: true }),
+    ] },
+  // The slide's first line is its heading, the lines under it are its points (notesHtml, layer_geometry.js).
+  { id: 'warm-notes', name: 'Warm — Sermon notes', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.rust], 135),
+      { ...warmText('body', 'Slide words', 'verse', { x: 140, y: 110, w: 1640, h: 800 }, 'Montserrat', 60, 600, WARM.cream, { lineHeight: 1.3 }),
+        notes: { font: 'Bebas Neue', color: WARM.sand, marker: WARM.amber } },
+      warmText('ref', 'Reference', 'reference', { x: 140, y: 950, w: 1640, h: 50 }, 'Montserrat', 30, 700, WARM.amber, { transform: 'uppercase', spacing: 4 }),
+    ] },
+  // No longer offered: greeting slides with their words typed in, not themes (RETIRED_THEME_IDS).
   { id: 'warm-title-dark', name: 'Warm — Title, dark', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
     layers: [
       warmCanvas([WARM.night, WARM.brown, WARM.rust], 135),
@@ -1135,27 +1174,6 @@ DEFAULT_LOOKS.push(
       warmText('title', 'Title', 'custom', { x: 100, y: 240, w: 680, h: 600 }, 'Bebas Neue', 140, 400, WARM.sand, { text: 'FIRST TIME WITH US?', lineHeight: 0.95, spacing: 2 }),
       warmText('body', 'Slide words', 'verse', { x: 980, y: 300, w: 840, h: 480 }, 'Montserrat', 46, 600, WARM.brown, { lineHeight: 1.35 }),
       warmText('ref', 'Reference', 'reference', { x: 980, y: 800, w: 840, h: 50 }, 'Montserrat', 28, 700, WARM.rust, { transform: 'uppercase', spacing: 4 }),
-    ] },
-  { id: 'warm-scripture', name: 'Warm — Scripture', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
-    layers: [
-      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 170),
-      warmText('verse', 'Verse', 'verse', { x: 210, y: 220, w: 1500, h: 560 }, 'Bebas Neue', 96, 400, WARM.rust, { align: 'center', lineHeight: 1.08, spacing: 1 }),
-      warmText('ref', 'Reference', 'reference', { x: 210, y: 820, w: 1500, h: 50 }, 'Montserrat', 32, 700, WARM.brown, { align: 'center', transform: 'uppercase', spacing: 5 }),
-    ] },
-  { id: 'warm-lower-third', name: 'Warm — Lower third', layout: 'lower-third', animation: 'slide-up', ...WARM_GROUP,
-    layers: [
-      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
-      warmShape('band-verse', 'Verse band', { x: 0, y: 770, w: 1920, h: 200 }, WARM.brown, WARM.rust, 90, 94),
-      warmShape('band-ref', 'Reference band', { x: 0, y: 970, w: 1920, h: 70 }, WARM.amber, WARM.orange, 90),
-      warmText('verse', 'Verse', 'verse', { x: 96, y: 796, w: 1728, h: 150 }, 'Montserrat', 42, 600, WARM.cream, { align: 'center', lineHeight: 1.3 }),
-      warmText('ref', 'Reference', 'reference', { x: 96, y: 988, w: 1728, h: 0 }, 'Montserrat', 24, 800, WARM.night, { align: 'center', transform: 'uppercase', spacing: 6 }),
-    ] },
-  { id: 'warm-lyrics', name: 'Warm — Lyrics', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
-    layers: [
-      warmCanvas([WARM.night, WARM.brown, WARM.orange], 160),
-      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
-      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 20),
-      warmText('verse', 'Lyrics', 'verse', { x: 160, y: 260, w: 1600, h: 560 }, 'Montserrat', 76, 700, WARM.cream, { align: 'center', lineHeight: 1.25, shadow: true }),
     ] },
 );
 
@@ -1213,11 +1231,11 @@ const MONITOR_COMPONENTS = [
   { group: 'Booth', binding: 'mon-message', name: 'Message', label: 'The message from the booth', sample: 'Five minutes left', size: 54, w: 1766, h: 120, weight: 700, align: 'center', color: '#d0e6f7' },
   // The order of service (the Timer tab's plan): what is running, its countdown, what is next.
   { group: 'Order of service', binding: 'svc-now-label', name: 'NOW label', label: 'Order of service: NOW or NEXT UP', sample: 'NOW', size: 36, w: 400, h: 50, weight: 800, spacing: 3 },
-  { group: 'Order of service', binding: 'svc-now', name: 'Segment running', label: 'Order of service: the segment running', sample: 'Welcome and worship', size: 96, w: 1766, h: 130, weight: 800 },
-  { group: 'Order of service', binding: 'svc-now-sub', name: 'Segment line', label: 'Order of service: its line (left · ends 7:35 PM)', sample: 'left · ends 7:35 PM', size: 36, w: 1766, h: 50, color: '#b8bcc0' },
-  { group: 'Order of service', binding: 'svc-time', name: 'Segment countdown', label: 'Order of service: its countdown', sample: '12:34', size: 160, w: 900, h: 200, weight: 800 },
+  { group: 'Order of service', binding: 'svc-now', name: 'Part running', label: 'Order of service: the part running', sample: 'Welcome and worship', size: 96, w: 1766, h: 130, weight: 800 },
+  { group: 'Order of service', binding: 'svc-now-sub', name: 'Part line', label: 'Order of service: its line (left · ends 7:35 PM)', sample: 'left · ends 7:35 PM', size: 36, w: 1766, h: 50, color: '#b8bcc0' },
+  { group: 'Order of service', binding: 'svc-time', name: 'Part countdown', label: 'Order of service: its countdown', sample: '12:34', size: 160, w: 900, h: 200, weight: 800 },
   { group: 'Order of service', binding: 'svc-next-label', name: 'NEXT label', label: 'Order of service: NEXT and its time', sample: 'NEXT · 7:35 PM · 20 min', size: 34, w: 1000, h: 45, weight: 800, spacing: 2, color: '#b8bcc0' },
-  { group: 'Order of service', binding: 'svc-next', name: 'Next segment', label: 'Order of service: the next segment', sample: 'The message', size: 72, w: 1766, h: 100, weight: 700 },
+  { group: 'Order of service', binding: 'svc-next', name: 'Next part', label: 'Order of service: the next part', sample: 'The message', size: 72, w: 1766, h: 100, weight: 700 },
   { group: 'Order of service', binding: 'svc-next-in', name: 'Next starts in', label: 'Order of service: when the next one starts', sample: 'in 12:34', size: 48, w: 600, h: 70, color: '#b8bcc0' },
   { group: 'Order of service', binding: 'svc-later', name: 'Then', label: 'Order of service: the ones after', sample: 'Then: Offering · Closing song', size: 36, w: 1766, h: 50, color: '#b8bcc0' },
 ];
@@ -1227,6 +1245,19 @@ window.KAIRO_MONITOR_COMPONENTS = MONITOR_COMPONENTS;
 window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// Built-in themes no longer offered (owner, 19 Dec 2026). They stay in Kairo so a deck or screen already using one keeps
+// its look; the theme lists leave them out (theme_studio_state.js, buildThemeTree in service_look_paint.js). One a church
+// renamed, restyled or gave its own picture is theirs, and stays listed.
+const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear', 'warm-title-dark', 'warm-title-light', 'warm-split']);
+function isRetiredTheme(look) {
+  if (!RETIRED_THEME_IDS.has(look.id)) return false;
+  const shipped = DEFAULT_LOOKS.find(d => d.id === look.id);
+  const words = (l) => JSON.stringify((l.layers || []).filter(ly => ly.type === 'text'));
+  const ownPicture = (look.layers || []).some(ly => ly.src && !String(ly.src).startsWith('backgrounds/'));
+  return look.name === shipped.name && words(look) === words(shipped) && !ownPicture;
+}
+window.isRetiredTheme = isRetiredTheme;
 
 // Load saved looks from localStorage and back-fill any NEW default-look IDs
 // the user doesn't have yet (so adding new built-in lower-third designs in
@@ -1247,7 +1278,7 @@ let looks = (function loadLooks() {
   const storedText = localStorage.getItem(LOOKS_KEY);
   try { stored = JSON.parse(storedText || 'null'); } catch (err) {
     try { localStorage.setItem(`${LOOKS_KEY}-damaged-${Date.now()}`, storedText); } catch {}
-    setTimeout(() => window.kairoProblem?.('Your themes couldn’t be read, so a copy was kept and the built-in themes are in use.'), 0);
+    setTimeout(() => window.kairoProblem?.('Your themes couldn’t be read, so a copy was kept and the built-in themes are in use.', 'themes-damaged'), 0);
   }
   if (Array.isArray(stored) && stored.length) {
     // The Bokeh lyrics theme was removed from Kairo (owner, 19 Nov 2026), and the Scroll look a test build had became
@@ -1262,7 +1293,12 @@ let looks = (function loadLooks() {
       // The Golden Bokeh picture was removed from Kairo (owner, 19 Nov 2026): a layer still pointing at it would show nothing.
       if (Array.isArray(l.layers)) l.layers = l.layers.filter(ly => !String((ly && ly.src) || '').includes('backgrounds/golden-bokeh'));
       if (l.id === 'lyrics-collage') { l.id = 'lyrics-bold-caption'; l.name = 'Lyrics — Bold Caption'; }
-      if (l.groupId === 'grp-monitor') l.groupName = 'Monitor themes';   // was "Monitor layouts"
+      if (l.groupId === 'grp-monitor') l.groupName = 'Monitor';   // named like its neighbours: Bible, Lyrics, Slides, Timer
+      // The Doxology section is gone: its themes are slide themes, under the name they are for.
+      if (l.groupId === 'grp-doxology') {
+        l.groupId = 'grp-slides'; l.groupName = 'Slides';
+        if (String(l.name).startsWith('Doxology — ')) l.name = l.name.replace('Doxology', 'Call and response');
+      }
       // The keying splits say what they are for (2026-10-18); a name the user changed stays.
       if (l.id === 'split-left' && l.name === 'Split — Left') l.name = 'Split — Left, for keying';
       if (l.id === 'split-right' && l.name === 'Split — Right') l.name = 'Split — Right, for keying';

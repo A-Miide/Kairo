@@ -145,3 +145,30 @@ test('lyrics with a stanza sung again get a Chorus and numbered Verses; with no 
   assert.deepEqual(L.lyricsToBlocks([v1, 'Holy forever and ever\nHoly forever', v2, 'Holy forever and ever more\nHoly forever'].join('\n\n')).map((b) => b.label), ['Verse 1', 'Chorus', 'Verse 2', 'Chorus']);
   assert.deepEqual(L.lyricsToBlocks([v1, v2, v3].join('\n\n')).map((b) => b.label), ['', '', ''], 'nothing repeated: no names');
 });
+
+test('the lyrics site is asked once per question, and a 429 pauses asking for as long as it says', async () => {
+  let t = 0, calls = 0, status = 200, retry = null;
+  const raw = async (url) => { calls++; return { status, ok: status === 200, headers: { get: (h) => (h === 'retry-after' ? retry : null) }, json: async () => ({ url }) }; };
+  const get = L.lyricsFetcher(raw, { now: () => t });
+  assert.deepEqual(await get('a'), { url: 'a' });
+  assert.deepEqual(await get('a'), { url: 'a' });
+  assert.equal(calls, 1, 'the same search again sends nothing');
+
+  status = 429; retry = '5';
+  await assert.rejects(get('b'), (e) => e.busy === true);
+  status = 200;
+  t = 4000;
+  await assert.rejects(get('c'), (e) => e.busy === true);
+  assert.equal(calls, 2, 'nothing is sent while paused');
+  assert.deepEqual(await get('a'), { url: 'a' }, 'a kept answer still comes back while paused');
+  t = 5001;
+  assert.deepEqual(await get('c'), { url: 'c' });
+
+  status = 429; retry = null;
+  await assert.rejects(get('d'), (e) => e.busy === true);
+  status = 200;
+  t += 19000;
+  await assert.rejects(get('d'), (e) => e.busy === true);
+  t += 1001;
+  assert.deepEqual(await get('d'), { url: 'd' }, 'with no Retry-After the pause is short');
+});

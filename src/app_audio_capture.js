@@ -64,12 +64,15 @@ function noteInputLevel(peak, clipped, gain) {
   if (peak > inputLevel.meterPeak) inputLevel.meterPeak = peak;
   if (peak > inputLevel.wavePeak) inputLevel.wavePeak = peak;
 }
+// The first-run tour's microphone step draws the same meter (its own copy of the markup), over Settings if both are open.
+const tourListeningStep = () => !!document.querySelector('#first-run-modal:not(.hidden) .onboarding-step[data-step="1"]:not(.hidden)');
 setInterval(() => {
-  const wrap = document.getElementById('input-level');
-  if (!wrap || settingsModal?.classList.contains('hidden')) { inputLevel.meterPeak = 0; return; }
+  const inTour = tourListeningStep();
+  const wrap = document.getElementById(inTour ? 'ob-input-level' : 'input-level');
+  if (!wrap || (!inTour && settingsModal?.classList.contains('hidden'))) { inputLevel.meterPeak = 0; return; }
   const bar = wrap.querySelector('.input-level-meter i');
-  const status = document.getElementById('input-level-status');
-  const dbText = document.getElementById('input-level-db');
+  const status = wrap.querySelector('.input-level-status');
+  const dbText = wrap.querySelector('.input-level-db');
   if (!isListening && !inputPreview?.ctx && !inputPreview?.live) {
     bar.style.width = '0%';
     if (dbText) dbText.textContent = '';
@@ -186,8 +189,8 @@ function stopInputPreview() {
   if (p) stopPreviewCapture(p);
 }
 setInterval(() => {
-  const showing = settingsModal && !settingsModal.classList.contains('hidden')
-    && document.querySelector('.settings-pane[data-pane="audio"]')?.classList.contains('active');
+  const showing = tourListeningStep() || (settingsModal && !settingsModal.classList.contains('hidden')
+    && document.querySelector('.settings-pane[data-pane="audio"]')?.classList.contains('active'));
   if (!showing || isListening || mediaStream) {
     stopInputPreview();
     inputPreviewFailed = null;
@@ -385,14 +388,23 @@ function onInputMuted(msg) {
   _inputUsbSuspend = !!msg.usbSuspend;
   if (msg.muted) window.kairoProblem?.(`Windows has ${msg.device || 'the input'} muted. Unmute it in Windows Sound settings → Recording.`, 'input-muted');
   else window.kairoProblemCleared?.('input-muted');
+  // Windows' own filtering couldn't be avoided: it takes music for noise and removes it.
+  const p = msg.processed, name = msg.device || 'the input';
+  if (p) {
+    window.kairoProblem?.(p.inUse
+      ? `Another app is using ${name}, so Windows may filter its sound and music can go missing. Close that app, then stop and start listening.`
+      : `Windows may be filtering ${name}, so music can go missing. In Windows Sound settings, allow apps to take exclusive control of it, then stop and start listening.`, 'input-filtered');
+  } else window.kairoProblemCleared?.('input-filtered');
 }
 
 // An input that delivers only its own hiss: a steady level this low through a whole minute is no feed at all, not a
 // quiet room (29 Nov 2026, church PC: "Microphone (USB Audio)" sat at -49 dB through the worship, and its hiss passed
 // every check for sound, so nothing was said; disabling and enabling it in Windows brought the feed back). Said once
 // per spell, and cleared as soon as real sound arrives.
+// Two minutes, not one: the quiet between two songs, with the band stopped and no one at a mic, sat at -47 dB for a minute
+// and was called a dead feed (18 Dec 2026, church PC); the dead feeds seen stayed silent through a whole worship.
 const FAINT_INPUT_DB = -45;
-const FAINT_INPUT_SPELLS = 2;   // 30-second summaries in a row
+const FAINT_INPUT_SPELLS = 4;   // 30-second summaries in a row
 let _faintSpells = 0;
 let _faintShown = false;
 function noteFaintInput(d) {
@@ -507,27 +519,18 @@ async function startListeningInner() {
     }
     if (d.error) {
       stopAudioCapture();
-      // toast() is a permanent no-op in this app (see its own comment) — this
-      // used to be the ONLY thing that ran here, so "no Deepgram key" and "no
-      // offline model" both failed completely silently: the button just
-      // reverted with zero explanation of what was wrong or how to fix it.
-      // Both of these are pure missing-configuration cases with one correct
-      // fix (go set it up in Settings), unlike a genuine runtime error (a
-      // rejected/invalid key, a real network failure) which a redirect
-      // wouldn't actually resolve — so only these two specific, well-known
-      // error strings (from startDeepgram/startOffline in the server (kairo-server)) trigger
-      // the jump; anything else just logs, matching the previous behavior's
-      // (silent) fallback rather than guessing at what an unknown error needs.
+      // Without a jump to Settings, a missing key or offline model just reverts the button.
+      // Both are missing setup with one fix, unlike a runtime error (a rejected key, a
+      // network failure) that Settings wouldn't solve, so only these two error strings from
+      // kairo-server take the operator there.
       const missingKey   = serverEngine === 'deepgram' && /no deepgram api key/i.test(d.error);
       const missingModel = serverEngine === 'offline'  && /model missing/i.test(d.error);
       if (missingKey || missingModel) {
-        // Both offline models are offered where the service language is chosen (Settings →
-        // Language); before, the other-languages error didn't match /model missing/ and Listen
-        // failed silently.
-        settingsModal?.classList.remove('hidden');
-        showSettingsPane(missingModel ? 'language' : 'audio');
+        // Both offline models are offered in Settings → Audio, under Offline; before, the
+        // other-languages error didn't match /model missing/ and Listen failed silently.
+        showSettingsPane('audio');
         if (missingModel) window.renderLangCapability?.();
-        const field = document.getElementById(missingKey ? 'deepgram-key' : 'lang-engine');
+        const field = document.getElementById(missingKey ? 'deepgram-key' : 'offline-models');
         field?.scrollIntoView({ block: 'center' });
         field?.focus?.();
       } else {
@@ -537,6 +540,7 @@ async function startListeningInner() {
     }
 
     if (d.native && d.native.device) {
+      window.kairoProblemCleared?.('mic');
       beginNativeSession(d.native.device);
       return;
     }
@@ -546,13 +550,16 @@ async function startListeningInner() {
       if (micDisplay) micDisplay.textContent = mediaStream.getAudioTracks()[0]?.label || 'Microphone';
     }
     await openCaptureGraph();
+    window.kairoProblemCleared?.('mic');
   } catch (err) {
-    // toast() is a deliberate no-op (see its own definition) — without
-    // this, a mic-acquisition failure (a stale/invalid selected device,
-    // permission denied, device unplugged) was completely invisible: no
-    // popup, no console line, nothing. Doesn't touch toast() itself.
     console.error('[KAIRO] Mic error:', err.name, err.message);
-    toast('Mic error: ' + err.message, 'error');
+    // A stale device, denied permission or unplugged mic lights the problem dot. A TypeError or SyntaxError is the
+    // server not answering, not the microphone.
+    if (!(err instanceof TypeError || err instanceof SyntaxError)) {
+      const why = 'The microphone didn’t start. Check the input in Settings → Audio.';
+      window.kairoProblem?.(why, 'mic');
+      window.KairoInlineError?.show(why, '.ls-transcript-section');
+    }
     stopAudioCapture();
   }
 }
@@ -669,12 +676,12 @@ function stopAudioCapture() {
 
 // Real, sustained silence on the raw captured buffer, made immediately
 // visible on the same status pill the operator already watches for
-// "Broadcasting"/"Idle" (handleConnectionState) — not a popup (toast()
-// stays a deliberate no-op — see feedback_no_toasts). Also self-heals the
+// "Listening"/"Idle" (handleConnectionState), not a popup. Also self-heals the
 // one client-side cause that's cheap and safe to guard against regardless
 // of root cause: startAudioCapture only ever called audioContext.resume()
 // once, at the very start — if the browser suspends it again later for any
 // reason, nothing before this ever noticed or retried.
+let silenceText = '';   // the full words for the silence warning, for Settings → Audio
 function setAudioSilenceWarning(on) {
   if (audioSilenceWarning === on) return;
   audioSilenceWarning = on;
@@ -687,31 +694,47 @@ function setAudioSilenceWarning(on) {
     // Say where to look: a loopback (BlackHole…) only carries what's played
     // into it, and macOS can drop the playing app's link to it (live: output
     // set to BlackHole, the file still playing, BlackHole silent until the
-    // output was switched away and back). Clicking opens Settings → Audio
-    // Input and its level meter.
+    // output was switched away and back). The status dot's list says it, with a
+    // button that opens the inputs.
     const input = _inputLostName || captureLabel() || 'the selected input';
-    const pill = lbl?.closest('.ls-bcast-pill');
-    if (pill) {
-      pill.classList.add('is-actionable');
-      pill.title = _inputLostName
-        ? `${_inputLostName} was disconnected. Kairo is still listening and reconnects it as soon as it is back. Click for Audio settings.`
-        : LOOPBACK_INPUT_RE.test(input)
-        ? `Nothing is reaching ${input}. Check the sound is playing and the Mac's Sound output is ${input} (or a Multi-Output Device that includes it). If it is and it's still silent, macOS has dropped the playing app's link to it: in System Settings → Sound, switch the output to something else and back. Click for Audio settings.`
-        : `Nothing is coming from ${input}. Check it's connected, switched on and not muted. Click for Audio settings.`;
-    }
+    silenceText = _inputLostName
+      ? `${_inputLostName} was disconnected. Kairo is still listening and reconnects it as soon as it is back.`
+      : LOOPBACK_INPUT_RE.test(input)
+      ? `Nothing is reaching ${input}. Check the sound is playing and the Mac's Sound output is ${input} (or a Multi-Output Device that includes it). If it is and it's still silent, macOS has dropped the playing app's link to it: in System Settings → Sound, switch the output to something else and back.`
+      : `Nothing is coming from ${input}. Check it's connected, switched on and not muted.`;
+    window.kairoProblem?.(silenceText, 'input-silent', [{ label: 'Audio settings', run: openAudioSettings }]);
   } else {
+    silenceText = '';
+    window.kairoProblemCleared?.('input-silent');
     // Back to the listening state — or Idle when this clears because
-    // listening just stopped (it used to leave "Broadcasting" up after Stop).
+    // listening just stopped (it used to leave "Listening" up after Stop).
     dot?.classList.remove('warning');
     dot?.classList.toggle('broadcasting', isListening);
-    const pill = lbl?.closest('.ls-bcast-pill');
-    if (pill) { pill.classList.remove('is-actionable'); pill.removeAttribute('title'); }
     if (lbl) {
       lbl.classList.remove('warning');
       lbl.classList.toggle('broadcasting', isListening);
-      lbl.textContent = isListening ? 'Broadcasting' : 'Idle';
+      lbl.textContent = isListening ? 'Listening' : 'Idle';
     }
   }
+  renderInputProblem();
+}
+
+// Settings → Audio says in full, beside the input, what the status dot says in short about it: silence, only hiss, muted,
+// or an input that would not open. It goes when the input works again.
+const INPUT_PROBLEM_KEYS = ['input-lost', 'input-muted', 'input-filtered', 'input-faint'];
+function renderInputProblem() {
+  const line = document.getElementById('audio-input-problem');
+  if (!line) return;
+  const said = (window.kairoProblemList?.() || []).filter(p => INPUT_PROBLEM_KEYS.includes(p.key)).map(p => p.text);
+  if (silenceText) said.unshift(silenceText);
+  line.textContent = said.join(' ');
+  line.hidden = !said.length;
+}
+document.addEventListener('kairo-problems', renderInputProblem);
+
+// The input is chosen in Settings → Audio only; a silent or lost input's fix button opens it there.
+function openAudioSettings() {
+  showSettingsPane('audio');
 }
 
 let _audioHealAt = 0;
@@ -747,7 +770,7 @@ function checkAudioSilence() {
   // into it stopped, or was sent elsewhere), never a capture problem on this side, so there is
   // nothing to rebuild; it is said on screen, and clears the moment sound returns.
   if (nativeCapture) {
-    // The Broadcasting / No audio! indicator carries it (its hover says what to check).
+    // The Listening / No audio! indicator carries it (its hover says what to check).
     setAudioSilenceWarning(!!_inputLostName || now - lastRealAudioAt > AUDIO_SILENCE_WARN_MS);
     if (lastHeardSignalAt && now - lastHeardSignalAt > 20000 && !_inputSilentShown) {
       _inputSilentShown = true;

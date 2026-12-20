@@ -42,7 +42,7 @@ function ensurePos(layer) {
 // can NEVER legitimately exceed the canvas itself, so that's the one
 // invariant this can safely clamp to regardless of what caused a bad read.
 function tsEffectiveH(layer, p) {
-  if (p.h > 0) return Math.min(p.h, TS_DESIGN_H);
+  if (p.h > 0) return layer.type === 'image' ? p.h : Math.min(p.h, TS_DESIGN_H);   // a picture may be larger than the canvas
   const stage = tsStageEl();
   const el = stage?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
   if (!el || !stage || !stage.clientHeight) return 100;
@@ -337,9 +337,9 @@ function tsDragMove(e) {
     layer.rotation = Math.round(r);
   } else {
     // Resize from whichever handle was grabbed, the way an artboard
-    // does it: the point opposite the handle stays put; a corner scales the
-    // layer as a unit — proportions kept, and a text layer's type scales with
-    // it (font size, letter spacing) — while a side handle stretches one
+    // does it: the point opposite the handle stays put; a corner scales a
+    // picture or shape with its proportions kept; a text box's corner or side
+    // only sizes the box (⌘ on a corner scales the type too). A side handle stretches one
     // dimension (a text box just gets wider or narrower and re-wraps). Shift
     // frees a corner; Alt/Option resizes from the centre. A rotated layer
     // resizes along its own sides: the pointer's movement is measured in the
@@ -354,7 +354,10 @@ function tsDragMove(e) {
     const lx = dx * cos + dy * sin;
     const ly = -dx * sin + dy * cos;
     const k = e.altKey ? 2 : 1;
-    const proportional = sx !== 0 && sy !== 0 && !e.shiftKey;
+    // A text box's corner sizes the box; the type keeps its size (⌘ or Ctrl scales both together).
+    const corner = sx !== 0 && sy !== 0;
+    const scalesType = layer.type === 'text' && corner && (e.metaKey || e.ctrlKey);
+    const proportional = corner && (layer.type === 'text' ? scalesType : !e.shiftKey);
     let nw = sx ? start.w + sx * lx * k : start.w;
     let nh = sy ? baseH + sy * ly * k : baseH;
     if (proportional) {
@@ -362,7 +365,7 @@ function tsDragMove(e) {
       const diag = Math.hypot(start.w, baseH) || 1;
       const along = (sx * lx * start.w + sy * ly * baseH) / diag;
       const scale = Math.max(MIN_W / start.w, 1 + (along * k) / diag);
-      const aspect = layer.type === 'image' && layer.naturalW && layer.naturalH ? layer.naturalW / layer.naturalH : start.w / baseH;
+      const aspect = layer.type === 'image' && layer.naturalW && layer.naturalH && layer.fit !== 'fill' ? layer.naturalW / layer.naturalH : start.w / baseH;
       nw = start.w * scale;
       nh = nw / aspect;
     }
@@ -398,7 +401,7 @@ function tsDragMove(e) {
       }
     }
 
-    if (layer.type === 'text' && proportional && tsDrag.startFont) {
+    if (scalesType && tsDrag.startFont) {
       const scale = nw / start.w;
       layer.font.size = Math.max(6, Math.round(tsDrag.startFont.size * scale));
       layer.font.letterSpacing = +(tsDrag.startFont.letterSpacing * scale).toFixed(2);
@@ -407,7 +410,7 @@ function tsDragMove(e) {
     layer.pos.y = Math.round(ny);
     layer.pos.w = Math.round(nw);
     // An auto-height text box stays auto unless it's stretched vertically.
-    layer.pos.h = start.h > 0 || (sy && !proportional) ? Math.round(nh) : 0;
+    layer.pos.h = start.h > 0 || (sy && !(layer.type === 'text' ? sx : proportional)) ? Math.round(nh) : 0;
   }
   tsSnapGuides = { x: snappedX, y: snappedY };
   // The position/size math above runs synchronously on every mousemove (it
@@ -472,7 +475,7 @@ function tsSyncPosInputs(layer) {
     const k = inp.dataset.posInput;
     if (document.activeElement === inp) return;
     if (k === 'rotation') inp.value = Math.round(layer.rotation || 0);
-    else inp.value = k === 'h' && layer.type === 'text' && !layer.pos.h ? '' : layer.pos[k];
+    else inp.value = k === 'h' && layer.type === 'text' && !layer.pos.h ? '' : Math.round(layer.pos[k]);
   });
 }
 
@@ -538,53 +541,61 @@ function tsDecorateLayerEl(div, layer, draggable) {
   }
   if (activeLayer === layer) {
     div.classList.add('ts-el-selected');
-    // Eight-point selection frame: four corners (scale, proportions kept) +
-    // four edge midpoints (stretch), each from the opposite anchor — and a
-    // rotate handle under the layer, for anything with its own box. Every
-    // corner ALSO rotates, the way slide editors do it: land on
-    // its dot and it resizes, land in the ring just outside — a wide one,
-    // its hit area reaching well past the dot (.ts-handle-nw::after etc.) —
-    // and it rotates instead, cursor already showing which as the pointer
-    // crosses the boundary, so there's no need to hunt for the one small
-    // rotate handle specifically (2026-09-30: the first version of this
-    // ring was only a few px wide with no way to feel where it was, so
-    // landing in it reliably enough to notice it working was pure luck).
-    const CORNER_RESIZE_R = 7; // px — the visible dot's own radius
-    const cornerDist = (h, e) => {
-      const r = h.getBoundingClientRect();
-      return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
-    };
-    ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(dir => {
-      const h = document.createElement('div');
-      h.className = `ts-handle ts-handle-${dir}`;
-      const isCorner = dir.length === 2;
-      if (isCorner) {
-        h.addEventListener('mousemove', (e) => {
-          if (tsDrag) return; // mid-gesture already — don't fight its own cursor
-          h.classList.toggle('ts-handle-rotatable', cornerDist(h, e) > CORNER_RESIZE_R);
-        });
-        h.addEventListener('mouseleave', () => h.classList.remove('ts-handle-rotatable'));
-      }
-      h.addEventListener('mousedown', (e) => {
-        if (isCorner && cornerDist(h, e) > CORNER_RESIZE_R) { tsBeginDrag(e, layer, 'rotate'); return; }
-        tsBeginDrag(e, layer, 'resize', dir);
-      });
-      div.appendChild(h);
-    });
-    if (draggable) {
-      const rot = document.createElement('div');
-      rot.className = 'ts-handle ts-handle-rot';
-      rot.title = 'Rotate (Shift: 15° steps)';
-      rot.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
-      rot.addEventListener('mousedown', (e) => tsBeginDrag(e, layer, 'rotate'));
-      div.appendChild(rot);
-    }
-  } else if (tsCoversCanvas(layer)) {
+    if (!tsHangsOver(layer)) tsAddHandles(div, layer, draggable);   // past the edge they go outside the canvas (tsPaintBleed)
+  } else if (tsClicksThrough(layer)) {
     // A layer filling the whole canvas (film grain, a moving background)
     // would sit over everything and catch every click: it clicks through
     // until it's picked in the Layers panel.
     div.style.pointerEvents = 'none';
   }
+}
+// Its eight handles and the rotate handle, on the element that is its box.
+function tsAddHandles(div, layer, draggable) {
+  // Eight-point selection frame: four corners (scale, proportions kept) +
+  // four edge midpoints (stretch), each from the opposite anchor — and a
+  // rotate handle under the layer, for anything with its own box. Every
+  // corner ALSO rotates, the way slide editors do it: land on
+  // its dot and it resizes, land in the ring just outside — a wide one,
+  // its hit area reaching well past the dot (.ts-handle-nw::after etc.) —
+  // and it rotates instead, cursor already showing which as the pointer
+  // crosses the boundary, so there's no need to hunt for the one small
+  // rotate handle specifically (2026-09-30: the first version of this
+  // ring was only a few px wide with no way to feel where it was, so
+  // landing in it reliably enough to notice it working was pure luck).
+  const CORNER_RESIZE_R = 7; // px — the visible dot's own radius
+  const cornerDist = (h, e) => {
+    const r = h.getBoundingClientRect();
+    return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+  };
+  ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(dir => {
+    const h = document.createElement('div');
+    h.className = `ts-handle ts-handle-${dir}`;
+    const isCorner = dir.length === 2;
+    if (isCorner) {
+      h.addEventListener('mousemove', (e) => {
+        if (tsDrag) return; // mid-gesture already — don't fight its own cursor
+        h.classList.toggle('ts-handle-rotatable', cornerDist(h, e) > CORNER_RESIZE_R);
+      });
+      h.addEventListener('mouseleave', () => h.classList.remove('ts-handle-rotatable'));
+    }
+    h.addEventListener('mousedown', (e) => {
+      if (isCorner && cornerDist(h, e) > CORNER_RESIZE_R) { tsBeginDrag(e, layer, 'rotate'); return; }
+      tsBeginDrag(e, layer, 'resize', dir);
+    });
+    div.appendChild(h);
+  });
+  if (draggable) {
+    const rot = document.createElement('div');
+    rot.className = 'ts-handle ts-handle-rot';
+    rot.title = 'Rotate (Shift: 15° steps)';
+    rot.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+    rot.addEventListener('mousedown', (e) => tsBeginDrag(e, layer, 'rotate'));
+    div.appendChild(rot);
+  }
+}
+// A picture the operator added always takes the click, even one that fills the canvas: it is what they see there.
+function tsClicksThrough(layer) {
+  return tsCoversCanvas(layer) && !(layer.type === 'image' && /^(image|picture)-/.test(layer.id));
 }
 function tsCoversCanvas(layer) {
   const p = layer.pos;
@@ -785,6 +796,8 @@ function beginInlineTextEdit(div, layer, at = null) {
     document.execCommand('insertText', false, text);
   };
   div.addEventListener('paste', onPaste);
+  // An empty slide shows a placeholder, which is not words to type into.
+  if (isVerseSlide && !original) div.textContent = '';
   div.focus();
   // Caret at the end, not a select-all — highlighting the whole line on
   // entry looked wrong (a jagged per-wrapped-line block, not a clean box)
@@ -817,22 +830,24 @@ function beginInlineTextEdit(div, layer, at = null) {
       // a second SURFACE for that one mechanism, not a parallel one.
       const slides = window.KairoService?.slidesFor?.(tsItemCtx.item) || [];
       const slide = slides[tsItemCtx.slideIndex];
-      if (slide) window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, div.innerText);
+      if (slide) {
+        settleItemEdits();
+        window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, div.innerText);
+        recordItemChange();
+      }
       window.KairoService?.refreshThumbnails?.();
       renderPreview();
     } else {
-      // customText is single-line everywhere else it's edited (the props
-      // panel uses a plain <input>) — collapse any line break a stray
-      // Enter or paste introduced instead of silently going multi-line
-      // here only.
-      layer.customText = div.innerText.replace(/\r?\n/g, ' ').trim();
+      // Line breaks are meant: the props panel's box and every output keep them.
+      layer.customText = div.innerText.replace(/\r\n/g, '\n').trim();
       up();
       // A text box made and left as it was comes away again; one typed in is
       // named after its words — both as in image editors.
       if (tsFreshTextId === layer.id) {
         tsFreshTextId = null;
         if (!layer.customText || layer.customText === TS_TEXT_PLACEHOLDER) { deleteLayer(layer); return; }
-        layer.name = layer.customText.length > 28 ? layer.customText.slice(0, 27).trimEnd() + '…' : layer.customText;
+        const words = layer.customText.replace(/\s+/g, ' ');
+        layer.name = words.length > 28 ? words.slice(0, 27).trimEnd() + '…' : words;
         renderLayersList();
       }
     }
@@ -874,7 +889,9 @@ function beginInlineTextEdit(div, layer, at = null) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); div.blur(); }
       return;
     }
-    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); div.blur(); }
+    // Shift+Enter is a new line in the box; Enter alone finishes.
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); document.execCommand('insertLineBreak'); }
+    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); div.blur(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); div.removeEventListener('blur', commit); cancel(); }
   });
 }

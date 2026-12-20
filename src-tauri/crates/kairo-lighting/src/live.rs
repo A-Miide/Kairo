@@ -8,12 +8,32 @@ use serde_json::Value;
 pub const MAX_GROUPS: usize = 64;
 pub const MAX_GROUP_NAME: usize = 40;
 
-/// Which light groups take the screen's colour. Empty is off (the default). The unnamed group is `""`.
+/// Which light groups take the screen's colour (`groups`), or the main or second colour of the mood that is up. All
+/// empty is off (the default). The unnamed group is `""`. A group in more than one list takes the mood's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Follow {
     #[serde(default)]
     pub groups: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub main: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second: Vec<String>,
+}
+
+impl Follow {
+    /// The groups that take each colour, in the order the engine keeps them: the screen's, the mood's main, its second.
+    pub fn lists(&self) -> [&Vec<String>; 3] {
+        [&self.groups, &self.main, &self.second]
+    }
+}
+
+/// A mood's colour as a light gives it: the same hue at full strength, since the look sets how bright the light is.
+/// Black has no hue, so it gives white.
+pub fn lamp([r, g, b]: [u8; 3]) -> [u8; 3] {
+    let top = r.max(g).max(b);
+    if top == 0 { return [255; 3]; }
+    [r, g, b].map(|v| (f32::from(v) * 255.0 / f32::from(top)).round() as u8)
 }
 
 /// Checks a list of group names: how many, how long, no control characters.

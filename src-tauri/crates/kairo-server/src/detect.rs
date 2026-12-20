@@ -752,7 +752,7 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                 if !h.offers.is_empty() {
                     crate::routes::write_debug_global("server:song-heard", json!({ "offers": h.offers.iter().map(|o| json!({ "title": o.title, "source": o.source, "lines": o.lines, "score": o.score })).collect::<Vec<_>>() }));
                 }
-                hub.broadcast(json!({ "type": "song-heard", "matched": h.matched, "offers": h.offers }));
+                hub.broadcast(json!({ "type": "song-heard", "matched": h.matched, "offers": h.offers, "suggestions": h.suggestions }));
             }
             Effect::WakeAt { .. } | Effect::ReadIn { .. } => {}
         }

@@ -124,17 +124,37 @@ function renderSongFolderRail() {
 // A song from the bank, through the same "add to playlist" confirm the
 // Songs list opens on click (also the global search's Add).
 function addHymnViaConfirm(h) {
-  const item = {
-    id: uid('song'), type: 'song', songBank: true,
-    title: h.title, author: h.author, year: h.year,
-    linesPerSlide: DEFAULT_LINES_PER_SLIDE,
-    blocks: h.blocks.map(b => ({ label: b.label, lines: [...(b.lines || [])] })),
-  };
-  if (h.themeId) item.themeId = h.themeId;
   pushRecent('song', h.id, { title: h.title, author: h.author, year: h.year });
-  openAddConfirm(item, { showDelimiter: true });
+  addingSong = h.id;
+  openAddConfirm(songItem(h), { showDelimiter: true, stay: true });
 }
 
+// Songs added to a playlist from here this session, by song: the row then shows Open beside Add, to go to it in its
+// playlist. Opening only shows the deck: a slide goes up when the operator clicks it.
+const addedSongs = new Map();
+let addingSong = null;   // the song whose Add step is open
+function noteSongAdded(playlist, item, songId = addingSong) {
+  addingSong = null;
+  if (songId == null || !item) return;
+  addedSongs.set(songId, { playlistId: playlist.id, itemId: item.id });
+  // Only the rows of this song change: redrawing the list would move the rows under the pointer while adding the next.
+  document.querySelectorAll('#hymn-list .hymn-row').forEach(row => { if (row.songId === songId && !row.querySelector('.hymn-open')) row.querySelector('.hymn-add')?.before(openButton(songId)); });
+}
+function openButton(songId) {
+  const b = document.createElement('span');
+  b.className = 'hymn-open modal-btn secondary set-btn'; b.title = 'Open it in its playlist'; b.textContent = 'Open';
+  b.addEventListener('click', (e) => { e.stopPropagation(); openAddedSong(songId); });
+  return b;
+}
+function openAddedSong(songId) {
+  const at = addedSongs.get(songId);
+  const playlist = at && playlists.find(p => p.id === at.playlistId);
+  if (!playlist || !playlist.items.some(i => i.id === at.itemId)) { addedSongs.delete(songId); renderHymnList(hymnListQuery); return; }
+  if (playlist.id !== activePlaylistId) switchPlaylist(playlist.id);
+  focusInStack(at.itemId);
+}
+
+const MORE_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
 function buildHymnRow(h) {
   const isLib = isLibrarySong(h.id);
   const row = document.createElement('button');
@@ -142,40 +162,52 @@ function buildHymnRow(h) {
   // Library songs commonly have no author/year (unlike bundled hymns,
   // which always carry both) — omit each blank part instead of printing
   // an empty string or literal "null".
-  const subParts = [h.author, h.year, `${h.blocks.length} stanzas`].filter(Boolean);
+  const subParts = [h.author, h.year, `${h.blocks.length} ${h.blocks.length === 1 ? 'section' : 'sections'}`].filter(Boolean);
   row.innerHTML =
     `<div class="hymn-row-main"><div class="hymn-title">${escapeHtml(h.title)}</div>` +
     `<div class="hymn-sub">${escapeHtml(subParts.join(' · '))}</div></div>` +
-    (isLib ? `<span class="hymn-edit" title="Edit">Edit</span><span class="hymn-delete" title="Delete">Delete</span>` : '') +
-    `<span class="hymn-add">Add</span>`;
-  // Default action for the whole row (matches the pre-existing
-  // whole-row-is-clickable behavior) — Edit/Delete below stop
-  // propagation so they override this instead of also triggering it.
+    `<span class="hymn-add modal-btn secondary set-btn" title="Add to ${escapeHtml(service?.name || 'the playlist')}">Add to playlist</span>` +
+    `<span class="hymn-more modal-btn secondary set-btn" role="button" aria-label="More for ${escapeHtml(h.title)}" aria-haspopup="menu" title="More">${MORE_ICON}</span>`;
+  // Add puts it in the open playlist at once and stays here, to add the next one; the rest of the row opens the
+  // step that also chooses the playlist, the theme and the lines per slide.
+  row.title = 'Choose the playlist, theme and lines per slide';
   row.addEventListener('click', () => addHymnViaConfirm(h));
-  if (isLib) {
-    row.querySelector('.hymn-edit')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openAddConfirm({
-        id: uid('song'), type: 'song',
-        title: h.title, author: h.author, year: h.year, themeId: h.themeId || null,
-        category: h.category || null,
-        linesPerSlide: DEFAULT_LINES_PER_SLIDE,
-        blocks: h.blocks.map(b => ({ label: b.label, lines: [...(b.lines || [])] })),
-      }, { showDelimiter: true, destination: 'library', libraryId: h.id });
-    });
-    row.querySelector('.hymn-delete')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      confirmDeletePopover(e.currentTarget, `Delete "${h.title}" from your Song Library?`, () => deleteLibrarySong(h.id));
-    });
-  }
+  row.songId = h.id;
+  if (addedSongs.has(h.id)) row.querySelector('.hymn-add').before(openButton(h.id));
+  const add = row.querySelector('.hymn-add');
+  add.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (add.classList.contains('is-added')) return;   // the second click of a double-click adds nothing more
+    pushRecent('song', h.id, { title: h.title, author: h.author, year: h.year });
+    noteSongAdded(service, addHymnToPlaylist(h), h.id);
+    add.textContent = 'Added';
+    add.classList.add('is-added');
+    setTimeout(() => { add.textContent = 'Add to playlist'; add.classList.remove('is-added'); }, 1600);
+  });
+  // ⋯ and right-click open the same menu. A bundled hymn can't be edited or deleted, but a copy of it is a song of the library.
+  const edit = () => openAddConfirm({ ...songItem(h), category: h.category || null }, { destination: 'library', libraryId: h.id });
+  const menu = () => [
+    [
+      ...(isLib ? [{ label: 'Edit', onClick: edit }] : []),
+      { label: 'Choose playlist and theme…', onClick: () => addHymnViaConfirm(h) },
+      { label: 'Duplicate', onClick: async () => { await addLibrarySong({ title: `${h.title} copy`, author: h.author, year: h.year, category: h.category || null, blocks: h.blocks }); renderHymnList(hymnListQuery); } },
+    ],
+    ...(isLib ? [[{ label: 'Delete', danger: true, onClick: () => confirmDeletePopover(row, `Delete "${h.title}" from your Song Library?`, () => deleteLibrarySong(h.id)) }]] : []),
+  ];
+  row.addEventListener('contextmenu', (e) => { e.preventDefault(); openContextMenu(e.clientX, e.clientY, menu()); });
+  row.querySelector('.hymn-more').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openPopover(e.currentTarget, (pop) => buildContextMenu(pop, menu()));
+  });
   return row;
 }
 
 // ── Online results, under the library's own ───────────────────────────────────────────────────────────────────────────────
-// A typed title, or a line of a song's words, is also looked up (song_lookup.js, the worship pack): worship songs only, one version of each, each with one button to
-// save it to the library. It searches by itself half a second after typing stops, unless the church switched "Look up
+// A typed title, or a line of a song's words, is also looked up (song_lookup.js, the worship pack): worship songs only, one version of each, each with buttons to
+// add it to the open playlist (it is kept in the library too) or only to the library. It searches by itself half a second after typing stops, unless the church switched "Look up
 // unknown worship songs online" off (Settings → Integrations): then nothing is searched.
-const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 150;
+// The lyrics site limits how often it is asked, and sung songs need it too: a search waits for a pause in the typing.
+const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 400;
 const onlineSearch = { query: '', state: 'idle', results: [], seq: 0, timer: null };
 
 // A typed line of a song's words ("anywhere your name is glorified"), or a song's title ("Oluwatosin"), is found in the worship
@@ -197,10 +229,9 @@ async function runOnlineSearch(q) {
   const SL = window.KairoSongLookup;
   const seq = ++onlineSearch.seq;
   onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = []; onlineSearch.why = '';
-  const fetchJson = async (url) => { const r = await window.__kairoRawFetch(url); if (!r.ok) throw new Error(`lyrics search ${r.status}`); return r.json(); };
   // Both lookups start together and each shows as soon as it lands: the pack's songs first, then the ones found online that are
   // not the same song (same title and artist: two songs can share a title).
-  let fromPack = [], byTitle = [], titleFailed = false;
+  let fromPack = [], byTitle = [], titleFailed = false, busy = false;
   const key = (r) => `${window.KairoSongIdentify.normTitle(r.title)}|${String(r.author || '').trim().toLowerCase()}`;
   const show = () => {
     if (seq !== onlineSearch.seq) return;
@@ -210,10 +241,15 @@ async function runOnlineSearch(q) {
   };
   await Promise.all([
     packSongsFor(q).then((r) => { fromPack = r; show(); }),
-    SL.searchTitle(fetchJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch((err) => { titleFailed = true; onlineSearch.why = String((err && err.message) || err || ''); if (typeof kairoLogFailure === 'function') kairoLogFailure('song-online-search')(err); }),
+    SL.searchTitle(SL.lyricsJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch((err) => {
+      titleFailed = true;
+      busy = !!err?.busy;
+      onlineSearch.why = String((err && err.message) || err || '');
+      if (!busy && typeof kairoLogFailure === 'function') kairoLogFailure('song-online-search')(err);
+    }),
   ]);
   if (seq !== onlineSearch.seq) return;
-  onlineSearch.state = titleFailed && !onlineSearch.results.length ? 'error' : 'done';
+  onlineSearch.state = titleFailed && !onlineSearch.results.length ? (busy ? 'busy-site' : 'error') : 'done';
   renderHymnList(hymnListQuery);
 }
 
@@ -249,20 +285,34 @@ function buildOnlineResult(r) {
   const text = document.createElement('div');
   text.className = 'svc-online-text';
   text.textContent = window.KairoSongLookup.previewLines(r.lyrics);
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'cand-send cand-add svc-online-add';
-  add.textContent = 'Add to library';
-  add.addEventListener('click', async () => {
-    add.disabled = true;
+  const actions = document.createElement('div');
+  actions.className = 'svc-online-actions';
+  const button = (label, title, toPlaylist) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'modal-btn secondary set-btn';
+    b.textContent = label; b.title = title;
+    b.addEventListener('click', () => save(toPlaylist));
+    actions.appendChild(b);
+  };
+  const busy = (on) => actions.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+  const save = async (toPlaylist) => {
+    busy(true);
+    const playlist = service;   // the one open when it was pressed
     const record = { title: r.title, author: r.author, year: null, themeId: null, category: activeSongCategory || null, blocks: window.KairoSongLookup.lyricsToBlocks(r.lyrics) };
     await window.KairoSongTranslations?.tag(record.blocks, r.id);
     const saved = await addLibrarySong(record).catch(() => null);
-    if (!saved) { add.disabled = false; window.kairoProblem?.(`${r.title} couldn’t be saved to the library.`); return; }
-    onlineSearch.results = onlineSearch.results.filter((x) => x !== r);
-    renderHymnList(hymnListQuery);
-  });
-  card.append(head, text, add);
+    if (!saved) { busy(false); window.kairoProblem?.(`${r.title} couldn’t be saved to the library.`, 'song-library-save'); return; }
+    // Now a song of the library: its row there shows Open, to go to it in the playlist.
+    if (toPlaylist) {
+      pushRecent('song', saved.id, { title: saved.title, author: saved.author, year: saved.year });
+      noteSongAdded(playlist, addHymnToPlaylist(saved, playlist), saved.id);
+    }
+    renderHymnList(hymnListQuery);   // the library holds it now, so it leaves the online results (appendOnlineBlock)
+  };
+  button('Add to library', 'Keep it in the song library only', false);
+  button('Add to playlist', `Add to ${service?.name || 'the playlist'}, and keep it in the song library`, true);
+  card.append(head, text, actions);
   return card;
 }
 
@@ -272,6 +322,7 @@ function appendOnlineBlock(host, q) {
   scheduleOnlineSearch(q);
   if (onlineSearch.query !== q) return;                         // online lookup is off
   if (onlineSearch.state === 'busy' && !onlineSearch.results.length) host.appendChild(onlineRow('Searching online…'));
+  else if (onlineSearch.state === 'busy-site') host.appendChild(onlineRow('Online lyrics are paused for a moment (too many searches). Try again shortly.'));
   else if (onlineSearch.state === 'error') host.appendChild(onlineRow(`Couldn’t reach the lyrics database${onlineSearch.why ? ` (${onlineSearch.why.replace(/^TypeError:\s*/, '').slice(0, 80)})` : ''}.`));
   else if (onlineSearch.state === 'done' && !onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
   if (onlineSearch.results.length) {
@@ -288,6 +339,8 @@ function renderHymnList(query) {
   const host = document.getElementById('hymn-list');
   if (!host || typeof searchHymns !== 'function') return;
   let results = searchHymns(query);
+  // Nothing typed: the church's own songs first, the newest on top, then the hymn bank.
+  if (!hymnListQuery) results = [...results.filter(h => isLibrarySong(h.id)).reverse(), ...results.filter(h => !isLibrarySong(h.id))];
   if (activeSongCategory != null) {
     results = results.filter(h => {
       // The bundled 286-hymn bank has no per-song category (it's a

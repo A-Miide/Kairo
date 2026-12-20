@@ -565,7 +565,7 @@ async fn the_rooms_colour_travels_with_the_directors_status() {
 /// A stand-in connection to a peer: the frames the PC sends it.
 fn fake_conn(app: &Shared, peer: &str) -> tokio::sync::mpsc::Receiver<(String, Value)> {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
-    lock(&app.link.inner.conns).insert(peer.into(), super::Conn { tx, gen: 0 });
+    lock(&app.link.inner.conns).insert(peer.into(), super::Conn { tx, gen: 0, old: false });
     rx
 }
 
@@ -577,7 +577,8 @@ async fn the_director_gives_lights_to_a_worker_and_its_cues_go_there_while_it_is
     assert!(d.link.set_owner("screens", Some(W)).is_err(), "only Lights can be given away");
     assert!(d.link.set_owner("lights", Some("nobody")).is_err());
     d.link.set_owner("lights", Some(W)).unwrap();
-    assert_eq!(d.link.lights_route(), LightsRoute::Here, "a worker that isn't connected: the lights stay here");
+    assert_eq!(d.link.lights_route(), LightsRoute::Forward(W.into()), "away or not, they stay with that PC until taken over");
+    assert!(!d.link.lights_here(), "so this one sends the lights nothing");
     let mut rx = fake_conn(&d, W);
     d.link.send_policy(W);
     let (t, policy) = rx.recv().await.unwrap();
@@ -585,8 +586,8 @@ async fn the_director_gives_lights_to_a_worker_and_its_cues_go_there_while_it_is
     assert_eq!(d.link.lights_route(), LightsRoute::Forward(W.into()));
     // A segment's look (or one pressed by hand) goes to the worker, by id and name.
     crate::lighting::call(&d, "warm", Some(2.0)).await.unwrap();
-    let (t, cue) = rx.recv().await.unwrap();
-    assert_eq!((t.as_str(), cue["kind"].as_str(), cue["id"].as_str(), cue["fade"].as_f64()), ("cue", Some("look"), Some("warm"), Some(2.0)));
+    let cue = sent(&mut rx, "cue").unwrap();
+    assert_eq!((cue["kind"].as_str(), cue["id"].as_str(), cue["fade"].as_f64()), (Some("look"), Some("warm"), Some(2.0)));
     assert_eq!(d.link.lights_view()["runsOn"], "Booth PC");
     // Take back.
     d.link.set_owner("lights", None).unwrap();
@@ -614,11 +615,12 @@ async fn the_director_shows_what_the_pc_running_the_lights_reports_and_only_from
     assert_eq!((lights["owner"].as_str(), lights["connected"].as_bool(), lights["state"]["look"].as_str()), (Some(W), Some(true), Some("Warm")));
     super::live::on_state(&d.link, W, &json!({ "area": "lights", "state": { "look": "Warm", "blackout": true } }));
     assert_eq!(super::live::lights_now(&d.link).as_deref(), Some("Blackout"));
-    // It drops: its report goes, and the lights are back on the director.
+    // It drops: its lights hold their look, and the director doesn't start driving them by itself.
     lock(&d.link.inner.conns).remove(W);
     super::live::on_drop(&d.link, W, "Booth PC");
-    assert!(log_has(&d, "Lights are on this PC while Booth PC is away."));
-    assert_eq!(d.link.lights_route(), super::LightsRoute::Here);
+    assert!(log_has(&d, "isn\u{2019}t answering. Its lights hold their look."));
+    assert_eq!(super::live::lights_now(&d.link).as_deref(), Some("Blackout"));
+    assert!(!d.link.lights_here());
 }
 
 #[tokio::test]
@@ -632,7 +634,7 @@ async fn a_worker_runs_the_lights_only_when_given_them() {
     sync::on_policy(&w.link, &json!({ "areas": {}, "runs": ["lights"] }));
     assert!(log_has(&w, "This PC now runs: lights."));
     assert_eq!(w.link.lights_route(), LightsRoute::Here);
-    assert_eq!(w.link.lights_view(), json!({ "runsFor": "Sanctuary PC" }));
+    assert_eq!(w.link.lights_view(), json!({ "runsFor": "Sanctuary PC", "connected": false }));
     // A look that isn't on this PC is said plainly, not guessed.
     super::live::on_cue(&w, &json!({ "kind": "look", "id": "no-such-look", "name": "No Such Look" })).await;
     assert!(log_has(&w, "the look No Such Look isn't on this PC"));
@@ -642,3 +644,239 @@ async fn a_worker_runs_the_lights_only_when_given_them() {
     assert!(matches!(w.link.lights_route(), LightsRoute::Refuse(_)));
 }
 
+/// The last frame of this type in what was sent so far.
+fn sent(rx: &mut tokio::sync::mpsc::Receiver<(String, Value)>, t: &str) -> Option<Value> {
+    let mut last = None;
+    while let Ok((x, d)) = rx.try_recv() {
+        if x == t {
+            last = Some(d);
+        }
+    }
+    last
+}
+
+fn missed(d: &Shared) -> Vec<(String, String)> {
+    d.link.lights_view()["missed"].as_array().unwrap().iter().map(|m| (m["what"].as_str().unwrap().into(), m["why"].as_str().unwrap().into())).collect()
+}
+
+#[tokio::test]
+async fn a_cue_is_answered_or_shown_as_missed_and_never_sent_again_by_itself() {
+    let (d, _) = director_with_worker(W);
+    d.link.set_owner("lights", Some(W)).unwrap();
+    let mut rx = fake_conn(&d, W);
+    let life = super::live::CUE_LIFE + std::time::Duration::from_millis(100);
+    // Answered: nothing to show.
+    d.link.cue(W, json!({ "kind": "blackout", "on": true }));
+    let c = sent(&mut rx, "cue").unwrap();
+    super::live::on_done(&d.link, "someone-else", &json!({ "n": c["n"], "ok": false, "why": "no" }));
+    assert!(missed(&d).is_empty(), "only the PC that runs the lights answers");
+    super::live::on_done(&d.link, W, &json!({ "n": c["n"], "ok": true }));
+    tokio::time::sleep(life).await;
+    assert!(missed(&d).is_empty());
+    // Not answered: missed, and left to the operator.
+    d.link.cue(W, json!({ "kind": "look", "id": "warm", "name": "Warm" }));
+    let c = sent(&mut rx, "cue").unwrap();
+    tokio::time::sleep(life).await;
+    assert_eq!(missed(&d), [("Warm".to_string(), "no answer from Booth PC".to_string())]);
+    super::live::on_connect(&d.link, W);
+    assert!(sent(&mut rx, "cue").is_none(), "an old cue isn't played when the PC is back");
+    // An answer that was only slow still settles it.
+    super::live::on_done(&d.link, W, &json!({ "n": c["n"], "ok": true }));
+    assert!(missed(&d).is_empty());
+    // Away: said at once. Two looks: only the newest matters.
+    lock(&d.link.inner.conns).remove(W);
+    d.link.cue(W, json!({ "kind": "look", "id": "warm", "name": "Warm" }));
+    d.link.cue(W, json!({ "kind": "look", "id": "bright", "name": "Bright" }));
+    assert_eq!(missed(&d), [("Bright".to_string(), "Booth PC was away".to_string())]);
+    assert!(d.link.settle_missed(true).is_err(), "it can't be sent yet");
+    let mut rx = fake_conn(&d, W);
+    d.link.settle_missed(true).unwrap();
+    assert_eq!(sent(&mut rx, "cue").unwrap()["name"], "Bright");
+    assert!(missed(&d).is_empty());
+    // The look isn't there: said in that PC's name.
+    d.link.cue(W, json!({ "kind": "look", "id": "x", "name": "Gold" }));
+    let c = sent(&mut rx, "cue").unwrap();
+    super::live::on_done(&d.link, W, &json!({ "n": c["n"], "ok": false, "why": "the look Gold isn't on Booth PC" }));
+    assert_eq!(missed(&d)[0].1, "the look Gold isn't on Booth PC");
+    // Put up by hand there meanwhile: nothing left to do.
+    super::live::on_state(&d.link, W, &json!({ "area": "lights", "state": { "look": "Gold", "blackout": false } }));
+    assert!(missed(&d).is_empty());
+}
+
+#[tokio::test]
+async fn an_older_kairo_that_doesnt_answer_isnt_called_missed() {
+    let (d, _) = director_with_worker(W);
+    d.link.set_owner("lights", Some(W)).unwrap();
+    let _rx = fake_conn(&d, W);
+    assert!(net::handle(&d, W, "hello", &json!({ "role": "worker", "name": "Booth PC" })).await);
+    d.link.cue(W, json!({ "kind": "look", "id": "warm", "name": "Warm" }));
+    tokio::time::sleep(super::live::CUE_LIFE * 2).await;
+    assert!(missed(&d).is_empty());
+}
+
+#[tokio::test]
+async fn a_worker_runs_a_cue_once_and_only_fresh() {
+    let w = worker_pc();
+    sync::on_policy(&w.link, &json!({ "areas": {}, "runs": ["lights"] }));
+    let mut rx = fake_conn(&w, DIR);
+    // The director's clock is an hour behind: only the delay counts, not the difference.
+    let now = crate::util::epoch_ms();
+    let theirs = now - 3_600_000;
+    assert_eq!(lock(&w.link.inner.clock).note(theirs - 1000, now - 1000), 0);
+    let cue = json!({ "kind": "look", "id": "none", "name": "None", "n": 7, "at": theirs });
+    super::live::on_cue(&w, &cue).await;
+    let a = sent(&mut rx, "done").unwrap();
+    assert_eq!((a["n"].as_u64(), a["ok"].as_bool(), a["why"].as_str()), (Some(7), Some(false), Some("the look None isn't on Booth PC")));
+    super::live::on_cue(&w, &cue).await;
+    assert_eq!(sent(&mut rx, "done").unwrap()["ok"], true, "a second copy is answered, not run");
+    super::live::on_cue(&w, &json!({ "kind": "look", "id": "none", "name": "None", "n": 8, "at": theirs - 10_000 })).await;
+    assert_eq!(sent(&mut rx, "done").unwrap()["why"], "it arrived too late");
+    // Pings that were held up mean nothing on this connection is new: it is made again.
+    assert!(net::handle(&w, DIR, "ping", &json!({ "at": theirs + 1 })).await);
+    assert!(!net::handle(&w, DIR, "ping", &json!({ "at": theirs - 10_000 })).await);
+}
+
+#[tokio::test]
+async fn a_worker_keeps_running_the_lights_after_a_restart_with_the_director_away() {
+    let w = worker_pc();
+    assert!(!w.link.lights_here(), "not given them: it sends the lights nothing");
+    sync::on_policy(&w.link, &json!({ "areas": {}, "runs": ["lights"] }));
+    assert!(w.link.lights_here());
+    let again = super::Link::open(&w.link.inner.dir, 0);
+    assert!(again.lights_here());
+    again.forget_peer(DIR);
+    assert!(super::store::Store::load(&w.link.inner.dir).runs.is_empty());
+}
+
+#[tokio::test]
+async fn the_lights_change_hands_with_what_is_on_them() {
+    let (d, _) = director_with_worker(W);
+    let (st, e) = api_call(&d, "PUT", "/api/link/owner", json!({ "area": "lights", "peer": W })).await;
+    assert_eq!((st, e["message"].as_str()), (StatusCode::BAD_REQUEST, Some("Booth PC isn\u{2019}t connected.")));
+    let mut rx = fake_conn(&d, W);
+    assert_eq!(api_call(&d, "PUT", "/api/link/owner", json!({ "area": "lights", "peer": W })).await.0, StatusCode::OK);
+    let p = sent(&mut rx, "policy").unwrap();
+    assert_eq!(p["runs"], json!(["lights"]));
+    assert!(p["start"]["cues"].as_array().unwrap().iter().any(|c| c["kind"] == "master"));
+    assert!(!d.link.lights_here());
+    super::live::on_state(&d.link, W, &json!({ "area": "lights", "state": { "look": "Warm", "blackout": false, "master": 80.0 } }));
+    // That PC restarts and comes back with nothing up: the look the room had goes up again.
+    super::live::on_connect(&d.link, W);
+    super::live::on_state(&d.link, W, &json!({ "area": "lights", "state": { "look": null, "blackout": false, "master": 100.0 } }));
+    let c = sent(&mut rx, "cue").unwrap();
+    assert_eq!((c["kind"].as_str(), c["cues"][0]["name"].as_str(), c["cues"][1]["level"].as_f64()), (Some("all"), Some("Warm"), Some(80.0)));
+    // A look taken off there later, by hand, stays off.
+    super::live::on_state(&d.link, W, &json!({ "area": "lights", "state": { "look": null, "blackout": false, "master": 100.0 } }));
+    assert!(sent(&mut rx, "cue").is_none());
+    // Take over.
+    assert_eq!(api_call(&d, "PUT", "/api/link/owner", json!({ "area": "lights", "peer": null })).await.0, StatusCode::OK);
+    assert!(d.link.lights_here());
+    assert_eq!(sent(&mut rx, "policy").unwrap()["runs"], json!([]));
+}
+
+/// A look and the one light in it.
+fn look(id: &str, name: &str, light: &str, address: u16, color: &str) -> Value {
+    json!({ "id": id, "name": name, "fade": 1.0, "effect": {}, "levels": [{ "fixture": light, "level": 60, "color": color }],
+        "rig": [{ "id": light, "name": "Wash", "kind": "rgb", "model": "rgb-wash", "address": address, "universe": 11, "group": "", "placed": true, "x": 0.5, "y": 0.5, "z": 0.7, "profile": null, "rdm": null }] })
+}
+
+fn color_of(id: &str) -> Option<String> {
+    crate::lighting::scenes().into_iter().find(|s| s["id"] == id).and_then(|s| s["levels"][0]["color"].as_str().map(str::to_string))
+}
+
+#[tokio::test]
+async fn the_pc_given_the_lights_gets_the_looks_first_and_the_plan_until_they_are_taken_back() {
+    let (d, _) = director_with_worker(W);
+    super::areas::Area::Lights.put(&d, "hand-warm", "Hand Warm", &look("hand-warm", "Hand Warm", "fx-hand", 10, "#ff8800")).await.unwrap();
+    let part = d.segments.add("Hand part", &json!({}));
+    d.segments.update(part["id"].as_str().unwrap(), &json!({ "light": "hand-warm" })).unwrap();
+    let mut rx = fake_conn(&d, W);
+    assert!(!sync::copies_due(&d, W).await.iter().any(|(_, f)| f["area"] == "lights"), "nothing goes to a PC that wasn't given them");
+    super::live::hand(&d, "lights", Some(W)).await.unwrap();
+    let mut frames = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        frames.push(f);
+    }
+    let copy = frames.iter().position(|(t, f)| t == "copy" && f["item"] == "hand-warm").expect("the look goes along");
+    let policy = frames.iter().position(|(t, _)| t == "policy").unwrap();
+    assert!(copy < policy, "before that PC is told to put it up");
+    assert_eq!(frames[copy].1["keep"], true);
+    assert_eq!((&frames[policy].1["status"], &frames[policy].1["share"]["lights"]), (&json!(true), &json!(true)));
+    assert!(!frames.iter().any(|(_, f)| f["area"] == "service"), "its own order of service isn't touched");
+    sync::send_live(&d).await;
+    let st = sent(&mut rx, "status").unwrap();
+    assert!(st["plan"].as_array().unwrap().iter().any(|p| p["name"] == "Hand part" && p["look"] == "Hand Warm" && p["status"] == "pending"));
+    // A part left out of today's service isn't shown.
+    d.segments.update(part["id"].as_str().unwrap(), &json!({ "included": false })).unwrap();
+    sync::send_live(&d).await;
+    assert!(!sent(&mut rx, "status").unwrap()["plan"].as_array().unwrap().iter().any(|p| p["name"] == "Hand part"));
+    // Back on this PC: the looks and what is live stop going there. No switch was left on.
+    super::live::hand(&d, "lights", None).await.unwrap();
+    assert_eq!(sent(&mut rx, "policy").unwrap()["status"], false);
+    // Given a second time, all of it goes again.
+    super::live::hand(&d, "lights", Some(W)).await.unwrap();
+    assert!(sent(&mut rx, "copy").is_some());
+    sync::send_live(&d).await;
+    assert!(sent(&mut rx, "status").unwrap()["plan"].is_array());
+    super::live::hand(&d, "lights", None).await.unwrap();
+    d.link.forget_copies(W);
+    assert!(sync::copies_due(&d, W).await.is_empty());
+    let mut s = lock(&d.link.inner.store);
+    let p = s.peer_mut(W).unwrap();
+    assert!(!p.status && p.share.is_empty());
+}
+
+#[tokio::test]
+async fn an_older_kairo_is_given_the_lights_without_the_looks() {
+    let (d, _) = director_with_worker(W);
+    let mut rx = fake_conn(&d, W);
+    lock(&d.link.inner.conns).get_mut(W).unwrap().old = true;
+    super::live::hand(&d, "lights", Some(W)).await.unwrap();
+    assert!(sent(&mut rx, "copy").is_none(), "it would put them over its own");
+    assert_eq!(d.link.lights_view()["old"], true);
+}
+
+#[tokio::test]
+async fn looks_changed_on_the_lights_pc_stay_and_the_others_follow() {
+    let w = worker_pc();
+    let frame = |id: &str, name: &str, light: &str, address: u16, color: &str, v: u64| json!({ "area": "lights", "item": id, "name": name, "v": v, "keep": true, "content": look(id, name, light, address, color) });
+    sync::on_copy(&w, &frame("keep-a", "Keep A", "fx-keep", 100, "#111111", 1)).await;
+    assert_eq!(color_of("keep-a").as_deref(), Some("#111111"));
+    // Not touched here: the director's change comes in.
+    sync::on_copy(&w, &frame("keep-a", "Keep A", "fx-keep", 100, "#222222", 2)).await;
+    assert_eq!(color_of("keep-a").as_deref(), Some("#222222"));
+    // Changed here: it stays, now and when everything is sent again.
+    super::areas::Area::Lights.put(&w, "keep-a", "Keep A", &look("keep-a", "Keep A", "fx-keep", 100, "#333333")).await.unwrap();
+    sync::on_copy(&w, &frame("keep-a", "Keep A", "fx-keep", 100, "#222222", 2)).await;
+    sync::on_copy(&w, &frame("keep-a", "Keep A", "fx-keep", 100, "#444444", 3)).await;
+    assert_eq!(color_of("keep-a").as_deref(), Some("#333333"));
+    // This PC made its own look by that name: no second one.
+    super::areas::Area::Lights.put(&w, "own-b", "Keep B", &look("own-b", "Keep B", "fx-keep", 100, "#555555")).await.unwrap();
+    sync::on_copy(&w, &frame("keep-b", "keep b", "fx-keep", 100, "#666666", 1)).await;
+    assert!(color_of("keep-b").is_none());
+    // The same light, set up here under another id, is that light.
+    sync::on_copy(&w, &frame("keep-c", "Keep C", "fx-there", 100, "#777777", 1)).await;
+    let c = crate::lighting::scenes().into_iter().find(|s| s["id"] == "keep-c").unwrap();
+    assert_eq!(c["levels"][0]["fixture"], "fx-keep");
+}
+
+#[tokio::test]
+async fn a_look_that_clashes_is_reported_and_tried_again() {
+    let w = worker_pc();
+    sync::on_policy(&w.link, &json!({ "areas": {}, "status": true, "runs": ["lights"] }));
+    let mut rx = fake_conn(&w, DIR);
+    let put = |id: &'static str, light: &'static str, address: u16| { let w = w.clone(); async move { super::areas::Area::Lights.put(&w, id, id, &look(id, id, light, address, "#101010")).await } };
+    put("clash-here", "fx-clash-here", 200).await.unwrap();
+    // Another light that overlaps it by one channel.
+    sync::on_copy(&w, &json!({ "area": "lights", "item": "clash-new", "name": "Clash", "v": 1, "keep": true, "content": look("clash-new", "Clash", "fx-clash-new", 201, "#202020") })).await;
+    assert!(color_of("clash-new").is_none());
+    super::live::report(&w.link);
+    let r = sent(&mut rx, "state").unwrap()["state"]["refused"].clone();
+    assert_eq!(r[0]["name"], "Clash");
+    assert!(r[0]["why"].as_str().unwrap().contains("share a channel"), "{r}");
+    sync::retry_refused(&w).await;
+    assert_eq!(lock(&w.link.inner.refused).len(), 1, "still in the way");
+    // No longer given the lights: nothing left to say.
+    sync::on_policy(&w.link, &json!({ "areas": {}, "status": false, "runs": [] }));
+    assert!(lock(&w.link.inner.refused).is_empty());
+}

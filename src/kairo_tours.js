@@ -1,5 +1,6 @@
-// KAIRO — guided tours. Each Help topic can walk the operator through the real screen: the page opens, the control
-// is lit, a short card says what it does. Nothing is changed by taking a tour. Esc ends it; ← and → move.
+// KAIRO — guided walkthroughs, for Help's tours and for "how to …" answers (guide_index.js). The page opens, the
+// control is highlighted, a short card says what it does, and the app stays usable: using the control moves on.
+// Esc ends it.
 (function () {
   'use strict';
 
@@ -10,29 +11,30 @@
   // pane: Settings page to open · app: 'looks' opens Theme Studio, 'main' leaves Settings · sel: what to light
   const TOURS = {
     start: {
-      title: 'Get started', help: 'getting',
+      title: 'Get started', help: 'getting started',
       steps: [
-        { pane: 'audio', sel: '.au-input-row', title: 'Pick the microphone', text: 'Choose the device that hears the preacher, or the audio-routing device that carries the room sound.' },
+        { pane: 'audio', sel: '.au-input-row', title: 'Pick the microphone', text: 'Choose the device that hears the preacher. The input is chosen only here.' },
         { pane: 'audio', sel: '#input-level', title: 'Watch it move', text: 'Speak or play something. The bar should move. If it stays flat, Kairo cannot hear this input.' },
         { pane: 'audio', sel: '#speech-engine-toggle', title: 'How Kairo hears', text: 'Deepgram is the most accurate and needs internet. Offline runs on this computer with no internet.' },
-        { pane: 'outputs', sel: '#outputs-list', title: 'Switch on an output', text: 'Nothing goes out until at least one output is on. Usually that is the External Display for the projector.' },
-        { app: 'main', sel: '#listen-btn', title: 'Start listening', text: 'Press Start Listening. Live Status changes from Idle to Listening and the transcript starts to fill.' },
+        { pane: 'outputs', sel: '.out-card', title: 'Switch on an output', text: 'Nothing goes out until at least one output has On switched on. Usually that is the External Display for the projector.' },
+        { app: 'main', sel: '#listen-btn', title: 'Start listening', text: 'Press Start Listening. The status beside Transcript changes from Idle to Listening and the transcript starts to fill.' },
       ],
     },
     displays: {
-      title: 'Set up a display', help: 'sending',
+      title: 'Set up a display', help: 'sending to outputs',
       steps: [
-        { pane: 'outputs', sel: '#outputs-list', title: 'Your outputs', text: 'Every screen or stream Kairo sends to is one tile here. Click a tile to change it.' },
-        { pane: 'outputs', sel: byText('.settings-pane[data-pane="outputs"] button', /\+\s*Add Output/i), title: 'Add one', text: 'Add another screen, an NDI or Syphon feed, or OBS.' },
-        { pane: 'outputs', sel: '.outputs-list-item.active .output-toggle', title: 'On or off', text: 'The switch turns this output on or off. A screen that is off shows nothing.' },
+        { pane: 'outputs', sel: '.out-card', title: 'Your outputs', text: 'Every screen or stream Kairo sends to is one row here. Open a row to change it.' },
+        { pane: 'outputs', sel: byText('.settings-pane[data-pane="outputs"] button', /Add a screen/i), title: 'Add one', text: 'Add another screen, an NDI or Syphon feed, or OBS.' },
+        { pane: 'outputs', sel: '.out-card .output-toggle', title: 'On or off', text: 'The switch turns this output on or off. A screen that is off shows nothing.' },
         { pane: 'outputs', sel: group('#outputs-detail .output-screen-select'), title: 'Choose the physical screen', text: 'Pick which monitor or projector this output uses. "None" means it goes nowhere.' },
         { pane: 'outputs', sel: byText('#outputs-detail button', /identify/i), title: 'Not sure which is which?', text: 'Identify puts a number on every screen for a moment so you can match them.' },
-        { pane: 'outputs', sel: '#outputs-detail .outputs-theme-row', title: 'Look and keying', text: 'The theme is how this output looks. Keying removes the background for a live-stream overlay.' },
-        { pane: 'outputs', sel: '#output-control-matrix', title: 'What each output shows', text: 'Output Control decides which layers (scripture, slides, timer, media, overlays) go to which output. Drag a line to change it.' },
+        { pane: 'outputs', sel: '#outputs-detail .theme-pick', title: 'Theme', text: 'How this output looks. Keying removes the background for a live-stream overlay.' },
+        { pane: 'outputs', sel: '#outputs-routing-btn', title: 'Routing', text: 'Each output has switches for what it shows. Routing shows them all in one picture.' },
+        { pane: 'outputs', sel: '#outputs-advanced-btn', title: 'More control', text: 'Canvases, moods for parts of the service and the stage layout are in Room → Screens.' },
       ],
     },
     themes: {
-      title: 'Make a theme', help: 'theme',
+      title: 'Make a theme', help: 'theme studio & looks',
       steps: [
         { app: 'main', sel: '#looks-btn', title: 'Open Theme Studio', text: 'A theme is how verses, songs and slides look on screen. Theme Studio is where you make them.' },
         { app: 'looks', sel: '#looks-list', title: 'Your themes', text: 'Click a theme to edit it. Each theme is its own look for an output.' },
@@ -41,11 +43,11 @@
         { app: 'looks', sel: '.ts-tool-btn[data-tool="type"]', title: 'Add text', text: 'Drag a text box, or click for one. Move, Shape and Image tools sit beside it.' },
         { app: 'looks', sel: '#ts-layers-list', title: 'Layers', text: 'Everything on the design is a layer. Reorder, hide or pick one here.' },
         { app: 'looks', sel: '#theme-more-btn', title: 'Import or export', text: 'Bring in a .kairotheme or a ProPresenter theme, or save yours to share.' },
-        { app: 'looks', sel: '#ts-back-btn', title: 'When you are done', text: 'Go back to the main screen. Pick the theme for an output under Settings → Outputs.' },
+        { app: 'looks', sel: '.tb-group', title: 'When you are done', text: 'Pick another tab to leave. If the theme is on screen, press Save first. Themes reach screens from a playlist item, the Bible tab\'s Theme button or Style this screen.' },
       ],
     },
     language: {
-      title: 'Choose languages', help: 'multi',
+      title: 'Choose languages', help: 'multi-language',
       steps: [
         { pane: 'language', sel: group('#stt-language'), title: 'What the preacher speaks', text: 'Kairo listens for this language and reads references the way it is said.' },
         { pane: 'language', sel: '#lang-engine', title: 'How Kairo hears it', text: 'The same choice as Audio → Speech engine. If this language needs another offline model, it downloads here.' },
@@ -54,7 +56,7 @@
       ],
     },
     streaming: {
-      title: 'Go live to a stream', help: 'streaming',
+      title: 'Start a stream', help: 'streaming',
       steps: [
         { pane: 'streaming', sel: '#streaming-panel .st-card:nth-child(1)', title: 'Destinations', text: 'Add YouTube, Facebook, Twitch or any address. Add several and send to all at once.' },
         { pane: 'streaming', sel: '#streaming-panel .st-card:nth-child(2)', title: 'Video', text: 'Picture size, frame rate and quality. Pick a quality your internet upload can carry with room to spare.' },
@@ -63,7 +65,7 @@
       ],
     },
     music: {
-      title: 'Background music', help: 'background',
+      title: 'Background music', help: 'background music and overlays',
       steps: [
         { pane: 'audio', sel: '#audio-out-host', title: 'Sound output', text: 'Where video sound plays and how loud, then the music that plays on its own.' },
         { pane: 'audio', sel: '#audio-out-host .so-sub:nth-child(2)', title: 'Add music', text: 'Add sound files, then choose what happens after a track, the fade, and which device plays it.' },
@@ -73,30 +75,29 @@
     macros: {
       title: 'Macros', help: 'macros',
       steps: [
-        { pane: 'macros', sel: '#macros-panel', title: 'One button, many actions', text: 'A macro runs several Kairo actions in a row. Build one here, then run it from a button, a key or a MIDI note.' },
-        { pane: 'shortcuts', sel: '.settings-pane[data-pane="shortcuts"] .settings-section', title: 'Give it a key', text: 'Shortcuts lets you set the keys that run actions.' },
+        { pane: 'macros', sel: '#macros-panel', title: 'One button, many actions', text: 'A macro runs several Kairo actions in a row. Build one here, then run it from the Macros button in the top bar or a MIDI note.' },
+        { pane: 'midi', sel: '#midi-map-section', title: 'Run it from a note', text: 'In the note map, a note can Run macro (number). The number is the macro\'s place in the list.' },
       ],
     },
     midi: {
-      title: 'MIDI', help: 'midi',
+      title: 'MIDI', help: 'following the band\'s tracks',
       steps: [
         { pane: 'midi', sel: group('#midi-source'), title: 'Listen to', text: 'Pick the MIDI device your tracks app sends to.' },
         { pane: 'midi', sel: '#midi-sections-section', title: 'Section markers', text: 'A note or program change at each section moves the current song to that section.' },
         { pane: 'midi', sel: '#midi-map-section', title: 'Note map', text: 'Notes can clear layers, choose a playlist or item, put up a slide and run macros.' },
         { pane: 'midi', sel: '#midi-out-section', title: 'MIDI out', text: 'Cues Kairo sends when a slide or an item goes live: start your tracks or change a keyboard sound.' },
-        { pane: 'midi', sel: '#midi-faders-section', title: 'Lighting faders', text: 'Sliders on your controller can set a look or a light. They are learned in the Lights view.' },
+        { pane: 'midi', sel: '#midi-faders-section', title: 'Lighting faders', text: 'Sliders on your controller can set a look or a light. Learn each one here.' },
       ],
     },
     screens: {
       title: 'Screens', help: 'screens',
       steps: [
-        { app: 'screens', sel: '.ls-overlay .ls-col', title: 'Your screens', text: 'Every screen in the room, by kind. A dot means it is on air. Add a screen for a projector, TV, LED wall or video feed.' },
-        { app: 'screens', sel: () => byText('.ls-overlay .ls-title', /^Canvases/)()?.closest('.ls-head'), title: 'Canvases', text: 'One picture across several screens. Join puts them side by side at their real sizes, so none is squashed.' },
-        { app: 'screens', sel: '.ss-stage', title: 'The stage', text: 'Every screen to scale, as the room sees it. Click one to set it up.' },
-        { app: 'screens', sel: '.ss-bar', title: 'On air and Preview', text: 'On air shows what is up now. Preview shows the picked cue. Send to screens puts it up.' },
-        { app: 'screens', sel: '.ss-cues', title: 'Cues', text: 'A cue changes screens, lights, MIDI and sound in one go. Click to preview, double-click to send.' },
-        { app: 'screens', sel: '.ls-overlay .ls-props', title: 'Settings for what you picked', text: 'A screen: its kind, canvas, shape and where it goes. A canvas: size, overlap and what it plays. A cue: what it changes and when it comes up.' },
-        { app: 'screens', sel: '.ss-stage', title: 'Projectors and LED walls', text: 'Overlapping projectors: put them on one canvas and set Overlap. An odd-shaped wall: pick a mask picture under Shape.' },
+        { app: 'screens', sel: '.ls-overlay .ls-col', title: 'Your screens', text: 'Every screen in the room. Click one to set it up. Drag a box or Shift-click to pick several; with two picked, Join into one picture puts one picture across them.' },
+        { app: 'screens', sel: '.ss-tabs', title: 'Room, Moods, Stage setup', text: 'Room: see and style each screen. Moods: the look of each part of the service. Stage setup: where your screens stand.' },
+        { app: 'screens', sel: '.ss-stage', title: 'Room', text: 'Every screen to scale. Click one to set it up; nothing drags here.' },
+        { app: 'screens', sel: '.ls-overlay .ls-props', title: 'Style this screen', text: 'Settings for what you picked, in tabs. Style this screen is the one place to style it.' },
+        { app: 'screens', sel: () => byText('.ss-tabs button', /^Moods$/)(), title: 'Moods', text: 'Pick a part of the service on the left, then set its background, colours, lights and sound. Never slide text.' },
+        { app: 'screens', sel: () => byText('.ss-tabs button', /^Stage setup$/)(), title: 'Stage setup', text: 'Drag screens and LED pieces to where they stand, or Scan a photo. Use as one screen puts a split LED wall back to one picture.' },
       ],
     },
     lights: {
@@ -105,13 +106,13 @@
         { app: 'lights', sel: '.ls-overlay .ls-col', title: 'Looks', text: 'A look is how the lights are set for a moment. Make one with New look, or start from the usual ones.' },
         { app: 'lights', sel: '.ls-stage-wrap', title: 'Your lights', text: 'Click a light to pick it. Drag a box to pick several, or click a group name.' },
         { app: 'lights', sel: '.ls-overlay .ls-props', title: 'Colour and level', text: 'Set the picked lights here. Movement and chases are under the look\u2019s effect.' },
-        { app: 'lights', sel: () => q('.ls-grid-wrap .ls-seg')?.closest('.ls-head'), title: 'Buttons, cue list, triggers', text: 'Fire looks by hand, step through them in order, or tie them to the order of service.' },
+        { app: 'lights', sel: '.ls-grid-wrap > .ls-head', title: 'Buttons, cue list, triggers', text: 'Fire looks by hand, step through them in order with Next look, or tie them to the order of service.' },
         { app: 'lights', sel: '.ls-livebar', title: 'Going live', text: 'GO puts the picked look up. Blackout and the master fader are here too.' },
         { app: 'lights', sel: byText('.ls-overlay button', /^Add lights/), title: 'Adding lights', text: 'Finds lights on the network or a USB adapter, or add them by hand.' },
       ],
     },
     linked: {
-      title: 'Linked PCs', help: 'linked',
+      title: 'Linked PCs', help: 'linked pcs',
       steps: [
         { pane: 'linked', sel: '#link-root .settings-section', title: 'Linked PCs', text: 'One PC, the director, runs the service. Other PCs prepare the order of service, lights and setlists. Nothing a worker does goes on screen.' },
         { pane: 'linked', sel: byText('#link-root button', /^(Make this PC the director|Show pairing code)/), title: 'On the director', text: 'Make it the director, then show the pairing code.' },
@@ -121,13 +122,12 @@
     },
   };
 
-  let ring, card, shade, run = null;
+  let ring, card, run = null;
   const build = () => {
     if (ring) return;
-    shade = document.createElement('div'); shade.className = 'kt-shade';
     ring = document.createElement('div'); ring.className = 'kt-ring';
-    card = document.createElement('div'); card.className = 'kt-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Guided tour');
-    document.body.append(shade, ring, card);
+    card = document.createElement('div'); card.className = 'kt-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Guided walkthrough');
+    document.body.append(ring, card);
     card.addEventListener('click', (e) => {
       const b = e.target.closest('[data-kt]'); if (!b) return;
       if (b.dataset.kt === 'next') go(1); else if (b.dataset.kt === 'back') go(-1); else end();
@@ -147,9 +147,14 @@
   const looksOpen = () => { const m = q('#looks-modal'); return !!m && !m.classList.contains('hidden'); };
 
   async function prepare(step) {
+    // The Screens and Lights view covers everything else: it closes for a step that is elsewhere.
+    if ((step.pane || (step.app && step.app !== 'screens' && step.app !== 'lights')) && q('.ls-overlay')) {
+      if (window.KairoShow?.isOpen()) window.KairoShow.close(); else window.KairoLightsStudio?.close();
+      await wait(250);
+    }
     if (step.app === 'screens' || step.app === 'lights') {
       if (settingsOpen()) { (typeof closeModal === 'function') ? closeModal() : q('#close-settings')?.click(); await wait(250); }
-      if (looksOpen()) { q('#ts-back-btn')?.click(); await wait(250); }
+      if (looksOpen()) { window.KairoThemeStudio?.close(); await wait(250); }
       const show = window.KairoShow, lights = window.KairoLightsStudio, room = !!q('.ls-overlay');
       if (step.app === 'screens') { if (room && !show?.isOpen()) lights?.close(); if (!show?.isOpen()) { show?.open(); await wait(400); } }
       else { if (show?.isOpen()) show.close(); if (!q('.ls-overlay')) { lights?.open(); await wait(400); } }
@@ -157,30 +162,35 @@
     }
     if (step.app === 'main') {
       if (settingsOpen()) { (typeof closeModal === 'function') ? closeModal() : q('#close-settings')?.click(); await wait(250); }
-      if (looksOpen()) { q('#ts-back-btn')?.click(); await wait(250); }
+      if (looksOpen()) { window.KairoThemeStudio?.close(); await wait(250); }
+      const tab = step.tab && q('#' + step.tab + '-btn');
+      if (tab && !tab.classList.contains('active')) { tab.click(); await wait(300); }
     } else if (step.app === 'looks') {
       if (settingsOpen()) { (typeof closeModal === 'function') ? closeModal() : q('#close-settings')?.click(); await wait(250); }
       if (!looksOpen()) { q('#looks-btn')?.click(); await wait(500); }
     } else if (step.pane) {
-      if (looksOpen()) { q('#ts-back-btn')?.click(); await wait(250); }
+      if (looksOpen()) { window.KairoThemeStudio?.close(); await wait(250); }
       if (!settingsOpen()) { q('#settings-btn')?.click(); await wait(350); }
       const nav = q('.settings-nav-item[data-pane="' + step.pane + '"]');
       if (nav && !nav.classList.contains('active')) { nav.click(); await wait(300); }
     }
   }
-  function place(target) {
+  function place(target, scroll = true) {
     const pad = 6, vw = innerWidth, vh = innerHeight;
     if (!target) {
       ring.style.display = 'none';
       card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px';
       return;
     }
-    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (scroll) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     const r = target.getBoundingClientRect();
     Object.assign(ring.style, { display: 'block', left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
     const cw = card.offsetWidth, ch = card.offsetHeight, gap = 14;
     let left, top;
-    if (r.bottom + gap + ch < vh - 8) { top = r.bottom + gap + pad; left = r.left; }
+    // In a menu the card goes beside the menu, so the other choices stay in view.
+    const menu = target.closest('#svc-popover, .svc-submenu')?.getBoundingClientRect();
+    if (menu) { left = menu.left - cw - 12 > 8 ? menu.left - cw - 12 : menu.right + 12; top = r.top - 12; }
+    else if (r.bottom + gap + ch < vh - 8) { top = r.bottom + gap + pad; left = r.left; }
     else if (r.top - gap - ch > 8) { top = r.top - gap - ch - pad; left = r.left; }
     else if (r.right + gap + cw < vw - 8) { left = r.right + gap + pad; top = Math.max(12, r.top); }
     else { left = r.left - gap - cw - pad; top = Math.max(12, r.top); }
@@ -189,18 +199,35 @@
   }
   async function show() {
     const t = run.tour, i = run.i, s = t.steps[i];
-    await prepare(s);
+    // The tour's own clicks that open the screen for this step are not the operator's, so they do not advance it.
+    opening = true;
+    try { await prepare(s); } finally { opening = false; }
     const target = await find(s.sel);
+    if (run?.tour !== t || run.i !== i) return;   // ended or moved on while the screen was opening
+    run.target = target;
     const dots = t.steps.map((_, k) => '<i class="' + (k === i ? 'on' : k < i ? 'done' : '') + '"></i>').join('');
     card.innerHTML = '<div class="kt-top"><span class="kt-tour">' + t.title + '</span><button class="kt-x" data-kt="end" aria-label="End the tour">✕</button></div>' +
-      '<div class="kt-title">' + s.title + '</div><p class="kt-text">' + s.text + '</p>' +
+      (s.title === t.title ? '' : '<div class="kt-title">' + s.title + '</div>') + '<p class="kt-text">' + s.text + '</p>' +
       '<div class="kt-foot"><span class="kt-dots">' + dots + '</span><span class="kt-btns">' +
       (i > 0 ? '<button class="modal-btn secondary" data-kt="back">Back</button>' : '') +
       '<button class="modal-btn primary" data-kt="next">' + (i === t.steps.length - 1 ? 'Done' : 'Next') + '</button></span></div>';
-    shade.style.display = 'block'; card.style.display = 'block';
+    card.style.display = 'block';
     place(target);
-    card.querySelector('[data-kt="next"]').focus({ preventScroll: true });
   }
+  // It follows the operator: the highlight stays on its control as the screen moves, and using the control moves
+  // to the next step.
+  let follow = 0;
+  let opening = false;
+  const used = (e) => {
+    if (!run || opening || card.contains(e.target)) return;
+    const at = run.i;
+    if (run.target?.contains(e.target)) setTimeout(() => { if (run && run.i === at) go(1); }, 250);
+  };
+  const keepPlaced = () => {
+    if (!run) return;
+    if (!visible(run.target)) { const s = run.tour.steps[run.i]; run.target = typeof s.sel === 'function' ? s.sel() : q(s.sel); }
+    place(visible(run.target) ? run.target : null, false);
+  };
   function go(d) {
     if (!run) return;
     const n = run.i + d;
@@ -211,27 +238,36 @@
   function end() {
     if (!run) return;
     run = null;
-    [shade, ring, card].forEach((e) => { if (e) e.style.display = 'none'; });
+    clearInterval(follow);
+    document.removeEventListener('click', used, true);
+    document.removeEventListener('contextmenu', used, true);
+    [ring, card].forEach((e) => { if (e) e.style.display = 'none'; });
     document.removeEventListener('keydown', onKey, true);
     removeEventListener('resize', onResize);
   }
+  // Only Esc is taken: every other key belongs to the app, which the operator is using.
   const onKey = (e) => {
-    if (!run) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); }
-    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(-1); }
+    if (run && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); }
   };
   const onResize = () => { if (run) show(); };
   // A tour whose Settings page this copy doesn't have is not offered.
   const usable = (t) => t.steps.every((s) => !s.pane || q('.settings-nav-item[data-pane="' + s.pane + '"]'));
   function start(id) {
-    const tour = TOURS[id]; if (!tour || !usable(tour)) return;
+    const tour = TOURS[id]; if (tour && usable(tour)) walk(tour);
+  }
+  function walk(tour) {
     build(); end();
     run = { tour, i: 0 };
     document.addEventListener('keydown', onKey, true);
     addEventListener('resize', onResize);
+    document.addEventListener('click', used, true);
+    document.addEventListener('contextmenu', used, true);
+    follow = setInterval(keepPlaced, 250);
     show();
   }
+
+  // A tour belongs to the Help topic whose whole title it names ("Multi-language", not its first word).
+  const topicKey = (title) => String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
   // Help: a strip of every tour at the top, and a button on each topic that has one
   function addToHelp() {
@@ -243,7 +279,7 @@
     groups.parentNode.insertBefore(strip, groups);
     strip.addEventListener('click', (e) => { const b = e.target.closest('[data-tour]'); if (b) start(b.dataset.tour); });
     groups.querySelectorAll('.help-group').forEach((g) => {
-      const key = (g.querySelector('summary')?.textContent || '').trim().toLowerCase().split(/\s|&/)[0];
+      const key = topicKey(g.querySelector('summary')?.textContent);
       const id = Object.keys(TOURS).find((k) => TOURS[k].help === key && usable(TOURS[k]));
       if (!id) return;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'help-tour-btn'; b.textContent = 'Show me';
@@ -251,6 +287,6 @@
       g.querySelector('summary')?.append(b);
     });
   }
-  window.KairoTours = { start, end, list: () => Object.keys(TOURS) };
+  window.KairoTours = { start, walk, end, list: () => Object.keys(TOURS), topicKey, topics: () => Object.values(TOURS).map((t) => t.help).filter(Boolean) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addToHelp); else addToHelp();
 })();

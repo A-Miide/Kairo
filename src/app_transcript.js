@@ -1,8 +1,7 @@
 'use strict';
 
 // ── Connection state ───────────────────────────────────────────────────────
-// Why listening stopped, where the operator is already looking: toast() is a
-// deliberate no-op (feedback_no_toasts), and a refused key or an account out
+// Why listening stopped, where the operator is already looking: a refused key or an account out
 // of credit used to stop listening without a word (owner, 2026-10-01: "Did we
 // include an error response to let the user know when they are out of
 // credits?"). The live-status pill says it in a word; the transcript panel
@@ -53,7 +52,7 @@ function handleConnectionState(state, error, errorKind, using) {
     if (micLabel) micLabel.classList.add('pulse');
     if (lsBcastDot) lsBcastDot.classList.add('broadcasting');
     // The offline engine names itself (Whisper turbo or Nemotron) on hover, so the operator can tell which one is listening.
-    if (lsBcastLbl) { lsBcastLbl.classList.add('broadcasting'); lsBcastLbl.textContent = 'Broadcasting'; lsBcastLbl.title = using ? `Listening with ${using}` : ''; }
+    if (lsBcastLbl) { lsBcastLbl.classList.add('broadcasting'); lsBcastLbl.textContent = 'Listening'; lsBcastLbl.title = using ? `Listening with ${using}` : ''; }
     // Each listening session times from its own start. This used to start
     // only "if never started", and nothing ever cleared startTime, so a second
     // Start Listening in the same window never restarted the clock: Time stayed
@@ -140,7 +139,7 @@ function highlightScriptureRefs(text) {
 function showEmptyTranscript(show) {
   if (!transcriptContent) return;
   if (show) {
-    transcriptContent.innerHTML = '<div class="empty-state-sm"><p>Click <strong>Start</strong> to begin live transcription</p></div>';
+    transcriptContent.innerHTML = '<div class="empty-state-sm"><p>Press <strong>Start Listening</strong> to begin live transcription</p></div>';
     transcriptDiv = null; interimSpan = null;
   } else if (!transcriptDiv) {
     transcriptContent.innerHTML = '';
@@ -304,7 +303,7 @@ function handleDetection(msg) {
   if (msg.retranslated) {
     const v = verses[0];
     previewIsBible = isBibleVerse(v);
-    renderPreviewScreen(cleanVerseText(v.text), v.reference, look, v.translatedText || '', v.image || null, v.fit || 'contain', v.slideStyle || {}, v.timerText || '', v.label || '');
+    noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     refreshVerseCardText(verses);
     return;
   }
@@ -314,14 +313,14 @@ function handleDetection(msg) {
   if (msg.restoredByBack) {
     const v = verses[0];
     previewIsBible = isBibleVerse(v);
-    renderPreviewScreen(cleanVerseText(v.text), v.reference, look, v.translatedText || '', v.image || null, v.fit || 'contain', v.slideStyle || {}, v.timerText || '', v.label || '');
+    noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     const card = currentDisplayCard?.querySelector(`[data-ref="${CSS.escape(v.reference || '')}"]`);
     if (card && card !== currentDisplayCard.firstChild) currentDisplayCard.insertBefore(card, currentDisplayCard.firstChild);
     return;
   }
 
   if (target === 'viewer' && (topScore == null || topScore >= CLIENT_VIEWER_MIN_SCORE)) {
-    showInViewer(verses, method, topScore, correctedFrom, look);
+    showInViewer(verses, method, topScore, correctedFrom);
     if (method !== 'service') noteTranscriptSend(sentReference(verses));
     screenVerseRef = verses[0].book && verses[0].book !== 'Service' && verses[0].chapter > 0 ? verses[0].reference : '';
     screenSlide = screenVerseRef ? null : { label: verses[0].label || verses[0].reference || '' };
@@ -350,7 +349,7 @@ function refreshVerseCardText(verses) {
 
 // The translation was changed by voice: the toolbar and Settings selects follow,
 // the toolbar select flashes, and the line being spoken gets a chip saying what
-// changed it (toast() is a no-op — this is the feedback).
+// changed it.
 function handleTranslationChanged({ translation, heard }) {
   if (!translation) return;
   settings.translation = translation;
@@ -413,81 +412,11 @@ function sendReferenceToScreen(reference) {
   }).catch(err => console.warn('[KAIRO] Send failed:', err.message));
 }
 
-// Render the live preview screen. A sent item can carry its own theme (e.g. a
-// ProPresenter import via Send/Flow) — when it does, paint it with the exact
-// same layer renderer the playlist editor uses instead of the generic plain
-// text, so the operator sees what the audience is actually about to see.
-// Anything with no per-item theme (ordinary scripture detections/search-sends,
-// or a playlist item explicitly left on "Output default") falls back to the
-// primary output's assigned theme — the same fallback display.html already
-// does for the real output window, so this preview stays truthful to it
-// instead of always showing plain text regardless of that assignment.
-// Reference+text of what the preview last painted (not reference alone — slides
-// items deliberately carry an empty reference, which used to collapse to the
-// same falsy key for every slide). renderPreviewScreen skips an identical repaint.
-let lastPreviewKey = null;
-let lastPreviewHadOwnLook = false; // true only when `look` itself was truthy, not the output-default fallback
-
-// Display-level Transition (Fade/Slide/Cut + speed) — this window's own copy
-// of the same state display.html keeps (see its own comment), so the sidebar
-// Live Preview panel (renderPreviewScreen, below) matches the real output
-// instead of falling back to whatever the live item's THEME still carries in
-// its now-legacy look.animation/animationSpeed fields. Fetched once at boot
-// and kept live off the same 'output-transition' broadcast the real output
-// listens for (see handleServerMessage's case below) — no per-file polling.
-// A verse goes up with a cut unless a transition is chosen (owner, 2026-10-30).
-let outputAnimation = 'cut';
-let outputAnimationSpeed = 1;
-fetchServerSettings().then(s => {
-  if (s.outputAnimation) outputAnimation = s.outputAnimation;
-  if (typeof s.outputAnimationSpeed === 'number' && s.outputAnimationSpeed > 0) outputAnimationSpeed = s.outputAnimationSpeed;
-}).catch(kairoLogFailure('output-animation-load'));   // the cut stays until settings load
-
-// Bumped on every renderPreviewScreen() call so a delayed setTimeout paint()
-// from an earlier call can tell it's been superseded and bail instead of
-// flashing stale content over whatever the latest call already painted —
-// two sends within one transition window used to race their own delayed
-// paints, briefly showing the older (already-replaced) verse.
-let previewRenderGen = 0;
-
-// Which output the Live preview panel (right sidebar) is currently
-// monitoring — a preview with its own
-// screen-selector dropdown independent of what's being edited. Defaults to
-// the primary/External Display output.
-// The Monitor's own preview is Main: the composite — every layer in order
-// (media, slide, Bible, timer) with the primary display's look.
+// The main screen's assigned theme (Settings' per-output theme map), or null.
 function primaryOutputLook() {
   try {
     const map = (typeof outputThemeMap === 'function') ? outputThemeMap() : {};
     const id  = map.main ?? ((typeof PRIMARY_DISPLAY !== 'undefined') ? map[PRIMARY_DISPLAY] : null);
     return (Array.isArray(looks) ? looks.find(l => l.id === id) : null) || null;
   } catch { return null; }   // the outputs code not loaded yet: no theme of its own
-}
-
-// Shapes the Live preview box to Main's screen — its assigned physical
-// screen's aspect ratio if one's been set (see outputScreenMap), otherwise
-// the shared fixed 16:9 default.
-// What the preview says with nothing up: the same words as the bar under it.
-const PREVIEW_EMPTY = 'Nothing on screen';
-
-// The preview says LIVE only while something is on screen: a verse or slide, media, a timer
-// or an overlay. One watcher on the whole preview, whatever puts content there.
-(function watchPreviewLive() {
-  const el = document.getElementById('slide-preview');
-  if (!el) return;
-  const shown = (id) => { const n = document.getElementById(id); return !!n && !n.classList.contains('hidden') && !n.classList.contains('empty'); };
-  const update = () => {
-    const text = (document.getElementById('preview-verse-text')?.textContent || '').trim();
-    const live = (text && text !== PREVIEW_EMPTY) || shown('slide-preview-themed') || shown('slide-preview-media') || shown('slide-preview-timer') || shown('slide-preview-overlays');
-    el.classList.toggle('is-empty', !live);
-  };
-  new MutationObserver(update).observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
-  update();
-})();
-
-function applyLivePreviewAspect() {
-  const el = document.getElementById('slide-preview');
-  if (!el) return;
-  const s = (typeof outputScreenMap === 'function') ? outputScreenMap()[PRIMARY_DISPLAY] : null;
-  el.style.aspectRatio = s ? `${s.width} / ${s.height}` : '';
 }

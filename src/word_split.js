@@ -25,7 +25,7 @@
 // choreography should still run alongside it — Cut always skips it
 // regardless (nothing to fade), and 'none' just means plain text with
 // whatever Transition the theme picked.
-const TEXT_ANIMATIONS = ['word-in', 'activate', 'karaoke', 'typewriter', 'impact', 'bold-caption', 'bounce', 'highlight-box', 'shimmer', 'stacked', 'stacked-two-tone', 'slide-in'];
+const TEXT_ANIMATIONS = ['word-in', 'activate', 'karaoke', 'typewriter', 'impact', 'bold-caption', 'bounce', 'highlight-box', 'shimmer', 'stacked', 'stacked-two-tone', 'slide-in', 'fit-rows'];
 function isPerElementMotion(animation) {
   return TEXT_ANIMATIONS.includes(animation);
 }
@@ -439,6 +439,7 @@ function applyMotionText(container, animation, text, speedMultiplier = 1, opts =
     if (S && animation === 'stacked')          { S.renderBlock(container, text, speedMultiplier, { still: true, wordColor: opts.accentColor }); return true; }
     if (S && animation === 'stacked-two-tone') { S.renderBlock(container, text, speedMultiplier, { still: true, wordColor: opts.accentColor, accent: opts.color || '#FFE11A' }); return true; }
     if (S && animation === 'slide-in')         { S.renderSlideIn(container, text, speedMultiplier, { still: true, wordColor: opts.accentColor, accent: opts.color }); return true; }
+    if (S && animation === 'fit-rows')         { S.renderRows(container, text, speedMultiplier, { still: true, wordColor: opts.accentColor }); return true; }
     return false;
   }
   if (animation === 'word-in')       { buildWordSpans(container, text, speedMultiplier); return true; }
@@ -457,6 +458,7 @@ function applyMotionText(container, animation, text, speedMultiplier = 1, opts =
   if (L && animation === 'stacked')          { L.renderBlock(container, text, speedMultiplier, { wordColor: opts.accentColor, quiet: opts.quiet }); return true; }
   if (L && animation === 'stacked-two-tone') { L.renderBlock(container, text, speedMultiplier, { wordColor: opts.accentColor, accent: opts.color || '#FFE11A', quiet: opts.quiet }); return true; }
   if (L && animation === 'slide-in')         { L.renderSlideIn(container, text, speedMultiplier, { wordColor: opts.accentColor, accent: opts.color, quiet: opts.quiet }); return true; }
+  if (L && animation === 'fit-rows')         { L.renderRows(container, text, speedMultiplier, { wordColor: opts.accentColor, quiet: opts.quiet }); return true; }
   return false;
 }
 

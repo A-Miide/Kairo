@@ -23,6 +23,28 @@ impl Command {
         }
         Command(cmd)
     }
+
+    /// The same, giving way to everything else on the computer.
+    pub fn in_background<S: AsRef<OsStr>>(program: S) -> Self {
+        #[cfg(unix)]
+        {
+            let mut cmd = Self::new("nice");
+            cmd.args(["-n", "15"]).arg(program);
+            cmd
+        }
+        #[cfg(not(unix))]
+        {
+            #[allow(unused_mut)]
+            let mut cmd = std::process::Command::new(program);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+                cmd.creation_flags(CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS);
+            }
+            Command(cmd)
+        }
+    }
 }
 
 impl Deref for Command {

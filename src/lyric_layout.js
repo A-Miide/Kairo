@@ -25,6 +25,8 @@ const RULES = {
   maxRatio: 3.2,   // the biggest line at most this many times the smallest
   maxLines: 6,
   tallMax: 5,      // letters in a closing word that may stand tall
+  rowsMinCap: 0.14, // fit lines: every row's capitals at least this share of the box's height...
+  rowsMinCapW: 0.02, // ...or this share of its width, or the slide is too much for the screen
 };
 
 const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
@@ -192,6 +194,7 @@ const CSS = `
 .kairo-lb-line { position: absolute; white-space: nowrap; line-height: 1; }
 .kairo-lb-plain { position: absolute; left: 0; right: 0; text-align: center; line-height: 1.14; }
 .kairo-lb-w { display: inline-block; animation: kairo-lb-in 360ms cubic-bezier(.2,.8,.2,1) both; }
+.kairo-lb-rows .kairo-lb-w { animation-name: kairo-lb-fade; animation-duration: 320ms; }
 .kairo-still .kairo-lb-w { animation: none; }
 .kairo-grad .kairo-lb-w { display: inline; animation-name: kairo-lb-fade; }
 @keyframes kairo-lb-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -482,7 +485,107 @@ function renderSlideIn(container, text, speedMultiplier = 1, opts = {}) {
   return wrap.children;
 }
 
-const api = { planBlock, planSlide, slideRows, tokens, bestSplit, renderBlock, renderSlideIn, RULES };
+// ── Fit lines: the slide's own lines, kept, on any screen shape ─────────────────────────────────────────────────
+// For a strip, a wide screen, a square or a tall one alike. Each line the operator wrote stays on its own row; every
+// row is the one size, the largest at which the longest row fits the width and the rows fit the height. A strip is
+// short, so height decides the size; a tall box is narrow, so width does. If the letters would be too small to
+// read, the words are re-broken into up to `maxRows` rows, trying fewer rows too, and the layout that reads biggest
+// wins. A line is never left to wrap by itself. `fits` says whether the letters are readable: when not, the slide
+// holds more than this screen can show and the caller should split it (see `rowsFit`).
+function ownRows(text) {
+  const lines = marked(text).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return lines.map(l => l.replace(/[,;:]+$/, ''));
+}
+function planRows(text, box, measure, { caps = false, maxRows = 2 } = {}) {
+  const own = ownRows(text);
+  if (!own.length) return null;
+  const up = (t) => caps ? t.toUpperCase() : t;
+  // Readable: the capitals stand a fair share of the box's height, or of its width (a long strip is short but wide).
+  const min = Math.min(RULES.rowsMinCap * box.h, RULES.rowsMinCapW * box.w);
+  const variants = [];
+  const add = (texts, rebroken) => {
+    const rows = texts.map(t => ({ kind: 'line', text: up(t) }));
+    variants.push({ rows, g: geometry(rows, box, measure, { uniform: true }), rebroken });
+  };
+  // Keep the operator's own lines when they are within the row budget (a one-line verse is one such line).
+  if (own.length <= Math.max(1, maxRows)) add(own, false);
+  const toks = tokens(text);
+  for (let k = 1; k <= Math.min(Math.max(1, maxRows), toks.length); k++) {
+    const sp = bestSplit(toks, k);
+    if (sp) add(sp.lines.map(shown), true);
+  }
+  if (!variants.length) add(own.slice(0, Math.max(1, maxRows)), false);
+  // The biggest smallest-letters win; the operator's own breaks are kept unless a re-break reads clearly better.
+  let best = null;
+  for (const v of variants) {
+    const score = v.g.minCap * (v.rebroken ? 1 : 1.12);
+    if (!best || score > best.score) best = { ...v, score };
+  }
+  return { rows: best.rows, g: best.g, fits: best.g.minCap >= min, rebroken: best.rebroken, minCap: best.g.minCap, min };
+}
+
+// Whether `lines` (the lines of one slide) read at this box size within `maxRows` rows. A caller that chunks a
+// song into slides can ask this per box and split further when it is false.
+function rowsFit(lines, box, measure, opts = {}) {
+  const r = planRows((Array.isArray(lines) ? lines : [lines]).join('\n'), box, measure, opts);
+  return !!(r && r.fits);
+}
+
+// Splits `lines` into the fewest slides that each fit `box` in `maxRows` rows, keeping order, one row to a line first.
+function splitToFit(lines, box, measure, { maxRows = 2, caps = false } = {}) {
+  const src = (lines || []).map(l => String(l).trim()).filter(Boolean);
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    let n = Math.min(maxRows, src.length - i);
+    while (n > 1 && !rowsFit(src.slice(i, i + n), box, measure, { maxRows, caps })) n--;
+    out.push(src.slice(i, i + n));
+    i += n;
+  }
+  return out;
+}
+
+function renderRows(container, text, speedMultiplier = 1, opts = {}) {
+  ensureStyles();
+  container.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'kairo-lb kairo-lb-rows' + (opts.still || redrawOfSame(text) || opts.quiet ? ' kairo-still' : '');
+  container.appendChild(wrap);
+  // `wide`: how much wider the letters drew than they measured (some faces open their spacing at small sizes).
+  const paint = (wide = 1) => {
+    if (typeof wide !== 'number' || wide > 4) wide = 1; // called by a frame: a time, not a correction
+    if (!wrap.isConnected) return;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (w < 10 || h < 10) return;
+    wrap.innerHTML = '';
+    const font = fontOf(container);
+    const ruler = measurer(font);
+    const measure = (t) => { const m = ruler(t); return { ...m, w: m.w * wide, l: m.l * wide }; };
+    const res = planRows(text, { w, h }, measure, { caps: font.caps, maxRows: opts.maxRows || 2 });
+    if (!res) return;
+    const gradient = gradientOf(container);
+    const align = getComputedStyle(container).textAlign;
+    const g = res.g, k0 = g.scale;
+    const step = Math.max(30, Math.round(90 * speedMultiplier));
+    let n = 0;
+    const delay = { next: () => n++ * step };
+    let y = (h - g.H * k0) / 2;
+    g.placed.forEach((p, i) => {
+      if (i) y += gapBetween(g.placed[i - 1].capBottom, p.capTop) * k0;
+      const size = p.s * k0, rowW = p.k.w * size;
+      const x = align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? w - rowW : (w - rowW) / 2;
+      placeText(wrap, p.text, x, y, size, p.k, 'kairo-lb-w', delay, null, opts.wordColor, gradient, null);
+      y += (p.cap + p.desc) * k0;
+    });
+    if (wide > 1) return; // corrected once already
+    const over = Math.max(...[...wrap.children].map((d, i) => d.offsetWidth / (g.placed[i].k.w * g.placed[i].s * k0)));
+    if (over > 1.005) paint(over);
+  };
+  repaintOnChange(container, wrap, paint);
+  return wrap.querySelectorAll('.kairo-lb-w');
+}
+
+const api = { planBlock, planSlide, slideRows, tokens, bestSplit, renderBlock, renderSlideIn, planRows, rowsFit, splitToFit, renderRows, RULES };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.KairoLyricLayout = api;
 })();

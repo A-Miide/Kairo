@@ -43,3 +43,19 @@ test('screen name: fainter grid and the name large', () => {
   assert.strictEqual(n.lines[0].color, 'rgba(255,255,255,0.15)');
   assert.strictEqual(n.label.lines[0].size, 160);
 });
+
+test('the find colours fill the screen and stay out of the menu', () => {
+  assert.strictEqual(P.clean('find-2'), 'find-2');
+  assert.strictEqual(P.clean('find-6'), null);
+  assert.deepStrictEqual(P.plan('find-4').rects, [{ x: 0, y: 0, w: P.W, h: P.H, fill: '#0000ff' }]);
+  assert.ok(!P.IDS.some(id => id.startsWith('find')));
+});
+
+test('an LED wall: each piece in its place with its number, name and size, and it is not in the menu', () => {
+  const g = P.wall([{ name: 'Left', x: 0, y: 0, w: 0.25, h: 1, pw: 480, ph: 1080 }, { name: 'Right', x: 0.75, y: 0, w: 0.25, h: 0.5, pw: 480, ph: 540 }]);
+  assert.deepStrictEqual(g.rects.slice(1).map(r => [r.x, r.y, r.w, r.h]), [[0, 0, 480, 1080], [1440, 0, 480, 540]]);
+  assert.deepStrictEqual(g.texts.map(t => t.text), ['1', 'Left', '480 × 1080', '2', 'Right', '480 × 540']);
+  assert.strictEqual(P.clean('wall'), 'wall');
+  assert.ok(!P.IDS.includes('wall'));
+  assert.deepStrictEqual(P.wall(null).texts, []);
+});

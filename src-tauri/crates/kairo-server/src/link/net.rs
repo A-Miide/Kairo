@@ -28,8 +28,15 @@ use super::{Conn, Listen};
 use crate::util::{epoch_ms, lock};
 use crate::Shared;
 
-const IDLE: Duration = Duration::from_secs(50);
-const PING_EVERY: Duration = Duration::from_secs(15);
+/// Each PC says it is there this often, and one not heard from for `LOST` is gone.
+const PING_EVERY: Duration = Duration::from_secs(1);
+pub(crate) const LOST: Duration = Duration::from_secs(3);
+/// The same for a Kairo from before that (4.9.1 and older), which speaks every 15 seconds.
+const LOST_OLD: Duration = Duration::from_secs(50);
+/// How long a new connection may take to say hello.
+const HELLO_WAIT: Duration = Duration::from_secs(10);
+/// The longest wait between tries to reach the director: a service can't wait half a minute for its lights PC.
+const RETRY_MAX: u64 = 5;
 
 pub(crate) fn peer_router(app: Shared) -> Router {
     Router::new()
@@ -64,6 +71,10 @@ pub(crate) async fn ensure_listener(app: &Shared) -> Result<u16, String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let router = peer_router(app.clone());
     let task = tokio::spawn(async move {
+        // A cue is a few bytes: sent at once, not held back to fill a packet.
+        let listener = axum::serve::ListenerExt::tap_io(listener, |s: &mut tokio::net::TcpStream| {
+            let _ = s.set_nodelay(true);
+        });
         let _ = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await;
     });
     *lock(&app.link.inner.listen) = Some(Listen { port, task });
@@ -125,6 +136,15 @@ async fn pair_finish(State(app): State<Shared>, Json(b): Json<Value>) -> Respons
 
 // ── The connection ─────────────────────────────────────────────────────────
 
+/// The writer ends when the session lets go of its sender, closing the socket after what was queued. On a
+/// network that is gone that would wait for ever, so it is given a second.
+async fn finish(writer: tokio::task::JoinHandle<()>) {
+    let stop = writer.abort_handle();
+    if tokio::time::timeout(Duration::from_secs(1), writer).await.is_err() {
+        stop.abort();
+    }
+}
+
 async fn ws_upgrade(State(app): State<Shared>, Extension(auth): Extension<Authed>, ws: WebSocketUpgrade) -> Response {
     let Some(secret) = app.link.secret_of(&auth.peer_id) else { return StatusCode::UNAUTHORIZED.into_response() };
     let key = session_key(&secret, &auth.nonce);
@@ -158,8 +178,7 @@ async fn listener_session(app: Shared, peer: String, key: hmac::Key, socket: Web
     });
     session(app, peer, End::Listener, key, in_rx, out_tx).await;
     reader.abort();
-    // The writer ends when the session lets go of its sender, closing the socket after what was queued.
-    let _ = writer.await;
+    finish(writer).await;
 }
 
 /// Everything that happens on one open connection, from either end.
@@ -167,9 +186,10 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     let link = app.link.clone();
     let (ftx, mut frx) = mpsc::channel::<(String, Value)>(256);
     let gen = link.inner.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    lock(&link.inner.conns).insert(peer.clone(), Conn { tx: ftx, gen });
+    lock(&link.inner.conns).insert(peer.clone(), Conn { tx: ftx, gen, old: false });
     lock(&link.inner.sent_live).remove(&peer);
     lock(&link.inner.sent_state).clear();
+    *lock(&link.inner.clock) = Default::default();
     let mut sealer = Sealer::new(key.clone(), me);
     let writer = tokio::spawn(async move {
         let mut tick = tokio::time::interval(PING_EVERY);
@@ -179,21 +199,24 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
                     Some((t, d)) => if tx.send(sealer.seal(&t, d)).await.is_err() { break },
                     None => break,
                 },
-                _ = tick.tick() => if tx.send(sealer.seal("ping", json!({}))).await.is_err() { break },
+                _ = tick.tick() => if tx.send(sealer.seal("ping", json!({ "at": epoch_ms() }))).await.is_err() { break },
             }
         }
     });
     let peer_name = lock(&link.inner.store).peer(&peer).map_or("a PC".to_string(), |p| p.name.clone());
-    link.send(&peer, "hello", json!({ "role": link.role().word(), "name": link.name() }));
+    link.send(&peer, "hello", json!({ "role": link.role().word(), "name": link.name(), "beat": true }));
     link.send_policy(&peer);
     link.log("info", format!("Connected to {peer_name}."));
-    // A PC that runs the lights is back: the cues go there again.
-    link.announce_lights();
+    super::live::on_connect(&link, &peer);
     let mut opener = Opener::new(key, me.other());
+    let mut lost = HELLO_WAIT;
     loop {
-        match tokio::time::timeout(IDLE, rx.recv()).await {
+        match tokio::time::timeout(lost, rx.recv()).await {
             Ok(Some(text)) => match opener.open(&text) {
                 Ok(o) => {
+                    if o.t == "hello" {
+                        lost = if o.d["beat"] == true { LOST } else { LOST_OLD };
+                    }
                     if !handle(&app, &peer, &o.t, &o.d).await {
                         break;
                     }
@@ -206,13 +229,19 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
             _ => break,
         }
     }
-    {
+    // A PC that came back on a new connection before this one was given up is not gone.
+    let replaced = {
         let mut c = lock(&link.inner.conns);
-        if c.get(&peer).is_some_and(|x| x.gen == gen) {
+        let newer = c.get(&peer).is_some_and(|x| x.gen != gen);
+        if !newer {
             c.remove(&peer);
         }
-    }
+        newer
+    };
     writer.abort();
+    if replaced {
+        return;
+    }
     lock(&link.inner.inflight).clear();
     link.log("info", format!("{peer_name} is not connected. This PC carries on alone."));
     super::live::on_drop(&link, &peer, &peer_name);
@@ -244,6 +273,11 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
                 link.drop_conn(peer);
                 return false;
             }
+            if d["beat"] != true {
+                if let Some(c) = lock(&link.inner.conns).get_mut(peer) {
+                    c.old = true;
+                }
+            }
             if let Some(n) = d["name"].as_str().map(clean_name).filter(|n| !n.is_empty()) {
                 let mut s = lock(&link.inner.store);
                 if let Some(p) = s.peer_mut(peer) {
@@ -254,7 +288,20 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
                 }
             }
         }
+        // What arrives now was sent long ago (this PC slept, or the network held it back): nothing else on this
+        // connection can be trusted to be new either, so it is made again.
+        "ping" if role == Role::Worker => {
+            if let Some(at) = d["at"].as_u64() {
+                if lock(&link.inner.clock).note(at, epoch_ms()) > LOST.as_millis() as u64 {
+                    return false;
+                }
+            }
+        }
         "unlink" => {
+            super::live::before_unlink(app, peer).await;
+            if role == Role::Worker {
+                crate::lighting::stop_sending(app).await;
+            }
             link.forget_peer(peer);
             return false;
         }
@@ -262,15 +309,22 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
             let (rt, rd) = super::sync::on_change(app, peer, d).await;
             link.send(peer, rt, rd);
         }
-        "policy" => super::sync::on_policy(link, d),
+        "policy" => {
+            super::live::on_start(app, &d["start"]).await;
+            super::sync::on_policy(link, d);
+        }
         "copy" => super::sync::on_copy(app, d).await,
         "ack" => super::sync::on_ack(link, d),
         "cue" => super::live::on_cue(app, d).await,
         "state" => super::live::on_state(link, peer, d),
+        "done" => super::live::on_done(link, peer, d),
         "nack" => super::sync::on_nack(link, d),
         "status" => {
             if !link.paused() {
-                *lock(&link.inner.live) = d.clone();
+                let was = std::mem::replace(&mut *lock(&link.inner.live), d.clone());
+                if was["plan"] != d["plan"] {
+                    link.announce_lights();
+                }
                 // The room's colour travels with the status: this PC's screens and lights follow it as they are set to.
                 if !d["mood"].is_null() {
                     crate::mood::from_director(app, &d["mood"]).await;
@@ -305,7 +359,7 @@ pub(crate) async fn worker_loop(app: Shared) {
         // A little spread, so PCs that lost the same director don't all knock at once.
         let jitter = epoch_ms() % 500;
         tokio::time::sleep(Duration::from_millis(backoff * 1000 + jitter)).await;
-        backoff = (backoff * 2).min(30);
+        backoff = (backoff * 2).min(RETRY_MAX);
     }
 }
 
@@ -326,7 +380,7 @@ async fn dial(app: &Shared, dir: &str) -> Result<(), String> {
         req.headers_mut().insert(k, v.parse().map_err(|_| "bad header")?);
     }
     let cfg = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
-    let (ws, _) = tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async_with_config(req, Some(cfg), false)).await.map_err(|_| "timed out")?.map_err(|e| e.to_string())?;
+    let (ws, _) = tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async_with_config(req, Some(cfg), true)).await.map_err(|_| "timed out")?.map_err(|e| e.to_string())?;
     if stored.as_deref() != Some(&addr.to_string()) {
         let mut s = lock(&link.inner.store);
         if let Some(p) = s.peer_mut(dir) {
@@ -360,6 +414,6 @@ async fn dial(app: &Shared, dir: &str) -> Result<(), String> {
     });
     session(app.clone(), dir.to_string(), End::Dialer, session_key(&secret, &nonce), in_rx, out_tx).await;
     reader.abort();
-    let _ = writer.await;
+    finish(writer).await;
     Ok(())
 }

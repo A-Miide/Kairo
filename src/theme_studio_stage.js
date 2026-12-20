@@ -2,6 +2,7 @@
 const PREVIEW_TEXT_SAMPLE = 'For God so loved the world, that he gave his only begotten Son.';
 // A call-and-response theme (a text layer with role colours) shows one exchange.
 const ROLES_SAMPLE = 'Leader: The Lord be with you.\nPeople: And also with you.\nAll: Amen.';
+const NOTES_SAMPLE = 'The heart of worship\nCome with thanksgiving\nGive Him your whole attention\nLeave ready to serve';
 const PREVIEW_REF_SAMPLE  = 'John 3:16 (KJV)';
 const PREVIEW_TIMER_SAMPLE = '12:34'; // static placeholder while editing — the real value only ever exists live on the actual output
 const SCALE = 0.14; // preview is ~14% of full display size
@@ -10,11 +11,6 @@ const SCALE = 0.14; // preview is ~14% of full display size
 // bundled-Bible wording (databases/i18n/*.json), not a placeholder, so a
 // Multi-Language theme's right panel can actually be designed against text
 // of the length/shape it will really show, not "[Custom Text]".
-const TS_TRANSLATE_LANGUAGES = [
-  { code: 'fr', name: 'French' },
-  { code: 'es', name: 'Spanish' },
-  { code: 'pt', name: 'Portuguese' },
-];
 const TS_TRANSLATE_SAMPLES = {
   fr: "Car Dieu a tant aimé le monde, qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.",
   es: 'Porque de tal manera amó Dios al mundo, que haya dado a su Hijo unigénito; para que todo aquel que en él creyere, no se pierda, mas tenga vida eterna.',
@@ -53,7 +49,7 @@ function layerTextContent(layer) {
   if (layer.binding === 'mon-next-group') return (layer.prefix || '') + MONITOR_SAMPLES['mon-next-group'];
   if (layer.binding === 'mon-clock') return { hms: '10:42:08', h24: '14:42', h24s: '14:42:08' }[layer.clockFormat] || MONITOR_SAMPLES['mon-clock'];
   if (MONITOR_SAMPLES[layer.binding]) return MONITOR_SAMPLES[layer.binding];
-  if (layer.binding === 'verse')     return layer.roles ? ROLES_SAMPLE : PREVIEW_TEXT_SAMPLE;
+  if (layer.binding === 'verse')     return layer.roles ? ROLES_SAMPLE : layer.notes ? NOTES_SAMPLE : PREVIEW_TEXT_SAMPLE;
   if (layer.binding === 'reference') return referenceSample(layer);
   if (layer.binding === 'timer')     return PREVIEW_TIMER_SAMPLE;
   if (layer.binding === 'timer-h')   return '00';
@@ -123,13 +119,44 @@ function tsImageArt(layer, src, fit, kenBurns) {
   const art = document.createElement('div');
   art.style.cssText = `position:absolute;inset:0;background-repeat:no-repeat;background-position:center;background-image:${cssUrl(src)};background-size:${fit === 'fill' ? '100% 100%' : fit};`
     + (kenBurns ? 'animation:kairo-kenburns 18s ease-in-out infinite alternate;' : '');
-  clip.appendChild(art);
+  clip.appendChild(croppedBox(art, layer, fit));
   applyImageLook(clip, layer);
   return clip;
 }
 
+// A selected picture larger than the canvas: what hangs over the edge shows faintly around it, with the handles on the
+// picture's real corners. The canvas, every output and every export still end at the edge.
+function tsHangsOver(layer) {
+  const p = layer?.type === 'image' && !layer.locked && layer.visible !== false && layer.pos;
+  return !!p && (p.x < 8 || p.y < 8 || p.x + p.w > TS_DESIGN_W - 8 || p.y + p.h > TS_DESIGN_H - 8);
+}
+function tsPaintBleed() {
+  document.querySelectorAll('.ts-bleed').forEach(el => el.remove());
+  const stage = document.getElementById('looks-preview-stage'), layer = activeLayer;
+  if (!stage || !activeLook || multiSelectedLayerIds.size >= 2 || !activeLook.layers.includes(layer) || !tsHangsOver(layer)) return;
+  const p = layer.pos, box = () => {
+    const side = document.createElement('div');
+    side.className = 'ts-bleed';
+    side.style.cssText = `left:${stage.offsetLeft + stage.clientLeft}px;top:${stage.offsetTop + stage.clientTop}px;width:${stage.clientWidth}px;height:${stage.clientHeight}px;`;
+    const el = document.createElement('div');
+    el.style.cssText = `left:${p.x / TS_DESIGN_W * 100}%;top:${p.y / TS_DESIGN_H * 100}%;width:${p.w / TS_DESIGN_W * 100}%;height:${p.h / TS_DESIGN_H * 100}%;`
+      + (layer.rotation ? `transform:rotate(${layer.rotation}deg);` : '');
+    side.appendChild(el);
+    return { side, el };
+  };
+  const behind = box(), front = box();
+  behind.el.className = 'ts-bleed-pic';
+  behind.el.dataset.layerId = layer.id;
+  if (!isVideoLayerSrc(layer.src)) behind.el.appendChild(tsImageArt(layer, layer.src, layer.fit || 'contain', false));
+  behind.el.addEventListener('mousedown', (e) => { if (tsTool === 'move') tsBeginDrag(e, layer, 'move'); });
+  front.el.className = 'ts-bleed-frame';
+  tsAddHandles(front.el, layer, true);
+  stage.before(behind.side);
+  stage.after(front.side);
+}
+
 // The canvas, then the rulers and guides around it (tsPaintRulers).
-function renderPreview() { renderStage(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
+function renderPreview() { renderStage(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
 // A text layer whose words run past its box gets a small yellow warning on its row in Layers, so it can be found at a
 // glance. Measured on the drawn canvas; the rows are marked in place (the list isn't rebuilt).
 const TS_WARN_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
@@ -145,7 +172,7 @@ function tsMarkOverflowRows() {
     // (A rotated layer, like the big ghost countdown, is a design choice that runs past its box on purpose.)
     if (layer.type !== 'text' || layer.visible === false || layer.decor || layer.rotation) continue;
     const el = stage.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
-    if (el && el.clientWidth && (el.scrollWidth > el.clientWidth * 1.08 + 2 || el.scrollHeight > el.clientHeight * 1.08 + 2)) bad.add(layer.id);
+    if (el && el.clientWidth && tsWithoutHandles(el, () => el.scrollWidth > el.clientWidth * 1.08 + 2 || el.scrollHeight > el.clientHeight * 1.08 + 2)) bad.add(layer.id);
   }
   list.querySelectorAll('.ts-layer-row').forEach(row => {
     const on = bad.has(row.dataset.layerId);
@@ -301,12 +328,14 @@ function renderStage() {
       // never respected that hint either. background-image can't play a
       // video at all, so this showed as a permanently frozen frame with no
       // error to explain why — same fix as display.html/paintLookLayers.
-      const div = isVideoLayerSrc(layer.src) ? document.createElement('video') : document.createElement('div');
-      if (div.tagName === 'VIDEO') {
+      let div = isVideoLayerSrc(layer.src) ? document.createElement('video') : document.createElement('div');
+      const video = div.tagName === 'VIDEO' ? div : null;
+      if (video) {
         div.autoplay = true; div.loop = true; div.muted = true; div.playsInline = true;
         div.style.cssText = posCss + `object-fit:${fit};`;
-        div.src = authedMediaUrl(layer.src);
+        window.KairoVideoCopies.preview(div, layer.src);
         applyImageLook(div, layer);
+        div = croppedBox(div, layer, fit);
       } else {
         // The picture is drawn one level in (tsImageArt): clipped for Ken
         // Burns, which moves here too — the whole point of a "does this feel
@@ -318,13 +347,14 @@ function renderStage() {
         div.appendChild(tsImageArt(layer, layer.src, fit, layer.motion === 'kenburns'));
       }
       stage.appendChild(div);
-      if (div.tagName === 'VIDEO') div.play().catch(() => {});   // a still frame in the editor is enough
+      if (video) video.play().catch(() => {});   // a still frame in the editor is enough
       // Same as the background branch above — full drag/resize in item
       // mode too, now that it actually persists.
       tsDecorateLayerEl(div, layer, true);
       // A QR code opens the dialog that made it, the way text opens for editing (timed by hand,
       // like text's: see tsHandleLayerDblClick).
       if (layer.qr) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, layer, () => openQrDialog(layer)));
+      else if (!layer.locked) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, layer, () => tsCrop.open(layer)));
       return;
     }
 
@@ -527,15 +557,19 @@ function renderStage() {
         div.appendChild(span);
       } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, activeLook.textAnimation, layerTextContent(layer), activeLook.textAnimationSpeed || 1, { color: layer.secondColor || activeLook.textHighlightColor, intensity: activeLook.textAnimationIntensity, accentColor: layer.accentColor, quiet: canvasRevealShown(activeLook) })) {
         // Theme Studio's own canvas — same per-element motion rendering as
-        // the Live Preview panel/real output (see renderPreviewScreen/
+        // the real output (see display.html's
         // buildLayerDOM), so a Motion theme actually shows the effect while
         // it's being designed, not just once sent live.
       } else if (hasRoleLines(layerTextContent(layer), layer.roles)) {
         div.innerHTML = rolesHtml(layerTextContent(layer), layer.roles);
+      } else if (hasNotes(layerTextContent(layer), layer.notes)) {
+        div.innerHTML = notesHtml(layerTextContent(layer), layer.notes);
       } else if (hasAccentMarkup(layerTextContent(layer), layer.accentColor)) {
         div.innerHTML = accentHtml(layerTextContent(layer), layer.accentColor);
       } else {
         div.textContent = layerTextContent(layer);
+        // As on the output: a line break typed into a slide is meant.
+        if (div.style.whiteSpace !== 'nowrap') div.style.whiteSpace = 'pre-line';
       }
       stage.appendChild(div);
 
@@ -779,9 +813,20 @@ function tsMarqueeEnd() {
 
 // Preview-side counterpart to display.html's fitVerse(). Same per-layout height
 // budget, scaled to the preview stage.
+// A selected layer's handles hang outside its box; they are not text, so they're left out of any measurement.
+function tsWithoutHandles(el, measure) {
+  const handles = [...el.querySelectorAll(':scope > .ts-handle')];
+  handles.forEach(h => { h.style.display = 'none'; });
+  const result = measure();
+  handles.forEach(h => { h.style.display = ''; });
+  return result;
+}
+
 function fitPreviewVerse(stage, layout) {
   const el = stage.querySelector('[data-binding="verse"]');
   if (!el) return;
+  const drawn = (activeLook?.layers || []).find(l => l.id === el.dataset.layerId);
+  if (drawn?.shrink === false) { tsShowShrunkSize(); return; }
   const stageH = stage.clientHeight || 0;
   if (stageH < 20) return;   // not laid out yet — skip
   const FRAC = {
@@ -793,17 +838,31 @@ function fitPreviewVerse(stage, layout) {
   const maxH = (vLayer && vLayer.pos)
     ? stageH * (vLayer.pos.h > 0 ? vLayer.pos.h / TS_DESIGN_H : Math.max(0.08, 1 - vLayer.pos.y / TS_DESIGN_H))
     : stageH * (FRAC[layout] || 0.72);
-  let size = parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 20;
-  el.style.fontSize = size + 'px';
+  el.style.fontSize = (parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 20) + 'px';
+  const song = tsMode === 'item' && tsItemCtx?.item?.type === 'song' && !window.KairoWordSplit?.isPerElementMotion(activeLook?.textAnimation);
+  if (song) el.dataset.songLines = '1'; else delete el.dataset.songLines;
+  let size = tsWithoutHandles(el, () => fitSongLines(el, stageH / TS_DESIGN_H));
   // Measure unconstrained: a box with an explicit height reports scrollHeight
   // >= that height no matter how small the text gets, so comparing against it
   // would shrink the font to nothing. Release the height while measuring.
   const prevH = el.style.height;
   el.style.height = 'auto';
   let guard = 60;
-  while (el.scrollHeight > maxH && size > 6 && guard-- > 0) {
+  while (tsWithoutHandles(el, () => el.scrollHeight) > maxH && size > 6 && guard-- > 0) {
     size = Math.max(6, size * 0.94);
     el.style.fontSize = size.toFixed(1) + 'px';
   }
   el.style.height = prevH;
+  tsShowShrunkSize();
+}
+
+// Under the Size box: the size the words are really drawn at, when shrinking to fit made it smaller than set.
+function tsShowShrunkSize() {
+  const note = document.getElementById('ts-shrunk-note');
+  if (!note) return;
+  const el = tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(note.dataset.layerId)}"]`);
+  const layer = (activeLook?.layers || []).find(l => l.id === note.dataset.layerId);
+  const set = layer?.font?.size;
+  const drawn = el && set ? Math.round(parseFloat(el.style.fontSize) / parseFloat(el.dataset.baseSize) * set) : set;
+  note.textContent = drawn < set ? `Showing at ${drawn} px so it fits the box.` : '';
 }

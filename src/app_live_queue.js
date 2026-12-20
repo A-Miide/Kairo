@@ -1,32 +1,29 @@
 'use strict';
 
+let lastCounted = { ref: null, at: 0 };
+
 // Update only the viewer display (preview panel) without touching queue order.
 // Use this for dblclick on already-queued cards so they don't reorder.
 function updateViewerDisplay(v) {
   previewIsBible = isBibleVerse(v);
-  renderPreviewScreen(cleanVerseText(v.text), v.reference, null, v.translatedText || '', null, 'contain', {}, '', v.label || '');
+  noteWordsOnScreen(cleanVerseText(v.text), v.reference, null);
 }
 
 // In Director mode a verse that is only staged isn't on screen yet: the live preview (which
 // NDI/Syphon follow), the LIVE marks, the Live Queue and the sermon notes wait until Send
 // puts it there (video_director.js holdViewer / takeVerse).
-function showInViewer(verses, method, topScore, correctedFrom = null, look = null) {
-  if (window.KairoVideoDirector?.holdViewer?.([verses, method, topScore, correctedFrom, look])) return;
-  return showInViewerNow(verses, method, topScore, correctedFrom, look);
+function showInViewer(verses, method, topScore, correctedFrom = null) {
+  if (window.KairoVideoDirector?.holdViewer?.([verses, method, topScore, correctedFrom])) return;
+  return showInViewerNow(verses, method, topScore, correctedFrom);
 }
-function showInViewerNow(verses, method, topScore, correctedFrom = null, look = null) {
+function showInViewerNow(verses, method, topScore, correctedFrom = null) {
   const v = verses[0];
   // A verse that was waiting as called goes up now: its called card gives way to the usual one.
   if (v?.reference) currentDisplayCard?.querySelector(`.called-waiting[data-ref="${CSS.escape(v.reference)}"]`)?.remove();
-  // Scripture's version after its reference, as on the output ("Ezekiel 12:21 (NLT)").
   previewIsBible = isBibleVerse(v);
-  previewVersion = previewIsBible ? String(v.translation || '') : '';
 
-  // Update live preview screen — v.timerText is set for a timer-segment send
-  // (service.js sendTimerSegmentToSlideLayer); the per-second countdown then
-  // updates that same [data-binding="timer"] element via onTimerAction, the
-  // same split display.html uses (renderStage seeds it, handleActionBadge ticks it).
-  renderPreviewScreen(cleanVerseText(v.text), v.reference, look, v.translatedText || '', v.image || null, v.fit || 'contain', v.slideStyle || {}, v.timerText || '', v.label || '');
+  // What the senders that draw the words themselves, and the LIVE mark, follow.
+  noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
 
   // A playlist send (song/slide deck/announcement/scripture item run from
   // the service) isn't a scripture detection — the Bible tab's Live Queue,
@@ -117,10 +114,13 @@ function showInViewerNow(verses, method, topScore, correctedFrom = null, look = 
     }
   }
 
-  verseCount++;
+  // One send can arrive twice (typed here, then echoed by the server): it is counted and noted once.
+  const echo = v.reference === lastCounted.ref && Date.now() - lastCounted.at < 3000;
+  lastCounted = { ref: v.reference, at: Date.now() };
+  if (!echo) verseCount++;
   if (verseCountEl) verseCountEl.textContent = verseCount;
   // Measured accuracy of the kind of match (server accuracy.rs); a verse put up by hand has none.
-  if (v.accuracy) {
+  if (v.accuracy && !echo) {
     confidenceSum += v.accuracy;
     confidenceCount++;
     const avg = confidenceSum / confidenceCount;
@@ -128,7 +128,7 @@ function showInViewerNow(verses, method, topScore, correctedFrom = null, look = 
   }
   // A cited range counts as every verse of it (the notes list "Matthew 6:6-8").
   const sentAt = Date.now(), sentTime = new Date().toLocaleTimeString();
-  for (const x of (verses.length > 1 ? verses : [v])) sessionVerses.push({ ref: x.reference, text: x.text, time: sentTime, at: sentAt });
+  for (const x of echo ? [] : (verses.length > 1 ? verses : [v])) sessionVerses.push({ ref: x.reference, text: x.text, time: sentTime, at: sentAt });
 
   // ── Candidates panel stays candidates-only — auto-sent verses don't get
   // logged there. Previously every sent verse ALSO got written into the
@@ -248,7 +248,7 @@ window.KairoSlideOffer = function (o) {
   `;
   const run = async (send) => {
     const ok = await window.KairoService?.openFound?.({ kind: 'slide', playlistId: o.playlistId, itemId: o.itemId, index: o.index }, { send });
-    if (ok === false) window.kairoProblem?.(`${o.itemTitle} · Slide ${o.index + 1} is no longer in ${o.playlistName || 'its playlist'}.`);
+    if (ok === false) window.kairoProblem?.(`${o.itemTitle} · Slide ${o.index + 1} is no longer in ${o.playlistName || 'its playlist'}.`, 'queue-missing-slide');
     card.remove();
     updateSuggestionCount();
   };
@@ -258,6 +258,59 @@ window.KairoSlideOffer = function (o) {
   queueList.insertBefore(card, queueList.firstChild);
   updateSuggestionCount();
 };
+
+// Found online is a coloured globe, found in the library is the plain tag.
+const SONG_GLOBE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
+const songTag = (isOnline) => isOnline
+  ? `<span class="cand-globe" role="img" aria-label="Found online" title="Found online, in a free lyrics database. Check the words before they go up.">${SONG_GLOBE}</span>`
+  : '<span class="cand-badge conf-good" title="This song is in your library">In library</span>';
+
+// The few songs it could be, from the first few sung words (service_follower.js listSongs): one card, kept up to date in its
+// place, gone when there is nothing to list. It holds still while the pointer is on it, so a click lands on the song it was
+// meant for.
+const SONG_LIST_STAY_MS = 45000;
+window.KairoSongList = function (songs) {
+  if (!queueList) return;
+  let card = queueList.querySelector('.cand-songs:not(.is-leaving)');
+  if (card && (card.matches(':hover') || card.contains(document.activeElement) || card.classList.contains('is-busy'))) return;
+  if (!songs.length) { if (card) dropSuggestionCard(card); return; }
+  if (!card) {
+    queueList.querySelector('.display-empty')?.remove();
+    card = document.createElement('div');
+    card.className = 'cand-card cand-slide cand-songs';
+    card.dataset.stay = String(SONG_LIST_STAY_MS);
+    queueList.insertBefore(card, queueList.firstChild);
+  }
+  card.dataset.at = String(Date.now());
+  card._songs = songs;
+  const showing = JSON.stringify(songs.map((s) => [s.title, s.artist, s.online, s.open]));
+  if (card._showing === showing) return;
+  card._showing = showing;
+  card.innerHTML = `
+    <div class="cand-row"><span class="cand-ref">Likely songs</span></div>
+    <div class="cand-versions">
+      ${songs.map((s, i) => `
+        <div class="cand-version">
+          <span class="cand-version-artist" title="${escapeHtml([s.title, s.artist].filter(Boolean).join(' · '))}">${escapeHtml(s.title)}${s.artist ? `<span class="cand-song-by"> · ${escapeHtml(s.artist)}</span>` : ''}</span>
+          ${songTag(s.online)}
+          <button class="cand-send" data-song="${i}" title="${s.open ? 'Open this song in its playlist' : s.online ? 'Save this song to the library and add it to the playlist' : 'Add this song to the playlist'}">${s.open ? 'Open' : 'Add'}</button>
+        </div>`).join('')}
+    </div>
+  `;
+  card.querySelectorAll('[data-song]').forEach((b) => b.addEventListener('click', async () => {
+    const song = card._songs[Number(b.dataset.song)];
+    card.classList.add('is-busy');
+    card.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+    try { await song.add(); dropSuggestionCard(card); } catch {
+      window.kairoProblem?.(`Couldn’t add ${song.title}.`, 'queue-add-song');
+      card.classList.remove('is-busy');
+      card.querySelectorAll('button').forEach((x) => { x.disabled = false; });   // the card stays, to try again
+    }
+  }));
+  updateSuggestionCount();
+};
+// The song offered on its own card now, as its card names it ("" when none is).
+window.KairoSongOffered = () => (queueList?.querySelector('.cand-song:not(.is-leaving)')?.dataset.ref || '').replace(/^song:/, '');
 
 // A song heard that the library holds (service_follower.js feedSongIdentifier, song_identify.js). Offered like a verse: a tap adds
 // it to the playlist, or adds it and puts it up; nothing is sent by itself.
@@ -273,12 +326,8 @@ window.KairoSongOffer = function (o) {
   card.className = 'cand-card cand-slide cand-song';
   card.dataset.ref = ref;
   card.dataset.at = String(Date.now());
-  // Found online is a coloured globe, found in the library is the plain tag; one button does the whole job.
-  const GLOBE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
+  // One button does the whole job.
   const versions = Array.isArray(o.versions) && o.versions.length > 1 ? o.versions : null;
-  const tag = (isOnline) => isOnline
-    ? `<span class="cand-globe" role="img" aria-label="Found online" title="Found online, in a free lyrics database. Check the words before they go up.">${GLOBE}</span>`
-    : '<span class="cand-badge conf-good" title="This song is in your library">In library</span>';
   card.innerHTML = versions ? `
     <div class="cand-row">
       <span class="cand-ref">${escapeHtml(`${o.title} · ${versions.length} versions`)}</span>
@@ -288,14 +337,14 @@ window.KairoSongOffer = function (o) {
       ${versions.map((v, i) => `
         <div class="cand-version">
           <span class="cand-version-artist">${escapeHtml(v.artist || 'Unknown artist')}</span>
-          ${tag(v.online)}
+          ${songTag(v.online)}
           <button class="cand-send cand-add" data-version="${i}" title="${v.online ? 'Save this version to the library and add it to the playlist' : 'Add this version to the playlist'}">Add</button>
         </div>`).join('')}
     </div>
   ` : `
     <div class="cand-row">
       <span class="cand-ref">${escapeHtml(`${o.title}${o.artist ? ` · ${o.artist}` : ' · Song'}`)}</span>
-      ${tag(online)}
+      ${songTag(online)}
     </div>
     <div class="cand-text">${escapeHtml(String(o.line || '').replace(/\s+/g, ' ').trim())}</div>
     <div class="cand-actions">
@@ -305,7 +354,7 @@ window.KairoSongOffer = function (o) {
   const done = async (andSend, add) => {
     card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try { await add?.(andSend); } catch (err) {
-      window.kairoProblem?.(`Couldn’t add ${o.title}.`);
+      window.kairoProblem?.(`Couldn’t add ${o.title}.`, 'queue-add-suggestion');
       card.querySelectorAll('button').forEach((b) => { b.disabled = false; });   // the card stays, to try again
       return;
     }
@@ -378,7 +427,7 @@ function buildCandidateCard(v, method, isSent = false) {
     </div>
     <div class="cand-text">${escapeHtml(cleanVerseText(v.text || ''))}</div>
     <div class="cand-actions">
-      <button class="cand-send">Send to Air</button>
+      <button class="cand-send">Send</button>
     </div>
   `;
   const sendBtn = card.querySelector('.cand-send');
@@ -392,9 +441,9 @@ function buildCandidateCard(v, method, isSent = false) {
   sendBtn?.addEventListener('click', sendThis);
   // Promote used to mean "send to the viewer only" — a meaningless
   // distinction now that every output takes Kairo's picture (NDI/Syphon
-  // and the rest, see Settings → Outputs). Send to Air is the
+  // and the rest, see Room → Screens). Send is the
   // only real action left.
-  // Double-click anywhere on the card → same action as "Send to Air", so
+  // Double-click anywhere on the card → same action as "Send", so
   // Candidates matches the Live Queue/range-card shortcut instead of being
   // the one surface where you have to hit the button precisely.
   // A double-click sends straight to the screen, even in Video director mode (where a single send stages).
@@ -703,7 +752,7 @@ setInterval(() => {
   let oldestExpired = null;
   suggestionCards().forEach(card => {
     const age = now - Number(card.dataset.at);
-    if (age > SUGGESTION_DROP_MS) { if (!card.classList.contains('is-leaving') && (!oldestExpired || Number(card.dataset.at) < Number(oldestExpired.dataset.at))) oldestExpired = card; }
+    if (age > (Number(card.dataset.stay) || SUGGESTION_DROP_MS)) { if (!card.classList.contains('is-leaving') && (!oldestExpired || Number(card.dataset.at) < Number(oldestExpired.dataset.at))) oldestExpired = card; }
     else card.classList.toggle('is-stale', age > SUGGESTION_FADE_MS);
   });
   if (oldestExpired) dropSuggestionCard(oldestExpired);   // one per tick

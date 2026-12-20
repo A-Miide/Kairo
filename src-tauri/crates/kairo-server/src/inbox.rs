@@ -914,7 +914,7 @@ mod tests {
     #[tokio::test]
     async fn importing_media_copies_it_and_leaves_the_source_alone() {
         let (i, data, d) = inbox("inbox-import");
-        let media = Media::open(&data, Arc::new(crate::hub::Hub::new()));
+        let media = Media::open(&data, &data, Arc::new(crate::hub::Hub::new()));
         let src = d.join("walk in.jpg");
         std::fs::write(&src, b"picture bytes").unwrap();
         std::fs::write(d.join("theme song.mp3"), b"sound bytes").unwrap();

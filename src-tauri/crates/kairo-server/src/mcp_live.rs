@@ -121,7 +121,7 @@ pub(super) fn tools() -> Vec<Value> {
             "Takes one layer off the screens: bible (the verse; a slide beneath shows), slide, media, timer, or all.",
             false, json!({ "layer": { "type": "string", "enum": ["bible", "slide", "media", "timer", "all"] } }), &["layer"]),
         tool("run_action", "Press a control",
-            "Does what a button in Kairo's Controls does: next or previous slide, next segment, Back (put back what was up before), clear a layer, audio play/pause/next, the video director's layouts and inputs, macros, light buttons, cue columns, blackout. list_lights lists them all.",
+            "Does what a button in Kairo's Controls does: next or previous slide, next segment, previous verse, clear a layer, audio play/pause/next, the video director's layouts and inputs, macros, light buttons, cue columns, blackout. list_lights lists them all.",
             false, json!({ "action": { "type": "string", "enum": actions() } }), &["action"]),
         tool("set_lights", "Call a lighting look",
             "Calls one of the church's lighting looks (by id or name from list_lights), with an optional fade in seconds; or turns blackout on or off.",
@@ -225,7 +225,7 @@ async fn live_state(app: &Shared, args: &Value) -> Result<Value, String> {
     out["liveQueue"] = main["liveQueue"].clone();
     out["openPlaylist"] = json!({ "id": main["activePlaylistId"], "name": main["activePlaylistName"] });
     out["liveItem"] = main["liveSlide"].clone();
-    out["lights"] = crate::lighting::report();
+    out["lights"] = app.link.lights_elsewhere().unwrap_or_else(crate::lighting::report);
     out["mood"] = crate::mood::kept().unwrap_or(Value::Null);
     Ok(out)
 }

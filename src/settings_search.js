@@ -55,9 +55,10 @@
     audio: 'microphone input sound listening speech recognition engine model',
     bible: 'bible translation verse scripture',
     language: 'language languages translate',
-    outputs: 'screen display projector output window',
+    outputs: 'screen display projector output window monitor tv led wall ndi syphon spout decklink obs',
     streaming: 'stream streaming obs live',
     integrations: 'integration connect cloud folder mcp',
+    songs: 'song songs lyrics ccli licence license report',
     macros: 'macro macros automation',
     lighting: 'lighting lights dmx art-net sacn scene fixture',
     linked: 'linked link pc computer network director worker pair pairing code share setup order of service',
@@ -65,7 +66,7 @@
     shortcuts: 'shortcut keyboard hotkey',
     downloads: 'download downloads model models',
     help: 'help guide how',
-    about: 'about version update updates newer release licence',
+    about: 'about version update updates newer release licence credits copyright',
   };
 
   const stem = (w) => w.replace(/(ing|ed|es|s)$/i, (m, s, i) => (i >= 3 ? '' : m));
@@ -246,5 +247,6 @@
     });
     document.getElementById('settings-btn')?.addEventListener('click', () => setTimeout(() => { input.value = ''; close(); }, 0));
   }
+  api.find = (query) => rank(collect(), query, 5).filter((e) => e.el);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(typeof window !== 'undefined' ? window : globalThis);

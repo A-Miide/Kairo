@@ -696,11 +696,11 @@
     }
     if (last.overlays) setOverlayLive(last.overlays);
     D.liveLookId = null;
-    // The verse goes back through the app's own "Back to the previous screen", only when the
-    // server's latest screen change is this step's (verseUndoBlocked); otherwise it says why not.
+    // The verse goes back through the server's own step back (/api/output/back), only when its latest screen change is this
+    // step's (verseUndoBlocked); otherwise it says why not.
     if (last.verse) {
       const why = verseUndoBlocked(last.verse);
-      if (why === null) { window.kairoProblemCleared?.('vd-undo'); document.getElementById('output-back-btn')?.click(); }
+      if (why === null) { window.kairoProblemCleared?.('vd-undo'); fetch(`${SERVER}/api/output/back`, { method: 'POST' }).catch(err => console.warn('[KAIRO] Undo failed:', err.message)); }
       else if (why) window.kairoProblem?.(why, 'vd-undo');
     }
     refresh();
@@ -919,11 +919,6 @@
       if (changed) changed.push([id, key, cur[key], !!val]);
       setOutputLayer(id, key, !!val);
     }
-  }
-  // Settings → Outputs: where each output's Video input is switched on.
-  function openOutputsSettings() {
-    document.getElementById('settings-btn')?.click();
-    setTimeout(() => vdStep('open-outputs-settings', () => showSettingsPane('outputs')), 60);
   }
   // Esc: cancel what is staged and not yet sent. Something already sent stays held in Preview.
   function clearStaging() {
@@ -1323,7 +1318,7 @@
     D.ui.pgmName = vEl('span', 'vd-ref');
     pgmHead.appendChild(D.ui.pgmName);
     // No output carries video yet: said here, where the operator is looking, with the way to fix it.
-    D.ui.pgmOff = vBtn('Open Outputs', 'Video input is off on every output: switch it on for a display under Settings → Outputs', () => openOutputsSettings(), 'vd-mini vd-pgm-off');
+    D.ui.pgmOff = vBtn('Open Outputs', 'Video input is off on every output: switch it on for one in Settings → Outputs', () => openOutputsSettings(), 'vd-mini vd-pgm-off');
     D.ui.pgmOff.hidden = true;
     pgmHead.appendChild(D.ui.pgmOff);
     pgm.append(pgmHead, buildFrame('pgm'));
@@ -1428,7 +1423,7 @@
     if (typeof allConfiguredOutputs === 'function' && typeof isOutputEnabled === 'function') {
       for (const o of allConfiguredOutputs()) {
         // A Monitor is the stage's words-only screen: it never carries video or graphics, so it is never a reason to wait.
-        if (o.type === 'display' && !o.monitor && !isOutputEnabled(o)) issues.push({ text: `${o.name} is off`, fix: 'Open Outputs', run: () => { document.getElementById('settings-modal')?.classList.remove('hidden'); if (typeof showSettingsPane === 'function') showSettingsPane('outputs'); } });
+        if (o.type === 'display' && !o.monitor && !isOutputEnabled(o)) issues.push({ text: `${o.name} is off`, fix: 'Open Outputs', run: () => openOutputsSettings() });
       }
     }
     return issues;

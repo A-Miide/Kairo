@@ -10,7 +10,7 @@ const vm = require('vm');
 const common = fs.readFileSync(path.join(__dirname, 'client_common.js'), 'utf8');
 const problems = fs.readFileSync(path.join(__dirname, 'problems.js'), 'utf8');
 
-// Just enough of a DOM for problems.js to build its dot and list.
+// Just enough of a DOM for problems.js to build its list and colour the status dot.
 function el() {
   return {
     hidden: false, style: {}, className: '', textContent: '', innerHTML: '', classList: { add() {} },
@@ -18,10 +18,10 @@ function el() {
     getBoundingClientRect: () => ({ left: 0, bottom: 0 }), offsetWidth: 0,
   };
 }
-function page() {
+function page(nodes = {}) {
   const logged = [];
   const document = {
-    head: el(), body: el(), createElement: el, querySelector: () => null,
+    head: el(), body: el(), createElement: el, querySelector: (s) => nodes[s] || null,
     addEventListener() {},
   };
   const window = { fetch: async () => new Response('{}'), addEventListener() {} };
@@ -78,15 +78,16 @@ test('a refusal with only a code says the status, not the code', async () => {
   assert.deepEqual(problemsLogged(logged), ['Send to screen didn\'t work (the server answered 500).']);
 });
 
-test('only problems that hurt the service light the dot; the rest are only logged', async () => {
+test('a keyed problem is on the dot whatever its words; one without a key is only logged', async () => {
   const { window, logged } = page();
   const f = window.kairoWatchFetch(async () => json(500, { error: 'write_failed', message: 'The disk is full.' }));
   await f('/api/overlays/x', { method: 'POST' });
-  assert.equal(window.kairoProblemList().length, 0);
-  assert.equal(problemsLogged(logged).length, 1);
+  assert.deepEqual([...window.kairoProblemList().map((p) => p.key)], ['Change an overlay']);
   window.kairoProblem('Main: the video didn\'t show on screen.', 'media-main');
-  window.kairoProblem('Theme changes aren’t being saved: storage is full.', 'themes-save');
-  assert.deepEqual([...window.kairoProblemList().map((p) => p.key)].sort(), ['media-main', 'themes-save']);
+  window.kairoProblem('Some passing note.', 'something-else');
+  window.kairoProblem('A toast with no key.');
+  assert.deepEqual([...window.kairoProblemList().map((p) => p.key)].sort(), ['Change an overlay', 'media-main', 'something-else']);
+  assert.equal(problemsLogged(logged).length, 4);
 });
 
 test('a load that fails is tried again quietly, then reported once until it works', async () => {
@@ -132,4 +133,57 @@ test('status polls and lookups are never reported', async () => {
   await assert.rejects(f('/api/offline/status'));
   await assert.rejects(f('/api/search', { method: 'POST' }));
   assert.equal(problemsLogged(logged).length, 0);
+});
+
+test('the Live Status dot turns red for a problem, white for a suggestion, and back when it clears', () => {
+  const marked = () => {
+    const on = new Set();
+    return { ...el(), removeAttribute() {}, classList: { add: (c) => on.add(c), toggle: (c, v) => (v ? on.add(c) : on.delete(c)), contains: (c) => on.has(c) }, on };
+  };
+  const pill = marked(), dot = marked();
+  const { window } = page({ '.ls-bcast-pill': pill, '.ls-bcast-dot': dot });
+  window.kairoSuggest('Try the offline engine', [{ label: 'OK', run() {} }], 'tip');
+  assert.deepEqual([...dot.on], ['has-note']);
+  window.kairoProblem('The microphone didn’t start. Check the input in Settings → Audio.', 'mic');
+  assert.deepEqual([...dot.on], ['has-problem']);
+  window.kairoProblemCleared('mic');
+  window.kairoProblemCleared('tip');
+  assert.deepEqual([...dot.on], []);
+});
+
+test('a problem can carry a fix button; it stays until the thing works, and notes never colour the dot', () => {
+  const marked = () => {
+    const on = new Set();
+    return { ...el(), removeAttribute() {}, classList: { add: (c) => on.add(c), toggle: (c, v) => (v ? on.add(c) : on.delete(c)), contains: (c) => on.has(c) }, on };
+  };
+  const pill = marked(), dot = marked();
+  const { window } = page({ '.ls-bcast-pill': pill, '.ls-bcast-dot': dot });
+  window.kairoNote('2 new files in the shared folder.', 'received', [{ label: 'Open Received', run() {} }]);
+  assert.deepEqual([...dot.on], [], 'a note is listed, not coloured');
+  assert.equal(window.kairoProblemList().length, 1);
+  window.kairoProblem('Nothing is coming from USB Audio.', 'input-silent', [{ label: 'Audio settings', run() {} }]);
+  assert.deepEqual([...dot.on], ['has-problem'], 'a problem with a button is still a problem');
+  window.kairoProblemCleared('input-silent');
+  window.kairoProblemCleared('received');
+  assert.deepEqual([...dot.on], []);
+});
+
+test('changes from a linked PC or the assistant are notes; only the newest few are kept', () => {
+  const { window } = page();
+  for (let i = 0; i < 8; i++) window.kairoNotice({ text: `Assistant: change ${i}`, source: 'assistant', at: 1000 + i });
+  const kept = window.kairoProblemList();
+  assert.equal(kept.length, 5);
+  assert.equal(kept.some((p) => p.text === 'Assistant: change 7'), true);
+  assert.equal(kept.some((p) => p.text === 'Assistant: change 0'), false);
+});
+
+test('a dead input and lights that stop answering are on the dot by their key', () => {
+  const { window } = page();
+  window.kairoProblem('Almost no sound from USB Audio. Check the sound desk feed.', 'input-faint');
+  window.kairoProblem('Windows has USB Audio muted.', 'input-muted');
+  window.kairoProblem('The input couldn’t be opened (busy).', 'input-lost');
+  window.kairoProblem('The lights’ USB adapter isn’t answering. Check it is plugged in.', 'lighting-output');
+  assert.equal(window.kairoProblemList().map(p => p.key).sort().join(' '), 'input-faint input-lost input-muted lighting-output');
+  window.kairoProblemCleared('lighting-output');
+  assert.equal(window.kairoProblemList().some(p => p.key === 'lighting-output'), false, 'gone once the levels arrive again');
 });

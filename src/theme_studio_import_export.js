@@ -96,8 +96,6 @@ function confirmProthemeSizeConversion(bundleName, sizes) {
 }
 
 const importLookFile = document.getElementById('import-look-file');
-// Back leaves Theme Studio for the dashboard (the header's Themes label made way for it).
-document.getElementById('ts-back-btn')?.addEventListener('click', () => closeThemeStudio());
 document.getElementById('import-look-btn')?.addEventListener('click', () => importLookFile?.click());
 // New stays in the header; Import and Export are used rarely, so they wait in this menu.
 document.getElementById('theme-more-btn')?.addEventListener('click', (e) => {
@@ -222,10 +220,13 @@ function createNewLook(screen) {
   activeLayer = null; multiSelectedLayerIds.clear();
   resetThemeHistory();
   saveLooks();
+  // Its folder opens, so the new theme is there to be seen and named.
+  collapsedThemeGroups.delete(base.groupId);
   renderLooksList();
   renderLayersList();
   renderThemeCanvasSizeSelect();
   renderPreview();
   renderProps();
+  document.querySelector('.ts-theme-item.active')?.scrollIntoView({ block: 'nearest' });
   document.querySelector('.ts-theme-item.active .ts-theme-name')?.dispatchEvent(new Event('dblclick', { bubbles: true }));
 }

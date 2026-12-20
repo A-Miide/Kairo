@@ -8,23 +8,27 @@
 //! Kairo several times; the sound came back only when someone spoke again. cpal (native_audio.rs)
 //! opens the input without the raw option, so it gets whatever Windows' effects leave.
 //!
-//! A device that refuses the raw option is opened without it (the log says so), as cpal would.
+//! A device that refuses the raw option is taken directly instead (WASAPI's exclusive mode): its own samples in its own
+//! format, with nothing of Windows in between, whatever its sound settings say. The church's Focusrite refused raw on
+//! every opening (18 Dec 2026), and Kairo had carried on with whatever Windows left of the sound. While Kairo holds an
+//! input directly no other app can use it, so one that something else is using is left shared, and the operator is told.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::native_audio::mono;
+use crate::native_audio::{mono_bytes, Sample};
 use windows::Win32::Devices::Properties;
-use windows::Win32::Foundation::FALSE;
+use windows::Win32::Foundation::{FALSE, S_OK};
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, AudioCategory_Other, AudioClientProperties, IAudioCaptureClient, IAudioClient2, IMMDevice, IMMDeviceEnumerator,
-    MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_RAW,
-    DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    eCapture, eConsole, AudioCategory_Other, AudioClientProperties, AudioSessionStateActive, IAudioCaptureClient, IAudioClient, IAudioClient2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED,
+    AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_RAW,
+    DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
+use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, StructuredStorage, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
 use windows::Win32::System::Variant::VT_LPWSTR;
@@ -44,13 +48,23 @@ impl Drop for RawCapture {
     }
 }
 
-/// What was opened: the device's name, its rate and channels, and whether Windows' processing is
-/// off (`raw`) or the device refused that.
+/// How the sound is taken from the device.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Way {
+    /// Shared with other apps, Windows' processing off.
+    Raw,
+    /// The device's own samples, nothing in between; no other app can use it meanwhile.
+    Direct,
+    /// Windows' processing may be on: raw was refused, and it couldn't be taken directly because of `why`.
+    Processed { why: String, in_use: bool },
+}
+
+/// What was opened: the device's name, its rate and channels, and how its sound is taken.
 pub struct RawOpened {
     pub name: String,
     pub rate: u32,
     pub channels: usize,
-    pub raw: bool,
+    pub way: Way,
     /// Whether Windows has the input muted, and its level (0–1), where the system says.
     pub muted: Option<bool>,
     pub volume: Option<f32>,
@@ -82,7 +96,7 @@ pub fn open(
         .map_err(|e| e.to_string())?;
     let capture = RawCapture { stop, thread: Some(thread) };
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok(Ready { name, rate, channels, raw, muted, volume })) => Ok(RawOpened { name, rate, channels, raw, muted, volume, capture }),
+        Ok(Ok(Ready { name, rate, channels, way, muted, volume })) => Ok(RawOpened { name, rate, channels, way, muted, volume, capture }),
         Ok(Err(e)) => Err(e),
         Err(_) => Err("the input didn't start".into()),
     }
@@ -93,7 +107,7 @@ struct Ready {
     name: String,
     rate: u32,
     channels: usize,
-    raw: bool,
+    way: Way,
     muted: Option<bool>,
     volume: Option<f32>,
 }
@@ -133,14 +147,125 @@ unsafe fn run(
     };
     let raw = client.SetClientProperties(&props).is_ok();
     let format = client.GetMixFormat().map_err(e("format"))?;
-    let result = capture(&client, format, Ready { name, rate: 0, channels: 0, raw, muted, volume }, tx, stop, ready);
+    let mix = layout_of(format);
+    let way = if raw {
+        Way::Raw
+    } else {
+        match open_direct(&device, &mix) {
+            Ok((direct, layout)) => {
+                CoTaskMemFree(Some(format as *const _));
+                let opened = Ready { name, rate: layout.rate, channels: layout.channels, way: Way::Direct, muted, volume };
+                return capture(&direct, layout.sample, opened, tx, stop, ready);
+            }
+            Err((why, in_use)) => Way::Processed { why, in_use },
+        }
+    };
+    // 100 ms of buffer, in 100-ns units; polled every 10 ms.
+    let begun = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, BUFFER, 0, format, None).map_err(e(&name));
+    let bits = (*format).wBitsPerSample;
     CoTaskMemFree(Some(format as *const _));
-    result
+    begun?;
+    let sample = mix.sample.ok_or_else(|| format!("{name}: unsupported sample format ({bits}-bit)"))?;
+    capture((&client).into(), sample, Ready { name, rate: mix.rate, channels: mix.channels, way, muted, volume }, tx, stop, ready)
+}
+
+/// 100 ms, in 100-ns units.
+const BUFFER: i64 = 1_000_000;
+
+/// A format's shape: `sample` is None for one Kairo can't read.
+struct Layout<S> {
+    rate: u32,
+    channels: usize,
+    sample: S,
+}
+
+unsafe fn layout_of(format: *const WAVEFORMATEX) -> Layout<Option<Sample>> {
+    // The struct is packed: its fields are read without assuming they're aligned.
+    let f = *format;
+    let tag = u32::from(f.wFormatTag);
+    let sub = (tag == WAVE_FORMAT_EXTENSIBLE).then(|| std::ptr::addr_of!((*(format as *const WAVEFORMATEXTENSIBLE)).SubFormat).read_unaligned());
+    let float = tag == WAVE_FORMAT_IEEE_FLOAT || sub == Some(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+    let sample = match (float, f.wBitsPerSample) {
+        (true, 32) => Some(Sample::F32),
+        (false, 16) => Some(Sample::I16),
+        (false, 24) => Some(Sample::I24),
+        (false, 32) => Some(Sample::I32),
+        _ => None,
+    };
+    Layout { rate: f.nSamplesPerSec, channels: f.nChannels.max(1) as usize, sample }
+}
+
+/// Takes the device directly, in a format of its own, beginning from the rate and channels Windows runs it at.
+/// Refused: why, and whether because something else is using it.
+unsafe fn open_direct(device: &IMMDevice, mix: &Layout<Option<Sample>>) -> Result<(IAudioClient, Layout<Sample>), (String, bool)> {
+    let said = |err: windows::core::Error| (err.to_string(), err.code() == AUDCLNT_E_DEVICE_IN_USE);
+    if in_use(device) {
+        return Err(("something else is using this input".into(), true));
+    }
+    let mut client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(said)?;
+    let mut channels = vec![mix.channels, 2, 1];
+    channels.dedup();
+    let mut rates = vec![mix.rate, 48_000, 44_100];
+    rates.dedup();
+    let mut found = None;
+    'formats: for &rate in &rates {
+        for &ch in &channels {
+            // (bytes per sample, bits that count): whole 32-bit, 24 in 32, packed 24, 16, then float.
+            for (sample, valid) in [(Sample::I32, 32), (Sample::I32, 24), (Sample::I24, 24), (Sample::I16, 16), (Sample::F32, 32)] {
+                let w = format_for(rate, ch, sample, valid);
+                if client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, std::ptr::addr_of!(w.Format), None) == S_OK {
+                    found = Some((w, Layout { rate, channels: ch, sample }));
+                    break 'formats;
+                }
+            }
+        }
+    }
+    let Some((w, layout)) = found else { return Err(("the device offers no format to take directly (or Windows doesn't allow it)".into(), false)) };
+    let fmt = std::ptr::addr_of!(w.Format);
+    let mut period = 0i64;
+    client.GetDevicePeriod(Some(&mut period), None).map_err(said)?;
+    match client.Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, BUFFER, period, fmt, None) {
+        // The driver wants a buffer of a whole number of its own blocks: it says the nearest, and a fresh client is needed.
+        Err(err) if err.code() == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED => {
+            let frames = client.GetBufferSize().map_err(said)?;
+            let buffer = (10_000_000.0 * f64::from(frames) / f64::from(layout.rate)).round() as i64;
+            client = device.Activate(CLSCTX_ALL, None).map_err(said)?;
+            client.Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, buffer, period, fmt, None).map_err(said)?;
+        }
+        other => other.map_err(said)?,
+    }
+    Ok((client, layout))
+}
+
+/// Whether anything (another app, or Kairo's own guide track) is recording from this input now. Taking it directly would
+/// stop that: a livestream would go silent.
+unsafe fn in_use(device: &IMMDevice) -> bool {
+    let Ok(sessions) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).and_then(|m| m.GetSessionEnumerator()) else { return false };
+    (0..sessions.GetCount().unwrap_or(0)).any(|i| sessions.GetSession(i).and_then(|s| s.GetState()).is_ok_and(|s| s == AudioSessionStateActive))
+}
+
+fn format_for(rate: u32, channels: usize, sample: Sample, valid: u16) -> WAVEFORMATEXTENSIBLE {
+    let align = (channels * sample.bytes()) as u16;
+    WAVEFORMATEXTENSIBLE {
+        Format: WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
+            nChannels: channels as u16,
+            nSamplesPerSec: rate,
+            nAvgBytesPerSec: rate * u32::from(align),
+            nBlockAlign: align,
+            wBitsPerSample: sample.bytes() as u16 * 8,
+            cbSize: (std::mem::size_of::<WAVEFORMATEXTENSIBLE>() - std::mem::size_of::<WAVEFORMATEX>()) as u16,
+        },
+        Samples: WAVEFORMATEXTENSIBLE_0 { wValidBitsPerSample: valid },
+        // Front centre, or front left and right; more than that isn't laid out as speakers.
+        dwChannelMask: match channels { 1 => 0x4, 2 => 0x3, _ => 0 },
+        SubFormat: if sample == Sample::F32 { KSDATAFORMAT_SUBTYPE_IEEE_FLOAT } else { KSDATAFORMAT_SUBTYPE_PCM },
+    }
 }
 
 unsafe fn capture(
-    client: &IAudioClient2,
-    format: *mut WAVEFORMATEX,
+    client: &IAudioClient,
+    sample: Sample,
     opened: Ready,
     tx: &mpsc::Sender<Vec<f32>>,
     stop: &AtomicBool,
@@ -148,21 +273,10 @@ unsafe fn capture(
 ) -> Result<(), String> {
     let name = opened.name.clone();
     let name = name.as_str();
-    let f = *format;
-    let channels = f.nChannels.max(1) as usize;
-    let bits = f.wBitsPerSample;
-    // The struct is packed: its fields are read without assuming they're aligned.
-    let tag = u32::from(std::ptr::addr_of!(f.wFormatTag).read_unaligned());
-    let sub = (tag == WAVE_FORMAT_EXTENSIBLE).then(|| std::ptr::addr_of!((*(format as *const WAVEFORMATEXTENSIBLE)).SubFormat).read_unaligned());
-    let float = tag == WAVE_FORMAT_IEEE_FLOAT || sub == Some(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
-    if !(float && bits == 32) && !(!float && (bits == 16 || bits == 32)) {
-        return Err(format!("{name}: unsupported sample format ({bits}-bit)"));
-    }
-    // 100 ms of buffer, in 100-ns units; polled every 10 ms.
-    client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, format, None).map_err(e(name))?;
+    let channels = opened.channels;
     let cap: IAudioCaptureClient = client.GetService().map_err(e(name))?;
     client.Start().map_err(e(name))?;
-    let _ = ready.send(Ok(Ready { rate: f.nSamplesPerSec, channels, ..opened }));
+    let _ = ready.send(Ok(opened));
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10));
         loop {
@@ -180,12 +294,8 @@ unsafe fn capture(
             let n = frames as usize;
             let block: Vec<f32> = if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null() {
                 vec![0.0; n]
-            } else if float {
-                mono(std::slice::from_raw_parts(data as *const f32, n * channels), channels, |s| s)
-            } else if bits == 16 {
-                mono(std::slice::from_raw_parts(data as *const i16, n * channels), channels, |s| s as f32 / 32768.0)
             } else {
-                mono(std::slice::from_raw_parts(data as *const i32, n * channels), channels, |s| s as f32 / 2_147_483_648.0)
+                mono_bytes(std::slice::from_raw_parts(data, n * channels * sample.bytes()), channels, sample)
             };
             let _ = cap.ReleaseBuffer(frames);
             let _ = tx.send(block);

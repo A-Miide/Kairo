@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPlan, clockText, timeOfDay } = require('./service_plan.js');
+const { buildPlan, dueParts, clockText, timeOfDay } = require('./service_plan.js');
 
 const DAY = new Date(2026, 10, 15, 0, 0, 0).getTime();   // a Sunday
 const at = (h, m = 0, s = 0) => new Date(2026, 10, 15, h, m, s).getTime();
@@ -105,4 +105,27 @@ test('a segment added while the service is running takes its place and moves the
   const after = buildPlan(s, at(8, 40), at(9, 2));
   assert.deepEqual(after.rows.map((r) => r.seg.name), ['Preservice', 'Opening prayer', 'Offering', 'Worship', 'The Word']);
   assert.equal(after.projectedEndMs - before.projectedEndMs, 10 * 60 * 1000);
+});
+
+test('on its times, each part follows the one before, with added minutes and fixed times respected', () => {
+  const GRACE = 5 * 60 * 1000;
+  const ids = (s, now, start = '8:40') => dueParts(s, start, now, GRACE).map((d) => d.id);
+  const s = () => [seg('a', 'Worship', 0, 10), seg('b', 'Prayer', 1, 5), seg('c', 'The Word', 2, 30)];
+  assert.deepEqual(ids(s(), at(8, 39)), []);
+  assert.deepEqual(ids(s(), at(8, 40)), ['a']);
+  assert.deepEqual(ids(s(), at(8, 50)), []);                  // opened too late: nothing is set off
+  const run = s(); run[0] = { ...run[0], status: 'live', startedAt: at(8, 41) };
+  assert.deepEqual(ids(run, at(8, 50)), []);
+  assert.deepEqual(ids(run, at(8, 51)), ['b']);
+  assert.deepEqual(ids(run, at(8, 51), ''), ['b']);           // started by hand, with no start time set
+  run[0].extendedSec = 300;
+  assert.deepEqual(ids(run, at(8, 51)), []);
+  assert.deepEqual(ids(run, at(8, 56)), ['b']);
+  run[1] = { ...run[1], included: false };
+  assert.deepEqual(ids(run, at(8, 56)), ['c']);
+  run[2] = { ...run[2], fixedAt: '9:00' };
+  assert.deepEqual(ids(run, at(8, 56)), []);                  // waits for its own time
+  assert.equal(ids(run, at(9, 0))[0], 'c');
+  const last = [{ ...seg('z', 'Close', 0, 5), status: 'live', startedAt: at(9, 0) }];
+  assert.deepEqual(ids(last, at(9, 6)), []);                  // the last part stays up
 });

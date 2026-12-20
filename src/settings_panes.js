@@ -5,7 +5,15 @@
 // showing something like Content Studio at the far bottom of the list
 // with no visible indication of where you actually were, instead of a
 // predictable, consistent landing spot.
+// Open Settings on a page, from anywhere (Find, Help, a problem's button). It presses the same buttons a person would, so every
+// page fills itself in as it does when clicked; only marking the page active left MIDI's and others' lists empty.
 function showSettingsPane(key) {
+  const item = document.querySelector(`#settings-nav .settings-nav-item[data-pane="${key}"]`);
+  if (!item) return;
+  if (document.getElementById('settings-modal')?.classList.contains('hidden')) document.getElementById('settings-btn')?.click();
+  item.click();
+}
+function activatePane(key) {
   const nav = document.getElementById('settings-nav');
   const panes = document.getElementById('settings-panes');
   if (!nav || !panes) return;
@@ -23,7 +31,7 @@ function showSettingsPane(key) {
 
 function showFirstSettingsPane() {
   const firstKey = document.querySelector('#settings-nav .settings-nav-item')?.dataset.pane;
-  if (firstKey) showSettingsPane(firstKey);
+  if (firstKey) activatePane(firstKey);
 }
 
 (function initSettingsNav() {
@@ -31,7 +39,7 @@ function showFirstSettingsPane() {
   if (!nav) return;
   nav.addEventListener('click', (e) => {
     const btn = e.target.closest('.settings-nav-item');
-    if (btn) showSettingsPane(btn.dataset.pane);
+    if (btn) activatePane(btn.dataset.pane);
   });
   showFirstSettingsPane();
 })();
@@ -81,10 +89,45 @@ function initVerticalSplitter({ splitterId, paneSelector, minTop, minBottom, sto
 
 // Same trade-off as the Theme Studio panes: a long running order and a long
 // transcript want opposite amounts of room, so let the operator decide.
+// Each left-column box keeps its own height: Playlists, then the open playlist's files; the transcript takes the rest.
+initVerticalSplitter({
+  splitterId: 'ls-playlists-splitter', paneSelector: '.ls-playlists-section',
+  minTop: 168, minBottom: 260, storageKey: 'kairo-ls-playlists-h3',   // 168: the header and four playlists
+});
 initVerticalSplitter({
   splitterId: 'ls-splitter', paneSelector: '.ls-playlist-section',
-  minTop: 110, minBottom: 140, storageKey: 'kairo-ls-playlist-h',
+  minTop: 110, minBottom: 140, storageKey: 'kairo-ls-playlist-h4',
 });
+
+// Until the operator drags a divider: the open playlist's files get room for five items, and the
+// playlists list and the transcript share the rest equally.
+(function defaultLeftColumn() {
+  const col = document.querySelector('aside.left-sidebar');
+  const lists = document.querySelector('.ls-playlists-section');
+  const files = document.querySelector('.ls-playlist-section');
+  if (!col || !lists || !files) return;
+  const own = (k) => parseInt(localStorage.getItem(k) || '', 10) > 0;
+  if (own('kairo-ls-playlists-h3') || own('kairo-ls-playlist-h4')) return;
+  const fit = () => {
+    if (own('kairo-ls-playlists-h3') || own('kairo-ls-playlist-h4')) return;
+    const top = files.getBoundingClientRect().top - lists.getBoundingClientRect().top + files.offsetHeight;
+    const rest = col.querySelector('.ls-transcript-section')?.offsetHeight || 0;
+    const gap = files.getBoundingClientRect().top - lists.getBoundingClientRect().bottom;
+    const total = top + rest - gap;
+    const body = files.querySelector('.ls-playlist-body');
+    const row = files.querySelector('.svc-item')?.offsetHeight || 51;
+    const chrome = files.offsetHeight - (body?.clientHeight || 0);
+    const pad = body ? parseFloat(getComputedStyle(body).paddingTop) + parseFloat(getComputedStyle(body).paddingBottom) : 12;
+    // Playlists keep room for four rows; the open playlist's files take the rest, the transcript staying small.
+    const l = Math.max(168, Math.round((total - Math.round(chrome + pad + row * 5)) / 2));
+    const f = Math.min(Math.round(chrome + pad + row * 5), total - l - 120);
+    if (f < 110) return;
+    lists.style.height = l + 'px';
+    files.style.height = f + 'px';
+  };
+  new ResizeObserver(fit).observe(col);
+  fit();
+})();
 
 // Drag the divider to trade height between the two left-column panes. The
 // chosen size persists so the operator's working layout survives a restart.

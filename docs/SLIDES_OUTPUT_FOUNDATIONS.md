@@ -37,7 +37,9 @@ that it "isn't inside the file". Paths are now read with either slash.
 ## Rule 1, made structural: one place per layer (owner, 25 Nov 2026: "Other layers should obey the same structure")
 
 The output is a stack, bottom to top: media, slide, timer, Bible, overlays, messages. Each layer holds its own content;
-a send changes its own layer only; clearing a layer shows what is under it. Today:
+a send changes its own layer only; clearing a layer shows what is under it. The timer keeps its place unless that would
+cost the words: it stays back while its own background would cover them, or while the two would overlap (`timerStaysBack`,
+16 Dec 2026; before, any verse or slide hid it). Today:
 
 - **Bible and slide share one layer.** `#slide-layer` in `display.html` is relabelled `is-bible` (z-index 3) or not
   (z-index 1), and the server keeps one `slide` slot with `bible_on_top` and an `underneath` side slot (`hub.rs`). So

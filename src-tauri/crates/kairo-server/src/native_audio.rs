@@ -179,6 +179,7 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                     while std::time::Instant::now() < until && !stop_t.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(50));
                     }
+                    opened.close();
                     match open(&host, &name) {
                         Ok(o) => {
                             // It may have come back under a new name ("2- USB Audio"): the meters and log use it.
@@ -233,21 +234,21 @@ pub fn start(app: Shared, want: &str, feed: bool) -> Result<Capture, String> {
                     frames += 1;
                     if feed {
                         match faint.frame(peak, FRAME as u64 * 1000 / RATE as u64) {
-                            Some(Faint::Reopen(attempt)) => {
-                                let fresh = if attempt == 1 { open(&host, &name) } else { open_processed(&host, &name) };
-                                match fresh {
+                            Some(Faint::Reopen) => {
+                                opened.close();
+                                match open(&host, &name) {
                                     Ok(o) => {
                                         lowpass = Biquad::lowpass(o.rate as f32, 7000.0);
                                         resample = Resampler::new(o.rate, RATE);
                                         opened = o;
-                                        tell_opened(&app, "server:native-capture-faint-reopen", &name, &opened, json!({ "attempt": attempt }));
+                                        tell_opened(&app, "server:native-capture-faint-reopen", &name, &opened, json!({}));
                                     }
-                                    Err(e) => crate::routes::write_debug_global("server:native-capture-faint-reopen", json!({ "device": name, "attempt": attempt, "error": e })),
+                                    Err(e) => crate::routes::write_debug_global("server:native-capture-faint-reopen", json!({ "device": name, "error": e })),
                                 }
                                 pending.clear();
                                 break;
                             }
-                            Some(Faint::Healed(attempt)) => crate::routes::write_debug_global("server:native-capture-faint-healed", json!({ "device": name, "attempt": attempt })),
+                            Some(Faint::Healed) => crate::routes::write_debug_global("server:native-capture-faint-healed", json!({ "device": name })),
                             Some(Faint::Still) => crate::routes::write_debug_global("server:native-capture-faint-still", json!({ "device": name })),
                             None => {}
                         }
@@ -292,11 +293,23 @@ struct Opened {
     /// Whether the system has the input muted, and its level (0–1): Windows only.
     muted: Option<bool>,
     volume: Option<f32>,
+    /// Windows' own processing may be on, and why that couldn't be avoided.
+    processed: Option<Value>,
     _stream: Keep,
+}
+
+impl Opened {
+    /// Lets go of the device, so it can be opened afresh (one held directly refuses a second opening, Kairo's own
+    /// included). Marked failed: should that opening not work, the capture loop goes on trying.
+    fn close(&mut self) {
+        self._stream = Keep::Nothing;
+        self.failed.store(true, Ordering::Relaxed);
+    }
 }
 
 /// What keeps an input capturing while it's open.
 enum Keep {
+    Nothing,
     Cpal(#[allow(dead_code)] cpal::Stream),
     #[cfg(windows)]
     Raw(#[allow(dead_code)] crate::wasapi_raw::RawCapture),
@@ -305,19 +318,20 @@ enum Keep {
 /// An input that is open and delivering, but only its own hiss: no frame louder than `FAINT_PEAK` for
 /// `FAINT_FOR_MS`. Church PC, 29 Nov 2026: "Microphone (USB Audio)" gave -49 dB through the worship while the desk
 /// fed it; Kairo's reopenings changed nothing, and only disabling and enabling the device in Windows brought the
-/// sound back. So the input is opened afresh once, and if it is still faint `FAINT_RETRY_MS` later, once more without
-/// raw mode (Windows' own path); which one brought the sound back goes in the log. Once per spell of faintness.
+/// sound back. So the input is opened afresh, once per spell of faintness, and whether that brought the sound back goes
+/// in the log. It used to go on to Windows' own processed path and stay there, so any quiet minute put Windows' filtering
+/// back on the sound for the rest of the service (18 Dec 2026, twice).
 const FAINT_PEAK: f32 = 0.01;
 const FAINT_FOR_MS: u64 = 60_000;
 const FAINT_RETRY_MS: u64 = 15_000;
 
 #[derive(Debug, PartialEq)]
 enum Faint {
-    /// Open the input afresh: attempt 1 as before, attempt 2 without raw mode.
-    Reopen(u8),
-    /// Sound came back after this attempt.
-    Healed(u8),
-    /// Both attempts made and it is still faint: nothing more is tried this spell.
+    /// Open the input afresh.
+    Reopen,
+    /// Sound came back after that.
+    Healed,
+    /// Still faint after it: nothing more is tried this spell.
     Still,
 }
 
@@ -331,7 +345,7 @@ struct FaintWatch {
 impl FaintWatch {
     fn frame(&mut self, peak: f32, ms: u64) -> Option<Faint> {
         if peak >= FAINT_PEAK {
-            let healed = (1..=2).contains(&self.attempt).then_some(Faint::Healed(self.attempt));
+            let healed = (self.attempt == 1).then_some(Faint::Healed);
             *self = FaintWatch::default();
             return healed;
         }
@@ -341,15 +355,10 @@ impl FaintWatch {
             0 if self.faint_ms >= FAINT_FOR_MS => {
                 self.attempt = 1;
                 self.since_attempt_ms = 0;
-                Some(Faint::Reopen(1))
+                Some(Faint::Reopen)
             }
             1 if self.since_attempt_ms >= FAINT_RETRY_MS => {
                 self.attempt = 2;
-                self.since_attempt_ms = 0;
-                Some(Faint::Reopen(2))
-            }
-            2 if self.since_attempt_ms >= FAINT_RETRY_MS => {
-                self.attempt = 3;
                 Some(Faint::Still)
             }
             _ => None,
@@ -361,12 +370,12 @@ impl FaintWatch {
 /// it muted and at what level (the page says at once when it is muted: nothing would reach Kairo).
 fn tell_opened(app: &Shared, event: &str, name: &str, o: &Opened, extra: Value) {
     let usb_suspend = usb_selective_suspend();
-    let mut data = json!({ "device": name, "rate": o.rate, "channels": o.channels, "format": o.format, "muted": o.muted, "volume": o.volume, "usbSuspend": usb_suspend });
+    let mut data = json!({ "device": name, "rate": o.rate, "channels": o.channels, "format": o.format, "muted": o.muted, "volume": o.volume, "usbSuspend": usb_suspend, "processed": o.processed });
     if let (Some(d), Some(x)) = (data.as_object_mut(), extra.as_object()) {
         d.extend(x.clone());
     }
     crate::routes::write_debug_global(event, data);
-    app.hub.broadcast(json!({ "type": "input-muted", "device": name, "muted": o.muted == Some(true), "usbSuspend": usb_suspend == Some(true) }));
+    app.hub.broadcast(json!({ "type": "input-muted", "device": name, "muted": o.muted == Some(true), "usbSuspend": usb_suspend == Some(true), "processed": o.processed }));
 }
 
 /// Whether Windows' power plan lets it switch USB devices off to save power ("USB selective suspend"). A USB sound adapter
@@ -401,8 +410,9 @@ fn selective_suspend_on(text: &str) -> Option<bool> {
 }
 
 fn open(host: &cpal::Host, want: &str) -> Result<Opened, String> {
-    // On Windows, raw first: none of Windows' processing (Voice Clarity, Voice Focus, enhancements)
-    // between the device and Kairo (wasapi_raw.rs). Where that can't open the input, cpal does, as before.
+    // On Windows, past everything Windows does to the sound (Voice Clarity, Voice Focus, enhancements): raw, or
+    // straight from the device (wasapi_raw.rs). Where that can't open the input, cpal does, as before. On a Mac cpal
+    // reads the device itself (the HAL unit), which the system's microphone modes don't touch.
     #[cfg(windows)]
     {
         match open_raw(want) {
@@ -410,12 +420,6 @@ fn open(host: &cpal::Host, want: &str) -> Result<Opened, String> {
             Err(e) => crate::routes::write_debug_global("server:native-capture-raw-failed", json!({ "device": want, "error": e })),
         }
     }
-    open_cpal(host, want)
-}
-
-/// The input opened through the system's ordinary path: on Windows without raw mode (Windows' processing on), where
-/// raw mode delivered only hiss; elsewhere the same as `open`.
-fn open_processed(host: &cpal::Host, want: &str) -> Result<Opened, String> {
     open_cpal(host, want)
 }
 
@@ -431,9 +435,12 @@ fn open_raw(want: &str) -> Result<Opened, String> {
     let failed = Arc::new(AtomicBool::new(false));
     let why = Arc::new(Mutex::new(String::new()));
     let o = crate::wasapi_raw::open(matches, want.trim().is_empty(), tx, failed.clone(), why.clone())?;
-    // "F32 raw": Windows' processing is off; "F32 processed": the device refused that.
-    let format = format!("F32 {}", if o.raw { "raw" } else { "processed" });
-    Ok(Opened { name: o.name, rate: o.rate, channels: o.channels, format, rx, failed, why, muted: o.muted, volume: o.volume, _stream: Keep::Raw(o.capture) })
+    let (format, processed) = match o.way {
+        crate::wasapi_raw::Way::Raw => ("raw", None),
+        crate::wasapi_raw::Way::Direct => ("direct", None),
+        crate::wasapi_raw::Way::Processed { why, in_use } => ("processed", Some(json!({ "why": why, "inUse": in_use }))),
+    };
+    Ok(Opened { name: o.name, rate: o.rate, channels: o.channels, format: format.into(), rx, failed, why, muted: o.muted, volume: o.volume, processed, _stream: Keep::Raw(o.capture) })
 }
 
 fn open_cpal(host: &cpal::Host, want: &str) -> Result<Opened, String> {
@@ -465,7 +472,7 @@ fn open_cpal(host: &cpal::Host, want: &str) -> Result<Opened, String> {
     }
     .map_err(|e| format!("{name}: {e}"))?;
     stream.play().map_err(|e| format!("{name}: {e}"))?;
-    Ok(Opened { name, rate, channels, format, rx, failed, why, muted: None, volume: None, _stream: Keep::Cpal(stream) })
+    Ok(Opened { name, rate, channels, format, rx, failed, why, muted: None, volume: None, processed: None, _stream: Keep::Cpal(stream) })
 }
 
 /// One channel of an input, for the guide track: 1-based, 0 mixes them all (a channel the input
@@ -526,6 +533,42 @@ pub(crate) fn mono<T: Copy>(data: &[T], channels: usize, f: impl Fn(T) -> f32) -
         return data.iter().map(|&s| f(s)).collect();
     }
     data.chunks(channels).map(|c| c.iter().map(|&s| f(s)).sum::<f32>() / c.len() as f32).collect()
+}
+
+/// How a device packs one sample (little-endian). 24 bits sent in 32 sit at the top of them, so they read as `I32`.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Sample {
+    I16,
+    I24,
+    I32,
+    F32,
+}
+
+#[cfg(any(windows, test))]
+impl Sample {
+    pub(crate) fn bytes(self) -> usize {
+        match self {
+            Sample::I16 => 2,
+            Sample::I24 => 3,
+            Sample::I32 | Sample::F32 => 4,
+        }
+    }
+}
+
+/// A block as the device gives it, mixed to one channel.
+#[cfg(any(windows, test))]
+pub(crate) fn mono_bytes(data: &[u8], channels: usize, sample: Sample) -> Vec<f32> {
+    let all: Vec<f32> = data
+        .chunks_exact(sample.bytes())
+        .map(|b| match sample {
+            Sample::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0,
+            Sample::I24 => i32::from_le_bytes([0, b[0], b[1], b[2]]) as f32 / 2_147_483_648.0,
+            Sample::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0,
+            Sample::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        })
+        .collect();
+    mono(&all, channels, |s| s)
 }
 
 /// Linear resampling, its position carried from block to block.
@@ -683,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn a_faint_input_is_reopened_once_then_without_raw_mode_and_the_healing_is_told() {
+    fn a_faint_input_is_reopened_once_and_the_healing_is_told() {
         let mut w = FaintWatch::default();
         let hiss = 0.0035; // -49 dB
         let mut seen = vec![];
@@ -692,14 +735,14 @@ mod tests {
                 seen.push(f);
             }
         }
-        assert_eq!(seen, vec![Faint::Reopen(1), Faint::Reopen(2), Faint::Still], "a minute, then 15 s, then 15 s");
+        assert_eq!(seen, vec![Faint::Reopen, Faint::Still], "a minute, then 15 s");
         // A louder frame ends the spell; a new spell starts from nothing.
-        assert_eq!(w.frame(0.3, 64), None, "after both attempts gave up, sound coming back isn't credited to them");
+        assert_eq!(w.frame(0.3, 64), None, "after it gave up, sound coming back isn't credited to it");
         let mut w = FaintWatch::default();
         for _ in 0..(61_000 / 64) {
             w.frame(hiss, 64);
         }
-        assert_eq!(w.frame(0.2, 64), Some(Faint::Healed(1)));
+        assert_eq!(w.frame(0.2, 64), Some(Faint::Healed));
         assert_eq!(w.frame(hiss, 64), None, "and the watch starts over");
     }
 
@@ -720,6 +763,23 @@ mod tests {
         assert_eq!(one_channel(&d, 2, 1, |s| s), vec![0.1, 0.3]);
         assert_eq!(one_channel(&d, 2, 0, |s| s), mono(&d, 2, |s| s));
         assert_eq!(one_channel(&d, 2, 5, |s| s), mono(&d, 2, |s| s));
+    }
+
+    #[test]
+    fn every_way_a_device_packs_its_samples_reads_the_same() {
+        // Half scale on the left, minus a quarter on the right: an eighth, mixed.
+        let pack = |s: Sample| -> Vec<u8> {
+            [0.5f32, -0.25].iter().flat_map(|&v| match s {
+                Sample::I16 => ((v * 32768.0) as i16).to_le_bytes().to_vec(),
+                Sample::I24 => ((v * 8_388_608.0) as i32).to_le_bytes()[..3].to_vec(),
+                Sample::I32 => ((v * 2_147_483_648.0) as i32).to_le_bytes().to_vec(),
+                Sample::F32 => v.to_le_bytes().to_vec(),
+            }).collect()
+        };
+        for s in [Sample::I16, Sample::I24, Sample::I32, Sample::F32] {
+            assert_eq!(mono_bytes(&pack(s), 2, s), vec![0.125], "{s:?}");
+            assert_eq!(mono_bytes(&pack(s), 1, s), vec![0.5, -0.25], "{s:?}");
+        }
     }
 
     #[test]

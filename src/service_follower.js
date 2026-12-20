@@ -46,7 +46,7 @@ let followerAdvancing = false; // guard: our own sendSlide must not resync
 function songShapeForFollow(item) {
   return { title: item.title || 'Song', blocks: (item.blocks || []).map(b => ({ label: b.label, lines: b.lines || [] })) };
 }
-const slideFollowTexts = (item) => (item.blocks || []).map(b => (b.image && !b.text) ? imageTriggerPhrase(b) : (b.text || ''));
+const slideFollowTexts = (item) => (item.blocks || []).map(b => b.text || (isPictureBlock(b) ? imageTriggerPhrase(b) : ''));
 const followKey = (item) => JSON.stringify(item.type === 'song' ? songShapeForFollow(item) : slideFollowTexts(item));
 function firstSlideOfBlock(item, blockIdx) {
   const i = slidesFor(item).findIndex(s => s.blockIndex === blockIdx);
@@ -64,6 +64,7 @@ function firstSlideOfBlock(item, blockIdx) {
 // returns '' — flattenSong tokenizes that to zero words, so the block
 // simply has no head keys and can never independently trigger a catch-up
 // or a jump, which is the correct, safe behavior for "nothing to match".
+const isPictureBlock = (b) => !!(b.image || b.imageFileName);
 function imageTriggerPhrase(b) {
   if (b.label && !/^slide\s+\d+$/i.test(b.label)) return b.label;
   if (b.imageFileName) return b.imageFileName.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
@@ -207,7 +208,7 @@ function onSectionCall(msg) {
     debugLog('section-cue', { name: msg && msg.name, source: msg && msg.source, what });
     window.dispatchEvent(new CustomEvent('kairo-section-cue', { detail: { name: said, what, source: msg && msg.source } }));
   };
-  if (!autoDeployMasterOn()) return report('Auto-Deploy is off');
+  if (!autoDeployMasterOn()) return report('Auto-send is off');
   const item = songForCue();
   if (!item) return report('No song open or on screen');
   const slides = slidesFor(item);
@@ -330,6 +331,23 @@ function refreshThumbnails() {
   renderTimerGrid();
 }
 
+// Is this slide (or timer segment) on the screens now? Editors hold their changes to it until Save (live_edit.js).
+function slideIsOnScreen(itemId, slideIndex) {
+  return liveSlideKey === `${itemId}:${slideIndex}` || segmentList.some(s => s.id === itemId && s.status === 'live');
+}
+
+// An edit to a slide's words, fields or look: a slide that is up keeps its old version on the screens until Save (live_edit.js).
+// `slideIndex` null: whichever slide of the item is up. Any other slide is only saved; it shows the new version when it is sent.
+function holdLiveSlideEdit(itemId, slideIndex = null) {
+  const at = slideIndex != null ? slideIndex : (String(liveSlideKey || '').startsWith(`${itemId}:`) ? Number(liveSlideKey.slice(itemId.length + 1)) : null);
+  if (at == null || !slideIsOnScreen(itemId, at)) return;
+  window.KairoLiveEdit.edited(`slide:${itemId}:${at}`, true, slideEditPush(itemId, at));
+}
+// What Save sends for a held edit to one slide of an item.
+function slideEditPush(itemId, at) {
+  return () => { try { resendLiveForSlideStyleEdit(itemId, at); } catch (err) { debugLog('slide-style-resend-failed', { error: String((err && err.message) || err) }); } };
+}
+
 function resendLiveForSlideStyleEdit(itemId, slideIndex) {
   // Timer segments aren't playlist items (they live in segmentList, not
   // service.items — see getTimerItem) — a live segment being edited in
@@ -346,32 +364,38 @@ function resendLiveForSlideStyleEdit(itemId, slideIndex) {
   sendSlide(item, slideIndex, { auto: true, source: 'refresh' });
   return true;
 }
-// Builds a real playlist 'song' item from a Song Bank record — the exact
-// same shape buildHymnRow's own "Add" click constructs (renderHymnList),
-// just pushed straight into service.items instead of opening the Add-to-
-// playlist confirm modal: there's no operator standing at that modal
-// mid-service to click Confirm, so an autonomous match has to land
-// directly, the same way a detected scripture reference sends without
-// anyone confirming it first.
-function addHymnToPlaylist(h) {
+
+// A library or bank song as a playlist item: a copy of its own, with all the song holds (its CCLI number and copyright for the
+// usage report, each part's slide breaks, the link to its English lines).
+function songItem(h) {
   const item = {
     id: uid('song'), type: 'song', songBank: true,
     title: h.title, author: h.author, year: h.year,
     ...(h.ccli ? { ccli: h.ccli } : {}), ...(h.copyright ? { copyright: h.copyright } : {}),
     linesPerSlide: DEFAULT_LINES_PER_SLIDE,
-    blocks: (h.blocks || []).map(b => ({ label: b.label, lines: [...(b.lines || [])] })),
+    blocks: JSON.parse(JSON.stringify(h.blocks || [])),
   };
+  if (h.themeId) item.themeId = h.themeId;
+  return item;
+}
+
+// Puts a library or bank song straight into the open playlist: the Songs
+// list's Add, and a song heard and added. No confirm step: there's no operator standing at that modal
+// mid-service to click Confirm, so an autonomous match has to land
+// directly, the same way a detected scripture reference sends without
+// anyone confirming it first.
+function addHymnToPlaylist(h, playlist = service) {
+  const item = songItem(h);
   // Mirrors openAddConfirm's own default (the manual "Add" modal) — a bank
   // hymn with no stored themeId falls back to the lyrics theme, not
   // whatever the operator's general output theme happens to be. This path
   // has no operator confirm step to catch a wrong theme before it's live.
-  if (h.themeId) item.themeId = h.themeId;
-  else {
+  if (!item.themeId) {
     const lyrics = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks.find(l => l.id === 'lyrics-block') : null;
     if (lyrics) item.themeId = lyrics.id;
   }
-  archiveImportToDefault(item, service);
-  service.items.push(item);
+  archiveImportToDefault(item, playlist);
+  playlist.items.push(item);
   saveService();
   renderSidebar();
   renderStack();
@@ -442,12 +466,6 @@ function scheduleSlidesSync() {
   if (slidesSyncTimer) return;
   slidesSyncTimer = setTimeout(() => { slidesSyncTimer = null; syncSlidesToEngine(); }, 150);
 }
-// An image slide has no typed words: its custom name, or its file name, is what is said to bring it up.
-function imageTriggerPhrase(b) {
-  if (b.label && !/^slide\s+\d+$/i.test(b.label)) return b.label;
-  if (b.imageFileName) return b.imageFileName.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-  return '';
-}
 function syncSlidesToEngine(force) {
   if (!service) return;
   const liveId = liveSlideKey ? liveSlideKey.split(':')[0] : null;
@@ -469,8 +487,8 @@ function syncSlidesToEngine(force) {
     }
   }
   // Staged decks of the current playlist whose Auto-Deploy switch is on (rule 5, docs/SLIDES_OUTPUT_FOUNDATIONS.md), not the live one.
-  const decks = [...service.items, ...(doxologyPlaylist()?.items || [])].filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
-    .map((i) => { const b = (i.blocks || [])[0]; return { id: i.id, opening: b ? (b.text || (b.image ? imageTriggerPhrase(b) : '')) : '' }; });
+  const decks = service.items.filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
+    .map((i) => { const b = (i.blocks || [])[0]; return { id: i.id, opening: b ? (b.text || (isPictureBlock(b) ? imageTriggerPhrase(b) : '')) : '' }; });
   fetchWithTimeout(`${SERVER}/api/detect/slides`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ on: autoFollow, slides, decks, exclude: liveId ? [liveId] : [] }),
@@ -549,11 +567,46 @@ function syncSongsToEngine(force) {
     .catch(() => { songsSentKey = ''; });   // not delivered: the next start sends it again
 }
 
+// The few songs it could be, from the first few sung words, for the operator to pick from. Nothing is listed while the song is
+// known (it is live, or was just added from the list): while it is the likeliest or is being followed, and a moment after,
+// since a misheard line names other songs.
+const SONG_KNOWN_MS = 10000;
+let addedSong = '', knownHeardAt = 0;
+function songsToList(suggestions, { live, following, offered, now }) {
+  const SI = window.KairoSongIdentify;
+  const key = (t) => SI.normTitle(t || '').replace(/\s+/g, '');
+  const known = [live, addedSong].filter(Boolean).map(key);
+  const likeliest = suggestions.reduce((a, b) => (!a || b.score > a.score ? b : a), null);
+  if ((live && following) || (likeliest && known.includes(key(likeliest.title)))) knownHeardAt = now;
+  if (now - knownHeardAt < SONG_KNOWN_MS) return [];
+  // The one song offered on its own card: when it is also the likeliest, the list has nothing to add; else it lists the others.
+  if (likeliest && offered && key(likeliest.title) === offered) return [];
+  return suggestions.filter((s) => key(s.title) !== offered && !known.includes(key(s.title)));
+}
+function listSongs(suggestions, live, pool) {
+  const snap = follower && follower.slides == null ? follower.snapshot() : null;
+  const songs = songsToList(suggestions, {
+    live: live && live.type === 'song' ? live.title : '', following: !!snap && !snap.frozen, offered: window.KairoSongOffered?.() || '', now: Date.now(),
+  });
+  window.KairoSongList?.(songs.map((s) => {
+    const held = playlistSong(s.title);
+    const song = s.source === 'library' ? pool.find((h) => h.id === s.id) : null;
+    const add = held ? () => window.KairoService?.openFound?.({ kind: 'slide', playlistId: held.playlist.id, itemId: held.item.id, index: 0 }, { send: false })
+      : song ? () => addHymnToPlaylist(song)
+      : () => addPackSong(s.id, s.title, s.author || '', false);
+    return { title: s.title, artist: s.author || '', online: !held && !song, open: !!held, add: async () => { await add(); addedSong = s.title; knownHeardAt = Date.now(); } };
+  }));
+}
+
 function onSongHeard(msg) {
   const now = Date.now();
   if (msg.matched) lastLibraryMatchAt = now;
   const live = liveSlideKey ? findItem(liveSlideKey.split(':')[0]) : null;
   const pool = window.allHymns?.() || [];
+  offerSongs(msg, live, pool);
+  listSongs(msg.suggestions || [], live, pool);
+}
+function offerSongs(msg, live, pool) {
   for (const m of msg.offers || []) {
     if (live && live.type === 'song' && sameTitle(live.title, m.title)) continue;   // it is on screen already
     const inList = playlistSong(m.title);
@@ -597,7 +650,7 @@ async function addFoundSong(title0, artist0, lyrics, andSend, id) {
   const { title, artist } = window.KairoSongIdentify.orientTitle(title0, artist0, lyrics);   // a title and artist filed the wrong way round
   const record = { title, author: artist, year: null, themeId: null, category: null, blocks: await window.KairoSongTranslations?.tag(SL.lyricsToBlocks(lyrics), id) || SL.lyricsToBlocks(lyrics) };
   const saved = await addLibrarySong(record).catch(() => null);
-  if (!saved) window.kairoProblem?.(`${title} is in the playlist, but couldn’t be saved to the library.`);
+  if (!saved) window.kairoProblem?.(`${title} is in the playlist, but couldn’t be saved to the library.`, 'playlist-library-save');
   const item = addHymnToPlaylist(saved || record);
   if (andSend) sendSlide(item, 0, { auto: false, source: 'find' });
   return item;
@@ -607,9 +660,12 @@ async function addFoundSong(title0, artist0, lyrics, andSend, id) {
 // LRCLIB id when someone taps Add.
 async function lrclibLyricsById(packId) {
   const n = String(packId).replace(/^lrclib:/, '');
-  const r = await window.__kairoRawFetch(`https://lrclib.net/api/get/${encodeURIComponent(n)}`);
-  if (!r.ok) throw new Error(`lyrics ${r.status}`);
-  return (await r.json()).plainLyrics || '';
+  return (await window.KairoSongLookup.lyricsJson(`https://lrclib.net/api/get/${encodeURIComponent(n)}`)).plainLyrics || '';
+}
+async function addPackSong(id, title, artist, andSend) {
+  const lyrics = await lrclibLyricsById(id);
+  if (!lyrics.trim()) throw new Error('no lyrics');
+  return addFoundSong(title, artist, lyrics, andSend, id);
 }
 function offerVersions(m, pool, heard) {
   const versions = m.versions.map((v) => {
@@ -619,11 +675,7 @@ function offerVersions(m, pool, heard) {
     }
     return {
       artist: v.author || '', online: true,
-      add: async (andSend) => {
-        const lyrics = await lrclibLyricsById(v.id);
-        if (!lyrics.trim()) throw new Error('no lyrics');
-        return addFoundSong(v.title, v.author || '', lyrics, andSend);
-      },
+      add: (andSend) => addPackSong(v.id, v.title, v.author || '', andSend),
     };
   }).filter(Boolean);
   window.KairoSongOffer?.({ title: m.title, line: m.line || `“${String(heard).replace(/\s+/g, ' ').trim().slice(0, 90)}”`, lines: m.lines, versions });
@@ -633,11 +685,7 @@ function offerPackMatch(m, heard) {
   const title = m.title, artist = m.author || '';
   window.KairoSongOffer?.({
     online: true, title, artist, line: `“${String(heard).replace(/\s+/g, ' ').trim().slice(0, 90)}”`,
-    add: async (andSend) => {
-      const lyrics = await lrclibLyricsById(m.id);
-      if (!lyrics.trim()) throw new Error('no lyrics');
-      return addFoundSong(title, artist, lyrics, andSend, m.id);
-    },
+    add: (andSend) => addPackSong(m.id, title, artist, andSend),
   });
 }
 
@@ -648,7 +696,7 @@ function feedSongLookup(text) {
   if (!SL) return;
   if (!songLookup) {
     songLookup = new SL.SongLookup({
-      fetchJson: async (url) => { const r = await window.__kairoRawFetch(url); if (!r.ok) throw new Error(`lyrics search ${r.status}`); return r.json(); },
+      fetchJson: SL.lyricsJson,
       enabled: () => settings.songLookupOnline !== false,
       libraryMatched: () => Date.now() - lastLibraryMatchAt < 60000,
       inLibrary: (title) => (window.allHymns?.() || []).some((h) => sameTitle(h.title, title)) || !!(service && service.items.some((i) => i.type === 'song' && sameTitle(i.title, title))),

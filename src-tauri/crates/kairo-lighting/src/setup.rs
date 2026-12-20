@@ -156,7 +156,7 @@ fn build(m: &Mood, lights: &[&Fixture]) -> Scene {
         let color2 = (job(f) == Job::Wash).then_some(m.second).flatten().map(String::from);
         Some(SceneLevel { fixture: f.id.clone(), level, color: color.into(), color2, aim })
     }).collect();
-    Scene { id: m.id.into(), name: m.name.into(), fade: m.fade, levels, cue: None, effect: Effect { kind: m.effect, ..Effect::default() } }
+    Scene { id: m.id.into(), name: m.name.into(), fade: m.fade, levels, cue: None, desk: None, effect: Effect { kind: m.effect, ..Effect::default() } }
 }
 
 /// Makes (or remakes) the moods from the lights placed on the stage. Other looks are left alone; a
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn remaking_moods_replaces_them_and_keeps_other_looks() {
         let mut c = rig();
-        c.scenes.push(Scene { id: "mine".into(), name: "Mine".into(), fade: 1.0, levels: vec![], cue: None, effect: Effect::default() });
+        c.scenes.push(Scene { id: "mine".into(), name: "Mine".into(), fade: 1.0, levels: vec![], cue: None, desk: None, effect: Effect::default() });
         apply_moods(&mut c).unwrap();
         c.scenes.iter_mut().find(|s| s.id == "mood-welcome").unwrap().fade = 40.0;
         apply_moods(&mut c).unwrap();

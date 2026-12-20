@@ -158,3 +158,49 @@ fn one_song_by_two_artists_is_one_offer_with_both_versions() {
     ids.sort();
     assert_eq!(ids, ["a", "b"], "both recordings offered: {:?}", offers[0].versions);
 }
+
+fn suggested(h: &Option<SongHeard>) -> Vec<String> {
+    h.iter().flat_map(|h| h.suggestions.iter().map(|s| s.id.clone())).collect()
+}
+
+#[test]
+fn a_few_sung_words_suggest_the_song_before_it_is_offered() {
+    let songs = hymns();
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(songs.clone()), 0);
+    e.handle(Event::Singing(true), 0);
+    let words: Vec<String> = lines_of(&songs[3])[0].split_whitespace().take(4).map(String::from).collect();
+    let h = hear(&mut e, &words.join(" "), 10_000);
+    assert!(suggested(&h).contains(&songs[3].id), "{h:?}");
+    let h = h.unwrap();
+    assert!(h.suggestions.len() <= 3, "a short list");
+    assert!(h.offers.is_empty() && !h.matched, "four words suggest; they do not offer, nor say a song matched");
+}
+
+#[test]
+fn songs_are_suggested_only_while_singing_and_the_list_is_taken_back() {
+    let songs = hymns();
+    let line = lines_of(&songs[3])[0].clone();
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(songs.clone()), 0);
+    assert!(suggested(&hear(&mut e, &line, 5_000)).is_empty(), "said, not sung");
+    e.handle(Event::Singing(true), 6_000);
+    assert!(!suggested(&hear(&mut e, &line, 10_000)).is_empty());
+    e.handle(Event::Singing(false), 12_000);
+    let h = hear(&mut e, "good morning church please be seated", 14_000);
+    assert!(h.is_some_and(|h| h.suggestions.is_empty()), "the page is told there is nothing to list now");
+}
+
+#[test]
+fn a_song_the_church_holds_is_suggested_as_its_own_copy() {
+    let songs = hymns();
+    let pack = PackHandle(Arc::new(Pack::parse(&std::fs::read(parity().join("songs_pack.bin")).unwrap()).unwrap()));
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(songs.clone()), 0);
+    e.handle(Event::SongPack(pack), 0);
+    e.handle(Event::Singing(true), 0);
+    let h = hear(&mut e, &lines_of(&songs[7])[0], 10_000).unwrap();
+    let mine: Vec<_> = h.suggestions.iter().filter(|s| s.title == songs[7].title).collect();
+    assert_eq!(mine.len(), 1, "{:?}", h.suggestions);
+    assert_eq!(format!("{:?}", mine[0].source), "Library");
+}

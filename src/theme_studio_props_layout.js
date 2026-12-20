@@ -23,7 +23,7 @@ function transformControls(layer) {
   // (A text box's height of 0 means "as tall as its text": shown as auto.)
   const posField = (key, label, min, max, { aspect = false } = {}) => {
     const autoH = key === 'h' && isText;
-    const f = numField(label, autoH && !cur.h ? '' : cur[key], {
+    const f = numField(label, autoH && !cur.h ? '' : Math.round(cur[key]), {
       min, max, placeholder: autoH ? 'auto' : '',
       title: autoH ? 'Height — leave empty to fit the text' : '',
       onChange: (v) => {
@@ -35,12 +35,7 @@ function transformControls(layer) {
           else p.w = Math.max(1, Math.round(before.w * (p.h / before.h)));
           tsSyncPosInputs(layer);
         }
-        renderPreview();
-        // Pre-existing gap in theme mode: these inputs never called
-        // scheduleThemeAutosave() either — out of scope to fix here. Item
-        // mode needs this, additively — typing an exact position is one of
-        // the two ways (with drag) to set a position override.
-        if (tsMode === 'item') tsSave();
+        up();
       },
     });
     f.querySelector('input').dataset.posInput = key;
@@ -82,7 +77,7 @@ function transformControls(layer) {
   const linked = layerAspectLock.get(layer.id) ?? true;
   const linkBtn = document.createElement('button');
   linkBtn.type = 'button';
-  linkBtn.className = 'ts-aspect-link ts-row-icon' + (linked ? ' active' : '');
+  linkBtn.className = 'ts-aspect-link ts-row-icon ts-link-mid' + (linked ? ' active' : '');
   linkBtn.title = linked ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
   linkBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/></svg>';
   linkBtn.addEventListener('click', () => {
@@ -91,10 +86,11 @@ function transformControls(layer) {
     linkBtn.classList.toggle('active', now);
     linkBtn.title = now ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
   });
+  const far = layer.type === 'image' ? 4 : 1;   // a picture may be larger than the canvas and hang over its edges
   const parts = {
     align: alignWrap,
-    x: posField('x', 'X', -TS_DESIGN_W, TS_DESIGN_W), y: posField('y', 'Y', -TS_DESIGN_H, TS_DESIGN_H),
-    w: posField('w', 'W', 40, TS_DESIGN_W, { aspect: true }), h: posField('h', 'H', 0, TS_DESIGN_H, { aspect: true }),
+    x: posField('x', 'X', -TS_DESIGN_W * far, TS_DESIGN_W * far), y: posField('y', 'Y', -TS_DESIGN_H * far, TS_DESIGN_H * far),
+    w: posField('w', 'W', 40, TS_DESIGN_W * far, { aspect: true }), h: posField('h', 'H', 0, TS_DESIGN_H * far, { aspect: true }),
     link: linkBtn, rotation: null, reset: null,
   };
 
@@ -131,7 +127,7 @@ function transformControls(layer) {
   }
   return parts;
 }
-// The Position section itself, in the panel on the right: align on its own
+// The Transform section itself, in the panel on the right: align on its own
 // row, X/Y, then W/H with the link, then angle and reset sharing a row — the
 // same layout every layer type with a box gets (renderBgProps, renderImageProps,
 // renderImageCycleProps, renderMotionProps, renderTextProps).
@@ -144,7 +140,7 @@ function renderLayoutProps(panel, layer) {
   ];
   const rotRow = [t.rotation, t.reset].filter(Boolean);
   if (rotRow.length) kids.push(fieldRow(rotRow, { cols: 2 }));
-  panel.appendChild(section('layout', 'Position', ...kids));
+  panel.appendChild(section('props', 'Transform', ...kids));
 }
 
 // ── Animate tab ───────────────────────────────────────────────────────────
@@ -207,12 +203,7 @@ function renderAnimateProps(panel, layer) {
 
   // A theme from before build-ins may still carry the old fade-and-rise entrance, shown so it can be switched off.
   if (isText && (layer.entrance || 'none') !== 'none') {
-    const header = document.createElement('div');
-    header.className = 'ts-prop-row ts-effect-header';
-    const label = document.createElement('span');
-    label.className = 'ts-props-section-label'; label.style.margin = '0'; label.textContent = 'Entrance (fade + rise)';
-    header.appendChild(label);
-    header.appendChild(makeToggle(true, () => { layer.entrance = 'none'; up(); renderProps(); }));
+    const header = toggleField('Entrance (fade + rise)', true, () => { layer.entrance = 'none'; up(); renderProps(); });
     panel.appendChild(section('animate', null, header));
   }
 
@@ -286,11 +277,11 @@ function renderCanvasSize(panel) {
     });
     return f;
   };
-  panel.appendChild(section('layout', 'Canvas', fieldRow([sizeSel]), fieldRow([sizeField('W', 'w'), sizeField('H', 'h')])));
+  panel.appendChild(section('props', 'Canvas', fieldRow([sizeSel]), fieldRow([sizeField('W', 'w'), sizeField('H', 'h')])));
 }
 
 // The theme as a whole, shown with the Canvas or nothing selected: a Layout's zones (Director mode) and the canvas size.
-// Keying the background out for a video mixer is each output's (Settings → Outputs), not the theme's: one theme serves
+// Keying the background out for a video mixer is each output's (Room → Screens), not the theme's: one theme serves
 // the projector and the stream overlay alike.
 function renderSlideLayout(panel) {
   if (!activeLook) return;
@@ -309,11 +300,11 @@ function renderSlideLayout(panel) {
       }
       // A zone that is there: its own controls (position, frame, shadow, card…) one click away, or take it out.
       return fieldRow([
-        fieldBtn(label, () => { activeLayer = zone; multiSelectedLayerIds.clear(); activePropsTab = 'style'; renderLayersList(); renderProps(); renderPreview(); }, `Edit the ${label}: where it sits, its frame, shadow${type === 'videozone' ? ' and how the picture fits' : ', card and padding'}`),
+        fieldBtn(label, () => { activeLayer = zone; multiSelectedLayerIds.clear(); activePropsTab = 'props'; renderLayersList(); renderProps(); renderPreview(); }, `Edit the ${label}: where it sits, its frame, shadow${type === 'videozone' ? ' and how the picture fits' : ', card and padding'}`),
         fieldBtn('Remove', () => { activeLook.layers = activeLook.layers.filter(l => l.type !== type); if (activeLayer && activeLayer.type === type) activeLayer = null; up(); renderProps(); }, `Take the ${label} out of this Layout`),
       ], { cols: 2 });
     });
-    panel.appendChild(section('layout', 'Zones', ...rows));
+    panel.appendChild(section('props', 'Zones', ...rows));
   }
   renderCanvasSize(panel);
   if (tsMode !== 'item') renderThemeBackgroundAndText(panel);
@@ -329,20 +320,21 @@ function renderThemeBackgroundAndText(panel) {
   const back = activeLook.layers.find(l => l.role === 'backdrop');
   const pic = back && back.fill === 'image';
   const bgRows = [];
+  const backOpacity = back && numField('Opacity', back.opacity ?? 100, { min: 0, max: 100, unit: '%', title: 'How see-through the background is', onChange: v => { back.opacity = v ?? 100; up(); } });
   if (back && back.fill === 'solid') {
-    bgRows.push(fieldRow([colorField(back.color, v => { back.color = v; back.color2 = v; up(); }, 'The background colour')], { cols: 2 }));
+    bgRows.push(fieldRow([colorField(back.color, v => { back.color = v; back.color2 = v; uncoverBackground(back); up(); }, 'The background colour'), backOpacity], { cols: 2 }));
   } else if (back && back.fill === 'gradient') {
-    bgRows.push(...gradientEditorRows(back, () => up()));
+    bgRows.push(...gradientEditorRows(back, () => { uncoverBackground(back); up(); }, backOpacity));
   } else if (pic) {
-    bgRows.push(fieldRow([fieldBtn('Select the picture', () => { activeLayer = back; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); renderPreview(); }, 'Its crop, darkening and colour are in the layer\'s own Style')]));
+    bgRows.push(fieldRow([fieldBtn('Select the picture', () => { activeLayer = back; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); renderPreview(); }, 'Its crop, darkening and colour are in the layer\'s own Style'), backOpacity], { cols: 2 }));
   }
   bgRows.push(fieldRow([fieldBtn(pic ? 'Change background…' : 'Choose a background…', () => { if (activeLook) openDesignGallery(); }, 'The bundled backgrounds, your own picture, or none')]));
-  panel.appendChild(section('layout', 'Background', ...bgRows));
+  panel.appendChild(section('props', 'Background', ...bgRows));
 
   const texts = activeLook.layers.filter(l => l.type === 'text' && l.font);
   const verse = texts.find(l => l.binding === 'verse');
   if (!verse) return;
-  panel.appendChild(section('layout', 'Text',
+  panel.appendChild(section('props', 'Text',
     fieldRow([makeFontSelect(verse.font.family, v => { texts.forEach(l => { l.font.family = v; }); up(); })]),
     fieldRow([
       numField('Size', verse.font.size, { min: 8, max: 300, unit: 'px', title: 'The verse\'s size', onChange: v => { verse.font.size = v ?? verse.font.size; up(); } }),
@@ -355,6 +347,8 @@ function renderBgProps(panel, layer) {
   if (!layer.pos) return;
   if (layer.pos) renderLayoutProps(panel, layer);
 
+  // Appearance: the fill, the stroke, then the shape and its corners.
+  const shapeRows = [];
   // Shape (a shape layer only — the canvas fill is always the whole screen):
   // which shape, drawn as its icon (shapeKindPicker, the same flyout the
   // Shape tool's own corner caret opens), and for a rectangle its corner
@@ -362,27 +356,25 @@ function renderBgProps(panel, layer) {
   if (layer.pos) {
     const isRect = (layer.shape || 'rect') === 'rect';
     const each = Array.isArray(layer.corners);
-    const rows = [fieldRow([
+    shapeRows.push(fieldRow([
       shapeKindPicker(layer.shape || 'rect', v => { layer.shape = v; up(); renderProps(); }),
-      isRect && !each && numField('Corners', layer.radius || 0, { min: 0, max: 400, unit: 'px', onChange: v => { layer.radius = v ?? 0; up(); } }),
-    ])];
+    ]));
     if (isRect) {
-      rows.push(fieldRow([toggleField('Each corner', each, on => {
-        if (on) layer.corners = [0, 1, 2, 3].map(() => layer.radius || 0); else { layer.radius = Math.max(...layer.corners); delete layer.corners; }
-        up(); renderProps();
-      }, 'Round each corner by its own amount')]));
-      if (each) rows.push(fieldRow(['Top left', 'Top right', 'Bottom right', 'Bottom left'].map((name, i) =>
-        numField(name.split(' ').map(w => w[0].toUpperCase()).join(''), layer.corners[i] || 0, { min: 0, max: 400, title: name,
-          onChange: v => { layer.corners = layer.corners.map((c, j) => (j === i ? (v ?? 0) : c)); up(); } }))));
+      const c = each ? layer.corners : [0, 1, 2, 3].map(() => layer.radius || 0);   // top left, top right, bottom right, bottom left
+      shapeRows.push(linkedFields({
+        ...CORNER_BOXES, values: [c[0], c[1], c[3], c[2]].map(v => v || 0), linked: !each,
+        make: (name, v, title, onChange) => numField(name, v, { min: 0, max: 400, unit: 'px', title, onChange: n => onChange(n ?? 0) }),
+        onLink: on => { if (on) { layer.radius = layer.corners[0] || 0; delete layer.corners; } else layer.corners = c.slice(); up(); renderProps(); },
+        onChange: (v, linked) => { if (linked) layer.radius = v[0]; else layer.corners = [v[0], v[1], v[3], v[2]]; up(); },
+      }));
     }
-    // A Monitor theme's shape can be a progress bar: it fills, from the left, with how far the running segment has got.
+    // A Monitor theme's shape can be a progress bar: it fills, from the left, with how far the running part has got.
     if (activeLook && activeLook.groupId === 'grp-monitor') {
-      rows.push(fieldRow([prop('Shows', makeSelect([
+      shapeRows.push(fieldRow([prop('Shows', makeSelect([
         { label: 'Just the shape', value: '' },
-        { label: 'Progress of the running segment', value: 'svc-progress' },
+        { label: 'Progress of the running part', value: 'svc-progress' },
       ], layer.binding || '', v => { if (v) layer.binding = v; else delete layer.binding; up(); renderProps(); }))]));
     }
-    panel.appendChild(section('style', 'Shape', ...rows));
   }
 
   // Fill: its kind, then what that kind needs — a colour and its opacity; a
@@ -397,48 +389,46 @@ function renderBgProps(panel, layer) {
     if (v === 'image' && !layer.src && (window.KairoBackgrounds || []).length) useBackground(layer, window.KairoBackgrounds[0]);
     up(); renderProps();
   })])];
-  // (The layer's opacity is in the Layers panel, with its blend mode.)
+  // The same opacity as the one above the layer list, here too: with the colour is where it is looked for.
+  const setOpacity = v => { layer.opacity = v; up(); renderLayerAppearance(); };
+  const opacityField = () => numField('Opacity', Math.round(layer.opacity ?? 100), { min: 0, max: 100, unit: '%', onChange: v => setOpacity(v ?? 100) });
   if (layer.fill === 'gradient') {
-    rows.push(...gradientEditorRows(layer, () => up()));
+    rows.push(...gradientEditorRows(layer, () => up(), opacityField()));
   } else if (layer.fill === 'image') {
     rows.push(
       fieldRow([makeMediaBinGrid(layer.src, item => { layer.fill = 'image'; layer.src = item.url; up(); })]),
       fieldRow([fieldBtn('Your own image…', () => pickOwnBackground(layer))]),
-      fieldRow([numField('Darken', layer.dim || 0, { min: 0, max: 80, unit: '%', title: 'Darken the picture so text on it reads', onChange: v => { layer.dim = v ?? 0; up(); } })], { cols: 2 }));
+      fieldRow([numField('Darken', layer.dim || 0, { min: 0, max: 80, unit: '%', title: 'Darken the picture so text on it reads', onChange: v => { layer.dim = v ?? 0; up(); } }), opacityField()], { cols: 2 }));
   } else if (layer.fill !== 'transparent') {
-    rows.push(fieldRow([colorField(layer.color, v => { layer.color = v; up(); })], { cols: 2 }));
+    rows.push(colorOpacityRow(layer.color, v => { layer.color = v; up(); }, layer.opacity, setOpacity));
   }
-  panel.appendChild(section('style', 'Fill', ...rows));
-  if (!layer.pos) return;
 
   // Stroke: a line around the shape, its colour and width.
   // A new stroke starts in a colour that shows against the fill (dark on a light shape, white on a dark one).
   const fillHex = /^#[0-9a-f]{6}$/i.test(layer.color || '') ? layer.color : '#000000';
   const fillLight = (parseInt(fillHex.slice(1, 3), 16) * 299 + parseInt(fillHex.slice(3, 5), 16) * 587 + parseInt(fillHex.slice(5, 7), 16) * 114) / 1000 > 150;
   const stroke = layer.stroke || { enabled: false, color: fillLight ? '#1B1B1F' : '#FFFFFF', width: 4 };
-  panel.appendChild(section('style', 'Stroke', ...[
-    fieldRow([toggleField('Stroke', !!stroke.enabled, on => { layer.stroke = { ...stroke, enabled: on }; up(); renderProps(); })]),
+  panel.appendChild(section('props', 'Appearance', ...rows, ...[
+    toggleField('Stroke', !!stroke.enabled, on => { layer.stroke = { ...stroke, enabled: on }; up(); renderProps(); }),
     stroke.enabled && fieldRow([
       colorField(stroke.color, v => { layer.stroke = { ...(layer.stroke || stroke), color: v }; up(); }, 'Stroke colour'),
       numField('Width', stroke.width, { min: 1, max: 60, unit: 'px', onChange: v => { layer.stroke = { ...(layer.stroke || stroke), width: v ?? 1 }; up(); } }),
-    ])].filter(Boolean)));
+    ])].filter(Boolean), ...shapeRows));
 
   // Shadow: a drop shadow under the shape — colour and strength, then blur and offset.
   const drop = layer.drop || { enabled: false, color: '#000000', opacity: 45, blur: 40, x: 0, y: 20 };
   const setDrop = (patch) => { layer.drop = { ...(layer.drop || drop), ...patch }; up(); };
-  panel.appendChild(section('style', 'Shadow', ...[
-    fieldRow([toggleField('Shadow', !!drop.enabled, on => { layer.drop = { ...drop, enabled: on }; up(); renderProps(); })]),
+  panel.appendChild(section('props', 'Effects', ...[
+    toggleField('Shadow', !!drop.enabled, on => { layer.drop = { ...drop, enabled: on }; up(); renderProps(); }),
     drop.enabled && colorOpacityRow(drop.color, v => setDrop({ color: v }), drop.opacity, v => setDrop({ opacity: v })),
     drop.enabled && fieldRow([
       numField('Blur', drop.blur, { min: 0, max: 200, onChange: v => setDrop({ blur: v ?? 0 }) }),
       numField('X', drop.x, { min: -200, max: 200, title: 'Horizontal offset', onChange: v => setDrop({ x: v ?? 0 }) }),
       numField('Y', drop.y, { min: -200, max: 200, title: 'Vertical offset', onChange: v => setDrop({ y: v ?? 0 }) }),
-    ])].filter(Boolean)));
-
-  // Liquid glass: what's behind shows frosted through the shape (its fill becomes a faint tint).
-  panel.appendChild(section('style', 'Glass', ...[
-    fieldRow([toggleField('Liquid glass', !!layer.glass, on => { if (on) layer.glass = true; else delete layer.glass; up(); renderProps(); },
-      'Frost what is behind the shape, with a bright edge and sheen')]),
+    ]),
+    // Liquid glass: what's behind shows frosted through the shape (its fill becomes a faint tint).
+    toggleField('Liquid glass', !!layer.glass, on => { if (on) layer.glass = true; else delete layer.glass; up(); renderProps(); },
+      'Frost what is behind the shape, with a bright edge and sheen'),
     layer.glass && fieldRow([numField('Frost', layer.glassBlur ?? 22, { min: 0, max: 80, unit: 'px', title: 'How much what is behind is blurred',
       onChange: v => { layer.glassBlur = v ?? 0; up(); } })], { cols: 2 })].filter(Boolean)));
 }

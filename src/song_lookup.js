@@ -250,7 +250,34 @@
     }
   };
 
-  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS };
+  // Every request to the lyrics site goes through one of these. An answer is kept for the session, so searching the same song
+  // again asks nothing. The site limits how often it is asked: when it says "too many requests" (429), nothing more is sent for
+  // as long as it asks (its Retry-After), else a short pause, so a new song in worship is not held up for long; each call
+  // meanwhile fails at once with `busy` set, so the screen can say so instead of "couldn't reach".
+  function lyricsFetcher(raw, opts) {
+    const o = Object.assign({ now: () => Date.now(), pauseMs: 20000, keep: 300 }, opts);
+    const kept = new Map();
+    let pausedUntil = 0;
+    const busy = () => Object.assign(new Error('the lyrics site is busy'), { busy: true });
+    return async function lyricsJson(url) {
+      if (kept.has(url)) return kept.get(url);
+      if (o.now() < pausedUntil) throw busy();
+      const r = await raw(url);
+      if (r.status === 429) {
+        const asked = Number(r.headers?.get?.('retry-after'));
+        pausedUntil = o.now() + (asked > 0 ? Math.min(asked, 120) * 1000 : o.pauseMs);
+        throw busy();
+      }
+      if (!r.ok) throw new Error(`lyrics ${r.status}`);
+      const json = await r.json();
+      if (kept.size >= o.keep) kept.delete(kept.keys().next().value);
+      kept.set(url, json);
+      return json;
+    };
+  }
+  const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url)) : null;
+
+  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoSongLookup = API;
 })(typeof window !== 'undefined' ? window : null);

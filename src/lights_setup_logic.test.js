@@ -130,11 +130,12 @@ test('the stage shows the screen colour on the lights that follow it, and only w
 test('groups are listed once, the unnamed one as Lights, and switched on and off without touching the rest', () => {
   const c = cfg([{ id: 'a', group: 'Front' }, { id: 'b', group: '' }, { id: 'c', group: 'Front' }]);
   assert.deepEqual(L.groupsOf(c), [{ id: 'Front', label: 'Front' }, { id: '', label: 'Lights' }]);
-  assert.deepEqual(L.toggleGroup(['x'], 'Front', true), ['x', 'Front']);
-  assert.deepEqual(L.toggleGroup(['x', 'Front'], 'Front', true), ['x', 'Front']);
-  assert.deepEqual(L.toggleGroup(['x', 'Front'], 'Front', false), ['x']);
-  assert.equal(L.followsGroup({ follow: { groups: [''] } }, undefined), true);
-  assert.equal(L.followsGroup({}, 'Front'), false);
+  const f = L.withColorFrom({ groups: ['x', 'Front'] }, 'Front', 'main');
+  assert.deepEqual(f, { groups: ['x'], main: ['Front'], second: [] }, 'a group has one colour source');
+  assert.equal(L.colorFrom({ follow: f }, 'Front'), 'main');
+  assert.equal(L.colorFrom({ follow: L.withColorFrom(f, 'Front', '') }, 'Front'), '');
+  assert.equal(L.colorFrom({ follow: { groups: [''] } }, undefined), 'screen');
+  assert.equal(L.colorFrom({}, 'Front'), '');
 });
 
 test('each stage view shows two of a light’s three places, and all of them together', () => {
@@ -196,4 +197,39 @@ test('the all view keeps every light inside the picture, with a floor and a line
   assert.equal(top[0], floor[0]);
   assert.ok(top[1] < floor[1]);
   assert.deepEqual(L.VIEWS, ['top', 'front', 'side', 'all']);
+});
+
+test('the Add lights panel asks to start sending only when it began empty, has lights now, and sending is off', () => {
+  const some = cfg([fx('a')]);
+  assert.equal(L.asksToSend(some, true, false), true);
+  assert.equal(L.asksToSend(some, false, false), false, 'a later visit does not ask again');
+  assert.equal(L.asksToSend(cfg([]), true, false), false, 'no lights yet');
+  assert.equal(L.asksToSend(cfg([fx('a')], [], { enabled: true }), true, false), false, 'already sending');
+  assert.equal(L.asksToSend(some, true, true), false, 'another PC sends the lights');
+  assert.equal(L.asksToSend(cfg([fx('a')], [], { control: 'desk' }), true, false), false, 'a desk in charge has its own switch');
+});
+
+test('sending off is flagged only while looks exist and nobody else is in charge', () => {
+  const look = [{ id: 's' }];
+  assert.equal(L.notSending(cfg([fx('a')], look), false, false), true);
+  assert.equal(L.notSending(cfg([fx('a')], []), false, false), false, 'no looks yet');
+  assert.equal(L.notSending(cfg([fx('a')], look, { enabled: true }), false, false), false);
+  assert.equal(L.notSending(cfg([fx('a')], look), true, false), false, 'another PC sends');
+  assert.equal(L.notSending(cfg([fx('a')], look), false, true), false, 'handed back to the desk on purpose');
+});
+
+test('Hand back to desk shows only while sending and a desk or console input is connected', () => {
+  const on = cfg([fx('a')], [], { enabled: true });
+  assert.equal(L.showHandBack(on, ['Console'], false), true);
+  assert.equal(L.showHandBack(on, [], false), false, 'no input found');
+  assert.equal(L.showHandBack(cfg([fx('a')], [], { enabled: false }), ['Console'], false), false, 'nothing to hand back');
+  assert.equal(L.showHandBack(on, ['Console'], true), false);
+  assert.equal(L.showHandBack(Object.assign({}, on, { control: 'program' }), ['Console'], false), false);
+});
+
+test('Lights links to the MIDI settings only when MIDI is set up', () => {
+  assert.equal(L.midiSetUp({}, cfg()), false);
+  assert.equal(L.midiSetUp({ midiSource: 'Console' }, cfg()), true);
+  assert.equal(L.midiSetUp({ midiMapEnabled: true }, cfg()), true);
+  assert.equal(L.midiSetUp({}, cfg([], [], { faders: [{ controller: 7 }] })), true);
 });

@@ -5,9 +5,9 @@
 const bySegmentOrder = (a, b) => (a.order || 0) - (b.order || 0);
 async function planStart(segId) {
   const seg = segmentList.find(s => s.id === segId);
-  if (!seg) return { ok: false, error: 'No such segment' };
+  if (!seg) return { ok: false, error: 'No such part' };
   const p = seg.trigger?.params || {};
-  if (!(p.mode === 'duration' ? Number(p.durationSec) > 0 : !!p.endAtTime)) return { ok: false, error: 'Set a length for this segment first', needsLength: true };
+  if (!(p.mode === 'duration' ? Number(p.durationSec) > 0 : !!p.endAtTime)) return { ok: false, error: 'Set a length for this part first', needsLength: true };
   try { return await startSegmentNow(seg); } catch (err) { debugLog('segment-start-failed', { msg: String((err && err.message) || err).slice(0, 200) }); return { ok: false, error: 'Could not reach server' }; }
 }
 // Next: the segment after the live one starts (which finishes the live one, with its real length recorded);
@@ -25,6 +25,13 @@ async function planNext() {
     return { ok: true, ended: true };
   } catch { return { ok: false, error: 'Could not reach server' }; }
 }
+// Cleared from the screens while it still runs: back on them, at the time it is at.
+async function planShow() {
+  const live = segmentList.find(s => s.status === 'live');
+  if (!live) return { ok: false, error: 'Nothing is running' };
+  await sendTimerSegment(live, { timerText: lastPreviewTick?.text });
+  return { ok: true };
+}
 async function planExtend(seconds) {
   const live = segmentList.find(s => s.status === 'live');
   if (!live) return { ok: false, error: 'Nothing is running' };
@@ -36,7 +43,8 @@ async function planExtend(seconds) {
   } catch { return { ok: false, error: 'Could not reach server' }; }
 }
 
-function openSegmentTimePopover(anchor, seg, { autoStart, stage } = {}) {
+// `create`: a new countdown, named and timed in one go; Add makes it and starts nothing (it may be for later).
+function openSegmentTimePopover(anchor, seg, { autoStart, stage, create } = {}) {
   if (typeof openPopover !== 'function' || !anchor) return;
   openPopover(anchor, (pop) => {
     const params = seg.trigger?.params || {};
@@ -49,10 +57,21 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage } = {}) {
     //  • "Run for" — a length in minutes, resolved against the clock at
     //    Start (the server's Triggers (kairo-server library.rs) resolveEndAt, mode:'duration'). Always
     //    takes, so it's the one that unblocks a fast test.
-    let mode = params.mode === 'duration' ? 'duration' : 'endAt';
+    let mode = params.mode === 'duration' || create ? 'duration' : 'endAt';
 
     // No name line: the card being edited is outlined behind it, and the toggle leads (owner, 2026-10-19).
-    pop.setAttribute('aria-label', `Set the time for ${seg.name}`);
+    pop.setAttribute('aria-label', create ? 'New countdown' : `Set the time for ${seg.name}`);
+    let nameInp = null;
+    if (create) {
+      nameInp = document.createElement('input');
+      nameInp.type = 'text';
+      nameInp.className = 'setting-input';
+      nameInp.placeholder = 'Name, e.g. Service starts';
+      nameInp.maxLength = 60;
+      nameInp.style.marginBottom = '8px';
+      pop.appendChild(nameInp);
+      requestAnimationFrame(() => nameInp.focus());
+    }
 
     // makeChips is a top-level fn in app.js — both scripts share the page,
     // and this handler only runs on user interaction, long after parse.
@@ -73,7 +92,7 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage } = {}) {
     const submitBtn = document.createElement('button');
     submitBtn.className = 'modal-btn primary';
     submitBtn.style.cssText = 'width:100%;justify-content:center;margin-top:8px;';
-    submitBtn.textContent = autoStart && !stage ? 'Set & Start' : 'Set time';
+    submitBtn.textContent = create ? 'Add' : autoStart && !stage ? 'Set & Start' : 'Set time';
     pop.appendChild(submitBtn);
 
     // Set by renderField() to a fn returning the {params} to PUT, or null
@@ -161,15 +180,24 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage } = {}) {
       }
       if (extra) fieldWrap.appendChild(extra);
       fieldWrap.appendChild(inp);
-      requestAnimationFrame(() => inp.focus());
+      if (!create) requestAnimationFrame(() => inp.focus());
     }
     renderField();
+    nameInp?.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitBtn.click(); });
 
     submitBtn.addEventListener('click', async () => {
       const p = readParams();
       if (!p) return;
       submitBtn.disabled = true;
       try {
+        if (create) {
+          const r = await fetchWithTimeout(`${SERVER}/api/segments`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nameInp.value.trim() || 'Countdown' }),
+          });
+          const made = (await r.json().catch(() => ({}))).segment;
+          if (!r.ok || !made?.id) { showErr('Could not add it. Try again.'); submitBtn.disabled = false; return; }
+          seg = made;
+        }
         await fetchWithTimeout(`${SERVER}/api/segments/${seg.id}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ params: p }),
         });
@@ -260,7 +288,7 @@ function buildSegmentCard(seg) {
   const preview = document.createElement('div');
   preview.className = 'timer-card-preview' + (seg.status !== 'live' ? ' is-pending' : '');
   preview.id = `timer-preview-${seg.id}`;
-  preview.title = (seg.status === 'live' ? 'Double-click to stop' : window.KairoVideoDirector?.isShown?.() ? 'Click for Preview · double-click to start' : 'Double-click to start') + ' · right-click for more';
+  preview.title = (seg.status === 'live' ? 'Double-click to stop' : window.KairoVideoDirector?.isShown?.() ? 'Click for Preview · double-click to start' : 'Double-click to start');
 
   // The card used to be a plain black box regardless of what theme/
   // background media the segment actually carries — same idea as
@@ -292,6 +320,15 @@ function buildSegmentCard(seg) {
   status.className = 'timer-card-status' + (seg.status === 'live' ? ' is-live' : '');
   status.textContent = statusLabel(seg.status);
   preview.appendChild(status);
+  // Starting is a button on the card, not only a double-click someone has to be told about.
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'timer-card-go';
+  go.textContent = seg.status === 'live' ? 'Stop' : 'Start';
+  go.setAttribute('aria-label', `${go.textContent} ${seg.name}`);
+  go.addEventListener('click', (e) => { e.stopPropagation(); toggleSegment(seg, preview); });
+  go.addEventListener('dblclick', (e) => e.stopPropagation());
+  preview.appendChild(go);
   const readout = document.createElement('div');
   readout.className = 'timer-card-readout';
   readout.id = `timer-readout-${seg.id}`;
@@ -319,18 +356,14 @@ function buildSegmentCard(seg) {
 
   preview.addEventListener('click', () => { stageSegment(seg, preview); });
   preview.addEventListener('dblclick', () => toggleSegment(seg, preview));
-  preview.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    openContextMenu(e.clientX, e.clientY, [
+  // The card's actions: on right-click, and on its … button for anyone who doesn't know to right-click.
+  const openMenu = (x, y) => {
+    openContextMenu(x, y, [
       [
-        // "Quick edit" (just the end time — the one thing you'd touch
-        // between services) vs. "Edit" (the real Full-scale/Theme Studio
-        // editor for font, color, position, background media, etc.) —
-        // matches the "quick" vs. "full" framing the rest of the Timer UI
-        // uses rather than a raw "Set end time…" verb.
-        { label: 'Quick edit', onClick: () => openSegmentTimePopover(preview, seg) },
+        // Length is the one thing touched between services; Design opens the full editor (font, colour, background).
+        { label: 'Length', onClick: () => openSegmentTimePopover(preview, seg) },
         { label: 'Rename', onClick: () => startSegmentRename(label, seg) },
-        { label: 'Edit', onClick: () => window.KairoItemStyleEditor?.open?.(seg.id, 0) },
+        { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(seg.id, 0) },
         { label: 'Duplicate', onClick: () => duplicateSegment(seg) },
       ],
       [{ label: 'Delete', danger: true, onClick: () => {
@@ -340,7 +373,17 @@ function buildSegmentCard(seg) {
         });
       } }],
     ]);
-  });
+  };
+  preview.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'timer-card-more';
+  more.textContent = '…';
+  more.title = 'More';
+  more.setAttribute('aria-label', `More for ${seg.name}`);
+  more.addEventListener('click', (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); openMenu(r.left, r.bottom + 4); });
+  more.addEventListener('dblclick', (e) => e.stopPropagation());
+  preview.appendChild(more);
   card.appendChild(preview);
 
   return card;
@@ -350,7 +393,7 @@ function buildSegmentCard(seg) {
 // defaults (Preservice/Prayer/Worship/…) stay fixed and fully editable in
 // place, but if an operator needs a second one (two prayer slots in one
 // service, say) this clones the theme/styling/time instead of starting
-// from '+ Add Segment's blank slate. Live/done status is intentionally
+// from a blank new countdown. Live/done status is intentionally
 // NOT copied — a duplicate always starts pending, even if the original
 // is currently running.
 async function duplicateSegment(seg) {
@@ -379,18 +422,15 @@ function renderTimerGrid() {
   grid.innerHTML = '';
   forgetCardPaints();
   if (!segmentList.length) {
-    grid.innerHTML = '<div class="svc-empty">No segments yet. Use "+ Add Segment" above.</div>';
+    grid.innerHTML = '<div class="svc-empty">No countdowns yet. Use "+ Countdown" above.</div>';
     return;
   }
   segmentList.slice().sort((a, b) => a.order - b.order).forEach(seg => grid.appendChild(buildSegmentCard(seg)));
   window.KairoVideoDirector?.markStaged?.();   // the staged timer's outline survives a redraw
 }
 
-document.getElementById('segment-add-btn')?.addEventListener('click', async () => {
-  await fetchWithTimeout(`${SERVER}/api/segments`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'New Segment' }),
-  });
-  await loadSegments(); renderTimerGrid();
+document.getElementById('segment-add-btn')?.addEventListener('click', (e) => {
+  openSegmentTimePopover(e.currentTarget, { name: '', trigger: { params: { mode: 'duration' } } }, { create: true });
 });
 
 // ── Live clock toggle ────────────────────────────────────────────────
@@ -426,91 +466,32 @@ async function syncClockToggle() {
 // onClockAction (see registerActionHandler wiring in app.js) — updates
 // just the live card's readout in place rather than re-fetching and
 // re-rendering the whole grid every second.
-// The latest countdown tick, for a resent countdown (onTimerSlide).
+// The latest countdown tick, so a countdown sent now starts at the time it has reached.
 let lastPreviewTick = null;
 let stripTickFailed = false;   // { remainingMs, totalMs, text, at }
 function onTimerAction(msg) {
-  const { remainingMs, cleared, totalMs } = msg.payload || {};
+  const { remainingMs, cleared, totalMs, offScreen } = msg.payload || {};
   try { window.KairoServiceStrip?.tick?.(msg); } catch (err) { if (!stripTickFailed) { stripTickFailed = true; debugLog('render-failed', { where: 'service-strip-tick', msg: String((err && err.message) || err).slice(0, 200) }); } }   // once, not every second
   lastPreviewTick = !cleared && typeof totalMs === 'number' && totalMs > 0
     ? { remainingMs, totalMs, text: (remainingMs < 0 ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000), at: Date.now() } : null;
 
   // Past zero the countdown stays up and counts upward ("+0:07", in the overtime colour) until it is stopped,
-  // on the real outputs and in this preview of them: time being over is shown, not hidden.
+  // on the real outputs: time being over is shown, not hidden.
   if (!cleared) {
-    // Tick the Monitoring panel's timer layer regardless of which view the
-    // operator is on — segmentList is only loaded when the Timer view has
-    // been opened, but the countdown must keep updating everywhere.
-    const ot = remainingMs < 0, wn = !ot && remainingMs <= 60000;
-    const f = (ot ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
+    const f = (remainingMs < 0 ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
     // Output Looks — Timer layer parity for NDI/Syphon (native, non-
     // webview senders — see app.js's wireNdiBridge for why this crosses
     // into app.js's own closure via an exposed hook instead of a direct
     // call). Runs every tick (same per-second granularity already used
     // for the visible UI updates right below) — cheap on the Rust side,
     // just a string + text re-render, no per-tick decode/composite cost.
-    window.KairoNativeOutputs?.pushTimer(f);
+    window.KairoNativeOutputs?.pushTimer(offScreen ? '' : f);
     window.KairoMotion?.tick(document, { remainingMs, totalMs, cleared });
-    document.querySelectorAll('#slide-preview-timer [data-binding="timer"]').forEach(el => {
-      el.textContent = f;
-      el.classList.toggle('is-overtime', ot);
-      el.classList.toggle('is-warning', wn);
-      const base = el.dataset.baseColor;
-      if (base) el.style.color = ot ? (el.dataset.overtimeColor || '#ed1c24')
-        : wn ? (el.dataset.warnColor || '#e8a64a') : base;
-    });
-    // Individual hour/minute/second parts — same idea as display.html's
-    // timeParts, mirrored here so this preview keeps pace with the real
-    // output instead of sitting frozen on its initial "00" placeholder.
-    const absSec = Math.max(0, Math.ceil(Math.abs(remainingMs) / 1000));
-    const parts = {
-      h: String(Math.floor(absSec / 3600)).padStart(2, '0'),
-      m: String(Math.floor((absSec % 3600) / 60)).padStart(2, '0'),
-      s: String(absSec % 60).padStart(2, '0'),
-    };
-    ['h', 'm', 's'].forEach(k => {
-      document.querySelectorAll(`#slide-preview-timer [data-binding="timer-${k}"]`).forEach(el => {
-        el.textContent = parts[k];
-        el.classList.toggle('is-overtime', ot);
-        el.classList.toggle('is-warning', wn);
-        const base = el.dataset.baseColor;
-        if (base) el.style.color = ot ? (el.dataset.overtimeColor || '#ed1c24')
-          : wn ? (el.dataset.warnColor || '#e8a64a') : base;
-      });
-    });
-    // "{timer}" inline-copy substitution — same idea as display.html's
-    // own [data-timer-template] tick loop, so the operator's own preview
-    // shows the live sentence too, not just the real output.
-    document.querySelectorAll('#slide-preview-timer [data-timer-template]').forEach(el => {
-      el.textContent = el.dataset.timerTemplate.replace('{timer}', f);
-    });
-    // Scene switch — see previewTimerScenes' own comment above. Runs
-    // even past zero (no !overtime guard, unlike the real output's own
-    // whole-countdown Image Cycle spacing) since a segment stays live
-    // and counting up in overtime rather than ending outright, and the
-    // last scene should still be the one showing throughout that.
-    if (previewTimerScenes && previewTimerScenes.length && typeof totalMs === 'number' && totalMs > 0) {
-      const elapsed = Math.max(0, totalMs - remainingMs);
-      const { index, slot } = previewActiveSceneForElapsed(elapsed, totalMs);
-      const showing = slot ?? index;
-      if (index !== previewActiveSceneIndex || showing !== previewActiveSceneSlot) {
-        previewActiveSceneIndex = index;
-        previewActiveSceneSlot = showing;
-        const host = document.getElementById('slide-preview-timer');
-        const scene = previewTimerScenes[index];
-        if (host && scene) {
-          paintLookLayers(host, { layers: scene.layers || [] }, {}, { timerText: f }, { motion: 'live', builds: true });
-        }
-      }
-    }
   } else {
-    // The stop notice of the segment before one that is starting must not blank the new one's preview.
+    // The stop notice of the segment before one that is starting must not blank the new one's timer.
     const starting = startingSegId && segmentList.find(s => s.id === startingSegId);
     const otherLive = (starting && starting.triggerId !== msg.triggerId) || segmentList.some(s => s.status === 'live' && s.triggerId !== msg.triggerId);
-    if (!otherLive) {
-      onTimerSlide({ clear: true });
-      window.KairoNativeOutputs?.pushTimer('');
-    }
+    if (!otherLive) window.KairoNativeOutputs?.pushTimer('');
   }
 
   const seg = segmentList.find(s => s.triggerId === msg.triggerId);
@@ -518,7 +499,7 @@ function onTimerAction(msg) {
   const readoutEl = document.getElementById(`timer-readout-${seg.id}`);
   const previewEl = document.getElementById(`timer-preview-${seg.id}`);
   if (cleared) {
-    // An explicit stop (Stop button, Clear Timer, or another segment
+    // An explicit stop (Stop button, or another segment
     // starting) — reconcile segments.js's stored status so it doesn't
     // stay stuck on "live" with nothing actually counting anymore.
     // Reaching zero on its own no longer counts as "cleared" — the
@@ -555,67 +536,4 @@ function onTimerAction(msg) {
   if (readoutEl) readoutEl.textContent = (overtime ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
 }
 
-// The Monitor's Main preview: shown again after the grid, or resized with
-// the sidebar, its slide and countdown layers are painted again at its new
-// size (see repaintAtHostWidth).
-const slidePreviewBox = document.getElementById('slide-preview');
-if (slidePreviewBox && window.ResizeObserver) {
-  new ResizeObserver(() => {
-    repaintAtHostWidth(document.getElementById('slide-preview-themed'));
-    repaintAtHostWidth(document.getElementById('slide-preview-timer'), lastPreviewTick ? { timerText: lastPreviewTick.text } : {});
-  }).observe(slidePreviewBox);
-}
-
-// Scenes (segment.scenes — a storyboard, see segments.js) live-switch in
-// this preview too, not just the real output (display.html) — a scene
-// change is a completely different slide, not a minor background
-// variation, so the operator needs to actually see the show progress in
-// their own monitor to know it's working, not just trust that it's
-// happening somewhere else. Mirrors display.html's timerScenes/
-// activeSceneIndex/activeSceneForElapsed exactly.
-let previewTimerScenes = null;
-let previewActiveSceneIndex = -1;
-let previewTimerPace = null;       // segment.scenePace — see display.html's timerScenePace
-let previewActiveSceneSlot = -1;
-function previewActiveSceneForElapsed(elapsedMs, totalMs) {
-  return window.KairoMotion.sceneAt(previewTimerScenes || [], previewTimerPace, elapsedMs, totalMs);
-}
-
-// A segment went live (or was cleared) — render its full theme into the
-// Monitoring panel's timer layer, exactly as the real output does.
-function onTimerSlide(msg) {
-  const host = document.getElementById('slide-preview-timer');
-  if (!host) return;
-  const plain = document.querySelector('#slide-preview .live-screen-inner');
-  const themed = document.getElementById('slide-preview-themed');
-  const media = document.getElementById('slide-preview-media');
-  previewTimerScenes = msg.scenes && msg.scenes.length ? msg.scenes : null;
-  previewTimerPace = msg.pace || null;
-  // A resent countdown (an edit while it runs) carries on from the slide
-  // and time it's at — see display.html's matching 'timer-slide' branch.
-  const t = msg.resend && previewTimerScenes && lastPreviewTick && Date.now() - lastPreviewTick.at < 3000 ? lastPreviewTick : null;
-  const at = t ? previewActiveSceneForElapsed(Math.max(0, t.totalMs - t.remainingMs), t.totalMs) : { index: 0, slot: 0 };
-  previewActiveSceneIndex = at.index;
-  previewActiveSceneSlot = at.slot ?? at.index;
-  const look = msg.look || (msg.scenes && msg.scenes[at.index] ? { layers: msg.scenes[at.index].layers || [], ...(msg.scenes[at.index].canvasSize ? { canvasSize: msg.scenes[at.index].canvasSize } : {}) } : null);
-  if (msg.clear || !look) {
-    previewTimerScenes = null;
-    previewActiveSceneIndex = -1;
-    host.innerHTML = '';
-    host.classList.add('hidden');
-    // Bring back whatever the slide layer was showing under the timer.
-    const somethingElse = (themed && !themed.classList.contains('hidden'))
-      || (media && !media.classList.contains('hidden'));
-    if (!somethingElse) plain?.classList.remove('hidden');
-    return;
-  }
-  host.innerHTML = '';
-  host.classList.remove('hidden');
-  // A themed timer with a solid background reads as "on screen" — don't
-  // let the empty-preview placeholder show through beneath it.
-  plain?.classList.add('hidden');
-  paintLookLayers(host, look, msg.style || {}, {
-    verseText: '', referenceText: '', translatedText: '', timerText: t ? t.text : (msg.timerText || '0:00'),
-  }, { motion: 'live', builds: !t });
-}
 function onClockAction() { /* clock has no in-tab readout to update yet — the output badge is the source of truth */ }

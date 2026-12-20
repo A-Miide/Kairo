@@ -27,7 +27,12 @@ const BGE_REV: &str = "ea104dacec62c0de699686887e3f920caeb4f3e3";
 const MINILM: &str = "Xenova/ms-marco-MiniLM-L-6-v2";
 const MINILM_REV: &str = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
 
+// Object selection for Screens → Photo setup: MobileSAM (Apache 2.0), ONNX export by Acly (MIT).
+const SAM: &str = "Acly/MobileSAM";
+const SAM_REV: &str = "0d3b403339b4674a82493d5e97964dd78089ddc8";
 const FILES: &[File] = &[
+    File { repo: SAM, revision: SAM_REV, path: "mobile_sam_image_encoder.onnx", local: "sam/mobile_sam_image_encoder.onnx", size: 28157093, sha256: "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749" },
+    File { repo: SAM, revision: SAM_REV, path: "sam_mask_decoder_multi.onnx", local: "sam/sam_mask_decoder_multi.onnx", size: 16496559, sha256: "8976b90a87ba50a6a72217a5ff994f7d25ce16f2229fcc1ed259e1294c622ffe" },
     File { repo: BGE, revision: BGE_REV, path: "config.json", local: "model/Xenova/bge-small-en-v1.5/config.json", size: 683, sha256: "fa73f90bf92c8cace1fbcb709626306f2bdbc9ea3e5b5f94b440df9b6aa56350" },
     File { repo: BGE, revision: BGE_REV, path: "tokenizer.json", local: "model/Xenova/bge-small-en-v1.5/tokenizer.json", size: 711396, sha256: "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" },
     File { repo: BGE, revision: BGE_REV, path: "tokenizer_config.json", local: "model/Xenova/bge-small-en-v1.5/tokenizer_config.json", size: 366, sha256: "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3" },

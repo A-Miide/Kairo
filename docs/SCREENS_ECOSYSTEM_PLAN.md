@@ -84,8 +84,9 @@ and pixel size; lobby TVs; a stream), so the room is something the church **desc
    (confidence monitors), **Stream** (stream and recording). One PC can hold several roles; a church with one PC has them
    all. Every PC keeps working alone if another drops.
 
-Canvases: background media can **span** several screens through a canvas (each screen takes a slice); words stay per
-screen, so lyrics are never split across LED panels or a projector seam.
+Canvases: background media can **span** several screens through a canvas (each screen takes a slice). The theme, words and
+overlays go across it too (owner, 16 Dec 2026: a canvas is one display); **Words across them** turns that off for screens
+that stand apart.
 
 ### The Screens tab (replaces Show)
 
@@ -148,7 +149,7 @@ and 5 need real hardware and a second PC.
   Media, Overlays, Alerts, Video input) and, below, the screen's own editor (name, physical display, source name, resolution, theme,
   keying, fit, remove). It is the same editor Settings → Outputs shows, rendered in this panel, so nothing is edited two ways.
   Checked with real input: renamed a screen, added an NDI screen, set it to 3840 × 1080 (the stack redrew it 32:9), switched Alerts
-  on and off, and removed it. OBS and the rest stay under Settings → Outputs (a link sits under the list).
+  on and off, and removed it. OBS and the rest stayed under Settings → Outputs then; since 16 Dec 2026 Screens has them too. Settings → Outputs stays as the everyday page (same saved outputs, same editors), with a link here for canvases, moods and the room.
 - **What a screen shows follows the app's own defaults** (Video input off, Alerts on only for a stage monitor), tested in
   `screens_logic.test.js`; the first version said "All layers" where the app really sent five of seven.
 - **Not built yet in phase 2:** Live and Setup modes; the editor split into the three questions (it is still the Outputs editor
@@ -335,6 +336,13 @@ Canvases are the reference app's (`screens_logic.js`: `cleanCanvas`, `slice`, `s
 the canvas to fit, so a portrait side screen is never squashed; **Split equally** stays as in the reference. Each output page
 crops its own copy of the cue's background (`placeClips` in `display.html`), so the canvas size is only proportions today and
 the 4K cap above applies once the compositor renders a canvas.
+
+One picture, words included (`acrossMap`): the leftmost screen gives the theme, and the words style and shade are shared.
+Every output page lays out the whole canvas and moves it so its own part is in view (`drawArea`, `placeAcross` in
+`display.html`), so both halves of a line meet. A screen with its own background or panels stands on its own.
+A mood holds such a canvas as one entry (`mood.canvases[id]`, `built`): picture, shade, words style and content switches, given
+to whichever screens are on it when the mood goes up (`moodRows`). A mood's words style lasts as long as the picture that was
+up with it (`liveMoodStyles`).
 
 Ported 4 Dec 2026:
 - **A canvas's own media** (the reference's `canvasMedia`): a canvas plays the cue's background, nothing, or its own Media Bin
