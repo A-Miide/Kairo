@@ -76,7 +76,7 @@
     // Songs
     ['find a song', 'lyrics hymn search worship', [['songs', '#hymn-search', 'Type the title, the writer or a line.']]],
     ['type a new song', 'add write lyrics words create song library', [['songs', '#song-import-btn', 'Press Add song.'], ['', menu(/^New song/), 'Choose New song, then type the title and the words.']]],
-    ['change the words of a song', 'edit fix typo lyrics spelling song library', [['songs', '.hymn-edit', 'Press Edit on one of your own songs.']]],
+    ['change the words of a song', 'edit fix typo lyrics spelling song library', [['songs', '.hymn-more', 'Press ⋯ on one of your own songs.'], ['', menu(/^Edit/), 'Choose Edit.']]],
     ['import songs', 'add new lyrics file song library', [['songs', '#song-import-btn', 'Press Add song, then Import or Paste from clipboard.']]],
     // Media
     ['add videos and pictures to the media library', 'upload import media image video background', [['media', '#media-upload-btn', 'Press Upload and choose the files.']]],

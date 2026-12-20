@@ -506,6 +506,31 @@ function textFontFamilyCss(font) {
 window.textVAlignCss = textVAlignCss;
 window.textFontFamilyCss = textFontFamilyCss;
 
+// "Lines per slide" counts rows on the screen: a song's line too wide for its box is made smaller so it stays on one row, rather
+// than two lines showing as four. `natural` is the widest line's width at `size`, `room` the box's. Never under half the size set,
+// nor under `floor`: a line that needs less than that wraps at its full size.
+function songLineSize(size, natural, room, floor) {
+  if (!(natural > room) || !(room > 0)) return size;
+  const fits = size * room / natural * 0.985;
+  return fits >= Math.max(size * 0.5, floor) ? fits : size;
+}
+window.songLineSize = songLineSize;
+// The same for a drawn text box, at the size it has now. Returns the size it is left at. `unit` is one design pixel (of 1080).
+const SONG_LINE_FLOOR = 44;
+function fitSongLines(el, unit = 1) {
+  const size = parseFloat(el.style.fontSize) || 0;
+  if (el.dataset.songLines !== '1' || !size) return size;
+  const was = el.style.whiteSpace, range = document.createRange();
+  el.style.whiteSpace = 'pre';
+  range.selectNodeContents(el);
+  const natural = range.getBoundingClientRect().width;
+  el.style.whiteSpace = was;
+  const px = songLineSize(size, natural, el.getBoundingClientRect().width, SONG_LINE_FLOOR * unit);
+  if (px !== size) el.style.fontSize = px.toFixed(2) + 'px';
+  return px;
+}
+window.fitSongLines = fitSongLines;
+
 // Shrinks a text element's font until its text fits its box — what the
 // output window's auto-fit does for a long verse, for a preview, so the
 // operator sees what the room sees rather than the verse cut at its box.

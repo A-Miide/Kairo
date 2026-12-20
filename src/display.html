@@ -568,7 +568,7 @@
     // names below read and write that layer's own state. A callback that runs later keeps its layer with bound().
     const layerState = () => ({ currentVerseText: '', currentVerseRef: '', currentTranslatedText: '', currentVersion: '', shownVersion: '',
         currentStyleByLayerId: {}, currentTimerText: '', activeLook: null, pendingFade: false, renderGen: 0, currentImageSlide: null,
-        lastContentLook: null, lastLiveSlide: null, transparent: false, covers: false });
+        lastContentLook: null, lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
     const slideCtx = { name: 'slide', isBible: false, el: document.getElementById('slide-layer'), s: layerState() };
     const bibleCtx = { name: 'bible', isBible: true, el: document.getElementById('bible-layer'), s: layerState() };
     const LAYERS = [slideCtx, bibleCtx];
@@ -1508,6 +1508,7 @@
                 div.dataset.baseSize = fs.size;
                 // "Shrink to fit" switched off: the size set is the size drawn, even past the box.
                 if (layer.shrink === false) div.dataset.noShrink = '1';
+                if (currentIsSong && layer.binding === 'verse' && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) div.dataset.songLines = '1';
                 if (layer.within) div.dataset.within = JSON.stringify(layer.within);
                 if (layer.flow !== undefined) div.dataset.flow = layer.flow;
                 if (effectivePos) div.dataset.effPos = JSON.stringify(effectivePos);
@@ -1613,8 +1614,8 @@
                 ? stageH * (p.h / 1080)
                 : stageH * Math.max(0.08, 1 - p.y / 1080);
             const base = parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 48;
-            let size = base;
-            el.style.fontSize = size + 'px';
+            el.style.fontSize = base + 'px';
+            let size = fitSongLines(el);
             // Measure unconstrained — a fixed-height box always reports
             // scrollHeight >= its height, which would shrink text to nothing.
             const prevH = el.style.height;
@@ -1637,8 +1638,8 @@
         const maxH = stageH * (FRAC[layout] || 0.72);
 
         const base = parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 48;
-        let size = base;
-        el.style.fontSize = size + 'px';
+        el.style.fontSize = base + 'px';
+        let size = fitSongLines(el);
 
         // Shrink in ~6% steps until it fits or hits a legibility floor.
         let guard = 60;
@@ -3373,6 +3374,7 @@
                     currentVersion = isBible ? String(verse.translation || '') : '';
                     drawStep('layout', layoutContentBox);
                     if (!verse.image) currentImageSlide = null;
+                    currentIsSong = verse.songSlide === true;
                     // Keyed over a camera with a theme of its own (a lower third): every slide's and verse's words go in that
                     // theme, not in the slide's own design, whose pictures would fill the frame. A slide that is only a picture
                     // follows the Media switch, as a picture does (owner, 19 Dec 2026).

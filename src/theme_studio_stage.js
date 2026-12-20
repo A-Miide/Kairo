@@ -835,8 +835,10 @@ function fitPreviewVerse(stage, layout) {
   const maxH = (vLayer && vLayer.pos)
     ? stageH * (vLayer.pos.h > 0 ? vLayer.pos.h / TS_DESIGN_H : Math.max(0.08, 1 - vLayer.pos.y / TS_DESIGN_H))
     : stageH * (FRAC[layout] || 0.72);
-  let size = parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 20;
-  el.style.fontSize = size + 'px';
+  el.style.fontSize = (parseFloat(el.dataset.baseSize) || parseFloat(el.style.fontSize) || 20) + 'px';
+  const song = tsMode === 'item' && tsItemCtx?.item?.type === 'song' && !window.KairoWordSplit?.isPerElementMotion(activeLook?.textAnimation);
+  if (song) el.dataset.songLines = '1'; else delete el.dataset.songLines;
+  let size = tsWithoutHandles(el, () => fitSongLines(el, stageH / TS_DESIGN_H));
   // Measure unconstrained: a box with an explicit height reports scrollHeight
   // >= that height no matter how small the text gets, so comparing against it
   // would shrink the font to nothing. Release the height while measuring.

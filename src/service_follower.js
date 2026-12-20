@@ -384,7 +384,7 @@ function songItem(h) {
 // mid-service to click Confirm, so an autonomous match has to land
 // directly, the same way a detected scripture reference sends without
 // anyone confirming it first.
-function addHymnToPlaylist(h) {
+function addHymnToPlaylist(h, playlist = service) {
   const item = songItem(h);
   // Mirrors openAddConfirm's own default (the manual "Add" modal) — a bank
   // hymn with no stored themeId falls back to the lyrics theme, not
@@ -394,8 +394,8 @@ function addHymnToPlaylist(h) {
     const lyrics = (typeof looks !== 'undefined' && Array.isArray(looks)) ? looks.find(l => l.id === 'lyrics-block') : null;
     if (lyrics) item.themeId = lyrics.id;
   }
-  archiveImportToDefault(item, service);
-  service.items.push(item);
+  archiveImportToDefault(item, playlist);
+  playlist.items.push(item);
   saveService();
   renderSidebar();
   renderStack();

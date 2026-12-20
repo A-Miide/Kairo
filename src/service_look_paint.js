@@ -378,6 +378,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // caret/selection behavior, so that case stays plain text regardless
     // of animation.
     const editable = isVerse && !!opts.onCommit;
+    if (content.song && isVerse && !editable && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) d.dataset.songLines = '1';
     if (isVerse && !editable && window.KairoWordSplit?.applyMotionText(d, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content.verseText) : content.verseText, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, still: !!opts.still, accentColor: layer.accentColor })) {
       // handled
     } else {
@@ -439,13 +440,23 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
   // being attached or sized).
   const fitAndStack = () => {
     host.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]').forEach(el => {
-      if (el.style.height && !el.isContentEditable && !el.dataset.noShrink) fitTextToBox(el);
+      if (el.isContentEditable || el.dataset.noShrink) return;
+      if (el.dataset.songLines) {
+        if (!el.dataset.designedSize) el.dataset.designedSize = el.style.fontSize;
+        el.style.fontSize = el.dataset.designedSize;
+        fitSongLines(el, scale);
+      }
+      if (el.style.height) fitTextToBox(el);
     });
     stackFollowers(host);
     clearTexts(host);
   };
   fitAndStack();
   requestAnimationFrame(fitAndStack);
+  // A song's lines are sized by their width, so they are sized again once their own font is in.
+  const line = host.querySelector('[data-song-lines]');
+  const face = line && `${line.style.fontWeight} ${line.style.fontSize} ${line.style.fontFamily}`;
+  if (face && document.fonts && !document.fonts.check(face)) document.fonts.load(face).then(() => { if (line.isConnected) fitAndStack(); }, () => {});
 }
 
 // Small live preview of a look's layers, shared by every theme picker in

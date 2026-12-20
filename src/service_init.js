@@ -145,7 +145,7 @@ function paintSlidePreview(preview) {
   const look = slideLook(item, s, i);
   const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
   paintLookLayers(preview, look, style, {
-    verseText: shownText(s), referenceText: s.reference || '',
+    verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
     translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
   }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
   if (label) preview.appendChild(label);
@@ -200,7 +200,7 @@ function paintSlideThumb(host, item, s, i) {
   const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
   const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
   paintLookLayers(host, look, style, {
-    verseText: shownText(s), referenceText: s.reference || '',
+    verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
     translatedText: getTranslatedText(item, s, () => { if (host.isConnected) paintSlideThumb(host, item, s, i); }),
   }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
 }

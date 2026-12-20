@@ -210,7 +210,7 @@ function slideForExport(item, s, i, opts) {
     layers = [{ id: '__bg-media', type: 'image', visible: true, src: style.bgMedia.src, fit: 'cover', opacity: 100, pos: { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H } },
       ...layers.filter(l => l.type !== 'background')];
   }
-  const content = { verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
+  const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
   return R.itemsFromLayers(layers, style, content, opts || {});
 }
 // One slide as a picture: painted off screen at 1920 × 1080 exactly as the thumbnail and the output paint it.
@@ -237,7 +237,7 @@ async function slidePictureForExport(item, s, i, { withoutIds = null } = {}) {
         look = { ...look, layers: (look.layers || []).filter(l => !isMain(l)) };
         style = { ...style, __customLayers: (style.__customLayers || []).filter(l => !isMain(l)) };
       }
-      const content = { verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
+      const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
       paintLookLayers(host, look, style, content, { builds: false, still: true });
     }
     if (document.fonts && document.fonts.ready) await document.fonts.ready;

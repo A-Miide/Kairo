@@ -18,7 +18,7 @@ function refreshItemSlideThumb() {
     const { item, slideIndex } = tsItemCtx;
     const s = window.KairoService.slidesFor(item)[slideIndex];
     if (!thumb || !s || s.image) return;
-    window.KairoService.paintLookLayers(thumb, activeLook, {}, { verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
+    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
     const label = document.createElement('span');
     label.className = 'ts-item-slide-label';
     label.textContent = String(slideIndex + 1) + '.';
@@ -183,7 +183,7 @@ function renderItemSlidesList() {
       const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
       const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
       window.KairoService.paintLookLayers(thumb, look, style, {
-        verseText: s.text, referenceText: s.reference || '', translatedText: '',
+        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '',
       }, { hideReference: true });
     }
     const label = document.createElement('span');

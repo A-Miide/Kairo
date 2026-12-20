@@ -189,3 +189,12 @@ test('a picture changed on one slide is moved, stretched and cropped there by ev
   assert.deepEqual({ ...out, pos: { ...out.pos }, crop: { ...out.crop } }, { id: 'p', type: 'image', src: 'b.jpg', fit: 'fill', pos: { x: 5, y: 6, w: 70, h: 80 }, crop: { l: 0.1, ar: 1 } });
   assert.equal(withLayerOverride({ id: 't', type: 'text', pos: { x: 1 } }, { pos: { x: 9 } }).pos.x, 1);   // a text box's own place is read where it is drawn
 });
+
+test('a song line too wide for its box is made smaller to stay on one row, down to a readable size', () => {
+  const { songLineSize } = sandbox.window;
+  assert.equal(songLineSize(96, 1500, 1640, 44), 96);                       // it fits
+  const px = songLineSize(96, 2500, 1640, 44);
+  assert.ok(px > 60 && 2500 * px / 96 <= 1640, String(px));                 // one row, as large as it goes
+  assert.equal(songLineSize(96, 3600, 1640, 44), 96);                       // under half the size: it wraps instead
+  assert.equal(songLineSize(60, 2500, 1640, 44), 60);                       // under the readable size: it wraps instead
+});
