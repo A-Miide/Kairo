@@ -394,6 +394,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
       // into in place, where the markup must stay visible.
       if (isVerse && !editable && window.KairoSongTranslations?.hasMarks(text)) d.innerHTML = window.KairoSongTranslations.subHtml(text);   // a song with English under each line
       else if (!editable && hasRoleLines(text, layer.roles)) d.innerHTML = rolesHtml(text, layer.roles);   // call and response
+      else if (!editable && hasNotes(text, layer.notes)) d.innerHTML = notesHtml(text, layer.notes);   // sermon notes
       else if (!editable && !isTimer && !isTimerPart && !hasTimerTemplate && hasAccentMarkup(text, layer.accentColor)) d.innerHTML = accentHtml(text, layer.accentColor);
       else d.textContent = text;
       if (hasTimerTemplate) d.dataset.timerTemplate = layer.customText;
@@ -493,7 +494,7 @@ function themeSectionsFor(item) {
   if (item.type === 'timer') return ['grp-timer'];
   if (item.type === 'song') return ['grp-lyrics'];
   if (item.type === 'scripture') return ['grp-bible'];
-  if (item.type === 'slides') return ['grp-slides', 'grp-announcements'];
+  if (item.type === 'slides') return ['grp-slides', 'grp-warm'];
   return null;
 }
 function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {

@@ -2,6 +2,7 @@
 const PREVIEW_TEXT_SAMPLE = 'For God so loved the world, that he gave his only begotten Son.';
 // A call-and-response theme (a text layer with role colours) shows one exchange.
 const ROLES_SAMPLE = 'Leader: The Lord be with you.\nPeople: And also with you.\nAll: Amen.';
+const NOTES_SAMPLE = 'The heart of worship\nCome with thanksgiving\nGive Him your whole attention\nLeave ready to serve';
 const PREVIEW_REF_SAMPLE  = 'John 3:16 (KJV)';
 const PREVIEW_TIMER_SAMPLE = '12:34'; // static placeholder while editing — the real value only ever exists live on the actual output
 const SCALE = 0.14; // preview is ~14% of full display size
@@ -48,7 +49,7 @@ function layerTextContent(layer) {
   if (layer.binding === 'mon-next-group') return (layer.prefix || '') + MONITOR_SAMPLES['mon-next-group'];
   if (layer.binding === 'mon-clock') return { hms: '10:42:08', h24: '14:42', h24s: '14:42:08' }[layer.clockFormat] || MONITOR_SAMPLES['mon-clock'];
   if (MONITOR_SAMPLES[layer.binding]) return MONITOR_SAMPLES[layer.binding];
-  if (layer.binding === 'verse')     return layer.roles ? ROLES_SAMPLE : PREVIEW_TEXT_SAMPLE;
+  if (layer.binding === 'verse')     return layer.roles ? ROLES_SAMPLE : layer.notes ? NOTES_SAMPLE : PREVIEW_TEXT_SAMPLE;
   if (layer.binding === 'reference') return referenceSample(layer);
   if (layer.binding === 'timer')     return PREVIEW_TIMER_SAMPLE;
   if (layer.binding === 'timer-h')   return '00';
@@ -561,6 +562,8 @@ function renderStage() {
         // it's being designed, not just once sent live.
       } else if (hasRoleLines(layerTextContent(layer), layer.roles)) {
         div.innerHTML = rolesHtml(layerTextContent(layer), layer.roles);
+      } else if (hasNotes(layerTextContent(layer), layer.notes)) {
+        div.innerHTML = notesHtml(layerTextContent(layer), layer.notes);
       } else if (hasAccentMarkup(layerTextContent(layer), layer.accentColor)) {
         div.innerHTML = accentHtml(layerTextContent(layer), layer.accentColor);
       } else {

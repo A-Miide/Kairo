@@ -15,6 +15,33 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'layer_geometry.js'), 'u
 const { imageFillCss, withFillOverride } = sandbox.window;
 const { hasRoleLines, rolesHtml } = sandbox;
 const { scaleLayerToCanvas } = sandbox.window;
+const { hasNotes, notesHtml, notesOf } = sandbox.window;
+const plain = (o) => JSON.parse(JSON.stringify(o));
+
+test('sermon notes: the first line is the heading, the rest are points', () => {
+  assert.deepEqual(plain(notesOf('Faith\n\nTrust Him\n• Wait on Him\n3. Walk with Him')), {
+    heading: 'Faith',
+    points: [{ mark: '', text: 'Trust Him', marked: false }, { mark: '', text: 'Wait on Him', marked: true }, { mark: '3.', text: 'Walk with Him', marked: true }],
+  });
+});
+
+test('sermon notes: points with no heading, and a long first sentence, stay points', () => {
+  assert.equal(notesOf('1. One\n2. Two').heading, '');
+  assert.equal(notesOf(`${'word '.repeat(20)}\nnext`).heading, '');
+});
+
+test('sermon notes: a long single line is drawn plainly, a short one as a statement, and only by a theme made for notes', () => {
+  assert.equal(hasNotes('For God so loved the world, '.repeat(4), {}), false);
+  assert.equal(notesOf('God is faithful').heading, 'God is faithful');
+  assert.equal(hasNotes('', {}), false);
+  assert.equal(hasNotes('Faith\nTrust Him', undefined), false);
+  assert.equal(hasNotes('Faith\nTrust Him', {}), true);
+});
+
+test('sermon notes: typed text cannot add markup', () => {
+  const html = notesHtml('<img src=x>\n<b>a</b>', { color: 'red;x', font: "a';}" });
+  assert.ok(!html.includes('<img') && !html.includes('<b>') && !html.includes('red;x') && !html.includes("';}"));
+});
 
 test('a picture fill covers the box, over its loading colour', () => {
   const css = imageFillCss({ fill: 'image', src: 'backgrounds/midnight.jpg', color: '#1a2154' });

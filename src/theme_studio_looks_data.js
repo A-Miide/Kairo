@@ -1091,9 +1091,8 @@ DEFAULT_LOOKS.push(
     ] },
 );
 
-// Warm (owner, 2026-10-17: "same colors" as a set of warm church slides): cream, amber,
-// burnt orange and deep brown. Original layouts built from layers, every shape, size,
-// colour and font editable in Theme Studio. Titles are custom text: type your own.
+// Warm, a theme for slides: scripture, lyrics and sermon notes in one set of colours (owner, 19 Dec 2026): cream,
+// amber, burnt orange and deep brown. Every shape, size, colour and font is editable in Theme Studio.
 const WARM = { cream: '#fbf1de', sand: '#f3d6a4', amber: '#f2a03d', orange: '#d9661f', rust: '#a8401a', brown: '#3a1d0c', night: '#1f0f06' };
 const WARM_GROUP = { groupId: 'grp-warm', groupName: 'Warm' };
 function warmCanvas(stops, angle) {
@@ -1117,6 +1116,36 @@ function warmText(id, name, binding, pos, family, size, weight, color, opts = {}
     shadow: opts.shadow ? { ...TXT_SHADOW_SOFT } : { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } };
 }
 DEFAULT_LOOKS.push(
+  { id: 'warm-scripture', name: 'Warm — Scripture', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 170),
+      warmText('verse', 'Verse', 'verse', { x: 210, y: 220, w: 1500, h: 560 }, 'Bebas Neue', 96, 400, WARM.rust, { align: 'center', lineHeight: 1.08, spacing: 1 }),
+      warmText('ref', 'Reference', 'reference', { x: 210, y: 820, w: 1500, h: 50 }, 'Montserrat', 32, 700, WARM.brown, { align: 'center', transform: 'uppercase', spacing: 5 }),
+    ] },
+  { id: 'warm-lower-third', name: 'Warm — Lower third', layout: 'lower-third', animation: 'slide-up', ...WARM_GROUP,
+    layers: [
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
+      warmShape('band-verse', 'Verse band', { x: 0, y: 770, w: 1920, h: 200 }, WARM.brown, WARM.rust, 90, 94),
+      warmShape('band-ref', 'Reference band', { x: 0, y: 970, w: 1920, h: 70 }, WARM.amber, WARM.orange, 90),
+      warmText('verse', 'Verse', 'verse', { x: 96, y: 796, w: 1728, h: 150 }, 'Montserrat', 42, 600, WARM.cream, { align: 'center', lineHeight: 1.3 }),
+      warmText('ref', 'Reference', 'reference', { x: 96, y: 988, w: 1728, h: 0 }, 'Montserrat', 24, 800, WARM.night, { align: 'center', transform: 'uppercase', spacing: 6 }),
+    ] },
+  { id: 'warm-lyrics', name: 'Warm — Lyrics', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.orange], 160),
+      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
+      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 20),
+      warmText('verse', 'Lyrics', 'verse', { x: 160, y: 260, w: 1600, h: 560 }, 'Montserrat', 76, 700, WARM.cream, { align: 'center', lineHeight: 1.25, shadow: true }),
+    ] },
+  // The slide's first line is its heading, the lines under it are its points (notesHtml, layer_geometry.js).
+  { id: 'warm-notes', name: 'Warm — Sermon notes', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
+    layers: [
+      warmCanvas([WARM.night, WARM.brown, WARM.rust], 135),
+      { ...warmText('body', 'Slide words', 'verse', { x: 140, y: 110, w: 1640, h: 800 }, 'Montserrat', 60, 600, WARM.cream, { lineHeight: 1.3 }),
+        notes: { font: 'Bebas Neue', color: WARM.sand, marker: WARM.amber } },
+      warmText('ref', 'Reference', 'reference', { x: 140, y: 950, w: 1640, h: 50 }, 'Montserrat', 30, 700, WARM.amber, { transform: 'uppercase', spacing: 4 }),
+    ] },
+  // No longer offered: greeting slides with their words typed in, not themes (RETIRED_THEME_IDS).
   { id: 'warm-title-dark', name: 'Warm — Title, dark', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
     layers: [
       warmCanvas([WARM.night, WARM.brown, WARM.rust], 135),
@@ -1145,27 +1174,6 @@ DEFAULT_LOOKS.push(
       warmText('title', 'Title', 'custom', { x: 100, y: 240, w: 680, h: 600 }, 'Bebas Neue', 140, 400, WARM.sand, { text: 'FIRST TIME WITH US?', lineHeight: 0.95, spacing: 2 }),
       warmText('body', 'Slide words', 'verse', { x: 980, y: 300, w: 840, h: 480 }, 'Montserrat', 46, 600, WARM.brown, { lineHeight: 1.35 }),
       warmText('ref', 'Reference', 'reference', { x: 980, y: 800, w: 840, h: 50 }, 'Montserrat', 28, 700, WARM.rust, { transform: 'uppercase', spacing: 4 }),
-    ] },
-  { id: 'warm-scripture', name: 'Warm — Scripture', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
-    layers: [
-      warmCanvas([WARM.cream, WARM.sand, WARM.amber], 170),
-      warmText('verse', 'Verse', 'verse', { x: 210, y: 220, w: 1500, h: 560 }, 'Bebas Neue', 96, 400, WARM.rust, { align: 'center', lineHeight: 1.08, spacing: 1 }),
-      warmText('ref', 'Reference', 'reference', { x: 210, y: 820, w: 1500, h: 50 }, 'Montserrat', 32, 700, WARM.brown, { align: 'center', transform: 'uppercase', spacing: 5 }),
-    ] },
-  { id: 'warm-lower-third', name: 'Warm — Lower third', layout: 'lower-third', animation: 'slide-up', ...WARM_GROUP,
-    layers: [
-      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'transparent', fillBefore: 'solid', color: '#000000', opacity: 100, color2: '#000000', angle: 0 },
-      warmShape('band-verse', 'Verse band', { x: 0, y: 770, w: 1920, h: 200 }, WARM.brown, WARM.rust, 90, 94),
-      warmShape('band-ref', 'Reference band', { x: 0, y: 970, w: 1920, h: 70 }, WARM.amber, WARM.orange, 90),
-      warmText('verse', 'Verse', 'verse', { x: 96, y: 796, w: 1728, h: 150 }, 'Montserrat', 42, 600, WARM.cream, { align: 'center', lineHeight: 1.3 }),
-      warmText('ref', 'Reference', 'reference', { x: 96, y: 988, w: 1728, h: 0 }, 'Montserrat', 24, 800, WARM.night, { align: 'center', transform: 'uppercase', spacing: 6 }),
-    ] },
-  { id: 'warm-lyrics', name: 'Warm — Lyrics', layout: 'fullscreen', animation: 'fade', ...WARM_GROUP,
-    layers: [
-      warmCanvas([WARM.night, WARM.brown, WARM.orange], 160),
-      { ...warmShape('tint', 'Warm tint', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.rust, WARM.amber, 160, 100), blendMode: 'Multiply' },
-      warmShape('shade', 'Text shade', { x: 0, y: 0, w: 1920, h: 1080 }, WARM.night, WARM.night, 0, 20),
-      warmText('verse', 'Lyrics', 'verse', { x: 160, y: 260, w: 1600, h: 560 }, 'Montserrat', 76, 700, WARM.cream, { align: 'center', lineHeight: 1.25, shadow: true }),
     ] },
 );
 
@@ -1241,7 +1249,7 @@ function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
 // Built-in themes no longer offered (owner, 19 Dec 2026). They stay in Kairo so a deck or screen already using one keeps
 // its look; the theme lists leave them out (theme_studio_state.js, buildThemeTree in service_look_paint.js). One a church
 // renamed, restyled or gave its own picture is theirs, and stays listed.
-const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear']);
+const RETIRED_THEME_IDS = new Set(['dox-harbour', 'dox-ridge', 'dox-chapel', 'dox-clear', 'warm-title-dark', 'warm-title-light', 'warm-split']);
 function isRetiredTheme(look) {
   if (!RETIRED_THEME_IDS.has(look.id)) return false;
   const shipped = DEFAULT_LOOKS.find(d => d.id === look.id);

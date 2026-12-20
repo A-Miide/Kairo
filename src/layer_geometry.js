@@ -222,6 +222,36 @@ function rolesHtml(text, roles) {
   }).join('') + '</span>';
 }
 
+// Sermon notes: a text layer with `notes` ({ font, color, marker }) draws the slide's first line as its heading and every
+// line after it as a point. A point typed with its own number or bullet keeps the number; a bullet becomes the theme's
+// mark. One short line on its own is a statement, drawn like a heading; a longer one (a verse) is drawn plainly.
+const NOTES_HEADING_MAX = 70;   // a longer first line is a sentence, not a heading
+function notesOf(text) {
+  const lines = String(text).split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length || (lines.length === 1 && lines[0].length > NOTES_HEADING_MAX)) return null;
+  const pointOf = (l) => {
+    const m = /^(?:([0-9]{1,2}[.)])|[•●▪◦‣–—-])\s+(\S.*)$/.exec(l);
+    return m ? { mark: m[1] || '', text: m[2], marked: true } : { mark: '', text: l, marked: false };
+  };
+  const heading = !pointOf(lines[0]).marked && lines[0].length <= NOTES_HEADING_MAX ? lines.shift() : '';
+  return { heading, points: lines.map(pointOf) };
+}
+function hasNotes(text, notes) { return !!notes && typeof text === 'string' && !!notesOf(text); }
+function notesHtml(text, notes) {
+  const colour = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : 'inherit');
+  const words = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*([^*\n]+)\*/g, (_, w) => `<span class="kairo-accent" style="color:${colour(notes.marker)}">${w}</span>`);
+  const font = String(notes.font || '').replace(/[^\w \-]/g, '');
+  const { heading, points } = notesOf(text);
+  return '<span class="kairo-rich kairo-notes" style="display:block">'
+    + (heading ? `<span class="kairo-notes-heading" style="display:block;font-size:2.3em;line-height:1;text-wrap:balance;font-weight:400;${points.length ? 'margin-bottom:0.35em;' : ''}color:${colour(notes.color)};${font ? `font-family:'${font}',sans-serif` : ''}">${words(heading)}</span>` : '')
+    + points.map((p, i) => `<span class="kairo-notes-point" style="display:block;position:relative;padding-left:${p.mark ? '1.5em' : '0.95em'};${i ? 'margin-top:0.5em' : ''}">`
+      + (p.mark ? `<span style="position:absolute;left:0;font-weight:800;color:${colour(notes.marker)}">${words(p.mark)}</span>`
+        : `<span style="position:absolute;left:0;top:0.5em;width:0.34em;height:0.34em;background:${colour(notes.marker)}"></span>`)
+      + `${words(p.text)}</span>`).join('') + '</span>';
+}
+window.hasNotes = hasNotes; window.notesHtml = notesHtml; window.notesOf = notesOf;
+
 // Photo treatments for image and image-cycle layers: black & white
 // (layer.grayscale, 0-100) and a soft fade into whatever is behind it from
 // one edge (layer.fade: { side: 'left'|'right'|'top'|'bottom', amount: 0-100,

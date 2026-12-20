@@ -1531,6 +1531,8 @@
                     div.appendChild(span);
                 } else if (hasRoleLines(content, layer.roles)) {
                     div.innerHTML = rolesHtml(content, layer.roles);   // call and response, each voice in its colour
+                } else if (hasNotes(content, layer.notes)) {
+                    div.innerHTML = notesHtml(content, layer.notes);   // sermon notes: a heading and its points
                 } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content) : content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor })) {
                     // handled
                 } else if (layer.binding === 'verse' && window.KairoSongTranslations?.hasMarks(content)) {
@@ -2961,8 +2963,13 @@
         const showCaptions = !hasVerseLayer || !!String(verseText || '').trim();
         // Use data-binding attributes to target the right divs
         slideLayer.querySelectorAll('[data-binding="verse"]').forEach(el => {
+            // Words a layer draws in parts (call and response, sermon notes, an accent) keep that on every slide, not only the first.
+            const layer = (activeLook?.layers || []).find(l => l.id === el.dataset.layerId) || {};
+            if (hasRoleLines(verseText, layer.roles)) { el.innerHTML = rolesHtml(verseText, layer.roles); return; }
+            if (hasNotes(verseText, layer.notes)) { el.innerHTML = notesHtml(verseText, layer.notes); return; }
             if (!window.KairoWordSplit?.applyMotionText(el, activeLook?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(verseText) : verseText, activeLook?.textAnimationSpeed || 1, { color: activeLook?.textHighlightColor, intensity: activeLook?.textAnimationIntensity })) {
                 if (window.KairoSongTranslations?.hasMarks(verseText)) el.innerHTML = window.KairoSongTranslations.subHtml(verseText);
+                else if (hasAccentMarkup(verseText, layer.accentColor)) el.innerHTML = accentHtml(verseText, layer.accentColor);
                 else {
                     el.textContent = verseText;
                     if (el.style.whiteSpace !== 'nowrap') el.style.whiteSpace = 'pre-line';
