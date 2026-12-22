@@ -11,7 +11,7 @@ function load(stored) {
   const code = src.slice(src.indexOf("const MEDIA_LOOPS_KEY"), src.indexOf('// The Fit Mode menu of a file.'));
   const patches = [];
   const sandbox = { localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
-    saveSettingsPatch: (p) => patches.push(p), fetchServerSettings: () => new Promise(() => {}) };
+    saveSettingsPatch: (p) => patches.push(p), fetchServerSettings: () => new Promise(() => {}), kairoLogFailure: () => () => {} };
   vm.createContext(sandbox);
   vm.runInContext(code + '\nthis.api = { mediaLoops, setMediaLoops };', sandbox);
   return { ...sandbox.api, store, patches };

@@ -226,29 +226,48 @@ function showInSuggestions(verses, method) {
 // (the engine's slide finder, kairo-detect slides.rs). Offered like a verse;
 // sending opens the deck where it lives, rings the slide and sends it (owner,
 // 2026-10-17: "clicking to send can autoroute the ui to where that slide is").
+// One card per file: a later slide of it moves the card on to that slide, so Go to slide opens the one being preached
+// (owner, 20 Dec 2026). Like the list of likely songs, it holds still while the pointer is on it.
 window.KairoSlideOffer = function (o) {
   if (!queueList || !o) return;
-  const ref = `slide:${o.itemId}:${o.index}`;
-  if (queueList.querySelector(`[data-ref="${CSS.escape(ref)}"]`)) return;
+  const ref = `slide:${o.itemId}`;
+  let card = queueList.querySelector(`[data-ref="${CSS.escape(ref)}"]`);
+  if (card) {
+    card._latest = o;
+    card.dataset.at = String(Date.now());
+    if (!card.matches(':hover') && !card.contains(document.activeElement)) card._show();
+    return;
+  }
   queueList.querySelector('.display-empty')?.remove();
-  const card = document.createElement('div');
+  card = document.createElement('div');
   card.className = 'cand-card cand-slide';
   card.dataset.ref = ref;
   card.dataset.at = String(Date.now());
   card.innerHTML = `
     <div class="cand-row">
-      <span class="cand-ref">${escapeHtml(o.kind === 'song' ? `${o.itemTitle} · Song` : `${o.itemTitle} · Slide ${o.index + 1}`)}</span>
-      <span class="cand-badge conf-good" title="The playlist this slide is in">${escapeHtml(o.playlistName || 'Playlist')}</span>
+      <span class="cand-ref"></span>
+      <span class="cand-badge conf-good" title="The playlist this slide is in"></span>
     </div>
-    <div class="cand-text">${escapeHtml(String(o.text || '').replace(/\s+/g, ' ').trim())}</div>
+    <div class="cand-text"></div>
     <div class="cand-actions">
       <button class="cand-send cand-primary cand-goto" title="Open this slide in its playlist, without putting it on the screen">Go to slide</button>
       <button class="cand-send cand-sendnow" title="Open this slide and put it on the screen">Send</button>
     </div>
   `;
+  let shown = o;   // what the card says, and so what its buttons open
+  card._latest = o;
+  card._show = () => {
+    shown = card._latest;
+    card.querySelector('.cand-ref').textContent = shown.kind === 'song' ? `${shown.itemTitle} · Song` : `${shown.itemTitle} · Slide ${shown.index + 1}`;
+    card.querySelector('.cand-badge').textContent = shown.playlistName || 'Playlist';
+    card.querySelector('.cand-text').textContent = String(shown.text || '').replace(/\s+/g, ' ').trim();
+  };
+  card._show();
+  card.addEventListener('pointerleave', () => card._show());
   const run = async (send) => {
-    const ok = await window.KairoService?.openFound?.({ kind: 'slide', playlistId: o.playlistId, itemId: o.itemId, index: o.index }, { send });
-    if (ok === false) window.kairoProblem?.(`${o.itemTitle} · Slide ${o.index + 1} is no longer in ${o.playlistName || 'its playlist'}.`, 'queue-missing-slide');
+    const at = shown;
+    const ok = await window.KairoService?.openFound?.({ kind: 'slide', playlistId: at.playlistId, itemId: at.itemId, index: at.index }, { send });
+    if (ok === false) window.kairoProblem?.(`${at.itemTitle} · Slide ${at.index + 1} is no longer in ${at.playlistName || 'its playlist'}.`, 'queue-missing-slide');
     card.remove();
     updateSuggestionCount();
   };

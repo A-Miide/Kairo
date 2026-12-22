@@ -107,25 +107,27 @@ function toggleMediaBin() {
   if (mediaBinUserHidden) setMediaTransportVisible(false);
 }
 
-// All bin + smart-folder media in one flat list — same shape app.js's own
-// fetchAllMediaItems uses for its Theme Studio "Library" picker, kept as
-// a separate copy per this file's own fetch helpers/no cross-file import.
 // The backgrounds that come with Kairo (read-only, media.rs BUILT_IN): a folder of their own, in their own colours.
 async function fetchKairoBackgrounds() {
   try {
     const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(r => r.json());
+    window.KairoBackgroundDownloads?.take(d.items);
     return (d.items || []).map(it => ({ ...it, name: it.name.replace(/\.[^.]+$/, ''), binSource: 'kairo', binSourceName: 'Kairo backgrounds', tint: window.KairoMoodColors?.ownColors(it.url) || undefined }));
-  } catch { return []; }
+  } catch { return Object.assign([], { missed: true }); }
 }
 const isKairoBackground = (item) => item && item.binSource === 'kairo';
 
+// All bin + smart-folder media in one flat list, for every picker, the bin and the search.
+// The list's own `missed`: what could not be read just now ('bin', 'folders' or a folder's id), so it is not taken for empty.
 async function fetchAllMediaItemsForBin() {
-  const items = [];
+  // The bin's, then each folder's: in that order however the answers arrive.
+  let binItems = [], folderItems = [];
   const unreachable = [];
+  const missed = new Set();
   // The bin itself failing to load looked like an empty bin (files "gone"): it is said.
   const binP = fetchWithTimeout(`${SERVER}/api/media/bin`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-    .then(bin => { (bin.items || []).forEach(it => items.push({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); })
-    .catch((err) => window.kairoLog?.('media-bin-load-failed', { error: String(err && err.message || err) }));   // an empty bin: it tries again when opened
+    .then(bin => { binItems = (bin.items || []).map(it => ({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); })
+    .catch((err) => { missed.add('bin'); window.kairoLog?.('media-bin-load-failed', { error: String(err && err.message || err) }); });
   // Smart folders are fetched in parallel, not one round-trip per folder
   // in sequence — the Media Bin's first paint used to wait on N serial
   // requests for N watched folders.
@@ -134,14 +136,15 @@ async function fetchAllMediaItemsForBin() {
       fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(r => r.json())
         .then(res => {
           if (res.ok === false && res.unreachable) unreachable.push(folder.name);
-          (res.items || []).forEach(it => items.push({ ...it, binSource: folder.id, binSourceName: folder.name }));
+          return (res.items || []).map(it => ({ ...it, binSource: folder.id, binSourceName: folder.name }));
         })
-        .catch(() => unreachable.push(folder.name))
+        .catch(() => { unreachable.push(folder.name); missed.add(folder.id); return []; })
     )))
-    .catch(() => {});   // problems.js retries and reports the folder listing (load-media)
+    .then(lists => { folderItems = lists.flat(); })
+    .catch(() => missed.add('folders'));   // problems.js retries and reports the folder listing (load-media)
   await Promise.all([binP, foldersP]);
   mediaBinUnreachable = unreachable;
-  return items;
+  return Object.assign([...binItems, ...folderItems], { missed });
 }
 
 // Said where a linked folder couldn't be opened.
@@ -216,6 +219,7 @@ function buildMediaBinCard(item) {
   label.className = 'media-card-label';
   label.textContent = mediaLabel(item);
   card.appendChild(label);
+  window.KairoBackgroundDownloads?.decorate(card, item);
   card.title = `Send "${mediaLabel(item)}" to the media layer`;
   // Same call the Media tab's own grid uses (buildMediaCard, above) — the
   // Media Bin is just a second, always-reachable place to trigger it from
@@ -395,6 +399,7 @@ async function playableVideoUrl(url, { force = false, onProgress } = {}) {
       r = await res.json();
     } catch (err) { debugLog('media-prepare-failed', { msg: String((err && err.message) || err).slice(0, 200) }); return null; }
     if (r.state === 'native') { playsAsIs.add(url); return url; }
+    if (r.state === 'downloading') return url;   // one of Kairo's backgrounds: sent as it is, the screens show its still until it is here
     if (r.state === 'ready') { preparedVideo.set(url, r.url); preparedOrigin.set(r.url, url); return r.url; }
     if (r.state !== 'converting') return null;   // failed, or this install can't convert
     onProgress?.(r.progress || 0);
@@ -448,6 +453,7 @@ function paintMediaBin() {
     folderSel.value = options.some(([v]) => v === want) ? want : 'all';
   }
   const source = folderSel?.value || 'all';
+  window.KairoBackgroundDownloads?.showAllIn(folderSel?.parentElement, source === 'kairo', document.getElementById('media-bin-transition'));
   const all = orderedBinItems(mediaBinItems);
   const shown = source === 'all' ? all.filter(it => !isKairoBackground(it)) : all.filter(it => it.binSource === source);   // Kairo's own stay in their folder
   strip.innerHTML = '';
@@ -514,13 +520,19 @@ function moveBinItem(url, index) {
   });
 })();
 
+let mediaBinRetry = null;
 async function renderMediaBinStrip() {
   const strip = document.getElementById('media-bin-strip');
   if (!strip) return;
   if (!mediaBinItems.length) strip.innerHTML = '<div class="svc-empty">Loading…</div>';
   const before = JSON.stringify(mediaBinItems);
   const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(), fetchKairoBackgrounds()]);
-  mediaBinItems = mine.concat(kairo);
+  // A busy moment is not an empty bin: what could not be read stays as it was, and is asked for again (church PC, 20 Dec 2026).
+  const missed = mine.missed;
+  const kept = (it) => missed.has(it.binSource) || (missed.has('folders') && it.binSource !== 'bin' && it.binSource !== 'kairo');
+  mediaBinItems = [...mine, ...mediaBinItems.filter(kept), ...(kairo.missed ? mediaBinItems.filter(isKairoBackground) : kairo)];
+  clearTimeout(mediaBinRetry);
+  if (missed.size || kairo.missed) mediaBinRetry = setTimeout(refreshMediaBinIfVisible, 5000);
   // The same files as on screen: no repaint, so the thumbnails don't blink.
   if (before !== '[]' && before === JSON.stringify(mediaBinItems) && strip.childElementCount) return;
   paintMediaBin();

@@ -293,7 +293,10 @@ impl Engine {
         // (Psalm 149:4 found again while 149:6 was read, live 2026-10-26).
         let certain = |h: &VerbatimHit| h.score >= VERBATIM_AUTOSEND_MIN || h.matched_idf.is_some_and(|m| m >= VERBATIM_CERTAIN_IDF);
         let (results, found_in) = {
-            let behind = |v: VerseId| self.behind_up(v);
+            // Nor the verse up once none of the newest words are its own: still in the window, it was found first and kept
+            // the next verse waiting (Mark 6:13 3 s, 21 Dec 2026).
+            let left = self.screen.up_verse().filter(|u| rescan && !self.shares_words_with(*u, latest));
+            let behind = |v: VerseId| self.behind_up(v) || left == Some(v);
             self.verbatim_batch(&texts, VERBATIM_MIN_WORDS, |v| rescan && behind(v))
         };
         // Nothing certain word for word, and the words have settled: what the search box would find, the

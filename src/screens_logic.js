@@ -1294,6 +1294,69 @@
     return Object.assign({}, look, { layers });
   }
 
+  // ── Words while a Look's screen theme is on ──
+  // The theme says where the words go, so this screen's own place for them gives way: its text area, its alignment and the
+  // reference's own area. The rest of its style (font, colour, size, what it hides) stays. `card`: the words are drawn as a
+  // small screen inside the theme's content zone, and a screen with a text area lets them use the whole of it.
+  const CARD_BOX = { x: 0.04, y: 0.06, w: 0.92, h: 0.88 };
+  function wordsInFrame(raw, card) {
+    const w = cleanWords(raw);
+    if (!w) return null;
+    const placed = w.box || w.place, areas = (w.areas || []).filter(a => a.shows !== 'reference');
+    delete w.box; delete w.place; delete w.areas;
+    if (areas.length) w.areas = areas;
+    if (card) { if (placed) w.box = Object.assign({}, CARD_BOX); } else delete w.align;
+    return w;
+  }
+  // A slide's words for a theme that draws them itself (a lower third): the slide's boxes in reading order, whatever places
+  // they have. The long ones are the main words; a short line before them (a title) goes on a line above, one after them (where
+  // it is from) on the theme's reference line. `said`: { verse, reference, translated }. `raw`: this screen's style, for what
+  // it hides. Returns { look, verse, reference } to draw with no style of the slide's own.
+  const SHORT_WORDS = 48;
+  function slideInFrame(frame, look, style, said, raw, W, H) {
+    const plain = { look: frame, verse: said.verse || '', reference: said.reference || '' };
+    const own = style || {}, verse = frame.layers.find(l => l.binding === 'verse' && l.visible !== false);
+    if (!look || !Array.isArray(look.layers) || !verse || !verse.pos) return plain;
+    const hide = (cleanWords(raw) || {}).hide || [];
+    const shown = withoutBuried(look, own, W, H).look.layers.concat(styleAdded(own.__customLayers || [], raw))
+      .filter(l => shownIn(l, own)).map(l => (own[l.id] && own[l.id].pos ? Object.assign({}, l, { pos: own[l.id].pos }) : l));
+    const layers = withoutHidden({ layers: shown }, hide.filter(r => r !== 'words'), layerRoles(shown, W, H), W, H).layers;
+    const wordsOf = (l) => {
+      if (l.binding === 'verse') return said.verse;
+      if (l.binding === 'reference') return said.reference;
+      if (l.binding === 'verse_translated') return said.translated;
+      return l.type === 'text' ? l.customText : l.text.paragraphs.map(p => (p.runs || []).map(r => r.t || '').join('')).join('\n');
+    };
+    const rows = [];
+    layers.filter(l => (l.type === 'text' || l.type === 'pp') && !/^(timer|clock)/.test(l.binding || '') && !/\{timer\}/.test(l.customText || '') && (l.type === 'text' || l.text || l.binding))
+      .map((l, i) => ({ l, i, text: String(wordsOf(l) || '').trim(), at: l.pos ? l.pos.y + (l.pos.h || 0) / 2 : H / 2, x: l.pos ? l.pos.x : 0 }))
+      .filter(r => r.text && !(r.l.opacity != null && r.l.opacity < (r.l.type === 'pp' ? 0.3 : 30)))
+      .sort((a, b) => a.at - b.at || a.x - b.x || a.i - b.i)
+      .forEach((r) => { if (!rows.some(x => x.text === r.text)) rows.push(r); });   // words drawn twice for their look (an ink under them) are said once
+    if (!rows.length) return Object.assign(plain, { verse: '', reference: '' });
+    const longest = rows.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    const main = rows.map(r => r === longest || r.text.length > SHORT_WORDS || r.text.includes('\n'));
+    let from = main.indexOf(true), to = main.lastIndexOf(true) + 1;
+    const line = (list) => list.map(r => r.text).join('  ·  ');
+    if (line(rows.slice(0, from)).length > SHORT_WORDS * 1.5) from = 0;
+    if (line(rows.slice(to)).length > SHORT_WORDS * 1.5) to = rows.length;
+    const above = line(rows.slice(0, from)), below = line(rows.slice(to)) || plain.reference;
+    const ref = frame.layers.find(l => l.type === 'text' && l.binding === 'reference' && l.visible !== false);
+    const small = ref || Object.assign({}, verse, { font: Object.assign({}, verse.font, { size: Math.round(verse.font.size / 2) }) });
+    const tall = above ? Math.round(small.font.size * (small.font.lineHeight || 1.2) * 1.4) : 0;
+    const accent = longest.l.accentColor;
+    return {
+      look: Object.assign({}, frame, { layers: frame.layers.flatMap((l) => {
+        if (l === ref) return below ? [Object.assign({}, l, { binding: 'custom', customText: below })] : [];
+        if (l !== verse) return [l];
+        const words = Object.assign({}, l, { pos: Object.assign({}, l.pos, { y: l.pos.y + tall, h: l.pos.h ? l.pos.h - tall : 0 }) }, accent && { accentColor: accent });
+        return above ? [Object.assign({}, small, { id: l.id + '-above', name: 'Title', binding: 'custom', customText: above, pos: Object.assign({}, l.pos, { h: 0 }) }), words] : [words];
+      }) }),
+      verse: rows.slice(from, to).map(r => r.text).join('\n') + (ref || !below ? '' : '\n' + below),
+      reference: '',
+    };
+  }
+
   // ── The sides of a picture shown whole on a wider canvas ──
   // Softens `px` (RGBA, w by h) in place until nothing in it can be read, and dims it. Its colours and darks lead,
   // not its white: a flyer is mostly paper, and paper dimmed is a grey wall. Done once on a picture this small, so a screen only has
@@ -1396,7 +1459,7 @@
     return out;
   }
 
-  const api = { withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  const api = { withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

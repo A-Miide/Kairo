@@ -78,13 +78,6 @@ impl Knowledge {
     pub fn is_name(&self, word: &str) -> bool {
         self.names.contains_key(word)
     }
-
-    /// The `n` names the Bible mentions most, for steering speech recognition.
-    pub fn frequent_names(&self, n: usize) -> Vec<&str> {
-        let mut all: Vec<(&String, u32)> = self.names.iter().map(|(k, (_, count))| (k, *count)).collect();
-        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        all.into_iter().take(n).map(|(k, _)| k.as_str()).collect()
-    }
 }
 
 fn confusable_chapters(corpus: &Corpus, lex: &Lexicon) -> HashSet<(Chapter, Chapter)> {

@@ -135,41 +135,28 @@ async fn state_reports(State(app): State<Shared>) -> Json<Value> {
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
-/// The Deepgram key is shown only by its first characters.
-fn redacted(key: &str) -> String {
-    let k = key.trim();
-    if k.is_empty() { String::new() } else { format!("{}…", k.chars().take(8).collect::<String>()) }
-}
-
 async fn get_settings(State(app): State<Shared>) -> Json<Value> {
     let mut s = app.settings.snapshot().await;
-    let key = s.get("deepgramApiKey").and_then(Value::as_str).unwrap_or("").to_string();
-    s.insert("deepgramApiKey".into(), json!(redacted(&key)));
+    // The OBS password never goes back to the page: only whether one is saved.
+    let obs_saved = s.get("obsPassword").and_then(Value::as_str).is_some_and(|p| !p.is_empty());
+    s.insert("obsPassword".into(), json!(""));
+    s.insert("obsPasswordSaved".into(), json!(obs_saved));
     s.insert("appVersion".into(), json!(env!("CARGO_PKG_VERSION")));
     Json(Value::Object(s))
 }
 
-async fn post_settings(State(app): State<Shared>, Json(body): Json<Map<String, Value>>) -> Response {
+async fn post_settings(State(app): State<Shared>, Json(mut body): Json<Map<String, Value>>) -> Response {
+    // Checked and saved by its own route (routes_video_control.rs).
+    body.remove(crate::video_control::SETTING);
     // The operator choosing a translation ends a spoken one: nothing to put back later.
     if body.contains_key("translation") {
         crate::spoken::clear();
     }
-    let mut incoming = body.clone();
-    let current_key = app.settings.str("deepgramApiKey").await.unwrap_or_default();
-    // The redacted key coming back unchanged isn't a new key.
-    if let Some(k) = incoming.get("deepgramApiKey").and_then(Value::as_str) {
-        let trimmed = k.trim().to_string();
-        if (!current_key.is_empty() && k == redacted(&current_key)) || trimmed.is_empty() {
-            incoming.remove("deepgramApiKey");
-        } else {
-            incoming.insert("deepgramApiKey".into(), json!(trimmed));
-        }
-    }
-    let animation_changed = incoming.contains_key("outputAnimation") || incoming.contains_key("outputAnimationSpeed");
+    let animation_changed = body.contains_key("outputAnimation") || body.contains_key("outputAnimationSpeed");
     let obs_changed = ["obsEnabled", "obsUrl", "obsPassword"].iter().any(|k| body.contains_key(*k));
     let wording_changed = body.contains_key("sttLanguage") || body.contains_key("translation");
     let language_changed = body.contains_key("sttLanguage");
-    let (s, save_error) = app.settings.merge(incoming).await;
+    let (s, save_error) = app.settings.merge(body).await;
     app.refresh_presentation().await;
     // Detection matches the Bible of the language spoken, and the church's own Bible in English (service_bible.rs).
     if wording_changed {
@@ -216,7 +203,6 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
         return Json(json!({ "error": "Already listening" }));
     }
     crate::offline::begin_start();
-    let engine = body["engine"].as_str().unwrap_or("deepgram").to_lowercase();
     let spoken = app.settings.str("sttLanguage").await.unwrap_or_else(|| "en-US".into());
     if let Some((bible, _)) = app.ready() {
         let bible = bible.clone();
@@ -227,20 +213,11 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
     crate::interpretation::with(|i| i.reset(&spoken));
     crate::music::reset();
     // Which recogniser this run used, so two runs of the same audio can be told apart in the log.
-    let offline = engine == "offline" || engine == "browser";
     crate::routes::write_debug_global("server:listening", json!({
-        "engine": if !offline { "deepgram" } else if crate::offline::coreml() { "coreml" } else { "onnx" },
+        "engine": if crate::offline::coreml() { "coreml" } else { "onnx" },
         "language": spoken,
     }));
-    let started = if offline {
-        crate::offline::start(app.clone()).await.map(crate::Listening::Offline)
-    } else {
-        if let Some((_, d)) = app.ready() {
-            d.configure(|c| c.offline = false);
-        }
-        crate::deepgram::start(app.clone()).await.map(crate::Listening::Deepgram)
-    };
-    match started {
+    match crate::offline::start(app.clone()).await {
         Ok(session) => {
             *listening = Some(session);
             *crate::util::lock(&app.keep_awake) = Some(crate::KeepAwake::hold());
@@ -255,9 +232,7 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
                 end_session(&app, &mut listening).await;
                 return Json(json!({ "cancelled": true }));
             }
-            let mut out = if engine == "offline" || engine == "browser" { json!({ "ok": true, "engine": "offline" }) } else { json!({ "ok": true }) };
-            out["native"] = native;
-            Json(out)
+            Json(json!({ "ok": true, "native": native }))
         }
         Err(e) => {
             if e["cancelled"] == true {
@@ -335,18 +310,14 @@ async fn audio_inputs() -> Json<Value> {
 }
 
 /// Stops the capture and the listening session, and lets the screen keep sleeping again.
-async fn end_session(app: &Shared, listening: &mut Option<crate::Listening>) {
+async fn end_session(app: &Shared, listening: &mut Option<crate::offline::Session>) {
     let capture = crate::util::lock(&app.capture).take();
     if let Some(c) = capture {
         let _ = tokio::task::spawn_blocking(move || c.stop()).await;
     }
-    match listening.take() {
-        Some(crate::Listening::Deepgram(s)) => s.stop().await,
-        Some(crate::Listening::Offline(s)) => {
-            s.stop().await;
-            crate::offline::stopped(app).await;
-        }
-        None => {}
+    if let Some(s) = listening.take() {
+        s.stop().await;
+        crate::offline::stopped(app).await;
     }
     crate::util::lock(&app.keep_awake).take();
 }
@@ -1281,6 +1252,20 @@ mod tests {
         for asset in ["backgrounds/starfield.jpg", "backgrounds/thumbs/starfield.jpg", "fonts/a.woff2", "x.PNG"] {
             assert_eq!(super::cache_policy(asset), "max-age=3600", "{asset}");
         }
+    }
+
+    #[tokio::test]
+    async fn secrets_never_go_back_to_the_page() {
+        let dir = crate::util::test_util::temp_dir("settings-secrets");
+        let app = crate::util::test_util::app(&dir, dir.join("ui"));
+        let mut m = serde_json::Map::new();
+        m.insert("obsPassword".into(), serde_json::json!("hunter2-obs"));
+        app.settings.merge(m).await;
+        let axum::Json(s) = super::get_settings(axum::extract::State(app.clone())).await;
+        assert_eq!(s["obsPassword"], "");
+        assert_eq!(s["obsPasswordSaved"], true);
+        assert!(!s.to_string().contains("hunter2-obs"));
+        assert_eq!(app.settings.str("obsPassword").await.as_deref(), Some("hunter2-obs"), "still kept for connecting");
     }
 
     #[tokio::test]

@@ -936,6 +936,19 @@ fn video_request_is_newest(key: &str, n: u64) -> bool {
     VIDEO_REQUESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key) == Some(&n)
 }
 
+/// Asks Kairo's own server (a POST when there is a body). It is on this computer: no answer in 10 s means something is
+/// wrong, and the operator is told rather than left waiting.
+async fn ask_server(app: &AppHandle, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let client = reqwest::Client::new();
+    let req = match body {
+        Some(b) => client.post(url).json(&b),
+        None => client.get(url),
+    };
+    req.bearer_auth(&token).timeout(std::time::Duration::from_secs(10)).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
+}
+
 // A live camera under an NDI / Syphon / DeckLink output (camera.rs, video_bg.rs): the capture
 // window hands it over instead of drawing it, so it moves at the output's rate rather than only
 // when a snapshot is taken. GPU compositor only: an error keeps it in the page, as before. Kept
@@ -955,12 +968,7 @@ async fn output_camera(app: AppHandle, id: String, label: Option<String>, fit: O
     if app.state::<VideoBgState>().0.lock().map_err(|e| e.to_string())?.get(&key).is_some_and(|v| v.file == same && v.play.fit == fit && v.camera_alive()) {
         return Ok(());
     }
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let found: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/api/stream/ffmpeg"))
-        .bearer_auth(&token)
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let found = ask_server(&app, "/api/stream/ffmpeg", None).await?;
     let ffmpeg = found["path"].as_str().ok_or("no ffmpeg to open the camera")?.to_string();
     let hub = app.state::<Arc<camera::Hub>>().inner().clone();
     let (app2, id2) = (app.clone(), id.clone());
@@ -990,13 +998,7 @@ async fn output_video(app: AppHandle, id: String, url: Option<String>, play: Opt
     };
     let play = play.unwrap_or_default();
     // The file behind the address, and the bundled ffmpeg, from the server.
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let resolved: serde_json::Value = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/api/media/resolve"))
-        .bearer_auth(&token)
-        .json(&serde_json::json!({ "url": url }))
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let resolved = ask_server(&app, "/api/media/resolve", Some(serde_json::json!({ "url": url }))).await?;
     let (Some(file), Some(ffmpeg)) = (resolved["path"].as_str(), resolved["ffmpeg"].as_str()) else {
         return Err(resolved["error"].as_str().unwrap_or("video not found").to_string());
     };
@@ -1052,12 +1054,7 @@ async fn launch(app: &AppHandle, kind: stream::Kind, pipelines: Vec<stream::Pipe
 
 /// The FFmpeg that streams and records: Kairo's own when it can, else one on this computer.
 async fn stream_ffmpeg(app: &AppHandle, pipelines: &[stream::PipelineConfig]) -> Result<std::path::PathBuf, String> {
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let found: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/api/stream/ffmpeg"))
-        .bearer_auth(&token)
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let found = ask_server(app, "/api/stream/ffmpeg", None).await?;
     let own = found["path"].as_str().map(std::path::PathBuf::from);
     let need_tls = pipelines.iter().flat_map(|p| &p.destinations).any(|d| d.url.trim().to_lowercase().starts_with("rtmps://"));
     tauri::async_runtime::spawn_blocking(move || stream::streaming_ffmpeg(own, need_tls)).await.map_err(|e| e.to_string())?
@@ -1143,18 +1140,7 @@ fn record_status(app: AppHandle) -> Vec<stream::PipelineStatus> {
 fn record_reveal(path: String) -> Result<(), String> {
     let p = std::path::PathBuf::from(&path);
     if !matches!(p.extension().and_then(|e| e.to_str()), Some("mp4" | "mov" | "mkv")) || !p.is_file() { return Err("That recording isn't there any more.".into()); }
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg("-R").arg(&p).spawn();
-    #[cfg(target_os = "windows")]
-    let r = {
-        // Recording names have spaces: explorer only reads `/select,"<path>"` as written, not
-        // the whole argument quoted the way .arg() would.
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn()
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(&p)).spawn();
-    r.map(|_| ()).map_err(|e| e.to_string())
+    kairo_server::util::start_and_forget(&mut kairo_server::util::reveal_command(&p)).map_err(|e| e.to_string())
 }
 
 // ── DeckLink (decklink.rs) ────────────────────────────────────────────────

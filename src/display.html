@@ -568,7 +568,7 @@
     // names below read and write that layer's own state. A callback that runs later keeps its layer with bound().
     const layerState = () => ({ currentVerseText: '', currentVerseRef: '', currentTranslatedText: '', currentVersion: '', shownVersion: '',
         currentStyleByLayerId: {}, currentTimerText: '', activeLook: null, pendingFade: false, renderGen: 0, currentImageSlide: null,
-        lastContentLook: null, lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
+        lastContentLook: null, framedLook: '', lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
     const slideCtx = { name: 'slide', isBible: false, el: document.getElementById('slide-layer'), s: layerState() };
     const bibleCtx = { name: 'bible', isBible: true, el: document.getElementById('bible-layer'), s: layerState() };
     const LAYERS = [slideCtx, bibleCtx];
@@ -861,11 +861,16 @@
         lastFrameKey = key;
         frameLook = want;
         screenLayerEl.innerHTML = '';
+        const wasCard = frameMode;
         frameMode = false;
         const wasDictating = frameDictates;
         frameDictates = !!(frameLook && frameHasText(frameLook));
         // The look the slide or verse was using before the frame took over.
-        const backToContent = () => eachLayer(() => { const content = lastContentLook || assignedLook; if (wasDictating && content && activeLook !== content) applyLook(content, false); });
+        const backToContent = () => eachLayer(() => {
+            const content = lastContentLook || assignedLook;
+            if (wasDictating && content && activeLook !== content) applyLook(content, false);
+            else if (wasCard !== frameMode && styleNow && styleNow.words) applyLook(activeLook || frameBaseLook(), false);   // this screen's text area gives way in a content zone, and comes back after it
+        });
         if (!frameLook) {
             resetContentBox();
             LAYERS.forEach(c => { c.el.style.visibility = ''; });
@@ -906,7 +911,10 @@
         // Live video is showing under this output's words: the theme's own
         // background must not paint over it.
         if (videoOn && outputMode === 'theme' && !hasVideoZone(look) && !frameMode) skipBackground = true;
-        if (pictureUp()) skipBackground = true;
+        // A layout that styles the words itself (a lower third) draws them its own way, band and all, also on a screen with
+        // a background or a text area of its own.
+        const dictated = opts.frame === 'band', picture = pictureUp() && !dictated;
+        if (picture) skipBackground = true;
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
             const seen = window.KairoScreens.withoutBuried(look, styleByLayerId, DESIGN_W, DESIGN_H);
@@ -914,10 +922,11 @@
             if (!seen.words) verseText = verseRef = translatedText = '';
         }
         // The screen's own text style; the theme itself is not changed.
-        if (wordsOver && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
+        if (wordsOver && !dictated && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
         // On a background of its own, a slide's pictures all stay off: its words go on that background.
         const dropPictures = !!opts.slide && ownBackdrop();
-        const wordsStyle = styleNow && styleNow.words ? styleNow.words : null;
+        const ownWords = styleNow && styleNow.words ? styleNow.words : null;
+        const wordsStyle = ownWords && opts.frame && window.KairoScreens ? window.KairoScreens.wordsInFrame(ownWords, opts.frame === 'card') : ownWords;
         const styleWords = dropPictures ? Object.assign({}, wordsStyle, { hide: [...new Set([...((wordsStyle && wordsStyle.hide) || []), 'pictures'])] }) : wordsStyle;
         if (styleWords && window.KairoScreens) {
             // A slide with no words (a flyer) is its picture: Images does not hide it, but where pictures wait for Media it does.
@@ -951,7 +960,7 @@
         }
         // A screen with its own video (Screens: Background, or its canvas) shows it behind the words, so the theme's
         // full-screen background is left out, and a slide's own picture behind its words; they would cover the video.
-        if (pictureUp()) {
+        if (picture) {
             layers = layers.filter(l => l.type !== 'background' && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
             const off = layers.filter(l => ((styleByLayerId || {})[l.id] || {}).visible === false).map(l => l.id);
             // A slide whose words this screen hides is still no flyer: its picture stays off, as it does where pictures wait for Media.
@@ -2235,7 +2244,9 @@
         const want = S.phaseAt(Number(el.dataset.at), Date.now(), el.duration, el.playbackRate);
         if (want !== null && Math.abs(el.currentTime - want) > 0.08) el.currentTime = want;
     }
-    setInterval(() => Object.values(clipSlots).forEach(s => { if (s.el.tagName === 'VIDEO') holdInStep(s.el); }), 5000);
+    // Backgrounds never pause by themselves, but a browser stops one whose screen went dark: it is set going again.
+    const keepClipPlaying = (s) => { if (!s.app && s.el.paused && s.el.readyState >= 2 && !(s.el.ended && !s.el.loop)) s.el.play().catch(() => {}); };   // refused: tried again in 5 s
+    setInterval(() => Object.values(clipSlots).forEach(s => { if (s.el.tagName === 'VIDEO') { holdInStep(s.el); keepClipPlaying(s); } }), 5000);
     function setShared(on) {
         const had = pictureUp();
         sharedPicture = on;
@@ -2248,7 +2259,9 @@
         if (now) { v.src = authedMediaUrl(now); return; }
         let started = false;
         const start = (url) => { started = true; if (v.isConnected) v.src = authedMediaUrl(url); };
-        const timer = setTimeout(() => start(src), 250);
+        // One of Kairo's own backgrounds that is still coming down plays when it is here; its still shows until then.
+        if (C.mayWait(src) && !v.poster) { const still = C.still(src); if (still) v.poster = still; }
+        const timer = setTimeout(() => { if (!C.mayWait(src)) start(src); }, 250);
         C.find(src, size).then(url => {
             if (!started) { clearTimeout(timer); start(url); } else if (later && url !== src) later(url);
         });
@@ -2308,6 +2321,15 @@
         s.el.style.opacity = s.paint ? '0' : s.opacity;
         if (s.paint) { s.paint.canvas.style.opacity = s.opacity; s.paint.canvas.style.mixBlendMode = s.el.style.mixBlendMode; }
     }
+    const RETRY_MS = [1000, 3000, 10000, 30000];
+    const tries = {};   // 'background', 'motion' or 'media' -> { key, n, timer }
+    // Asked for again after a moment, then less and less often, for as long as `again` finds it is still the one wanted.
+    function tryAgain(what, key, again) {
+        const t = tries[what] && tries[what].key === key ? tries[what] : (tries[what] = { key, n: 0 });
+        clearTimeout(t.timer);
+        t.timer = setTimeout(() => { if (tries[what] === t) again(); }, RETRY_MS[Math.min(t.n++, RETRY_MS.length - 1)]);
+        return t.n;
+    }
     // A Monitor takes no part in moods, so it plays none of their pictures (its own design would cover them).
     function applyClips(state) {
         if (!state || typeof state !== 'object') return;
@@ -2320,7 +2342,7 @@
             const ok = outputMode !== 'confidence' && outputKeying === 'none' && c &&   // a keyed output shows its key colour behind the words
                 (c.kind === 'file' || c.kind === 'picture') && typeof c.src === 'string' && /^\/api\/media\//.test(c.src);
             if (row === 'background') setShared(!!ok && c === state[row]);
-            if (!ok) { dropClip(row); return; }
+            if (!ok) { dropClip(row); delete tries[row]; return; }
             const key = c.kind + '|' + c.src;
             let el = slot && slot.key === key ? slot.el : null;
             if (!el) {
@@ -2328,8 +2350,10 @@
                 el = document.createElement(c.kind === 'file' ? 'video' : 'img');
                 el.style.zIndex = String(z);
                 if (c.kind === 'file') { el.muted = true; el.playsInline = true; el.autoplay = true; }
-                // A clip that will not load is dropped, not left as a black box over the words.
-                el.addEventListener('error', () => { if (clipSlots[row] && clipSlots[row].el === el) { dropClip(row); if (row === 'background') setShared(false); console.warn('[Display] A clip did not load:', c.src); } });
+                // A clip that will not load is dropped, not left as a black box over the words, and tried again: a screen
+                // unplugged and back can end the video that was playing on it (church PC, 20 Dec 2026).
+                el.addEventListener('error', () => { if (clipSlots[row] && clipSlots[row].el === el) { dropClip(row); if (row === 'background') setShared(false); outLog('clip-failed', { row, src: String(c.src).split('/').pop() }); tryAgain(row, key, () => { if (!clipSlots[row]) applyClips({ [row]: lastClips[row] }); }); } });
+                el.addEventListener('playing', () => { delete tries[row]; }, { once: true });
                 host.appendChild(el);
                 clipSlots[row] = { key, el };
                 if (c.kind !== 'file') el.src = authedMediaUrl(c.src);
@@ -2428,9 +2452,15 @@
     const QUICK_OUT_MS = 90;   // how long what scripture replaces takes to fade out
     function renderStage(verseText, verseRef, animate = true, translatedText = '', styleByLayerId = {}, timerText = '') {
         const myGen = ++renderGen;
-        const look = activeLook || FALLBACK_LOOK;
+        let look = activeLook || FALLBACK_LOOK;
 
         const doRender = bound(() => {
+            const frame = frameMode ? 'card' : frameLook && frameDictates && look === frameLook ? 'band' : '';
+            if (frame === 'band' && !L.isBible && window.KairoScreens) {
+                const made = window.KairoScreens.slideInFrame(frameLook, lastContentLook, styleByLayerId, { verse: verseText, reference: verseRef, translated: translatedText }, styleNow && styleNow.words, DESIGN_W, DESIGN_H);
+                L.s.framedLook = JSON.stringify(lastContentLook);
+                look = made.look; verseText = made.verse; verseRef = made.reference; styleByLayerId = {};
+            }
             const kept = picturesShown(slideLayer);
             slideLayer.innerHTML = '';
             L.s.transparent = false; syncTransparent();
@@ -2451,7 +2481,7 @@
             // two are blank.
             if (!verseText && !verseRef && !timerText && !hasVideoZone(look)) { if (!frameMode) applyVideoZone(null); fitVerse(); return; }
 
-            const { frag, isTransparent } = buildLayerDOM(look, verseText, verseRef, translatedText, styleByLayerId, timerText || countdownText, false, { builds: animate, zone: true, slide: L === slideCtx });
+            const { frag, isTransparent } = buildLayerDOM(look, verseText, verseRef, translatedText, styleByLayerId, timerText || countdownText, false, { builds: animate, zone: true, slide: L === slideCtx, frame });
             keepPictures(kept, frag);
             L.s.covers = lookCoversScreen(look, styleByLayerId) || !!styleByLayerId?.bgMedia?.src
                 || !!(window.KairoScreens && window.KairoScreens.fullPicture(look, styleByLayerId, DESIGN_W, DESIGN_H));
@@ -2825,6 +2855,7 @@
         // screen must not play a video's sound alongside the main screen.
         // Kept, to put back if this output goes back to its theme.
         lastMediaArgs = src ? [src, kind, fit, motion, null, tint, loop] : null;
+        if (!src) delete tries.media;
         if (src && outputMode !== 'theme') { mediaLayer.innerHTML = ''; return; }
         mediaLayer.innerHTML = '';
         // The operator's transport bar (mute/play/seek/volume) only makes
@@ -2884,12 +2915,24 @@
             v.addEventListener('play', () => reportMediaStatus(v));
             v.addEventListener('pause', () => reportMediaStatus(v));
             v.addEventListener('loadedmetadata', () => reportMediaStatus(v));
-            // A file that won't load or decode shows black here: the operator is told.
-            v.addEventListener('error', () => reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : ''));
+            // A file that won't load or decode shows black here: the operator is told once, and it is tried again for as long as it
+            // is the one up (its screen unplugged and back ends it too).
+            v.addEventListener('playing', () => { delete tries.media; }, { once: true });
+            v.addEventListener('error', () => {
+                const n = tryAgain('media', src, () => { if (v.isConnected && lastMediaArgs && lastMediaArgs[0] === src) renderMediaStage(...lastMediaArgs); });
+                if (n === 1) reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : '');
+            });
             if (repeat) v.dataset.repeat = '1';
             mediaLayer.appendChild(v);
             placeMedia();
             tintMedia(v, tint);
+            // Still coming down: the still in the colours stands in, then the video takes over from it.
+            if (mediaPaint && v.poster && v.readyState < 2) {
+                const paint = mediaPaint, img = new Image();
+                img.src = v.poster;
+                paint.use(img);
+                v.addEventListener('loadeddata', () => paint.use(v), { once: true });
+            }
             // Belt-and-suspenders explicit play() alongside the declarative
             // `autoplay` attribute, called after the element is actually in
             // the document — caught, not awaited, so a rejection (e.g. the
@@ -3051,7 +3094,10 @@
         // pick up the new override, not take the text-only in-place path
         // below (which never touches position/font).
         const styleChanged = JSON.stringify(styleByLayerId || {}) !== JSON.stringify(currentStyleByLayerId || {});
-        const changed  = text !== currentVerseText || ref !== currentVerseRef || translatedText !== currentTranslatedText || styleChanged || timerText !== currentTimerText || currentVersion !== shownVersion;
+        // In a lower third a slide's words come from all its boxes, so it is drawn whole each time.
+        const inBand = !!frameLook && frameDictates && !currentSlideIsBible;
+        const changed  = text !== currentVerseText || ref !== currentVerseRef || translatedText !== currentTranslatedText || styleChanged || timerText !== currentTimerText || currentVersion !== shownVersion
+            || (inBand && L.s.framedLook !== JSON.stringify(lastContentLook));
         const prevText = currentVerseText, prevRef = currentVerseRef, prevTranslated = currentTranslatedText;
         shownVersion = currentVersion;
         currentVerseText = text;
@@ -3072,7 +3118,7 @@
         const myGen = ++renderGen;
 
         // Nothing on the slide layer to swap words into (the first slide) — do a full render with fade.
-        if (wasEmpty || !slideLayer.querySelector('[data-binding]')) {
+        if (wasEmpty || inBand || !slideLayer.querySelector('[data-binding]')) {
             renderStage(text, ref, true, translatedText, currentStyleByLayerId, timerText);
         } else if (lookHasPpText()) {
             // An imported ProPresenter text box (pp_render.js) is its own

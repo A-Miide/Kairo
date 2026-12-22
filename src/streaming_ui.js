@@ -25,7 +25,7 @@
   const cfg = () => (typeof settings === 'object' && settings && settings.stream) || {};
   const ready = (d) => d && d.enabled !== false && /^rtmps?:\/\/[^/\s:]+/i.test(String(d.url || '').trim());
 
-  function notify() { listeners.forEach(fn => { try { fn(); } catch {} }); renderTopButton(); renderRecordButton(); }
+  function notify() { listeners.forEach(fn => { try { fn(); } catch (e) { kairoLogFailure('streaming-listener')(e); } }); renderTopButton(); renderRecordButton(); }
 
   // The stream and a recording of the same output share its capture window: it closes when
   // neither uses it any more.
@@ -50,7 +50,7 @@
   async function engineCameras() {
     const sources = KairoCameras.list();
     let devices = [];
-    try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch {}
+    try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { kairoLogFailure('camera-list')(e); }
     const V = window.KairoVideoSources;
     return sources
       .filter(s => s && s.enabled !== false && (s.deviceId || s.label) && s.label)
@@ -61,7 +61,7 @@
           const same = devices.filter(d => (d.label || '').toLowerCase() === s.label.toLowerCase());
           const at = same.findIndex(d => d.deviceId === dev);
           if (dev && at >= 0) cam.slot = at;
-        } catch {}
+        } catch (e) { kairoLogFailure('camera-slot')(e); }
         return cam;
       });
   }
@@ -72,7 +72,7 @@
     clearTimeout(camerasTimer);
     camerasTimer = setTimeout(async () => {
       if (!invoke || !(live || recording) || !isDirectorOn()) return;
-      try { await invoke('stream_cameras', { cameras: await engineCameras() }); } catch {}
+      try { await invoke('stream_cameras', { cameras: await engineCameras() }); } catch (e) { kairoLogFailure('stream-cameras')(e); }
     }, 400);
   });
 
@@ -268,7 +268,7 @@
   async function continueRecordingOnItsOwn() {
     if (!recording || !recFromStream) return;
     recFromStream = false;
-    try { await invoke('record_stop'); } catch {}
+    await invoke('record_stop').catch(kairoLogFailure('record-stop'));
     Object.keys(recStatus).forEach(o => { dropCapture(o, 'record'); delete recStatus[o]; });
     recording = false;
     notify();
@@ -391,7 +391,7 @@
     watching = true;
     const send = () => {
       const liveMap = readJson('kairo-video-live', {}), layers = readJson('kairo-output-layers', {});
-      [...new Set([...Object.keys(status), ...Object.keys(recStatus)])].forEach(o => invoke('stream_program', { output: o, program: (layers[o] && layers[o].video && liveMap[o]) || null, zone: null }).catch(() => {}));
+      [...new Set([...Object.keys(status), ...Object.keys(recStatus)])].forEach(o => invoke('stream_program', { output: o, program: (layers[o] && layers[o].video && liveMap[o]) || null, zone: null }).catch(kairoLogFailure('stream-program')));
     };
     window.addEventListener('storage', (e) => { if (e.key === 'kairo-video-live' || e.key === 'kairo-output-layers') send(); });
     setInterval(send, 2000);
@@ -412,13 +412,13 @@
       (list || []).forEach(takeRec);
       recording = Object.keys(recStatus).length > 0;
       notify();
-    }).catch(() => {});
+    }).catch(kairoLogFailure('record-status'));
     // A reload of this window while streaming: pick the state up again.
     invoke('stream_status').then(list => {
       (list || []).forEach(take);
       live = Object.keys(status).length > 0;
       notify();
-    }).catch(() => {});
+    }).catch(kairoLogFailure('stream-status'));
   }
 
   const style = document.createElement('style');

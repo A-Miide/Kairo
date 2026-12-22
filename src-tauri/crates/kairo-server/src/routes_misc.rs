@@ -18,7 +18,6 @@ pub fn router() -> Router<Shared> {
         .route("/api/stream/ffmpeg", get(stream_ffmpeg))
         .route("/api/qr", get(crate::qr::matrix))
         .route("/api/offline/status", get(offline_status))
-        .route("/api/offline/engine", get(offline_engine))
         .route("/api/offline/install", post(crate::installer::route))
         .route("/api/bible-packs/status", get(crate::bible_packs::status))
         .route("/api/bible-packs/catalog", get(crate::bible_packs::catalog))
@@ -50,8 +49,6 @@ pub fn router() -> Router<Shared> {
         .route("/api/translate-model/install", post(crate::mt::install_route))
         .route("/api/translate-model/remove", post(crate::mt::remove_route))
         .route("/api/theme/import-protheme", post(theme_import))
-        .route("/api/vocabulary/learned", get(learned_terms))
-        .route("/api/vocabulary/forget", post(forget_term))
         .route("/api/osc/status", get(|| async { Json(crate::osc::status()) }))
         .route("/api/guide/status", get(|| async { Json(crate::guide::status()) }))
         .route("/api/midi/status", get(|| async { Json(crate::midi::status()) }))
@@ -60,18 +57,6 @@ pub fn router() -> Router<Shared> {
         .route("/api/guide/inputs", get(|| async { Json(tokio::task::spawn_blocking(crate::guide::inputs).await.unwrap_or_default()) }))
         .route("/api/ndi/runtime", get(crate::ndi_runtime::status_route))
         .route("/api/ndi/runtime/install", post(crate::ndi_runtime::install_route))
-}
-
-/// Names learned from past services (Settings → Church vocabulary).
-async fn learned_terms(State(app): State<Shared>) -> Json<Value> {
-    Json(json!({ "terms": crate::vocabulary::learned_all(&app) }))
-}
-
-async fn forget_term(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
-    if let Some(t) = b["term"].as_str() {
-        crate::vocabulary::forget(&app, t);
-    }
-    Json(json!({ "ok": true, "terms": crate::vocabulary::learned_all(&app) }))
 }
 
 fn unprocessable(e: crate::import::ImportError) -> axum::response::Response {
@@ -204,40 +189,6 @@ async fn offline_status(State(app): State<Shared>, Query(q): Query<std::collecti
     }))
 }
 
-/// What this computer listens with, in one place for Settings: Whisper turbo where this computer is suited to it (its download,
-/// and whether it is ready: on a Mac, macOS prepares it for the Neural Engine, minutes; on a graphics card it loads in seconds),
-/// Nemotron otherwise and while Whisper isn't ready.
-async fn offline_engine(State(app): State<Shared>) -> Json<Value> {
-    let card = crate::offline::whisper_kind() == Some(crate::offline::WhisperKind::GraphicsCard);
-    // The download's size, and how long getting it ready usually takes, in seconds.
-    let (whisper_mb, prepare_secs): (u32, u32) = if card { (834, 30) } else { (640, 300) };
-    let suited = crate::offline::whisper_suited();
-    let dir = crate::offline::whisper_dir(&app);
-    let installed = crate::offline::whisper_present(&dir);
-    let state = crate::offline::whisper_state();
-    let nemotron = offline_present(&app, "en");
-    let (using, text) = if suited && installed && state == "ready" {
-        ("whisper", if card { "On this computer's graphics card" } else { "On this Mac's Neural Engine" })
-    } else if suited && installed && state != "failed" {
-        ("nemotron", if card {
-            "Getting ready: under a minute. Start Listening waits for it."
-        } else {
-            "Getting ready: about 5 minutes, once. Start Listening waits for it."
-        })
-    } else if suited && installed {
-        ("nemotron", "Couldn't start Whisper turbo: listening with Nemotron.")
-    } else if suited {
-        ("nemotron", "Download Whisper turbo for the best listening.")
-    } else {
-        ("nemotron", "Nemotron")
-    };
-    Json(json!({
-        "suited": suited, "using": using, "text": text,
-        "whisper": { "installed": installed, "state": state, "since": crate::offline::whisper_since(), "installing": crate::installer::installing("whisper"), "progress": crate::installer::progress("whisper"), "approxMB": whisper_mb, "prepareSecs": prepare_secs },
-        "nemotron": { "installed": nemotron },
-    }))
-}
-
 /// The meaning models ship with the app.
 async fn semantic_status(State(app): State<Shared>) -> Json<Value> {
     let ready = app.meaning_ready();
@@ -361,7 +312,7 @@ async fn export(axum::extract::State(app): axum::extract::State<Shared>, Json(b)
     };
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(&file).spawn();
+        let _ = crate::util::start_and_forget(std::process::Command::new("open").arg(&file));
     }
     Json(json!({ "ok": true, "path": file, "file": file.file_name().and_then(|n| n.to_str()) })).into_response()
 }

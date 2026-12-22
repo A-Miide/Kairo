@@ -798,29 +798,6 @@ function readImageFromUrl(url) {
   }));
 }
 
-// Local mirror of app.js's own fetchAllMediaItems (Theme Studio's Library
-// picker) — same cross-file duplication convention used elsewhere in this
-// pair of files (see SECTION_CYCLE/sectionTypeClass) rather than reaching
-// into app.js's closure, which service.js's own IIFE has no access to.
-async function fetchAllMediaItemsForPicker() {
-  // A listing that fails is retried and reported by problems.js (load-media); the picker shows what did load.
-  const items = [];
-  try {
-    const bin = await fetch(`${SERVER}/api/media/bin`).then(r => r.json());
-    (bin.items || []).forEach(it => items.push(it));
-  } catch {}
-  try {
-    const foldersRes = await fetch(`${SERVER}/api/media/folders`).then(r => r.json());
-    for (const folder of (foldersRes.folders || [])) {
-      try {
-        const res = await fetch(`${SERVER}/api/media/folders/${folder.id}/items`).then(r => r.json());
-        (res.items || []).forEach(it => items.push(it));
-      } catch {}
-    }
-  } catch {}
-  return items;
-}
-
 // A picture as a new slide of a deck at `index` (service_logic.js newPictureSlide), measured first.
 function pictureSlide(item, index, src, name) {
   return new Promise((ok, no) => {
@@ -994,7 +971,7 @@ async function openSlideMediaLibraryPicker(item) {
   document.body.appendChild(overlay);
   slideMediaPickerEl = overlay;
 
-  const items = (await fetchAllMediaItemsForPicker()).filter(it => it.kind === 'image');
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
   grid.innerHTML = '';
   if (!items.length) {
     grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';

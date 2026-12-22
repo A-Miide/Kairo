@@ -466,6 +466,42 @@ final class Inbox: @unchecked Sendable {
         while items.isEmpty { cond.wait() }
         return items.removeFirst()
     }
+    /// Everything waiting, once there is something.
+    func takeAll() -> [(Date, [Float])?] {
+        cond.lock(); defer { cond.unlock() }
+        while items.isEmpty { cond.wait() }
+        let all = items
+        items.removeAll()
+        return all
+    }
+    /// Reads standard input on a thread of its own into this inbox: sound, the singing and music flags, the end.
+    func startReading() {
+        let reader = Thread { [self] in
+            while true {
+                guard let len = readExactly(4) else { gone = true; put(nil); return }
+                let n = len.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
+                if n == singingFrame {
+                    guard let on = readExactly(1) else { gone = true; put(nil); return }
+                    singing = on[0] == 1
+                    continue
+                }
+                if n == musicFrame {
+                    guard let on = readExactly(1) else { gone = true; put(nil); return }
+                    music = on[0] == 1
+                    continue
+                }
+                // A zero length is the server's "finish": the last words still matter.
+                if n == 0 { put(nil); return }
+                guard let pcm = readExactly(Int(n)) else { gone = true; put(nil); return }
+                let samples = pcm.withUnsafeBytes { raw in
+                    raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768.0 }
+                }
+                put((Date(), samples))
+            }
+        }
+        reader.qualityOfService = .userInitiated
+        reader.start()
+    }
     /// Everything still waiting (audio samples dropped, and whether the end was among them).
     func drain() -> (Int, Bool) {
         cond.lock(); defer { cond.unlock() }
@@ -646,6 +682,9 @@ func run() async -> Int32 {
         return compareEncoders(args[2], args[3], units: units)
     }
     let dir = URL(fileURLWithPath: args[1])
+    if isUltraFolder(dir) {
+        return await runUltra(dir: dir, inbox: Inbox(), ack: ProcessInfo.processInfo.environment["KAIRO_SPEECH_ACK"] == "1")
+    }
     let engine: Engine
     do {
         if Engine.isMultilingual(dir) {
@@ -674,31 +713,7 @@ func run() async -> Int32 {
     say("ready")
 
     let inbox = Inbox()
-    let reader = Thread {
-        while true {
-            guard let len = readExactly(4) else { inbox.gone = true; inbox.put(nil); return }
-            let n = len.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
-            if n == singingFrame {
-                guard let on = readExactly(1) else { inbox.gone = true; inbox.put(nil); return }
-                inbox.singing = on[0] == 1
-                continue
-            }
-            if n == musicFrame {
-                guard let on = readExactly(1) else { inbox.gone = true; inbox.put(nil); return }
-                inbox.music = on[0] == 1
-                continue
-            }
-            // A zero length is the server's "finish": the last words still matter.
-            if n == 0 { inbox.put(nil); return }
-            guard let pcm = readExactly(Int(n)) else { inbox.gone = true; inbox.put(nil); return }
-            let samples = pcm.withUnsafeBytes { raw in
-                raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768.0 }
-            }
-            inbox.put((Date(), samples))
-        }
-    }
-    reader.qualityOfService = .userInitiated
-    reader.start()
+    inbox.startReading()
 
     let heard = await Transcriber(engine: engine)
     var pace = Pace()

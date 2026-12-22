@@ -1,9 +1,9 @@
 // KAIRO — the mood window (Screens → Moods, or a part's Mood in the order of service editor): one window to set the room for each part of the
 // service, laid out like Theme Studio.
 //
-// Left: the order of service with its times, as it is now (this PC's, or what a linked PC sends), and the moods no part uses. Middle:
+// Left: the moods that stand on their own, then the order of service with its times, as it is now (this PC's, or what a linked PC sends). Middle:
 // the room, each screen as it will look in the part picked. Right: that part's controls: what the screens show, the background, the
-// colours, whether the lights follow, the sound. They are for every screen until one is picked in the middle. A part with nothing set shows the same controls: the first thing set makes its mood.
+// colours, whether the lights follow, the sound. They are for every screen until some are picked in the middle: one, or several set together. A part with nothing set shows the same controls: the first thing set makes its mood.
 // A mood never changes how words look: that is the theme (a screen's own style stays with the screen, Style this screen). The
 // pure rules are in mood_logic.js. A mood is kept as a cue (clip_grid_logic.js) and every edit is saved as it is made.
 (function () {
@@ -13,7 +13,7 @@
   const MC = () => window.KairoMoodColors;
   const SAMPLE = { verseText: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.', referenceText: 'John 3:16', translatedText: '' };
 
-  let w = null;   // the window that is open: { ctx, pick: { part } or { mood }, scope: null or a screen's id, root, blends, making }
+  let w = null;   // the window that is open: { ctx, pick: { part } or { mood }, scope: null or the ids of the screens picked, root, blends, making }
 
   function open(ctx, want) {
     if (w) close();
@@ -131,8 +131,7 @@
     const col = el('div', 'mw-list');
     col.dataset.scroll = 'list';
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Order of service'), button('New mood', 'modal-btn secondary', makeMood, 'A mood outside the order of service, for a macro or a MIDI note'));
-    col.appendChild(head);
+    head.append(el('div', 'ls-title', 'Moods'), button('New mood', 'modal-btn secondary', makeMood, 'A mood to put up whenever you like, or to give to a part'));
     const rows = el('div', 'ls-looks');
     const list = parts();
     const times = w.ctx.partTimes();
@@ -148,12 +147,11 @@
       rows.appendChild(b);
     });
     if (!list.length) rows.appendChild(el('p', 'setting-hint', 'No parts yet. Add them in the Order of service card and they show here.'));
-    col.appendChild(rows);
     const rest = el('div', 'ls-looks');
     spare().forEach((c) => {
       const b = button('', 'ls-look mw-row' + (w.pick.mood === c.id ? ' active' : ''), () => pickRow({ mood: c.id }), `Set up ${c.name}`);
       const text = el('span', 'mw-row-text');
-      text.append(el('span', 'ls-look-name', c.name));
+      text.append(el('span', 'ls-look-name', c.name), el('span', 'ss-dim', whatIsSet(c)));
       b.append(bar(c.colors), text);
       // Right-click: the same three actions as the mood's own panel on the right.
       b.addEventListener('contextmenu', (e) => {
@@ -164,9 +162,20 @@
           { label: 'Delete', danger: true, onClick: () => w.ctx.confirmDelete(b, c, () => { w.ctx.deleteMood(c.id); select({}); }) },
         ]]);
       });
-      rest.appendChild(b);
+      const on = w.ctx.running(c.id), line = el('div', 'mw-line');
+      line.append(b, window.KairoUI.toggle(on, on ? `Turn ${c.name} off: the screens go back to what they had before` : `Turn ${c.name} on: it goes on the screens and lights now, and any other mood goes off`, (v) => { if (v) w.ctx.fire(c); else w.ctx.takeDown(); draw(); }));
+      rest.appendChild(line);
     });
-    if (rest.children.length) col.append(el('div', 'ls-title mw-sub', 'Other moods'), rest);
+    if (!rest.children.length) rest.appendChild(el('p', 'setting-hint', 'Moods you make here can go up at any time, with or without an order of service.'));
+    const service = el('div', 'mw-line mw-sub');
+    service.appendChild(el('div', 'ls-title', 'Order of service'));
+    col.append(head, rest, service);
+    if (list.length) {
+      const on = w.ctx.serviceMoods();
+      service.appendChild(window.KairoUI.toggle(on, on ? 'Turn the order of service moods off' : 'Turn the order of service moods on. Any other mood goes off', (v) => { w.ctx.setServiceMoods(v); draw(); }));
+      col.appendChild(el('p', 'mw-note mw-service-note', on ? 'Each part puts its mood up as it starts.' : 'Off: parts start without changing the screens or lights.'));
+    }
+    col.appendChild(rows);
     return col;
   }
   // The order of service changed, here or on a linked PC: the list follows at once. The controls are drawn again only when the part
@@ -197,7 +206,7 @@
     if (!mood) return box;
     const actions = el('div', 'mw-actions');
     actions.append(
-      button('Duplicate', 'modal-btn secondary', () => { const id = w.ctx.duplicateMood(mood.id); if (id) select({ mood: id }); }, 'A copy of this mood, in Other moods'),
+      button('Duplicate', 'modal-btn secondary', () => { const id = w.ctx.duplicateMood(mood.id); if (id) select({ mood: id }); }, 'A copy of this mood, under Moods'),
       button('Delete', 'modal-btn secondary', (e) => w.ctx.confirmDelete(e.currentTarget, mood, () => { w.ctx.deleteMood(mood.id); select(seg ? { part: seg.id } : {}); }), 'Parts that use it go back to nothing set'));
     box.appendChild(section('This mood', ...(seg ? [nameRow(mood)] : []), actions));
     return box;
@@ -232,7 +241,7 @@
     const { el, section, prop } = w.ctx;
     const list = targets(), hint = (t) => el('p', 'ts-props-hint ss-hint', t);
     if (!list.length) return section('Screens', hint('No screens yet. Add them under Room.'));
-    const sc = list.find(x => x.id === w.scope) || null;
+    const picked = pickedOf(list), names = picked.map(x => x.name).join(', ');
     const choose = (label, options, value, change) => {
       const sel = el('select', 'ts-select');
       sel.setAttribute('aria-label', label);
@@ -241,29 +250,43 @@
       sel.addEventListener('change', () => change(sel.value));
       return sel;
     };
-    const rows = [];
-    if (list.length > 1) rows.push(prop('Set for', choose('Which screens these controls set', [['', 'All screens']].concat(list.map(x => [x.id, x.name])), sc ? sc.id : '', (v) => { w.scope = v || null; draw(); })));
+    const rows = [], several = picked.length > 1;
+    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', picked.length ? names : 'All screens')));   // the screens ticked in the room
     // What is shown, as one choice, or one by one.
-    const shows = (layers, now, save) => {
-      const is = ML().showsOf(layers), one = w.picking === (w.scope || 'every') || is === 'some';
-      rows.push(prop('Shows', choose('What the screens show', ML().SHOWS.map(x => [x.id, x.name]), one ? 'some' : is, (v) => { w.picking = v === 'some' ? w.scope || 'every' : null; save(ML().layersFor(v, layers, now)); })));
+    const key = picked.length ? picked.map(x => x.id).join() : 'every';
+    const shows = (layers, now, save, mixed) => {
+      const is = mixed ? '' : ML().showsOf(layers), one = w.picking === key || is === 'some';
+      rows.push(prop('Shows', choose('What the screens show', (mixed && !one ? [['', 'Different on each']] : []).concat(ML().SHOWS.map(x => [x.id, x.name])), one ? 'some' : is, (v) => { if (!v) return; w.picking = v === 'some' ? key : null; save(ML().layersFor(v, layers, now)); })));
       if (one) ML().SHOW_KEYS.forEach(k => { const name = S().LAYERS.find(x => x.id === k).name; rows.push(prop(name, window.KairoUI.toggle(layers[k] !== false, name, (on) => save(Object.assign({}, layers, { [k]: on }))))); });
     };
-    if (!sc) {
+    if (!picked.length) {
       shows((c.every || {}).layers || {}, (list[0].shows || {}).layers, (layers) => edit({ every: { layers } }));
       rows.push(pickerRow(c, 'Background', ML().everyMedia(c), 'every', (v) => { const n = ML().setEveryMedia(c, v); return { every: n.every, cells: n.cells }; }));
       const apart = list.filter(x => ML().partOf(c, x, across()) !== 'every').map(x => x.name);
       if (apart.length) rows.push(hint(`Set apart: ${apart.join(', ')}.`));
-      else if (list.length > 1) rows.push(hint('Click a screen in the room to make it different.'));
       return section('Screens', ...rows);
     }
-    const how = ML().partOf(c, sc, across());
-    rows.push(prop('This screen', choose(`How ${sc.name} takes part`, [['every', 'Same as all screens'], ['own', 'Its own'], ['leave', 'Stays as it is']], how, (v) => edit(ML().setPart(c, sc, v, across())))));
-    if (how === 'own') {
-      shows((S().moodRow(c, sc.id, across()) || {}).layers || {}, (sc.shows || {}).layers, (layers) => edit(ML().withPart(c, sc.id, { layers }, across())));
-      rows.push(pickerRow(c, 'Background', ML().pictureOf(c, sc), sc.one ? 'canvas' : 'screen', (v) => ML().withPart(c, sc.id, { media: v === undefined ? null : v }, across())));
-    }
+    // The screens picked, set together: a change makes each its own.
+    const same = (of) => picked.every(x => JSON.stringify(of(x)) === JSON.stringify(of(picked[0])));
+    const how = (x) => ML().partOf(c, x, across()), is = same(how) ? how(picked[0]) : '';
+    const layersOf = (x) => (S().moodRow(c, x.id, across()) || {}).layers || {};
+    rows.push(prop('In this mood', choose(`What ${names} ${several ? 'do' : 'does'} in this mood`, (is ? [] : [['', 'Different on each']]).concat([['every', 'Match all the other screens'], ['own', several ? 'Set these screens differently' : 'Set this screen differently'], ['leave', several ? 'Don\u2019t change these screens' : 'Don\u2019t change this screen']]), is, (v) => { if (v) edit(ML().setParts(c, picked, v, across())); })));
+    if (is !== 'leave') {
+      shows(layersOf(picked[0]), (picked[0].shows || {}).layers, (layers) => edit(ML().withParts(c, picked, { layers }, across())), !same(layersOf));
+      const pic = (x) => { const m = ML().pictureOf(c, x); return m === undefined && how(x) !== 'own' ? ML().everyMedia(c) : m; };
+      rows.push(pickerRow(c, 'Background', same(pic) ? pic(picked[0]) : undefined, picked.some(x => x.one) ? 'canvas' : 'screen', (v) => ML().withParts(c, picked, { media: v === undefined ? null : v }, across())));
+      if (!same(pic)) rows.push(hint('They have different backgrounds now. Choose one for them all.'));
+    } else rows.push(hint(`When this mood starts, ${several ? 'these screens keep' : 'this screen keeps'} showing what ${several ? 'they' : 'it'} had before.`));
     return section('Screens', ...rows);
+  }
+  const pickedOf = (list) => list.filter(x => (w.scope || []).includes(x.id));
+  // A click on a screen ticks it beside the others ticked, or unticks it. None ticked: the controls set the mood for all screens at once.
+  function togglePick(id) {
+    const list = targets(), has = (w.scope || []).includes(id);
+    const ids = list.map(x => x.id).filter(x => (x === id ? !has : (w.scope || []).includes(x)));
+    w.scope = ids.length ? ids : null;
+    w.picking = null;
+    draw();
   }
   // A picture (or the picks beside the files): what it is, and Choose. `change(v)` is the mood's change for a new one.
   function pickerRow(c, label, media, type, change) {
@@ -349,17 +372,24 @@
 
   // ── Middle: the room, each screen as it will look ──
   function preview() {
-    const { el, button } = w.ctx;
+    const { el } = w.ctx;
     const col = el('div', 'mw-prev');
     const { seg, mood } = current(), c = shown();
     const head = el('div', 'mw-prev-head');
     head.appendChild(el('h3', 'mw-part', seg ? seg.name : c ? c.name : 'The room'));
-    if (mood) head.appendChild(button('Try it on the screens', 'modal-btn secondary', () => w.ctx.fire(mood), 'Put this mood on the screens and lights now'));
+    if (mood && w.ctx.running(mood.id)) head.appendChild(el('span', 'mw-now', 'On now'));
     col.appendChild(head);
     if (!c) { col.appendChild(el('p', 'setting-hint', 'Pick a part to see the room.')); return col; }
     if (!mood) col.appendChild(el('p', 'mw-note', 'Nothing set yet: the screens and lights stay as they are when this part starts, showing what Room sets. Choose on the right to change that.'));
     const room = el('div', 'mw-room');
     const list = targets();
+    if (list.length > 1) {
+      const n = pickedOf(list).length;
+      const note = el('div', 'mw-ticked');
+      note.appendChild(el('p', 'mw-note', n ? `${n} of ${list.length} screens ticked. What you change on the right goes to ${n === 1 ? 'it' : 'them'} only.` : 'What you change on the right goes to every screen. To set some differently, tick them, as many as you like.'));
+      if (n) note.appendChild(w.ctx.button('Untick all', 'modal-btn secondary', () => { w.scope = null; w.picking = null; draw(); }, 'Go back to setting every screen'));
+      col.appendChild(note);
+    }
     if (!list.length) room.appendChild(el('p', 'setting-hint', 'No screens yet. Add them under Room.'));
     list.forEach(sc => room.appendChild(screenBox(c, sc)));
     col.appendChild(room);
@@ -379,9 +409,9 @@
   function screenBox(c, sc) {
     const { el } = w.ctx;
     const size = sc.one ? { w: sc.one.width, h: sc.one.height } : w.ctx.sizeOf(sc);
-    const on = w.scope === sc.id, many = targets().length > 1;
-    const box = many ? w.ctx.button('', 'mw-scr mw-pickable' + (on ? ' sel' : ''), () => { w.scope = on ? null : sc.id; draw(); }, on ? 'Back to all screens' : `Set ${sc.name} on its own`) : el('div', 'mw-scr');
-    if (many) box.setAttribute('aria-pressed', String(on));
+    const on = (w.scope || []).includes(sc.id), many = targets().length > 1;
+    const box = many ? w.ctx.button('', 'mw-scr mw-pickable' + (on ? ' sel' : ''), () => togglePick(sc.id), on ? `Untick ${sc.name}` : `Tick ${sc.name} to set it differently, with any others ticked`) : el('div', 'mw-scr');
+    if (many) { box.setAttribute('aria-pressed', String(on)); box.appendChild(el('span', 'mw-tick', on ? '\u2713' : '')); }
     box.style.setProperty('--w', String(size.w / size.h));
     const media = backgroundOf(c, sc), said = (S().moodRow(c, sc.id, across()) || {}).layers;
     const up = Object.assign({}, (sc.shows || {}).layers, said);
@@ -473,6 +503,11 @@
     .mw-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .mw-prev { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--bg-hover); overflow-y: auto; }
     .mw-prev-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 34px; }
+    .mw-line { display: flex; align-items: center; gap: var(--space-2); }
+    .mw-line > .mw-row { flex: 1; min-width: 0; }
+    .mw-line > .output-toggle { flex: none; margin-left: auto; }
+    .mw-list .mw-line > .ls-title { margin-bottom: 0; }
+    .mw-service-note { margin: 2px 0 var(--space-2); font-size: var(--fs-xs); }
     .mw-part { margin: 0; font-size: var(--fs-lg); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mw-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
     .mw-time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -483,6 +518,12 @@
     button.mw-scr > :is(.mw-bg, .mw-look) { border-radius: inherit; overflow: hidden; }
     .mw-pickable:hover { outline: 1px solid var(--text-3); outline-offset: 2px; }
     .mw-pickable.sel { outline: 2px solid var(--text); outline-offset: 2px; }
+    .mw-tick { position: absolute; left: 8px; bottom: 8px; z-index: 3; width: 20px; height: 20px; display: grid; place-items: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 5px; background: rgba(0,0,0,0.6); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; pointer-events: none; }
+    .mw-pickable .mw-tag { left: 34px; bottom: 8px; }
+    .mw-pickable.sel .mw-tick { background: var(--brand); border-color: var(--brand); }
+    .mw-who { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+    .mw-ticked { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; }
+    .mw-ticked .modal-btn { flex: none; white-space: nowrap; }
     .mw-kept { background: repeating-linear-gradient(45deg, #0d0d0f 0 12px, #121215 12px 24px); display: grid; place-items: center; }
     button.mw-kept { display: grid; }
     .mw-kept-text { color: var(--text-3); font-size: var(--fs-sm); }

@@ -22,7 +22,7 @@
     // Listening and verses
     ['start listening', 'mic begin hear sermon transcribe stop', [['main', '#listen-btn', 'Press Start Listening. Press it again to stop.']]],
     ['pick the microphone', 'mic input audio device interface mixer sound choose', [['audio', '.au-input-row', 'Choose the device that hears the preacher. The input is chosen only here.']]],
-    ['choose how Kairo hears', 'speech engine offline deepgram internet accuracy model', [['audio', '#speech-engine-toggle', 'Deepgram needs internet. Offline runs on this computer.']]],
+    ['choose how Kairo hears', 'speech engine offline internet accuracy model', [['audio', '#offline-models', 'Kairo listens on this computer. Download the model your language needs.']]],
     ['search for a verse', 'bible scripture reference find passage lookup type', [['bible', '#scripture-search-input', 'Type a reference or words from the verse, then pick it to put it on screen.']]],
     ['change the Bible version', 'translation kjv niv esv version', [['bible', '#translation-select', 'Pick the version here.']]],
     ['change the look of Bible verses', 'theme background colour font scripture style', [['bible', '#bible-theme-btn', 'Press Theme and pick one.']]],

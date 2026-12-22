@@ -1,0 +1,653 @@
+{
+ "videoId": "scripture-mix",
+ "title": "Scripture mix: 32 one-minute clips from 15 sermons, back to back (21 Dec 2026)",
+ "transcript": [],
+ "groundTruth": [
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 2300,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 26,
+   "from": "yt-rogers-worry-matthew6 @ 1.9 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 15000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 27,
+   "from": "yt-rogers-worry-matthew6 @ 2.1 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 20000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 28,
+   "from": "yt-rogers-worry-matthew6 @ 2.2 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 29440,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 29,
+   "from": "yt-rogers-worry-matthew6 @ 2.4 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 43440,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 30,
+   "from": "yt-rogers-worry-matthew6 @ 2.6 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 6,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 52879,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 31,
+   "from": "yt-rogers-worry-matthew6 @ 2.8 min"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 76000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 6,
+   "from": "yt-furtick-you-get-to-choose @ 16.6 min"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 85460,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 7,
+   "from": "yt-furtick-you-get-to-choose @ 16.8 min"
+  },
+  {
+   "book": "Zechariah",
+   "chapter": 4,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 137000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 6,
+   "from": "yt-bolaji-holy-spirit-win @ 6.8 min"
+  },
+  {
+   "book": "Zechariah",
+   "chapter": 4,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 138820,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 6,
+   "from": "yt-bolaji-holy-spirit-win @ 6.9 min"
+  },
+  {
+   "book": "Zechariah",
+   "chapter": 4,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 143460,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 6,
+   "from": "yt-bolaji-holy-spirit-win @ 7.0 min"
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 6,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 198000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 12,
+   "from": "church-service-3 @ 6.4 min"
+  },
+  {
+   "book": "Daniel",
+   "chapter": 11,
+   "verse": 32,
+   "kind": "quote",
+   "startMs": 259000,
+   "bootstrapped": true,
+   "from": "shiloh2025-impartation @ 8.2 min"
+  },
+  {
+   "book": "Isaiah",
+   "chapter": 40,
+   "verse": 28,
+   "kind": "quote",
+   "startMs": 275725,
+   "bootstrapped": true,
+   "from": "shiloh2025-impartation @ 8.5 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 18,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 320000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 1,
+   "from": "yt-iren-prevailing-prayer @ 11.7 min"
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 381000,
+   "anchorWordIndex": 3355,
+   "verse": 28,
+   "from": "enough-is-enough @ 29.5 min"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 1,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 442000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 1,
+   "from": "yt-bolaji-holy-spirit-win @ 44.1 min"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 1,
+   "verse": 2,
+   "kind": "quote",
+   "startMs": 447000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 13,
+   "kind": "citation",
+   "situation": "chapter only",
+   "startMs": 503000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "from": "yt-keller-man-born-blind @ 9.4 min"
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 47,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 564000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 1,
+   "from": "church-service-2 @ 12.5 min"
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 47,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 584940,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 2,
+   "from": "church-service-2 @ 12.9 min"
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 47,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 600780,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 3,
+   "from": "church-service-2 @ 13.2 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 625000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 1,
+   "verseEnd": 2,
+   "from": "church-service-2 @ 4.6 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 659199,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 17,
+   "from": "church-service-2 @ 5.1 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "verse": 18,
+   "kind": "quote",
+   "startMs": 663000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "verse": 19,
+   "kind": "quote",
+   "startMs": 669000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 8,
+   "verse": 47,
+   "kind": "quote",
+   "startMs": 669000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 8,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 686000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 48,
+   "from": "church-service-1 @ 41.4 min"
+  },
+  {
+   "book": "2 Timothy",
+   "chapter": 2,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 717900,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 13,
+   "from": "church-service-1 @ 41.9 min"
+  },
+  {
+   "book": "Titus",
+   "chapter": 1,
+   "verse": 2,
+   "kind": "citation",
+   "startMs": 723000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Acts",
+   "chapter": 27,
+   "kind": "citation",
+   "situation": "chapter only",
+   "startMs": 747000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "from": "yt-jakes-discerning-moment @ 26.4 min"
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 7,
+   "kind": "citation",
+   "situation": "chapter only",
+   "startMs": 808000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "from": "yt-evans-distract @ 19.7 min"
+  },
+  {
+   "book": "1 John",
+   "chapter": 4,
+   "kind": "citation",
+   "startMs": 869000,
+   "anchorWordIndex": 407,
+   "verse": 16,
+   "from": "shiloh2025-love-mystery @ 6.6 min"
+  },
+  {
+   "book": "John",
+   "chapter": 14,
+   "verse": 21,
+   "kind": "citation",
+   "startMs": 873400,
+   "bootstrapped": true,
+   "from": "shiloh2025-love-mystery @ 6.7 min"
+  },
+  {
+   "book": "1 John",
+   "chapter": 3,
+   "verse": 17,
+   "kind": "citation",
+   "startMs": 882365,
+   "bootstrapped": true,
+   "from": "shiloh2025-love-mystery @ 6.8 min"
+  },
+  {
+   "book": "1 John",
+   "chapter": 4,
+   "kind": "citation",
+   "startMs": 896540,
+   "anchorWordIndex": 440,
+   "verse": 18,
+   "from": "shiloh2025-love-mystery @ 7.0 min"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 11,
+   "kind": "citation",
+   "startMs": 930000,
+   "anchorWordIndex": 134,
+   "verse": 11,
+   "from": "shiloh2025-impartation @ 1.6 min"
+  },
+  {
+   "book": "1 John",
+   "chapter": 2,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 991000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 15,
+   "from": "yt-adeboye-holy-ghost-oct2026 @ 67.8 min"
+  },
+  {
+   "book": "1 John",
+   "chapter": 5,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 1042260,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 4,
+   "from": "church-service-1 @ 0.2 min"
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 6,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 1052000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 16,
+   "from": "church-service-1 @ 0.4 min"
+  },
+  {
+   "book": "Joel",
+   "chapter": 2,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1113000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 24,
+   "from": "church-service-4 @ 6.5 min"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 3,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1174000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 5,
+   "from": "yt-evans-distract @ 28.5 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1229640,
+   "addedBy": "28 Nov 2026, owner: whatever the preacher references from the Bible is correct and should go up; the reading read aloud",
+   "verse": 1,
+   "from": "yt-keller-man-born-blind @ 0.2 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1235000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 2,
+   "from": "yt-keller-man-born-blind @ 0.3 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1245300,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 3,
+   "from": "yt-keller-man-born-blind @ 0.4 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1256600,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 4,
+   "from": "yt-keller-man-born-blind @ 0.6 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1264060,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 5,
+   "from": "yt-keller-man-born-blind @ 0.7 min"
+  },
+  {
+   "book": "John",
+   "chapter": 9,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1271820,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 6,
+   "from": "yt-keller-man-born-blind @ 0.9 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "verse": 3,
+   "kind": "citation",
+   "startMs": 1293000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "verse": 11,
+   "kind": "citation",
+   "startMs": 1293000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1296000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 1,
+   "from": "church-service-3 @ 37.9 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1305760,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 2,
+   "from": "church-service-3 @ 38.1 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "citation",
+   "situation": "chapter only",
+   "startMs": 1317120,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "from": "church-service-3 @ 38.3 min"
+  },
+  {
+   "book": "Revelation",
+   "chapter": 20,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 1357000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 1,
+   "verseEnd": 2,
+   "from": "yt-adeboye-holy-ghost-oct2026 @ 21.9 min"
+  },
+  {
+   "book": "Revelation",
+   "chapter": 20,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 1360660,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 1,
+   "verseEnd": 2,
+   "from": "yt-adeboye-holy-ghost-oct2026 @ 21.9 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 10,
+   "kind": "quote",
+   "situation": "quote",
+   "startMs": 1418000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 24,
+   "from": "yt-jakes-discerning-moment @ 3.2 min"
+  },
+  {
+   "book": "Luke",
+   "chapter": 4,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 1479000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 1,
+   "verseEnd": 14,
+   "from": "church-service-4 @ 1.8 min"
+  },
+  {
+   "book": "Isaiah",
+   "chapter": 55,
+   "verse": 9,
+   "kind": "quote",
+   "startMs": 1540000,
+   "unverified": true,
+   "from": "shiloh2025-love-mystery @ 3.8 min"
+  },
+  {
+   "book": "Isaiah",
+   "chapter": 55,
+   "verse": 11,
+   "kind": "quote",
+   "startMs": 1546000,
+   "bootstrapped": true,
+   "from": "shiloh2025-love-mystery @ 3.9 min"
+  },
+  {
+   "book": "Mark",
+   "chapter": 9,
+   "verse": 23,
+   "kind": "quote",
+   "startMs": 1601000,
+   "unverified": true,
+   "matchedIdf": 22.83073557009129,
+   "similarity": 0.7091032928385221,
+   "from": "enough-is-enough @ 14.8 min"
+  },
+  {
+   "book": "Romans",
+   "chapter": 12,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 1662000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 11,
+   "from": "yt-iren-prevailing-prayer @ 8.3 min"
+  },
+  {
+   "book": "James",
+   "chapter": 1,
+   "kind": "citation",
+   "situation": "full",
+   "startMs": 1723000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verse": 8,
+   "from": "yt-rogers-worry-matthew6 @ 4.5 min"
+  },
+  {
+   "book": "James",
+   "chapter": 1,
+   "verse": 8,
+   "kind": "citation",
+   "startMs": 1743000,
+   "from": "added 21 Dec: said in the clip, missing from the sermon key"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 9,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 1784000,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 6,
+   "verseEnd": 8,
+   "from": "yt-furtick-you-get-to-choose @ 1.5 min"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 9,
+   "kind": "citation",
+   "situation": "range",
+   "startMs": 1799860,
+   "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check",
+   "verseStart": 6,
+   "verseEnd": 8,
+   "from": "yt-furtick-you-get-to-choose @ 1.8 min"
+  },
+  {
+   "book": "Micah",
+   "chapter": 4,
+   "verse": 2,
+   "kind": "paraphrase",
+   "startMs": 1845000,
+   "addedBy": "read against the transcript (2026-10-16): \"come let us go up to the mountain of the house of the lord\"; Isaiah 2:3 shares the wording",
+   "from": "shiloh2025-impartation @ 22.8 min"
+  },
+  {
+   "book": "Acts",
+   "chapter": 10,
+   "verse": 34,
+   "kind": "paraphrase",
+   "startMs": 1906000,
+   "addedBy": "read against the transcript (2026-10-16): \"no respecter of persons\"; Romans 2:11 has the phrase too",
+   "from": "enough-is-enough @ 7.6 min"
+  }
+ ],
+ "note": "Built from the sermons' own answer keys; audio in engine-test/audio/mix/scripture-mix.wav. Clips start mid-sentence."
+}

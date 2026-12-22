@@ -324,6 +324,7 @@ function buildMediaCard(item, { isRecent } = {}) {
   label.className = 'media-card-label';
   label.textContent = mediaLabel(item);
   card.appendChild(label);
+  window.KairoBackgroundDownloads?.decorate(card, item);
   card.title = `Send "${mediaLabel(item)}" to the media layer`;
   card.addEventListener('click', () => sendMediaItem(item));
   card.addEventListener('contextmenu', (e) => {
@@ -344,6 +345,7 @@ async function renderMediaGrid() {
   // First run: no smart folder linked and nothing in the bin. Lead with a create-a-folder prompt: a smart
   // folder (synced with a real directory) is the intended way to keep media. Uploaded files are always shown.
   const items = await fetchActiveMediaItems();
+  window.KairoBackgroundDownloads?.showAllIn(document.querySelector('#media-library-view .svc-header-right'), activeMediaFolderId === 'kairo', document.getElementById('media-add-folder-btn'));
   if (!mediaFolders.length && activeMediaFolderId === null && !items.length) {
     grid.innerHTML = '';
     const cta = document.createElement('div');
@@ -425,7 +427,7 @@ fetchServerSettings().then((saved) => {
   if (mediaFitPrefs.size && Object.keys(fits || {}).length !== mediaFitPrefs.size) patch.mediaFits = Object.fromEntries(mediaFitPrefs);
   if (mediaLoopOff.size && (loops || []).length !== mediaLoopOff.size) patch.mediaLoopOff = [...mediaLoopOff];
   if (Object.keys(patch).length) saveSettingsPatch(patch);
-}).catch(() => {});
+}).catch(kairoLogFailure('media-prefs-load'));
 
 // The Fit Mode menu of a file. Repeat (the whole of it on each screen of a canvas) is offered while there is a canvas.
 function mediaFitMenu(item) {
@@ -440,7 +442,10 @@ async function prepareMedia(item, fit) {
   const resolvedFit = fit || mediaFitPrefs.get(item.url) || 'contain';
   if (fit) setMediaFit(item.url, fit);
   let src = item.url;
-  if (item.kind === 'video') {
+  if (item.kind === 'video' && window.KairoBackgroundDownloads?.missing(item.url)) {
+    // One of Kairo's backgrounds not downloaded yet: it goes out at once, its still shows, and it comes down.
+    window.KairoBackgroundDownloads.want(item.url);
+  } else if (item.kind === 'video') {
     const badge = document.querySelector(`.media-card[data-url="${CSS.escape(item.url)}"] .media-card-badge`);
     const was = badge?.textContent;
     const out = await playableVideoUrl(item.url, { onProgress: p => { if (badge) badge.textContent = `Preparing ${p}%`; } });

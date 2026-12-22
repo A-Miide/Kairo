@@ -308,7 +308,7 @@
     const dialog = window.__TAURI__ && window.__TAURI__.dialog;
     pick.disabled = !(dialog && dialog.open);
     pick.addEventListener('click', async () => {
-      try { const f = await dialog.open({ directory: true, multiple: false, title: 'Where recordings go' }); if (typeof f === 'string' && f) setRec({ folder: f }); } catch {}
+      try { const f = await dialog.open({ directory: true, multiple: false, title: 'Where recordings go' }); if (typeof f === 'string' && f) setRec({ folder: f }); } catch (e) { kairoLogFailure('recording-folder-pick')(e); }
     });
     folderCtl.append(folderName, pick);
     if (r.folder) { const reset = el('button', 'modal-btn secondary', 'Use Movies'); reset.type = 'button'; reset.addEventListener('click', () => setRec({ folder: null })); folderCtl.appendChild(reset); }

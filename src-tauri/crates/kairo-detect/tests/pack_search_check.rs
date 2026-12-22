@@ -13,5 +13,5 @@ fn typed_lyrics_find_their_songs() {
         let hits = pack.search(q, 5);
         println!("{q:45} -> {}", hits.iter().map(|m| format!("{} / {} ({:.2})", m.title, m.author, m.score)).collect::<Vec<_>>().join("; "));
     }
-    println!("holds {:?}", pack.holds(&[("lrclib:1", "nope"), ("other-recording", "Oluwatosin")]));
+    println!("holds {:?}", pack.holds(&[("lrclib:1", "nope", ""), ("other-recording", "Oluwatosin", "TKeyz"), ("lrclib:14621088", "Arise", "Mavins")]));
 }

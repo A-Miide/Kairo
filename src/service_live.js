@@ -161,7 +161,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
     stopFollower(); // this item has nothing for either follower to track
   }
   renderFollowHud(follower ? follower.snapshot() : null);
-  renderStack();
+  moveLiveMarks();
   const full = document.getElementById('svc-fullscreen');
   // A move never redraws the page under someone typing in it.
   // Nor a click into the words of the slide being sent: the redraw would take the caret away.
@@ -221,7 +221,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
     // (The problem strip already says the send didn't work.)
     if (liveSlideKey === `${item.id}:${index}`) {
       liveSlideKey = wasLive;
-      renderStack();
+      moveLiveMarks();
       if (activeItemId === item.id && !document.getElementById('svc-fullscreen')?.classList.contains('hidden')) renderFlowView(item);
     }
     return false;
@@ -294,7 +294,7 @@ function clearLive({ keepFollower = false } = {}) {
   if (keepFollower && follower) renderFollowHud(follower.snapshot());
   else if (follower) stopFollower(); // already calls renderFollowHud(null) internally
   else renderFollowHud(null);
-  renderStack();
+  moveLiveMarks();
   renderSidebar();
 }
 

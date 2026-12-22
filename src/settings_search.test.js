@@ -7,7 +7,7 @@ const { rank } = require('./settings_search.js');
 const E = (page, pageName, name, hint = '', section = '') => ({ page, pageName, name, hint, section });
 const entries = [
   E('audio', 'Audio', 'Input device', 'Which microphone or sound card Kairo listens to.', 'Listening'),
-  E('audio', 'Audio', 'Speech engine', 'Offline model or Deepgram for turning speech into text.', 'Recognition'),
+  E('audio', 'Audio', 'Speech model', 'The model that turns speech into text on this computer.', 'Recognition'),
   E('outputs', 'Outputs', 'Display', 'Which screen shows the verse, such as the projector or a second monitor.', 'Screens'),
   E('outputs', 'Outputs', 'Text size', 'How large the words are on the output.', 'Look'),
   E('language', 'Language', 'Preaching language', 'The language the preacher speaks.', ''),

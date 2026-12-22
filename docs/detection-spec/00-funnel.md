@@ -1,7 +1,7 @@
 # 00 — The funnel (`handleTranscriptSegment`)
 
 Source: `server/server.js` `handleTranscriptSegment` (~lines 3700–4056).
-Every speech engine (Deepgram, sherpa-onnx offline, browser speech, eval
+Every speech engine (sherpa-onnx, Core ML, eval
 replays) calls this with `(transcript, isFinal, confidence, speechFinal,
 words?, continuesLive?)`.
 
@@ -21,7 +21,7 @@ words?, continuesLive?)`.
 
 Interims are growing prefixes of the current utterance. sherpa-onnx's
 interims are append-only (verified: 13 consecutive partials never revised a
-word); Deepgram's mostly so. A future batch-style engine must declare its own
+word). A future batch-style engine must declare its own
 stability flag rather than inherit "offline == stable".
 
 In order:

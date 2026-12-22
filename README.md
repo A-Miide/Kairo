@@ -17,7 +17,7 @@ Downloads: [the landing page](https://a-miide.github.io/Kairo/) or [Releases](ht
 | Desktop shell | [Tauri v2](https://tauri.app) (Rust), macOS 12+, Windows, Linux (glibc 2.38+) |
 | Frontend | Vanilla JS + HTML/CSS (`src/`) |
 | Engine | Rust, inside the app (`src-tauri/crates/kairo-server`, `kairo-detect`, `kairo-bible`) |
-| Speech-to-text | Deepgram (cloud) or sherpa-onnx (offline, downloaded on first use) |
+| Speech-to-text | On this computer: sherpa-onnx, or Core ML on Apple Silicon (downloaded on first use) |
 | Meaning search | bge-small embedder + MiniLM reranker, ONNX (`kairo-semantic`) |
 | Video | A bundled LGPL FFmpeg (`scripts/build-ffmpeg-*.sh`, see `docs/THIRD_PARTY.md`) |
 

@@ -28,7 +28,7 @@
     hint.className = 'setting-hint';
     hint.textContent = 'Switches straight away, even while listening.';
     sel.addEventListener('change', async () => {
-      try { await fetch(`${SERVER}/api/lab/model`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: sel.value }) }); } catch {}
+      try { await fetch(`${SERVER}/api/lab/model`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: sel.value }) }); } catch (e) { kairoLogFailure('lab-model-choose')(e); }
     });
     wrap.append(label, sel, hint);
     host.prepend(wrap);

@@ -71,6 +71,7 @@
       } catch { out.push({ src: (f.getAttribute('src') || '').slice(0, 60), unreadable: true }); }
     }
     let director = null;
+    // Diagnostics only: a Director that is not running has no state to add.
     try { director = window.KairoVideoDirector && window.KairoVideoDirector.state && window.KairoVideoDirector.state(); } catch {}
     return { frames: out, director };
   }

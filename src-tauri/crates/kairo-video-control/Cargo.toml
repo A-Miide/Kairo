@@ -1,0 +1,15 @@
+[package]
+name = "kairo-video-control"
+description = "Kairo's control of a video switcher and PTZ cameras: the network protocols, the state they report, and the rules that keep a camera from being left moving"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+tokio = { version = "1.53.2", features = ["net", "rt", "sync", "time", "macros", "io-util"] }
+# TCP keepalive, which notices a camera that lost power and never closed its connection.
+socket2 = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1.53.2", features = ["rt-multi-thread"] }

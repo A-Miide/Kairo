@@ -76,3 +76,18 @@ test('the service table: every screen, then the exceptions', () => {
   assert.equal(T.shown(clean(Object.assign({}, c, { screens: { s: { leave: true } } })), side).media, undefined);
   assert.equal(T.cell(T.setCell(c, T.EVERY, { media: undefined }), T.EVERY).media, undefined);
 });
+
+test('several screens are set together: each becomes its own, the rest keep following', () => {
+  const ML = require('./mood_logic.js');
+  const screens = ['a', 'b', 'c'].map((id) => ({ id, name: id }));
+  const mood = clean(T.setCell(clean({ every: { layers: { slide: false } } }), T.EVERY, { media: A }));
+  const set = clean(Object.assign({}, mood, ML.withParts(mood, screens.slice(0, 2), { media: B }, {})));
+  assert.deepEqual(screens.map((sc) => ML.partOf(set, sc, {})), ['own', 'own', 'every']);
+  assert.deepEqual(screens.slice(0, 2).map((sc) => ML.pictureOf(set, sc).src), [B.src, B.src]);
+  assert.equal(set.screens.a.layers.slide, false, 'starting from what all screens show');
+  const words = clean(Object.assign({}, set, ML.withParts(set, screens, { layers: { slide: true } }, {})));
+  assert.deepEqual(screens.map((sc) => words.screens[sc.id].layers.slide), [true, true, true]);
+  assert.equal(ML.pictureOf(words, screens[0]).src, B.src, 'what was not set is kept');
+  const back = clean(Object.assign({}, words, ML.setParts(words, screens, 'every', {})));
+  assert.deepEqual(screens.map((sc) => ML.partOf(back, sc, {})), ['every', 'every', 'every']);
+});

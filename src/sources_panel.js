@@ -224,36 +224,21 @@ function buildAddFlow(part) {
     }
 
     if (part === 'offer') return;
-    // + Add input: a name now, a device any time later.
-    const row = vEl('div', 'vsrc-add-row');
-    const name = vEl('input', 'setting-input'); name.type = 'text'; name.maxLength = 60;
-    name.placeholder = 'Name, for example Pulpit camera';
-    name.setAttribute('aria-label', 'Name for the new input');
-    const add = () => {
-      const r = VSRC.addSource(videoSourceList(), null, { name: name.value });
-      videoState.selectedId = r.added.id;
-      name.value = '';
-      saveVideoSources(r.list);
-    };
-    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    row.append(name, vBtn('+ Add input', 'Add an input with this name. Choose its device now or later.', add, 'modal-btn primary'));
-    wrap.appendChild(row);
-
     // Detected devices, each with its own Add.
     const head = vEl('div', 'vsrc-det-head');
     head.appendChild(vEl('span', 'vd-label', 'Detected devices'));
     head.appendChild(vBtn('Detect devices', 'Look for cameras and capture cards, and ask for camera access if needed', async () => {
       await refreshVideoDevices(true);
       renderVideoSources();
-    }, 'vd-mini'));
+    }, 'vd-mini' + (videoState.devices.length ? '' : ' vd-mini-primary')));
     const addAllBtn = vBtn('Add all', 'Add an input for every detected device not used yet', () => saveVideoSources(VSRC.addAll(videoSourceList(), videoState.devices)), 'vd-mini');
     addAllBtn.disabled = !free.length;
     head.appendChild(addAllBtn);
     wrap.appendChild(head);
     if (videoState.error) wrap.appendChild(vEl('p', 'setting-hint vsrc-error', videoState.error));
-    else if (videoState.blind) wrap.appendChild(vEl('p', 'setting-hint', 'Choose Detect devices and allow camera access to see device names.'));
+    else if (videoState.blind) wrap.appendChild(vEl('p', 'setting-hint', 'Click Detect devices and allow camera access.'));
     const det = vEl('div', 'vsrc-det');
-    if (!videoState.devices.length) det.appendChild(vEl('p', 'setting-hint', 'No cameras found. Connect one and choose Detect devices.'));
+    if (!videoState.devices.length && !videoState.error && !videoState.blind) det.appendChild(vEl('p', 'setting-hint', 'No cameras found. Connect one, then click Detect devices.'));
     videoState.devices.forEach((d, i) => {
       const used = list.find(x => VSRC.resolveDevice(x, [d]) === d.deviceId);
       const r = vEl('div', 'vsrc-det-row' + (used ? ' is-added' : ''));
@@ -267,6 +252,22 @@ function buildAddFlow(part) {
       det.appendChild(r);
     });
     wrap.appendChild(det);
+
+    // No device yet: a name now, a device any time later.
+    wrap.appendChild(vEl('span', 'vd-label', 'No camera connected yet?'));
+    const row = vEl('div', 'vsrc-add-row');
+    const name = vEl('input', 'setting-input'); name.type = 'text'; name.maxLength = 60;
+    name.placeholder = 'Name it, e.g. Pulpit camera';
+    name.setAttribute('aria-label', 'Name for the new input');
+    const add = () => {
+      const r = VSRC.addSource(videoSourceList(), null, { name: name.value });
+      videoState.selectedId = r.added.id;
+      name.value = '';
+      saveVideoSources(r.list);
+    };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    row.append(name, vBtn('+ Add input', 'Add an input with this name. Choose its device now or later.', add, 'modal-btn secondary'));
+    wrap.appendChild(row);
   }
   videoState.addFlows.add(flow);
   render();
@@ -275,7 +276,7 @@ function buildAddFlow(part) {
 
 // Every open floating panel, so leaving Director mode can close them all.
 const videoPanelClosers = new Set();
-window.KairoVideoPanels = { closeAll() { [...videoPanelClosers].forEach(c => { try { c(); } catch {} }); } };
+window.KairoVideoPanels = { closeAll() { [...videoPanelClosers].forEach(c => { try { c(); } catch (e) { kairoLogFailure('video-panel-close')(e); } }); } };
 
 // A small floating panel for the Director screen (and the device picker).
 function openVideoPanel(anchor, title, build) {
@@ -309,8 +310,9 @@ function openVideoPanel(anchor, title, build) {
   document.addEventListener('mousedown', outside, true);
   document.addEventListener('keydown', esc, true);
   videoPanelClosers.add(close);
-  // Keyboard users land inside the panel: the first field, else the first button after Close.
-  const first = panel.querySelector('input, select') || panel.querySelectorAll('button')[1] || panel.querySelector('button');
+  // Keyboard users land inside the panel: the first control after Close.
+  const controls = panel.querySelectorAll('button:not(:disabled), input, select');
+  const first = controls[1] || controls[0];
   if (first) try { first.focus({ preventScroll: true }); } catch {}
   return close;
 }
@@ -350,7 +352,8 @@ function openDevicePicker(sourceId, anchor) {
 // 2026-10-17). The Video Sources page's own rendering, into the overlay's container: add, rename,
 // device, resolution, frame rate, on/off, order, remove, the live look, and which input is live
 // on each output. Closing puts the page's container back and lets go of the previews.
-function openCameraManager(anchor) {
+// `prefs` (optional): the caller's own switches, shown above the list.
+function openCameraManager(anchor, prefs) {
   document.querySelectorAll('.vd-cam-modal').forEach(m => m.remove());
   const back = vEl('div', 'vd-cam-modal');
   const card = vEl('div', 'vd-cam-card');
@@ -371,7 +374,9 @@ function openCameraManager(anchor) {
   const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const done = vBtn('Done', 'Close', close, 'vd-mini vd-mini-primary');
   head.appendChild(done);
-  card.append(head, body);
+  card.append(head);
+  if (prefs) card.append(prefs);
+  card.append(body);
   back.appendChild(card);
   back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
   document.body.appendChild(back);

@@ -402,7 +402,9 @@ impl Engine {
     /// the sentence (owner, 12 Dec 2026: "suggest as the words come in, send when it confirms as
     /// more words arrive"; under 3 s at most).
     pub(crate) fn maybe_search_meaning(&mut self, finished: bool, now: u64) {
-        if !self.cfg.meaning {
+        // A song is going on: lyrics are full of Bible wording, and an engine that hears singing well offered a verse for nearly
+        // every line (Ultra in Lab, 20 Dec 2026: 452 searches in 18 min). Verses named in a song still go through the citation path.
+        if !self.cfg.meaning || self.song_ongoing(now) {
             return;
         }
         if self.meaning.asked.len() >= MAX_IN_FLIGHT && !finished {

@@ -24,7 +24,7 @@
     ['screen display projector monitor second hdmi tv wall output window fullscreen'],
     ['stream streaming obs live broadcast youtube facebook vmix'],
     ['language languages english yoruba igbo hausa swahili french spanish portuguese translate multilingual'],
-    ['model models download offline engine speech recognition transcription transcribe whisper nemotron deepgram'],
+    ['model models download offline engine speech recognition transcription transcribe nemotron'],
     ['bible translation version kjv niv esv nkjv nlt verse scripture passage'],
     ['song songs lyrics hymn worship library playlist'],
     ['guide track tracks multitrack stems click cue count band section chorus verse bridge'],

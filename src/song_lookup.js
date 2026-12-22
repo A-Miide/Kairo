@@ -114,9 +114,10 @@
   // (owner, 29 Nov 2026: "no point if I have to go on Google for the title").
   async function searchTitle(fetchJson, query, max) {
     const n = max || 6;
-    const worship = (r) => worshipWords(r.plainLyrics) >= DEFAULTS.minWorshipWords;
-    // More than wanted, as the pack may leave some out.
-    const found = (await inPack(candidates(await fetchJson(lrclibUrl(query)), n * 3, worship))).slice(0, n);
+    // Each artist's own version of a title is a song to choose from ("Omemma" is sung by five). The pack says which are worship by
+    // who sings them, so a song with few English worship words is found too; with no pack, the words say it.
+    const worshipOf = (results, keep) => inPack(candidates(results, 40, keep, { versions: true }), (c) => worshipWords(c.lyrics) >= DEFAULTS.minWorshipWords);
+    const found = (await worshipOf(await fetchJson(lrclibUrl(query)))).slice(0, n);
     const typed = String(query).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length >= 2);
     if (found.length || typed.length < 2) return found;
     const rare = [...new Set(typed.filter((w) => !COMMON.has(w)))].sort((x, y) => y.length - x.length).slice(0, 3);
@@ -129,7 +130,7 @@
     for (const w of rare) {
       let res;
       try { res = await fetchJson(lrclibUrl(w)); } catch { continue; }
-      for (const c of await inPack(candidates(res, 20, (r) => worship(r) && holdsAll(r)))) {
+      for (const c of await worshipOf(res, holdsAll)) {
         if (seen.has(c.id)) continue;
         seen.add(c.id);
         out.push(c);
@@ -148,21 +149,21 @@
 
   function lrclibUrl(q) { return `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`; }
 
-  // The usable results of a search: vocal tracks with plain lyrics, one per title and artist.
-  function candidates(results, max, keep) {
+  // The usable results of a search: vocal tracks with plain lyrics, one per title (`versions`: one per title and artist).
+  function candidates(results, max, keep, { versions = false } = {}) {
     const seen = new Set();
     const out = [];
     for (const r of Array.isArray(results) ? results : []) {
       if (!r || r.instrumental || !r.plainLyrics || !r.trackName) continue;
       if (SI.looksLikeService(r.trackName, r.plainLyrics, `${r.artistName || ''} ${r.albumName || ''}`)) continue;   // a medley or a whole service is no one song
       if (keep && !keep(r)) continue;                       // before the one-per-song choice, so a secular copy can't take a worship song's place
-      // One per title and artist, and one per set of words: the same lyrics filed under three artists is one song.
-      // One result per song: the first of the database's order (the best known version), whatever artist or label it is filed under.
-      const key = `t:${SI.normTitle(r.trackName)}`;
-      const words = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
-      if (seen.has(key) || seen.has(`w:${words}`)) continue;
+      // One per title and one per set of words: the first of the database's order (the best known version), whatever artist or
+      // label it is filed under. The same lyrics filed under three artists is one song.
+      const key = `t:${SI.normTitle(r.trackName)}${versions ? `|${words(r.artistName).join(' ')}` : ''}`;
+      const text = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
+      if (seen.has(key) || seen.has(`w:${text}`)) continue;
       seen.add(key);
-      seen.add(`w:${words}`);
+      seen.add(`w:${text}`);
       const o = SI.orientTitle(r.trackName, String(r.artistName || '').trim(), r.plainLyrics);
       out.push({ id: `lrclib:${r.id}`, title: SI.cleanTitle(o.title, o.artist), author: String(o.artist || '').trim(), lyrics: String(r.plainLyrics) });
       if (out.length >= max) break;
@@ -171,16 +172,16 @@
   }
 
   // The worship pack as the last word on what is worship: a song found online is offered only when the pack holds it, once
-  // the app has wired `setPackCheck` ([{id, title}] -> the Set of ids the pack holds by id or title, or null with no pack). The pack is built from the
+  // the app has wired `setPackCheck` ([{id, title, author}] -> the Set of ids that are worship by the pack, or null with no pack). The pack is built from the
   // whole lyrics database with each artist judged by their catalogue, so a secular artist's song that names God a few times,
   // which passes the worship-word count, is left out (owner, 30 Nov 2026: a secular song came up online). No pack: as before.
   let packCheck = null;
   function setPackCheck(fn) { packCheck = typeof fn === 'function' ? fn : null; }
-  async function inPack(list) {
-    if (!packCheck || !list.length) return list;
+  // The songs of the list that are worship by the pack; with no pack to ask, those `otherwise` keeps.
+  async function inPack(list, otherwise = () => true) {
     let held = null;
-    try { held = await packCheck(list.map((c) => ({ id: c.id, title: c.title }))); } catch { held = null; }
-    return held ? list.filter((c) => held.has(c.id)) : list;
+    if (packCheck && list.length) try { held = await packCheck(list.map((c) => ({ id: c.id, title: c.title, author: c.author }))); } catch { /* as with no pack */ }
+    return list.filter(held ? (c) => held.has(c.id) : otherwise);
   }
 
   // Do the heard finals match this lyric? (The library's matcher over just this song, asking for several different lines.)

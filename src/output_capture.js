@@ -21,6 +21,7 @@
   const sizes = new Map();
   const serial = (id, job) => {
     const next = (queue.get(id) || Promise.resolve()).then(job, job);
+    // The caller gets this job's own failure from `next`; the queue only has to keep going.
     queue.set(id, next.catch(() => {}));
     return next;
   };

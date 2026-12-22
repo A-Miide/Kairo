@@ -235,14 +235,14 @@ function useBackground(layer, bg) {
 // "if the user has media bin toggled on" (2026-09-30) reads it as consent to
 // browse that media from Theme Studio too, not just as a live-service shortcut.
 // Cached briefly so switching fields/undo-redo doesn't refetch on every
-// render; fetchAllMediaItems' own comment already notes the round trips are
+// render; fetchAllMediaItemsForBin' own comment already notes the round trips are
 // cheap, this just keeps them off the common case entirely.
 let tsMediaBinCache = null, tsMediaBinCacheAt = 0;
 const TS_MEDIA_BIN_CACHE_MS = 15000;
 async function fetchMediaBinImages() {
   const now = Date.now();
   if (tsMediaBinCache && now - tsMediaBinCacheAt < TS_MEDIA_BIN_CACHE_MS) return tsMediaBinCache;
-  const items = (await fetchAllMediaItems()).filter(it => it.kind === 'image');
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
   tsMediaBinCache = items; tsMediaBinCacheAt = now;
   return items;
 }
@@ -507,7 +507,7 @@ function renderImageCycleProps(panel, layer) {
   renderPhotoLookProps(panel, layer);
 }
 
-// Reuses fetchAllMediaItems (Theme Studio's own Media Library browser) but
+// Reuses fetchAllMediaItemsForBin (Theme Studio's own Media Library browser) but
 // appends into layer.sources instead of setting a single image layer's src
 // — a separate small overlay rather than generalizing openMediaLibraryPicker,
 // since "pick one, replace src, close" and "pick any number, keep the
@@ -538,7 +538,7 @@ async function openCycleImagePicker(layer) {
   document.body.appendChild(overlay);
   cycleImagePickerEl = overlay;
 
-  const items = (await fetchAllMediaItems()).filter(it => it.kind === 'image');
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
   grid.innerHTML = '';
   if (!items.length) {
     grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';

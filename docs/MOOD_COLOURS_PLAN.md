@@ -10,8 +10,10 @@ screen). Moods have no text and no overlays.
 
 One window (`mood_window.js`, rules in `mood_logic.js`), opened by Room → Screens → **Moods** or a part's **Mood** cell in the order of service editor:
 
-- **Left:** the order of service, one row per part with its mood's colours and name; under it **Not in the service**, the moods no
-  part uses (a macro, a MIDI note or the hand can still start them), and **+ New mood**.
+- **Left:** **Moods**, the ones no part uses, with **New mood** (the hand, a macro or a MIDI note puts them up, with or without an
+  order of service); under it the order of service, one row per part with its mood's colours and name.
+- **Several screens at once:** tick the screens in the room, as many as wanted (a click anywhere on one ticks it); the controls then set them all (`withParts`,
+  `setParts` in `mood_logic.js`), and the rest keep what all screens have.
 - **Middle:** the picked part's mood (its own, or "Same as Worship": moods are named and shared; "Give it its own copy" splits
   them), the background (all screens, and per screen: same, its own, or keeps what it has), colours, lights, sound.
 - **Right:** each screen as it will look with that background and the light colours. When the theme's words would be hard to read
@@ -83,14 +85,33 @@ exceptions; a screen a look does not name gets the default; stage screens are a 
 
 ## Backgrounds that come with Kairo
 
-`backgrounds/` holds looping 1080p videos, bundled beside `src` (tauri.conf.json). They are drawn in grey, light and dark only, so
-the three colours land exactly where they should. `GET /api/media/built-in` lists them; their files are served as the read-only
-folder `kairo` (`/api/media/folders/kairo/file/…`), so lighter copies, posters and the app's own player work as for any other video.
-The folder can't be renamed in, uploaded to or unlinked, and is not listed with the operator's folders.
+The 26 looping 4K videos are optional downloads, not part of the app. The app carries a still picture of each (`backgrounds/stills/<Name>.jpg`)
+and a list with each video's size and SHA-256 (`kairo-server/data/background_catalog.json`). A video is fetched once, the first time it is
+wanted, from the GitHub release `backgrounds-v1`, and kept in `backgrounds/` in the app data folder; that folder is looked in first, then
+the one beside `src` (a development checkout still has the files there). They are drawn in grey, light and dark only, so the three colours
+land exactly where they should. `GET /api/media/built-in` lists them with `here`, `bytes` and `still`; their files are served as the
+read-only folder `kairo` (`/api/media/folders/kairo/file/…`), the address saved slides, themes, moods and screens already hold, so lighter
+copies, posters and the app's own player work as for any other video. The folder can't be renamed in, uploaded to or unlinked, and is not
+listed with the operator's folders.
 
-`WEARS` in `mood_colors.js` gives each its starting colours; a test fails if a file has none. Picked for a mood with no colours, it
-gives the mood its own, and the lights follow. A mood that has colours keeps them. To add one: put the file in `backgrounds/` and
-its name in `WEARS`.
+How a download works (`kairo-server/src/backgrounds.rs`):
+- Asking for one that isn't here (its file, its poster, `/api/media/prepare`) starts the download at once and answers with its still
+  (`?poster=` and `?w=` get the still; the video itself is `202`; `prepare` says `downloading`). Downloads run one at a time, each into a
+  `.part` file that is checked against the SHA-256 and renamed, so a half-fetched file is never served; an interrupted one resumes.
+- `GET /api/backgrounds` (list, progress), `POST /api/backgrounds/{name}/download`, `POST /api/backgrounds/download-all`,
+  `GET /api/backgrounds/stills/<Name>.jpg`. Only names in the list are accepted. The hub sends `backgrounds-changed` as one comes down.
+- Never blank: the screens, previews and moods show the still (in the mood's colours) and swap to the video when it is here
+  (`video_copies.js` `mayWait`, display.html `playSized`). Tiles of ones not here have a download mark and show the percent
+  (`background_downloads.js`); **Download all** shows in the Kairo backgrounds folder while any are missing.
+- After an update from 4.9.2 the videos are gone: twenty seconds after start, any that saved data (settings, playlists, segments…) already
+  uses are fetched quietly, again later with no internet (up to 30 minutes apart) and at the next launch.
+- To try it without the release: serve a folder of the videos from 127.0.0.1 (`python3 -m http.server 8099 --bind 127.0.0.1`) and start
+  Kairo with `KAIRO_BACKGROUNDS_URL=http://127.0.0.1:8099` (only local addresses are accepted).
+
+`WEARS` in `mood_colors.js` gives each its starting colours; a test fails if a video has none, or no still. Picked for a mood with no
+colours, it gives the mood its own, and the lights follow. A mood that has colours keeps them. To add one: put the file in a folder, run
+`node scripts/make-background-stills.js <folder>` (stills and the list), add its name to `WEARS`, and upload the file to the release
+`backgrounds-v1` (`scripts/check-downloads.sh` checks every file in the list is there).
 
 They have a folder of their own, **Kairo backgrounds**, in the Media tab, the Media Bin and the background picker, kept out of
 All media and closed to uploads and renaming. Cards show them in their colours. Sent from the Media tab or Media Bin, they carry

@@ -7097,5 +7097,42 @@
    "verseEnd": 14
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "1 Corinthians",
+   "chapter": 10,
+   "verse": 11,
+   "startMs": 498000,
+   "words": "an example unto us whom the end of the world has come"
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "verse": 11,
+   "startMs": 2328000,
+   "words": "the Spirit that raised Jesus Christ from the dead shall quicken my mortal body"
+  },
+  {
+   "book": "3 John",
+   "chapter": 1,
+   "verse": 2,
+   "startMs": 2934000,
+   "words": "I wish above all things that I may prosper and be in health"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 2,
+   "verse": 18,
+   "startMs": 3072000,
+   "words": "It's not good for this guy to be alone. I will make him a help meet"
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "verse": 14,
+   "startMs": 3408000,
+   "words": "Bible says for as many are led by the Spirit of God"
+  }
+ ]
 }

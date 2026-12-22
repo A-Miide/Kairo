@@ -31,8 +31,6 @@ function renderVerseBar() {
   const counted = !!rangeOn && !slide && (!screenVerseRef || rangeRefs.has(screenVerseRef));
   if (rangeNavLabel) rangeNavLabel.textContent = idle ? 'No verse or slide' : counted ? `Verse  ${rangeOn.current} / ${rangeOn.total}` : slide ? (screenSlide.label || 'Slide') : screenVerseRef.replace(/(\d)-(\d)/, '$1\u2013$2');
   if (rangeNavRef) rangeNavRef.textContent = counted ? (rangeOn.next ? `→ ${rangeOn.next.reference}` : 'Last verse') : '';
-  const end = document.getElementById('range-clear-btn');
-  if (end) end.style.display = rangeOn ? '' : 'none';
   document.getElementById('verse-prev-btn')?.setAttribute('title', slide ? 'Previous slide' : 'Previous verse');
   document.getElementById('range-next-btn')?.setAttribute('title', slide ? 'Next slide' : 'Next verse');
 }
@@ -90,11 +88,12 @@ document.addEventListener('keydown', (e) => {
 });
 document.getElementById('range-next-btn')?.addEventListener('click', () => { if (nextGate()) stepVerse(1); });
 document.getElementById('verse-prev-btn')?.addEventListener('click', () => { if (prevGate()) stepVerse(-1); });
-document.getElementById('range-clear-btn')?.addEventListener('click', async () => {
+// End Range, in the menu, a shortcut, a macro or a remote: no button for it under the monitor (owner, 21 Dec 2026).
+async function endRange() {
   try {
     await fetch(`${SERVER}/api/range/clear`, { method: 'POST' });
   } catch (err) { toast('Cannot reach server — is it running?', 'error'); }
-});
+}
 
 // After a reconnect the server re-sends the range only if one is still running (hub.rs catch_up):
 // forget the old one now, and finish its cards if nothing came back.

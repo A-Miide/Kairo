@@ -123,6 +123,29 @@ pub fn decode_b64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s).ok()
 }
 
+/// The last `max` bytes of `s` at most, never cutting a letter in half.
+pub fn tail(s: &str, max: usize) -> &str {
+    let mut at = s.len().saturating_sub(max);
+    while !s.is_char_boundary(at) {
+        at += 1;
+    }
+    &s[at..]
+}
+
+/// The lines a program prints, to its end. Bytes that aren't UTF-8 (a camera or file name on
+/// Windows) are replaced: `BufRead::lines` gives an error there, and reading stopped.
+pub fn printed_lines(out: impl std::io::Read) -> impl Iterator<Item = String> {
+    use std::io::BufRead as _;
+    std::io::BufReader::new(out).split(b'\n').map_while(Result::ok).map(|l| String::from_utf8_lossy(&l).trim_end_matches('\r').to_string())
+}
+
+/// Starts a program nobody waits for, and collects it when it ends (macOS and Linux keep an ended one listed until then).
+pub fn start_and_forget(cmd: &mut std::process::Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Runs file or CPU work on the blocking pool so it never stalls the async runtime. A panic
 /// in `f` comes back as an error, not a crash of the request task.
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -150,7 +173,9 @@ pub fn reveal_command(path: &Path) -> crate::proc::Command {
         if folder {
             c.arg(path);
         } else {
-            c.arg(format!("/select,{}", path.display()));
+            // Explorer only reads `/select,"<path>"` as written, not the whole argument quoted the way .arg() would.
+            use std::os::windows::process::CommandExt;
+            c.raw_arg(format!("/select,\"{}\"", path.display()));
         }
         c
     }
@@ -165,8 +190,8 @@ pub fn reveal_command(path: &Path) -> crate::proc::Command {
 /// Shows `path` in the file manager ([`reveal_command`]): `{ ok: true }`, or `500 open_failed`
 /// naming `what` ("file", "folder") when the file manager couldn't be started.
 pub fn reveal(path: &Path, what: &str) -> Response {
-    match reveal_command(path).spawn() {
-        Ok(_) => Json(json!({ "ok": true })).into_response(),
+    match start_and_forget(&mut reveal_command(path)) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, "open_failed", format!("The {what} couldn't be shown ({e})")),
     }
 }
@@ -428,6 +453,7 @@ pub(crate) mod test_util {
             overlays: crate::overlays::Overlays::open(dir),
             video: crate::video::Video::open(dir, &cfg.ui_dir),
             obs: crate::obs::Obs::new(),
+            video_control: Default::default(),
             links: crate::output_links::Links::open(dir),
             translator: Default::default(),
             meaning: RwLock::new(None),
@@ -521,6 +547,23 @@ mod tests {
         decode_b64_into(&text, &mut out).unwrap();
         assert!(out == data);
         assert!(decode_b64_into("!!", &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_tail_never_cuts_a_letter() {
+        assert_eq!(tail("abc", 10), "abc");
+        assert_eq!(tail("abc", 2), "bc");
+        // é is two bytes and 日 three: every cut gives whole letters, no longer than asked.
+        let s = "é日é日é";
+        for n in 0..=s.len() + 2 {
+            assert!(tail(s, n).len() <= n && s.ends_with(tail(s, n)));
+        }
+    }
+
+    #[test]
+    fn printed_lines_go_on_past_bytes_that_are_not_utf8() {
+        let got: Vec<String> = printed_lines(&b"one\r\nCam\xe9ra\nthree"[..]).collect();
+        assert_eq!(got, ["one", "Cam\u{fffd}ra", "three"]);
     }
 
     #[test]

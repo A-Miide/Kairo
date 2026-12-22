@@ -81,6 +81,8 @@ pub struct Transcript {
     pub finals: VecDeque<Final>,
     /// Final words heard this service — corrections are bounded by words said, not time.
     pub words_heard: u64,
+    /// Where the words since the last pause begin.
+    pub stretch_from: u64,
     /// The interim in progress.
     pub interim: String,
     /// Words of the stretch in progress the engine locked itself (Engine::on_speech): a recogniser that

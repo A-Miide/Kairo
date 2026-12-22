@@ -1024,3 +1024,47 @@ test('once no mood is up, only the screens it borrowed have their own background
   assert.deepStrictEqual(S.withPicture(st), ['named']);
   assert.deepStrictEqual(Object.keys(S.ownBack(st, ['lent', 'named', 'plain'], S.withPicture(st)).screens), ['lent']);
 });
+
+// ── Words while a Look's screen theme is on ──
+const lowerThird = { id: 'screen-lower-third', layers: [
+  { id: 'zone', type: 'videozone', visible: true, pos: { x: 0, y: 0, w: 1920, h: 1080 } },
+  { id: 'verse', type: 'text', visible: true, binding: 'verse', customText: '', pos: { x: 120, y: 790, w: 1680, h: 150 }, font: { size: 44 }, opacity: 100 },
+  { id: 'ref', type: 'text', visible: true, binding: 'reference', customText: '', pos: { x: 120, y: 958, w: 1680, h: 0 }, font: { size: 22, lineHeight: 1.2 }, opacity: 90 },
+] };
+const box = (id, y, text, more) => Object.assign({ id, type: 'text', visible: true, binding: 'custom', customText: text, pos: { x: 60, y, w: 1800, h: 130 }, font: { size: 90 }, opacity: 100 }, more);
+
+test('a screen theme says where the words go: the screen\'s own text area gives way, its style and what it hides stay', () => {
+  const words = { box: { x: 0.01, y: 0.02, w: 0.98, h: 0.31 }, align: 'left', color: '#ffcc00', hide: ['title'], areas: [{ shows: 'reference', box: { x: 0.5, y: 0.9, w: 0.5, h: 0.05 } }] };
+  assert.deepEqual(S.wordsInFrame(words, false), { color: '#ffcc00', hide: ['title'] });
+  const card = S.wordsInFrame(words, true);
+  assert.ok(card.box.y < 0.1 && card.box.h > 0.8, 'in a content zone the words have the whole card');
+  assert.equal(card.align, 'left');
+  assert.equal(S.wordsInFrame({ color: '#ffcc00' }, true).box, undefined, 'a screen with no text area keeps the slide as designed');
+  assert.equal(S.wordsInFrame(null, true), null);
+});
+
+test('a slide in a lower third: every box\'s words, in reading order, with their line breaks', () => {
+  const look = { layers: [box('from', 955, 'Ps. 118:23'), box('title', 30, 'PRAYER 1'), box('words', 119, 'Father, thank you for the\ningathering of great multitudes.')] };
+  const said = { verse: 'Father, thank you for the\ningathering of great multitudes.', reference: '', translated: '' };
+  const out = S.slideInFrame(lowerThird, look, {}, said, null, 1920, 1080);
+  assert.equal(out.verse, said.verse);
+  const at = (id) => out.look.layers.find(l => l.id === id);
+  assert.equal(at('verse-above').customText, 'PRAYER 1');
+  assert.equal(at('ref').customText, 'Ps. 118:23');
+  assert.ok(at('verse').pos.y > 790 && at('verse').pos.y + at('verse').pos.h === 940, 'the title takes its line from the words\' box');
+  // What this screen hides stays hidden, and the theme's own box is whole again.
+  const hidden = S.slideInFrame(lowerThird, look, {}, said, { box: { x: 0, y: 0, w: 1, h: 0.3 }, hide: ['title'] }, 1920, 1080);
+  assert.equal(hidden.look.layers.some(l => l.customText === 'PRAYER 1'), false);
+  assert.deepEqual(hidden.look.layers.find(l => l.id === 'verse').pos, lowerThird.layers[1].pos);
+});
+
+test('a slide in a lower third: a song, a plain slide, several long boxes and a picture', () => {
+  const song = { layers: [box('ink', 200, '', { binding: 'verse' }), box('verse', 200, '', { binding: 'verse' })] };
+  assert.equal(S.slideInFrame(lowerThird, song, { verse: { pos: { x: 0, y: 0, w: 900, h: 90 } } }, { verse: 'Holy\nforever' }, null, 1920, 1080).verse, 'Holy\nforever');
+  assert.equal(S.slideInFrame(lowerThird, null, {}, { verse: 'Words', reference: 'Title' }, null, 1920, 1080).reference, 'Title');
+  const long = (n) => `${n} `.repeat(30).trim();
+  const two = S.slideInFrame(lowerThird, { layers: [box('b', 600, long('two')), box('a', 100, long('one'))] }, {}, { verse: long('two') }, null, 1920, 1080);
+  assert.equal(two.verse, long('one') + '\n' + long('two'));
+  const flyer = S.slideInFrame(lowerThird, { layers: [{ id: 'p', type: 'image', visible: true, src: '/a.png', pos: { x: 0, y: 0, w: 1920, h: 1080 } }] }, {}, { verse: '' }, null, 1920, 1080);
+  assert.equal(flyer.verse + flyer.reference, '');
+});

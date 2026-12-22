@@ -1,5 +1,5 @@
 //! Offline transcription: NVIDIA Nemotron Speech Streaming through
-//! sherpa-onnx, on this machine, into the same detection funnel as Deepgram.
+//! sherpa-onnx, on this machine, into the detection funnel (detect.rs).
 //!
 //! Words are locked in a few at a time while the sentence runs on (the
 //! newest few stay live, so a recogniser still revising them can), and the
@@ -113,6 +113,10 @@ const REQUIRED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.i
 static NUMBER_WORD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"(?i)^(\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|first|second|third|fourth|fifth)$").unwrap()
 });
+/// Whether a word is a number word or digits, whose sound may still be growing (lab_ultra.rs).
+pub(crate) fn is_number_word(w: &str) -> bool {
+    NUMBER_WORD.is_match(w)
+}
 static LANGUAGE_TAG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s*<[a-z]{2,3}(?:-[A-Za-z]{2,4})?>").unwrap());
 
 /// The model for a spoken language: English, or the multilingual one with the language pinned.
@@ -187,52 +191,6 @@ pub fn coreml_worker(app: &Shared) -> Option<std::path::PathBuf> {
     find_program(app, "kairo-coreml-speech", "KAIRO_COREML_SPEECH")
 }
 
-/// Whisper's program, found the same way: the Neural Engine one (scripts/build-whisper-speech.sh) or the graphics card one
-/// (scripts/build-whisper-ggml.sh), as this computer suits.
-pub fn whisper_worker(app: &Shared) -> Option<std::path::PathBuf> {
-    if whisper_kind() == Some(WhisperKind::GraphicsCard) {
-        // No Neural Engine preparation to keep, so it runs from where it is.
-        return find_program(app, &format!("kairo-whisper-ggml{}", std::env::consts::EXE_SUFFIX), "KAIRO_WHISPER_SPEECH");
-    }
-    let bundled = find_program(app, "kairo-whisper-speech", "KAIRO_WHISPER_SPEECH")?;
-    if std::env::var_os("KAIRO_WHISPER_SPEECH").is_some() {
-        return Some(bundled);
-    }
-    Some(stable_copy(&bundled, &app.cfg.models_dir.join("engine").join("kairo-whisper-speech")).unwrap_or(bundled))
-}
-
-/// macOS keeps the Neural Engine copy of Whisper's model against the program file that made it (measured 2026-11-28: the same
-/// bytes replaced at the same path were prepared again, 5 minutes). Every Kairo update replaces the app, and the program inside
-/// it, so the program runs from a copy in the models folder that is touched only when the program really changed. "Changed" is
-/// its code identity, not its bytes: each release is signed again with a new timestamp, which changes the bytes and not the
-/// identity (the CDHash `codesign` reports); where that can't be read, the bytes decide.
-fn stable_copy(bundled: &std::path::Path, copy: &std::path::Path) -> Option<std::path::PathBuf> {
-    let want = program_identity(bundled)?;
-    let marker = copy.with_extension("identity");
-    if copy.is_file() && std::fs::read_to_string(&marker).map(|have| have == want).unwrap_or(false) {
-        return Some(copy.to_path_buf());
-    }
-    std::fs::create_dir_all(copy.parent()?).ok()?;
-    let tmp = copy.with_extension("new");
-    std::fs::copy(bundled, &tmp).ok()?;
-    std::fs::rename(&tmp, copy).ok()?;
-    std::fs::write(&marker, &want).ok()?;
-    eprintln!("[Offline] Whisper engine program updated in {}", copy.display());
-    Some(copy.to_path_buf())
-}
-
-fn program_identity(program: &std::path::Path) -> Option<String> {
-    use sha2::{Digest, Sha256};
-    #[cfg(target_os = "macos")]
-    if let Ok(out) = std::process::Command::new("/usr/bin/codesign").arg("-dvvv").arg(program).output() {
-        let text = String::from_utf8_lossy(&out.stderr);
-        if let Some(h) = text.lines().find_map(|l| l.strip_prefix("CDHash=")) {
-            return Some(format!("cdhash:{}", h.trim()));
-        }
-    }
-    Some(format!("sha256:{:x}", Sha256::digest(std::fs::read(program).ok()?)))
-}
-
 fn find_program(app: &Shared, exe: &str, env: &str) -> Option<std::path::PathBuf> {
     if let Some(p) = std::env::var_os(env).map(std::path::PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
@@ -246,67 +204,6 @@ fn find_program(app: &Shared, exe: &str, env: &str) -> Option<std::path::PathBuf
         candidates.push(dir.join(exe));
     }
     candidates.into_iter().find(|p| p.is_file())
-}
-
-// ── Whisper turbo on the Neural Engine ───────────────────────────────────
-// The better engine on an Apple Silicon Mac (capability.rs decides which computers). Its model is prepared for the Neural
-// Engine by macOS on first load and again after every macOS or Kairo update, which took 9 to 25 minutes on an 8 GB M1 and
-// longer when the disk was nearly full. So it is prepared in the background at launch, and until it says ready (or if it
-// ever doesn't start) Nemotron listens if it is installed. Once Whisper is ready on a suited Mac, Nemotron's English model is
-// removed: one speech model per device (owner, 2026-11-28).
-
-/// How long Whisper's first load may take (macOS preparing the model).
-const WHISPER_PREPARE_WAIT: Duration = Duration::from_secs(45 * 60);
-/// How long a start waits for a Whisper that was ready: a load that takes longer means macOS dropped what it prepared.
-const WHISPER_START_WAIT: Duration = Duration::from_secs(45);
-
-/// Which build of Whisper turbo a computer runs: one model, two runtimes (owner, 2026-11-28: "just 2 models").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WhisperKind {
-    /// Apple Silicon: Core ML on the Neural Engine (src-tauri/whisper-speech).
-    NeuralEngine,
-    /// Windows and Intel Macs with a graphics card: whisper.cpp on the card (src-tauri/whisper-ggml).
-    GraphicsCard,
-}
-
-/// What this computer is (capability.rs), looked at once: on an Intel Mac the graphics check takes a moment.
-fn capability() -> &'static crate::capability::Capability {
-    static CAP: std::sync::OnceLock<crate::capability::Capability> = std::sync::OnceLock::new();
-    CAP.get_or_init(crate::capability::detect)
-}
-
-/// The Whisper build this computer is suited to, if any. Whisper is off unless `KAIRO_WHISPER=1` (owner, 28 Nov 2026: the next
-/// release ships everything but the switch to Whisper; Nemotron stays the speech engine until Whisper is ready for a service).
-/// `KAIRO_NO_WHISPER` turns it off for comparison runs. In Kairo Lab it is on only while Whisper is the model chosen there, so
-/// Lab otherwise runs as released (nothing loaded in the background that the release wouldn't load).
-pub fn whisper_kind() -> Option<WhisperKind> {
-    let on = std::env::var("KAIRO_WHISPER").as_deref() == Ok("1") || crate::lab::whisper_chosen();
-    if !on {
-        return None;
-    }
-    whisper_kind_here()
-}
-
-/// The Whisper build this computer could run, whether or not Whisper is on (Lab's model menu offers it by this).
-pub fn whisper_kind_here() -> Option<WhisperKind> {
-    if std::env::var_os("KAIRO_NO_WHISPER").is_some() {
-        return None;
-    }
-    match crate::capability::tier(capability()) {
-        crate::capability::Tier::Neural if coreml() && coreml_supported() => Some(WhisperKind::NeuralEngine),
-        crate::capability::Tier::Gpu => Some(WhisperKind::GraphicsCard),
-        _ => None,
-    }
-}
-
-pub fn whisper_dir(app: &Shared) -> std::path::PathBuf {
-    let name = if whisper_kind() == Some(WhisperKind::GraphicsCard) { "whisper-turbo-ggml" } else { "whisper-turbo-coreml" };
-    std::env::var_os("KAIRO_WHISPER_MODEL").map(Into::into).unwrap_or_else(|| app.cfg.models_dir.join(name))
-}
-
-/// Nemotron's English model is installed: the person listens offline.
-pub fn offline_en_installed(app: &Shared) -> bool {
-    present_for("en", &model_dir(app, "en"))
 }
 
 /// Gigabytes free on the disk `path` is on, where it can be read.
@@ -325,99 +222,30 @@ pub fn free_disk_gb(path: &std::path::Path) -> Option<f64> {
     }
 }
 
-pub fn whisper_present(dir: &std::path::Path) -> bool {
-    crate::installer::whisper_files().all(|f| dir.join(f).exists())
+/// Below this, macOS deletes the copy of a model it prepared for the Neural Engine: on a 245 GB Mac it cleared caches until
+/// about 14.8 GB was free (its own purge log, 21 Dec 2026), and the model with them. The next time the chip needs the model
+/// it is prepared again, 20-70 s, which can come mid-service (Lab, that day: 41.6 s without words). With the copy kept: 0.3 s.
+const ROOM_FOR_PREPARED_MODEL_GB: f64 = 15.0;
+
+/// Tells the operator when the disk is too full for macOS to keep the Neural Engine model prepared, or that it no longer is.
+fn check_room_for_prepared_model(app: &Shared) {
+    let Some(free) = free_disk_gb(&app.cfg.app_data_dir) else { return };
+    let low = free < ROOM_FOR_PREPARED_MODEL_GB;
+    crate::routes::write_debug_global("server:engine-disk", json!({ "freeGB": free.round(), "low": low }));
+    app.hub.broadcast(json!({ "type": "engine-disk", "low": low, "freeGB": free.floor(), "needGB": ROOM_FOR_PREPARED_MODEL_GB }));
 }
 
-/// This computer is suited to Whisper turbo (capability.rs), and it hasn't been turned off (KAIRO_NO_WHISPER, for comparison runs).
-pub fn whisper_suited() -> bool {
-    whisper_kind().is_some()
-}
-
-/// Whisper's state on this Mac: "preparing", "ready", "failed", or "" before anything was tried.
-static WHISPER_STATE: std::sync::Mutex<&'static str> = std::sync::Mutex::new("");
-static WHISPER_PREPARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-pub fn whisper_state() -> &'static str {
-    *crate::util::lock(&WHISPER_STATE)
-}
-
-/// When "preparing" began, in milliseconds since 1970, so every window can show how long it has been going.
-static WHISPER_SINCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub fn whisper_since() -> u64 {
-    WHISPER_SINCE.load(Ordering::SeqCst)
-}
-
-fn set_whisper_state(app: &Shared, state: &'static str) {
-    *crate::util::lock(&WHISPER_STATE) = state;
-    if state == "preparing" {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        WHISPER_SINCE.store(now, Ordering::SeqCst);
-    }
-    eprintln!("[Offline] Whisper turbo: {state}");
-    app.hub.broadcast(json!({ "type": "speech-engine", "engine": "whisper", "state": state, "since": whisper_since() }));
-}
-
-/// One speech model per device: when Whisper is ready on a Mac suited to it, Nemotron's English model is deleted to give the
-/// space back. A Mac where Whisper isn't ready keeps it, and `KAIRO_KEEP_NEMOTRON` keeps it for comparison runs.
-fn retire_nemotron(app: &Shared) {
-    if std::env::var_os("KAIRO_KEEP_NEMOTRON").is_some() || std::env::var_os("KAIRO_OFFLINE_MODEL").is_some() || crate::lab::is_lab() {
-        return;
-    }
-    // On a graphics card Whisper hasn't yet listened to a live service: Nemotron stays as the fallback until it has.
-    if whisper_kind() == Some(WhisperKind::GraphicsCard) {
-        return;
-    }
-    let dir = model_dir(app, "en");
-    if dir.exists() && whisper_suited() && whisper_state() == "ready" && std::fs::remove_dir_all(&dir).is_ok() {
-        eprintln!("[Offline] Whisper turbo is ready: Nemotron's English model removed from {} to give the space back.", dir.display());
-    }
-}
-
-/// Loads Whisper's model once, so macOS prepares it for the Neural Engine now and not when someone presses Start.
-pub fn prepare_whisper(app: &Shared, dir: &std::path::Path) -> Result<(), String> {
-    let _held = crate::util::lock(&WHISPER_PREPARING);
-    set_whisper_state(app, "preparing");
-    let started = Instant::now();
-    let result = match whisper_worker(app) {
-        Some(exe) => prepare_engine_now(exe, dir, WHISPER_PREPARE_WAIT),
-        None => Err("the Whisper speech engine is missing from this copy of Kairo".to_string()),
-    };
-    // How long macOS took to prepare the model for the Neural Engine: seconds when it kept what it prepared, many minutes after
-    // an update or a install. In the log, so every computer says what it took.
-    let secs = started.elapsed().as_secs();
-    eprintln!("[Offline] Whisper turbo: {} after {secs} s", if result.is_ok() { "prepared" } else { "not prepared" });
-    crate::routes::write_debug_global("server:engine-prepared", json!({ "engine": "whisper-turbo", "ok": result.is_ok(), "seconds": secs }));
-    set_whisper_state(app, if result.is_ok() { "ready" } else { "failed" });
-    retire_nemotron(app);
-    result
-}
-
-pub fn prepare_whisper_in_background(app: &Shared, dir: &std::path::Path) {
-    let (app, dir) = (app.clone(), dir.to_path_buf());
-    let _ = std::thread::Builder::new().name("whisper-prepare".into()).spawn(move || {
-        if let Err(e) = prepare_whisper(&app, &dir) {
-            eprintln!("[Offline] {e}");
+/// Whisper was tried in Kairo Lab (Nov 2026) and dropped: its model and program copy, where one was downloaded, are removed once.
+fn remove_whisper_leftovers(app: &Shared) {
+    let m = &app.cfg.models_dir;
+    for dir in ["whisper-turbo-coreml", "whisper-turbo-ggml", "whisper-turbo-coreml.partial", "whisper-turbo-ggml.partial"] {
+        if m.join(dir).is_dir() && std::fs::remove_dir_all(m.join(dir)).is_ok() {
+            eprintln!("[Offline] Removed the unused Whisper model {dir}.");
         }
-    });
-}
-
-/// Whisper, for this start, when this Mac is suited to it, its model is installed and prepared, and the preacher speaks
-/// English (other languages are Nemotron's until Whisper's are measured): its program and model folder.
-fn pick_whisper(app: &Shared, model: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
-    if model != "en" || !whisper_suited() {
-        return None;
     }
-    let dir = whisper_dir(app);
-    if !whisper_present(&dir) {
-        return None;
+    for f in ["kairo-whisper-speech", "kairo-whisper-speech.identity"] {
+        let _ = std::fs::remove_file(m.join("engine").join(f));
     }
-    if whisper_state() != "ready" {
-        eprintln!("[Offline] Whisper turbo isn't ready yet ({}): listening with Nemotron.", whisper_state());
-        return None;
-    }
-    whisper_worker(app).map(|exe| (exe, dir))
 }
 
 /// Held while the Core ML model loads in the background, so Start listening
@@ -431,16 +259,28 @@ static PREPARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// On the CPU (the speech engine's default since 2026-10-30) a load takes half a second, or about
 /// 4 s the first time after an install: done once at launch, so Start is quick, then let go, not kept
 /// loaded (up to 1.3 GB on an 8 GB Mac while nothing is being listened to).
-pub fn prepare_at_launch(app: Shared) {
-    // Whisper turbo, where this Mac is suited to it and its model is installed: prepared in the background now, so it is
-    // ready before anyone presses Start. (Nemotron is prepared below as it always was, and listens until Whisper is ready.)
-    if whisper_suited() {
-        let wdir = whisper_dir(&app);
-        if whisper_present(&wdir) {
-            prepare_whisper_in_background(&app, &wdir);
-        }
-    }
+/// Kairo Lab with a Core ML test model chosen (`lab`): that model is loaded instead, not Nemotron beside it (Lab,
+/// 21 Dec 2026: Nemotron took 17 s and its memory at every launch while Ultra was the one listening).
+pub fn prepare_at_launch(app: Shared, lab: Option<std::path::PathBuf>) {
+    remove_whisper_leftovers(&app);
     if !coreml() || !coreml_supported() {
+        return;
+    }
+    if let Some(dir) = lab {
+        let Some(exe) = coreml_worker(&app) else { return };
+        WARMING_UP.store(true, Ordering::SeqCst);
+        let started = std::thread::Builder::new().name("coreml-prepare".into()).spawn(move || {
+            let _held = PREPARING.lock();
+            WARMING_UP.store(false, Ordering::SeqCst);
+            let started = Instant::now();
+            let result = prepare_engine_now(exe, &dir, LAB_COREML_WAIT);
+            let secs = started.elapsed().as_secs_f32();
+            eprintln!("[Lab] {}: {} after {secs:.1} s", dir.display(), if result.is_ok() { "loaded" } else { "not loaded" });
+            crate::routes::write_debug_global("server:engine-prepared", json!({ "engine": "lab-coreml", "ok": result.is_ok(), "seconds": secs }));
+        });
+        if started.is_err() {
+            WARMING_UP.store(false, Ordering::SeqCst);
+        }
         return;
     }
     let dir = model_dir(&app, "en");
@@ -471,8 +311,7 @@ pub(crate) fn wait_prepared(stop: &AtomicBool) -> bool {
             return false;
         }
         let busy = WARMING_UP.load(Ordering::SeqCst)
-            || matches!(PREPARING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
-            || matches!(WHISPER_PREPARING.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+            || matches!(PREPARING.try_lock(), Err(std::sync::TryLockError::WouldBlock));
         if !busy {
             return true;
         }
@@ -1041,6 +880,11 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     // language as Settings has it ("en-US", which the model's prompts are keyed by).
     let lab = crate::lab::choice(&app).await;
     if let Some(crate::lab::Choice::Model(dir, name)) = &lab {
+        if let Some(exe) = crate::lab::own_engine(dir) {
+            crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": spoken, "engine": "own" }));
+            eprintln!("[Lab] Listening with {name} on its own engine ({spoken}).");
+            return launch(&app, &detector, dir.clone(), Some(spoken.clone()), Some(exe), LAB_COREML_WAIT, "lab").await;
+        }
         if crate::lab::coreml(dir) {
             let Some(exe) = coreml_worker(&app) else {
                 let msg = "The Core ML speech engine is missing from this copy of Kairo Lab.";
@@ -1049,48 +893,12 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
             };
             crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": spoken, "engine": "coreml" }));
             eprintln!("[Lab] Listening with {name} on Core ML ({spoken}).");
-            return launch(&app, &detector, dir.clone(), Some(spoken.clone()), Some(exe), LAB_COREML_WAIT, false, "lab").await;
+            return launch(&app, &detector, dir.clone(), Some(spoken.clone()), Some(exe), LAB_COREML_WAIT, "lab").await;
         }
         let lang = crate::lab::multilingual(dir).then(|| spoken.split('-').next().unwrap_or("en").to_lowercase());
         crate::routes::write_debug_global("server:lab-model", json!({ "model": name, "language": lang }));
         eprintln!("[Lab] Listening with {name} ({}).", lang.as_deref().unwrap_or("English model"));
-        return launch(&app, &detector, dir.clone(), lang, None, START_WAIT, false, "lab").await;
-    }
-    let lab_nemotron = matches!(lab, Some(crate::lab::Choice::Nemotron));
-    // Whisper is being prepared and Nemotron isn't installed (a new person, who downloaded Whisper only): Start waits for it, saying so,
-    // and doesn't fail. With Nemotron installed it listens at once, as below.
-    if !lab_nemotron && model == "en" && whisper_suited() && whisper_present(&whisper_dir(&app)) && whisper_state() == "preparing" && !offline_en_installed(&app) {
-        app.hub.broadcast(json!({ "type": "speech-engine", "engine": "whisper", "state": "preparing", "waiting": true, "since": whisper_since() }));
-        let deadline = Instant::now() + WHISPER_PREPARE_WAIT;
-        while whisper_state() == "preparing" && Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    }
-    // Whisper turbo first, where this Mac is suited to it and it is ready. If it doesn't start (macOS dropped what it prepared,
-    // the disk is nearly full), Nemotron listens at once and Whisper is prepared again in the background.
-    if let Some((exe, wdir)) = pick_whisper(&app, model).filter(|_| !lab_nemotron) {
-        match launch(&app, &detector, wdir.clone(), language.clone(), Some(exe), WHISPER_START_WAIT, true, model).await {
-            Ok(session) => return Ok(session),
-            Err(e) if start_cancelled() => return Err(e),
-            Err(e) => {
-                eprintln!("[Offline] Whisper turbo didn't start ({e}): listening with Nemotron, and preparing Whisper again.");
-                set_whisper_state(&app, "preparing");
-                prepare_whisper_in_background(&app, &wdir);
-                // With no Nemotron to listen with (one model per device), Start waits for Whisper and tries it once more.
-                if !offline_en_installed(&app) {
-                    app.hub.broadcast(json!({ "type": "speech-engine", "engine": "whisper", "state": "preparing", "waiting": true, "since": whisper_since() }));
-                    let deadline = Instant::now() + WHISPER_PREPARE_WAIT;
-                    while whisper_state() == "preparing" && Instant::now() < deadline {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                    }
-                    if let Some((exe, wdir)) = pick_whisper(&app, model) {
-                        if let Ok(session) = launch(&app, &detector, wdir, language.clone(), Some(exe), WHISPER_START_WAIT, true, model).await {
-                            return Ok(session);
-                        }
-                    }
-                }
-            }
-        }
+        return launch(&app, &detector, dir.clone(), lang, None, START_WAIT, "lab").await;
     }
     let dir = model_dir(&app, model);
     // The Core ML engine's program, where this machine uses it.
@@ -1113,14 +921,14 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
     };
     if !present_for(model, &dir) {
         let msg = if model == "multi" {
-            "Offline model missing for this language: offline listening in it needs the offline model for other languages. Download it from Settings → Language, or listen with Deepgram."
+            "Offline model missing for this language: offline listening in it needs the offline model for other languages. Download it from Settings → Language."
         } else {
-            "Offline model missing: download it from Settings → Language, or listen with Deepgram."
+            "Offline model missing: download it from Settings → Language."
         };
         state(&app, "error", Some(("model-missing", msg.into())));
         return Err(json!({ "error": msg }));
     }
-    launch(&app, &detector, dir, language, coreml_exe, START_WAIT, false, model).await
+    launch(&app, &detector, dir, language, coreml_exe, START_WAIT, model).await
 }
 
 /// Starts one engine on a model folder and waits for it to be listening.
@@ -1132,11 +940,13 @@ async fn launch(
     language: Option<String>,
     coreml_exe: Option<std::path::PathBuf>,
     wait: Duration,
-    whisper: bool,
     model: &str,
 ) -> Result<Session, Value> {
     let detector = detector.clone();
     detector.send(kairo_detect::engine::Event::Reset);
+    // The reset forgets a song going on, and the singing gate says so only when it changes: an engine swapped mid-song took
+    // the rest of it for speech, and Revelation 5:13 sung went on screen (Lab, 21 Dec 2026). A fresh Start cleared it first.
+    detector.send(kairo_detect::engine::Event::Singing(crate::music::SINGING.load(Ordering::Relaxed)));
     detector.configure(|c| c.offline = true);
     let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(1024);
     *app.audio.lock().await = Some(tx);
@@ -1147,7 +957,9 @@ async fn launch(
     // loaded and listening, or why it couldn't.
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
     let app2 = app.clone();
-    if coreml_exe.is_some() && !whisper {
+    // A Lab folder's own engine (lab::own_engine) isn't the Core ML Nemotron: none of its preparing applies.
+    let own = coreml_exe.as_deref().and_then(|p| p.file_name()).is_some_and(|n| n == "engine");
+    if coreml_exe.is_some() && !own {
         // The engine being prepared (at launch, by setup, or by this start): Settings → Audio says
         // why Start is waiting (owner, 2026-10-30); a usual load of a second says nothing.
         if engine_state() == "preparing" {
@@ -1157,7 +969,8 @@ async fn launch(
         }
         let _ = tokio::task::spawn_blocking(|| drop(PREPARING.lock())).await;
     }
-    let uses_coreml = coreml_exe.is_some() && !whisper;
+    let uses_coreml = coreml_exe.is_some() && !own;
+    let on_neural_engine = uses_coreml && crate::lab::coreml(&dir);
     let worker = std::thread::Builder::new()
         .name("offline-speech".into())
         .spawn(move || supervise(app2, detector, dir, language, coreml_exe, rx, flag, started_tx))
@@ -1170,10 +983,6 @@ async fn launch(
         if start_cancelled() {
             return Err(json!({ "cancelled": true }));
         }
-        if whisper {
-            // The caller listens with Nemotron instead: no error to the screens.
-            return Err(json!({ "error": e }));
-        }
         let msg = format!("Offline engine failed to start: {e}");
         state(app, "error", Some(("unknown", msg.clone())));
         return Err(json!({ "error": msg }));
@@ -1181,12 +990,14 @@ async fn launch(
     if uses_coreml && engine_state() != "ready" {
         set_engine_state(app, "ready", false);
     }
-    // Which engine is listening, named on the operator's screen and in the log: with two engines on a Mac, a Start pressed
-    // while Whisper was still being prepared left the owner unsure which one heard the service (28 Nov 2026).
-    let using = if whisper { "Whisper turbo" } else { "Nemotron" };
+    if on_neural_engine {
+        check_room_for_prepared_model(app);
+    }
+    // Which engine is listening, named on the operator's screen and in the log.
+    let using = if model == "lab" { "a Lab model" } else { "Nemotron" };
     app.hub.broadcast(json!({ "type": "connection-state", "state": "connected", "engine": "offline", "using": using }));
     crate::routes::write_debug_global("server:listening-with", json!({ "using": using, "model": model }));
-    eprintln!("[Offline] Listening ({}).", if whisper { "Whisper turbo".to_string() } else { format!("{model} model") });
+    eprintln!("[Offline] Listening ({model} model).");
     Ok(Session { stop, done: Some(worker) })
 }
 
@@ -1257,7 +1068,7 @@ const REMEMBERED_WORDS: usize = 60;
 /// one of the six restarts came in the hush or room tone around a song, the engine was never stuck, and each reload lost
 /// what was sung next. The engine stops only when asked to, or when its process ends by itself.
 const STUCK_SPEECH: Duration = Duration::from_secs(30);
-/// A frame this loud somewhere is speech (or song), not room tone (deepgram.rs SPEECH_PEAK_MIN).
+/// A frame this loud somewhere is speech (or song), not room tone.
 const SPEECH_PEAK_MIN: i32 = 1500;
 
 /// Milliseconds of sound in a frame of 16 kHz 16-bit PCM (0 if it's quiet).
@@ -1380,6 +1191,9 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
     above_normal_unthrottled();
     if crate::lab::qwen3(dir) {
         return crate::lab_qwen3::run(dir);
+    }
+    if crate::lab_ultra::is_ultra(dir) {
+        return crate::lab_ultra::run(dir);
     }
     let mut decoding = Decoding::live();
     let mut song = SongDecoding::default();
@@ -1529,10 +1343,10 @@ pub(crate) fn spawn_worker(dir: &std::path::Path, language: &Option<String>, cor
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(err).lines() {
                 let Ok(line) = line else { break };
-                eprintln!("{line}");
-                if line.starts_with("[Whisper]") {
-                    crate::routes::write_debug_global("server:engine-note", json!({ "text": line }));
+                if let Some(note) = line.strip_prefix("[Ultra] ").filter(|n| !n.starts_with("pass at")) {
+                    crate::routes::write_debug_global("server:engine-note", json!({ "note": note }));
                 }
+                eprintln!("{line}");
             }
         });
     }
@@ -1581,8 +1395,8 @@ fn supervise(
     // What the engine is, and one line a minute about how it is doing, in the log: so a service's log shows the engine used, its updates
     // and sentences, and its memory on this computer.
     let engine = match coreml.as_deref().and_then(|p| p.file_stem()).and_then(|n| n.to_str()) {
-        Some("kairo-whisper-speech") => "whisper-turbo",
-        Some("kairo-whisper-ggml") => "whisper-turbo-gpu",
+        Some("engine") => "lab-own-engine",
+        Some(_) if crate::lab::ultra(&dir) => "ultra-coreml",
         Some(_) => "nemotron-coreml",
         None => "nemotron-onnx",
     };
@@ -1748,8 +1562,7 @@ fn supervise(
                     dead = true;
                 }
             }
-            // The ONNX engine (this program's worker) and the Core ML Nemotron decode for a song; Whisper's helpers know the
-            // singing frame alone.
+            // The ONNX engine (this program's worker) and the Core ML Nemotron decode for a song.
             let music = crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
             if decodes_for_songs && music != told_music {
                 told_music = music;
@@ -1898,30 +1711,6 @@ mod tests {
     fn languages_choose_the_model() {
         assert_eq!(super::model_for("en-US").0, "en");
         assert_eq!(super::model_for("ja"), ("multi", Some("ja-JP".to_string())));
-    }
-}
-
-#[cfg(test)]
-mod stable_copy_tests {
-    use super::stable_copy;
-
-    #[test]
-    fn the_copy_is_left_alone_unless_the_program_changed() {
-        let dir = std::env::temp_dir().join(format!("kairo-stable-copy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (bundled, copy) = (dir.join("bundled"), dir.join("engine").join("program"));
-        std::fs::write(&bundled, b"one").unwrap();
-        assert_eq!(stable_copy(&bundled, &copy).as_deref(), Some(copy.as_path()));
-        let first = std::fs::metadata(&copy).unwrap().modified().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        std::fs::write(&bundled, b"one").unwrap(); // an update that brought the same program
-        stable_copy(&bundled, &copy).unwrap();
-        assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), first, "same bytes: not touched");
-        std::fs::write(&bundled, b"two").unwrap();
-        stable_copy(&bundled, &copy).unwrap();
-        assert_eq!(std::fs::read(&copy).unwrap(), b"two", "changed program: replaced");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

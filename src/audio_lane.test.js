@@ -21,6 +21,7 @@ function load() {
   const win = {};
   const ctx = {
     window: win, Audio: FakeAudio, performance, setInterval, clearInterval, console, SERVER: 'http://x',
+    kairoLogFailure: () => () => {},
     localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } },
   };
   vm.createContext(ctx);

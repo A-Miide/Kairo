@@ -146,6 +146,10 @@ pub struct Throttles {
 }
 
 /// A song is taken to be going on this long after the singing check went off (it flickers between lines), and after a song matched.
+/// A quote is looked for live in at least this many of the newest words, however they were cut into segments…
+const LIVE_QUOTE_WORDS: usize = 24;
+/// …back to the last pause, and must be in the newest of them.
+const LIVE_QUOTE_LATEST: usize = 8;
 const SONG_HOLD_AFTER_SINGING_MS: u64 = 12_000;
 const SONG_HOLD_AFTER_MATCH_MS: u64 = 45_000;
 
@@ -672,9 +676,19 @@ impl Engine {
             }
             if !found {
                 let words = text.split_whitespace().count();
-                if words >= 6 && now.saturating_sub(self.t.last_interim_verbatim) > 500 {
+                if now.saturating_sub(self.t.last_interim_verbatim) > 500 {
                     self.t.last_interim_verbatim = now;
-                    self.process_verbatim(&text, false, "", now);
+                    if words >= LIVE_QUOTE_WORDS {
+                        self.process_verbatim(&text, false, "", now);
+                    } else {
+                        // An engine that settles words a few at a time leaves a live piece of four or so: the quote runs back
+                        // through the pieces before it. Looked for only in the live piece, it waited for a pause, 10 s
+                        // away on average and 27 s at worst (four services, 21 Dec 2026).
+                        let words = &self.t.words;
+                        let newest = |n: usize| words.text(words.end().saturating_sub(n as u64).max(self.t.stretch_from)..words.end());
+                        let (window, latest) = (newest(LIVE_QUOTE_WORDS), newest(LIVE_QUOTE_LATEST));
+                        self.process_verbatim(&window, true, &latest, now);
+                    }
                 }
                 if words >= 6 && now.saturating_sub(self.t.last_fingerprint) > 1000 {
                     self.t.last_fingerprint = now;
@@ -763,6 +777,7 @@ impl Engine {
         }
 
         if seg.speech_final {
+            self.t.stretch_from = self.t.words.end();
             // A quote spread over several segments: the last ~60 words, interim words a final
             // dropped included.
             let window = self.t.words.last(60);

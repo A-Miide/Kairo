@@ -73,6 +73,8 @@ pub(crate) struct Found {
     pub id: String,
     pub name: String,
     pub addr: String,
+    /// Every private address it gave, `addr` among them.
+    pub addrs: Vec<String>,
     pub seen: std::time::Instant,
 }
 

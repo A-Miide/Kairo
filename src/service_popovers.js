@@ -32,7 +32,9 @@ function openPopover(anchor, build) {
   // The popover follows its anchor when the page behind scrolls, not when its own list does.
   activePopoverScroll = (e) => {
     if (e && e.target instanceof Node && pop.contains(e.target)) return;
-    if (!anchor.isConnected) { closePopover(); return; }
+    // Only the list its button is in moves it: the transcript scrolling by itself closed a theme menu someone was still
+    // choosing from, once a new slide had redrawn the card it was opened from (church PC, 20 Dec 2026).
+    if (!anchor.isConnected || (e && e.target instanceof Node && !e.target.contains(anchor))) return;
     const a = anchor.getBoundingClientRect();
     if (a.bottom < 40 || a.top > window.innerHeight - 20) { closePopover(); return; }
     shutFlyout(pop);   // it stays where it was drawn; pointing at its row brings it back
@@ -362,13 +364,8 @@ function openLinesPopover(anchor, item) {
     hint.textContent = '0 keeps each slide as it is';
     input.addEventListener('change', () => {
       const requested = Math.max(0, Math.floor(Number(input.value)) || 0);
-      const applied = setLinesPerSlide(item, requested);
+      setLinesPerSlide(item, requested);
       input.value = linesPerSlideValue(item);
-      if (!applied) {
-        hint.textContent = "Can't group image slides into a song";
-        return;
-      }
-      hint.textContent = '0 keeps each slide as it is';
       refreshAfterSlideEdit(item);
     });
     pop.appendChild(input);

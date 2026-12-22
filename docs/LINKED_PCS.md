@@ -184,6 +184,7 @@ Giving Lights to a PC is one step. No switch is turned on for it; it follows fro
 | It comes back | Old cues aren't played. The director shows what is up there now. |
 | It comes back with nothing up (Kairo restarted) | The look, brightness and colours the room had are put back. |
 | The director drops | The lights PC carries on by hand. |
+| The director's address changed | The lights PC looks for it on the network and tries every address it gives, then keeps the one that worked. |
 
 Take over while the other PC is still on but unreachable: both may send until the link is back, when the lights PC stops by itself. Switch its sending off if the lights flicker.
 

@@ -91,7 +91,7 @@ pub async fn install(State(app): State<Shared>, Query(q): Query<std::collections
 }
 
 /// Plain HTTP only from this computer itself (tests with a local list).
-fn is_local_test_url(u: &str) -> bool {
+pub(crate) fn is_local_test_url(u: &str) -> bool {
     u.strip_prefix("http://127.0.0.1").is_some_and(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with('/'))
 }
 

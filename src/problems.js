@@ -219,11 +219,19 @@
   // A load that failed is tried again quietly (the server restarting, a busy moment) before
   // anyone hears of it: 3 tries in all over about 2 s. A deliberate cancel or a timeout isn't retried.
   const LOAD_RETRY_MS = [500, 1500];
+  // The server is on this computer: a list it hasn't begun to send after this long isn't coming.
+  const LOAD_WAIT_MS = 30000;
+  async function fetchInTime(fetchImpl, input, init) {
+    if (init && init.signal) return fetchImpl(input, init);
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(new DOMException('Kairo’s server didn’t answer in time', 'TimeoutError')), LOAD_WAIT_MS);
+    try { return await fetchImpl(input, { ...init, signal: stop.signal }); } finally { clearTimeout(timer); }
+  }
   const failingLoads = new Set();
   async function loadWithRetry(fetchImpl, input, init, load) {
     for (let i = 0; ; i++) {
       let res = null, err = null;
-      try { res = await fetchImpl(input, init); } catch (e) { err = e; }
+      try { res = await fetchInTime(fetchImpl, input, init); } catch (e) { err = e; }
       const cancelled = err && (err.name === 'AbortError' || err.name === 'TimeoutError' || (init && init.signal && init.signal.aborted));
       const again = !cancelled && i < LOAD_RETRY_MS.length && (err || res.status >= 500);
       if (again) { await new Promise((r) => setTimeout(r, LOAD_RETRY_MS[i])); continue; }

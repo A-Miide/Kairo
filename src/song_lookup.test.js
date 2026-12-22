@@ -172,3 +172,16 @@ test('the lyrics site is asked once per question, and a 429 pauses asking for as
   t += 1001;
   assert.deepEqual(await get('d'), { url: 'd' }, 'with no Retry-After the pause is short');
 });
+
+test('a typed title shows each worship artist\'s own version, and no one else\'s, as the pack says', async () => {
+  const row = (id, artistName, plainLyrics) => ({ id, trackName: 'Omemma', artistName, plainLyrics });
+  const reply = [row(1, 'Judikay', 'Omemma omemma\nOnye oma'), row(2, 'Chandler Moore', 'Another line\nOf Omemma here'), row(3, 'Some Pop Group', 'Lord Jesus glory\nGod of grace')];
+  const asked = [];
+  L.setPackCheck(async (songs) => { asked.push(...songs); return new Set(songs.filter((s) => s.author !== 'Some Pop Group').map((s) => s.id)); });
+  try {
+    assert.deepEqual((await L.searchTitle(async () => reply, 'omemma')).map((c) => c.author), ['Judikay', 'Chandler Moore']);
+    assert.equal(asked[0].author, 'Judikay', 'the pack is told who sings it');
+    L.setPackCheck(async () => null);
+    assert.deepEqual((await L.searchTitle(async () => reply, 'omemma')).map((c) => c.author), ['Some Pop Group'], 'no pack: only the words can say');
+  } finally { L.setPackCheck(null); }
+});

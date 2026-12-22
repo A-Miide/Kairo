@@ -24,7 +24,7 @@ const RUNTIME = [
   'ts-save-btn', 'looks-list', 'new-look-btn', 'theme-more-btn', 'looks-preview-stage', 'segment-add-btn',
   'mcp-enabled', 'link-root', 'streaming-panel', 'outputs-detail', 'audio-out-host', 'overlays-panel', 'macros-panel',
   'midi-map-section', 'midi-sections-section', 'midi-out-section', 'midi-faders-section', 'midi-source',
-  'lang-engine', 'lang-screen-section', 'speech-engine-toggle', 'stt-language', 'bible-translate-to-select',
+  'lang-engine', 'lang-screen-section', 'stt-language', 'bible-translate-to-select',
 ];
 const inPage = (id) => page.includes(`id="${id}"`);
 

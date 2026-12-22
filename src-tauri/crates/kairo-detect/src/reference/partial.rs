@@ -79,7 +79,9 @@ impl PartialResolver<'_> {
     }
 
     fn resolve_as_said(&self, text: &str, active: Active, allow_bare_number: bool) -> Option<Partial> {
-        static CLOCK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?-u:\b)[0-9]{1,2}:[0-9]{2}(?-u:\b)"));
+        // "1:45", or "1.45" as the offline engine writes it: a time or a whole reference, never "verse 1" then "45"
+        // ("Luke" | "1.45" put Luke 1:1 up over the 1:45 just sent).
+        static CLOCK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?-u:\b)[0-9]{1,2}[:.][0-9]{2}(?-u:\b)"));
         let book = active.book?;
         let text = CLOCK.replace_all(text, " ");
         let prepared = super::normalize::normalize(&text, self.books, self.lang);

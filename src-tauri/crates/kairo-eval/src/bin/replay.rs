@@ -177,7 +177,17 @@ fn ground_truth(k: &Knowledge, fixture: &Value) -> Vec<GroundTruth> {
     out
 }
 
-fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64, said: &dyn Fn(i64) -> String) -> Score {
+/// Verses the preacher said that the answer key lacks (`alsoSaid`, read in the transcripts of both engines):
+/// a send of one near then isn't wrong, and isn't counted as found either.
+fn also_said(k: &Knowledge, fixture: &Value) -> Vec<(VerseId, i64)> {
+    let entry = |g: &Value| {
+        let verse = VerseRef::new(Book::from_name(g["book"].as_str()?)?, g["chapter"].as_u64()? as u16, g["verse"].as_u64()? as u16);
+        Some((k.id(verse)?, g["startMs"].as_i64()?))
+    };
+    fixture["alsoSaid"].as_array().into_iter().flatten().filter_map(entry).collect()
+}
+
+fn score(k: &Knowledge, gt: &[GroundTruth], also: &[(VerseId, i64)], decisions: &[Decision], last_ms: i64, said: &dyn Fn(i64) -> String) -> Score {
     let screen: Vec<&Decision> = decisions.iter().filter(|d| d.target == Target::Screen).collect();
     let mut s = Score { hours: (last_ms.max(1) as f64 / 3_600_000.0).max(1.0), ..Default::default() };
     let mut used: HashSet<usize> = HashSet::new();
@@ -209,7 +219,7 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
     };
     s.sent = screen.len();
     for (i, d) in screen.iter().enumerate() {
-        let wrong = !used.contains(&i) && !d.verses.iter().any(|v| all_keys.contains(v)) && !in_bare(d);
+        let wrong = !used.contains(&i) && !d.verses.iter().any(|v| all_keys.contains(v)) && !in_bare(d) && !also.iter().any(|(v, at)| d.verses.contains(v) && (d.at_ms - at).abs() <= MATCH_WINDOW_MS);
         let e = s.by_score.entry((d.method.clone(), (d.score * 100.0).round() as u32)).or_default();
         e.0 += 1;
         e.1 += wrong as usize;
@@ -256,12 +266,14 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
             s.noise_list.push(format!("{:>6.1}m {} ({}, {:.2}{})", d.at_ms as f64 / 60_000.0, label(k, d.verses[0]), d.method, d.score, if shown { "" } else { ", hidden" }));
         }
     }
+    let called = |g: &GroundTruth| decisions.iter().any(|d| d.target == Target::Drop && g.keys.contains(&d.verses[0]) && (d.at_ms - g.at_ms).abs() <= MATCH_WINDOW_MS);
     for g in &missed {
         let offered = suggestions.iter().any(|d| d.verses.iter().any(|v| g.keys.contains(v)) && (d.at_ms - g.at_ms).abs() <= MATCH_WINDOW_MS);
         if offered {
             s.offered += 1;
         }
-        s.missed_list.push(format!("{:>6.1}m {}{}", g.at_ms as f64 / 60_000.0, label(k, g.keys[0]), if offered { " (offered)" } else { "" }));
+        let note = if offered { " (offered)" } else if called(g) { " (called: waiting in the Live Queue)" } else { "" };
+        s.missed_list.push(format!("{:>6.1}m {}{note}", g.at_ms as f64 / 60_000.0, label(k, g.keys[0])));
     }
 
     // The breakdown by kind. A marked verse is found (sent within 30 s), else already on screen (the
@@ -279,7 +291,7 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
         };
         // A paraphrase's delay: from when it was said to its first offer or send.
         if g.paraphrase {
-            let first = decisions.iter().filter(|d| g.keys.contains(&d.verses[0]) && d.at_ms >= g.at_ms && d.at_ms - g.at_ms <= MATCH_WINDOW_MS).min_by_key(|d| d.at_ms);
+            let first = decisions.iter().filter(|d| d.target != Target::Drop && g.keys.contains(&d.verses[0]) && d.at_ms >= g.at_ms && d.at_ms - g.at_ms <= MATCH_WINDOW_MS).min_by_key(|d| d.at_ms);
             if let Some(d) = first {
                 s.delays.entry("paraphrase-shown".into()).or_default().push(d.at_ms - g.at_ms);
             }
@@ -301,7 +313,8 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
         } else {
             o.missed += 1;
             if !g.paraphrase {
-                s.missed_list_said.push(format!("{when} «{}»", said(g.at_ms)));
+                let note = if called(g) { " (called: waiting in the Live Queue)" } else { "" };
+                s.missed_list_said.push(format!("{when}{note} «{}»", said(g.at_ms)));
             }
         }
     }
@@ -445,6 +458,12 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
                 Effect::Show { verses, method, target, corrected_from, score } => {
                     let at_ms = if input_clock { at as i64 } else { cue_at[cue.min(cue_at.len() - 1)] };
                     out.push(Decision { cue, at_ms, target, method: method.wire().to_string(), verses, corrected: corrected_from.is_some(), score })
+                }
+                // Called with the verse up, waiting for its reading in the Live Queue (called.rs): kept apart from sends
+                // and offers, so a miss it explains is marked as called.
+                Effect::Called { verse } => {
+                    let at_ms = if input_clock { at as i64 } else { cue_at[cue.min(cue_at.len() - 1)] };
+                    out.push(Decision { cue, at_ms, target: Target::Drop, method: "called".into(), verses: vec![verse], corrected: false, score: 0.0 })
                 }
                 Effect::WakeAt { id, at_ms } => wakes.push((at_ms, Event::Timer(id))),
                 Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok() => {
@@ -644,14 +663,14 @@ fn main() {
 
         match &fixture {
             Some(f) => {
-                let gt = ground_truth(&k, f);
+                let (gt, also) = (ground_truth(&k, f), also_said(&k, f));
                 // The transcript around a time: the cue it falls in and the next.
                 let cues = golden["cues"].as_array().cloned().unwrap_or_default();
                 let said = |at: i64| {
                     let i = cue_at.iter().rposition(|t| *t <= at + 50).unwrap_or(0);
                     cues.iter().skip(i).take(2).filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join(" | ")
                 };
-                let (r, n) = (score(&k, &gt, &decisions, last_ms, &said), score(&k, &gt, &node, last_ms, &said));
+                let (r, n) = (score(&k, &gt, &also, &decisions, last_ms, &said), score(&k, &gt, &also, &node, last_ms, &said));
                 println!(
                     "{:<34} {:>6}/{:<6} {:>9} {:>9} {:>9.0}   {:>6}/{:<6} {:>9} {:>9} {:>9.0}   ({:.2}s)",
                     name, r.found, r.total, format!("{}/{}", r.wrong, r.sent), r.offered, r.suggestions as f64 / r.hours, n.found, n.total, format!("{}/{}", n.wrong, n.sent), n.offered, n.suggestions as f64 / n.hours, secs
@@ -745,7 +764,7 @@ fn main() {
         if parity {
             let to_key = |d: &Decision| decision_key(&k, d.cue, if d.target == Target::Screen { "viewer" } else { "suggestions" }, &d.method, &d.verses.iter().map(|v| label(&k, *v)).collect::<Vec<_>>());
             let mut rust: HashMap<String, usize> = HashMap::new();
-            for d in &decisions {
+            for d in decisions.iter().filter(|d| d.target != Target::Drop) {
                 *rust.entry(to_key(d)).or_default() += 1;
             }
             let stable: Vec<Decision> = golden["stable"]

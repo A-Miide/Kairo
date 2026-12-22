@@ -11,7 +11,8 @@ function sceneBlockWithText(b) {
   if (!b || !Array.isArray(b.layers)) return b;
   // Converted to Kairo's own boxes (pp_boxes.js): the words go into the slide's main box.
   const own = window.KairoPPBoxes?.mainBox(b.layers);
-  if (own) return { ...b, layers: b.layers.map(l => (l === own ? { ...l, customText: String(b.text || '') } : l)) };
+  const worded = (layers) => layers.map(l => (l.id === own.id ? { ...l, customText: String(b.text || '') } : l));
+  if (own) return { ...b, layers: worded(b.layers), ...(b.themed ? { themed: { ...b.themed, layers: worded(b.themed.layers) } } : {}) };
   if (b.layers.some(l => l.type === 'pp' && l.binding === 'verse')) return b;
   const plain = (l) => (l.text && Array.isArray(l.text.paragraphs) ? l.text.paragraphs.map(p => (p.runs || []).map(r => r.t || '').join('')).join('\n') : '');
   const boxes = b.layers.filter(l => l.type === 'pp' && l.binding !== 'reference' && plain(l).trim());

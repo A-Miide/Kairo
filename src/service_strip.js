@@ -34,6 +34,7 @@
   };
   // A time of day as this computer writes it ("1:05 PM" or "13:05"), the same as the editor's clock.
   const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // Telling the operator about a problem must never break the save it is reporting.
   const problem = (msg, key) => { try { window.kairoProblem ? window.kairoProblem(msg, key) : console.warn(msg); } catch {} };
 
   async function loadSetting() {
@@ -44,7 +45,7 @@
       runByClock = s.serviceRunByClock === true;
       presets = Array.isArray(s.servicePresets) ? s.servicePresets : [];
       activePreset = typeof s.servicePreset === 'string' ? s.servicePreset : '';
-    } catch {}
+    } catch (e) { kairoLogFailure('service-settings-load')(e); }
   }
 
   // Auto-Start (the operator switched it on): the service runs on its times (service_plan.js, dueParts). Each moment is used
@@ -136,11 +137,11 @@
     else if (name === 'finish') {
       // The running part and every part still to come are done: the card reads "Service finished".
       await Promise.all(S.getSegments().filter((x) => x.status === 'live' || (x.status === 'pending' && x.included !== false))
-        .map((x) => fetch(`${SERVER}/api/segments/${x.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }).catch(() => {})));
+        .map((x) => fetch(`${SERVER}/api/segments/${x.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }).catch(kairoLogFailure('segment-stop'))));
       await S.loadSegments();
       return;
     } else if (name === 'reset') {
-      await Promise.all(segments.map((s) => fetch(`${SERVER}/api/segments/${s.id}/reset`, { method: 'POST' }).catch(() => {})));
+      await Promise.all(segments.map((s) => fetch(`${SERVER}/api/segments/${s.id}/reset`, { method: 'POST' }).catch(kairoLogFailure('segment-reset'))));
       await S.loadSegments();
       return;
     }
@@ -433,7 +434,7 @@
       if (b.id === 'oos-end-service') {
         const live = segments.find((x) => x.status === 'live');
         if (live) {
-          try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch {}
+          try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch (e) { kairoLogFailure('segment-stop')(e); }
           await svc()?.loadSegments();
         }
         close();
@@ -470,36 +471,48 @@
     }
 
     // Save: the orders of service and the one in use go to the settings file; the one in use is applied to the Timer
-    // tab's segments (gone ones deleted, new ones added, then put in order with their names, lengths, pins and ticks).
+    // tab's segments: new ones added, then all put in order with their names, lengths, pins and ticks, and only then the
+    // gone ones deleted. A save that stops half way loses nothing, and pressing Save again adds nothing twice.
     async function save() {
       keep();
       const rows = allRows().map(read);
       if (rows.some((r) => !r.name)) { problem('Give each part a name.', 'strip-segment-name'); return false; }
-      const json = { 'Content-Type': 'application/json' };
+      const send = async (method, path, body) => {
+        const res = await fetch(`${SERVER}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      };
+      const added = [];
       try {
         const byClock = $('svp-clock').checked;
         const start = startInput().value || '';
-        await fetch(`${SERVER}/api/settings`, { method: 'POST', headers: json, body: JSON.stringify({ serviceStart: start, serviceRunByClock: byClock, servicePresets: list, servicePreset: activeId }) });
+        await send('POST', '/api/settings', { serviceStart: start, serviceRunByClock: byClock, servicePresets: list, servicePreset: activeId });
         serviceStart = start; runByClock = byClock; presets = list; activePreset = activeId;
         const keepIds = new Set(rows.map((r) => r.id).filter(Boolean));
-        for (const x of segments.filter((x) => !keepIds.has(x.id) && x.status !== 'live')) await fetch(`${SERVER}/api/segments/${x.id}`, { method: 'DELETE' });
+        const gone = segments.filter((x) => !keepIds.has(x.id) && x.status !== 'live');
         for (const r of rows.filter((x) => !x.id)) {
-          const res = await fetch(`${SERVER}/api/segments`, { method: 'POST', headers: json, body: JSON.stringify({ name: r.name }) });
-          const j = await res.json();
-          r.id = j.segment && j.segment.id;
+          const { segment } = await send('POST', '/api/segments', { name: r.name });
+          r.id = segment.id;
+          added.push(r.id);
         }
-        await fetch(`${SERVER}/api/segments/reorder`, { method: 'POST', headers: json, body: JSON.stringify({ orderedIds: rows.map((r) => r.id).filter(Boolean) }) });
-        for (const r of rows.filter((x) => x.id)) {
+        for (const r of rows) {
           const body = { name: r.name, fixedAt: r.fixed || null, included: r.include };
           if (r.light !== null) body.light = r.light || null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: r.len * 60 };
-          await fetch(`${SERVER}/api/segments/${r.id}`, { method: 'PUT', headers: json, body: JSON.stringify(body) });
+          await send('PUT', `/api/segments/${r.id}`, body);
         }
+        for (const x of gone) await send('DELETE', `/api/segments/${x.id}`);
+        await send('POST', '/api/segments/reorder', { orderedIds: rows.map((r) => r.id) });
         close();
         await svc()?.loadSegments();
         svc()?.refreshTimerGrid?.();
         return true;
-      } catch { problem('The order of service could not be saved. Check that Kairo is running, then try again.', 'strip-save'); return false; }
+      } catch (err) {
+        kairoLogFailure('service-save-failed')(err);
+        await Promise.all(added.map((id) => send('DELETE', `/api/segments/${id}`).catch(kairoLogFailure('service-save-undo'))));
+        problem('The order of service could not be saved. Check that Kairo is running, then try again.', 'strip-save');
+        return false;
+      }
     }
   }
 

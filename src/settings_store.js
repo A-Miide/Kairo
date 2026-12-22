@@ -27,11 +27,11 @@ let _settingsChain = Promise.resolve();
 const SETTINGS_SAVE_TIMEOUT_MS = 15000;
 
 function notifySettings(reason, keys) {
-  try { window.dispatchEvent(new CustomEvent('kairo:settings', { detail: { reason, keys: keys || [] } })); } catch {}
+  window.dispatchEvent(new CustomEvent('kairo:settings', { detail: { reason, keys: keys || [] } }));
 }
 
 function notifySettingsResult(ok, keys) {
-  try { window.dispatchEvent(new CustomEvent('kairo:settings-result', { detail: { ok, keys: keys || [] } })); } catch {}
+  window.dispatchEvent(new CustomEvent('kairo:settings-result', { detail: { ok, keys: keys || [] } }));
 }
 
 // fn(detail) on every settings change; returns the function that stops listening.
@@ -68,10 +68,11 @@ function saveSettingsPatch(patch, opts) {
       Object.assign(settings, o.rollback);
       notifySettings('rollback', Object.keys(o.rollback));
     }
-    if (typeof o.onError === 'function') { try { o.onError(failure); } catch {} }
+    if (typeof o.onError === 'function') { try { o.onError(failure); } catch (e) { kairoLogFailure('settings-on-error')(e); } }
     return false;
   };
   const done = _settingsChain.then(send);
+  // Each save reports its own failure (onError above); the chain only has to keep going.
   _settingsChain = done.catch(() => {});
   return done;
 }
@@ -105,7 +106,7 @@ function isDirectorOn() {
   return !!(typeof settings === 'object' && settings && settings.videoDirector);
 }
 function emitDirectorChange(reason) {
-  try { window.dispatchEvent(new CustomEvent('kairo:director', { detail: { on: isDirectorOn(), reason } })); } catch {}
+  window.dispatchEvent(new CustomEvent('kairo:director', { detail: { on: isDirectorOn(), reason } }));
 }
 function onDirectorChange(fn) {
   const h = (e) => { try { fn(e.detail); } catch (err) { console.warn('[Director] listener:', err); } };
@@ -132,7 +133,7 @@ const KairoCameras = (() => {
     mirror(sources, live) {
       set(SOURCES_KEY, sources);
       if (live !== undefined) set(LIVE_KEY, live);
-      try { window.dispatchEvent(new CustomEvent('kairo:cameras')); } catch {}
+      window.dispatchEvent(new CustomEvent('kairo:cameras'));
     },
     // A new list (and optionally the live map that goes with it): kept, saved, mirrored.
     save(sources, live) {

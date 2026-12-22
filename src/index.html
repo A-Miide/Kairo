@@ -675,10 +675,6 @@
                             Next
                             <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 6h8M6 2l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
                         </button>
-                        <button class="range-nav-btn range-nav-clear" id="range-clear-btn" title="End this passage">
-                            <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                            End
-                        </button>
                     </div>
                 </div>
             </div>
@@ -1394,9 +1390,7 @@
             <section class="settings-pane active" data-pane="audio">
                 <!-- ── AUDIO ───────────────────────────────────────────
                      1 Sound input: what Kairo listens to, first, with its live level.
-                     2 Speech engine: Deepgram or Offline as two choices side by side (the
-                       .toggle-group stays the one control app.js reads), the key or the
-                       offline model beneath the one chosen.
+                     2 Speech model: the one the service language needs, and the other in a closed row.
                      3 Sound output. -->
                 <div class="settings-section">
                     <div class="settings-section-label lang-step">Sound input</div>
@@ -1424,36 +1418,11 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-section-head"><div class="settings-section-label lang-step">Speech engine</div><span class="au-service-lang">Service language: <b id="au-service-lang-name">English</b> <button type="button" class="lang-link" id="au-service-lang-change">Change</button></span></div>
-                    <!-- Each engine's card holds everything it needs (the key, the model), shown
-                         whether or not it is the one chosen; choosing is the card's own header. -->
-                    <div class="toggle-group au-engines" id="speech-engine-toggle">
-                        <div class="au-engine">
-                            <button class="toggle-btn active" data-engine="deepgram">
-                                <span class="au-engine-title"><span class="au-dot" aria-hidden="true"></span>Deepgram</span>
-                                <span class="au-engine-sub">Most accurate. Needs internet and a key.</span>
-                            </button>
-                            <div class="au-engine-body" id="deepgram-key-group">
-                                <input type="password" id="deepgram-key" class="setting-input bi-field" placeholder="Paste your Deepgram key" aria-label="Deepgram key">
-                                <div class="au-free" id="deepgram-free">
-                                    <div class="free-badge"><b>$200</b><span>free credit, no card needed<br>&asymp; 350 hours of listening</span><a class="modal-btn primary" href="https://console.deepgram.com/signup" target="_blank" rel="noopener">Get my free key</a></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="au-engine">
-                            <button class="toggle-btn" data-engine="browser">
-                                <span class="au-engine-title"><span class="au-dot" aria-hidden="true"></span>Offline</span>
-                                <span class="au-engine-sub">Runs on this computer: no internet, no key.</span>
-                            </button>
-                            <!-- Both offline models, the one the service language needs marked, each downloadable
-                                 here (settings_language.js): the one place the model is chosen and downloaded. Language and Downloads show it with a link. -->
-                            <div class="au-engine-body" id="offline-summary-group">
-                                <div class="set-rows" id="offline-models"></div>
-                                <div id="offline-summary" class="lang-capability"></div>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-hint" id="speech-engine-hint" hidden></p>
+                    <div class="settings-section-head"><div class="settings-section-label lang-step">Speech model</div><span class="au-service-lang">Service language: <b id="au-service-lang-name">English</b> <button type="button" class="lang-link" id="au-service-lang-change">Change</button></span></div>
+                    <!-- The models that turn speech into text on this computer, the one the service language needs first, each downloadable
+                         here (settings_language.js): the one place it is chosen and downloaded. Language and Downloads show it with a link. -->
+                    <div class="set-rows" id="offline-models"></div>
+                    <div id="offline-summary" class="lang-capability"></div>
                 </div>
 
                 <div class="settings-section" id="audio-out-section">
@@ -1559,7 +1528,7 @@
                 <div class="bi-api-card" id="api-bible">
                     <div id="api-bible-signin">
                         <div class="bi-invite-title">Get free Bibles</div>
-                        <!-- Spotlit like Deepgram's free credit in Audio (owner, 2026-11-05). -->
+                        <!-- Spotlit (owner, 2026-11-05). -->
                         <div class="au-free">
                             <div class="free-badge"><b>3</b><span>Bibles of your choice, free<br>like the NIV, NLT or the Message</span><a class="modal-btn primary" href="https://api.bible/sign-up" target="_blank" rel="noopener">Get my free key</a></div>
                         </div>
@@ -2099,13 +2068,13 @@
                             <div class="help-body">
                                 <p>Turn on <strong>Settings → Director mode</strong> to switch Kairo to a screen for cameras and inputs. The normal screen comes back when you turn it off.</p>
                                 <ul>
-                                    <li><strong>Inputs</strong> — your cameras and capture cards, as a grid of tiles or a list. Add them under <strong>Settings → Video Sources</strong>; an input can be a named placeholder before the device is connected. Click an input to stage it on Preview; double-click puts it on air.</li>
-                                    <li><strong>Preview and Output</strong> — Preview is what is staged, Output is what is live. Under them: <strong>Send</strong> (Space), Cut or Fade with the fade length, Fade to black and Undo.</li>
-                                    <li><strong>Looks</strong> — saved setups for Preview: the input, which layers are on, the overlays and a theme. Click one to load it into Preview, then Send. Alt+1 to 9 load the first nine. A Look's theme is drawn around the slide or verse: the slide or Bible verse keeps its own theme and branding inside it, unless that theme has its own verse text. Customize a Look's theme in Theme Studio (Video zone and Content zone tools) from the menu on a Look.</li>
+                                    <li><strong>Inputs</strong> — your cameras and capture cards, as a grid of tiles or a list. Add them under <strong>Settings → Video Sources</strong>; an input can be a named placeholder before the device is connected. Click an input to stage it on Preview; double-click puts it on air. <strong>Manage</strong> has the switch for every camera and the choice of grid or list.</li>
+                                    <li><strong>Preview and Output</strong> — Preview is what is staged, Output is what is live. Under them: <strong>Send</strong> (Space) and Cut or Fade with the fade length. When Send is grey, the line under it says why. If no screen shows cameras yet, the Output says so: click <strong>Show cameras on this screen</strong>. Above the Output, <strong>Black</strong> fades it to black, <strong>Clear</strong> empties it, and a layer’s name (Slide ×) takes only that layer off.</li>
+                                    <li><strong>Looks</strong> — saved setups for Preview: the input, which layers are on, the overlays and a theme. They sit in a row under Preview and Output. Click one to put it on Preview (orange outline), then Send; the one on the Output is marked <strong>Live</strong>. <strong>None</strong> takes the Look off, <strong>Manage</strong> opens them for editing. Alt+1 to 9 load the first nine. A Look's theme is drawn around the slide or verse: the slide or Bible verse keeps its own theme and branding inside it, unless that theme has its own verse text. Customize a Look's theme in Theme Studio (Video zone and Content zone tools) from the menu on a Look.</li>
                                     <li><strong>Remote</strong> — a control surface or OSC can drive Send, Fade to black, Undo, Looks 1 to 9 and Inputs 1 to 9.</li>
                                     <li><strong>Menus</strong> — <strong>Presentation → Director</strong> has Send to Screen (⌘Return), Fade to Black (⌘⇧B), Undo Last Send, Inputs and Looks 1 to 9 (Inputs 1 to 4 on ⌘⌥1–4). <strong>Presentation → Production</strong> has Start stream, Recording and Auto-send, and <strong>Presentation → Run Macro</strong> runs a macro.</li>
-                                    <li><strong>Keys</strong> — 1 to 9 put an input on air, Shift + 1 to 9 stage one on Preview, Alt + 1 to 9 load a layout, Space sends, Esc clears what is staged, ⌘Z (Ctrl+Z) undoes the last send. The <strong>?</strong> button lists them all. <strong>Ready check</strong> lists anything not ready (an input with no device, a missing camera) before the service.</li>
-                                    <li><strong>Leaving Director mode</strong> puts the normal screen back as it was: the outputs' layers and overlays a layout changed are restored, the layout frame goes, and every camera is released.</li>
+                                    <li><strong>Keys</strong> — 1 to 9 put an input on Preview, Alt + 1 to 9 a Look, Space sends (also right after clicking a slide, verse or input), Esc clears what is staged, ⌘Z (Ctrl+Z) undoes the last send. The <strong>?</strong> button lists them all. <strong>Things to fix</strong>, under Inputs when there are any, lists what isn't ready (an input with no device, a missing camera) before the service.</li>
+                                    <li><strong>Leaving Director mode</strong> puts the normal screen back as it was: the outputs' layers and overlays a Look changed are restored, the Look's frame goes, and every camera is released.</li>
                                     <li><strong>Scripture sends</strong> — search, the Bible, Theme, the verse transition and the Live Queue in one place. The <strong>Auto</strong> switch decides whether detected verses go straight to the screen or wait on Preview for Send.</li>
                                     <li><strong>Top menu</strong> — Media, Songs, Timer and Slides open as a card over Director, with a Done button (Esc or a click outside also closes it). The cameras keep running.</li>
                                     <li><strong>Bottom half</strong> — the playlist, and the media bin with toggles for Slides, Songs and one for each media folder. A click stages a slide or media item on Preview; Send (or a double-click) puts it on the screen. Right-click a slide to edit it.</li>
@@ -2196,10 +2165,10 @@
                         <details class="help-group">
                             <summary>Multi-language</summary>
                             <div class="help-body">
-                                <p><strong>Settings → Language</strong> is set up in two places. <strong>1 Listening</strong>: pick what the <em>preacher speaks</em>. Three lines say what that language gets (heard, by Deepgram or offline; verses found; which Bible they show in), and the offline speech model it needs is offered right there. <strong>2 Bible language</strong>: which Bible verses come from. It follows the preacher, and every Bible comes with Kairo. Optionally, a <strong>second language</strong> shows verses and slides in two languages at once on the Multi-Language theme; its slide translator downloads when you pick it.</p>
+                                <p><strong>Settings → Language</strong> is set up in two places. <strong>1 Listening</strong>: pick what the <em>preacher speaks</em>. Three lines say what that language gets (heard; verses found; which Bible they show in), and the speech model it needs is linked right there. <strong>2 Bible language</strong>: which Bible verses come from. It follows the preacher, and every Bible comes with Kairo. Optionally, a <strong>second language</strong> shows verses and slides in two languages at once on the Multi-Language theme; its slide translator downloads when you pick it.</p>
                                 <p>For a guest minister, switch the language in <strong>Settings → Language</strong>, and switch it back after.</p>
                                 <p>For a service preached in <strong>Spanish, Portuguese, French or German</strong>, set the service language and Kairo understands citations in that language ("Juan capítulo tres versículo dieciséis", "siguiente versículo") and matches verses read aloud against that language's Bible. Other languages are transcribed, and verses are found when cited or read in English.</p>
-                                <p><strong>Service languages</strong> (Settings → Language): English (US, UK, Australia, India), Spanish, Portuguese (Brazil), French, German, Italian, Dutch, Swedish, Polish, Ukrainian, Russian, Hindi, Indonesian, Korean, Japanese, Chinese (Mandarin), or Auto-detect. Deepgram covers all of them. Offline, English uses the English model (about 465 MB) and the others the <em>offline model for other languages</em> (about 475 MB): only the one the preacher's language needs is offered.</p>
+                                <p><strong>Service languages</strong> (Settings → Language): English (US, UK, Australia, India), Spanish, Portuguese (Brazil), French, German, Italian, Dutch, Swedish, Polish, Ukrainian, Russian, Hindi, Indonesian, Korean, Japanese, Chinese (Mandarin), or Auto-detect. English uses the English model (about 465 MB) and the others the <em>offline model for other languages</em> (about 475 MB): only the one the preacher's language needs is offered.</p>
                                 <p><strong>Bibles that come with Kairo</strong>, all offline: English — the KJV and the Berean Standard Bible (BSB), both public domain (Settings → Bible translation; add the NIV, NLT and others under Your Bibles) — and, under <em>Bible language</em>, Spanish, Portuguese, French, German, Yoruba, Igbo, Hausa and Swahili (New Testament only). These change what a verse is shown in; what Kairo listens for is what the preacher speaks. In any language but English, the English translation setting doesn't apply.</p>
                                 <p><strong>Slide Translation Models</strong> are separate — they translate ordinary (non-scripture) slide/sermon text for the Multi-Language split theme, using a small bundled local model with no setup, API key, or internet connection required once downloaded.</p>
                             </div>
@@ -2303,8 +2272,8 @@
             <section class="settings-pane" data-pane="language">
             <!-- ── LANGUAGE ───────────────────────────────────────
                  One chain, each choice following from the one above (owner, 2026-11-05):
-                 1 what the preacher speaks; 2 how Kairo hears it (set in Audio: the engine and the
-                 offline model this language needs, shown here with a link); 3 the Bible version shown and
+                 1 what the preacher speaks; 2 how Kairo hears it (set in Audio: the
+                 speech model this language needs, shown here with a link); 3 the Bible version shown and
                  matched, set here; 4 slide translation, optional. settings_language.js; what it gives
                  sits under the first choice. -->
             <div class="lang-layout">
@@ -2386,7 +2355,7 @@
                  (owner, 2026-11-05). Each is also offered where it's needed. settings_language.js. -->
             <div class="dl-top"><div><p class="setting-hint">Everything Kairo can download. Each works offline once it&rsquo;s here.</p><p class="setting-hint">A service&rsquo;s recap, transcript and verses are under File &rarr; Export.</p></div><span class="setting-hint" id="dl-space"></span></div>
             <div class="settings-section">
-                <div class="settings-section-label">Listening <span class="lang-step-hint">Hears the preacher without internet. Not needed with Deepgram.</span></div>
+                <div class="settings-section-label">Listening <span class="lang-step-hint">Hears the preacher without internet.</span></div>
                 <div class="setting-group" id="dl-listening"></div>
             </div>
             <div class="dl-cols">
@@ -2553,23 +2522,11 @@
                                     <span class="input-level-status"></span>
                                 </div>
                             </div>
-                            <!-- Offline needs no key and no internet. Its model downloads only when asked, here, with its progress. -->
+                            <!-- The model downloads only when asked, here, with its progress. -->
                             <div class="ob-field" id="first-run-offline-group">
-                                <span class="ob-label">Offline model</span>
+                                <span class="ob-label">Speech model</span>
                                 <div class="set-rows" id="first-run-model"></div>
                             </div>
-                            <div class="ob-field ob-field-link" id="first-run-use-cloud-row">
-                                <button type="button" id="first-run-use-cloud" class="lang-link">Use a cloud engine</button>
-                            </div>
-                            <div class="ob-field" id="first-run-deepgram-group" hidden>
-                                <label for="first-run-deepgram-key" class="ob-label">Deepgram key<a href="https://console.deepgram.com/signup" target="_blank" rel="noopener" class="ob-link">Get a free key &rarr;</a></label>
-                                <div class="ob-key">
-                                    <input id="first-run-deepgram-key" type="password" class="setting-input" autocomplete="off" spellcheck="false" placeholder="Paste your Deepgram key" />
-                                    <p class="ob-key-state" id="first-run-key-state" role="status"></p>
-                                    <button type="button" id="first-run-use-offline" class="lang-link">Use the offline engine instead</button>
-                                </div>
-                            </div>
-                            <p class="ob-key-state" id="first-run-engine-state" role="status"></p>
                         </div>
                     </div>
                     <div class="ob-visual ob-listen">
@@ -2673,53 +2630,6 @@
         // opacity, so there is nothing to sync here.)
 
 
-        // Speech Engine — swap hint, hide/show Deepgram key field.
-        // 'browser' is the UI label kept for backward compat — it actually maps
-        // to the server-side sherpa-onnx offline engine (no internet, no API key).
-        (function() {
-            var group   = document.getElementById('speech-engine-toggle');
-            var hint    = document.getElementById('speech-engine-hint');
-            var keyGrp  = document.getElementById('deepgram-key-group');
-            if (!group) return;
-            var HINTS = {
-                'deepgram': 'Most accurate. Needs a Deepgram key ($200 free credit to start).',
-                'browser':  'Works without internet or a key. Less accurate than Deepgram.',
-            };
-            function apply(value) {
-                if (hint) hint.textContent = HINTS[value] || '';
-            }
-            group.addEventListener('toggle-change', function(e) { apply(e.detail.value); });
-            // A click anywhere on an engine's card chooses it, except in its own fields and links.
-            group.querySelectorAll('.au-engine').forEach(function(card) {
-                card.addEventListener('click', function(e) {
-                    if (e.target.closest('input, a, button')) return;
-                    card.querySelector('.toggle-btn').click();
-                });
-            });
-            // Initial sync — in case loadSettings has already run before this IIFE.
-            var active = group.querySelector('.toggle-btn.active');
-            if (active) apply(active.dataset.engine);
-        })();
-
-        // First-run modal's own engine toggle — same hide/show idea as the
-        // Settings pane above, just for the Deepgram key group. The offline
-        // installer group's own visibility is owned entirely by app.js's
-        // wireOfflineModelInstaller() (same as #offline-installer-group above),
-        // not duplicated here.
-        (function() {
-            var group  = document.getElementById('first-run-engine-toggle');
-            var keyGrp = document.getElementById('first-run-deepgram-group');
-            if (!group) return;
-            function apply(value) {
-                if (keyGrp) keyGrp.hidden = value === 'browser';
-                var offGrp = document.getElementById('first-run-offline-group');
-                if (offGrp) offGrp.hidden = value !== 'browser';
-            }
-            group.addEventListener('toggle-change', function(e) { apply(e.detail.value); });
-            var active = group.querySelector('.toggle-btn.active');
-            if (active) apply(active.dataset.engine);
-        })();
-
         // ── Display window helper ──────────────────────────────────────────
         // In Tauri, window.open() routes to the system browser — we must use
         // the Tauri WebviewWindow API instead.  Outside Tauri (plain browser /
@@ -2803,8 +2713,8 @@
                     // its reconnect backoff would have caught up.
                     if (replacedExisting) {
                         win.once('tauri://created', function() {
-                            setTimeout(function() { try { window.KairoService?.resendLiveForThemeEdit?.(null); } catch {} }, 600);
-                            setTimeout(function() { try { window.KairoService?.resendLiveForThemeEdit?.(null); } catch {} }, 2000);
+                            setTimeout(function() { try { window.KairoService?.resendLiveForThemeEdit?.(null); } catch (e) { window.kairoLogFailure?.('theme-edit-resend')(e); } }, 600);
+                            setTimeout(function() { try { window.KairoService?.resendLiveForThemeEdit?.(null); } catch (e) { window.kairoLogFailure?.('theme-edit-resend')(e); } }, 2000);
                         });
                     }
                 } catch (e) {
@@ -2936,6 +2846,7 @@
     <script src="lights_link.js"></script>
     <script src="lights_studio.js"></script>
     <script src="mood_colors.js"></script>
+    <script src="background_downloads.js"></script>
     <script src="own_style_tag.js"></script>
     <script src="screens_logic.js"></script>
     <script src="slide_fit_logic.js"></script>

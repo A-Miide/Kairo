@@ -19,7 +19,6 @@ pub mod bible;
 pub mod capability;
 pub mod config;
 pub mod documents;
-mod deepgram;
 pub mod detect;
 pub mod hub;
 pub mod meaning_multi;
@@ -29,8 +28,10 @@ mod kept;
 mod learned;
 mod lab;
 mod lab_qwen3;
+mod lab_ultra;
 mod library;
 mod media;
+mod backgrounds;
 mod inbox;
 mod import;
 mod installer;
@@ -61,13 +62,15 @@ mod report;
 mod routes;
 mod routes_library;
 mod routes_misc;
+mod routes_video_control;
 mod service_bible;
 mod service_report;
 mod translate;
-mod util;
+pub mod util;
 pub mod settings;
 mod spoken;
 mod video;
+mod video_control;
 mod ndi_runtime;
 mod lighting;
 mod mood;
@@ -85,7 +88,6 @@ mod playlists;
 pub mod mcp;
 mod photo_select;
 mod stream_check;
-mod vocabulary;
 mod ws;
 
 use std::sync::{Arc, OnceLock, RwLock};
@@ -113,7 +115,7 @@ pub struct App {
     pub presentation: Arc<RwLock<Presentation>>,
     /// Where microphone audio goes while a speech engine is listening.
     pub audio: tokio::sync::Mutex<Option<tokio::sync::mpsc::Sender<bytes::Bytes>>>,
-    pub listening: tokio::sync::Mutex<Option<Listening>>,
+    pub listening: tokio::sync::Mutex<Option<offline::Session>>,
     /// The sound input captured here (native_audio.rs) while listening, when the page asked for it.
     pub(crate) capture: std::sync::Mutex<Option<native_audio::Capture>>,
     /// The Settings meter's capture while not listening (levels only).
@@ -126,6 +128,8 @@ pub struct App {
     pub(crate) overlays: overlays::Overlays,
     pub(crate) video: Arc<video::Video>,
     pub(crate) obs: obs::Obs,
+    /// The video switcher and PTZ cameras (video_control.rs).
+    pub(crate) video_control: video_control::VideoControl,
     /// The view keys of the links for OBS (output_links.rs).
     pub(crate) links: output_links::Links,
     pub(crate) translator: translate::Translator,
@@ -133,21 +137,6 @@ pub struct App {
     pub(crate) log: detect::Log,
     /// Linked PCs: one director, workers that prepare for it (link/mod.rs).
     pub link: link::Link,
-}
-
-/// The speech engine that's listening.
-pub enum Listening {
-    Deepgram(deepgram::Session),
-    Offline(offline::Session),
-}
-
-impl Listening {
-    fn alive(&self) -> bool {
-        match self {
-            Listening::Deepgram(s) => s.alive(),
-            Listening::Offline(s) => s.alive(),
-        }
-    }
 }
 
 /// Keeps the Mac awake while listening (a service mustn't sleep mid-sermon).
@@ -169,6 +158,7 @@ impl Drop for KeepAwake {
     fn drop(&mut self) {
         if let Some(c) = self.0.as_mut() {
             let _ = c.kill();
+            let _ = c.wait();
         }
     }
 }
@@ -209,11 +199,12 @@ impl App {
 /// The server running in this process, for shutdown.
 static RUNNING: OnceLock<Shared> = OnceLock::new();
 
-/// Stops the sound input before the app exits. Quitting while it ran crashed Kairo (4.2.3,
+/// Stops the cameras Kairo is moving and the sound input before the app exits. Quitting while it ran crashed Kairo (4.2.3,
 /// 2026-10-28): exit tore down the process's statics under the capture thread, which then
 /// aborted. Bounded, so a stuck input can't hold up quitting.
 pub fn shutdown() {
     let Some(app) = RUNNING.get() else { return };
+    app.video_control.control.quit();
     let captures: Vec<native_audio::Capture> = [&app.capture, &app.capture_preview].into_iter().filter_map(|c| c.lock().unwrap_or_else(|p| p.into_inner()).take()).collect();
     if captures.is_empty() {
         return;
@@ -248,6 +239,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         overlays: overlays::Overlays::open(&cfg.app_data_dir),
         video: video::Video::open(&cfg.app_data_dir, &cfg.ui_dir),
         obs: obs::Obs::new(),
+        video_control: Default::default(),
         links: output_links::Links::open(&cfg.app_data_dir),
         translator: translate::Translator::default(),
         meaning: std::sync::RwLock::new(None),
@@ -270,13 +262,18 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     tokio::spawn(midi::run(app.clone()));
     lighting::load(&app).await;
     tokio::spawn(lighting::run(app.clone()));
+    tokio::spawn(video_control::run(app.clone()));
+    video_control::load(&app).await;
     audio_stats::spawn_reporter(app.clone());
-    lab::load(&app).await;
-    offline::prepare_at_launch(app.clone());
+    let lab_model = match lab::choice(&app).await {
+        Some(lab::Choice::Model(dir, _)) if lab::coreml(&dir) && lab::own_engine(&dir).is_none() => Some(dir),
+        _ => None,
+    };
+    offline::prepare_at_launch(app.clone(), lab_model);
     // After the launch load is under way, so the guide's own engine waits for it (offline::wait_prepared).
     tokio::spawn(guide::run(app.clone()));
-    // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
-    installer::migrate_to_whisper(&app);
+    // Motion backgrounds saved data uses come down quietly once the app has started (they are no longer inside it).
+    app.media.backgrounds.fetch_used_at_launch(cfg.app_data_dir.clone());
     // Singing heard in the room (a sound classifier beside the speech detector), when installed.
     music::start(&cfg.db_dir.parent().map(|d| d.join("vad/yamnet.onnx")).unwrap_or_default(), app.clone());
     let obs_app = app.clone();
@@ -352,7 +349,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

@@ -9,7 +9,7 @@
 // listens with onDirectorChange() (settings_store.js).
 'use strict';
 (function () {
-  const FILES = ['video_sources.js', 'video_hub.js', 'sources_panel.js', 'video_input_grid.js', 'video_director_layout.js', 'video_dock.js', 'video_looks.js', 'video_director.js'];
+  const FILES = ['video_sources.js', 'video_hub.js', 'sources_panel.js', 'video_input_grid.js', 'video_director_layout.js', 'video_dock.js', 'video_looks.js', 'video_director_logic.js', 'video_director.js'];
   let loading = null;
   let armedTimer = null;
   let busy = false;
@@ -200,7 +200,7 @@
   function disarm() { clearTimeout(armedTimer); armedFor = null; }
 
   function refreshOutputsUi() {
-    try { if (typeof outputsChanged === 'function') outputsChanged(); } catch {}
+    try { if (typeof outputsChanged === 'function') outputsChanged(); } catch (e) { kairoLogFailure('outputs-changed')(e); }
   }
   function save(on) {
     settings.videoDirector = on;
@@ -358,7 +358,7 @@
         if (Object.keys(patch).length) { settings.outputThemes = { ...outputThemeMap(), ...patch }; saveSettingsPatch({ outputThemes: settings.outputThemes }); if (typeof applyOutputThemes === 'function') applyOutputThemes(); }
         settings.directorScreenOrig = {}; saveSettingsPatch({ directorScreenOrig: {} });
       }
-    } catch {}
+    } catch (e) { kairoLogFailure('director-restore-themes')(e); }
     // Video on with the Director screen hidden last time: the normal screen, cameras as they were.
     if (isDirectorOn() && settings.directorView === false) { paint(true, false); return; }
     if (isDirectorOn()) { await enable(false); return; }
@@ -367,7 +367,7 @@
     // Mode off: no screen frame may be left around an output (a crash could have left one).
     try {
       if (settings.outputFrames && Object.keys(settings.outputFrames).length) { settings.outputFrames = {}; saveSettingsPatch({ outputFrames: {} }); if (typeof applyOutputFrames === 'function') applyOutputFrames(); }
-    } catch {}
+    } catch (e) { kairoLogFailure('director-clear-frames')(e); }
     // Mode off: no display window may be left holding a camera for a source
     // chosen in an earlier session.
     try { if (localStorage.getItem('kairo-video-live') !== '{}') localStorage.setItem('kairo-video-live', '{}'); } catch {}

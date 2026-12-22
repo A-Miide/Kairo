@@ -305,8 +305,8 @@
       const next = () => (byFrame ? el.requestVideoFrameCallback(tick) : requestAnimationFrame(tick));
       const tick = () => {
         if (stopped || mine !== waiting) return;
+        next();   // first, so one frame that fails to draw does not end the rest
         if (byFrame || el.currentTime !== at) { at = el.currentTime; draw(true); }
-        next();
       };
       el.addEventListener('loadeddata', () => { if (mine === waiting) draw(true); }, { once: true });
       next();
@@ -317,6 +317,8 @@
       else if (el.complete && el.naturalWidth) requestAnimationFrame(() => draw(true));
       else el.addEventListener('load', () => { if (it === el) draw(true); }, { once: true });
     }
+    // The graphics card was reset (a screen unplugged and back): a still picture has no next frame to draw itself with.
+    canvas.addEventListener('contextrestored', () => draw(true));
     start();
     return {
       canvas,

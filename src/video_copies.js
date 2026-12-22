@@ -13,7 +13,22 @@
     if (!(duration > 0)) return from;
     return loops ? at % duration : Math.min(at, duration);
   }
-  const api = { caughtUp };
+
+  // Kairo's own motion backgrounds are downloaded the first time one is wanted (kairo-server backgrounds.rs). Until one is on this
+  // computer its still picture stands in (the poster), and the video takes over when it arrives.
+  const BUILT_IN = '/api/media/folders/kairo/file/';
+  const here = new Set();   // the names of those known to be on this computer
+  function builtInName(src) {
+    if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
+    try { const name = decodeURIComponent(src.slice(BUILT_IN.length).split(/[?#]/)[0]); return /\.mp4$/i.test(name) ? name : null; } catch { return null; }
+  }
+  // True for one of them that may not be here yet: it is not played by its own address until the server says so.
+  const mayWait = (src) => { const n = builtInName(src); return !!n && !here.has(n); };
+  function setBackgrounds(items) {
+    here.clear();
+    (items || []).forEach(i => { if (i && i.here === true) here.add(i.name); });
+  }
+  const api = { caughtUp, builtInName, mayWait, setBackgrounds };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.KairoVideoCopies = api;
 
@@ -33,18 +48,25 @@
     return asked.get(k);
   };
   async function look(src, size) {
-    for (let pause = 700; ; pause = Math.min(5000, pause * 1.4)) {
+    for (let pause = 700, slow = false; ; pause = Math.min(slow ? 10000 : 5000, pause * 1.4)) {
       let r;
       try {
         const res = await fetch('/api/media/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: src, for: size }) });
         if (!res.ok) return { url: src, keep: res.status < 500 };
         r = await res.json();
       } catch (err) { console.warn('[Video] No lighter copy:', err && err.message); return { url: src, keep: false }; }
+      // Being downloaded: asked again until it is here (the server starts the download, and starts it again after a failure).
+      if (r.state === 'downloading') { slow = true; await wait(pause); continue; }
+      const name = builtInName(src);
+      if (name) here.add(name);
       if (r.state === 'ready') return { url: r.url, keep: true };
       if (r.state !== 'converting') return { url: src, keep: true };
       await wait(pause);
     }
   }
+
+  // What is on this computer, from the server.
+  fetch('/api/backgrounds').then(r => r.json()).then(d => { if (d && d.ok) setBackgrounds(d.items); }).catch(() => {});
 
   const address = (src) => (root.authedMediaUrl ? root.authedMediaUrl(src) : src);
   // The longest side of this window in real pixels: what an output asks for.

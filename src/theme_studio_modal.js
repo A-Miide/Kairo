@@ -479,7 +479,7 @@ function buildSyntheticLook(item, slideIndex) {
   // A picture slide becomes picture layers the first time it is opened here (service_logic.js pictureSlideLayers).
   if (item.type === 'slides' && window.KairoServiceLogic?.pictureSlideLayers(item.blocks?.[slideIndex], item.fit, TS_DESIGN_W, TS_DESIGN_H)) window.KairoService?.saveService?.();
   if (item.type === 'slides' && item.blocks?.[slideIndex]?.layers) {
-    return { id: `scene:${item.id}:${slideIndex}`, layers: deepClone(item.blocks[slideIndex].layers), ...(item.blocks[slideIndex].canvasSize ? { canvasSize: { ...item.blocks[slideIndex].canvasSize } } : {}) };
+    return { id: `scene:${item.id}:${slideIndex}`, layers: deepClone(window.KairoService.themedSceneOf(item, item.blocks[slideIndex])), ...(item.blocks[slideIndex].canvasSize ? { canvasSize: { ...item.blocks[slideIndex].canvasSize } } : {}) };
   }
   const base = resolveItemBaseLook(item, slideIndex);
   const clone = deepClone(base) || { layers: [] };

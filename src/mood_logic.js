@@ -102,6 +102,16 @@
     if (row) { if (sc.one) canvases[sc.one.id] = row; else screens[sc.id] = row; }
     return { screens, canvases };
   }
+  // The same for several screens at once. `withParts` makes each one its own first, starting from what all screens have.
+  function forScreens(c, list, change) {
+    const { screens, canvases } = list.reduce((m, sc) => Object.assign({}, m, change(m, sc)), Object.assign({ screens: {}, canvases: {} }, c));
+    return { screens, canvases };
+  }
+  const setParts = (c, list, how, across) => forScreens(c, list, (m, sc) => setPart(m, sc, how, across));
+  const withParts = (c, list, change, across) => forScreens(c, list, (m, sc) => {
+    const own = partOf(m, sc, across) === 'own' ? m : Object.assign({}, m, setPart(m, sc, 'own', across));
+    return withPart(own, sc.id, change, across);
+  });
   // The mood's one background for every screen (the Show grid's background cell), as the editor reads and writes it.
   const everyMedia = (c) => T.cell(c, T.EVERY).media;
   const setEveryMedia = (c, media) => T.setCell(c, T.EVERY, { media });
@@ -174,7 +184,7 @@
     const c = MC.clean(colors);
     return c && Number.isFinite(lum) ? toHex(MC.inColors(Math.max(0, Math.min(1, lum)), MC.KEYS.map(k => rgb(c[k])))) : null;
   }
-  const api = { SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  const api = { SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -501,17 +501,12 @@ async function renderLangCapability() {
   if (!box) return;
   const base = spokenCode().split('-')[0];
   const name = spokenName();
-  const engine = (document.querySelector('#speech-engine-toggle .toggle-btn.active')?.dataset.engine || settings.speechEngine || 'deepgram').toLowerCase();
-  const offline = engine === 'browser' || engine === 'offline';
   let model = null;
-  if (offline) {
-    try { model = await (await fetch(`${SERVER}/api/offline/status?model=${base === 'en' ? 'en' : 'multi'}`)).json(); } catch (_) { model = null; }
-  }
+  try { model = await (await fetch(`${SERVER}/api/offline/status?model=${base === 'en' ? 'en' : 'multi'}`)).json(); } catch (_) { model = null; }
   const rows = [];
-  if (!offline) rows.push([true, 'Heard by Deepgram']);
-  else if (model?.installed) rows.push([true, 'Heard offline']);
+  if (model?.installed) rows.push([true, 'Heard on this computer']);
   else if (model?.installing) rows.push([false, `Downloading the ${base === 'en' ? 'English only' : 'Multilingual'} model${typeof model.progress === 'number' ? ` \u2026 ${model.progress}%` : '\u2026'}`]);
-  else rows.push([false, `Can\u2019t listen offline yet: needs the ${base === 'en' ? 'English only' : 'Multilingual'} model`]);
+  else rows.push([false, `Can\u2019t listen yet: needs the ${base === 'en' ? 'English only' : 'Multilingual'} model`]);
   if (base === 'multi') rows.push([null, 'Finds verses in English, Spanish, Portuguese, French, German']);
   else if (DETECTS_IN[base]) rows.push([true, `Finds verses in ${DETECTS_IN[base]}`]);
   else rows.push([null, `${name} is transcribed; finds verses in English`]);
@@ -561,8 +556,6 @@ document.getElementById('stt-language')?.addEventListener('change', (e) => {
   renderLangPills();
   renderLangCapability();
 });
-document.getElementById('speech-engine-toggle')?.addEventListener('click', () => setTimeout(renderLangCapability, 0));
-document.getElementById('speech-engine-toggle')?.addEventListener('toggle-change', () => renderLangCapability());
 document.getElementById('translation-select-settings')?.addEventListener('change', () => setTimeout(renderLangCapability, 0));
 document.getElementById('bible-translate-to-select')?.addEventListener('change', () => { renderThemeTip(); renderLangCapability(); });
 document.getElementById('bible-language')?.addEventListener('change', (e) => {
@@ -1470,9 +1463,14 @@ function renderObsDetail(host, o) {
   const passInput = document.createElement('input');
   passInput.type = 'password';
   passInput.className = 'setting-input';
-  passInput.placeholder = 'Leave blank if no password';
-  passInput.value = settings.obsPassword || '';
-  passInput.addEventListener('change', () => { settings.obsPassword = passInput.value || ''; saveSettingsPatch({ obsPassword: settings.obsPassword }); });
+  // The saved password never comes back from Kairo: typing replaces it, emptying the box removes it.
+  passInput.placeholder = settings.obsPasswordSaved ? 'Password saved' : 'Leave blank if no password';
+  passInput.addEventListener('change', () => {
+    settings.obsPasswordSaved = !!passInput.value;
+    saveSettingsPatch({ obsPassword: passInput.value || '' });
+    passInput.value = '';
+    passInput.placeholder = settings.obsPasswordSaved ? 'Password saved' : 'Leave blank if no password';
+  });
   passGroup.appendChild(passInput);
   words.appendChild(passGroup);
 
@@ -2726,34 +2724,7 @@ function outputLayerMap(from = settings) {
   return map;
 }
 
-// Compact "what's actually going out on this output" summary — Bible/Slide/
-// Media/Timer, each dimmed+struck-through when that layer is off. Used
-// both in the outputs list (one per row, so the full picture is visible
-// without opening any detail panel), the monitor grid, and as a helper
-// line at the top of the detail panel itself. A single shared builder so
-// none of them can drift apart. `map` is an optional pre-computed
-// outputLayerMap() result — every hot call site (the outputs list, the
-// Output Control matrix, the monitor grid) now computes it once and
-// passes it to every output's summary/hint instead of each one silently
-// rebuilding the whole map again; a bare call still works standalone.
-function buildOutputLayersSummary(outputId, map) {
-  const want = (map || outputLayerMap())[outputId] || DEFAULT_OUTPUT_LAYERS;
-  const el = document.createElement('span');
-  el.className = 'outputs-layers-summary';
-  el.title = 'What this output is currently showing';
-  visibleLayerKeys().forEach(([key, label]) => {
-    // Video input only shows up here once it is on, so every other output's
-    // summary reads as it always did.
-    if (key === 'video' && !(want.video && outputSupportsVideo(outputId) && isDirectorOn())) return;
-    const item = document.createElement('span');
-    item.className = 'outputs-layers-summary-item' + (want[key] ? '' : ' is-off');
-    item.textContent = label;
-    el.appendChild(item);
-  });
-  return el;
-}
-
-// Plain-language version of the same summary, for the detail panel — owner:
+// What goes out on this output in plain words, for the detail panel — owner:
 // "include a helper text to let the user know what is going out to what
 // display." Sits right under the Bible/Slide/Media/Timer checkboxes so the
 // sentence updates the moment a checkbox does (caller re-renders this

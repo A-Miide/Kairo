@@ -33,6 +33,8 @@ const PING_EVERY: Duration = Duration::from_secs(1);
 pub(crate) const LOST: Duration = Duration::from_secs(3);
 /// The same for a Kairo from before that (4.9.1 and older), which speaks every 15 seconds.
 const LOST_OLD: Duration = Duration::from_secs(50);
+/// How long one address is given to answer: on a local network it does at once or not at all.
+const DIAL_WAIT: Duration = Duration::from_secs(3);
 /// How long a new connection may take to say hello.
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 /// The longest wait between tries to reach the director: a service can't wait half a minute for its lights PC.
@@ -352,7 +354,10 @@ pub(crate) async fn worker_loop(app: Shared) {
             continue;
         }
         let started = std::time::Instant::now();
-        let _ = dial(&app, &dir).await;
+        if dial(&app, &dir).await.is_err() {
+            // Not where it was: it may have another address now, so look for it on the network from here on.
+            super::discovery::browse(&app);
+        }
         if started.elapsed() > Duration::from_secs(10) {
             backoff = 1;
         }
@@ -364,15 +369,25 @@ pub(crate) async fn worker_loop(app: Shared) {
 }
 
 async fn dial(app: &Shared, dir: &str) -> Result<(), String> {
+    let stored = lock(&app.link.inner.store).peer(dir).and_then(|p| p.addr.clone());
+    let mut last = Err("no address".to_string());
+    for addr in super::discovery::addresses(&app.link, dir, stored) {
+        last = dial_at(app, dir, &addr).await;
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+async fn dial_at(app: &Shared, dir: &str, addr: &str) -> Result<(), String> {
     let link = &app.link;
-    let (secret, stored, ) = {
+    let (secret, stored) = {
         let s = lock(&link.inner.store);
         let p = s.peer(dir).ok_or("no director")?;
         (super::proto::unhex(&p.secret).ok_or("bad secret")?, p.addr.clone())
     };
-    // A fresher address from the network wins over the last one used.
-    let found = lock(&link.inner.found).get(dir).map(|f| f.addr.clone());
-    let addr = pairing::parse_addr(&found.or(stored.clone()).ok_or("no address")?)?;
+    let addr = pairing::parse_addr(addr)?;
     let (ts, nonce) = (epoch_ms(), crate::util::random_hex(16));
     let sig = guard::request_signature(&secret, "GET", "/link/ws", ts, &nonce);
     let mut req = format!("ws://{addr}/link/ws").into_client_request().map_err(|e| e.to_string())?;
@@ -380,7 +395,7 @@ async fn dial(app: &Shared, dir: &str) -> Result<(), String> {
         req.headers_mut().insert(k, v.parse().map_err(|_| "bad header")?);
     }
     let cfg = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
-    let (ws, _) = tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async_with_config(req, Some(cfg), true)).await.map_err(|_| "timed out")?.map_err(|e| e.to_string())?;
+    let (ws, _) = tokio::time::timeout(DIAL_WAIT, tokio_tungstenite::connect_async_with_config(req, Some(cfg), true)).await.map_err(|_| "timed out")?.map_err(|e| e.to_string())?;
     if stored.as_deref() != Some(&addr.to_string()) {
         let mut s = lock(&link.inner.store);
         if let Some(p) = s.peer_mut(dir) {

@@ -7,19 +7,7 @@
 let searchMedia = null;   // { at, items } — the media listing, refreshed per search session
 let searchSegmentsAt = 0;
 async function fetchMediaForSearch() {
-  // A listing that fails is retried and reported by problems.js (load-media); search uses what did load.
-  const items = [];
-  const bin = fetchWithTimeout(`${SERVER}/api/media/bin`).then(r => r.json())
-    .then(d => (d.items || []).forEach(it => items.push({ ...it, folderId: null, folder: 'Media Bin' })))
-    .catch(() => {});
-  const folders = fetchWithTimeout(`${SERVER}/api/media/folders`).then(r => r.json())
-    .then(d => Promise.all((d.folders || []).map(f =>
-      fetchWithTimeout(`${SERVER}/api/media/folders/${f.id}/items`).then(r => r.json())
-        .then(r => (r.items || []).forEach(it => items.push({ ...it, folderId: f.id, folder: f.name })))
-        .catch(() => {}))))
-    .catch(() => {});
-  await Promise.all([bin, folders]);
-  return items;
+  return (await fetchAllMediaItemsForBin()).map(it => (it.binSource === 'bin' ? { ...it, folderId: null, folder: 'Media Bin' } : { ...it, folderId: it.binSource, folder: it.binSourceName }));
 }
 // Called when the search opens: media and timers live on the server.
 async function prefetchForSearch() {
@@ -134,7 +122,7 @@ async function openFound(r, { send = false, auto = false } = {}) {
     const p = playlists.find(x => x.id === r.playlistId);
     const item = p?.items?.find(i => i.id === r.itemId);
     if (!item) return false;
-    if (activePlaylistId !== p.id) switchPlaylist(p.id);
+    if (activePlaylistId !== p.id) switchPlaylist(p.id, { open: false });
     focusInStack(item.id);
     const index = r.kind === 'slide' ? r.index : 0;
     if (r.kind === 'slide') {
@@ -177,7 +165,7 @@ window.KairoService = {
   segmentDefaultLook,
   get service() { return service; },
   openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
-  effectiveTranslateTo, awaitTranslatedText,
+  effectiveTranslateTo, awaitTranslatedText, isThemedScene, themedSceneOf, saveThemedScene,
   refreshSlideFit, slidesTooSmallIn, sampleSlide, paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
   showMediaLibrary, onMediaStatus, onMediaFolderChanged, setMediaTransportVisible, onMediaLive,
   // The cloud folder copied a picture or video into the Media Bin (app_integrations.js).

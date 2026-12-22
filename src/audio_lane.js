@@ -41,7 +41,7 @@
   };
 
   function clamp01(n) { return Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0)); }
-  function emit() { lane._listeners.forEach(fn => { try { fn(lane.state()); } catch {} }); }
+  function emit() { lane._listeners.forEach(fn => { try { fn(lane.state()); } catch (e) { kairoLogFailure('audio-lane-listener')(e); } }); }
 
   function applyLevel() {
     if (lane.el) lane.el.volume = clamp01(lane.volume * lane.fade * lane.duck);
@@ -96,7 +96,7 @@
     const el = lane.el;
     if (!el || typeof el.setSinkId !== 'function') return;
     const id = store.get(DEVICE_KEY, '') || store.get('kairo-media-output-device', '');
-    el.setSinkId(id || '').catch(() => {});
+    el.setSinkId(id || '').catch(kairoLogFailure('audio-lane-output'));   // it plays on the computer's own output
   }
 
   const urlOf = (u) => (typeof authedMediaUrl === 'function' ? authedMediaUrl(u) : u);
@@ -130,7 +130,7 @@
       const playing = lane.tracks[lane.index]?.name;
       lane.tracks = (d.items || []).map(i => ({ name: i.name, label: i.label, url: i.url }));
       lane.index = playing ? lane.tracks.findIndex(t => t.name === playing) : -1;
-    } catch {}
+    } catch (e) { kairoLogFailure('audio-tracks-load')(e); }
     emit();
     return lane.tracks;
   };
@@ -241,7 +241,7 @@
   lane.remove = async function (name) {
     const wasCurrent = lane.tracks[lane.index]?.name === name;
     if (wasCurrent) lane.stop({ fade: false });
-    try { await fetch(`${SERVER}/api/audio/${encodeURIComponent(name)}`, { method: 'DELETE', headers: typeof authHeaders === 'function' ? authHeaders() : undefined }); } catch {}
+    try { await fetch(`${SERVER}/api/audio/${encodeURIComponent(name)}`, { method: 'DELETE', headers: typeof authHeaders === 'function' ? authHeaders() : undefined }); } catch (e) { kairoLogFailure('audio-track-delete')(e); }
     await lane.refresh();
   };
 

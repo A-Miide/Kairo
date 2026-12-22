@@ -17,7 +17,11 @@ impl Settings {
     /// A damaged file is read from its backup and kept aside, never replaced by empty settings
     /// on the next save (util::read_store).
     pub fn load(path: PathBuf) -> Settings {
-        let values = crate::util::read_store(&path, |b| serde_json::from_slice::<Map<String, Value>>(b).ok()).unwrap_or_default();
+        let mut values = crate::util::read_store(&path, |b| serde_json::from_slice::<Map<String, Value>>(b).ok()).unwrap_or_default();
+        // The cloud speech engine is gone (21 Dec 2026): its key isn't kept, and everyone listens on this computer.
+        for gone in ["deepgramApiKey", "speechEngine"] {
+            values.remove(gone);
+        }
         Settings { path, values: RwLock::new(values), saving: tokio::sync::Mutex::new(()) }
     }
 
@@ -71,6 +75,16 @@ mod tests {
 
     fn one(k: &str, v: Value) -> Map<String, Value> {
         Map::from_iter([(k.to_string(), v)])
+    }
+
+    #[tokio::test]
+    async fn the_old_cloud_engines_key_and_choice_are_dropped() {
+        let path = crate::util::test_util::temp_dir("settings-cloud").join("settings.json");
+        std::fs::write(&path, r#"{"deepgramApiKey":"secret-key","speechEngine":"deepgram","translation":"KJV"}"#).unwrap();
+        let s = Settings::load(path.clone());
+        assert_eq!(s.snapshot().await.keys().collect::<Vec<_>>(), ["translation"]);
+        s.merge(one("autoSend", Value::Bool(true))).await;
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("secret-key"), "gone from the file at the next save");
     }
 
     #[tokio::test]

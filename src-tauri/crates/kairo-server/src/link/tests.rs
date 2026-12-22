@@ -880,3 +880,22 @@ async fn a_look_that_clashes_is_reported_and_tried_again() {
     sync::on_policy(&w.link, &json!({ "areas": {}, "status": false, "runs": [] }));
     assert!(lock(&w.link.inner.refused).is_empty());
 }
+
+#[tokio::test]
+async fn a_worker_finds_its_director_again_at_a_new_address() {
+    let (d, w) = (pc("Sanctuary PC"), pc("Lights PC"));
+    api_call(&d, "POST", "/api/link/director", json!({ "confirm": true })).await;
+    let port = net::listening_port(&d).expect("the director listens");
+    let (_, c) = api_call(&d, "POST", "/api/link/code", json!({})).await;
+    let addr = format!("127.0.0.1:{port}");
+    let (st, _) = api_call(&w, "POST", "/api/link/join", json!({ "addr": addr, "code": c["code"], "confirm": true })).await;
+    assert_eq!(st, StatusCode::OK);
+    let dir_id = d.link.self_id();
+    // The router gave the director another address: the one kept answers nothing, and one of those it advertises doesn't either.
+    lock(&w.link.inner.store).peer_mut(&dir_id).unwrap().addr = Some("127.0.0.1:1".into());
+    let seen = super::Found { full: "x".into(), id: dir_id.clone(), name: "Sanctuary PC".into(), addr: "127.0.0.1:2".into(), addrs: vec!["127.0.0.1:2".into(), addr.clone()], seen: std::time::Instant::now() };
+    lock(&w.link.inner.found).insert(dir_id.clone(), seen);
+    tokio::spawn(net::worker_loop(w.clone()));
+    wait("the link to come up", || w.link.connected(&dir_id)).await;
+    assert_eq!(lock(&w.link.inner.store).peer(&dir_id).unwrap().addr.as_deref(), Some(addr.as_str()), "kept for next time");
+}

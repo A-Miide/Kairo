@@ -115,7 +115,7 @@ fn recent_events(log: &Path) -> String {
     let keep = out.len().saturating_sub(80);
     let text = out[keep..].join("\n");
     // The end is what matters: if it is too long, the oldest part goes.
-    if text.len() > 6000 { text[text.len() - 6000..].to_string() } else { text }
+    crate::util::tail(&text, 6000).to_string()
 }
 
 // ── Crash files ──────────────────────────────────────────────────────────────
@@ -163,8 +163,8 @@ fn latest_crash(data: &Path) -> Option<(PathBuf, String)> {
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
-async fn engine(app: &Shared) -> String {
-    app.settings.get("speechEngine").await.and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "deepgram".into())
+fn engine() -> &'static str {
+    if crate::offline::coreml() { "Offline (Core ML)" } else { "Offline" }
 }
 
 /// What the Report window shows before anything is sent.
@@ -174,7 +174,7 @@ pub(crate) async fn preview(State(app): State<Shared>) -> Json<Value> {
     Json(json!({
         "version": version(),
         "computer": computer(),
-        "engine": engine(&app).await,
+        "engine": engine(),
         "events": recent_events(&data.join("debug.log")),
         "crash": crash,
         "ready": !FORM_URL.is_empty(),
@@ -212,7 +212,7 @@ pub(crate) async fn send(State(app): State<Shared>, Json(b): Json<Value>) -> Jso
         (FORM_ENTRIES[1], clip(&b["doing"], 3000)),
         (FORM_ENTRIES[2], version().to_string()),
         (FORM_ENTRIES[3], computer()),
-        (FORM_ENTRIES[4], engine(&app).await),
+        (FORM_ENTRIES[4], engine().to_string()),
         (FORM_ENTRIES[5], details),
     ];
     let client = match reqwest::Client::builder().timeout(Duration::from_secs(20)).build() {

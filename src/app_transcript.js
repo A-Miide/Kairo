@@ -51,7 +51,7 @@ function handleConnectionState(state, error, errorKind, using) {
     listenBtn?.querySelector('svg rect')?.setAttribute('fill', 'currentColor');
     if (micLabel) micLabel.classList.add('pulse');
     if (lsBcastDot) lsBcastDot.classList.add('broadcasting');
-    // The offline engine names itself (Whisper turbo or Nemotron) on hover, so the operator can tell which one is listening.
+    // The offline engine names itself on hover, so the operator can tell which one is listening.
     if (lsBcastLbl) { lsBcastLbl.classList.add('broadcasting'); lsBcastLbl.textContent = 'Listening'; lsBcastLbl.title = using ? `Listening with ${using}` : ''; }
     // Each listening session times from its own start. This used to start
     // only "if never started", and nothing ever cleared startTime, so a second
@@ -94,7 +94,7 @@ function handleConnectionState(state, error, errorKind, using) {
     if (listenText && !isListening) listenText.textContent = 'Connecting…';
     if (lsBcastLbl) lsBcastLbl.textContent = 'Connecting…';
   } else if (state === 'reconnecting') {
-    // The server re-establishing Deepgram mid-session. The listening session
+    // The server bringing the engine back mid-session. The listening session
     // is still on: keep the microphone running (the server holds and replays
     // the audio). Only Stop — or a fatal error — ends it.
     if (lsBcastLbl) lsBcastLbl.textContent = 'Reconnecting…';

@@ -163,25 +163,6 @@ tsFileDropArea?.addEventListener('drop', async (e) => {
 // Media tab is a separate top-level view — switching to it would close this
 // editor first, per showCenterView's "close it out rather than leaving it
 // showing underneath" — so browsing has to happen from in here instead).
-async function fetchAllMediaItems() {
-  // A listing that fails is retried and reported by problems.js (load-media); the picker shows what did load.
-  const items = [];
-  try {
-    const bin = await fetch('/api/media/bin').then(r => r.json());
-    (bin.items || []).forEach(it => items.push(it));
-  } catch {}
-  try {
-    const foldersRes = await fetch('/api/media/folders').then(r => r.json());
-    for (const folder of (foldersRes.folders || [])) {
-      try {
-        const res = await fetch(`/api/media/folders/${folder.id}/items`).then(r => r.json());
-        (res.items || []).forEach(it => items.push(it));
-      } catch {}
-    }
-  } catch {}
-  return items;
-}
-
 let mediaLibPickerEl = null;
 function closeMediaLibraryPicker() { mediaLibPickerEl?.remove(); mediaLibPickerEl = null; }
 
@@ -211,7 +192,7 @@ async function openMediaLibraryPicker() {
   document.body.appendChild(overlay);
   mediaLibPickerEl = overlay;
 
-  const items = (await fetchAllMediaItems()).filter(it => it.kind === 'image');
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
   grid.innerHTML = '';
   if (!items.length) {
     grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';

@@ -217,7 +217,6 @@ const translationSelect    = document.getElementById('translation-select');
 const bibleTranslateToSelect = document.getElementById('bible-translate-to-select');
 
 // Settings inputs
-const deepgramKeyInput    = document.getElementById('deepgram-key');
 const translationSettings = document.getElementById('translation-select-settings');
 const showConfSettings    = document.getElementById('show-confidence-settings');
 
@@ -511,11 +510,16 @@ function handleServerMessage(msg) {
       else window.kairoProblem?.(msg.message, `detection-${msg.key}`);
       break;
 
+    case 'engine-disk':
+      if (msg.low) window.kairoProblem?.(`This Mac has ${msg.freeGB} GB free. Below ${msg.needGB} GB, macOS can clear the speech model and listening may pause for up to a minute. Free some space before the service.`, 'engine-disk');
+      else window.kairoProblemCleared?.('engine-disk');
+      break;
+
     case 'speech-behind': {
       // (The strip counts repeats itself; the total skipped is kept here.)
       window.__speechSkippedMs = (window.__speechSkippedMs || 0) + (msg.skippedMs || 0);
       const secs = Math.round(window.__speechSkippedMs / 1000);
-      window.kairoProblem?.(`This computer is too busy for live speech recognition, so Kairo skipped ${secs} s of speech in all to stay live. Close other apps, use fewer cameras, or switch Speech Engine to Deepgram.`, 'speech-behind');
+      window.kairoProblem?.(`This computer is too busy for live speech recognition, so Kairo skipped ${secs} s of speech in all to stay live. Close other apps or use fewer cameras.`, 'speech-behind');
       break;
     }
 
@@ -539,6 +543,11 @@ function handleServerMessage(msg) {
 
     case 'media-folder-changed':
       window.KairoService?.onMediaFolderChanged?.(msg.folderId);
+      break;
+
+    // A motion background is being downloaded, arrived or failed (backgrounds.rs).
+    case 'backgrounds-changed':
+      window.KairoBackgroundDownloads?.onMessage(msg);
       break;
 
     // An assistant prepared something (mcp.rs): it comes into the playlists or the Song Library.

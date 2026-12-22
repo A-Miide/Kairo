@@ -149,8 +149,8 @@ function slidesFor(item) {
       // "PRAYER 4", the prayer and "Ezk. 37:12" into one centred box).
       return (item.blocks || []).map((b, i) => b.layers && b.pictureLayers
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: '', reference: '' }
-        : b.layers && (b.themeId || item.themeId) && (window.KairoPPBoxes?.mainBox(b.layers) || b.layers.some(l => l.type === 'image'))
-        ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: themedSceneLayers(b, themeLookFor(item, b.themeId || item.themeId)), canvasSize: b.canvasSize, text: b.text || '', reference: '', themeId: b.themeId || null }
+        : isThemedScene(item, b)
+        ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: themedSceneOf(item, b), canvasSize: b.canvasSize, text: b.text || '', reference: '', themeId: b.themeId || null }
         : b.layers && !(b.themeId || item.themeId)
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '', reference: '' }
         : b.image
@@ -190,46 +190,70 @@ function slidesFor(item) {
   }
 }
 
-// Whether a 'slides' item can become a chunked 'song' — image blocks
-// (ProPresenter picture slides, see the 'slides' case above) have no
-// .lines to chunk, so re-flowing one into a song would silently drop it.
 const hasAddedPicture = (style) => (style?.__customLayers || []).some(l => l.type === 'image');
-function slidesHasImages(item) {
-  return (item.blocks || []).some(b => b.image || (b.layers && b.imageFileName) || hasAddedPicture(b.style));
+// A deck whose slides carry a design, theme or picture of their own: cut into shorter slides it stays a deck, each piece
+// looking as its slide did. As a song it kept the words alone, and the deck changed its look (church PC, 20 Dec 2026).
+function hasDesignedSlides(item) {
+  return (item.blocks || []).some(b => b.layers || b.image || b.themeId || b.style);
 }
 
-// The delimiter's display value for whichever type the item currently is —
-// 'slides' items have no linesPerSlide field at all (they're implicitly
-// "0", one block per slide), so the raw field can't just be read directly.
+// The delimiter's display value for whichever type the item currently is ('slides': 0, one block per slide, unless its
+// designed slides were cut).
 function linesPerSlideValue(item) {
-  if (item.type === 'slides') return 0;
+  if (item.type === 'slides') return item.linesPerSlide || 0;
   return item.linesPerSlide == null ? DEFAULT_LINES_PER_SLIDE : item.linesPerSlide;
 }
 
-// Re-chunks (n > 0) or un-chunks (n === 0) an item's slides, converting
-// between 'song' and 'slides' the same way confirmAddConfirm does at
-// import time (src/service.js's add-confirm modal) — exposed here so the
-// "lines per slide" choice stays editable after import too, not just at
-// the moment of import. Returns false (no-op, item untouched) if n > 0 is
-// asked of a 'slides' item holding image blocks, since a song stanza has
-// no way to represent those.
+// Cuts each designed slide into slides of at most n lines (0: each whole again). The pieces of one slide share a `cut` id,
+// which puts them back together, with any words edited since.
+function cutDesignedSlides(blocks, n) {
+  const whole = [];
+  for (const b of blocks) {
+    const last = whole[whole.length - 1];
+    if (b.cut && last && last.cut === b.cut) last.lines.push(...String(b.text || '').split('\n'));
+    else whole.push({ b, cut: b.cut, lines: String(b.text || '').split('\n') });
+  }
+  const worded = (b, lines) => {
+    const { cut: _cut, ...rest } = b, text = lines.join('\n');
+    if (text === String(b.text || '')) return rest;
+    if (b.gen && window.KairoSermonSlides) return window.KairoSermonSlides.withText(rest, text);
+    return sceneBlockWithText({ ...rest, text });
+  };
+  return whole.flatMap(({ b, lines }) => {
+    const full = lines.filter(l => l.trim());
+    if (!n || full.length <= n) return [worded(b, lines)];
+    const cut = uid('cut'), out = [];
+    for (let i = 0; i < full.length; i += n) {
+      const piece = JSON.parse(JSON.stringify(worded(b, full.slice(i, i + n))));
+      if (i && /^slide\s+\d+$/i.test(piece.label || '')) piece.label = '';
+      out.push({ ...piece, cut });
+    }
+    return out;
+  });
+}
+
+// Re-chunks (n > 0) or un-chunks (n === 0) an item's slides. A deck of plain words becomes a song and back, the same way
+// confirmAddConfirm does at import time; a deck of designed slides stays one (cutDesignedSlides).
 function setLinesPerSlide(item, n) {
   n = Math.max(0, Math.floor(Number(n)) || 0);
+  if (item.type === 'slides' && (item.linesPerSlide || hasDesignedSlides(item))) {
+    item.blocks = cutDesignedSlides(item.blocks || [], n);
+    if (n) item.linesPerSlide = n; else delete item.linesPerSlide;
+    return;
+  }
   if (n === 0) {
     if (item.type === 'song') {
       item.blocks = (item.blocks || []).map(b => ({ label: b.label, text: (b.lines || []).join('\n') }));
       item.type = 'slides';
     }
     delete item.linesPerSlide;
-    return true;
+    return;
   }
   if (item.type === 'slides') {
-    if (slidesHasImages(item)) return false;
     item.blocks = (item.blocks || []).map(b => ({ label: b.label, lines: (b.text || '').split('\n') }));
     item.type = 'song';
   }
   item.linesPerSlide = n;
-  return true;
 }
 
 // Theme this section renders with, if the operator overrode the output default.
@@ -333,6 +357,31 @@ function themedSceneLayers(b, look) {
     shadow: style.shadow, outline: style.outline,
   });
   return [...theme.filter(l => l.type !== 'text' && l.type !== 'pp'), ...b.layers.filter(l => !isSlideBackdrop(l, b)).map(restyle)];
+}
+
+// A slide that carries its own boxes and shows them in a theme chosen for it or its deck.
+function isThemedScene(item, b) {
+  return !!(item && item.type === 'slides' && b && b.layers && !b.pictureLayers && (b.themeId || item.themeId)
+    && (window.KairoPPBoxes?.mainBox(b.layers) || b.layers.some(l => l.type === 'image')));
+}
+// What a designed slide shows: its own boxes, the slide in its theme, or what it was made into in the full editor while in that theme (`themed`).
+function themedSceneOf(item, b) {
+  if (!isThemedScene(item, b)) return b.layers;
+  const id = b.themeId || item.themeId;
+  return b.themed && b.themed.id === id ? b.themed.layers : themedSceneLayers(b, themeLookFor(item, id));
+}
+// Saved from the full editor. What was made of it is kept for that theme; the slide's own boxes take their new words and
+// places (and boxes added or deleted), so another theme, or the imported design again, has them too.
+function saveThemedScene(item, b, next) {
+  if (JSON.stringify(next) === JSON.stringify(themedSceneOf(item, b))) return;
+  const own = new Map(b.layers.filter(l => !isSlideBackdrop(l, b)).map(l => [l.id, l]));
+  const ofTheme = new Set(themedSceneLayers(b, themeLookFor(item, b.themeId || item.themeId)).map(l => l.id).filter(id => !own.has(id)));
+  const boxes = next.filter(l => !ofTheme.has(l.id)).map(l => {
+    const was = own.get(l.id);
+    return was ? { ...was, pos: l.pos, visible: l.visible, ...(l.type === 'text' ? { customText: l.customText } : {}) } : l;
+  });
+  b.themed = { id: b.themeId || item.themeId, layers: next };
+  window.KairoPPBoxes.applyEditedLayers(b, JSON.parse(JSON.stringify([...b.layers.filter(l => isSlideBackdrop(l, b)), ...boxes])));
 }
 
 function themeLookFor(item, id) {

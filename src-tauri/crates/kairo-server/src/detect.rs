@@ -1,7 +1,7 @@
 //! The detection engine on its own thread, the meaning models on another,
 //! and every decision turned into the messages the UI already knows.
 //!
-//! Every speech engine (Deepgram, the offline model, test transcripts) calls
+//! Every speech engine (the offline model, a Lab engine, test transcripts) calls
 //! [`Detector::speech`] — one funnel.
 
 use std::sync::mpsc;

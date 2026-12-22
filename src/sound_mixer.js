@@ -55,7 +55,7 @@
   function pushLive() {
     const S = window.KairoStreaming;
     if (!invoke || !S || !(S.isLive() || S.isRecording())) return;
-    invoke('stream_mix', { mix: forEngine() }).catch(() => {});
+    invoke('stream_mix', { mix: forEngine() }).catch(kairoLogFailure('stream-mix'));
   }
 
   // ── Meters ──

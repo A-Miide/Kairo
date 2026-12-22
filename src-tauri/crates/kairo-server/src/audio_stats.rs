@@ -20,7 +20,7 @@ pub struct AudioStats {
     /// Loudest sample that arrived (int16 scale), and frames that were all zeros.
     pub peak_in: AtomicU64,
     pub zero_frames: AtomicU64,
-    /// Frames the engine took in (offline model, or sent to Deepgram), and what came back.
+    /// Frames the engine took in, and what came back.
     pub engine_frames: AtomicU64,
     pub engine_results: AtomicU64,
 }

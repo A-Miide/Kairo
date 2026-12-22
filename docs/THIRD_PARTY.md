@@ -124,3 +124,16 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   library's zip (Lights, Find, Add from the library); the server keeps what it reads in the app's data folder,
   on that computer only. If the library's maintainers later state a data licence that allows redistribution,
   a starter set could be bundled with the notice that licence asks for.
+
+## Video switcher and camera control (`kairo-video-control`)
+
+- **Churchfront Video**, Copyright 2026 Churchfront LLC, licensed under the Apache License, Version 2.0
+  (a copy is in `src-tauri/crates/kairo-video-control/LICENSE-APACHE`). `kairo-video-control` ports its switcher and camera code
+  (`Sources/CueATEM/ATEM.swift`, `Sources/CueATEM/PTZ.swift`, `Sources/CueVideo/DeviceFinder.swift`, parts of
+  `Sources/CueVideo/ShotDeck.swift`) and its tests from Swift to Rust. **Changed**: each ported file says at its top
+  what differs. The recordings in `tests/original/` were made by running that code against pretend devices. None of
+  its name, logo, typeface or pictures is used; the licence doesn't grant the use of its trademark.
+- **socket2** (MIT or Apache 2.0): keeps the connection to a camera alive. **if-addrs** (MIT or BSD-3-Clause): lists
+  this computer's own addresses for the device search. Both unmodified.
+- ATEM is a trademark of Blackmagic Design. Canon and PTZOptics are trademarks of their owners. Kairo is not
+  affiliated with or endorsed by any of them.

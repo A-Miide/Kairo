@@ -84,7 +84,7 @@ pub async fn install_route(State(app): State<Shared>) -> Json<Value> {
 async fn install(app: &Shared) -> Result<(), String> {
     let out = dir(app);
     tokio::fs::create_dir_all(&out).await.map_err(|e| e.to_string())?;
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(5)).build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).redirect(reqwest::redirect::Policy::limited(5)).build().map_err(|e| e.to_string())?;
     let (url, name) = if cfg!(target_os = "macos") { (MAC_URL, "libNDI_for_Mac.pkg") } else if cfg!(windows) { (WIN_URL, "NDI Runtime.exe") } else { return Err("NDI publishes no runtime download for Linux: install NDI from ndi.video.".into()) };
     let file = out.join(name);
     let _ = tokio::fs::remove_file(&file).await;
@@ -139,7 +139,7 @@ async fn run_windows(exe: &Path) -> Result<(), String> {
     let p = exe.to_string_lossy().to_string();
     let check = format!("(Get-AuthenticodeSignature -LiteralPath '{}').SignerCertificate.Subject + '|' + (Get-AuthenticodeSignature -LiteralPath '{}').Status", p.replace('\'', "''"), p.replace('\'', "''"));
     let sig = run("powershell", &["-NoProfile", "-Command", &check]).await?;
-    let ok = sig.contains("|Valid") && (sig.contains("NewTek") || sig.contains("Vizrt") || sig.contains("NDI"));
+    let ok = sig.contains("|Valid") && (sig.contains("NewTek") || sig.contains("Vizrt") || sig.split(|c: char| !c.is_alphanumeric()).any(|w| w == "NDI"));
     if !ok {
         return Err("the NDI download isn't signed by NDI — not used".into());
     }

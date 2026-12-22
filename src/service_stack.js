@@ -496,11 +496,37 @@ function refreshSlideFit() {
   document.querySelectorAll('.svc-slide').forEach(c => { if (c.__fit) markSlideFit(c); });
 }
 
+// The marks of the slide on screen: its edge, the LIVE tag, and how long it has left under its picture.
+function markCardLive(card, key) {
+  card.classList.add('live');
+  const left = advanceProgress(key);
+  if (left) {
+    const bar = Object.assign(document.createElement('i'), { className: 'svc-slide-clock' });
+    bar.style.animationDuration = `${left.ms}ms`;
+    bar.style.animationDelay = `-${left.elapsed}ms`;   // a redraw picks up where the clock is
+    card.insertBefore(bar, card.querySelector('.svc-slide-label'));
+  }
+  card.appendChild(Object.assign(document.createElement('span'), { className: 'svc-live-tag', textContent: 'LIVE' }));
+}
+// Another slide went up: only the marks move. Redrawing every card of a long deck held the app up at each slide, and for
+// seconds on a computer busy listening (church PC, 20 Dec 2026).
+function moveLiveMarks() {
+  if (stackDragging || slidePointerDrag) { stackRedrawWaiting = true; return; }
+  document.querySelectorAll('#svc-stack-list .svc-slide.live').forEach(card => {
+    card.classList.remove('live');
+    card.querySelectorAll(':scope > .svc-live-tag, :scope > .svc-slide-clock').forEach(x => x.remove());
+  });
+  if (!liveSlideKey) return;
+  const at = liveSlideKey.lastIndexOf(':');
+  const card = document.querySelector(`#svc-stack-list .svc-card[data-id="${CSS.escape(liveSlideKey.slice(0, at))}"] .svc-slide[data-index="${liveSlideKey.slice(at + 1)}"]`);
+  if (card) markCardLive(card, liveSlideKey);
+}
+
 function slideCard(item, s, i, prev) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
   const isMatch = !!slideSearchQuery && (s.text || '').toLowerCase().includes(slideSearchQuery);
-  card.className = 'svc-slide' + (isLive ? ' live' : '') + (isSlideSelected(i) ? ' selected' : '') + (isMatch ? ' search-match' : '');
+  card.className = 'svc-slide' + (isSlideSelected(i) ? ' selected' : '') + (isMatch ? ' search-match' : '');
   card.dataset.index = i;
   card.title = 'Send to all outputs';
 
@@ -593,20 +619,7 @@ function slideCard(item, s, i, prev) {
   card.appendChild(label);
   card.__fit = { item, s, i };
   markSlideFit(card);
-  // How long the live slide has left, under its picture (the picture itself is painted over later).
-  const left = isLive && advanceProgress(`${item.id}:${i}`);
-  if (left) {
-    const bar = Object.assign(document.createElement('i'), { className: 'svc-slide-clock' });
-    bar.style.animationDuration = `${left.ms}ms`;
-    bar.style.animationDelay = `-${left.elapsed}ms`;   // a redraw picks up where the clock is
-    card.insertBefore(bar, label);
-  }
-  if (isLive) {
-    const tag = document.createElement('span');
-    tag.className = 'svc-live-tag';
-    tag.textContent = 'LIVE';
-    card.appendChild(tag);
-  }
+  if (isLive) markCardLive(card, `${item.id}:${i}`);
   // Cmd/Ctrl+Click toggle / Shift+Click range-select, same gesture as the
   // sidebar and Quick Edit. A plain click sends the slide as before, after
   // clearing any existing selection in place (no full renderStack rebuild

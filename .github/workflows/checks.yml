@@ -31,6 +31,26 @@ jobs:
       - name: JS tests
         run: node --test src/*.test.js
 
+  guards:
+    name: Code guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      # Errors swallowed without a reason, functions over the size limit, secrets, and Rust packages with known
+      # security holes (each script says what it checks and how to fix what it finds).
+      - name: No unexplained empty catches
+        run: node scripts/guards/check-quiet-failures.mjs
+      - name: No new oversized functions
+        run: node scripts/guards/check-function-size.mjs
+      - name: No secrets in the code
+        run: scripts/guards/check-secrets.sh
+      - name: No packages with known security holes
+        run: python3 -I scripts/guards/check-advisories.py
+
   rust:
     name: Rust tests
     # 24.04, not 22.04: the prebuilt ONNX Runtime the engine links needs

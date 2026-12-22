@@ -11,7 +11,14 @@
   const { el } = window.KairoUI;
   let overlay = null;
   let grid = null;
-  let firedId = null;     // the column fired last
+  // The mood that is up, kept in settings.moodUp as { id, before }: `before` is what each screen and canvas it gave a picture had, for
+  // when it is turned off. One whose background was cleared (Clear All, or Kairo opened again) and that holds nothing else is not up.
+  function upId() {
+    const id = (settings.moodUp || {}).id, c = id && cues().columns.find(x => x.id === id);
+    if (!c) return null;
+    const playing = [clipState].concat(Object.values(clipHeld)).some(x => Object.values(x).some(Boolean));
+    return G.columnPlan(c).clips.background && !playing && !Object.keys(settings.layersBefore || {}).length ? null : id;
+  }
   let overlayList = [];   // the overlays the app has, for the Overlay row
   let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
   let clipState = {};     // the clip rows the screens show now: row → clip, or null once cleared
@@ -65,7 +72,7 @@
       (was.extraDisplays || []).filter(d => !(next.extraDisplays || []).some(x => x.id === d.id)).forEach(d => { if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${d.id}`); });
       if (Object.keys(patch).length) saveSettingsPatch(patch);
       segs().filter(x => next.parts[x.id] && JSON.stringify(next.parts[x.id]) !== JSON.stringify(was.parts[x.id])).forEach(x => savePart(x, next.parts[x.id], 'The part of the service wasn’t saved.'));
-      const fired = () => grid.columns.find(c => c.id === firedId), before = fired();
+      const fired = () => grid.columns.find(c => c.id === upId()), before = fired();
       grid = G.gridFor(settings);
       if (patch.directorLooks) window.KairoVideoDirector?.reloadLayouts();
       [applyOutputThemes, applyOutputLayers, applyOutputModes, applyOutputKeying, applyOutputFit, applyMonitorLooks, applyOutputShapes, applyOutputCanvases].forEach(fn => fn());
@@ -89,14 +96,6 @@
     });
   })();
   window.KairoUI.undoKeys(() => !!overlay, history);
-
-  // Turning it on: every Look already saved becomes a column first, so none is lost, then the Looks follow the grid.
-  function useAsLayouts(on) {
-    settings.clipGridOn = on;
-    if (on) { grid = G.addNewLayouts(grid, settings.directorLooks); settings.directorLooks = G.mirrorLayouts(grid); settings.clipGrid = grid; window.KairoVideoDirector?.reloadLayouts(); saveSettingsPatch({ clipGridOn: true, clipGrid: grid, directorLooks: settings.directorLooks }); }
-    else saveSettingsPatch({ clipGridOn: false });
-    render();
-  }
 
   // Firing: layers through the Director's Look, then the lights look. What cannot happen is said in one line.
   // The clip rows go to every output page; the whole current state is sent each time, so a window that opens later gets it all.
@@ -291,6 +290,7 @@
     const pick = (v) => {
       close();
       onPick(v);
+      if (v && v.kind === 'file') window.KairoBackgroundDownloads?.want(v.src);   // one not downloaded yet comes down now
       // Its lighter copies are made now, so nothing is left to make during the service.
       if (v && v.kind === 'file') window.KairoVideoCopies.warm(v.src, screens.filter(x => x.size).map(x => Math.max(x.size.width, x.size.height)));
     };
@@ -334,6 +334,7 @@
       const q = search.value.trim().toLowerCase();
       const shown = items.filter(it => (folder.value === 'all' || it.binSource === folder.value) && nameOf(it).toLowerCase().includes(q));
       grid$.replaceChildren();
+      window.KairoBackgroundDownloads?.showAllIn(bar, folder.value === 'kairo', search);
       shown.forEach(it => {
         const wears = window.KairoMoodColors.ownColors(it.url);   // one that comes with Kairo, in its colours
         const card = button('', 'media-card' + (current && current.src === it.url ? ' ss-picked' : ''), () => pick(Object.assign({ kind: it.kind === 'video' ? 'file' : 'picture', src: it.url, name: nameOf(it) }, wears && { tint: wears })), nameOf(it));
@@ -341,6 +342,8 @@
         else card.appendChild(typeof buildMediaThumb === 'function' ? buildMediaThumb(it) : thumbOf({ kind: it.kind, src: it.url }, ''));
         if (it.kind === 'video') card.appendChild(el('span', 'media-card-badge', 'VIDEO'));
         card.appendChild(el('div', 'media-card-label', nameOf(it)));
+        card.dataset.url = it.url;
+        window.KairoBackgroundDownloads?.decorate(card, it);
         grid$.appendChild(card);
       });
       if (!shown.length) grid$.appendChild(el('div', 'svc-empty', items.length ? 'Nothing here matches.' : 'No media yet. Add files, add a folder, or drop files here.'));
@@ -449,8 +452,15 @@
   function putUp(c, layersOnly, layersDone) {
     const msgs = [];
     const plan = G.columnPlan(c);
+    // One of the operator's own moods, however it was called: the order of service's moods are off while it is up, and the mood
+    // before it leaves nothing behind.
+    if (!layersOnly && !tableSegments().some(x => x.column === c.id)) {
+      keepServiceMoods(false);
+      if (!plan.clips.background && upId() && upId() !== c.id) putBack();
+    }
     const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
     const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids));
+    const before = pictureBefore(c, plan, ids, rows);
     if (Object.keys(plan.clips).length) sendClips(plan.clips, plan.every ? ids.filter(id => !rows[id]) : []);
     // Words and the theme reach every screen from here, Director mode or not. Only the camera needs the Director.
     const d = window.KairoVideoDirector;
@@ -477,11 +487,62 @@
     // already called the lights and sent the MIDI, so a window that is open does not send it twice.
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
-    firedId = c.id;
+    settings.moodUp = { id: c.id, before };
+    saveSettingsPatch({ moodUp: settings.moodUp });
     // A change held for the mood that was up belongs to a mood that is no longer on the screens.
     window.KairoLiveEdit.drop('mood', k => k === `mood:${c.id}`);
     // What could not happen is said where the operator is, however the mood was fired (the window, a segment, a MIDI note, OSC, a macro).
     if (msgs.length) window.kairoProblem?.(msgs.join(' '), 'show-cue');
+    render();
+  }
+  // What the screens and canvases this mood gives a picture have now. One the mood already up changed keeps what it had before that.
+  function pictureBefore(c, plan, ids, rows) {
+    const was = upId() ? settings.moodUp.before || {} : {}, setup = S().cleanSetup(settings.screenSetup);
+    const out = { screens: Object.assign({}, was.screens), canvases: Object.assign({}, was.canvases) };
+    Object.keys(rows).filter(id => rows[id].media !== undefined && !(id in out.screens)).forEach(id => { out.screens[id] = (setup[id] || {}).media || null; });
+    Object.entries(S().canvasMembers(settings, ids)).forEach(([cid, members]) => {
+      const cv = canvases().find(x => x.id === cid);
+      if (cv && !(cid in out.canvases) && S().canvasPlay(plan, cid, members)) out.canvases[cid] = { media: cv.media || null, followsMain: cv.followsMain };
+    });
+    return out;
+  }
+  // The mood turned off: every screen has the picture and the content it had before, the lights go back to their look's own colours,
+  // and a track the mood started fades out. A lights look or MIDI cue it called stays: there is nothing to say what was there before.
+  function takeDown() { if (upId()) history.aside(putBack); }
+  // The order of service's moods and the operator's own are never on together. On (as it is to begin with), each part puts its mood
+  // up as it starts; off, a part changes neither the screens nor the lights (the server reads this too, start_segment).
+  function serviceMoods() {
+    const up = upId();
+    return settings.serviceMoods !== false && (!up || tableSegments().some(x => x.column === up));
+  }
+  function keepServiceMoods(on) {
+    if ((settings.serviceMoods !== false) === on) return;
+    settings.serviceMoods = on;
+    saveSettingsPatch({ serviceMoods: on });
+  }
+  function setServiceMoods(on) {
+    takeDown();
+    keepServiceMoods(on);
+    const live = on && cueOf(tableSegments().find(x => x.status === 'live'));
+    if (live) fire(live);
+  }
+  function putBack() {
+    const { id, before } = settings.moodUp, plan = G.columnPlan(cues().columns.find(x => x.id === id)), at = Date.now();
+    const again = (m) => (m ? Object.assign({}, m, { at }) : null);
+    sendClips(Object.fromEntries(Object.keys(clipState).map(k => [k, null])), []);
+    let setup = settings.screenSetup;
+    Object.entries(before.screens).forEach(([sid, m]) => { setup = S().withSetup({ screenSetup: setup }, sid, { media: again(m) }); });
+    const list = canvases().map(cv => (before.canvases[cv.id] ? Object.assign({}, cv, before.canvases[cv.id], { media: again(before.canvases[cv.id].media) }) : cv));
+    const patch = { screenSetup: setup, screenCanvases: list, moodUp: null };
+    Object.assign(settings, patch);
+    saveSettingsPatch(patch);
+    const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
+    bringOwnBack(room.map(x => x.id), []);   // a background chosen by hand while the mood was up wins
+    room.forEach(sc => showLayers(sc, {}));
+    if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    window.KairoLighting?.colors(null);
+    if (plan.sound && plan.sound.do !== 'stop') window.KairoAudioLane?.fadeOut();
+    window.KairoLiveEdit.drop('mood', () => false);
     render();
   }
   // Backgrounds chosen by hand for a screen or canvas, put back where the mood (or a part without one) sets none (screens_logic.js ownBack).
@@ -1111,16 +1172,17 @@
       columns: () => grid.columns,
       mood: (mid) => grid.columns.find(x => x.id === mid) || null,
       // The mood that is up (a part running now) changes the pictures and lights as they are: that waits for Save in the window (live_edit.js).
-      running: (mid) => mid === firedId,
+      running: (mid) => mid === upId(),
       edit: (mid, change) => {
         grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? Object.assign({}, x, change) : x)) }));
         persist();
         // Held until Save, and sent only if that mood is still the one up then (another may have fired meanwhile).
-        if (mid === firedId) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === firedId) recolour(grid.columns.find(x => x.id === mid)); });
+        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === upId()) recolour(grid.columns.find(x => x.id === mid)); });
       },
       room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
       across,
       fire: (c) => fire(c),
+      takeDown, serviceMoods, setServiceMoods,
       blankMood: (name) => { const c = G.newColumn({ columns: [] }, name).columns[0]; return Object.assign(c, { every: { layers: {} } }); },
       partTimes, chosenFor,
       setPartMood, moodForPart, newMood, duplicateMood, deleteMood,
@@ -1295,7 +1357,7 @@
   function whyText(sc, part) {
     const seg = tableSegments().find(x => x.status === 'live');
     // The mood that is up. Before any has gone up in this window, the part's own.
-    const mood = firedId ? grid.columns.find(x => x.id === firedId) : cueOf(seg);
+    const up = upId(), mood = up ? grid.columns.find(x => x.id === up) : cueOf(seg);
     if (sc.kind === 'stage') return 'Its own design. Moods don’t change it';
     const own = (S().cleanSetup(settings.screenSetup)[sc.id] || {}).media;
     const cv = part ? S().mediaCanvas(canvases(), sc) : null;
@@ -2712,7 +2774,7 @@
     const [, overlays, media] = await Promise.all([
       settle(typeof refreshDisplayStatus === 'function' ? refreshDisplayStatus() : null, null),   // the room is read from what is known if it fails
       settle(window.KairoOverlays && window.KairoOverlays.load ? window.KairoOverlays.load() : [], []),
-      settle(typeof fetchAllMediaItemsForPicker === 'function' ? fetchAllMediaItemsForPicker() : [], []),
+      settle(typeof fetchAllMediaItemsForBin === 'function' ? fetchAllMediaItemsForBin() : [], []),
     ]);
     if (overlay !== mine) return;   // closed while loading
     overlayList = Array.isArray(overlays) ? overlays : [];

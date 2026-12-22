@@ -98,6 +98,12 @@ function writeItemSlideStyleFromSynthetic() {
     const block = item.blocks[slideIndex];
     const next = deepClone(activeLook.layers || []);
     if (activeLook.canvasSize) block.canvasSize = { ...activeLook.canvasSize };
+    // Shown in a theme: what is edited is the slide in that theme, as the playlist and the screens show it.
+    if (window.KairoService?.isThemedScene?.(item, block)) {
+      window.KairoService.saveThemedScene(item, block, next);
+      window.KairoService.saveService?.();
+      return;
+    }
     // A sermon slide changed by hand keeps its own styling when its deck's look changes; a change
     // to a part every slide shares (footer, label, number, rule, background) offers to go on all.
     if (block.gen && JSON.stringify(next) !== JSON.stringify(block.layers)) {

@@ -164,7 +164,7 @@
   setTimeout(() => REMOTE_ACTIONS.forEach(a => on(`menu-run-${a.id}`, () => runRemoteAction(a.id))), 0);
   on('menu-range-next',  () => clickDirect('range-next-btn'));
   on('menu-range-prev',  () => clickDirect('verse-prev-btn'));
-  on('menu-range-end',   () => clickDirect('range-clear-btn'));
+  on('menu-range-end',   () => endRange());
   on('menu-clear-slide', () => clickDirect('clear-slide-layer-btn'));
   on('menu-clear-bible', () => clickDirect('clear-bible-layer-btn'));
   on('menu-clear-media', () => clickDirect('clear-media-layer-btn'));
@@ -295,7 +295,7 @@ const HOTKEY_ACTIONS = [
   { id: 'find-verse',       group: 'live', label: 'Find a verse',         run: () => { const el = document.getElementById('scripture-search-input'); el?.focus(); el?.select(); }, default: '/' },
   { id: 'range-next',       group: 'live', label: 'Next',                 btnId: 'range-next-btn',        default: 'cmd+arrowright' },
   { id: 'range-prev',       group: 'live', label: 'Previous',             btnId: 'verse-prev-btn',        default: 'cmd+arrowleft' },
-  { id: 'range-end',        group: 'live', label: 'End Range',            btnId: 'range-clear-btn',       default: '' },
+  { id: 'range-end',        group: 'live', label: 'End Range',            run: () => endRange(),         default: '' },
   { id: 'clear-bible',      group: 'live', label: 'Clear Bible',          btnId: 'clear-bible-layer-btn', default: 'cmd+k' },
   { id: 'clear-slide',      group: 'live', label: 'Clear Slide',          btnId: 'clear-slide-layer-btn', default: 'f2' },
   { id: 'clear-media',      group: 'live', label: 'Clear Media',          btnId: 'clear-media-layer-btn', default: 'f3' },

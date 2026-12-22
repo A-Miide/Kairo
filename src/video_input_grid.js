@@ -60,7 +60,7 @@
       const b = h('button', 'vg-seg-btn');
       b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
       b.innerHTML = ICON[k];
-      b.addEventListener('click', () => { const on = k === 'grid'; if (on === gridOn) return; gridOn = on; try { opts.onGrid && opts.onGrid(gridOn); } catch {} render(); });
+      b.addEventListener('click', () => { const on = k === 'grid'; if (on === gridOn) return; gridOn = on; try { opts.onGrid && opts.onGrid(gridOn); } catch (e) { kairoLogFailure('video-grid-toggle')(e); } render(); });
       seg.appendChild(b);
       return [k, b];
     });
@@ -201,9 +201,6 @@
       if (onAir) t.appendChild(h('span', 'vg-flag vg-flag-pgm', 'On air'));
       else if (staged) t.appendChild(h('span', 'vg-flag vg-flag-pvw', 'Preview'));
       t.appendChild(h('span', 'vg-state', onAir ? 'On air' : staged ? 'Preview' : 'Ready'));
-      const pv = h('button', 'vg-pvw', 'Preview'); pv.type = 'button'; pv.title = `Stage ${source.name} on Preview`;
-      pv.addEventListener('click', (e) => { e.stopPropagation(); opts.onPreview(source.id); });
-      t.appendChild(pv);
       // Preview is the staging screen: a click stages the input there, a double-click puts it on air
       // (Space then sends what is staged). Nothing goes live from a single click.
       const go = () => opts.onPreview(source.id);
@@ -228,9 +225,9 @@
       curSt = st;
       // An input that was on air or on Preview and is not any more gets a fresh still.
       const nowLive = new Set(sources.filter(x => isLiveSource(x.id)).map(x => x.id));
-      sources.forEach((x, i) => { if (wasLive.has(x.id) && !nowLive.has(x.id)) { try { tileEls[i] && tileEls[i].__ctl && tileEls[i].__ctl.regrab(); } catch {} } });
+      sources.forEach((x, i) => { if (wasLive.has(x.id) && !nowLive.has(x.id)) { try { tileEls[i] && tileEls[i].__ctl && tileEls[i].__ctl.regrab(); } catch (e) { kairoLogFailure('video-tile-regrab')(e); } } });
       wasLive = nowLive;
-      tileEls.forEach(t => { try { t.__ctl && t.__ctl.sync(); } catch {} });
+      tileEls.forEach(t => { try { t.__ctl && t.__ctl.sync(); } catch (e) { kairoLogFailure('video-tile-sync')(e); } });
       sources.forEach((source, i) => {
         const t = tileEls[i];
         if (!t || t.classList.contains('is-empty')) return;

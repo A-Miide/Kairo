@@ -707,7 +707,7 @@ function feedSongLookup(text) {
       }),
     });
   }
-  songLookup.hear(text, { singing: singingNow(), now: Date.now() }).catch(() => {});
+  songLookup.hear(text, { singing: singingNow(), now: Date.now() }).catch(kairoLogFailure('song-lookup-hear'));
 }
 
 function onTranscript(msg) {

@@ -27,6 +27,11 @@ backgrounds that were chosen on purpose, and no one asked for it.
 - **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens the mood window at that part
   (`KairoShow.openMoods`, which opens Screens behind it when it is not open and closes it again with the window); the editor steps
   aside and comes back with its edits. A row not saved yet has no part, so its Mood waits for Save.
+- **On and off** (Moods tab): one switch beside "Order of service" lets the parts put their moods up as they start, and each mood
+  made on its own has a switch. Only one can be on. Turning a mood on turns the others off, and turning it off gives every screen back
+  the picture and content it had. A part's mood goes up with its part. Off, a part still starts and moves the service on, but changes
+  no screen, light or MIDI cue. Both are kept after a restart (`settings.moodUp`, `settings.serviceMoods`).
+- **Several screens at once**: tick the box beside each screen's name in the mood's grid, then set them together.
 - **Room → Screens** has two tabs: Room (the screens) and Moods (the mood window). A part's background on each screen, its
   colours, lights and sound are the mood window's, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
   (Ctrl+Z / Ctrl+Y on Windows) still undo and redo what was changed in Screens.

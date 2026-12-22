@@ -65,7 +65,7 @@
     const setActive = (on) => {
       if (on === active) return;
       active = on;
-      try { opts.onActive && opts.onActive(on); } catch {}
+      try { opts.onActive && opts.onActive(on); } catch (e) { kairoLogFailure('display-video-active')(e); }
     };
     const sourceKey = (s, deviceId) => [s.id, deviceId, s.width, s.height, s.fps].join('|');
 
@@ -106,7 +106,7 @@
       const sig = JSON.stringify(r);
       if (sig === lastReport) return;
       lastReport = sig;
-      try { opts.onShowing && opts.onShowing(r); } catch {}
+      try { opts.onShowing && opts.onShowing(r); } catch (e) { kairoLogFailure('display-video-showing')(e); }
     };
 
     // The device went away (unplugged): drop it and keep trying.

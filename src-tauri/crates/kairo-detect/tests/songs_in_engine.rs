@@ -204,3 +204,23 @@ fn a_song_the_church_holds_is_suggested_as_its_own_copy() {
     assert_eq!(mine.len(), 1, "{:?}", h.suggestions);
     assert_eq!(format!("{:?}", mine[0].source), "Library");
 }
+
+#[test]
+fn talk_over_the_keys_is_not_singing() {
+    // A worship leader praying over the keys, touching a few lines of a song: the singing check says singing, but the words
+    // come at talking pace (about three a second), not drawn out as sung lines are. (Four different lines or more are offered
+    // even without singing: QUIET_LIBRARY_LINES.)
+    let songs = hymns();
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(songs.clone()), 0);
+    e.handle(Event::Singing(true), 0);
+    let talk = ["father we thank you for this morning", "we have come to dwell in your presence today", "open our hearts to receive from you"];
+    let lines: Vec<String> = talk.iter().map(|s| s.to_string()).chain(lines_of(&songs[3]).into_iter().take(3)).collect();
+    let mut now = 10_000;
+    let mut offers = 0;
+    for l in &lines {
+        now += (l.split_whitespace().count() as u64 * 1000) / 3;
+        offers += hear(&mut e, l, now).map_or(0, |h| h.offers.len());
+    }
+    assert_eq!(offers, 0, "talk at three words a second is not offered as a song");
+}

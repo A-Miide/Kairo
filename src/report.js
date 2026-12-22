@@ -19,7 +19,7 @@
   async function open() {
     if (back) return;
     let info = { version: '', computer: '', engine: '', events: '', crash: null, ready: false };
-    try { info = await (await fetch(`${SERVER_URL()}/api/report/preview`)).json(); } catch {}
+    try { info = await (await fetch(`${SERVER_URL()}/api/report/preview`)).json(); } catch (e) { kairoLogFailure('report-preview')(e); }
 
     back = el('div', 'rp-back');
     const card = el('div', 'rp-card');

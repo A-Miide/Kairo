@@ -281,7 +281,8 @@ function saveService() {
   }
 }
 
-function switchPlaylist(id) {
+// open: false where the caller opens the item it wants itself: the stack is drawn once, not twice.
+function switchPlaylist(id, { open = true } = {}) {
   const p = playlists.find(x => x.id === id);
   if (!p) return;
   activePlaylistId = id;
@@ -292,7 +293,7 @@ function switchPlaylist(id) {
   renderSidebar();
   // Entering a playlist is like opening a folder — it should actually show
   // its contents, not just quietly become the target of the next action.
-  openStack();
+  if (open) openStack();
 }
 
 function createPlaylist(name) {

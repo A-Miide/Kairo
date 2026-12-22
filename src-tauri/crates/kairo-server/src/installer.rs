@@ -75,76 +75,7 @@ const COREML_EN: CoreMlSpec = CoreMlSpec {
         ("tokenizer.json", 18374, "a87b5b8a0e0a989fa7db3121f279ce6af70e337feb55ab553b8d0658db70b9d3"),
     ],
     also: &[],
-    whisper: false,
 };
-/// English, and every language Whisper hears, on Apple Silicon: Whisper large-v3-turbo as Core ML (WhisperKit's conversion), for
-/// the Neural Engine, with its tokenizer's files beside it. Pinned to one revision of each repository and checked file by file.
-const WHISPER_COREML: CoreMlSpec = CoreMlSpec {
-    base: "https://huggingface.co/argmaxinc/whisperkit-coreml/resolve/0f63a7800b00dd0226abd051b906c246e1907482/openai_whisper-large-v3-v20240930_turbo_632MB/",
-    dir: "whisper-turbo-coreml",
-    version: "v1",
-    files: &[
-        ("config.json", 1149, "f01d83dd891791d6f12421c05d3ed8ebbe70866f10d6c9a7a7e80b558ce5a0f1"),
-        ("generation_config.json", 2767, "7fbb053a023be11fbeccd8421811610308143daa93d9617c52aab4a0fa1491c6"),
-        ("AudioEncoder.mlmodelc/coremldata.bin", 348, "ffa9eb76e8e9d9be75a4d527e5249e61d67fd43081c5aa110fd24efa6c8c5ea3"),
-        ("AudioEncoder.mlmodelc/metadata.json", 1974, "2cd0538f90a012de3f07d38669026d527490eff1dcfd2479a81c48206a90f0a2"),
-        ("AudioEncoder.mlmodelc/model.mil", 7589739, "ef5a252831e61bb91d6547fe1add3d0658895b518d47d70004322b40a2192668"),
-        ("AudioEncoder.mlmodelc/weights/weight.bin", 421968768, "e4740fa28ed65907af754af893dfce98473fafb84dd8d718ad346985fe7678c1"),
-        ("AudioEncoder.mlmodelc/analytics/coremldata.bin", 243, "0dd9f529c744ed3c6be67f699588f7aadc4f366b5b7301dc31bd3f199944fbcc"),
-        ("TextDecoderContextPrefill.mlmodelc/coremldata.bin", 380, "2c159f5c862ec187092ea58e755d8c0b298952e22f3d75da023d7693c1c7389e"),
-        ("TextDecoderContextPrefill.mlmodelc/metadata.json", 2240, "eb88dc350fa6748a8bc3fa5fb10958152c138752ebbbac1824d2f99b4c9fc068"),
-        ("TextDecoderContextPrefill.mlmodelc/model.mil", 4092, "990ff5052fd817e28ba7c34d9d06d324c69c7c0630b6eaac9cfdf08329dbcb34"),
-        ("TextDecoderContextPrefill.mlmodelc/weights/weight.bin", 12288192, "1310070082639173e9d81508c5f220692d489e85655aa6883cc1c7506da7fcfd"),
-        ("TextDecoderContextPrefill.mlmodelc/analytics/coremldata.bin", 243, "97639d36c7b137ea51c3c39b175911788f4d4a601ab03cd67a4b14164c3145e1"),
-        ("MelSpectrogram.mlmodelc/coremldata.bin", 329, "98efa1e351b759e078c4044668926d32bee886caf7596ae897e08e21da45565a"),
-        ("MelSpectrogram.mlmodelc/metadata.json", 1850, "2bc552e09a6f124d9e6c178dd1a6979e010206acb26308b2224887c9dcbeb35f"),
-        ("MelSpectrogram.mlmodelc/model.mil", 10143, "c270b95b5f81d7f7d0b8a3e8f991d4e5812a37cad29349868a35b91f3a6a4463"),
-        ("MelSpectrogram.mlmodelc/weights/weight.bin", 373376, "009d9fb8f6b589accfa08cebf1c712ef07c3405229ce3cfb3a57ee033c9d8a49"),
-        ("MelSpectrogram.mlmodelc/analytics/coremldata.bin", 243, "c5be419f8622083ac7046306400643539f0e7577c843448c36defc090d41e7ce"),
-        ("TextDecoder.mlmodelc/coremldata.bin", 633, "605dad4099a82cf2c7afe93e6d8e322f1c16d4160ab27bd017ec2517b81c1bdd"),
-        ("TextDecoder.mlmodelc/metadata.json", 4924, "e3ce6d83884552ffcc2c34799e8e1211dcda59f1aaea5a79bf988c6cd16abbf0"),
-        ("TextDecoder.mlmodelc/model.mil", 217177, "ebaf8566f367b6465276c3ed57bb99063888fa955b67828585bf19db24c85f56"),
-        ("TextDecoder.mlmodelc/weights/weight.bin", 203199860, "d69700903d518ada33170ab77faaaf464496fb9ff65752c6d5a6109aa2fb02db"),
-        ("TextDecoder.mlmodelc/analytics/coremldata.bin", 243, "4b5119bdc621c3c494f63846dc3ed43852e88826fc3b6345d42272d4b7e67724"),
-    ],
-    also: &[(
-        "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/",
-        "tokenizer/",
-        &[
-        ("added_tokens.json", 34648, "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0"),
-        ("config.json", 1256, "c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a"),
-        ("generation_config.json", 3772, "cce11bfe3aaa6ae9e072ea2637caaec8795e68d9b67e655a5af16ee509681a4c"),
-        ("merges.txt", 493869, "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"),
-        ("normalizer.json", 52666, "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"),
-        ("preprocessor_config.json", 340, "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"),
-        ("special_tokens_map.json", 2186, "baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74"),
-        ("tokenizer.json", 2710337, "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"),
-        ("tokenizer_config.json", 282843, "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389"),
-        ("vocab.json", 1036558, "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"),
-        ],
-    )],
-    whisper: true,
-};
-/// The same Whisper large-v3-turbo for Windows and Intel Macs: whisper.cpp's 8-bit file, run on the graphics card. 8-bit and
-/// 5-bit heard the same within a word in a hundred against the Core ML model (2026-11-27); 8-bit is the faster where the
-/// processor has to help. Pinned to one revision and checked.
-const WHISPER_GGML: CoreMlSpec = CoreMlSpec {
-    base: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",
-    dir: "whisper-turbo-ggml",
-    version: "v1",
-    files: &[("ggml-large-v3-turbo-q8_0.bin", 874188075, "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1")],
-    also: &[],
-    whisper: true,
-};
-
-/// The Whisper build for this computer.
-fn whisper_spec() -> &'static CoreMlSpec {
-    match crate::offline::whisper_kind() {
-        Some(crate::offline::WhisperKind::GraphicsCard) => &WHISPER_GGML,
-        _ => &WHISPER_COREML,
-    }
-}
-
 struct CoreMlSpec {
     base: &'static str,
     dir: &'static str,
@@ -153,22 +84,14 @@ struct CoreMlSpec {
     files: &'static [(&'static str, u64, &'static str)],
     /// More files from another place: its base address, the folder they go in, and the files as above.
     also: &'static [(&'static str, &'static str, &'static [(&'static str, u64, &'static str)])],
-    /// Whisper's model (loaded and prepared by its own program, offline.rs), not Nemotron's.
-    whisper: bool,
 }
 
 pub(crate) fn coreml_files() -> impl Iterator<Item = &'static str> {
     COREML_EN.files.iter().map(|f| f.0)
 }
 
-/// Every file of the Whisper model folder, tokenizer included, as a path inside it.
-pub(crate) fn whisper_files() -> impl Iterator<Item = String> {
-    let spec = whisper_spec();
-    spec.files.iter().map(|f| f.0.to_string()).chain(spec.also.iter().flat_map(|(_, dir, files)| files.iter().map(move |f| format!("{dir}{}", f.0))))
-}
-
 const ATTEMPTS: u32 = 6;
-const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 const PRUNE: [&str; 2] = ["test_wavs", "README.md"];
 
 static INSTALLING: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
@@ -208,7 +131,9 @@ async fn download(client: &reqwest::Client, url: &str, dest: &Path, total: u64, 
     if start > 0 {
         req = req.header(header::RANGE, format!("bytes={start}-"));
     }
-    let mut resp = req.send().await.map_err(|e| e.to_string())?;
+    // The same limit for the answer to start: a connection that is accepted and then says nothing.
+    let stalled = |_| format!("Download stalled (no activity for {}s)", IDLE_TIMEOUT.as_secs());
+    let mut resp = tokio::time::timeout(IDLE_TIMEOUT, req.send()).await.map_err(stalled)?.map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let mut received = start;
     let mut file = if status == 206 {
@@ -224,7 +149,7 @@ async fn download(client: &reqwest::Client, url: &str, dest: &Path, total: u64, 
     };
     let total = if total > 0 { total } else { received + resp.content_length().unwrap_or(0) };
     loop {
-        let chunk = tokio::time::timeout(IDLE_TIMEOUT, resp.chunk()).await.map_err(|_| format!("Download stalled (no activity for {}s)", IDLE_TIMEOUT.as_secs()))?.map_err(|e| e.to_string())?;
+        let chunk = tokio::time::timeout(IDLE_TIMEOUT, resp.chunk()).await.map_err(stalled)?.map_err(|e| e.to_string())?;
         let Some(chunk) = chunk else { break };
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         received += chunk.len() as u64;
@@ -319,7 +244,7 @@ async fn install(app: &Shared, s: &Spec, progress: &Progress) -> Result<std::pat
     let head = |url: &str| {
         let c = client.clone();
         let url = url.to_string();
-        async move { c.head(&url).send().await.ok().filter(|r| r.status().is_success()).and_then(|r| r.content_length()) }
+        async move { c.head(&url).timeout(IDLE_TIMEOUT).send().await.ok().filter(|r| r.status().is_success()).and_then(|r| r.content_length()) }
     };
     let (url, total) = match head(s.url).await {
         Some(t) => (s.url, t),
@@ -340,8 +265,7 @@ async fn install(app: &Shared, s: &Spec, progress: &Progress) -> Result<std::pat
     for p in PRUNE {
         let _ = std::fs::remove_dir_all(top.join(p)).or_else(|_| std::fs::remove_file(top.join(p)));
     }
-    let _ = tokio::fs::remove_dir_all(&final_dir).await;
-    tokio::fs::rename(&top, &final_dir).await.map_err(|e| e.to_string())?;
+    swap_in(&top, &final_dir).await?;
     let _ = tokio::fs::remove_file(&archive).await;
     if !crate::offline::present(&final_dir) {
         return Err("Model files missing after extraction — the archive layout may have changed.".into());
@@ -352,6 +276,27 @@ async fn install(app: &Shared, s: &Spec, progress: &Progress) -> Result<std::pat
     mark_version(&final_dir, s.version);
     let _ = progress.send(json!({ "phase": "done", "already": false, "modelPath": final_dir }));
     Ok(final_dir)
+}
+
+/// Puts a finished download where the model in use is. The old one is only deleted once the new one is in place: if that
+/// fails (Windows keeps a folder whose files are open), the old one goes back and the church still has a working model.
+pub(crate) async fn swap_in(new: &Path, dir: &Path) -> Result<(), String> {
+    let mut old = dir.as_os_str().to_os_string();
+    old.push(".old");
+    let old = std::path::PathBuf::from(old);
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    let had = dir.exists();
+    if had {
+        tokio::fs::rename(dir, &old).await.map_err(|e| format!("The model in use couldn't be replaced ({e}). Stop listening and try again."))?;
+    }
+    if let Err(e) = tokio::fs::rename(new, dir).await {
+        if had {
+            let _ = tokio::fs::rename(&old, dir).await;
+        }
+        return Err(format!("The new model couldn't be put in place ({e})."));
+    }
+    let _ = tokio::fs::remove_dir_all(&old).await;
+    Ok(())
 }
 
 /// Records which version of a model is in `dir`, so the next install of the same one is skipped.
@@ -370,7 +315,7 @@ async fn install_coreml(app: &Shared, s: &CoreMlSpec, progress: &Progress) -> Re
     let dir = app.cfg.models_dir.clone();
     let final_dir = dir.join(s.dir);
     let version = std::fs::read_to_string(final_dir.join(".kairo-model-version")).ok();
-    let present = if s.whisper { crate::offline::whisper_present(&final_dir) } else { crate::offline::coreml_present(&final_dir) };
+    let present = crate::offline::coreml_present(&final_dir);
     if present && version.as_deref().map(str::trim) == Some(s.version) {
         let _ = progress.send(json!({ "phase": "done", "already": true, "modelPath": final_dir }));
         return Ok(final_dir);
@@ -403,63 +348,22 @@ async fn install_coreml(app: &Shared, s: &CoreMlSpec, progress: &Progress) -> Re
         done += size;
         report(done, total);
     }
-    let _ = tokio::fs::remove_dir_all(&final_dir).await;
-    tokio::fs::rename(&partial, &final_dir).await.map_err(|e| e.to_string())?;
+    swap_in(&partial, &final_dir).await?;
     // Shown as the unpacking step: the UI has no other for it.
     let _ = progress.send(json!({ "phase": "extract" }));
     let (a, d) = (app.clone(), final_dir.clone());
-    if s.whisper {
-        // Whisper's model is prepared for the Neural Engine in the background (minutes, after an update or an install): the
-        // download is done now, and Nemotron keeps listening until it is ready (offline.rs).
-        mark_version(&final_dir, s.version);
-        let _ = tokio::task::spawn_blocking(move || crate::offline::prepare_whisper_in_background(&a, &d)).await;
-    } else {
-        tokio::task::spawn_blocking(move || crate::offline::prepare_coreml(&a, &d)).await.map_err(|e| e.to_string())??;
-        mark_version(&final_dir, s.version);
-    }
+    tokio::task::spawn_blocking(move || crate::offline::prepare_coreml(&a, &d)).await.map_err(|e| e.to_string())??;
+    mark_version(&final_dir, s.version);
     let _ = progress.send(json!({ "phase": "done", "already": false, "modelPath": final_dir }));
     Ok(final_dir)
 }
 
-/// A Mac suited to Whisper turbo that already listens offline (Nemotron installed) gets Whisper downloaded in the background, then
-/// prepared by macOS, and starts using it once it is ready: the migration. Nemotron is never removed, and nothing is fetched
-/// with under 3 GB of disk free (a nearly full disk made macOS throw away the prepared model, on the owner's Mac). Settings →
-/// Audio shows the progress; `whisperMigration` set to "off" in the settings file stops it.
-pub fn migrate_to_whisper(app: &Shared) {
-    let app = app.clone();
-    tokio::spawn(async move {
-        if !crate::offline::whisper_suited() || app.settings.str("whisperMigration").await.as_deref() == Some("off") {
-            return;
-        }
-        let dir = crate::offline::whisper_dir(&app);
-        let version = std::fs::read_to_string(dir.join(".kairo-model-version")).ok();
-        if crate::offline::whisper_present(&dir) && version.as_deref().map(str::trim) == Some(whisper_spec().version) {
-            return;
-        }
-        if !crate::offline::offline_en_installed(&app) || installing("whisper") {
-            return;
-        }
-        match crate::offline::free_disk_gb(&app.cfg.models_dir) {
-            Some(gb) if gb < 3.0 => {
-                eprintln!("[Installer] Whisper turbo is not downloaded: only {gb:.1} GB of disk is free (it needs 3 GB).");
-                return;
-            }
-            _ => {}
-        }
-        eprintln!("[Installer] Downloading Whisper turbo in the background.");
-        // The same download as Settings' button; nobody reads its progress stream here.
-        let query = std::collections::HashMap::from([("model".to_string(), "whisper".to_string())]);
-        let _ = route(State(app), Query(query)).await;
-    });
-}
-
-/// POST /api/offline/install?model=en|multi|whisper — progress as NDJSON. English on Apple Silicon is
+/// POST /api/offline/install?model=en|multi — progress as NDJSON. English on Apple Silicon is
 /// the Core ML model (offline::coreml); everywhere else, and other languages, the ONNX one.
 pub async fn route(State(app): State<Shared>, Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let multi = q.get("model").is_some_and(|m| m == "multi");
-    let whisper = q.get("model").is_some_and(|m| m == "whisper");
-    let (key, spec): (&'static str, &'static Spec) = if multi { ("multi", &MULTI) } else if whisper { ("whisper", &EN) } else { ("en", &EN) };
-    let coreml = (!multi && !whisper && crate::offline::coreml()) || whisper;
+    let (key, spec): (&'static str, &'static Spec) = if multi { ("multi", &MULTI) } else { ("en", &EN) };
+    let coreml = !multi && crate::offline::coreml();
     {
         let mut busy = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if busy.contains(&key) {
@@ -482,7 +386,7 @@ pub async fn route(State(app): State<Shared>, Query(q): Query<std::collections::
     });
     set_progress(key, Some(0));
     tokio::spawn(async move {
-        let result = if whisper { install_coreml(&app, whisper_spec(), &step_tx).await } else if coreml { install_coreml(&app, &COREML_EN, &step_tx).await } else { install(&app, spec, &step_tx).await };
+        let result = if coreml { install_coreml(&app, &COREML_EN, &step_tx).await } else { install(&app, spec, &step_tx).await };
         // The multilingual speech model comes with the multilingual meaning model (it replaces the English
         // one for services in other languages; 39 MB). Its own failure doesn't undo the speech model: the
         // meaning model can be fetched again, and detection works without it.
@@ -514,4 +418,46 @@ pub(crate) fn ndjson_stream(rx: tokio::sync::mpsc::UnboundedReceiver<Value>) -> 
         .header("X-Accel-Buffering", "no")
         .body(Body::from_stream(stream))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_model_is_replaced_only_when_the_new_one_is_in_place() {
+        let d = std::env::temp_dir().join(format!("kairo-swap-{}", crate::util::random_hex(4)));
+        let (dir, new) = (d.join("model"), d.join("model.partial"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v"), "old").unwrap();
+        // The new one isn't there: the old one stays in use.
+        assert!(swap_in(&new, &dir).await.is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("v")).unwrap(), "old");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("v"), "new").unwrap();
+        swap_in(&new, &dir).await.unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("v")).unwrap(), "new");
+        assert!(!new.exists() && !d.join("model.old").exists());
+        // A first install: nothing to replace.
+        std::fs::rename(&dir, &new).unwrap();
+        swap_in(&new, &dir).await.unwrap();
+        assert!(dir.join("v").is_file());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_server_that_accepts_and_says_nothing_is_given_up_on() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", l.local_addr().unwrap());
+        let held = tokio::spawn(async move {
+            let s = l.accept().await;
+            std::future::pending::<()>().await;
+            drop(s);
+        });
+        let f = std::env::temp_dir().join(format!("kairo-stall-{}", crate::util::random_hex(4)));
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let e = download(&client, &url, &f, 0, &|_, _| {}).await.unwrap_err();
+        assert!(e.contains("stalled"), "{e}");
+        held.abort();
+    }
 }

@@ -79,6 +79,14 @@ Swahili, Zulu, Xhosa, Sotho or Twi).
 - Medleys and whole services are left out. The Hallelujah Challenge is left out altogether, one song or many, by its name in
   the title or artist (and, when collecting and in the online lookup, the album).
 
+### Fixing a built pack (21 Dec 2026)
+
+`fix-pack.js <in.pack> <out.pack> <remove.json> [fuller.json]` changes a pack without rebuilding it. The 21 Dec audit (lists in
+`kairo-train/worship-2026-12-21/`, outside the repo) removed about 1,230 songs that are not gospel: artists judged by hand
+with their albums. Most were name collisions (an R&B "Chris Brown"), musicals and rap. It also pointed 1,521 songs, 113 of them
+hymns, at a fuller upload of the same song: the one kept had been a chorus or a short live take, so Add fetched part of the
+words. Matching is unchanged, and the song test set scores exactly as before.
+
 The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-1` release (its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-2` with the workflow pointing at it.
 A copy kept for comparison belongs outside `src/` and the repo: only `src/worship-songs.pack` is ignored by git.
 
@@ -118,3 +126,9 @@ These used 300 to 400 passages and earlier, smaller packs, so compare the table 
 - The song lists are stored as differences in variable-length bytes (pack format 2): 3,211 songs are 3.2 MB, 1.0 KB per song (2.7 KB before), so 50,000 songs would be about 50 MB, less as a compressed download. The commonest grams dropped (`maxDfFrac`) shrank the file little and lost recall.
 - Look-alikes in preaching grow with the pack: on 2,500 songs, 36 moments in 31,444 sermon lines at four lines and a score of
   1.2, from songs with long, speech-like lyrics. Re-measure at each size.
+
+## Who is never suggested
+
+`kairo-detect/data/not_worship_artists.txt` lists artists whose songs are never suggested, whatever the words say: their songs are
+left out when the pack is read. A song found online must be in the pack, or have an artist the pack holds three songs of, or match
+one of its songs by title and artist (`Pack::holds`). A title alone is not enough: "Arise" by a pop group once came up that way.

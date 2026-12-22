@@ -15,7 +15,7 @@
       steps: [
         { pane: 'audio', sel: '.au-input-row', title: 'Pick the microphone', text: 'Choose the device that hears the preacher. The input is chosen only here.' },
         { pane: 'audio', sel: '#input-level', title: 'Watch it move', text: 'Speak or play something. The bar should move. If it stays flat, Kairo cannot hear this input.' },
-        { pane: 'audio', sel: '#speech-engine-toggle', title: 'How Kairo hears', text: 'Deepgram is the most accurate and needs internet. Offline runs on this computer with no internet.' },
+        { pane: 'audio', sel: '#offline-models', title: 'How Kairo hears', text: 'Kairo listens on this computer, with no internet. Download the model your language needs once.' },
         { pane: 'outputs', sel: '.out-card', title: 'Switch on an output', text: 'Nothing goes out until at least one output has On switched on. Usually that is the External Display for the projector.' },
         { app: 'main', sel: '#listen-btn', title: 'Start listening', text: 'Press Start Listening. The status beside Transcript changes from Idle to Listening and the transcript starts to fill.' },
       ],
@@ -50,7 +50,7 @@
       title: 'Choose languages', help: 'multi-language',
       steps: [
         { pane: 'language', sel: group('#stt-language'), title: 'What the preacher speaks', text: 'Kairo listens for this language and reads references the way it is said.' },
-        { pane: 'language', sel: '#lang-engine', title: 'How Kairo hears it', text: 'The same choice as Audio → Speech engine. If this language needs another offline model, it downloads here.' },
+        { pane: 'language', sel: '#lang-engine', title: 'How Kairo hears it', text: 'The speech model this language needs. Change takes you to Audio, where it downloads.' },
         { pane: 'language', sel: '#lang-screen-section', title: 'Bible version', text: 'The version shown on screen, and used to recognise verses read aloud.' },
         { pane: 'language', sel: group('#bible-translate-to-select'), title: 'A second language on screen', text: 'Optional. Pick a language to show the service in two languages at once.' },
       ],

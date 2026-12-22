@@ -743,6 +743,31 @@ fn gram_hashes(s: &str, n: usize, sample: u32) -> HashSet<u32> {
     out
 }
 
+/// The artists in a credit line, each by itself: "Maverick City Music, Chandler Moore (feat. Naomi Raine)".
+fn credited(author: &str) -> Vec<String> {
+    use std::sync::OnceLock;
+    static SPLIT: OnceLock<Regex> = OnceLock::new();
+    let split = SPLIT.get_or_init(|| Regex::new(r"(?i)[,&/;•+()\[\]]|\b(?:feat|ft)\b\.?|\b(?:featuring|with|and|x|y)\b").unwrap());
+    let mut out = vec![artist_key(author)];
+    out.extend(split.split(author).map(artist_key));
+    out.retain(|a| !a.is_empty());
+    out.sort();
+    out.dedup();
+    out
+}
+fn artist_key(name: &str) -> String {
+    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+/// A credit line with an artist of data/not_worship_artists.txt on it: never suggested, however churchly the words.
+fn not_worship(author: &str) -> bool {
+    use std::sync::OnceLock;
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| include_str!("../data/not_worship_artists.txt").lines().filter(|l| !l.starts_with('#')).map(artist_key).filter(|a| !a.is_empty()).collect());
+    credited(author).iter().any(|a| names.contains(a))
+}
+/// Songs in the pack that make an artist one the pack knows as a worship artist.
+const KNOWN_ARTIST_SONGS: usize = 3;
+
 impl Pack {
     pub fn empty() -> Pack {
         Pack { sample: 1, songs: vec![], hashes: vec![], weights: vec![], offsets: vec![0], postings: vec![], line_song: vec![], line_total: vec![], line_words: vec![], room: Default::default() }
@@ -752,12 +777,32 @@ impl Pack {
         self.songs.len()
     }
 
-    /// Which of these songs (id "lrclib:123", title) the pack holds: that recording, or a song of the same title (the pack keeps
-    /// one recording of a song, and the lyrics source may answer with another).
-    pub fn holds(&self, songs: &[(&str, &str)]) -> Vec<bool> {
-        let ids: std::collections::HashSet<&str> = self.songs.iter().map(|s| s.id.as_str()).collect();
-        let titles: std::collections::HashSet<String> = self.songs.iter().map(|s| norm_title(&s.title)).collect();
-        songs.iter().map(|(id, title)| ids.contains(id) || (!title.is_empty() && titles.contains(&norm_title(title)))).collect()
+    /// Which of these songs (id "lrclib:123", title, artist) are worship as the pack knows it: that recording, that title by that
+    /// artist, or anything by an artist the pack holds several songs of. A title alone says nothing: "Arise" by a pop group went
+    /// up as a suggestion because the pack has worship songs called Arise (owner, 20 Dec 2026).
+    pub fn holds(&self, songs: &[(&str, &str, &str)]) -> Vec<bool> {
+        let ids: HashSet<&str> = self.songs.iter().map(|s| s.id.as_str()).collect();
+        let wanted: HashSet<String> = songs.iter().flat_map(|s| credited(s.2)).collect();
+        let mut by_artist: HashMap<String, Vec<String>> = HashMap::new();   // the artists asked about -> their titles here
+        for s in &self.songs {
+            let line = artist_key(&s.author);   // splitting every credit of a large pack takes far longer than this look first
+            if !wanted.iter().any(|a| line.contains(a.as_str())) {
+                continue;
+            }
+            for a in credited(&s.author) {
+                if wanted.contains(&a) {
+                    by_artist.entry(a).or_default().push(norm_title(&s.title));
+                }
+            }
+        }
+        songs
+            .iter()
+            .map(|(id, title, author)| {
+                let title = norm_title(title);
+                !not_worship(author)
+                    && (ids.contains(id) || credited(author).iter().filter_map(|a| by_artist.get(a)).any(|t| t.len() >= KNOWN_ARTIST_SONGS || t.contains(&title)))
+            })
+            .collect()
     }
 
     /// Reads the file the pack builder writes: a JSON header, the fixed arrays, then the gram lists as delta varints.
@@ -800,7 +845,7 @@ impl Pack {
             }
         };
         let mut offsets = vec![0u32; head.grams + 1];
-        let mut postings = Vec::with_capacity(head.postings);
+        let mut postings: Vec<u32> = Vec::with_capacity(head.postings);
         for i in 0..head.grams {
             let n = next()? as usize;
             let mut prev = 0u64;
@@ -818,6 +863,23 @@ impl Pack {
         }
         if line_song.iter().any(|s| *s as usize >= head.songs.len().max(1) && !head.songs.is_empty()) || postings.iter().any(|l| *l as usize >= head.lines) {
             return Err("worship pack points outside itself".into());
+        }
+        // Songs by artists who are not worship artists are left out of the lists, so nothing heard or typed can find them.
+        let left_out: Vec<bool> = head.songs.iter().map(|s| not_worship(&s.author)).collect();
+        if left_out.contains(&true) {
+            let (mut kept, mut from) = (0usize, 0usize);
+            for i in 0..head.grams {
+                let to = offsets[i + 1] as usize;
+                for p in from..to {
+                    if !left_out[line_song[postings[p] as usize] as usize] {
+                        postings[kept] = postings[p];
+                        kept += 1;
+                    }
+                }
+                from = to;
+                offsets[i + 1] = kept as u32;
+            }
+            postings.truncate(kept);
         }
         Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, offsets, postings, line_song, line_total, line_words, room: Default::default() })
     }
@@ -872,6 +934,9 @@ impl Pack {
                 } else {
                     continue;
                 };
+                if not_worship(&song.author) {
+                    continue;
+                }
                 match best.iter_mut().find(|b| b.0 == si) {
                     Some(b) => b.1 = b.1.max(score),
                     None => best.push((si, score)),
@@ -1214,6 +1279,15 @@ const SINGING_ANYWHERE_LEAD: f64 = 0.1;
 /// …on this many finals in a row.
 const SINGING_ANYWHERE_RUN: u32 = 2;
 
+/// Words heard faster than this over the last `TALK_WINDOW_MS` are talk, not singing: a worship leader praying or exhorting over
+/// the keys, which the singing check takes for singing. Sung lines are drawn out. On the 7 Nov worship recording heard by Ultra
+/// (21 Dec 2026) offers during real singing came at 0–1.5 words a second (a few up to 3, just after talk), offers during talk
+/// at 2–3.8. At 2.0 offers outside songs went 67 → 45 and suggestion lists 647 → 305, the songs found and how fast unchanged
+/// (1.5 cost speed on the YouTube songs).
+const TALK_WORDS_PER_SEC: f64 = 2.0;
+const TALK_WINDOW_MS: u64 = 15_000;
+const TALK_MIN_SPAN_MS: u64 = 4_000;
+
 pub struct Songs {
     library: Option<Scorer<Library>>,
     pack: Option<Scorer<Pack>>,
@@ -1224,11 +1298,13 @@ pub struct Songs {
     /// The last words heard, and the songs they could be from.
     last_words: Vec<String>,
     likely: Likely,
+    /// When each recent final was heard and how many words it had (`talking`).
+    pace: std::collections::VecDeque<(u64, usize)>,
 }
 
 impl Default for Songs {
     fn default() -> Self {
-        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default() }
+        Songs { library: None, pack: None, held: HashSet::new(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default(), pace: Default::default() }
     }
 }
 
@@ -1257,7 +1333,7 @@ impl Songs {
 
     /// The same songs and pack with nothing heard and nothing offered yet (a new service, or an engine started again).
     pub fn fresh(&self) -> Songs {
-        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default() }
+        Songs { library: self.library.as_ref().map(Scorer::fresh), pack: self.pack.as_ref().map(Scorer::fresh), held: self.held.clone(), offered_at: HashMap::new(), anywhere_run: None, last_words: Vec::new(), likely: Likely::default(), pace: Default::default() }
     }
 
     pub fn reset(&mut self) {
@@ -1271,6 +1347,7 @@ impl Songs {
         self.anywhere_run = None;
         self.last_words.clear();
         self.likely = Likely::default();
+        self.pace.clear();
     }
 
     /// The few songs being sung now, judged on the last words heard.
@@ -1317,11 +1394,30 @@ impl Songs {
         self.likely.show(songs)
     }
 
+    /// Whether the words are coming as fast as talk (`TALK_WORDS_PER_SEC`), counting this final heard at `now`.
+    fn talking(&mut self, text: &str, now: u64) -> bool {
+        self.pace.push_back((now, text.split_whitespace().count()));
+        while self.pace.front().is_some_and(|(at, _)| now.saturating_sub(*at) > TALK_WINDOW_MS) {
+            self.pace.pop_front();
+        }
+        // Over the time actually heard: the words after the oldest final, since it ended (a window that began in silence
+        // would otherwise dilute talk). Under `TALK_MIN_SPAN_MS` there's too little to judge.
+        let Some(&(first, _)) = self.pace.front() else { return false };
+        let span = now.saturating_sub(first);
+        if span < TALK_MIN_SPAN_MS {
+            return false;
+        }
+        let words: usize = self.pace.iter().skip(1).map(|(_, n)| *n).sum();
+        words as f64 * 1000.0 / span as f64 > TALK_WORDS_PER_SEC
+    }
+
     /// One final heard at `now`; `singing` is the singing check's state.
     pub fn hear(&mut self, text: &str, now: u64, singing: bool) -> Option<SongHeard> {
         if self.library.is_none() && self.pack.is_none() {
             return None;
         }
+        // Talk over music isn't singing, whatever the singing check says.
+        let singing = singing && !self.talking(text, now);
         let lib = self.library.as_mut().map(|l| l.feed(text, now)).unwrap_or_default();
         let pack = self.pack.as_mut().map(|p| p.feed(text, now)).unwrap_or_default();
         let matched = !lib.is_empty() || !pack.is_empty();
@@ -1368,7 +1464,7 @@ impl Songs {
             let lib_hit = self.library.as_ref().and_then(sung_anywhere).map(|(si, c)| (Source::Library, si, c));
             lib_hit.or_else(|| {
                 let p = self.pack.as_ref()?;
-                sung_anywhere(p).filter(|(si, _)| !self.held.contains(&p.index.song_title(*si).trim().to_lowercase())).map(|(si, c)| (Source::Pack, si, c))
+                sung_anywhere(p).filter(|(si, _)| !self.held.contains(&song_key(p.index.song_title(*si)))).map(|(si, c)| (Source::Pack, si, c))
             })
         } else {
             None
@@ -1450,6 +1546,14 @@ mod tests {
         assert_ne!(upload_key("We Live for You", ""), upload_key("We Cover the Earth", ""), "those words belong to the name inside it");
         assert_ne!(upload_key("Holy", ""), upload_key("Holy Forever", ""));
         assert_eq!(upload_key("Live", ""), "live");
+    }
+
+    #[test]
+    fn a_title_alone_does_not_make_a_song_worship_and_listed_artists_never_are() {
+        let song = |id: &str, title: &str, author: &str| PackSong { id: id.into(), title: title.into(), author: author.into() };
+        let pack = Pack { songs: vec![song("1", "Arise", "Don Moen"), song("2", "Joy", "Chandler Moore"), song("3", "Feelings", "Chandler Moore"), song("4", "Refiner", "Maverick City Music, Chandler Moore"), song("5", "We Pray", "Coldplay & Burna Boy")], ..Pack::empty() };
+        let asked = [("9", "Arise", "Mavins"), ("9", "Arise", "Some Pop Group"), ("9", "Arise (Live)", "Don Moen"), ("9", "Omemma", "Chandler Moore"), ("9", "Other", "Don Moen"), ("4", "Refiner", ""), ("5", "We Pray", "Coldplay & Burna Boy"), ("9", "Joy", "Chandler Moore, Justin Bieber")];
+        assert_eq!(pack.holds(&asked), [false, false, true, true, false, true, false, false]);
     }
 
     #[test]
