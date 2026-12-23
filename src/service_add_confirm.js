@@ -251,6 +251,7 @@ function setSermonSlidesHint(text) {
 // The outline in a Word or PDF file of notes, or null when it has no text.
 async function readSermonFile(file) {
   const S = window.KairoSermonSlides, buf = await file.arrayBuffer();
+  if (/\.(?:doc|rtf)$/i.test(file.name) && !window.KairoDoc.isZip(buf)) return S.readNotes(window.KairoDoc.read(buf).text);
   return /\.pdf$/i.test(file.name) ? S.readParagraphs((await window.KairoPdf.read(buf, { notes: true })).paras) : S.readDocx(buf);
 }
 
@@ -259,7 +260,7 @@ async function chooseSermonNotesFile(file) {
   const title = file.name.replace(/\.[^.]+$/, '');
   const box = document.getElementById('ss-notes');
   try {
-    if (/\.(?:docx|pdf)$/i.test(file.name)) {
+    if (/\.(?:docx?|rtf|pdf)$/i.test(file.name)) {
       if (/\.pdf$/i.test(file.name)) setSermonSlidesHint(`Reading ${file.name}…`);
       const outline = await readSermonFile(file);
       if (!outline) { setSermonSlidesHint('That file has no text Kairo can read.'); return; }

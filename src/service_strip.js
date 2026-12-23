@@ -196,14 +196,15 @@
   // (Sunday service, Midweek, Special service…): picking another loads it, and Save stores it and applies it to the
   // Timer tab's segments, which keep their designs when a name matches. Start service begins it by hand.
   // Saved orders of service live in the settings file: servicePresets [{ id, name, start, segments: [{ name, len (min),
-  // include, fixed }] }], and servicePreset is the one in use.
+  // include, fixed, mood }] }], and servicePreset is the one in use. `mood`: the part's mood in that service; the one in use has them
+  // on the Timer tab's segments, which is where they are changed.
   const PRESET_DEFAULTS = ['Sunday service', 'Midweek', 'Special service'];
   const presetId = () => `oos-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const minutesOf = (seg) => { const l = SP.lengthSec(seg); return l == null ? 0 : Math.round(l / 6) / 10; };
   const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
   // The segments the Timer tab holds, as an order of service.
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '', who: x.who || '' }));
+    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '', who: x.who || '', mood: x.column || '' }));
 
   // Only with the camera controls (camera_follow_part.js), and for a part that is saved.
   function followEntry(row) {
@@ -212,7 +213,8 @@
   }
   // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two start as copies of it.
   function savedOrders() {
-    if (Array.isArray(presets) && presets.length) return presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => ({ ...r })) }));
+    const now = (r) => segments.find((x) => x.name.trim().toLowerCase() === String(r.name).trim().toLowerCase());
+    if (Array.isArray(presets) && presets.length) return presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => (x.id === activePreset && now(r) ? { ...r, mood: now(r).column || '' } : { ...r })) }));
     const cur = fromSegments();
     return PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
   }
@@ -223,6 +225,14 @@
     const finish = (ok) => { const v = inp.value.trim(); done(ok && v ? v : null); };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
     inp.addEventListener('blur', () => finish(true), { once: true });
+  }
+  // The mood window opens over everything, so the editor steps aside, with what was typed in it, until it is closed.
+  function openRowMood(row, wrap, redraw) {
+    // The part's own as it is now; another service's part has a mood of its own, opened by itself.
+    const now = () => segments.find((x) => x.id === row.dataset.id), own = now() && (now().column || '') === row.dataset.mood;
+    const back = () => { wrap.style.display = ''; if (own && now()) row.dataset.mood = now().column || ''; redraw(); };
+    if (window.KairoShow?.openMoods?.(own ? { part: row.dataset.id } : { mood: row.dataset.mood }, back)) wrap.style.display = 'none';
+    else problem('Save the order of service first, then set its mood.', 'strip-mood');
   }
   // What was changed in the window and not saved yet: Save lights up for it, and closing the window asks first.
   function unsavedIn(wrap, { state, save, close }) {
@@ -261,9 +271,9 @@
   // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
   function openEditor({ fresh = null, saved = null } = {}) {
     if ($('svp-editor')) return;
-    let list = savedOrders();
+    let list = savedOrders(), fromSheet = [];
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
-    const adopt = (orders) => { const added = orders.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; };
+    const adopt = (orders) => { const added = orders.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; fromSheet = added.map((x) => x.id); };
     if (fresh) adopt(fresh);
     const active = () => list.find((x) => x.id === activeId);
 
@@ -301,6 +311,7 @@
       const seg = r.id ? segments.find((x) => x.id === r.id) : segByName(r.name);
       if (seg) d.dataset.id = seg.id;
       d.dataset.fixed = r.fixed || '';
+      d.dataset.mood = (r.mood !== undefined ? r.mood : seg && seg.column) || '';
       d.innerHTML = `<label class="bs-check-label oos-in"><input type="checkbox" class="svp-include" aria-label="In the service" ${r.include ? 'checked' : ''}></label>
         <span class="oos-grip" title="Drag to move" aria-hidden="true">${SVG('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>')}</span>
         <input type="text" class="oos-name" aria-label="Part name" maxlength="60" placeholder="Part name" value="${escapeHtml(r.name || '')}">
@@ -318,13 +329,13 @@
     function drawMood(d) {
       const b = d.querySelector('.oos-mood');
       const seg = d.dataset.id ? segments.find((x) => x.id === d.dataset.id) : null;
-      const mood = seg && window.KairoShow?.moodOf?.(seg);
+      const mood = window.KairoShow?.moodOf?.({ column: d.dataset.mood });
       const color = mood && mood.colors && mood.colors.main;
       b.querySelector('.oos-mood-name').textContent = mood ? mood.name : 'None';
       b.querySelector('.oos-swatch').style.background = color || 'transparent';
       b.classList.toggle('none', !mood);
-      b.disabled = !seg;
-      b.title = seg ? 'Set up the mood this part starts with' : 'Save the order of service first, then set its mood';
+      b.disabled = !seg && !mood;
+      b.title = seg || mood ? 'Set up the mood this part starts with' : 'Save the order of service first, then set its mood';
     }
     // A part's menu, on right-click and on its …: the same words as the Timer tab's cards.
     function rowMenu(row, x, y) {
@@ -350,7 +361,7 @@
     }
     const allRows = () => [...rowsEl.querySelectorAll('.oos-row')];
     const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), who: d.querySelector('.oos-who').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
-      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', light: d.querySelector('.svp-light')?.value ?? null });
+      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', mood: d.dataset.mood, light: d.querySelector('.svp-light')?.value ?? null });
     const startInput = () => $('oos-start');
 
     function loadPreset() {
@@ -410,10 +421,10 @@
     // What is on screen goes back into the order of service being edited (before switching to another, or saving).
     const keep = () => {
       const pr = active();
-      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, who, len, include, fixed, light }) => ({ name, who, len, include, fixed, ...(light !== null ? { light } : {}) }));
+      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, who, len, include, fixed, light, mood }) => ({ name, who, len, include, fixed, mood, ...(light !== null ? { light } : {}) }));
       pr.start = startInput().value || '';
     };
-    const unsaved = unsavedIn(wrap, { state: () => { keep(); return JSON.stringify([list, activeId, $('svp-clock').checked]); }, save: () => save(), close: () => close() });
+    const unsaved = unsavedIn(wrap, { state: () => { keep(); return JSON.stringify([list, activeId, $('svp-clock').checked], (k, v) => (k === 'mood' ? undefined : v)); }, save: () => save(), close: () => close() });
 
     window.KairoOrderFill?.mount($('oos-fill'), { rows: rowsEl, rowEl, preview, start: (t) => { startInput().value = t; }, then: (fn) => { saved = fn; },
       adopt: (orders, fn) => { keep(); adopt(orders.map(window.KairoHelperOrder.asPreset)); saved = fn; loadPreset(); } });
@@ -494,10 +505,7 @@
       const row = b.closest('.oos-row');
       if (b.classList.contains('oos-dots') && row) { const r = b.getBoundingClientRect(); rowMenu(row, r.left, r.bottom + 4); return; }
       if (b.classList.contains('oos-mood') && row) {
-        // The mood window opens over everything, so the editor steps aside, with what was typed in it, until it is closed.
-        const back = () => { wrap.style.display = ''; allRows().forEach(drawMood); };
-        if (window.KairoShow?.openMoods?.({ part: row.dataset.id }, back)) wrap.style.display = 'none';
-        else problem('Save the order of service first, then set its mood.', 'strip-mood');
+        openRowMood(row, wrap, () => allRows().forEach(drawMood));
         return;
       }
       if (b.id === 'svp-add') {
@@ -572,6 +580,7 @@
         const byClock = $('svp-clock').checked;
         const start = startInput().value || '';
         await send('POST', '/api/settings', { serviceStart: start, serviceRunByClock: byClock, servicePresets: list, servicePreset: activeId });
+        const switched = activePreset !== activeId;   // the service picked brings its own moods
         serviceStart = start; runByClock = byClock; presets = list; activePreset = activeId;
         const keepIds = new Set(rows.map((r) => r.id).filter(Boolean));
         const gone = segments.filter((x) => !keepIds.has(x.id) && x.status !== 'live');
@@ -583,6 +592,7 @@
         for (const r of rows) {
           const body = { name: r.name, fixedAt: r.fixed || null, included: r.include, who: r.who };
           if (r.light !== null) body.light = r.light || null;
+          if (switched || added.includes(r.id)) body.column = window.KairoShow?.moodOf?.({ column: r.mood }) ? r.mood : null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: r.len * 60 };
           await send('PUT', `/api/segments/${r.id}`, body);
         }
@@ -591,7 +601,7 @@
         close();
         await svc()?.loadSegments();
         svc()?.refreshTimerGrid?.();
-        if (saved) saved(rows.map(({ id, name, who, include }) => ({ id, name, who, include })));
+        if (saved) saved(rows.map(({ id, name, who, include }) => ({ id, name, who, include })), fromSheet);
         return true;
       } catch (err) {
         kairoLogFailure('service-save-failed')(err);
@@ -616,6 +626,16 @@
     openEditor,
     running: () => segments.some((x) => x.status === 'live'),
     run: act,
+    // The saved orders of service, for the helper: [{ id, name, inUse, parts: [{ at, name, who, include, mood }] }].
+    orders: () => (presets.length ? presets : segments.length ? [{ id: activePreset, name: 'your order of service', segments: [] }] : [])
+      .map((x) => ({ id: x.id, name: x.name, inUse: x.id === activePreset, parts: (x.segments || []).map((r, at) => ({ at, name: r.name, who: r.who || '', include: r.include, mood: r.mood || null })) })),
+    // Moods for parts of a service that isn't in use: { place in it: mood id }.
+    async keepMoods(id, moods) {
+      const next = presets.map((x) => (x.id === id ? { ...x, segments: x.segments.map((r, i) => (moods[i] ? { ...r, mood: moods[i] } : r)) } : x));
+      const r = await fetch(`${SERVER}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ servicePresets: next }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      presets = next;
+    },
     redraw: render,
     automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),
     setAutomatic,

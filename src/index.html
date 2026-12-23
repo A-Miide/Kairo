@@ -810,7 +810,7 @@
                     <p class="setting-hint" id="ss-hint">The title, introduction, points and conclusion each get their own slides, with their scriptures. Notes without points get one slide for each paragraph.</p>
                 </div>
                 <button type="button" id="ss-file-btn" class="modal-btn secondary">Choose a Word, PDF or text file…</button>
-                <input type="file" id="ss-file" accept=".docx,.pdf,.txt,.md,text/plain" hidden>
+                <input type="file" id="ss-file" accept=".docx,.doc,.rtf,.pdf,.txt,.md,text/plain" hidden>
             </div>
             <div class="modal-footer">
                 <button id="ss-cancel" class="modal-btn secondary">Cancel</button>
@@ -1002,9 +1002,9 @@
                     <label class="setting-label">Or import a file</label>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button id="import-file-btn" class="modal-btn secondary">Choose file…</button>
-                        <span class="setting-hint" style="align-self:center;">.txt · .md · .rtf · .docx · .pdf · .pptx · ProPresenter .pro6/.pro7/.probundle/.proplaylist</span>
+                        <span class="setting-hint" style="align-self:center;">.txt · .md · .rtf · .doc · .docx · .pdf · .pptx · ProPresenter .pro6/.pro7/.probundle/.proplaylist</span>
                     </div>
-                    <input type="file" id="import-file" accept=".txt,.md,.rtf,.docx,.pdf,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json" style="display:none">
+                    <input type="file" id="import-file" accept=".txt,.md,.rtf,.doc,.docx,.pdf,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json" style="display:none">
                     <p class="setting-hint" id="import-status"></p>
                 </div>
             </div>
@@ -1068,7 +1068,7 @@
                     <button type="button" class="imp-row" data-kind="docx">
                         <span class="imp-ico imp-ico-doc">W</span>
                         <span class="imp-text"><b>Word</b><small>Paragraphs become slides</small></span>
-                        <span class="imp-exts"><i>.docx</i></span>
+                        <span class="imp-exts"><i>.docx</i><i>.doc</i></span>
                     </button>
                     <button type="button" class="imp-row" data-kind="pdf">
                         <span class="imp-ico imp-ico-pdf">PDF</span>
@@ -2914,6 +2914,7 @@
     <script src="pp_render.js"></script>
     <script src="pp_boxes.js"></script>
     <script src="pdf_read.js"></script>
+    <script src="doc_read.js"></script>
     <script src="sermon_parts.js"></script>
     <script src="sermon_slides.js"></script>
     <script src="export_pptx.js"></script>
@@ -3033,6 +3034,7 @@
     <script src="order_fill.js"></script>
     <script src="helper_logic.js"></script>
     <script src="helper_jobs.js"></script>
+    <script src="helper_moods.js"></script>
     <script src="helper_order.js"></script>
     <script src="helper_theme.js"></script>
     <script src="helper_deeds.js"></script>

@@ -35,9 +35,53 @@
   function screensIn(text, screens) {
     const t = plain(text);
     if (EVERY.test(t)) return screens.map((s) => s.id);
-    const named = screens.filter((s) => plain(s.name) && ` ${t} `.includes(` ${plain(s.name)} `));
-    const typed = screens.filter((s) => !named.includes(s) && TYPE_WORDS[s.type] && wordIn(t, TYPE_WORDS[s.type]));
-    return [...named, ...typed].map((s) => s.id);
+    return named(t, screens);
+  }
+  function named(t, screens) {
+    const byName = screens.filter((s) => plain(s.name) && ` ${t} `.includes(` ${plain(s.name)} `));
+    const typed = screens.filter((s) => !byName.includes(s) && TYPE_WORDS[s.type] && wordIn(t, TYPE_WORDS[s.type]));
+    // "On main and lower": the words after "on" that are parts of screens' names.
+    const tail = /\bon (?:the )?(.+?)(?: (?:with|and dim|in)\b.*)?$/.exec(t);
+    const more = ((tail && picksIn(tail[1], screens.map((s) => s.name))) || []).map((i) => screens[i]);
+    return [...new Set([...byName, ...typed, ...more])].map((s) => s.id);
+  }
+
+  // Which of the choices on show an answer means: "1 and 2", "the first two", "main and lower", "both", "all but the stream". Part of a
+  // name is enough. Returns their places, or null when some of it is no choice at all (then it is something else being said).
+  const PLACES = { one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4, five: 5, fifth: 5, six: 6, sixth: 6 };
+  const FILLER = /^(?:the|a|an|of|them|these|those|just|only|please|option|options|number|numbers|no|choice|use|pick|choose|select|want|i|id|like|on|for|screens?|displays?|to|it|yes|both|its|go|with|ll|take|too|also)$/;
+  function picksIn(text, names) {
+    const list = names.map((n) => plain(n).split(' ').filter(Boolean)), t = plain(String(text || '').replace(/[#]/g, ' ')).replace(/\b(first|second|third|fourth|fifth|sixth|last|\d) ones?\b/g, '$1'), every = list.map((_, i) => i);
+    if (!t || !list.length) return null;
+    const but = /^(?:all|every(?:thing|one)?|any)\b.*?\b(?:but|except|without|not|apart from)\b(.+)$/.exec(t);
+    if (but) { const out = picksIn(but[1], names); return out && out.length < list.length ? every.filter((i) => !out.includes(i)) : null; }
+    if (/^(?:all|both|every(?:thing|one)?|each)(?: (?:of )?(?:them|these|those|it|the screens|screens|the displays|displays|(?:the )?(?:two|three|four|five|six|\d)))?(?: please)?$/.test(t)) return every;
+    const ahead = /^(?:the )?(first|last) (two|three|four|five|\d)$/.exec(t);
+    if (ahead) { const n = PLACES[ahead[2]] || +ahead[2]; return n <= list.length ? (ahead[1] === 'first' ? every.slice(0, n) : every.slice(-n)) : null; }
+    const range = /^(\d) ?(?:-|–|to|through) ?(\d)$/.exec(t);
+    if (range && +range[1] >= 1 && +range[1] < +range[2] && +range[2] <= list.length) return every.slice(range[1] - 1, +range[2]);
+    // Choices that are amounts ("10 min", "15 min"): a number is the amount, never the place.
+    const amounts = list.some((n) => /^\d/.test(n[0] || ''));
+    const holds = (word) => every.filter((i) => list[i].some((w) => w === word || (word.length > 2 && w.startsWith(word))));
+    const place = (word, bare) => {
+      const n = /^\d+$/.test(word) ? +word : PLACES[word] || (word === 'last' ? list.length : 0), called = every.filter((i) => list[i].includes(word));
+      if (called.length === 1) return called;
+      return n >= 1 && n <= list.length && !(amounts && bare) ? [n - 1] : null;
+    };
+    const out = new Set();
+    for (const piece of t.split(/\s+(?:and|plus|then|n)\s+|\s*[,&+/]\s*/)) {
+      const words = piece.split(' ').filter(Boolean), said = words.filter((w) => !FILLER.test(w) || (words.length === 1 && holds(w).length));
+      if (!said.length) continue;
+      // The words of one name together ("main projector"), else each word its own choice ("main lower").
+      const whole = said.every((w) => !/^\d+$/.test(w)) ? said.map(holds).reduce((a, b) => a.filter((i) => b.includes(i))) : [];
+      if (whole.length) { whole.forEach((i) => out.add(i)); continue; }
+      for (const w of said) {
+        const hit = place(w, /^\d+$/.test(w)) || (holds(w).length ? holds(w) : null);
+        if (!hit) return null;
+        hit.forEach((i) => out.add(i));
+      }
+    }
+    return out.size ? every.filter((i) => out.has(i)) : null;
   }
 
   // The name in "a mood called Youth night", or ''.
@@ -69,6 +113,10 @@
     if (/\n\s*\S.*\n/.test(raw)) { const O = root.KairoOrderRead, read = O ? O.readAll(O.rowsOfText(raw)) : []; if (read.some((o) => O.isOrder(o))) return { job: 'order', orders: read, text: '' }; }
     if (raw.length >= NOTES_FROM || /\n\s*\S.*\n/.test(raw)) return { job: 'slides', notes: raw, colour: null };
     if (ASKS_WHERE.test(raw)) return { job: 'guide' };
+    // Moods for the parts of a service, or of every one: "build moods for every order of service", "backgrounds and lights for each part".
+    if (/\b(?:moods|(?:mood|backgrounds?)\b.*\b(?:every|each|all)\b.*\b(?:orders?|services?|parts?))\b/.test(t) && /\b(?:make|create|build|assign|generate|give|add|set ?up|put|do|need|want)\b/.test(t) && !/\b(?:delete|remove|copy|duplicate|rename|off)\b/.test(t)) {
+      return { job: 'moods', every: /\b(?:every|each|all|both)(?: (?:of )?(?:the|my|our))?(?: (?!parts?\b)\w+)?\s+(?:orders?|services?)\b/.test(t), text: raw, screens: /\b(?:all|every|each|both)\b/.test(t) ? named(t, screens) : screensIn(t, screens), dim: /\b(?:dim|dimmed|low)\b/.test(t) };
+    }
     // "Set up this order of service, blue for worship": what is said about colours goes with it.
     if (sheet.test(raw) && /\b(?:read|import|add|from|picture|photo|scan|image|document|file|paste|make|create|new|upload|build|set ?up|turn|fill)\b/.test(t)) return { job: 'order', text: raw };
     const mood = /\bmoods?\b/.test(t), makes = /\b(make|create|new|set|start|give|do|need|want|turn)\b/.test(t);
@@ -132,7 +180,7 @@
     return null;
   }
 
-  const api = { COLOURS, understand, familyOf, colourIn, screensIn, thingIn, nameIn, themeIn, deedIn, plainText: plain };
+  const api = { COLOURS, understand, familyOf, colourIn, screensIn, picksIn, thingIn, nameIn, themeIn, deedIn, plainText: plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoHelperLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

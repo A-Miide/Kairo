@@ -5,7 +5,7 @@
   'use strict';
   const { el } = window.KairoUI;
   const O = window.KairoOrderRead, H = () => window.KairoHelperLogic, J = () => window.KairoHelperJobs;
-  const PICTURE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i, SHEET = /\.(docx|pdf|txt|md)$/i, SIDE = 2400;
+  const PICTURE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i, SHEET = /\.(docx?|rtf|pdf|txt|md)$/i, SIDE = 2400;
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const isPicture = (f) => /^image\//.test(f.type) || PICTURE.test(f.name);
 
@@ -40,7 +40,9 @@
     rough = seen = false;
     if (isPicture(file)) { const p = await readPicture(await asJpeg(file)); return pictured(p); }
     if (/\.pdf$/i.test(file.name)) return (await window.KairoPdf.pieces(await file.arrayBuffer(), readPicture)).flatMap((p) => (p.rough === undefined ? O.rowsOf(p.pieces) : pictured(p)));
-    if (/\.docx$/i.test(file.name)) { const xml = await window.KairoSermonSlides.zipEntry(await file.arrayBuffer(), 'word/document.xml'); return xml ? O.rowsOfWord(new TextDecoder().decode(xml)) : []; }
+    const word = /\.(?:docx?|rtf)$/i.test(file.name) && await file.arrayBuffer();
+    if (word && !/x$/i.test(file.name) && !window.KairoDoc.isZip(word)) return window.KairoDoc.read(word).lines.flatMap((row) => (row.length > 1 ? [row.map((text, i) => ({ text, x: 100 * i, right: 100 * i + 90, sure: 1 })).filter((c) => c.text)] : O.rowsOfText(row[0])));
+    if (word) { const xml = await window.KairoSermonSlides.zipEntry(word, 'word/document.xml'); return xml ? O.rowsOfWord(new TextDecoder().decode(xml)) : []; }
     return O.rowsOfText(await file.text());
   }
   const textOf = (rows) => rows.map((r) => r.map((c) => c.text).join(' ')).join('\n');
@@ -128,7 +130,7 @@
       ui.leave();
       window.KairoServiceStrip.openEditor({
         fresh: orders.map(asPreset),
-        saved: (rows) => { window.KairoHelper.open(); follow(ui, orders, rows, text); },
+        saved: (rows, ids) => { window.KairoHelper.open(); follow(ui, orders, rows, text, ids); },
       });
     };
     ui.card(ui.row(ui.button('Open it again', open)));
@@ -136,23 +138,24 @@
   }
 
   // ── what follows from it ──
-  const KIND = [[/\b(?:worship|adoration)\b/i, 'purple'], [/\b(?:praise|thanksgiving|testimon|celebrat|dance|welcome|offering|tithe|giving|birthday)/i, 'orange'], [/\b(?:communion|altar|cross)\b/i, 'red'], [/\b(?:scripture|reading|bible|sunday school)\b/i, 'green']];
-  const usual = (name) => (KIND.find(([re]) => re.test(name)) || [])[1] || 'blue';
+  const usual = (name) => window.KairoHelperMoods.usual(name);
   const tick = (ui, label, on, change) => { const b = ui.button(label, () => { on = !on; paint(); change(on); }, 'kh-tick'), paint = () => b.setAttribute('aria-pressed', String(on)); paint(); return b; };
 
-  function follow(ui, orders, rows, text) {
+  // `ids`: the services just saved with it; the ones not in use get their moods too.
+  function follow(ui, orders, rows, text, ids = []) {
     const used = rows.filter((r) => r.include), c = window.KairoShow.moodCtx(), screens = J().screens();
     const free = used.filter((r) => { const s = c.segments().find((x) => x.id === r.id); return s && !c.mood(s.column); });
+    const others = window.KairoHelperMoods.services().filter((o) => !o.inUse && ids.includes(o.id));
     const songs = [...new Set(orders.flatMap((o) => o.parts).flatMap((p) => p.songs))], verses = [...new Set(orders.flatMap((o) => o.parts).flatMap((p) => p.verses))];
-    const want = { moods: free.length > 0 && screens.length > 0, songs: new Set(songs), verses: new Set(verses) };
+    const want = { moods: free.length + others.length > 0 && screens.length > 0, songs: new Set(songs), verses: new Set(verses) };
     const colours = free.map((r) => usual(r.name));
     const say = (t0) => { const got = O.coloursFor(t0, free.map((r) => `${r.name} ${r.who || ''}`), (t) => (H().colourIn(t) || {}).id || null); if (got) got.forEach((g, i) => { if (g) colours[i] = g; }); return !!got; };
     say(text);
-    if (orders.length > 1) ui.say(`All ${orders.length} are saved. The parts in use now are the ones you had open; pick another by its name in the order of service window.`);
+    if (orders.length > 1) ui.say(`All ${orders.length} are saved. The one you had open is in use now; pick another by its name in the order of service window.`);
     ui.say(want.moods || songs.length || verses.length ? 'Saved. What else should I set up?' : 'Saved. Each part has its own timer.');
     if (!(want.moods || songs.length || verses.length)) return;
     const blocks = [], list = el('div', 'kh-list');
-    const go = ui.button('Set it up', () => { card.replaceChildren(el('p', 'kh-note', 'Setting it up…')); make(ui, card, { screens, songs: songs.filter((s) => want.songs.has(s)), verses: verses.filter((v) => want.verses.has(v)), parts: want.moods ? free.map((r, i) => ({ ...r, colour: colours[i] })) : [] }); }, 'primary');
+    const go = ui.button('Set it up', () => { card.replaceChildren(el('p', 'kh-note', 'Setting it up…')); make(ui, card, { screens, songs: songs.filter((s) => want.songs.has(s)), verses: verses.filter((v) => want.verses.has(v)), parts: want.moods ? free.map((r, i) => ({ ...r, colour: colours[i] })) : [], others: want.moods ? others : [] }); }, 'primary');
     const ready = () => { go.disabled = !(want.moods || want.songs.size || want.verses.size); list.hidden = !want.moods; };
     if (want.moods) {
       const swatch = (id) => { const i = el('i'); i.style.background = { blue: '#2f6bff', green: '#16a37b', purple: '#8b3dff', pink: '#e83e8c', red: '#e0322f', orange: '#ff8a1f' }[id]; return i; };
@@ -162,7 +165,7 @@
         const line = el('div', 'kh-line'); line.append(el('span', '', r.name), b); return line;
       }));
       draw();
-      blocks.push(ui.row(tick(ui, 'A mood for each part', true, (on) => { want.moods = on; ready(); })), list, el('p', 'kh-note', 'Say it your way too: “red for the sermon, the rest blue”.'));
+      blocks.push(ui.row(tick(ui, others.length ? `A mood for each part, in all ${others.length + 1} services` : 'A mood for each part', true, (on) => { want.moods = on; ready(); })), list, el('p', 'kh-note', 'Say it your way too: “red for the sermon, the rest blue”.'));
       const listen = (t) => { if (!card.isConnected || !go.isConnected || !say(t)) return false; draw(); ui.expect(listen); return true; };
       ui.expect(listen);
     }
@@ -183,31 +186,22 @@
     const hit = (await packSongsFor(title)).find(same);
     return hit ? () => addFoundSong(hit.title, hit.author, hit.lyrics, false, hit.id) : null;
   }
-  async function make(ui, card, { screens, songs, verses, parts }) {
-    const into = service, items = [], missed = [], made = [], c = window.KairoShow.moodCtx(), seen = {};
-    for (const p of parts) {
-      const family = J().backgrounds().filter((b) => b.family === p.colour), n = seen[p.colour] = (seen[p.colour] ?? -1) + 1;
-      const seg = c.segments().find((x) => x.id === p.id), mood = seg && family.length ? await c.moodForPart(seg) : null;
-      if (!mood) break;   // no room for more, or not saved: said by the mood's own maker
-      J().dress(mood.id, { colour: p.colour, name: mood.name }, screens, family[n % family.length]);
-      made.push(mood.id);
-    }
-    // Off until they are looked over: a part that starts changes nothing on the screens before then.
-    if (made.length && c.serviceMoods()) c.setServiceMoods(false);
+  async function make(ui, card, { screens, songs, verses, parts, others }) {
+    const into = service, items = [], missed = [];
+    const { made, lights, undo } = await window.KairoHelperMoods.build([{ service: { id: '', inUse: true }, parts },
+      ...others.map((o) => ({ service: o, parts: o.parts.map((p) => ({ ...p, colour: usual(p.name) })) }))], screens);
     const add = async (what, put) => { let item = null; try { item = await put(); } catch (err) { kairoLogFailure('helper-order-add')(err); } if (item) items.push(item); else missed.push(what); };
     if (into) {
       for (const s of songs) await add(s, async () => { const put = await songNamed(s); return put && put(); });
       for (const v of verses) await add(v, async () => { const item = await J().passage(v); if (item) commitItem(into, item, true); return item; });
     } else if (songs.length || verses.length) missed.push(...songs, ...verses);
-    const say = [made.length && `${many(made.length, 'mood')} made, one for each part. They are off.`, items.length && `${many(items.length, 'item')} added to ${into.name}.`].filter(Boolean).join(' ');
+    const say = [made.length && `${many(made.length, 'mood')} made, one for each part${others.length ? ` in all ${others.length + 1} services` : ''}. They are off.`, lights, items.length && `${many(items.length, 'item')} added to ${into.name}.`].filter(Boolean).join(' ');
     const buttons = [];
     if (made.length) {
-      const on = ui.button('Turn the moods on', () => { const m = window.KairoShow.moodCtx(); m.setServiceMoods(!m.serviceMoods()); paint(); }, 'primary');
-      const paint = () => { const is = window.KairoShow.moodCtx().serviceMoods(); on.textContent = is ? 'Turn the moods off' : 'Turn the moods on'; };
-      buttons.push(on, ui.button('See the moods', () => { ui.leave(); window.KairoShow.openMoods({ mood: made[0] }); }));
+      buttons.push(window.KairoHelperMoods.switchOn(ui), ui.button('See the moods', () => { ui.leave(); window.KairoShow.openMoods({ mood: made[0].id }); }));
     }
     buttons.push(ui.button('Undo', () => {
-      made.forEach((id) => window.KairoShow.moodCtx().deleteMood(id));
+      undo();
       if (items.length) { if (service.id !== into.id) switchPlaylist(into.id); removeItems(items.map((x) => x.id), { alsoDefault: true }); }
       card.replaceChildren(el('p', 'kh-note', 'Undone. The order of service itself is still saved.'));
     }));
@@ -218,6 +212,6 @@
 
   // From the Order of service window: a file's services, and what follows once they are saved.
   const ordersIn = async (f) => O.readAll(await rowsIn(f));
-  const after = (orders, rows) => window.KairoHelper.talk((ui) => follow(ui, orders, rows, ''));
+  const after = (orders, rows, ids) => window.KairoHelper.talk((ui) => follow(ui, orders, rows, '', ids));
   window.KairoHelperOrder = { file, job, ordersIn, after, asPreset };
 })();

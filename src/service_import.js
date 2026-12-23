@@ -116,6 +116,10 @@ async function importPdf(file, { notes = false } = {}) {
 
 // `companions`: other files picked with it (an EasyWorship song library is two files).
 async function importArrayBufferAsFile(file, companions = [], destination = 'playlist') {
+  if (/\.doc$/i.test(file.name)) {   // an older Word file is read in the page (doc_read.js)
+    const buf = await file.arrayBuffer();
+    return window.KairoDoc.isZip(buf) ? importArrayBufferAsFile(new File([buf], `${file.name}x`), companions, destination) : importTextViaServer(window.KairoDoc.read(buf).text);
+  }
   if (/\.pdf$/i.test(file.name)) return importPdf(file, { notes: destination === 'library' });
   const extra = await Promise.all(companions.map(async f => ({ filename: f.name, dataBase64: await fileBase64(f) })));
   const r = await fetchWithTimeout(`${SERVER}/api/service/import`, {

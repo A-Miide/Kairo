@@ -103,7 +103,7 @@
   }
 
   // ── Slides from notes ──
-  const SERMON_FILE = /\.(docx|pdf|txt|md)$/i;
+  const SERMON_FILE = /\.(docx?|rtf|pdf|txt|md)$/i;
   function slides(ui, asked) {
     if (!asked.notes) {
       ui.say('Attach the notes (Word, PDF or text), or paste them here.');
@@ -122,7 +122,7 @@
     }
     const done = ui.working(`Reading ${f.name}…`);
     let outline = null, why = 'it has no text Kairo can read';
-    try { outline = /\.(docx|pdf)$/i.test(f.name) ? await readSermonFile(f) : window.KairoSermonSlides.readNotes(await f.text()); }
+    try { outline = /\.(docx?|rtf|pdf)$/i.test(f.name) ? await readSermonFile(f) : window.KairoSermonSlides.readNotes(await f.text()); }
     catch (err) { why = (err && err.message) || String(err); }
     done();
     if (!outline) { ui.say(`I couldn’t make slides from ${f.name}: ${why.replace(/\.$/, '')}.`); return; }
@@ -254,5 +254,5 @@
   }
 
   const order = (ui, asked) => window.KairoHelperOrder.job(ui, asked);
-  window.KairoHelperJobs = { screens, file, backgrounds, dress, passage, style, run: { mood, slides, display, add, order } };
+  window.KairoHelperJobs = { screens, file, backgrounds, dress, lightsLine, passage, style, run: { mood, moods: (ui, asked) => window.KairoHelperMoods.job(ui, asked), slides, display, add, order } };
 })();

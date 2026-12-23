@@ -17,7 +17,7 @@
     const box = el('input', 'setting-input oos-type'), file = el('input'), pick = el('button', 'svp-addbtn oos-attach'), says = el('p', 'oos-check oos-fill-says');
     now = { ...w, extra: [] };
     box.type = 'text'; box.maxLength = 1500; box.placeholder = 'Or type them: prayer 10 min, worship 55 min'; box.setAttribute('aria-label', 'Type the parts and their lengths');
-    file.type = 'file'; file.hidden = true; file.accept = 'image/*,.pdf,.docx,.txt,.md';
+    file.type = 'file'; file.hidden = true; file.accept = 'image/*,.pdf,.docx,.doc,.rtf,.txt,.md';
     pick.type = 'button'; pick.innerHTML = CLIP; pick.append(' Attach a sheet');
     pick.title = 'A photo, scan, Word or PDF file of the order of service';
     const say = (t) => { says.textContent = t; says.hidden = !t; };
@@ -28,7 +28,7 @@
       try {
         const orders = await window.KairoHelperOrder.ordersIn(f);
         if (!host.isConnected) return;
-        if (orders.length) { w.adopt(orders, (rows) => window.KairoHelperOrder.after(orders, rows)); say(leftOut(orders)); } else say(`There are no parts or times to read in ${f.name}.`);
+        if (orders.length) { w.adopt(orders, (rows, ids) => window.KairoHelperOrder.after(orders, rows, ids)); say(leftOut(orders)); } else say(`There are no parts or times to read in ${f.name}.`);
       } catch (err) { kairoLogFailure('order-fill')(err); say(`${f.name} couldn’t be read: ${String((err && err.message) || err).replace(/\.$/, '')}.`); }
       pick.disabled = false; pick.lastChild.data = ' Attach a sheet';
     }

@@ -80,3 +80,26 @@ test('small jobs on one thing by name', () => {
   assert.deepEqual(d('remove Way Maker from the playlist'), { deed: 'delete', name: 'Way Maker' });
   for (const t of ['how do I delete a deck?', 'add John 3:16', 'make a blue mood', 'start listening', 'add 5 slides']) assert.equal(d(t), null, t);
 });
+
+test('moods for every order of service, or for the parts of one', () => {
+  for (const t of ['build moods for every order of service', 'make moods for all the services', 'assign backgrounds and lights to each service']) { assert.equal(ask(t).job, 'moods', t); assert.equal(ask(t).every, true, t); assert.deepEqual(ask(t).screens, [], t); }
+  for (const t of ['make moods for my order of service', 'create a mood for each part', 'add moods to all parts of the service, red for the sermon']) { assert.equal(ask(t).job, 'moods', t); assert.equal(ask(t).every, false, t); }
+  assert.deepEqual(ask('build moods for every service on the balcony').screens, ['d2']);
+  assert.equal(ask('make a blue mood for the balcony').job, 'mood');
+});
+
+test('an answer can be a number, a few of them, or part of a name', () => {
+  const names = ['Main projector', 'Lower thirds', 'Stream', 'Stage left'], p = (t, n = names) => H.picksIn(t, n);
+  for (const t of ['1 and 2', '1,2', '1 & 2', 'the first two', 'first and second', '1-2', 'main and lower', 'main lower', 'lower and main projector', 'number 1 and number 2', 'use one and two please', 'screens 1 and 2']) assert.deepEqual(p(t), [0, 1], t);
+  assert.deepEqual(p('all'), [0, 1, 2, 3]);
+  assert.deepEqual(p('both', ['A', 'B']), [0, 1]);
+  assert.deepEqual(p('all but the stream'), [0, 1, 3]);
+  assert.deepEqual(p('everything except 3 and 4'), [0, 1]);
+  assert.deepEqual(p('the last one'), [3]);
+  assert.deepEqual(p('strea'), [2]);
+  for (const t of ['make it purple', 'main and the kitchen', '7', '1 and 9', 'add way maker to the playlist', '']) assert.equal(p(t), null, t);
+  assert.deepEqual(p('2', ['Screen 2', 'Screen 1']), [0], 'a number in a name is that one');
+  assert.deepEqual(p('15', ['10 min', '15 min', '30 min', 'No']), [1]);
+  assert.equal(p('2', ['10 min', '15 min', '30 min', 'No']), null, 'two minutes, not the second choice');
+  assert.deepEqual(ask('blue mood on balcony and external').screens, ['d2', 'd1']);
+});

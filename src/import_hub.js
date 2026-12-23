@@ -13,7 +13,7 @@
     // A schedule on its own, or a song library's two files picked together (easyworship.rs).
     easyworship: ['ewsx', 'ews', 'db', 'mb'],
     pptx: ['pptx'],
-    docx: ['docx'],
+    docx: ['docx', 'doc'],
     pdf: ['pdf'],
     text: ['txt', 'md', 'rtf'],
     theme: ['protheme', 'kairotheme', 'json'],

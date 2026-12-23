@@ -86,13 +86,33 @@
     const near = exact.length ? exact : t.length > 3 ? list.filter((b) => ` ${name(b)} `.includes(` ${t} `)) : [];
     return near.length === 1 ? near[0] : null;
   }
+  // One question with things to tick ("Which screens?"): the ones the answer means are ticked and it goes on.
+  function typedTicks(text) {
+    const rows = open && open.isConnected ? [...open.querySelectorAll('.kh-row')].filter((r) => r.querySelector('.kh-tick')) : [], go = open && open.querySelector('.primary');
+    const ticks = rows.length === 1 ? [...rows[0].querySelectorAll('.kh-tick')] : [];
+    const picks = ticks.length > 1 && go && window.KairoHelperLogic.picksIn(text, ticks.map((b) => b.textContent));
+    if (!picks) return false;
+    ticks.forEach((b, i) => { if ((b.getAttribute('aria-pressed') === 'true') !== picks.includes(i)) b.click(); });
+    go.click();
+    return true;
+  }
+  // Which button by its place or part of its name: "2", "the second one". True when it was one.
+  function typedPlace(text, wasAsked) {
+    const list = open && open.isConnected ? [...open.querySelectorAll('button:not(.kh-tick)')].filter((b) => !b.disabled) : [];
+    const picks = list.length > 1 && window.KairoHelperLogic.picksIn(text, list.map((b) => (b.querySelector('.kh-tile-name') || b).textContent));
+    if (!picks) return false;
+    if (picks.length === 1) list[picks[0]].click(); else { answer = wasAsked; ui.say('Only one can go here. Which one?'); }
+    return true;
+  }
   function ask(text) {
+    if (typedTicks(text)) return;
     const wasAsked = answer, follow = next, pressed = typedButton(text);
     answer = null;
     if (pressed) { pressed.click(); return; }
     // A whole new request is that, whatever was being asked: "make a new playlist" is no answer to "Make it?".
     const fresh = text.trim().split(/\s+/).length > 3 && !!window.KairoHelperLogic.deedIn(text);
     if (!fresh && wasAsked && wasAsked(text)) return;
+    if (!fresh && typedPlace(text, wasAsked)) return;
     if (!fresh && follow && follow(text)) return;
     next = null;
     if (window.KairoHelperDeeds.take(ui, text) || window.KairoHelperTheme.take(ui, text) || window.KairoHelperEdit.take(ui, text)) return;
@@ -201,7 +221,7 @@
   attach.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12 19.4a5 5 0 0 1-7.1-7.1l8.3-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.3"/></svg>';
   head.append(el('h2', '', 'What do you want to do?'), button('Start over', restart));
   box.rows = 1; box.placeholder = 'Tell Kairo what to do'; box.setAttribute('aria-label', 'What do you want to do?');
-  pick.type = 'file'; pick.hidden = true; pick.accept = '.docx,.pdf,.txt,.md,.pptx,image/*';
+  pick.type = 'file'; pick.hidden = true; pick.accept = '.docx,.doc,.rtf,.pdf,.txt,.md,.pptx,image/*';
   pick.addEventListener('change', () => { const f = pick.files[0]; pick.value = ''; if (f) take(f, fileFor); });
   under.append(attach, go); field.append(box, under); foot.append(field);
   field.addEventListener('click', (e) => { if (!e.target.closest('button')) box.focus(); });
