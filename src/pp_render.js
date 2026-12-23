@@ -409,7 +409,7 @@
     canvas.style.cssText = `position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;`;
     stage.appendChild(canvas);
 
-    const pos = layer.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
+    const { pos, rotate, opacity } = window.KairoLookLayer.placeOf(layer);
     const w = Math.max(0, pos.w), h = Math.max(0, pos.h);
     const slideH = (layer.slideSize && layer.slideSize.h) || DESIGN_H;
     const textScale = DESIGN_H / slideH;
@@ -417,11 +417,11 @@
     const box = document.createElement('div');
     box.className = 'pp-el';
     const tf = [];
-    if (layer.rotation) tf.push(`rotate(${layer.rotation}deg)`);
+    if (rotate) tf.push(rotate);
     if (layer.flip === 'horizontal' || layer.flip === 'both') tf.push('scaleX(-1)');
     if (layer.flip === 'vertical' || layer.flip === 'both') tf.push('scaleY(-1)');
     box.style.cssText = `position:absolute;left:${pos.x}px;top:${pos.y}px;width:${w}px;height:${h}px;` +
-      `opacity:${layer.opacity == null ? 1 : layer.opacity};${tf.length ? `transform:${tf.join(' ')};` : ''}transform-origin:50% 50%;`;
+      `opacity:${opacity};${tf.length ? `transform:${tf.join(' ')};` : ''}transform-origin:50% 50%;`;
 
     const shape = layer.shape || {};
     const d = pathD(shape, w, h);
