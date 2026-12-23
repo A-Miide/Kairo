@@ -224,6 +224,7 @@ function selectAllSlidesFor(item) {
 // slide's removal — deleteFlowSlideOrSong (below) delegates here too, so
 // there's one implementation of the per-type branch, not two. Answers how to put the slide back.
 function deleteSlideAt(item, index, slide) {
+  keepSongSlides(item);
   const { slideThemes, slideStyles } = item;
   const restore = keepingSlideDesigns(item, () => window.KairoServiceLogic.removeSlide(item.type, item.blocks, index, slide, shiftBreaks));
   if (restore && item.type === 'song') restore.designs = { slideThemes, slideStyles };

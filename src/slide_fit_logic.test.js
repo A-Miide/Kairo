@@ -54,6 +54,6 @@ test('too many words are split to fit: at a line or a sentence when one is near,
   assert.deepEqual(F.splitToFit('God is good. All the time he is', upTo(20)), ['God is good.', 'All the time he is']);
   assert.deepEqual(F.splitToFit('one two three four five six', upTo(10)), ['one two', 'three four', 'five six']);
   assert.deepEqual(F.splitToFit('line one\nline two\nline three', upTo(18), true), ['line one\nline two', 'line three']);
-  assert.deepEqual(F.splitToFit('one long line', upTo(3), true), ['one long line'], 'a song line is never cut');
+  assert.deepEqual(F.splitToFit('one\ntwo is far too long', upTo(8), true), ['one', 'two is', 'far too', 'long'], 'a song ends at a line if one fits');
   assert.deepEqual(F.splitToFit('unbreakable', upTo(3)), ['unbreakable']);
 });

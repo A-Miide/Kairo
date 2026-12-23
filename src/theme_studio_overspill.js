@@ -12,7 +12,7 @@ function overspillBox() {
   const layer = layers.find(l => l.type === 'text' && l.binding === 'verse') || window.KairoPPBoxes?.mainBox(layers);
   if (!layer?.pos || layer.scroll?.enabled) return null;
   const stage = tsStageEl(), el = stage?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
-  return el && stage.clientHeight > 20 ? { item, slideIndex, layer, stage, el } : null;
+  return el && stage.clientHeight > 20 && stage.clientWidth > 40 ? { item, slideIndex, layer, stage, el } : null;
 }
 // Answers whether some words fit the box at the size that was set, from a copy of it that is never seen.
 function overspillGauge({ item, layer, stage, el }, measure) {

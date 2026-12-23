@@ -19,6 +19,7 @@ function showCenterView(view) {
   // Studio included. Switching to any of these views has to close it out
   // (autosaved already, so there's nothing to lose) rather than leaving it
   // showing underneath.
+  keepTypedWords();
   window.KairoThemeStudio?.close?.();
   window.KairoItemStyleEditor?.close?.();
   // Screens and Lights too: a playlist item clicked in the left column opens over them.
@@ -609,6 +610,7 @@ function focusInStack(id) {
 }
 
 function openFullEdit(id, slideIndex = 0) {
+  keepTypedWords();
   activeItemId = id;
   showCenterView('fullscreen');
   renderFullEdit();
@@ -622,6 +624,7 @@ function openFullEdit(id, slideIndex = 0) {
   }
 }
 function closeFullEdit() {
-  if (document.activeElement?.closest('#svc-flow')) document.activeElement.blur();   // what is being typed is saved first
+  keepTypedWords();
+  if (document.activeElement?.closest('#svc-flow')) document.activeElement.blur();
   if (activeItemId) focusInStack(activeItemId); else openStack();
 }

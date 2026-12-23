@@ -50,6 +50,19 @@ function chunkStanza(lines, n, breaks, longAlone) {
   return out;
 }
 
+// Editing a song's slides by hand makes them its slides, as a deck's are: where each starts is written down, and Lines per slide
+// no longer cuts the words again (owner, 23 Dec 2026: "songs should be edited as slides, no difference"). Each part keeps its
+// name. A number typed in Lines per slide cuts the song afresh.
+function keepSongSlides(item) {
+  if (item.type !== 'song' || item.linesPerSlide === 0) return;
+  const n = linesPerSlideValue(item);
+  (item.blocks || []).forEach((b) => {
+    let at = 0;
+    b.breaks = chunkStanza(b.lines || [], n, b.breaks, item.longAlone).map(part => (at += part.length)).slice(0, -1);
+  });
+  item.linesPerSlide = 0;
+}
+
 // A deck's full-edit changes live on each slide (block.style), not in a list by position: item.slideStyles[i] read
 // slide i's, so duplicating, pasting, deleting or moving slides gave each slide after it its neighbour's changes (church
 // PC, 25 Nov 2026: a duplicated slide showed other words in the full editor than in quick edit). For a deck,
@@ -136,7 +149,7 @@ function slidesFor(item) {
             label: parts.length > 1 ? (hasRealLabel ? `${b.label} · ${i + 1}` : `${i + 1}`) : (hasRealLabel ? b.label : ''),
             // No title under the words: the church knows which song it is singing.
             lines, text: lines.join('\n'), reference: '',
-            ...(item.longAlone && n > 1 && lines.some(isLongLine) ? { rows: lines.map((l) => (isLongLine(l) ? onTwoRows(l) : l)).join('\n') } : {}),
+            ...(item.longAlone && (n > 1 || (n === 0 && lines.length === 1)) && lines.some(isLongLine) ? { rows: lines.map((l) => (isLongLine(l) ? onTwoRows(l) : l)).join('\n') } : {}),
             // English under each line, for a song of the translations file (docs/SONG_TRANSLATIONS.md); '' where a line has none.
             ...(english ? { sub: english.blocks[bi] ? lines.map((_, k) => english.blocks[bi][start + k] || '') : null } : {}),
             blockIndex: bi, lineStart: start, lineEnd: start + lines.length,
@@ -291,6 +304,10 @@ function setLinesPerSlide(item, n) {
     item.blocks = cutDesignedSlides(item.blocks || [], n);
     if (n) item.linesPerSlide = n; else delete item.linesPerSlide;
     return;
+  }
+  if (item.type === 'song' && item.linesPerSlide === 0) {
+    if (!n) return;   // its slides are as they were made by hand
+    item.blocks.forEach(b => { delete b.breaks; });
   }
   if (n === 0) {
     if (item.type === 'song') {

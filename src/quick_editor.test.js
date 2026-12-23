@@ -10,7 +10,7 @@ const ctx = vm.createContext({ window: {}, console, setTimeout: () => 0, documen
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
 ctx.KairoKeyedList = require('./keyed_list.js');
 for (const f of ['pp_boxes.js', 'service_slides_model.js']) vm.runInContext(read(f), ctx);
-vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns, splitSlideInto });`, ctx);
+vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns, splitSlideInto, setLinesPerSlide });`, ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const words = (item) => plain(ctx.slidesFor(item).map((s) => s.text));
 const field = (text) => ({ innerText: text, dataset: { startWords: text } });
@@ -91,4 +91,31 @@ test('a new slide in the text view: cut at the caret, opened between two slides,
   assert.equal(typedAt('one\n\n|two'), 'one\n\n|\n\ntwo');
   assert.equal(ctx.slideEndIn('one\ntwo\n\nthree', 1), 7);
   assert.equal(ctx.slideEndIn('one', 1), 3);
+});
+
+const paste = (item, i, text) => ctx.commitSlideText(item, i, ctx.slidesFor(item)[i], text);
+test('a song edits as a deck does: pasted words stay on their slide and the others stay as they were', () => {
+  const item = { ...song(), linesPerSlide: undefined };
+  paste(item, 1, 'a\nb\nc\n\nd');
+  assert.deepEqual(words(item), ['one two\nthree', 'a\nb\nc\n\nd', 'six']);
+  paste(item, 0, 'x\ny\nz');
+  assert.deepEqual(words(item), ['x\ny\nz', 'a\nb\nc\n\nd', 'six']);
+  paste(item, 1, '');
+  assert.deepEqual(words(item), ['x\ny\nz', '', 'six'], 'emptied, it keeps its place');
+  paste(item, 1, 'back');
+  assert.deepEqual(plain(ctx.slidesFor(item).map((s) => [s.label, s.text])), [['Verse 1 · 1', 'x\ny\nz'], ['Verse 1 · 2', 'back'], ['Chorus', 'six']]);
+  ctx.setLinesPerSlide(item, 0);
+  assert.equal(item.type, 'song');
+  assert.equal(words(item).length, 3, 'already as made by hand');
+  ctx.setLinesPerSlide(item, 1);
+  assert.deepEqual(words(item), ['x', 'y', 'z', 'back', 'six'], 'a number cuts it afresh');
+});
+test('a song splits, joins and undoes like a deck, whatever Lines per slide was', () => {
+  const item = song();
+  split(item, 0, 'one two\n');
+  assert.deepEqual(words(item), ['one two', 'three', 'four\nfive', 'six']);
+  assert.ok(ctx.undoReshape(item));
+  assert.deepEqual(words(item), ['one two\nthree', 'four\nfive', 'six']);
+  assert.ok(ctx.joinSlideWithPrevious(item, 1, ctx.slidesFor(item)[1], 'four\nfive'));
+  assert.deepEqual(words(item), ['one two\nthree\nfour\nfive', 'six']);
 });

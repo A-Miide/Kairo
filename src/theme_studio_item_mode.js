@@ -403,6 +403,7 @@ function selectItemSlide(index) {
 
 // ── Item mode open/close (mirrors openThemeStudio/closeThemeStudio above) ──
 function openItemStyleEditor(itemId, slideIndex = 0) {
+  if (typeof keepTypedWords === 'function') keepTypedWords();   // quick edit's words first
   // Timer segments aren't playlist items — they live in the server's Segments (kairo-server library.rs),
   // not service.items — so they don't show up in the normal lookup at all.
   // getTimerItem adapts one into the same {id, type, themeId, slideStyles}
@@ -434,6 +435,7 @@ function closeItemStyleEditor() {
   // reset activeLook/activeLayer and clobber whatever theme the operator
   // has open in ordinary Theme Studio.
   if (tsMode !== 'item') return;
+  tsCommitActiveEdit(null);
   looksModal?.classList.add('hidden');
   // The screen comes back first: a panel that fails to redraw must never leave the app blank.
   document.querySelector('.main-layout')?.classList.remove('hidden-el');

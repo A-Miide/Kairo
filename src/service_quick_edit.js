@@ -28,16 +28,19 @@ function textEditable(item) {
   return false;
 }
 const GROUP_LINE = /^\s*\[([^\]\n]{1,40})\]\s*$/;
-function itemToText(item) {
+function itemToText(item, everySlide = false) {
   const out = [];
   if (item.type === 'song') {
+    // `everySlide`: those cut by Lines per slide are set apart too.
+    const starts = (item.blocks || []).map(b => (everySlide ? [] : b.breaks || []));
+    if (everySlide) slidesFor(item).forEach(s => starts[s.blockIndex].push(s.lineStart));
     (item.blocks || []).forEach((b, bi) => {
       const lines = (b.lines || []).map(l => String(l ?? '').trim());
       if (!lines.some(Boolean) && !b.label) return;
       if (out.length) out.push('');
       const realLabel = b.label && b.label.trim().toLowerCase() !== String(item.title || '').trim().toLowerCase();
       if (realLabel || bi > 0) out.push(`[${(b.label || `Part ${bi + 1}`).trim()}]`);
-      const brk = new Set(b.breaks || []);
+      const brk = new Set(starts[bi]);
       lines.forEach((l, i) => { if (brk.has(i) && i > 0) out.push(''); if (l) out.push(l); });
     });
   } else {
@@ -128,7 +131,7 @@ function renderTextView(item) {
   ta.className = 'svc-text-editor';
   ta.dataset.item = item.id;
   ta.spellcheck = true;
-  ta.value = itemToText(item);
+  ta.value = itemToText(item, true);
   ta.setAttribute('aria-label', 'All the slides as text');
   let t = null, typed = false;
   const apply = () => {
@@ -137,7 +140,7 @@ function renderTextView(item) {
     const blocks = textToBlocks(item, ta.value);
     if (!blocks.length) return;   // never leave a section with no slides
     if (JSON.stringify(blocks) === JSON.stringify(item.blocks)) return;
-    keepingSlideDesigns(item, () => { item.blocks = blocks; });
+    keepingSlideDesigns(item, () => { item.blocks = blocks; if (item.type === 'song') item.linesPerSlide = 0; });
     saveService(); renderSidebar();
     holdLiveSlideEdit(item.id);
     updateTextCount(host, item);
@@ -158,7 +161,7 @@ function renderTextView(item) {
   hint.className = 'svc-flow-hint';
   const KS = window.KairoShortcuts;
   hint.textContent = KS.platformText(item.type === 'song'
-    ? 'A blank line (or ⌘Enter) starts a new slide · [Verse 2] or [Chorus] on its own line starts a part · long parts still split by Lines'
+    ? 'A blank line (or ⌘Enter) starts a new slide · [Verse 2] or [Chorus] on its own line starts a part'
     : 'A blank line (or ⌘Enter) starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide', KS.isMac());
   host.appendChild(hint);
   updateTextCount(host, item);
@@ -203,6 +206,7 @@ function updateTextCount(host, item) {
   });
 }
 function setFlowMode(mode) {
+  keepTypedWords();
   flowMode = mode === 'text' ? 'text' : 'slides';
   try { localStorage.setItem('kairo-quick-edit-mode', flowMode); } catch {}
   const host = document.getElementById('svc-flow');

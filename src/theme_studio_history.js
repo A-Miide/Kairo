@@ -175,13 +175,14 @@ const itemHistory = createHistory({
   capture: () => {
     if (!tsItemCtx) return null;
     const { item, slideIndex } = tsItemCtx;
-    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null }) };
+    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null }) };
   },
   // The edits live on the canvas look until written into item.slideStyles.
   flush: () => { if (tsItemCtx) writeItemSlideStyleFromSynthetic(); },
   restore: (snap) => {
     const { item } = tsItemCtx;
-    const { slideStyles, blocks, scenes, text } = deepClone(snap.data);
+    const { slideStyles, blocks, scenes, text, linesPerSlide } = deepClone(snap.data);
+    if (linesPerSlide == null) delete item.linesPerSlide; else item.linesPerSlide = linesPerSlide;
     Object.assign(item, { slideStyles }, blocks && { blocks }, scenes && { scenes }, text !== null && { text });
     if (item.type === 'timer' && item.scenes) window.KairoService?.saveTimerScenes?.(item, { resend: false });
     else window.KairoService?.saveService?.();

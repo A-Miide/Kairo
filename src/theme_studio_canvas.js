@@ -887,7 +887,7 @@ function beginInlineTextEdit(div, layer, at = null) {
       // THIS slide, not a commit — there's no single-line assumption for
       // real lyric text. Escape commits and exits; there's no "revert" for
       // multi-line text here either, same as the Flow view.
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); div.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); }
       return;
     }
     // Shift+Enter is a new line in the box; Enter alone finishes.

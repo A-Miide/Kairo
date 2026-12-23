@@ -113,17 +113,17 @@
     return { x: p.x + (align === 'left' ? 0 : align === 'right' ? p.w - w : (p.w - w) / 2), y: p.y + (p.h - h) / 2, w, h };
   }
   // The words of a slide that is too full, as pieces that each fit (`fits(words)` says so). Each takes as much as it can and
-  // ends at a line or a sentence when there is one in its second half, else between two words. A song is cut between lines only.
-  function splitToFit(words, fits, linesOnly) {
+  // ends at a line or a sentence when there is one in its second half, else between two words. A song ends at a line if any fits.
+  function splitToFit(words, fits, song) {
     const pieces = [];
     let rest = String(words || '').trim();
     while (rest && pieces.length < 40 && !fits(rest)) {
-      const ends = [...rest.matchAll(linesOnly ? /\s*\n\s*/g : /\s+/g)].map(m => m.index);
+      const ends = [...rest.matchAll(/\s+/g)].map(m => m.index);
       let lo = 0, hi = ends.length - 1;   // the last end that fits; the first when none does
       while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(rest.slice(0, ends[mid]))) lo = mid; else hi = mid - 1; }
       if (!ends.length) break;
-      const half = ends.slice(0, lo + 1).filter(e => e >= ends[lo] / 2).reverse();
-      const at = half.find(e => /^[^\S\n]*\n/.test(rest.slice(e))) ?? half.find(e => /[.!?;:]["'”’)]*$/.test(rest.slice(0, e))) ?? ends[lo];
+      const half = ends.slice(0, lo + 1).filter(e => e >= ends[lo] / 2).reverse(), lines = song ? ends.slice(0, lo + 1).reverse() : half;
+      const at = lines.find(e => /^[^\S\n]*\n/.test(rest.slice(e))) ?? half.find(e => /[.!?;:]["'”’)]*$/.test(rest.slice(0, e))) ?? ends[lo];
       pieces.push(rest.slice(0, at));
       rest = rest.slice(at).trim();
     }

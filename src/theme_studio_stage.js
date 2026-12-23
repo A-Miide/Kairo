@@ -590,7 +590,7 @@ function renderStage() {
       // it widened the box to the whole screen for good.)
       if (layer.pos && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
         const stageRectNow = stage.getBoundingClientRect();
-        if (stageRectNow.width > 0) {
+        if (stageRectNow.width > 40) {   // squeezed to nothing by a narrow window, every word is too wide
           // Capped at the canvas's own width — growing wasn't meant to be
           // unbounded, just enough to stop a normal size bump from quietly
           // drifting past its box. An absurd font size (some hundreds of

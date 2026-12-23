@@ -25,10 +25,12 @@ function commitSlideText(item, index, slide, text) {
   if (item.type === 'song' && slide.blockIndex != null) {
     const b = item.blocks[slide.blockIndex];
     if (!b) return;
+    keepSongSlides(item);
     keepingSlideDesigns(item, () => {
       b.lines.splice(slide.lineStart, slide.lineEnd - slide.lineStart, ...lines);
       shiftBreaks(b, slide.lineStart, lines.length - (slide.lineEnd - slide.lineStart));
-      if (lines.some(Boolean)) delete b.open;
+      // A slide left empty stays in the list, as in a deck.
+      if (!lines.some(Boolean)) b.open = true; else if (b.lines.every(l => String(l).trim())) delete b.open;
     });
   } else if (item.type === 'slides') {
     const b = item.blocks[index];
@@ -105,6 +107,7 @@ const shapeSteps = [];
 const shapeOf = (item) => (item.type === 'song' ? [item.blocks, item.slideThemes, item.slideStyles] : [item.blocks]);
 // `change` answers where the caret goes, [slide, place in its words], or null when nothing was changed.
 function reshape(item, i, change) {
+  keepSongSlides(item);
   const before = KairoKeyedList.copy(shapeOf(item)), to = keepingSlideDesigns(item, change);
   if (!to) return false;
   shapeSteps.push({ id: item.id, i, before, after: KairoKeyedList.text(shapeOf(item)) });
@@ -183,6 +186,10 @@ function newSlideHere(item) {
   const i = field ? Number(field.closest('.svc-flow-row').dataset.slide) : last;
   return reshape(item, i, () => addSlideAfter(item, i, slides[i], field));
 }
+// Words being typed are kept before what they are in goes away: leaving it isn't always told to the field.
+let typingIn = null;
+const keepTypedWords = () => { const field = typingIn; typingIn = null; field?.keepWords(); };
+window.addEventListener?.('pagehide', () => { keepTypedWords(); if (typeof tsCommitActiveEdit === 'function') tsCommitActiveEdit(null); }, true);
 // Puts the caret in a slide's words, scrolled into view inside the list only.
 function editSlide(i, at = 0) {
   const host = document.getElementById('svc-flow'), row = host?.querySelector(`.svc-flow-row[data-slide="${i}"]`), text = row?.querySelector('.svc-flow-text');
@@ -204,7 +211,7 @@ function caretOnEdge(el, last) {
 
 function shiftBreaks(block, from, delta) {
   block.breaks = (block.breaks || [])
-    .map(b => (b >= from ? b + delta : b))
+    .map(b => (b > from ? b + delta : b))
     .filter(b => b > 0 && b < block.lines.length);
 }
 
@@ -249,7 +256,7 @@ function renderFlowView(item) {
   if (typingAt >= 0) {
     const field = host.querySelectorAll('.svc-flow-text')[typingAt];
     // Words typed but not yet saved come along, unless the redraw moved another slide into this place.
-    if (field && field.textContent === typedFrom && typedWords !== typedFrom) field.textContent = typedWords;
+    if (field && field.textContent === typedFrom && typedWords !== typedFrom) { field.textContent = typedWords; typingIn = field; }
     placeCaret(field, typingCaret);
   }
   host.scrollTop = outerScroll;
@@ -574,8 +581,8 @@ function flowRow(item, slide, i, total, drawn) {
       preview.__pendingPaint = { item, s: slideWithWords(item, i, slide, fieldWords(text)), i };
       paintSlidePreview(preview);
     };
-    text.addEventListener('input', () => { clearTimeout(painting); painting = setTimeout(paintWords, 120); });
-    text.addEventListener('blur', () => {
+    text.addEventListener('input', () => { typingIn = text; clearTimeout(painting); painting = setTimeout(paintWords, 120); });
+    text.addEventListener('blur', text.keepWords = () => {
       clearTimeout(painting);
       // Taken out by a redraw, or left as it was: nothing to save.
       if (flowRedrawing || !text.isConnected || fieldWords(text) === text.dataset.startWords) return;
