@@ -248,16 +248,20 @@ function setSermonSlidesHint(text) {
     || 'The title, introduction, points and conclusion each get their own slides, with their scriptures. Notes without points get one slide for each paragraph.';
 }
 
+// The outline in a Word or PDF file of notes, or null when it has no text.
+async function readSermonFile(file) {
+  const S = window.KairoSermonSlides, buf = await file.arrayBuffer();
+  return /\.pdf$/i.test(file.name) ? S.readParagraphs((await window.KairoPdf.read(buf, { notes: true })).paras) : S.readDocx(buf);
+}
+
 async function chooseSermonNotesFile(file) {
   const S = window.KairoSermonSlides;
   const title = file.name.replace(/\.[^.]+$/, '');
   const box = document.getElementById('ss-notes');
   try {
     if (/\.(?:docx|pdf)$/i.test(file.name)) {
-      const pdf = /\.pdf$/i.test(file.name);
-      if (pdf) setSermonSlidesHint(`Reading ${file.name}…`);
-      const buf = await file.arrayBuffer();
-      const outline = pdf ? S.readParagraphs((await window.KairoPdf.read(buf, { notes: true })).paras) : await S.readDocx(buf);
+      if (/\.pdf$/i.test(file.name)) setSermonSlidesHint(`Reading ${file.name}…`);
+      const outline = await readSermonFile(file);
       if (!outline) { setSermonSlidesHint('That file has no text Kairo can read.'); return; }
       ssFile = { outline, title };
       box.value = '';
@@ -273,14 +277,20 @@ async function chooseSermonNotesFile(file) {
   }
 }
 
+// An outline as a sermon deck in a style (`choice`: { kit, style, layout, colors }), ready for a playlist.
+function sermonDeckItem(outline, choice, fileTitle) {
+  const S = window.KairoSermonSlides;
+  const { sermon, blocks } = S.newDeck(outline, choice);
+  S.remember?.(sermon);
+  return { id: uid('slides'), type: 'slides', title: S.notesTitle(outline) || fileTitle || 'Sermon slides', blocks, sermon, themeId: null };
+}
+
 function makeSermonSlidesFromNotes() {
   const S = window.KairoSermonSlides;
   const box = document.getElementById('ss-notes');
   const outline = ssFile && ssFile.outline ? ssFile.outline : S.readNotes(box.value);
   if (!outline) { setSermonSlidesHint('Paste your notes first, or choose a file.'); box.focus(); return; }
-  const { sermon, blocks } = S.newDeck(outline, S.lastChoice());
-  S.remember?.(sermon);
-  const item = { id: uid('slides'), type: 'slides', title: S.notesTitle(outline) || (ssFile && ssFile.title) || 'Sermon slides', blocks, sermon, themeId: null };
+  const item = sermonDeckItem(outline, S.lastChoice(), ssFile && ssFile.title);
   closeSermonSlidesDialog();
   commitItem(service, item);
 }

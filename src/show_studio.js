@@ -1239,6 +1239,11 @@
     x.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Close</span>';
     return x;
   }
+  // The same, for the helper (helper_jobs.js), which makes a mood with no window open.
+  function moodCtx() {
+    if (!overlay) grid = G.gridFor(settings);
+    return moodWindowCtx();
+  }
   // What the mood window works with: the parts of the service, the moods, the room, and the pickers the controls share.
   function moodWindowCtx() {
     return {
@@ -3152,5 +3157,5 @@
     };
   }
   function openCanvas(id) { openRoom(); setTab('room'); pickCanvas(id); }
-  window.KairoShow = { moodsArrived, searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
+  window.KairoShow = { moodsArrived, searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodCtx, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();

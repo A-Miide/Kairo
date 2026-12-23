@@ -19,7 +19,7 @@ const page = read('index.html');
 const scripts = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map(read).join('\n');
 
 // Drawn by a script, not in index.html.
-const RUNTIME = [
+const RUNTIME = ['kairo-helper', 
   'svc-popover', 'svc-items-list', 'svc-stack-list', 'svc-slide-search', 'svc-view-chips', 'svc-add-section-btn',
   'ls-playlists-list', 'ts-add-image-btn', 'ts-add-qr-btn', 'ts-tool-shape-btn', 'ts-layers-list', 'ts-props-tab-animate',
   'ts-save-btn', 'looks-list', 'new-look-btn', 'theme-more-btn', 'looks-preview-stage', 'segment-add-btn',
