@@ -1275,12 +1275,13 @@ function isOldBlueGradient(look) {
 // Once: a saved copy of it still as it shipped takes the new design, Full — Blue. A restyled one stays the church's own.
 function redrawBlueGradient(stored) {
   const KEY = 'kairo-migrated-blue-edges';
-  if (localStorage.getItem(KEY)) return;
+  if (localStorage.getItem(KEY)) return stored;
   localStorage.setItem(KEY, '1');
   const at = stored.findIndex(isOldBlueGradient);
-  if (at < 0) return;
+  if (at < 0) return stored;
   stored[at] = deepClone(DEFAULT_LOOKS.find(d => d.id === 'full-gradient'));
   localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
+  return stored;
 }
 
 // Load saved looks from localStorage and back-fill any NEW default-look IDs
@@ -1344,8 +1345,7 @@ let looks = (function loadLooks() {
       });
       if (redrawn) localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
     }
-    redrawBlueGradient(stored);
-    const knownIds = new Set(stored.map(l => l.id));
+    const knownIds = new Set(redrawBlueGradient(stored).map(l => l.id));
     const missing  = DEFAULT_LOOKS.filter(d => !knownIds.has(d.id));
     // Built-in themes saved before category grouping (Lyrics/Bible/Slides)
     // was introduced won't carry a groupId/groupName of their own — the
