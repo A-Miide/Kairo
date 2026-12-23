@@ -19,6 +19,7 @@ pub mod bible;
 pub mod capability;
 pub mod config;
 pub mod documents;
+mod engine_choice;
 pub mod detect;
 pub mod hub;
 pub mod meaning_multi;
@@ -266,11 +267,12 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     tokio::spawn(video_control::run(app.clone()));
     video_control::load(&app).await;
     audio_stats::spawn_reporter(app.clone());
-    let lab_model = match lab::choice(&app).await {
+    let other_model = match lab::choice(&app).await {
         Some(lab::Choice::Model(dir, _)) if lab::coreml(&dir) && lab::own_engine(&dir).is_none() => Some(dir),
-        _ => None,
+        _ => (engine_choice::now(&app).listen == engine_choice::Engine::Ultra).then(|| engine_choice::ultra_dir(&app)),
     };
-    offline::prepare_at_launch(app.clone(), lab_model);
+    offline::prepare_at_launch(app.clone(), other_model);
+    engine_choice::follow(app.clone());
     // After the launch load is under way, so the guide's own engine waits for it (offline::wait_prepared).
     tokio::spawn(guide::run(app.clone()));
     // Motion backgrounds saved data uses come down quietly once the app has started (they are no longer inside it).

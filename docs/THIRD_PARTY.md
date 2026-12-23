@@ -89,6 +89,14 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   with its word list cut from 250,000 to the 50,556 words Kairo's Bibles and sermons use
   (the transformer is untouched) — the sentence embedder, and the KJV verse index built from it.
 
+## Speech engine chosen by the computer (switched off, `docs/ENGINE_BY_HARDWARE.md`)
+
+- **Parakeet Ultra**, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the Core ML build by
+  FluidInference (<https://huggingface.co/FluidInference/parakeet-ultra-coreml>) of
+  [moondream/parakeet-ultra](https://huggingface.co/moondream/parakeet-ultra), which is trained further from NVIDIA's
+  `parakeet-tdt-0.6b-v3`. Downloaded unmodified, only when the choice is switched on. Before it is switched on for
+  everyone, the same credit goes in Settings → About.
+
 ## Sound models (`databases/vad`)
 
 - **Silero VAD** (`silero_vad.onnx`, MIT, <https://github.com/snakers4/silero-vad>):

@@ -32,7 +32,7 @@ const UTTERANCE_END_SECS: f32 = 1.2;
 /// an idle M1 and passed a minute on a busy one.
 pub(crate) const START_WAIT: Duration = Duration::from_secs(240);
 /// How long the Core ML engine may take to load the model in `prepare_coreml_now`.
-const PREPARE_WAIT: Duration = Duration::from_secs(600);
+pub(crate) const PREPARE_WAIT: Duration = Duration::from_secs(600);
 /// Kairo Lab's Core ML test models load on the Neural Engine: on an 8 GB M1 (29 Nov 2026) the 1120 ms one took about a
 /// minute, the 560 ms one about six every time.
 const LAB_COREML_WAIT: Duration = PREPARE_WAIT;
@@ -144,7 +144,7 @@ pub fn coreml() -> bool {
 }
 
 /// Core ML's streaming models need macOS 14; every Apple Silicon Mac can run it.
-fn coreml_supported() -> bool {
+pub(crate) fn coreml_supported() -> bool {
     #[cfg(target_os = "macos")]
     {
         let mut buf = [0u8; 32];
@@ -162,7 +162,20 @@ pub fn uses_coreml(model: &str) -> bool {
     model == "en" && coreml()
 }
 
+/// The folder of the model that listens in `model`'s languages: for English, the engine chosen for this computer.
 pub fn model_dir(app: &Shared, model: &str) -> std::path::PathBuf {
+    if model != "multi" && crate::engine_choice::now(app).listen == crate::engine_choice::Engine::Ultra {
+        return crate::engine_choice::ultra_dir(app);
+    }
+    if model == "multi" { standard_dir(app, "multi") } else { nemotron_dir(app) }
+}
+
+/// Nemotron's English model.
+pub fn nemotron_dir(app: &Shared) -> std::path::PathBuf {
+    standard_dir(app, "en")
+}
+
+fn standard_dir(app: &Shared, model: &str) -> std::path::PathBuf {
     let override_var = if model == "multi" { "KAIRO_OFFLINE_MODEL_MULTI" } else { "KAIRO_OFFLINE_MODEL" };
     if let Some(p) = std::env::var_os(override_var) {
         return p.into();
@@ -178,6 +191,9 @@ pub fn model_dir(app: &Shared, model: &str) -> std::path::PathBuf {
 
 /// The model for `model` is installed in `dir`.
 pub fn present_for(model: &str, dir: &std::path::Path) -> bool {
+    if crate::engine_choice::on() && crate::installer::ultra_present(dir) {
+        return model == "en";
+    }
     if uses_coreml(model) { coreml_present(dir) } else { present(dir) }
 }
 
@@ -225,7 +241,7 @@ pub fn free_disk_gb(path: &std::path::Path) -> Option<f64> {
 /// Below this, macOS deletes the copy of a model it prepared for the Neural Engine: on a 245 GB Mac it cleared caches until
 /// about 14.8 GB was free (its own purge log, 21 Dec 2026), and the model with them. The next time the chip needs the model
 /// it is prepared again, 20-70 s, which can come mid-service (Lab, that day: 41.6 s without words). With the copy kept: 0.3 s.
-const ROOM_FOR_PREPARED_MODEL_GB: f64 = 15.0;
+pub(crate) const ROOM_FOR_PREPARED_MODEL_GB: f64 = 15.0;
 
 /// Tells the operator when the disk is too full for macOS to keep the Neural Engine model prepared, or that it no longer is.
 fn check_room_for_prepared_model(app: &Shared) {
@@ -259,14 +275,15 @@ static PREPARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// On the CPU (the speech engine's default since 2026-10-30) a load takes half a second, or about
 /// 4 s the first time after an install: done once at launch, so Start is quick, then let go, not kept
 /// loaded (up to 1.3 GB on an 8 GB Mac while nothing is being listened to).
-/// Kairo Lab with a Core ML test model chosen (`lab`): that model is loaded instead, not Nemotron beside it (Lab,
-/// 21 Dec 2026: Nemotron took 17 s and its memory at every launch while Ultra was the one listening).
-pub fn prepare_at_launch(app: Shared, lab: Option<std::path::PathBuf>) {
+/// With another Core ML model listening (`other`: Kairo Lab's test model, or Ultra chosen for this computer), that one is
+/// loaded instead, not Nemotron beside it (Lab, 21 Dec 2026: Nemotron took 17 s and its memory at every launch while Ultra
+/// was the one listening).
+pub fn prepare_at_launch(app: Shared, other: Option<std::path::PathBuf>) {
     remove_whisper_leftovers(&app);
     if !coreml() || !coreml_supported() {
         return;
     }
-    if let Some(dir) = lab {
+    if let Some(dir) = other {
         let Some(exe) = coreml_worker(&app) else { return };
         WARMING_UP.store(true, Ordering::SeqCst);
         let started = std::thread::Builder::new().name("coreml-prepare".into()).spawn(move || {
@@ -274,9 +291,10 @@ pub fn prepare_at_launch(app: Shared, lab: Option<std::path::PathBuf>) {
             WARMING_UP.store(false, Ordering::SeqCst);
             let started = Instant::now();
             let result = prepare_engine_now(exe, &dir, LAB_COREML_WAIT);
+            let engine = if crate::lab::is_lab() { "lab-coreml" } else { "ultra-coreml" };
             let secs = started.elapsed().as_secs_f32();
-            eprintln!("[Lab] {}: {} after {secs:.1} s", dir.display(), if result.is_ok() { "loaded" } else { "not loaded" });
-            crate::routes::write_debug_global("server:engine-prepared", json!({ "engine": "lab-coreml", "ok": result.is_ok(), "seconds": secs }));
+            eprintln!("[Offline] {}: {} after {secs:.1} s", dir.display(), if result.is_ok() { "loaded" } else { "not loaded" });
+            crate::routes::write_debug_global("server:engine-prepared", json!({ "engine": engine, "ok": result.is_ok(), "seconds": secs }));
         });
         if started.is_err() {
             WARMING_UP.store(false, Ordering::SeqCst);
@@ -301,6 +319,11 @@ pub fn prepare_at_launch(app: Shared, lab: Option<std::path::PathBuf>) {
 /// Set from the moment the launch load is decided until it holds PREPARING, so nothing slips in
 /// between (the guide track starts in the same instant).
 static WARMING_UP: AtomicBool = AtomicBool::new(false);
+
+/// Holds Start listening back while a model is loaded for it.
+pub(crate) fn hold_loading() -> std::sync::LockResult<std::sync::MutexGuard<'static, ()>> {
+    PREPARING.lock()
+}
 
 /// Waits until no engine is being loaded in the background: a second engine loading beside it,
 /// right after an update when macOS rebuilds the model, ran an 8 GB Mac out of memory (Kairo Lab,
@@ -360,6 +383,7 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 static START_CANCELLED: AtomicBool = AtomicBool::new(false);
 
 pub fn begin_start() {
+    crate::engine_choice::give_way();
     START_CANCELLED.store(false, Ordering::SeqCst);
 }
 
@@ -928,10 +952,18 @@ pub async fn start(app: Shared) -> Result<Session, Value> {
         state(&app, "error", Some(("model-missing", msg.into())));
         return Err(json!({ "error": msg }));
     }
+    if let Some(nemotron) = crate::engine_choice::stand_in(&app, &dir) {
+        // Ultra didn't start: Nemotron does, and nothing is said on screen.
+        match try_launch(&app, &detector, dir, language.clone(), coreml_exe.clone(), START_WAIT, model).await {
+            Err(e) if !start_cancelled() => crate::engine_choice::failed(&app, &e),
+            done => return started_or_said(&app, done),
+        }
+        return launch(&app, &detector, nemotron, language, coreml_exe, START_WAIT, model).await;
+    }
     launch(&app, &detector, dir, language, coreml_exe, START_WAIT, model).await
 }
 
-/// Starts one engine on a model folder and waits for it to be listening.
+/// Starts one engine on a model folder and waits for it to be listening; says so on screen when it didn't start.
 #[allow(clippy::too_many_arguments)]
 async fn launch(
     app: &Shared,
@@ -942,6 +974,32 @@ async fn launch(
     wait: Duration,
     model: &str,
 ) -> Result<Session, Value> {
+    let done = try_launch(app, detector, dir, language, coreml_exe, wait, model).await;
+    started_or_said(app, done)
+}
+
+fn started_or_said(app: &Shared, done: Result<Session, String>) -> Result<Session, Value> {
+    done.map_err(|e| {
+        if start_cancelled() {
+            return json!({ "cancelled": true });
+        }
+        let msg = format!("Offline engine failed to start: {e}");
+        state(app, "error", Some(("unknown", msg.clone())));
+        json!({ "error": msg })
+    })
+}
+
+/// Starts one engine on a model folder and waits for it to be listening, or why it isn't.
+#[allow(clippy::too_many_arguments)]
+async fn try_launch(
+    app: &Shared,
+    detector: &crate::detect::Detector,
+    dir: std::path::PathBuf,
+    language: Option<String>,
+    coreml_exe: Option<std::path::PathBuf>,
+    wait: Duration,
+    model: &str,
+) -> Result<Session, String> {
     let detector = detector.clone();
     detector.send(kairo_detect::engine::Event::Reset);
     // The reset forgets a song going on, and the singing gate says so only when it changes: an engine swapped mid-song took
@@ -971,21 +1029,17 @@ async fn launch(
     }
     let uses_coreml = coreml_exe.is_some() && !own;
     let on_neural_engine = uses_coreml && crate::lab::coreml(&dir);
+    let ultra = crate::engine_choice::on() && crate::lab::ultra(&dir);
     let worker = std::thread::Builder::new()
         .name("offline-speech".into())
         .spawn(move || supervise(app2, detector, dir, language, coreml_exe, rx, flag, started_tx))
-        .map_err(|e| json!({ "error": e.to_string() }))?;
+        .map_err(|e| e.to_string())?;
     let started = tokio::task::spawn_blocking(move || started_rx.recv_timeout(wait).unwrap_or_else(|_| Err("the engine didn't start in time".into())))
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
     if let Err(e) = started {
         stop.store(true, Ordering::SeqCst);
-        if start_cancelled() {
-            return Err(json!({ "cancelled": true }));
-        }
-        let msg = format!("Offline engine failed to start: {e}");
-        state(app, "error", Some(("unknown", msg.clone())));
-        return Err(json!({ "error": msg }));
+        return Err(e);
     }
     if uses_coreml && engine_state() != "ready" {
         set_engine_state(app, "ready", false);
@@ -994,7 +1048,7 @@ async fn launch(
         check_room_for_prepared_model(app);
     }
     // Which engine is listening, named on the operator's screen and in the log.
-    let using = if model == "lab" { "a Lab model" } else { "Nemotron" };
+    let using = if model == "lab" { "a Lab model" } else if ultra { "Parakeet Ultra" } else { "Nemotron" };
     app.hub.broadcast(json!({ "type": "connection-state", "state": "connected", "engine": "offline", "using": using }));
     crate::routes::write_debug_global("server:listening-with", json!({ "using": using, "model": model }));
     eprintln!("[Offline] Listening ({model} model).");
@@ -1404,10 +1458,54 @@ fn finish_worker(mut child: std::process::Child, input: Option<std::process::Chi
     let _ = child.wait();
 }
 
+/// What the log calls the engine a session runs.
+fn engine_name(program: Option<&std::path::Path>, dir: &std::path::Path) -> &'static str {
+    match program.and_then(|p| p.file_stem()).and_then(|n| n.to_str()) {
+        Some("engine") => "lab-own-engine",
+        Some(_) if crate::lab::ultra(dir) => "ultra-coreml",
+        Some(_) => "nemotron-coreml",
+        None => "nemotron-onnx",
+    }
+}
+
+/// Nemotron takes a service over from Ultra, where Ultra was chosen by the hardware and Nemotron is here: the next engine
+/// started is Nemotron, fed the sound held meanwhile. `for_good`: Ultra isn't used on this computer again.
+fn take_over(app: &Shared, dir: &mut std::path::PathBuf, engine: &mut &'static str, why: &str, for_good: bool) -> bool {
+    let Some(nemotron) = crate::engine_choice::stand_in(app, dir) else { return false };
+    if for_good {
+        crate::engine_choice::failed(app, why);
+    } else {
+        crate::routes::write_debug_global("server:engine-choice", json!({ "engine": "nemotron", "why": why }));
+    }
+    *engine = if engine.ends_with("onnx") { "nemotron-onnx" } else { "nemotron-coreml" };
+    *dir = nemotron;
+    true
+}
+
+/// The engine stopped by itself. True when it has stopped too often in the last minute and nothing can take over: said on screen.
+fn keeps_stopping(app: &Shared, deaths: &mut std::collections::VecDeque<Instant>, status: &str, dir: &mut std::path::PathBuf, engine: &mut &'static str) -> bool {
+    let now = Instant::now();
+    deaths.push_back(now);
+    while deaths.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+        deaths.pop_front();
+    }
+    crate::routes::write_debug_line(app, "server:speech-engine", json!({ "stopped": status, "recentStops": deaths.len() }));
+    if deaths.len() < RESTARTS_PER_MINUTE {
+        return false;
+    }
+    if take_over(app, dir, engine, "it kept stopping", true) {
+        deaths.clear();
+        return false;
+    }
+    eprintln!("[Offline] Speech engine stopped {} times in a minute ({status}) — giving up", deaths.len());
+    state(app, "error", Some(("unknown", "The offline speech engine keeps stopping. Stop and start listening again; if it keeps happening, quit Kairo and open it again.".into())));
+    true
+}
+
 fn supervise(
     app: Shared,
     detector: crate::detect::Detector,
-    dir: std::path::PathBuf,
+    mut dir: std::path::PathBuf,
     language: Option<String>,
     coreml: Option<std::path::PathBuf>,
     mut audio: tokio::sync::mpsc::Receiver<Bytes>,
@@ -1418,12 +1516,7 @@ fn supervise(
     let hub = app.hub.clone();
     // What the engine is, and one line a minute about how it is doing, in the log: so a service's log shows the engine used, its updates
     // and sentences, and its memory on this computer.
-    let engine = match coreml.as_deref().and_then(|p| p.file_stem()).and_then(|n| n.to_str()) {
-        Some("engine") => "lab-own-engine",
-        Some(_) if crate::lab::ultra(&dir) => "ultra-coreml",
-        Some(_) => "nemotron-coreml",
-        None => "nemotron-onnx",
-    };
+    let mut engine = engine_name(coreml.as_deref(), &dir);
     let updates = std::cell::Cell::new(0u32);
     let sentences = std::cell::Cell::new(0u32);
     let mut last_report = Instant::now();
@@ -1495,6 +1588,9 @@ fn supervise(
                 if stopping.load(Ordering::SeqCst) {
                     return;
                 }
+                if take_over(&app, &mut dir, &mut engine, "it couldn't restart", true) {
+                    continue;
+                }
                 eprintln!("[Offline] Speech engine couldn't restart: {e}");
                 state(&app, "error", Some(("unknown", format!("The offline speech engine stopped and couldn't restart: {e}"))));
                 return;
@@ -1508,7 +1604,7 @@ fn supervise(
             eprintln!("[Offline] Speech engine back — catching up on the audio held meanwhile");
         }
         let mut input = child.stdin.take();
-        let mut dead = false;
+        let (mut dead, mut stuck) = (false, false);
         // Sound fed since the engine last said anything: an engine alive but stuck is restarted.
         let mut unanswered_ms = 0u64;
         // What this engine was last told about singing (a restarted one starts out not told).
@@ -1605,6 +1701,11 @@ fn supervise(
                 eprintln!("[Offline] {} s of sound with nothing heard back", unanswered_ms / 1000);
                 crate::routes::write_debug_global("server:speech-engine-stuck", json!({ "soundMs": unanswered_ms }));
                 unanswered_ms = 0;
+                // This service only: Ultra passed its check.
+                stuck = take_over(&app, &mut dir, &mut engine, "it heard nothing in 30 s of sound", false);
+                if stuck {
+                    break;
+                }
             }
             if !got {
                 std::thread::sleep(Duration::from_millis(15));
@@ -1614,15 +1715,10 @@ fn supervise(
         // but hangs on teardown would block this wait, and the restart, for good.)
         let _ = child.kill();
         let status = child.wait().map(|s| s.to_string()).unwrap_or_default();
-        let now = Instant::now();
-        deaths.push_back(now);
-        while deaths.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
-            deaths.pop_front();
+        if stuck {
+            continue;
         }
-        crate::routes::write_debug_line(&app, "server:speech-engine", json!({ "stopped": status, "recentStops": deaths.len() }));
-        if deaths.len() >= RESTARTS_PER_MINUTE {
-            eprintln!("[Offline] Speech engine stopped {} times in a minute ({status}) — giving up", deaths.len());
-            state(&app, "error", Some(("unknown", "The offline speech engine keeps stopping. Stop and start listening again; if it keeps happening, quit Kairo and open it again.".into())));
+        if keeps_stopping(&app, &mut deaths, &status, &mut dir, &mut engine) {
             return;
         }
         eprintln!("[Offline] Speech engine stopped ({status}) — restarting; what's said meanwhile is kept");

@@ -6,7 +6,7 @@
 //! model took ~0.9 s a pass on the Neural Engine and 7.5 to 16 s on the processor alone, against a 1.5 s budget.
 //!
 //! This module only looks and decides. `tier` is a pure function of what was found, so the same rule is tested on any
-//! machine. It never changes which engine is running: that is `offline.rs`.
+//! machine. Which engine that means, and when it may be used, is `engine_choice.rs`.
 
 use serde::Serialize;
 

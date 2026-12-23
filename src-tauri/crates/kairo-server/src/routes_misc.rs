@@ -166,17 +166,17 @@ async fn obs_sources(State(app): State<Shared>) -> Json<Value> {
 const OFFLINE_VERSION: &str = "v1";
 
 /// The model's key and its download size here (English on Apple Silicon is the Core ML one).
-fn offline_spec(model: &str) -> (&'static str, u32) {
-    if model == "multi" { ("multi", 475) } else if crate::offline::uses_coreml("en") { ("en", 626) } else { ("en", 465) }
+fn offline_spec(app: &Shared, model: &str) -> (&'static str, u32) {
+    if model == "multi" { ("multi", 475) } else if crate::engine_choice::to_install(app) == crate::engine_choice::Engine::Ultra { ("en", crate::installer::ultra_mb()) } else if crate::offline::uses_coreml("en") { ("en", 626) } else { ("en", 465) }
 }
 
 pub fn offline_present(app: &Shared, model: &str) -> bool {
-    let model = offline_spec(model).0;
+    let model = offline_spec(app, model).0;
     crate::offline::present_for(model, &crate::offline::model_dir(app, model))
 }
 
 async fn offline_status(State(app): State<Shared>, Query(q): Query<std::collections::HashMap<String, String>>) -> Json<Value> {
-    let (model, mb) = offline_spec(q.get("model").map(String::as_str).unwrap_or("en"));
+    let (model, mb) = offline_spec(&app, q.get("model").map(String::as_str).unwrap_or("en"));
     let path = crate::offline::model_dir(&app, model);
     let installed = offline_present(&app, model);
     let version = std::fs::read_to_string(path.join(".kairo-model-version")).ok().map(|v| v.trim().to_string());
