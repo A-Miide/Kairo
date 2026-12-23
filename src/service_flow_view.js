@@ -437,6 +437,43 @@ function flowPicture(item, slide, i, drawn) {
   return pic;
 }
 
+// At the end of a slide's row: look the verse up again (scripture), add a slide after this one, and the slide's menu.
+function flowActions(item, slide, i, content, canSplit, openSlideMenu) {
+  const actions = document.createElement('div');
+  actions.className = 'svc-flow-actions';
+  if (item.type === 'scripture') {
+    const lookup = document.createElement('button');
+    lookup.className = 'svc-flow-send';
+    lookup.title = 'Re-look-up this verse by its reference';
+    lookup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span>Look up</span>`;
+    lookup.addEventListener('click', (e) => { e.stopPropagation(); resolveScripture(item, lookup); });
+    actions.appendChild(lookup);
+  }
+  const more = document.createElement('button');
+  more.className = 'svc-flow-more';
+  more.title = 'Slide options';
+  more.setAttribute('aria-label', 'Slide options');
+  more.innerHTML = window.KairoUI.icon('more', 14);
+  let caretAtPress = null;
+  more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? wordsBeforeCaret(content) : null; });
+  if (item.type === 'slides' || item.type === 'song') {
+    const below = document.createElement('button');
+    below.className = 'svc-flow-more';
+    below.title = 'Add a slide after this one';
+    below.setAttribute('aria-label', below.title);
+    below.innerHTML = window.KairoUI.icon('plus', 14);
+    below.addEventListener('click', (e) => { e.stopPropagation(); reshape(item, i, () => addSlideAfter(item, i, slide)); });
+    actions.appendChild(below);
+  }
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = more.getBoundingClientRect();
+    openSlideMenu(r.right, r.bottom + 2, caretAtPress);
+  });
+  actions.appendChild(more);
+  return actions;
+}
+
 function flowRow(item, slide, i, total, drawn) {
   const canReorder = item.type === 'slides';
   // Excludes image slides — a 'slides' item can now mix text and
@@ -602,39 +639,7 @@ function flowRow(item, slide, i, total, drawn) {
   const extra = flowExtraFields(item, i, block);
   if (extra) main.appendChild(extra);
 
-  const actions = document.createElement('div');
-  actions.className = 'svc-flow-actions';
-  if (item.type === 'scripture') {
-    const lookup = document.createElement('button');
-    lookup.className = 'svc-flow-send';
-    lookup.title = 'Re-look-up this verse by its reference';
-    lookup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span>Look up</span>`;
-    lookup.addEventListener('click', (e) => { e.stopPropagation(); resolveScripture(item, lookup); });
-    actions.appendChild(lookup);
-  }
-  const more = document.createElement('button');
-  more.className = 'svc-flow-more';
-  more.title = 'Slide options';
-  more.setAttribute('aria-label', 'Slide options');
-  more.innerHTML = window.KairoUI.icon('more', 14);
-  let caretAtPress = null;
-  more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? wordsBeforeCaret(content) : null; });
-  if (item.type === 'slides' || item.type === 'song') {
-    const below = document.createElement('button');
-    below.className = 'svc-flow-more';
-    below.title = 'Add a slide after this one';
-    below.setAttribute('aria-label', below.title);
-    below.innerHTML = window.KairoUI.icon('plus', 14);
-    below.addEventListener('click', (e) => { e.stopPropagation(); reshape(item, i, () => addSlideAfter(item, i, slide)); });
-    actions.appendChild(below);
-  }
-  more.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const r = more.getBoundingClientRect();
-    openSlideMenu(r.right, r.bottom + 2, caretAtPress);
-  });
-  actions.appendChild(more);
-  row.append(gutter, picture, main, actions);
+  row.append(gutter, picture, main, flowActions(item, slide, i, content, canSplit, openSlideMenu));
 
   // Reorder by dragging the grip specifically — the row itself hosts an
   // editable text area, so a drag started from anywhere else would fight

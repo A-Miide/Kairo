@@ -197,6 +197,7 @@ function renderFullEditHeader() {
     const on = b.dataset.view === (can ? flowMode : 'slides');
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
+    b.onclick = () => setFlowMode(b.dataset.view);
   });
 }
 
