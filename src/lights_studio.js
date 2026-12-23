@@ -518,6 +518,7 @@
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(now === k));
       seg.appendChild(b);
     });
+    window.KairoGlide?.attach(seg, { tabs: '.ss-tab', lit: () => seg.querySelector('.ss-tab.on'), key: label });
     return seg;
   }
   const tabSwitch = () => tabs('Cue buttons, cue list or triggers', [['buttons', 'Cue buttons'], ['list', 'Cue list'], ['triggers', 'Triggers']], cueTab, (k) => { cueTab = k; popAt = null; render(); });

@@ -558,7 +558,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   border-color: var(--brand);
   color: var(--brand);
 }
-.tb-listen-btn:active { transform: scale(0.97); }
 
 .tb-listen-btn.active {
   background: var(--brand);
@@ -2013,7 +2012,7 @@ input.svc-item-title {
 }
 .svc-card.open .svc-card-head { border-bottom: 1px solid var(--border); }
 /* The open deck's header stays at the top while its slides scroll under it; the next deck's header comes up and takes its place. */
-.svc-card.open > .svc-card-head { position: sticky; top: calc(-1 * var(--space-3)); z-index: 4; background: var(--bg-card); }   /* flush with the list's top edge, over its padding */
+.svc-card.open > .svc-card-head { position: sticky; top: calc(-1 * var(--space-3)); z-index: 4; background: var(--bg-card); box-shadow: 0 -4px 0 var(--bg-card); }   /* flush with the list's top edge, over its padding; the shadow covers the hairline that screen scaling can leave above it, where slides showed through */
 /* The grip takes the number's place while the header is pointed at. */
 .svc-card-grip { display: none; flex: none; width: 20px; height: 20px; align-items: center; justify-content: center; color: var(--text-2); cursor: grab; }
 .svc-card-head:hover .svc-card-grip { display: flex; }
@@ -7769,9 +7768,6 @@ body.video-director #ts-add-videozone-btn, body.video-director #ts-add-contentzo
     .cs-clear-btn, .cs-theme-btn, .range-nav-btn, .svc-edit-btn, .ts-add-btn, .ts-icon-btn, .toggle-btn, .svc-playlist-switcher):focus-visible {
   outline: 2px solid var(--selected-border); outline-offset: 2px;
 }
-:is(.modal-btn, .btn-brand, .vd-mini, .vd-chip, .vd-hbtn, .vd-take, .tb-studio-btn, .tb-icon-btn, .ls-icon-btn, .svc-card-icon-btn,
-    .modal-close-btn, .scripture-action-btn, .scripture-note-btn, .rs-clear-btn, .rs-layer-clear-btn, .cs-clear-btn, .cs-theme-btn,
-    .range-nav-btn, .svc-edit-btn, .ts-add-btn, .ts-icon-btn, .toggle-btn):active:not(:disabled) { transform: scale(0.97); }
 :is(.modal-btn, .btn-brand, .vd-mini, .vd-chip, .vd-hbtn, .vd-take, .tb-studio-btn, .tb-icon-btn, .ls-icon-btn, .svc-card-icon-btn,
     .modal-close-btn, .scripture-action-btn, .scripture-note-btn, .rs-clear-btn, .rs-layer-clear-btn, .cs-clear-btn, .cs-theme-btn,
     .range-nav-btn, .svc-edit-btn, .ts-add-btn, .ts-icon-btn, .toggle-btn):disabled { opacity: 0.45; cursor: default; }

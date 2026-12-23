@@ -2207,6 +2207,7 @@
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(on));
       seg.appendChild(b);
     });
+    window.KairoGlide?.attach(seg, { tabs: '.ss-tab', lit: () => seg.querySelector('.ss-tab.on'), key: 'Screens' });
     bar.appendChild(seg);
     if (tab !== 'stage' || moods || scan || !screens.length) return bar;
     const both = el('div', 'ss-bars');

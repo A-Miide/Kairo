@@ -55,7 +55,8 @@ function openPopover(anchor, build) {
   // Clamp so a popover opened near the right/bottom edge doesn't render
   // partially off-screen — measured after content is in place above.
   requestAnimationFrame(() => {
-    const pr = pop.getBoundingClientRect();
+    // Its laid-out size: it is still growing into place (motion.css), so its drawn box is smaller.
+    const pr = { width: pop.offsetWidth, height: pop.offsetHeight, right: pop.offsetLeft + pop.offsetWidth, bottom: pop.offsetTop + pop.offsetHeight };
     if (pr.right > window.innerWidth - 4) {
       pop.style.left = Math.max(4, window.innerWidth - pr.width - 4) + 'px';
     }

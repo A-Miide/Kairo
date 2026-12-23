@@ -42,6 +42,7 @@ function showFirstSettingsPane() {
     if (btn) activatePane(btn.dataset.pane);
   });
   showFirstSettingsPane();
+  window.KairoGlide?.attach(nav, { tabs: '.settings-nav-item', lit: () => nav.querySelector('.settings-nav-item.active') });
 })();
 
 // ── Resizable vertical splitters (drag a divider to trade height between two
