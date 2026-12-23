@@ -99,3 +99,20 @@ test('a screen whose connection dropped keeps its video playing and its countdow
   media(3); timer(4);                 // nothing of them is up here any more
   assert.deepEqual(calls, [['media', '/a.mp4'], ['media', '/a.mp4'], ['timer']]);
 });
+
+test('a screen\'s own style and a Monitor\'s design, sent again as the server passes them on, change nothing', () => {
+  const calls = [];
+  const box = { KairoLookLayer, styleNow: null, areas: [], assignedLook: {}, activeLook: {}, monitorLook: null, window: {}, document: { getElementById: () => null, body: { classList: { toggle() {} } } },
+    drawAreas() {}, drawOverlays: () => calls.push('overlays'), eachLayer: f => f(), applyLook: () => calls.push('words'), syncBoardFeed() {}, renderMonitorLook: () => calls.push('monitor') };
+  vm.createContext(box);
+  vm.runInContext(fn('applyStyle') + '\n' + fn('setMonitorLook'), box);
+  box.applyStyle({ words: { size: 90, hide: [] }, overlay: null }, true);
+  box.applyStyle({ overlay: null, words: { hide: [], size: 90 } }, true);
+  assert.deepEqual(calls.splice(0), ['words']);
+  box.applyStyle({ words: { hide: [], size: 90 }, overlay: { color: '#000000' } }, true);   // the shade alone: the words stay as they are
+  assert.deepEqual(calls.splice(0), []);
+  box.setMonitorLook(T1()); box.setMonitorLook(T1_REORDERED());
+  assert.deepEqual(calls.splice(0), ['monitor']);
+  box.setMonitorLook(null);
+  assert.deepEqual(calls.splice(0), ['monitor']);
+});

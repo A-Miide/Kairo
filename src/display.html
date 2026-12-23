@@ -834,16 +834,15 @@
         timerLayer.style.visibility = layoutBlocks('timer') ? 'hidden' : '';
     }
     const syncTimerOverSlide = layoutContentBox;
-    let requestedFrame = null, lastFrameKey = '';
+    let requestedFrame = null, lastFrame = null;
     function setFrame(look, force = false) {
         requestedFrame = look && Array.isArray(look.layers) ? look : null;
         // A Words-only or keyed output (a stage display, a feed keyed over video in a mixer)
         // never shows a frame: it carries the words only.
         const keyed = typeof outputKeying !== 'undefined' && outputKeying !== 'none';
         const want = outputMode === 'text' || keyed ? null : requestedFrame;
-        const key = want ? JSON.stringify(want) : '';
-        if (!force && key === lastFrameKey) return;   // the same frame again: nothing to do
-        lastFrameKey = key;
+        if (!force && KairoLookLayer.same(want, lastFrame)) return;   // the same frame again: nothing to do
+        lastFrame = want;
         frameLook = want;
         screenLayerEl.innerHTML = '';
         const wasCard = frameMode;
@@ -1805,7 +1804,7 @@
     }
     // A canvas with media of its own plays it in place of the cue's background on every screen on it.
     function applyCanvasPart(v) {
-        const had = pictureUp(), was = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '', wasAcross = JSON.stringify([canvasPart && canvasPart.across, canvasPart && canvasPart.part]);
+        const had = pictureUp(), was = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '', before = canvasPart;
         const S = window.KairoScreens;
         canvasPart = v && typeof v === 'object' && v.part ? { part: v.part, empty: v.empty === true, media: S ? S.cleanMedia(v.media) : null,
             panels: Array.isArray(v.panels) && v.panels.length > 0, across: S && v.across && v.across.w > 0 && v.across.h > 0 ? { w: v.across.w, h: v.across.h } : null } : null;
@@ -1817,7 +1816,8 @@
         if (now !== was || pictureUp() !== had) repaintWords();   // the theme's background comes or goes with the picture
         placeAcross();
         placeClips();
-        if (JSON.stringify([canvasPart && canvasPart.across, canvasPart && canvasPart.part]) !== wasAcross) setTimeout(() => { drawOverlays(); window.dispatchEvent(new Event('resize')); }, 0);   // everything is laid out on its new area
+        const laidOut = (c) => [c && c.across, c && c.part];
+        if (!KairoLookLayer.same(laidOut(canvasPart), laidOut(before))) setTimeout(() => { drawOverlays(); window.dispatchEvent(new Event('resize')); }, 0);   // everything is laid out on its new area
     }
     // Panels (screens_logic.js panelPlan): one feed to an LED processor that sends its parts to pieces standing apart.
     // The clips play hidden and are drawn into each panel's place in the feed, each panel showing its piece of the
@@ -1828,9 +1828,9 @@
     let panelKey = '';
     function applyPanels(v) {
         const next = v && v.panels.every(p => frac(p.out) && frac(p.part)) ? v : null;
-        const key = next ? JSON.stringify([next.panels, next.aspect, next.words]) : '';
-        if (key === panelKey) return;   // nothing changed: the words are not fitted again
-        panelKey = key;
+        const plan = (v) => v && [v.panels, v.aspect, v.words];
+        if (KairoLookLayer.same(plan(next), plan(panelPlan))) return;   // nothing changed: the words are not fitted again
+        panelKey = next ? JSON.stringify(plan(next)) : '';
         panelPlan = next;
         document.body.classList.toggle('has-panels', !!panelPlan);
         document.body.classList.toggle('no-words', !!panelPlan && !frac(panelPlan.words));
@@ -1913,9 +1913,9 @@
     if (document.fonts) document.fonts.addEventListener('loadingdone', drawAreas);
     function applyStyle(v, redraw) {
         const next = v && typeof v === 'object' ? v : null;
-        if (JSON.stringify(next) === JSON.stringify(styleNow)) return;
-        const said = (m, key) => JSON.stringify((m && m[key]) || null);
-        const wordsChanged = said(next, 'words') !== said(styleNow, 'words'), picksChanged = said(next, 'overlays') !== said(styleNow, 'overlays');
+        if (KairoLookLayer.same(next, styleNow)) return;
+        const changed = (key) => !KairoLookLayer.same((next && next[key]) || null, (styleNow && styleNow[key]) || null);
+        const wordsChanged = changed('words'), picksChanged = changed('overlays');
         styleNow = next;
         const box = document.getElementById('screen-shade');
         const css = next && window.KairoScreens ? window.KairoScreens.overlayCss(next.overlay) : null;
@@ -3460,7 +3460,9 @@
         return '';
     }
     function setMonitorLook(look) {
-        monitorLook = look && Array.isArray(look.layers) ? look : null;
+        look = look && Array.isArray(look.layers) ? look : null;
+        if (KairoLookLayer.same(look, monitorLook)) return;
+        monitorLook = look;
         syncBoardFeed(!!monitorLook && monitorLook.layers.some(l => typeof l.binding === 'string' && l.binding.startsWith('svc-')));
         document.body.classList.toggle('has-monitor-look', !!monitorLook);
         renderMonitorLook();
