@@ -61,6 +61,11 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
 - The highlight that slides between tabs is `KairoGlide.attach` (tab_glide.js). A click slides it; a keyboard shortcut puts it there.
 - The church's screens (display.html) never load this file.
 
+## Corners
+- Whatever touches a rounded edge is rounded too, or clipped by it: the last part of a window, a picture in a card, a bar along the bottom.
+- A box that clips (`overflow`) leaves room inside for what sticks out: a focus or on-air ring, a card that lifts under the pointer.
+- Look at the four corners at 200% before showing a screen.
+
 ## Rules the owner has set
 - Everything needing input on a screen sits in one titled group; no box inside a box inside a box.
 - Primary button top right of its section; a label sits close to its field.

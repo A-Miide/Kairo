@@ -25,7 +25,13 @@ function watchThreeAcross() {
   threeAcrossWatch = new ResizeObserver(() => {
     if (localStorage.getItem('kairo-svc-scale') || queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; const now = threeAcross(); if (now !== last) { last = now; applyView(); } });
+    requestAnimationFrame(() => {
+      queued = false;
+      // Another tab has taken the place of the slides: they keep their size, or each would be painted again now and on the way back.
+      if (!list.querySelector('.svc-slides-grid')?.clientWidth) return;
+      const now = threeAcross();
+      if (now !== last) { last = now; applyView(); }
+    });
   });
   threeAcrossWatch.observe(list);
 }
@@ -86,25 +92,36 @@ function applyView(paint = true) {
   if (paint) repaintSlidePreviews();
 }
 
-// Paints the thumbnails on view and a screenful either side now, the rest as they scroll near: painting all of a
-// 150-slide deck took 0.4 s, on every redraw. One watcher per scrolling list, replaced at each repaint.
+// Paints the thumbnails on view now, those a screenful either side over the next frames, and the rest as they scroll near:
+// painting a screenful either side in the click that opened a deck held the window for 50 to 70 ms. One watcher and one
+// line of waiting thumbnails per scrolling list, replaced at each repaint.
 const paintWaits = new WeakMap();
+const PAINT_MS = 5;   // of each frame, so what is moving on screen stays smooth
 function paintNearView(list, thumbs, paint) {
-  paintWaits.get(list)?.disconnect();
+  paintWaits.get(list)?.stop();
   if (typeof IntersectionObserver !== 'function') return thumbs.forEach(paint);
+  const line = [];
+  let frame = 0;
+  const step = () => {
+    frame = 0;
+    for (const t0 = performance.now(); line.length && performance.now() - t0 < PAINT_MS;) paint(line.shift());
+    if (line.length) frame = requestAnimationFrame(step);
+  };
+  const soon = (t) => { line.push(t); frame ||= requestAnimationFrame(step); };
   const watch = new IntersectionObserver(entries => entries.forEach(e => {
     if (!e.isIntersecting) return;
     watch.unobserve(e.target);
-    paint(e.target);
+    soon(e.target);
   }), { root: list, rootMargin: '100% 0px' });
-  paintWaits.set(list, watch);
+  paintWaits.set(list, { stop: () => { watch.disconnect(); cancelAnimationFrame(frame); } });
   // Every place is read before anything is painted, so the page is laid out once.
   const view = list.getBoundingClientRect();
-  const near = thumbs.map(t => {
+  const places = thumbs.map(t => {
     const r = t.getBoundingClientRect();
-    return r.height > 0 && r.bottom > view.top - view.height && r.top < view.bottom + view.height;
+    const near = (by) => r.height > 0 && r.bottom > view.top - by && r.top < view.bottom + by;
+    return near(0) ? paint : near(view.height) ? soon : (el) => watch.observe(el);
   });
-  thumbs.forEach((t, k) => (near[k] ? paint(t) : watch.observe(t)));
+  thumbs.forEach((t, k) => places[k](t));
 }
 
 // Actually invokes paintLookLayers for every thumbnail slideCard tagged

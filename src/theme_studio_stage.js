@@ -673,10 +673,10 @@ function renderStage() {
     for (let i = before; i < stage.childNodes.length; i++) window.KairoMotion.animateLayer(stage.childNodes[i], layer, { builds: playing, unit });
   });
 
-  // Auto-fit the verse in the preview so long verses (e.g. Esther 8:9) shrink to
-  // fit — mirrors the live renderer's fitVerse() so the preview never lies about
-  // how a long verse will actually lay out on the output.
+  // Auto-fit the verse in the preview so long verses (e.g. Esther 8:9) shrink to fit, as the live
+  // renderer's fitVerse() does: the preview never lies about how a long verse lays out on the output.
   fitPreviewVerse(stage, layout);
+  checkOverspill();
 
   // Alignment guides — only while actively dragging/resizing, so the operator
   // can see exactly what a snap locked onto (a breakpoint or another layer's

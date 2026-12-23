@@ -1177,6 +1177,9 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   to   { opacity: 1; transform: none; }
 }
 
+/* What a window ends with keeps the window's round corners: the window itself can't clip, its menus open past its edge. */
+.modal-content > :is(.modal-body, .modal-footer):last-child { border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
+.modal-content > .settings-split:last-child > .settings-nav { border-bottom-left-radius: calc(var(--radius-lg) - 1px); }
 .modal-header {
   padding: 16px 20px;
   border-bottom: 1px solid rgba(255,255,255,0.06);
@@ -4158,6 +4161,8 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   background: #000;
   display: block;
 }
+/* A picture still on its way: browsers draw a square frame for an <img> with no address, across its card's round corners. */
+img:not([src]), img[src=""] { opacity: 0; }
 .media-rename-input { position: fixed; z-index: 10001; padding: 4px 8px; border: 1px solid var(--brand); border-radius: 6px; background: var(--bg-card); color: var(--text); font: inherit; font-size: 12px; outline: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
 .media-card-label {
   font-size: 11px;
@@ -4292,7 +4297,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   grid-auto-rows: max-content;
   align-content: start;
   gap: 8px;
-  padding: 2px 12px 10px;   /* room for the on-air ring of the top row */
+  padding: 5px 12px 10px;   /* room for the on-air ring of the top row, and for a card that lifts under the pointer */
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -8127,6 +8132,8 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 /* A sermon deck's shared part changed: offer it to every slide (app_theme_studio.js offerApplyToAll). */
 .ts-apply-all { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border: 1px solid var(--border-md); border-radius: 12px; background: #1d1d20; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); font-size: 13px; color: var(--text); white-space: nowrap; }
 .ts-apply-all .modal-btn { padding: 6px 14px; font-size: 12px; }
+/* One bar at a time: a question about the other slides comes first. */
+:has(> .ts-apply-all:not(.ts-overspill)) > .ts-overspill { display: none; }
 /* A slide thumbnail whose text runs past its box (service.js markClipped): a small dark tag, the
    icon in the brand colour; no frame around the slide. */
 .clip-tag { position: absolute; top: 6px; left: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 6px; border-radius: 999px; background: rgba(12, 12, 14, 0.82); color: #fff; font: 600 10px/1.5 var(--font); pointer-events: auto; }

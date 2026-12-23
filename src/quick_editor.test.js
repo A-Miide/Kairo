@@ -10,7 +10,7 @@ const ctx = vm.createContext({ window: {}, console, setTimeout: () => 0, documen
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
 ctx.KairoKeyedList = require('./keyed_list.js');
 for (const f of ['pp_boxes.js', 'service_slides_model.js']) vm.runInContext(read(f), ctx);
-vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns });`, ctx);
+vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns, splitSlideInto });`, ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const words = (item) => plain(ctx.slidesFor(item).map((s) => s.text));
 const field = (text) => ({ innerText: text, dataset: { startWords: text } });
@@ -69,4 +69,26 @@ test('a song slide keeps its own theme and design when slides before it change',
   ctx.keepingSlideDesigns(item, () => { item.blocks[0].lines.splice(0, 2); });
   assert.deepEqual(plain(item.slideThemes), { 1: 'blue' }, 'a deleted slide takes its own look with it, not its neighbour’s');
   assert.deepEqual(plain(item.slideStyles), { 1: { verse: { size: 5 } } });
+});
+
+test('a slide that is too full becomes several in its own look; a song breaks between its lines', () => {
+  const deck = { id: 'd', type: 'slides', blocks: [{ label: 'Slide 1', text: 'a b c', themeId: 'red' }, { label: 'Slide 2', text: 'End' }] };
+  ctx.splitSlideInto(deck, 0, ctx.slidesFor(deck)[0], ['a', 'b', 'c']);
+  assert.deepEqual(words(deck), ['a', 'b', 'c', 'End']);
+  assert.deepEqual(plain(deck.blocks.map((b) => b.themeId || null)), ['red', 'red', 'red', null]);
+  const s = { ...song(), linesPerSlide: 0 };
+  ctx.splitSlideInto(s, 0, ctx.slidesFor(s)[0], ['one two', 'three\nfour', 'five']);
+  assert.deepEqual(words(s), ['one two', 'three\nfour', 'five', 'six']);
+});
+
+vm.runInContext(`${read('service_quick_edit.js').match(/function newSlideGap[\s\S]*?\n}\n/)[0]}${read('service_quick_edit.js').match(/function slideEndIn[\s\S]*?\n}\n/)[0]};Object.assign(globalThis, { newSlideGap, slideEndIn });`, ctx);
+const typedAt = (text) => { const at = text.indexOf('|'), v = text.replace('|', ''), g = ctx.newSlideGap(v, at), out = v.slice(0, g.from) + g.text + v.slice(g.to); return `${out.slice(0, g.caret)}|${out.slice(g.caret)}`; };
+test('a new slide in the text view: cut at the caret, opened between two slides, or added at the end', () => {
+  assert.equal(typedAt('one| two'), 'one\n\n|two');
+  assert.equal(typedAt('one|\n\ntwo'), 'one\n\n|\n\ntwo');
+  assert.equal(typedAt('one|'), 'one\n\n|');
+  assert.equal(typedAt('one\n|two'), 'one\n\n|two');
+  assert.equal(typedAt('one\n\n|two'), 'one\n\n|\n\ntwo');
+  assert.equal(ctx.slideEndIn('one\ntwo\n\nthree', 1), 7);
+  assert.equal(ctx.slideEndIn('one', 1), 3);
 });

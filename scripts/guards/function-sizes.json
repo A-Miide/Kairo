@@ -12,7 +12,7 @@
  "src-tauri/crates/kairo-server/src/offline.rs:supervise": 223,
  "src-tauri/crates/kairo-server/src/propresenter.rs:parse_rtf": 210,
  "src-tauri/src/lib.rs:build_app_menu": 238,
- "src-tauri/src/lib.rs:run": 358,
+ "src-tauri/src/lib.rs:run": 357,
  "src-tauri/src/ndi.rs:render_frame": 227,
  "src-tauri/src/ndi.rs:start": 212,
  "src-tauri/src/stream.rs:supervise": 157,

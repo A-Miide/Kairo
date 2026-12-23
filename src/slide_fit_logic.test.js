@@ -47,3 +47,13 @@ test('a verse is measured with its own words and a slide\'s own changes', () => 
   assert.equal(F.check({ look, content: { verseText: words(90) } }, [band], wide).length, 1);
   assert.deepEqual(F.check({ look, style: { v: { visible: false } }, content: { verseText: words(90) } }, [band], wide), []);
 });
+
+test('too many words are split to fit: at a line or a sentence when one is near, else between words', () => {
+  const upTo = (n) => (t) => t.length <= n;
+  assert.deepEqual(F.splitToFit('short', upTo(20)), ['short']);
+  assert.deepEqual(F.splitToFit('God is good. All the time he is', upTo(20)), ['God is good.', 'All the time he is']);
+  assert.deepEqual(F.splitToFit('one two three four five six', upTo(10)), ['one two', 'three four', 'five six']);
+  assert.deepEqual(F.splitToFit('line one\nline two\nline three', upTo(18), true), ['line one\nline two', 'line three']);
+  assert.deepEqual(F.splitToFit('one long line', upTo(3), true), ['one long line'], 'a song line is never cut');
+  assert.deepEqual(F.splitToFit('unbreakable', upTo(3)), ['unbreakable']);
+});

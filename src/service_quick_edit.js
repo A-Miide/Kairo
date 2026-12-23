@@ -144,6 +144,10 @@ function renderTextView(item) {
   };
   ta.addEventListener('input', () => { typed = true; clearTimeout(t); t = setTimeout(apply, 350); });
   ta.addEventListener('blur', () => { clearTimeout(t); apply(); });
+  // As in Slides: a new slide at the caret.
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); newSlideInText(ta, ta.selectionStart); }
+  });
   // Tab inserts nothing odd: it moves focus as everywhere else.
   wrap.appendChild(ta);
   const side = document.createElement('div');
@@ -152,11 +156,32 @@ function renderTextView(item) {
   host.appendChild(wrap);
   const hint = document.createElement('div');
   hint.className = 'svc-flow-hint';
-  hint.textContent = item.type === 'song'
-    ? 'A blank line starts a new slide · [Verse 2] or [Chorus] on its own line starts a part · long parts still split by Lines'
-    : 'A blank line starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide';
+  const KS = window.KairoShortcuts;
+  hint.textContent = KS.platformText(item.type === 'song'
+    ? 'A blank line (or ⌘Enter) starts a new slide · [Verse 2] or [Chorus] on its own line starts a part · long parts still split by Lines'
+    : 'A blank line (or ⌘Enter) starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide', KS.isMac());
   host.appendChild(hint);
   updateTextCount(host, item);
+}
+// A new slide in the text: a blank line at `at`, with the caret after it. Between two slides, it opens an empty one there.
+// Typed in as the keyboard would, so ⌘Z takes it back.
+function newSlideInText(ta, at) {
+  const gap = newSlideGap(ta.value, at);
+  ta.focus();
+  ta.setSelectionRange(gap.from, gap.to);
+  if (!document.execCommand('insertText', false, gap.text)) { ta.setRangeText(gap.text); ta.dispatchEvent(new Event('input')); }
+  ta.setSelectionRange(gap.caret, gap.caret);
+}
+function newSlideGap(value, at) {
+  const from = value.slice(0, at).trimEnd().length, rest = value.slice(at).trimStart(), to = value.length - rest.length;
+  const between = /\n/.test(value.slice(at, to)) || /\n\s*\n/.test(value.slice(from, at));
+  const lead = from ? '\n\n' : '';
+  return { from, to, text: lead + (rest && (between || !from) ? '\n\n' : ''), caret: from + lead.length };
+}
+// The end of the slide the caret is in, where the header's button adds the next.
+function slideEndIn(value, at) {
+  const next = value.slice(at).search(/\n[ \t]*\n/);
+  return next < 0 ? value.length : at + next;
 }
 // Beside the text: the slides it makes, as the screen will get them.
 function updateTextCount(host, item) {
@@ -191,6 +216,16 @@ function renderFullEditHeader() {
   if (titleEl) { titleEl.textContent = item?.title || ''; titleEl.title = item?.title || ''; }
   // One slide at a time, or all the words as one page. Only where the second is possible.
   const view = document.getElementById('svc-flow-view'), can = textEditable(item);
+  const add = document.getElementById('svc-new-slide'), KS = window.KairoShortcuts;
+  if (add) {
+    add.hidden = !(item?.type === 'song' || item?.type === 'slides');
+    add.title = KS.platformText('Start a new slide after this one (⌘Enter)', KS.isMac());
+    add.onmousedown = (e) => e.preventDefault();   // the caret stays in the words, which say where the slide goes
+    add.onclick = () => {
+      const ta = document.querySelector('#svc-flow .svc-text-editor');
+      if (ta) newSlideInText(ta, slideEndIn(ta.value, ta.selectionStart)); else newSlideHere(item);
+    };
+  }
   if (!view) return;
   view.hidden = !can;
   view.querySelectorAll('.toggle-btn').forEach(b => {

@@ -185,7 +185,7 @@ window.KairoService = {
   // click-edit a verse-bound layer's actual words — a song lyric or a
   // plain slide's own text — the same write-back the Flow view's
   // contentEditable already uses, not a second, separate mechanism.
-  commitSlideText,
+  commitSlideText, splitSlideInto,
   // Slide multi-select/duplicate/copy-paste — shared state lives here,
   // Full-scale edit's renderItemSlidesList (app.js) reaches in through
   // these instead of touching selectedSlideIndices directly cross-file.

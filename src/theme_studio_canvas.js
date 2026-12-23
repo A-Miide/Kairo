@@ -796,6 +796,7 @@ function beginInlineTextEdit(div, layer, at = null) {
     document.execCommand('insertText', false, text);
   };
   div.addEventListener('paste', onPaste);
+  div.addEventListener('input', checkOverspill);
   // An empty slide shows a placeholder, which is not words to type into.
   if (isVerseSlide && !original) div.textContent = '';
   div.focus();

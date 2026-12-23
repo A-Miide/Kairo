@@ -92,6 +92,22 @@
     onlySeen(v);
   };
 
+  // A video that began before its lighter copy was made goes over to the copy when it is ready, from where it has got to.
+  // One with sound is left as it is until it is next sent: the change would be heard.
+  api.lighten = async (v, src, coming) => {
+    const url = await coming, from = v.src;
+    if (!url || url === src) return;
+    if (v.readyState < 2) await new Promise(ok => v.addEventListener('loadeddata', ok, { once: true }));
+    if (!v.paused) await wait(1000);   // long enough for any sound to have been decoded
+    if (!v.isConnected || v.src !== from || v.webkitAudioDecodedByteCount !== 0) return;
+    const at = v.currentTime, since = performance.now(), stopped = v.paused;
+    v.src = address(url);
+    v.addEventListener('loadedmetadata', () => {
+      v.currentTime = stopped ? at : caughtUp(at, (performance.now() - since) / 1000, v.playbackRate, v.duration, v.loop);
+      if (stopped) v.pause();
+    }, { once: true });
+  };
+
   // ── Only what can be seen plays ──
   const away = new WeakMap();   // a video paused here -> when
   const inView = new WeakMap();

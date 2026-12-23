@@ -130,20 +130,30 @@ function undoReshape(item) {
 function splitSlide(item, i, slide, el, before) {
   const words = fieldWords(el), cut = cutAt(words, before);
   if (!cut) return before.trim() ? addSlideAfter(item, i, slide, el) : null;
+  return cutSlide(item, i, slide, cut) ? [i + 1, 0] : null;
+}
+// One slide made into several, each with its share of the words and the slide's own look.
+function cutSlide(item, i, slide, pieces) {
   if (item.type === 'slides') {
     const block = item.blocks[i];
-    if (!block) return null;
-    // Both halves look as the slide did; one made in another program has its words in a box of its own.
-    const half = (own) => (block.layers ? sceneBlockWithText({ ...block, ...own }) : { ...block, ...own });
-    item.blocks.splice(i, 1, half({ text: cut[0] }), half({ text: cut[1], label: `Slide ${i + 2}` }));
-  } else {
-    if (slide.blockIndex == null) return null;
-    // What has been typed is kept first, with the line cut at the caret; then the slide breaks there.
-    commitSlideText(item, null, slide, cut.join('\n'));
-    const block = item.blocks[slide.blockIndex], at = slide.lineStart + cut[0].split('\n').length;
-    if (at < block.lines.length && !(block.breaks || []).includes(at)) block.breaks = [...(block.breaks || []), at];
+    if (!block) return false;
+    // One made in another program has its words in a box of its own.
+    const part = (own) => (block.layers ? sceneBlockWithText({ ...block, ...own }) : { ...block, ...own });
+    item.blocks.splice(i, 1, ...pieces.map((text, n) => part(n ? { text, label: `Slide ${i + n + 1}` } : { text })));
+    return true;
   }
-  return [i + 1, 0];
+  if (slide.blockIndex == null) return false;
+  // What has been typed is kept first, with the lines cut where the slides are; then the slide breaks there.
+  commitSlideText(item, null, slide, pieces.join('\n'));
+  const block = item.blocks[slide.blockIndex], breaks = new Set(block.breaks || []);
+  let at = slide.lineStart;
+  for (const text of pieces.slice(0, -1)) { at += text.split('\n').length; if (at < block.lines.length) breaks.add(at); }
+  if (breaks.size) block.breaks = [...breaks];
+  return true;
+}
+// The same from the slide editor, which has its own undo (theme_studio_overspill.js).
+function splitSlideInto(item, i, slide, pieces) {
+  if (keepingSlideDesigns(item, () => cutSlide(item, i, slide, pieces))) refreshAfterSlideEdit(item);
 }
 // An empty slide after this one, to type in.
 function addSlideAfter(item, i, slide, el) {
@@ -164,6 +174,14 @@ function addSlideAfter(item, i, slide, el) {
   }
   item.blocks.splice(part + 1, 0, ...added);
   return [slidesFor(item).findIndex(s => s.blockIndex === part + 1), 0];
+}
+// The header's New slide: an empty one after the slide being typed in (or typed in last), else at the end.
+let lastSlideTyped = null;   // { id, i }
+function newSlideHere(item) {
+  const field = document.activeElement?.closest?.('#svc-flow .svc-flow-text'), slides = slidesFor(item);
+  const last = lastSlideTyped?.id === item.id && slides[lastSlideTyped.i] ? lastSlideTyped.i : slides.length - 1;
+  const i = field ? Number(field.closest('.svc-flow-row').dataset.slide) : last;
+  return reshape(item, i, () => addSlideAfter(item, i, slides[i], field));
 }
 // Puts the caret in a slide's words, scrolled into view inside the list only.
 function editSlide(i, at = 0) {
@@ -224,6 +242,7 @@ function renderFlowView(item) {
   // Every slide in one box, a single line between each.
   const list = document.createElement('div');
   list.className = 'svc-flow-list';
+  list.addEventListener('focusin', (e) => { const row = e.target.closest('.svc-flow-row'); if (row) lastSlideTyped = { id: item.id, i: Number(row.dataset.slide) }; });
   slides.forEach((s, i) => list.appendChild(flowRow(item, s, i, slides.length, pictures[i])));
   host.appendChild(list);
   paintNearView(host, [...list.querySelectorAll('.svc-slide-preview')].filter(p => p.__pendingPaint), paintSlidePreview);
@@ -259,7 +278,7 @@ function renderFlowView(item) {
   hint.className = 'svc-flow-hint';
   const KS = window.KairoShortcuts;
   hint.textContent = item.type === 'slides' || item.type === 'song'
-    ? KS.platformText('⌘Enter splits a slide at the caret · Backspace at its start joins it to the one before', KS.isMac())
+    ? KS.platformText('⌘Enter starts a new slide at the caret · Backspace at its start joins it to the one before', KS.isMac())
     : 'Click the words to change them';
   host.appendChild(hint);
 }
@@ -573,10 +592,10 @@ function flowRow(item, slide, i, total, drawn) {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && fieldWords(text) === text.dataset.startWords && undoReshape(item)) { e.preventDefault(); return; }
-      // Shift+Enter or Cmd/Ctrl+Enter splits the slide at the caret.
-      if (e.key === 'Enter' && (e.shiftKey || e.metaKey || e.ctrlKey) && canSplit) {
+      // Shift+Enter or Cmd/Ctrl+Enter splits the slide at the caret. A designed slide isn't cut: a new one comes after it.
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (e.shiftKey && canSplit)) && (canSplit || designed)) {
         e.preventDefault();
-        reshape(item, i, () => splitSlide(item, i, slide, text, wordsBeforeCaret(text)));
+        reshape(item, i, () => (canSplit ? splitSlide(item, i, slide, text, wordsBeforeCaret(text)) : addSlideAfter(item, i, slide, text)));
         return;
       }
       // Backspace at the very start joins this slide onto the one before (Shift+Enter's undo).

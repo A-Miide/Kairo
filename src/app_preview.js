@@ -226,7 +226,7 @@ function renderMediaPreview(src, kind, loop = true) {
   const waits = !lighter && copies.mayWait(src);
   const coming = lighter ? null : copies.find(src, 1280);
   if (waits) { const still = copies.still(src); if (still) v.poster = still; coming.then(url => { if (v.isConnected) v.src = authedMediaUrl(url); }); }
-  else v.src = authedMediaUrl(lighter || src);
+  else { v.src = authedMediaUrl(lighter || src); if (coming) copies.lighten(v, src, coming); }
   v.autoplay = true; v.loop = loop !== false; v.muted = true; v.playsInline = true;
   try { const vol = parseInt(localStorage.getItem('kairo-media-volume') || '', 10); if (vol >= 0 && vol <= 100) v.volume = vol / 100; } catch {}
   applyMediaSink(v);
