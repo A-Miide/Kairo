@@ -224,3 +224,25 @@ fn talk_over_the_keys_is_not_singing() {
     }
     assert_eq!(offers, 0, "talk at three words a second is not offered as a song");
 }
+
+#[test]
+fn a_song_after_talk_is_judged_on_what_is_sung() {
+    // The talk before a song counted as words the song doesn't hold, so the right song never scored enough to be named.
+    let songs = hymns();
+    let pack = PackHandle(Arc::new(Pack::parse(&std::fs::read(parity().join("songs_pack.bin")).unwrap()).unwrap()));
+    let line = &lines_of(&songs[7])[0];
+    let best = |talk: bool| {
+        let mut e = Engine::new(K.clone(), Config::default());
+        e.handle(Event::SongPack(pack.clone()), 0);
+        e.handle(Event::Singing(true), 0);
+        if talk {
+            for (i, l) in ["tell your neighbour it is good to be in church this morning are you ready", "we want to thank our pastor and everyone who came to help us set up the hall"].iter().enumerate() {
+                hear(&mut e, l, 5_000 * (i as u64 + 1));
+            }
+        }
+        hear(&mut e, line, 30_000).unwrap().suggestions.into_iter().max_by(|a, b| a.score.total_cmp(&b.score)).unwrap()
+    };
+    let (alone, after) = (best(false), best(true));
+    assert_eq!(alone.id, after.id);
+    assert!(after.score >= alone.score * 0.9, "{} after talk, {} alone", after.score, alone.score);
+}

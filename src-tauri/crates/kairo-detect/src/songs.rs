@@ -1515,6 +1515,9 @@ pub struct SongOffer {
     pub score: f64,
     /// Every recording that fits what was heard, the church's own first: one card, the church picks the one it sings.
     pub versions: Vec<OfferVersion>,
+    /// A suggestion whose whole title was just sung: the page needs less to show it (song_choice.js).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub titled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -1707,9 +1710,16 @@ impl Songs {
     /// The few songs being sung now, judged on the last words heard.
     fn suggest(&mut self, text: &str, now: u64, singing: bool) -> Vec<SongOffer> {
         let keys = without_stutter(tokenize_keys(text, None));
-        self.long_words.extend(keys.iter().cloned());
-        let extra = self.long_words.len().saturating_sub(SUGGEST_LONG_WORDS);
-        self.long_words.drain(..extra);
+        if singing {
+            self.long_words.extend(keys.iter().cloned());
+            let extra = self.long_words.len().saturating_sub(SUGGEST_LONG_WORDS);
+            self.long_words.drain(..extra);
+        } else if self.talk {
+            // A song after talk is judged on what is sung from here on. The talk before it counted as words the song doesn't hold: "this
+            // kind God another" had the right song first and at a sixth of its score (owner, 23 Dec 2026).
+            self.long_words.clear();
+            self.likely.songs.clear();
+        }
         if !singing {
             self.last_words.extend(keys);
             let extra = self.last_words.len().saturating_sub(SUGGEST_WORDS[2]);
@@ -1776,7 +1786,7 @@ impl Songs {
                 continue;
             }
             if songs.len() < SUGGEST_KEEP {
-                songs.push(SongOffer { source, id: id.into(), title: title.into(), author: author.into(), line: String::new(), lines: 0, score, versions: Vec::new() });
+                songs.push(SongOffer { source, id: id.into(), title: title.into(), author: author.into(), line: String::new(), lines: 0, score, versions: Vec::new(), titled: title_heard(title, &self.long_words) > 0 });
                 of.push((source, si, known));
             }
         }
@@ -1853,7 +1863,7 @@ impl Songs {
                 }
                 versions.push(OfferVersion { source: from, id: v.id.clone(), title: v.title.clone(), author: v.author.clone() });
             }
-            out.offers.push(SongOffer { source, id: m.id.clone(), title: m.title.clone(), author: m.author.clone(), line: m.line.clone(), lines: m.lines, score: m.score, versions });
+            out.offers.push(SongOffer { source, id: m.id.clone(), title: m.title.clone(), author: m.author.clone(), line: m.line.clone(), lines: m.lines, score: m.score, versions, titled: false });
         }
         // While singing: the last words heard, in any order. The church's copy first; a pack song the church holds is left to it.
         let sung = if singing {
@@ -1887,7 +1897,7 @@ impl Songs {
             if out.offers.is_empty() && run >= SINGING_ANYWHERE_RUN && fresh {
                 self.offered_at.insert(k, now);
                 let versions = vec![OfferVersion { source: src, id: id.clone(), title: title.clone(), author: author.clone() }];
-                out.offers.push(SongOffer { source: src, id, title, author, line: String::new(), lines: 0, score: cover, versions });
+                out.offers.push(SongOffer { source: src, id, title, author, line: String::new(), lines: 0, score: cover, versions, titled: false });
             }
         }
         // A list shown that is empty now is news too.
@@ -2028,7 +2038,7 @@ mod tests {
 
     #[test]
     fn a_list_of_songs_holds_still_while_they_stay_likely() {
-        let song = |t: &str| SongOffer { source: Source::Pack, id: t.into(), title: t.into(), author: String::new(), line: String::new(), lines: 0, score: 5.0, versions: vec![] };
+        let song = |t: &str| SongOffer { source: Source::Pack, id: t.into(), title: t.into(), author: String::new(), line: String::new(), lines: 0, score: 5.0, versions: vec![], titled: false };
         let show = |l: &mut Likely, t: &[&str]| l.show(t.iter().map(|x| song(x)).collect()).into_iter().map(|s| s.title).collect::<Vec<_>>();
         let mut l = Likely::default();
         assert_eq!(show(&mut l, &["a", "b", "c", "d"]), ["a", "b", "c"]);
