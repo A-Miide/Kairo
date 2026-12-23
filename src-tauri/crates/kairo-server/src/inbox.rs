@@ -124,7 +124,7 @@ struct Found {
 }
 
 /// The files in `root` and in its folders one level down (not deeper), skipping links, hidden
-/// folders and the names in [`ignored`]. Only names and sizes are read, never contents.
+/// folders and the names in [`ignored`]. Only names, sizes and dates are read here, never contents.
 fn list_files(root: &Path) -> Result<Vec<Found>, String> {
     let mut out = Vec::new();
     let mut looked = 0;
@@ -179,6 +179,8 @@ struct Item {
     kind: Kind,
     size: u64,
     modified: u64,
+    /// Who last saved it, for the kinds of file that say (file_author.rs). None: not looked up yet.
+    author: Option<Option<String>>,
 }
 
 /// A file's size and date, and since when it has had them.
@@ -253,7 +255,7 @@ pub(crate) struct Inbox {
 type Notify = Option<usize>;
 
 /// What `GET /api/inbox` lists: `kind` (a group: `slides`, `media`, `audio` or `unsupported`),
-/// `q` (words in the file's name or folder), `status` (`new`, `imported` or `dismissed`), and a
+/// `q` (words in the file's name, folder or author), `status` (`new`, `imported` or `dismissed`), and a
 /// page of it (`offset`, `limit`). Left out, each lists everything.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Filter {
@@ -333,10 +335,10 @@ impl Inbox {
             st.seen.clear();
             st.items.clear();
         }
-        st.folder = Some(real);
+        st.folder = Some(real.clone());
         st.reachable = true;
         st.message = None;
-        let before: HashSet<String> = st.items.iter().map(|i| i.id.clone()).collect();
+        let before: HashMap<String, Option<Option<String>>> = st.items.iter().map(|i| (i.id.clone(), i.author.clone())).collect();
         let mut seen = HashMap::new();
         let mut items = Vec::new();
         let mut arriving = 0;
@@ -349,7 +351,10 @@ impl Inbox {
             let prev = st.seen.get(&f.rel).filter(|s| s.sig == sig).map(|s| s.since);
             seen.insert(f.rel.clone(), Seen { sig, since: prev.unwrap_or(now) });
             if prev.is_some_and(|t| now.duration_since(t) >= self.settle) {
-                items.push(Item { id: item_id(&f.rel, f.size, f.modified), kind: Kind::of(&f.name), rel: f.rel, name: f.name, size: f.size, modified: f.modified });
+                let (id, kind) = (item_id(&f.rel, f.size, f.modified), Kind::of(&f.name));
+                // Looked up once for each file: the id changes when the file does.
+                let author = if matches!(kind, Kind::Word | Kind::PowerPoint) { before.get(&id).cloned().flatten() } else { Some(None) };
+                items.push(Item { id, kind, rel: f.rel, name: f.name, size: f.size, modified: f.modified, author });
             } else {
                 arriving += 1;
             }
@@ -359,7 +364,17 @@ impl Inbox {
         st.seen = seen;
         st.arriving = arriving;
         st.items = items;
-        let grew = st.items.iter().any(|i| !before.contains(&i.id) && st.status(&i.id).is_none());
+        // The files are read with the list free, so a slow drive never holds up the page.
+        let unread: Vec<(String, PathBuf)> = st.items.iter().filter(|i| i.author.is_none()).map(|i| (i.id.clone(), real.join(&i.rel))).collect();
+        drop(st);
+        let read: HashMap<String, Option<String>> = unread.into_iter().filter_map(|(id, p)| Some((id, crate::file_author::of(&p)?))).collect();
+        let mut st = crate::util::lock(&self.state);
+        for i in &mut st.items {
+            if let Some(a) = read.get(&i.id) {
+                i.author = Some(a.clone());
+            }
+        }
+        let grew = st.items.iter().any(|i| !before.contains_key(&i.id) && st.status(&i.id).is_none());
         self.notify(&mut st, grew)
     }
 
@@ -386,7 +401,7 @@ impl Inbox {
         let folder_of = |i: &Item| i.rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
         let status = |i: &Item| st.status(&i.id).map_or("new", Mark::as_str);
         let q = f.q.to_lowercase();
-        let shown: Vec<&Item> = st.items.iter().filter(|i| f.status.as_deref().is_none_or(|s| s == status(i)) && (q.is_empty() || i.rel.to_lowercase().contains(&q))).collect();
+        let shown: Vec<&Item> = st.items.iter().filter(|i| f.status.as_deref().is_none_or(|s| s == status(i)) && (q.is_empty() || i.rel.to_lowercase().contains(&q) || i.author.as_ref().and_then(|a| a.as_deref()).is_some_and(|a| a.to_lowercase().contains(&q)))).collect();
         let mut counts: Map<String, Value> = ["slides", "media", "audio", "unsupported"].iter().map(|g| (g.to_string(), json!(0))).collect();
         for i in &shown {
             if let Some(n) = counts.get_mut(i.kind.group()) {
@@ -410,7 +425,7 @@ impl Inbox {
             .map(|i| {
                 json!({
                     "id": i.id, "name": i.name, "path": i.rel, "folder": folder_of(i), "kind": i.kind.as_str(), "group": i.kind.group(),
-                    "supported": i.kind != Kind::Unsupported, "size": i.size, "modified": i.modified, "status": status(i),
+                    "supported": i.kind != Kind::Unsupported, "size": i.size, "modified": i.modified, "author": i.author.as_ref().and_then(|a| a.as_deref()), "status": status(i),
                     "to": st.went_to(&i.id),
                 })
             })
@@ -801,6 +816,24 @@ mod tests {
 
     fn item<'a>(l: &'a Value, path: &str) -> &'a Value {
         l["items"].as_array().unwrap().iter().find(|x| x["path"] == path).unwrap()
+    }
+
+    #[test]
+    fn a_document_says_who_last_saved_it_and_can_be_found_by_that_name() {
+        let (i, _, folder) = inbox("author");
+        let doc = crate::file_author::tests::office_file("<a><dc:creator>Grace</dc:creator><cp:lastModifiedBy>Tunde A</cp:lastModifiedBy></a>", true);
+        std::fs::write(folder.join("Points.docx"), doc).unwrap();
+        std::fs::write(folder.join("Lyrics.txt"), "words").unwrap();
+        i.scan(Some(&folder), None);
+        i.scan(Some(&folder), None);
+        let l = i.listing();
+        assert_eq!(item(&l, "Points.docx")["author"], "Tunde A");
+        assert!(item(&l, "Points.docx")["modified"].as_u64().unwrap() > 0);
+        assert!(item(&l, "Lyrics.txt")["author"].is_null(), "other files carry no name");
+        i.scan(Some(&folder), None);
+        assert_eq!(item(&i.listing(), "Points.docx")["author"], "Tunde A", "kept from check to check");
+        let found = i.listing_by(&Filter { q: "tunde".into(), ..Default::default() });
+        assert_eq!(found["total"], 1);
     }
 
     #[test]

@@ -372,13 +372,14 @@
     head.appendChild(title);
     if (!it.supported) head.appendChild(el('span', 'int-tag', 'Not supported'));
     if (dismissed) head.appendChild(el('span', 'int-tag', 'Dismissed'));
-    const sub = [KINDS[it.kind] || 'File', size(it.size), kairoAgo(it.modified)].filter(Boolean).join(' · ');
+    const sub = [it.author, kairoDateTime(it.modified), KINDS[it.kind] || 'File', size(it.size)].filter(Boolean).join(' · ');
     const meta = el('span', 'rcv-meta' + (failed.has(it.id) ? ' int-failed' : ''));
     if (failed.has(it.id)) meta.textContent = failed.get(it.id);
     else {
       // Imported: said in green first, with where it went when Kairo knows.
       if (done) meta.append(el('span', 'rcv-done', it.to ? `Imported · ${it.to}` : 'Imported'), ' · ');
       meta.append(sub);
+      meta.title = [it.author && `Last saved by ${it.author}`, it.modified && `Last changed ${kairoDateTime(it.modified)} (${kairoAgo(it.modified)})`].filter(Boolean).join('\n');
     }
     text.append(head, meta);
     // Import in a column of its own so the rows line up; Dismiss a quiet × beside it.

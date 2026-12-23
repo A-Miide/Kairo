@@ -133,7 +133,7 @@ where) is kept in the page's `localStorage` (`kairo-received-choices`), a conven
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /api/inbox` | query: `kind`, `q`, `status`, `offset`, `limit` (all optional) | `{ ok, enabled, folder, reachable, message, arriving, newCount, total, offset, counts: { all, groups }, hasFolders, items: [{ id, name, path, folder, kind, group, supported, size, modified, status, to }] }` |
+| `GET /api/inbox` | query: `kind`, `q`, `status`, `offset`, `limit` (all optional) | `{ ok, enabled, folder, reachable, message, arriving, newCount, total, offset, counts: { all, groups }, hasFolders, items: [{ id, name, path, folder, kind, group, supported, size, modified, author, status, to }] }` |
 | `POST /api/inbox/folder` | `{ path }` (empty to forget) | the listing, or `422 bad_folder` |
 | `POST /api/inbox/enable` | `{ on }` | the listing |
 | `POST /api/inbox/rescan` | | the listing, after checking now |
@@ -145,7 +145,7 @@ where) is kept in the page's `localStorage` (`kairo-received-choices`), a conven
 | `GET /api/inbox/{id}/file` | | the file itself |
 
 Listing query: `kind` is a group (`slides`, `media`, `audio`, `unsupported`; `slides` includes themes);
-`q` matches the name or folder, ignoring case; `status` is `new`, `imported` or `dismissed`; `limit` is
+`q` matches the name, folder or author, ignoring case; `status` is `new`, `imported` or `dismissed`; `limit` is
 1–500. Left out, each lists everything (at most 500 files are listed, newest first). Items come gathered
 by folder (the folder with the newest file first; `folder` is `""` at the top level), newest first
 inside each. `total` is how many match; `counts` are per group with the same `status` and `q`, for the
@@ -156,6 +156,6 @@ unknown folder is `404 not_found`; a folder given for anything else (sounds have
 a playlist) is `400 bad_request`.
 
 `status` is `new`, `imported` or `dismissed`; `to` is where an imported item went, or `null`. Received
-asks for every status and no `kind`; the count asks for `status=new`. `modified` is in milliseconds since 1970. `arriving` is the
+asks for every status and no `kind`; the count asks for `status=new`. `modified` is in milliseconds since 1970. `author` is who last saved a Word or PowerPoint file, or `null`: other kinds of file carry no name, and a file the sync app keeps online only is not opened to find out (`file_author.rs`). `arriving` is the
 number of files seen but not listed yet. Errors use the usual `{ error, message }` shape. When the count
 of new items changes, every window gets `{ "type": "inbox-changed", "newCount": n }` over the WebSocket.

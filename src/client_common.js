@@ -267,6 +267,12 @@ function kairoAgo(ms) {
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
+// A date and time to the minute, in this computer's own style: "Wed 23 Dec 2026, 5:40 am".
+function kairoDateTime(ms) {
+  if (!ms) return '';
+  return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 // CSS url() for a file path: double-quoted, with the characters that would end the string
 // escaped, so an apostrophe in a file name can't blank the picture.
 function cssUrl(src) {

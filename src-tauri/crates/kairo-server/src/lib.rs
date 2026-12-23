@@ -33,6 +33,7 @@ mod lab_ultra;
 mod library;
 mod media;
 mod backgrounds;
+mod file_author;
 mod inbox;
 mod import;
 mod installer;
