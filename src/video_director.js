@@ -1770,13 +1770,15 @@
     if (e.key === 'Escape') clearStaging();
   }
 
+  const CAMERA_ANSWER_MS = 10000;
   async function start() {
     if (D.active || D.starting) return;
     // Camera access is asked (and answered) before the page changes: the layout used to
     // switch over half-built behind the system's permission prompt (owner, 2026-10-17).
     // Denied or not, Director mode then opens; without access it simply has no cameras.
+    // No answer in this time and it opens too: the sources are read again every few seconds (sources_panel.js recheck).
     D.starting = true;
-    try { if (typeof refreshVideoDevices === 'function') await refreshVideoDevices(false); } catch (err) { window.kairoLogFailure('director-devices-failed')(err); }   // opens without cameras
+    try { if (typeof refreshVideoDevices === 'function') await Promise.race([refreshVideoDevices(false), new Promise(r => setTimeout(r, CAMERA_ANSWER_MS))]); } catch (err) { window.kairoLogFailure('director-devices-failed')(err); }   // opens without cameras
     D.starting = false;
     if (!build()) return;
     D.active = true;
