@@ -234,7 +234,7 @@
     renderStatus();
     clearInterval(timer);
     timer = setInterval(() => {
-      if (document.querySelector('.settings-pane[data-pane="midi"].active')) renderStatus(); else clearInterval(timer);
+      if (document.querySelector('#settings-modal:not(.hidden) .settings-pane[data-pane="midi"].active')) renderStatus(); else clearInterval(timer);
     }, 3000);
   }
   document.querySelector('.settings-nav-item[data-pane="midi"]')?.addEventListener('click', refresh);

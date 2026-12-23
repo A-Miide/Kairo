@@ -294,8 +294,7 @@
     refresh(true);
     if (timer) return;
     timer = setInterval(() => {
-      const p = pane();
-      if (!p || !p.classList.contains('active')) { clearInterval(timer); timer = null; return; }
+      if (!pane()?.matches('#settings-modal:not(.hidden) .active')) { clearInterval(timer); timer = null; return; }
       refresh(false);
     }, 2000);
   }
