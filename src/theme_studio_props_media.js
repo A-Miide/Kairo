@@ -507,64 +507,15 @@ function renderImageCycleProps(panel, layer) {
   renderPhotoLookProps(panel, layer);
 }
 
-// Reuses fetchAllMediaItemsForBin (Theme Studio's own Media Library browser) but
-// appends into layer.sources instead of setting a single image layer's src
-// — a separate small overlay rather than generalizing openMediaLibraryPicker,
-// since "pick one, replace src, close" and "pick any number, keep the
-// picker open, append each" are different enough interactions.
-let cycleImagePickerEl = null;
-function closeCycleImagePicker() { cycleImagePickerEl?.remove(); cycleImagePickerEl = null; }
-async function openCycleImagePicker(layer) {
-  closeCycleImagePicker();
-  const overlay = document.createElement('div');
-  overlay.className = 'ts-media-picker-overlay';
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeCycleImagePicker(); });
-  const panel = document.createElement('div');
-  panel.className = 'ts-media-picker-panel';
-  const header = document.createElement('div');
-  header.className = 'ts-media-picker-header';
-  header.innerHTML = '<span>Add from Media Library</span>';
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
-  closeBtn.addEventListener('click', closeCycleImagePicker);
-  header.appendChild(closeBtn);
-  panel.appendChild(header);
-  const grid = document.createElement('div');
-  grid.className = 'ts-media-picker-grid';
-  grid.innerHTML = '<div class="svc-empty">Loading…</div>';
-  panel.appendChild(grid);
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
-  cycleImagePickerEl = overlay;
-
-  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
-  grid.innerHTML = '';
-  if (!items.length) {
-    grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';
-    return;
-  }
-  items.forEach(item => {
-    const card = document.createElement('button');
-    card.className = 'media-card';
-    const img = document.createElement('img');
-    img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=640';   // a card shows the server's small copy, not the original
-    card.appendChild(img);
-    const label = document.createElement('div');
-    label.className = 'media-card-label';
-    label.textContent = item.name;
-    card.appendChild(label);
-    // Stays open — appending one image at a time is the whole point of
-    // this picker being separate from the single-image one.
-    card.addEventListener('click', async () => {
-      try {
-        const { src } = await loadImageFromUrl(item.url);
-        layer.sources = layer.sources || [];
-        layer.sources.push(src);
-        up();
-        renderProps();
-      } catch { toast('Could not load that image', 'error'); }
-    });
-    grid.appendChild(card);
+// The picker stays open: a slideshow takes any number of pictures, one click each.
+function openCycleImagePicker(layer) {
+  return openMediaImagePicker(async (item) => {
+    try {
+      const { src } = await loadImageFromUrl(item.url);
+      layer.sources = layer.sources || [];
+      layer.sources.push(src);
+      up();
+      renderProps();
+    } catch { toast('Could not load that image', 'error'); }
   });
 }

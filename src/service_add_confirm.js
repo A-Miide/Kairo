@@ -935,7 +935,7 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
 // "Add from Media Library" for an actual SLIDE (not a Theme Studio decor
-// layer — see app.js's openMediaLibraryPicker/addMediaToCurrentSlide,
+// layer — see theme_studio_media.js's addMediaToCurrentSlide,
 // which pushes into activeLook.layers, a different thing entirely).
 // Appends a real new block to a 'slides' item, filename captured so the
 // slide follower (imageTriggerPhrase)
@@ -945,60 +945,17 @@ document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('F
 // Media content is visible alongside another view; this stays as the
 // reachable path from the Media tab itself, where dragging isn't
 // physically possible).
-let slideMediaPickerEl = null;
-function closeSlideMediaLibraryPicker() { slideMediaPickerEl?.remove(); slideMediaPickerEl = null; }
-async function openSlideMediaLibraryPicker(item) {
-  closeSlideMediaLibraryPicker();
-  const overlay = document.createElement('div');
-  overlay.className = 'ts-media-picker-overlay';
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSlideMediaLibraryPicker(); });
-  const panel = document.createElement('div');
-  panel.className = 'ts-media-picker-panel';
-  const header = document.createElement('div');
-  header.className = 'ts-media-picker-header';
-  header.innerHTML = '<span>Add from Media Library</span>';
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
-  closeBtn.addEventListener('click', closeSlideMediaLibraryPicker);
-  header.appendChild(closeBtn);
-  panel.appendChild(header);
-  const grid = document.createElement('div');
-  grid.className = 'ts-media-picker-grid';
-  grid.innerHTML = '<div class="svc-empty">Loading…</div>';
-  panel.appendChild(grid);
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
-  slideMediaPickerEl = overlay;
-
-  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
-  grid.innerHTML = '';
-  if (!items.length) {
-    grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';
-    return;
-  }
-  items.forEach(mi => {
-    const card = document.createElement('button');
-    card.className = 'media-card';
-    const img = document.createElement('img');
-    img.src = mi.url;
-    card.appendChild(img);
-    const label = document.createElement('div');
-    label.className = 'media-card-label';
-    label.textContent = mi.name;
-    card.appendChild(label);
-    card.addEventListener('click', async () => {
-      card.disabled = true;
-      try {
-        const src = await readImageFromUrl(mi.url);
-        item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
-        refreshAfterSlideEdit(item);
-        closeSlideMediaLibraryPicker();
-      } catch {
-        if (typeof toast === 'function') toast('Could not load that image', 'error');
-        card.disabled = false;
-      }
-    });
-    grid.appendChild(card);
+function openSlideMediaLibraryPicker(item) {
+  return openMediaImagePicker(async (mi, card, close) => {
+    card.disabled = true;
+    try {
+      const src = await readImageFromUrl(mi.url);
+      item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
+      refreshAfterSlideEdit(item);
+      close();
+    } catch {
+      if (typeof toast === 'function') toast('Could not load that image', 'error');
+      card.disabled = false;
+    }
   });
 }

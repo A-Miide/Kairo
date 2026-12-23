@@ -334,6 +334,39 @@ function buildMediaCard(item, { isRecent } = {}) {
   return card;
 }
 
+// "Add from Media Library": the pictures of the bin and the linked folders over whatever is open (a deck, Theme Studio).
+// onPick(item, card, close) adds the one clicked, and closes the picker when one is all there is to pick.
+async function openMediaImagePicker(onPick) {
+  document.querySelector('.ts-media-picker-overlay.is-library')?.remove();
+  const el = window.KairoUI.el;
+  const overlay = el('div', 'ts-media-picker-overlay is-library');
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  const closeBtn = el('button', 'modal-close-btn');
+  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
+  closeBtn.addEventListener('click', close);
+  const header = el('div', 'ts-media-picker-header');
+  header.append(el('span', '', 'Add from Media Library'), closeBtn);
+  const grid = el('div', 'ts-media-picker-grid');
+  const say = (text) => grid.replaceChildren(el('div', 'svc-empty', text));
+  say('Loading…');
+  const panel = el('div', 'ts-media-picker-panel');
+  panel.append(header, grid);
+  overlay.append(panel);
+  document.body.append(overlay);
+
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
+  if (!items.length) { say('No images in your Media Library yet.'); return; }
+  grid.replaceChildren(...items.map((item) => {
+    const card = el('button', 'media-card');
+    const img = el('img');
+    img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;   // a card shows the server's small copy, not the original
+    card.append(img, el('div', 'media-card-label', item.name));
+    card.addEventListener('click', () => onPick(item, card, close));
+    return card;
+  }));
+}
+
 async function renderMediaGrid() {
   const grid = document.getElementById('media-grid');
   if (!grid) return;

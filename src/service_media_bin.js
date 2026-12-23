@@ -167,9 +167,7 @@ const BIN_DRAG_MIME = 'application/x-kairo-bin';
 let slideDragFrom = null;   // the deck a slide is being dragged from (drag data is unreadable until the drop)
 
 function buildMediaBinCard(item) {
-  const card = document.createElement('button');
-  card.className = 'media-card' + (item.url === liveMediaSrc ? ' is-live' : '');
-  card.dataset.url = item.url;
+  const card = buildMediaCard(item);
   // Owner: "add a dropzone highlight for where the user wants to drag
   // from media bin directly to slides grid." The Media Bin strip is the
   // one place Media content is ever visible AT THE SAME TIME as another
@@ -203,44 +201,6 @@ function buildMediaBinCard(item) {
   // the window/over a drop target that swallows it — dragend always
   // fires exactly once a drag session concludes, however it ends.
   card.addEventListener('dragend', () => { card.draggable = false; card.classList.remove('svc-item-dragging'); });
-  // Same shared thumbnail builder the Media tab's own grid uses
-  // (buildMediaThumb, defined further down with buildMediaCard) — was
-  // its own separate copy that never autoplayed a video thumbnail at
-  // all, which is exactly "frozen, like an image" for a video the same
-  // way the Timer layer's own bug was.
-  card.appendChild(buildMediaThumb(item));
-  if (item.kind === 'video') {
-    const badge = document.createElement('span');
-    badge.className = 'media-card-badge';
-    badge.textContent = 'VIDEO';
-    card.appendChild(badge);
-  }
-  const label = document.createElement('div');
-  label.className = 'media-card-label';
-  label.textContent = mediaLabel(item);
-  card.appendChild(label);
-  window.KairoBackgroundDownloads?.decorate(card, item);
-  card.title = `Send "${mediaLabel(item)}" to the media layer`;
-  // Same call the Media tab's own grid uses (buildMediaCard, above) — the
-  // Media Bin is just a second, always-reachable place to trigger it from
-  // Bible/Slides/Timer, not a different mechanism. An earlier version of
-  // this tried to inject the pick as a background layer into the current
-  // item/segment/theme instead; that path had real bugs and, more
-  // fundamentally, never reached Kairo's fully-automatic live-detection
-  // sends at all (they broadcast straight from the server with no look
-  // attached) — sendMediaItem's independent media layer has neither
-  // problem, since it's a separate compositing layer the slide paints
-  // over, not something threaded through the slide/theme's own data.
-  card.addEventListener('click', () => sendMediaItem(item));
-  // Same Fit Mode menu as the Media tab's own grid (buildMediaCard,
-  // above) — was missing here entirely, so there was no way to pick
-  // Cover/Stretch from the bin at all, only from the Media tab itself.
-  card.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    const sections = mediaMenuSections(card, item);
-    openContextMenu(e.clientX, e.clientY, sections);
-  });
-  addMediaDelete(card, item);
   return card;
 }
 

@@ -163,63 +163,12 @@ tsFileDropArea?.addEventListener('drop', async (e) => {
 // Media tab is a separate top-level view — switching to it would close this
 // editor first, per showCenterView's "close it out rather than leaving it
 // showing underneath" — so browsing has to happen from in here instead).
-let mediaLibPickerEl = null;
-function closeMediaLibraryPicker() { mediaLibPickerEl?.remove(); mediaLibPickerEl = null; }
-
-async function openMediaLibraryPicker() {
-  closeMediaLibraryPicker();
-  const overlay = document.createElement('div');
-  overlay.className = 'ts-media-picker-overlay';
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeMediaLibraryPicker(); });
-
-  const panel = document.createElement('div');
-  panel.className = 'ts-media-picker-panel';
-  const header = document.createElement('div');
-  header.className = 'ts-media-picker-header';
-  header.innerHTML = '<span>Add from Media Library</span>';
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
-  closeBtn.addEventListener('click', closeMediaLibraryPicker);
-  header.appendChild(closeBtn);
-  panel.appendChild(header);
-
-  const grid = document.createElement('div');
-  grid.className = 'ts-media-picker-grid';
-  grid.innerHTML = '<div class="svc-empty">Loading…</div>';
-  panel.appendChild(grid);
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
-  mediaLibPickerEl = overlay;
-
-  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
-  grid.innerHTML = '';
-  if (!items.length) {
-    grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';
-    return;
-  }
-  items.forEach(item => {
-    const card = document.createElement('button');
-    card.className = 'media-card';
-    const img = document.createElement('img');
-    img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=640';   // a card shows the server's small copy, not the original
-    card.appendChild(img);
-    const label = document.createElement('div');
-    label.className = 'media-card-label';
-    label.textContent = item.name;
-    card.appendChild(label);
-    card.addEventListener('click', async () => {
-      card.disabled = true;
-      const ok = await addMediaToCurrentSlide(item.url, item.name);
-      if (ok) closeMediaLibraryPicker(); else card.disabled = false;
-    });
-    grid.appendChild(card);
-  });
-}
-
 document.getElementById('ts-add-media-lib-btn')?.addEventListener('click', () => {
   if (!activeLook) return;
-  openMediaLibraryPicker();
+  openMediaImagePicker(async (item, card, close) => {
+    card.disabled = true;
+    if (await addMediaToCurrentSlide(item.url, item.name)) close(); else card.disabled = false;
+  });
 });
 
 const tsImageFile = document.getElementById('ts-image-file');
