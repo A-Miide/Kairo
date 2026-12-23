@@ -179,7 +179,7 @@
     if (!el) return;
     if (!settings.midiBandEnabled && !settings.midiSectionsEnabled && !settings.midiMapEnabled) { el.textContent = 'Off'; return; }
     try {
-      const s = await (await fetch(`${SERVER}/api/midi/status`)).json();
+      const s = await fetch(`${SERVER}/api/midi/status`).then(kairoReply);
       const parts = [];
       parts.push(s.inputs.length ? `Listening to ${s.inputs.join(', ')}` : 'No MIDI input found');
       if (s.bpm) parts.push(`${s.bpm} BPM`);
@@ -192,7 +192,7 @@
     const sel = $('midi-source');
     if (!sel) return;
     let inputs = [];
-    try { inputs = (await (await fetch(`${SERVER}/api/midi/inputs`)).json()).inputs || []; }
+    try { inputs = (await fetch(`${SERVER}/api/midi/inputs`).then(kairoReply)).inputs || []; }
     catch (err) { kairoLogFailure('midi-inputs-failed')(err); }
     const want = settings.midiSource || '';
     sel.innerHTML = '';

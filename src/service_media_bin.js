@@ -131,9 +131,9 @@ async function fetchAllMediaItemsForBin() {
   // Smart folders are fetched in parallel, not one round-trip per folder
   // in sequence — the Media Bin's first paint used to wait on N serial
   // requests for N watched folders.
-  const foldersP = fetchWithTimeout(`${SERVER}/api/media/folders`).then(r => r.json())
+  const foldersP = fetchWithTimeout(`${SERVER}/api/media/folders`).then(kairoReply)
     .then(foldersRes => Promise.all((foldersRes.folders || []).map(folder =>
-      fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(r => r.json())
+      fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(kairoReply)
         .then(res => {
           if (res.ok === false && res.unreachable) unreachable.push(folder.name);
           return (res.items || []).map(it => ({ ...it, binSource: folder.id, binSourceName: folder.name }));

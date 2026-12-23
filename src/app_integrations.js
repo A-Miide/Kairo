@@ -33,7 +33,7 @@ async function renderOscSettings() {
   if (!status) return;
   if (!enabled.checked) { status.textContent = 'Off'; status.classList.remove('osc-error'); return; }
   try {
-    const s = await (await fetch(`${SERVER}/api/osc/status`)).json();
+    const s = await fetch(`${SERVER}/api/osc/status`).then(kairoReply);
     status.textContent = s.error || (s.listening ? `Listening on UDP ${s.port}${s.last ? ` · last: ${s.last}` : ''}` : 'Starting…');
     status.classList.toggle('osc-error', !!s.error);
   } catch (err) { status.textContent = ''; kairoLogFailure('osc-status-failed')(err); }

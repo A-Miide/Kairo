@@ -440,14 +440,13 @@ document.getElementById('segment-add-btn')?.addEventListener('click', (e) => {
 let clockTriggerId = null;
 async function ensureClockTrigger() {
   if (clockTriggerId) return clockTriggerId;
-  const r = await fetchWithTimeout(`${SERVER}/api/triggers`);
-  const j = await r.json();
+  const j = await fetchWithTimeout(`${SERVER}/api/triggers`).then(kairoReply);
   let clock = (j.triggers || []).find(t => t.typeId === 'clock-message');
   if (!clock) {
-    const r2 = await fetchWithTimeout(`${SERVER}/api/triggers`, {
+    const made = await fetchWithTimeout(`${SERVER}/api/triggers`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typeId: 'clock-message', label: 'System Clock' }),
-    });
-    clock = (await r2.json()).trigger;
+    }).then(kairoReply);
+    clock = made.trigger;
   }
   clockTriggerId = clock?.id || null;
   return clockTriggerId;

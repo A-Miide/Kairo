@@ -2211,7 +2211,7 @@
   function stopLearning(say) { clearInterval(learnTimer); learnTimer = null; learning = null; if (say) window.kairoProblem?.(say, 'show-learn'); render(); window.KairoMoodWindow?.redraw(); }
   async function learnNote(c) {
     stopLearning();
-    const get = async () => (await fetch(`${SERVER}/api/midi/status`)).json();
+    const get = () => fetch(`${SERVER}/api/midi/status`).then(kairoReply);
     try {
       const before = await get();
       const start = before.lastNote ? before.lastNote.count : 0;

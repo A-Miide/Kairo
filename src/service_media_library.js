@@ -162,8 +162,7 @@ async function fetchActiveMediaItems() {
   if (activeMediaFolderId === 'kairo') return fetchKairoBackgrounds();
   try {
     const url = `${SERVER}/api/media/folders/${activeMediaFolderId}/items`;
-    const r = await fetchWithTimeout(url);
-    const d = await r.json();
+    const d = await kairoReply(await fetchWithTimeout(url));
     const items = d.items || [];
     items.truncated = !!d.truncated;
     items.unreachable = d.ok === false && !!d.unreachable;

@@ -614,11 +614,10 @@ async function resolveScripture(item, btn) {
   if (!ref) return;
   btn.disabled = true; btn.textContent = 'Looking up…';
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/search`, {
+    const d = await fetchWithTimeout(`${SERVER}/api/search`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: ref, limit: 1 }),
-    });
-    const d = await r.json();
+    }).then(kairoReply);
     const hit = d.result || (d.results || [])[0];
     if (hit) {
       item.text = hit.text || ''; item.title = hit.reference || ref;
