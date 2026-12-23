@@ -3037,6 +3037,8 @@
 
         ws.onopen = () => {
             clearTimeout(reconnectTimer);
+            catchingUp = wasConnected;
+            wasConnected = true;
             reconnectAttempts = 0;
             setConnStatus('connected', '');
             setTimeout(() => connStatus.classList.remove('visible'), 1500);
@@ -3116,7 +3118,17 @@
     // is still up here stays as it is: a video goes on playing instead of starting over, a countdown keeps its slide and time.
     const sentAgain = (msg, up) => !!up && msg !== up && !!msg.timestamp && msg.timestamp === up.timestamp;
     let lastTimerSlide = null;
+    // Connected again: the first layer-state says what is up now. A layer cleared while this window was away comes down; the
+    // server sends what is on, never what went off.
+    let wasConnected = false, catchingUp = false;
+    function dropCleared(on) {
+        if (!catchingUp || !on) return;
+        catchingUp = false;
+        const up = { bible: bibleCtx.s.lastLiveSlide, slide: slideCtx.s.lastLiveSlide, media: lastLiveMedia, timer: timerLayer.childElementCount > 0 };
+        for (const layer of Object.keys(up)) if (up[layer] && on[layer] === false) handleMessage({ type: 'clear-layer', layer });
+    }
     function handleMessage(msg) {
+        if (msg.type === 'layer-state') return dropCleared(msg.on);
         // Output Looks: this output's own Bible/Slide/Media/Timer visibility
         // (see applyOutputLayers/pickLayers above) — a disabled layer simply
         // never renders new content; toggling it back on picks up the next

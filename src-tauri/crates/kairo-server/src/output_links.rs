@@ -33,7 +33,7 @@ pub(crate) enum Access {
 /// The message types the output page draws (display.html `handleMessage`). A view socket is sent
 /// these and nothing else: no transcripts, no meter, no settings.
 pub(crate) const DISPLAY_MESSAGES: &[&str] = &[
-    "action", "audio-output", "clear", "clear-layer", "detection", "look-update", "media", "media-control",
+    "action", "audio-output", "clear", "clear-layer", "detection", "layer-state", "look-update", "media", "media-control",
     "monitor-message", "output-transition", "overlays", "range-active", "range-end", "range-state", "timer-slide",
 ];
 

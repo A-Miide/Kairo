@@ -132,3 +132,17 @@ test('a Monitor fits again only the texts that changed', () => {
   assert.deepEqual(fitted, ['timer']);
   assert.equal(texts[1].textContent, '4:58');
 });
+
+test('a layer cleared while this screen was away comes down when it connects again', () => {
+  const box = { catchingUp: false, lastLiveMedia: { src: 'a.mp4' }, bibleCtx: { s: { lastLiveSlide: {} } }, slideCtx: { s: { lastLiveSlide: {} } }, timerLayer: { childElementCount: 0 }, cleared: [], handleMessage: (m) => box.cleared.push(m.layer) };
+  vm.createContext(box);
+  vm.runInContext(fn('dropCleared'), box);
+  const now = { bible: false, slide: true, media: false, timer: false };
+  box.dropCleared(now);                 // connected all along: the clears came by themselves
+  assert.deepEqual(box.cleared, []);
+  box.catchingUp = true;
+  box.dropCleared(now);
+  assert.deepEqual(box.cleared, ['bible', 'media']);   // no countdown was up here
+  box.dropCleared(now);
+  assert.equal(box.cleared.length, 2, 'once for each connection');
+});
