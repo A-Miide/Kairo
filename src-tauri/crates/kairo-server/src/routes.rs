@@ -1128,11 +1128,10 @@ fn debug_log_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<(std:
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
                     let _ = f.write_all(line.as_bytes());
                 }
-                // It keeps itself small: past 8 MB it becomes debug.log.1 (the one before goes) and a
-                // new one starts, so a whole service is always in the two files. Halving it in place
-                // lost the start of a long run, and rewrote 2 MB on every line once full.
+                // It keeps itself small: past 8 MB a new one starts and the older ones move up a number. Halving it
+                // in place lost the start of a long run, and rewrote 2 MB on every line once full.
                 if std::fs::metadata(&path).is_ok_and(|m| m.len() > DEBUG_LOG_MAX_BYTES) {
-                    let _ = std::fs::rename(&path, path.with_extension("log.1"));
+                    roll_debug_log(&path);
                 }
             }
         });
@@ -1142,6 +1141,23 @@ fn debug_log_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<(std:
 
 /// debug.log rolls over to debug.log.1 past this size.
 const DEBUG_LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// Older files kept beside it: 8 MB is about 80 minutes of a service (measured, 23 Dec 2026), so a Sunday of two
+/// services is still all there, 48 MB at most.
+const DEBUG_LOGS_KEPT: usize = 5;
+
+/// debug.log becomes debug.log.1, that one debug.log.2, and so on; the oldest goes.
+fn roll_debug_log(path: &std::path::Path) {
+    for n in (1..DEBUG_LOGS_KEPT).rev() {
+        let _ = std::fs::rename(path.with_extension(format!("log.{n}")), path.with_extension(format!("log.{}", n + 1)));
+    }
+    let _ = std::fs::rename(path, path.with_extension("log.1"));
+}
+
+/// Every log file there can be, oldest first.
+pub(crate) fn debug_log_files(app_data: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let now = app_data.join("debug.log");
+    (1..=DEBUG_LOGS_KEPT).rev().map(|n| now.with_extension(format!("log.{n}"))).chain([now.clone()]).collect()
+}
 
 pub(crate) fn set_debug_log_path(path: std::path::PathBuf) {
     let _ = DEBUG_LOG_PATH.set(path);
