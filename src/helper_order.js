@@ -5,7 +5,7 @@
   'use strict';
   const { el } = window.KairoUI;
   const O = window.KairoOrderRead, H = () => window.KairoHelperLogic, J = () => window.KairoHelperJobs;
-  const PICTURE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i, SHEET = /\.(docx|pdf|txt|md)$/i, SIDE = 2600;
+  const PICTURE = /\.(jpe?g|png|heic|heif|webp|gif|bmp|tiff?)$/i, SHEET = /\.(docx|pdf|txt|md)$/i, SIDE = 2400;
   const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
   const isPicture = (f) => /^image\//.test(f.type) || PICTURE.test(f.name);
 
@@ -35,10 +35,11 @@
     return d;
   }
   let rough = false, seen = false;   // the last file: hard to read, and read off a picture
+  const pictured = (p) => O.mended(O.tidied(O.rowsOf(p.pieces)), p.rough);
   async function rowsIn(file) {
     rough = seen = false;
-    if (isPicture(file)) { const p = await readPicture(await asJpeg(file)); const rows = O.rowsOf(p.pieces, p.angle); return p.rough ? O.mended(rows) : rows; }
-    if (/\.pdf$/i.test(file.name)) return (await window.KairoPdf.pieces(await file.arrayBuffer(), readPicture)).flatMap((p) => O.rowsOf(p.pieces, p.angle));
+    if (isPicture(file)) { const p = await readPicture(await asJpeg(file)); return pictured(p); }
+    if (/\.pdf$/i.test(file.name)) return (await window.KairoPdf.pieces(await file.arrayBuffer(), readPicture)).flatMap((p) => (p.rough === undefined ? O.rowsOf(p.pieces) : pictured(p)));
     if (/\.docx$/i.test(file.name)) { const xml = await window.KairoSermonSlides.zipEntry(await file.arrayBuffer(), 'word/document.xml'); return xml ? O.rowsOfWord(new TextDecoder().decode(xml)) : []; }
     return O.rowsOfText(await file.text());
   }

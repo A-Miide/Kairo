@@ -45,6 +45,7 @@ jobs:
             databases/bibles/model
             databases/bibles/reranker_model
             databases/bibles/sam
+            databases/bibles/reader
             databases/bibles/verse_index.bge-small.kvx
           # Only what changes the data: the Bible text, the builder (which
           # pins the models and the prebuilt index by checksum) and the
@@ -99,6 +100,7 @@ jobs:
             databases/bibles/model
             databases/bibles/reranker_model
             databases/bibles/sam
+            databases/bibles/reader
             databases/bibles/verse_index.bge-small.kvx
           retention-days: 3
 
@@ -190,16 +192,10 @@ jobs:
       - name: It starts and says whether this Mac can write notes
         run: src-tauri/bin/kairo-notes-writer --check
 
-      # The words in a picture, read by the Mac itself (src-tauri/text-reader).
-      - name: Build the text reader, and see it start
-        run: FORCE=1 scripts/build-text-reader.sh && src-tauri/bin/kairo-text-reader --check
-
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: notes-writer
-          path: |
-            src-tauri/bin/kairo-notes-writer
-            src-tauri/bin/kairo-text-reader
+          path: src-tauri/bin/kairo-notes-writer
           retention-days: 3
 
   build:
@@ -267,9 +263,9 @@ jobs:
           name: notes-writer
           path: src-tauri/bin
 
-      - name: Make the notes writer and the text reader executable
+      - name: Make the notes writer executable
         if: matrix.platform == 'macos-latest'
-        run: chmod +x src-tauri/bin/kairo-notes-writer src-tauri/bin/kairo-text-reader
+        run: chmod +x src-tauri/bin/kairo-notes-writer
 
       # The Tauri CLI comes from npm (an exact version: see tauriScript below); the app itself has
       # no Node at runtime.
@@ -365,8 +361,7 @@ jobs:
           codesign --force --timestamp --options runtime --entitlements src-tauri/entitlements.plist --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/ffmpeg
           codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-coreml-speech
           codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-notes-writer
-          codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-text-reader
-          codesign --verify --strict --verbose=2 src-tauri/bin/ffmpeg src-tauri/bin/kairo-coreml-speech src-tauri/bin/kairo-notes-writer src-tauri/bin/kairo-text-reader
+          codesign --verify --strict --verbose=2 src-tauri/bin/ffmpeg src-tauri/bin/kairo-coreml-speech src-tauri/bin/kairo-notes-writer
 
       # Windows is not code-signed: there is no Windows certificate, so SmartScreen warns on first
       # install (the release notes say how to get past it). The updater packages are still signed

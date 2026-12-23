@@ -51,9 +51,9 @@ test('a page without times is read by the names of its parts, and sermon notes a
   assert.ok(!O.isOrder(of('Theme: The God who keeps\nText: Isaiah 43:1-3\nIntroduction\nGod keeps his people.\n1. He knows your name\nExodus 33:17\nConclusion')));
 });
 
-test('a leaning photo: the rows are found, columns stay apart, and a letter O in a time is a nought', () => {
-  const lean = 3 * Math.PI / 180, piece = (text, x, y, w) => { const cx = x + w / 2; return { text, x: cx * Math.cos(lean) - y * Math.sin(lean) - w / 2, y: cx * Math.sin(lean) + y * Math.cos(lean) - 10, w, h: 20 }; };
-  const rows = O.rowsOf([piece('9:OO', 0, 100, 50), piece('Welcome', 200, 100, 90), piece('Pastor John', 1200, 100, 120), piece('l0:15', 0, 140, 50), piece('Sermon', 200, 140, 80), piece('Bishop Ade', 1200, 140, 110)], 3);
+test('a photo: the rows are found though not quite level, columns stay apart, and a letter O in a time is a nought', () => {
+  const piece = (text, x, y, w) => ({ text, x, y: y + x / 200, w, h: 20 });
+  const rows = O.rowsOf([piece('9:OO', 0, 100, 50), piece('Welcome', 200, 100, 90), piece('Pastor John', 1200, 100, 120), piece('l0:15', 0, 140, 50), piece('Sermon', 200, 140, 80), piece('Bishop Ade', 1200, 140, 110)]);
   assert.deepStrictEqual(rows.map((r) => r.map((c) => c.text)), [['9:OO', 'Welcome', 'Pastor John'], ['l0:15', 'Sermon', 'Bishop Ade']]);
   assert.deepStrictEqual(brief(O.read(rows)), [['Welcome', 75, 'Pastor John'], ['Sermon', 0, 'Bishop Ade']]);
 });
@@ -88,10 +88,22 @@ test('a smudged time in a photo is still a time', () => {
 });
 
 test('smudged church words are put right, and names are left alone', () => {
-  const fix = (t) => O.mended(O.rowsOfText(t))[0].map((c) => c.text).join('|');
+  const fix = (t) => O.mended(O.rowsOfText(t).map((r) => r.map((c) => ({ ...c, sure: 0.8 }))), true)[0].map((c) => c.text).join('|');
   assert.equal(fix('Tithes and Offenng\tch.oir'), 'Tithes and Offering|choir');
   assert.equal(fix('Praise 8 Worship: Way Maker. Goodness of God'), 'Praise & Worship: Way Maker, Goodness of God');
   assert.equal(fix('Benedithon\tPastor John Bello'), 'Benediction|Pastor John Bello');
   assert.equal(fix('weLooMe - MC'), 'Welcome - MC');
   assert.equal(fix('Sis. Ada Obi, Bro. Tunde, Rev. Paul Smith, Pastor Hope Ward'), 'Sis. Ada Obi, Bro. Tunde, Rev. Paul Smith, Pastor Hope Ward');
+});
+
+test('what reading a picture leaves behind is tidied', () => {
+  const tidy = (t) => O.tidied(O.rowsOfText(t))[0].map((c) => c.text).join('|');
+  for (const [seen, right] of [['9.00 Opening prayer _ Bro John', '9.00 Opening prayer - Bro John'], ['9.55 Offering " ushers', '9.55 Offering - ushers'], ['Message- Bishop Ade', 'Message - Bishop Ade'], ['Message-Bishop Ade', 'Message - Bishop Ade'], ['9:00-9:10 Welcome-MC', '9:00-9:10 Welcome - MC'], ['Offering" ushers', 'Offering - ushers'],
+    ['FIRSTSERVICE', 'FIRST SERVICE'], ['Openingprayer', 'Opening prayer'], ['PastorAde', 'Pastor Ade'], ['Praise& worship', 'Praise & worship'], ['Praise g worship', 'Praise & worship'], ['8:30 - 8:40 closing', '8:30 - 8:40 Closing'],
+    ['Rev. McDonald', 'Rev. McDonald'], ['Pre-service', 'Pre-service'], ['Psalm 23:1-6', 'Psalm 23:1-6'], ['Q&A', 'Q&A'], ['Sister MacArthur', 'Sister MacArthur']]) assert.equal(tidy(seen), right);
+});
+
+test('on a page that read well, only a doubted word one letter out is mended', () => {
+  const fix = (t, sure) => O.mended([[{ text: t, x: 0, right: 9, sure }]], false)[0][0].text;
+  assert.equal(fix('9.00 Pening prayer', 0.92), '9.00 Opening prayer'); assert.equal(fix('Oradea', 0.99), 'Oradea'); assert.equal(fix('The Priest', 0.9), 'The Priest');
 });

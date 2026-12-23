@@ -117,7 +117,7 @@
   async function file(ui, f, asked = { colour: null }) {
     if (await window.KairoHelperOrder.file(ui, f, asked)) return;
     if (!SERMON_FILE.test(f.name)) {
-      if (window.KairoImport?.importFiles([f])) { ui.say(`${f.name} is open in the import window.`); ui.leave(); } else ui.say(`Kairo can’t read ${f.name}. Word, PDF, PowerPoint and text files work.`);
+      if (window.KairoImport?.importFiles([f])) { ui.say(`${f.name} is open in the import window.`); ui.leave(); } else ui.say(`Kairo can’t read ${f.name}. Pictures, Word, PDF, PowerPoint and text files work.`);
       return;
     }
     const done = ui.working(`Reading ${f.name}…`);

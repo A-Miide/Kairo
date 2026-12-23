@@ -18,6 +18,7 @@ databases/bibles/verse_embeddings.f32
 databases/bibles/verse_embeddings.json
 databases/bibles/model/
 databases/bibles/sam/
+databases/bibles/reader/
 databases/bibles/reranker_model/
 # map.json and kjv.json are required by the Tauri bundle — committed.
 

@@ -215,7 +215,7 @@
       for (let n = 1; n <= Math.min(doc.numPages, 20); n += 1) {
         const t = await pageText(doc, n);
         const items = t.items.filter(i => i.str.trim()).map(i => ({ text: i.str, x: i.x, y: t.height - i.y - i.h, w: i.w, h: i.h }));
-        if (items.length) pages.push({ pieces: items, angle: 0 });
+        if (items.length) pages.push({ pieces: items });
         else if (pages.length < MAX_SCANNED) { const { src } = await picture(lib, t.page); pages.push(await readPicture(blobOf(src))); }
         t.page.cleanup();
       }

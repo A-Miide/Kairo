@@ -80,6 +80,10 @@ checksum (`src-tauri/crates/kairo-eval/src/bin/bundle-data.rs`):
   — the cross-encoder that rereads the shortlist.
 - **MobileSAM** by Chaoning Zhang et al. (Apache 2.0), built on Segment Anything by Meta (Apache 2.0), as the ONNX
   export [`Acly/MobileSAM`](https://huggingface.co/Acly/MobileSAM) (MIT) — object selection in Screens → Photo setup.
+- **PP-OCRv6 small** by the PaddleOCR authors / Baidu (Apache 2.0), as their own ONNX files
+  [`PP-OCRv6_small_det_onnx`](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) and
+  [`PP-OCRv6_small_rec_onnx`](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx), unmodified — the words in a photo or
+  scan of an order of service (`kairo-server/src/text_reader.rs`, whose code is Kairo's own).
 
 Downloaded on demand for services in other languages (not bundled), from Kairo's
 `meaning-pack` release; it replaces the English meaning model for those services:

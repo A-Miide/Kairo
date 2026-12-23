@@ -60,6 +60,7 @@
       "../databases/bibles/model": "databases/bibles/model",
       "../databases/bibles/reranker_model": "databases/bibles/reranker_model",
       "../databases/bibles/sam": "databases/bibles/sam",
+      "../databases/bibles/reader": "databases/bibles/reader",
       "../databases/bibles/packs": "databases/bibles/packs",
       "../databases/bibles/translations": "databases/bibles/translations",
       "../databases/bibles/verse_index.bge-small.kvx": "databases/bibles/verse_index.bge-small.kvx",

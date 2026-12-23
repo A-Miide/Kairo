@@ -6,13 +6,10 @@
   'use strict';
 
   // ── words with places, to rows of cells ──
-  // pieces: [{ text, x, y (down from the top), w, h, sure? }]; angle: how far the page leans, in degrees, clockwise.
-  // A row: [{ text, x, right, sure }], left to right.
-  function rowsOf(pieces, angle = 0) {
-    const a = -(Math.abs(angle) < 45 ? angle : 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  // pieces: [{ text, x, y (down from the top), w, h, sure? }], on a page that is straight.
+  function rowsOf(pieces) {
     const list = pieces.filter((p) => String(p.text || '').trim()).map((p) => {
-      const cx = p.x + p.w / 2, cy = p.y + p.h / 2, x = cx * cos - cy * sin - p.w / 2;
-      return { text: String(p.text).replace(/\s+/g, ' ').trim(), x, right: x + p.w, y: cx * sin + cy * cos, h: p.h || 10, sure: p.sure == null ? 1 : p.sure };
+      return { text: String(p.text).replace(/\s+/g, ' ').trim(), x: p.x, right: p.x + p.w, y: p.y + p.h / 2, h: p.h || 10, sure: p.sure == null ? 1 : p.sure };
     }).sort((p, q) => p.y - q.y);
     const rows = [];
     for (const p of list) {
@@ -298,16 +295,28 @@
   }
   // A smudged word put right where it is nearly one a service sheet has: "Offenng", "Benedithon", "ch.oir". A word that reads well, or a
   // name, is left: it has to be near one word only, and no nearer another.
-  function mendWord(w) {
+  function mendWord(w, slips) {
     const bare = w.replace(/[^\p{L}]/gu, '').toLowerCase();
     if (bare.length < 5 || CHURCH.includes(bare) && !/\p{L}[^\p{L}'’-]\p{L}/u.test(w) && !/\p{Ll}\p{Lu}/u.test(w)) return w;
-    const most = bare.length > 8 ? 3 : bare.length > 5 ? 2 : 1;
+    const most = Math.min(slips, bare.length > 8 ? 3 : bare.length > 5 ? 2 : 1);
     const near = CHURCH.map((c) => [c, apart(bare, c, most)]).filter(([c, d]) => d <= most && (d < 2 || c[0] === bare[0])).sort((p, q) => p[1] - q[1]);
     if (!near.length || (near[1] && near[1][1] === near[0][1])) return w;
     const good = near[0][0];
     return w.replace(/[\p{L}][\s\S]*[\p{L}]/u, /^[^\p{L}]*\p{Lu}|\p{Ll}\p{Lu}/u.test(w) ? good[0].toUpperCase() + good.slice(1) : good);
   }
-  const mended = (rows) => rows.map((r) => r.map((c) => ({ ...c, text: c.text.replace(/(\p{L}) 8 (?=\p{L})/gu, '$1 & ').replace(/(:.*\p{Ll})\. (?=\p{Lu})/gu, '$1, ').split(' ').map(mendWord).join(' ') })));
+  // Only what the reader doubted, and on a page that read well only a word one letter out.
+  const mended = (rows, rough) => rows.map((r) => r.map((c) => (c.sure > (rough ? 0.93 : 0.97) ? c : { ...c, text: c.text.replace(/(\p{L}) 8 (?=\p{L})/gu, '$1 & ').replace(/(:.*\p{Ll})\. (?=\p{Lu})/gu, '$1, ').split(' ').map((w) => mendWord(w, rough ? 3 : 1)).join(' ') })));
+
+  // What reading a picture leaves behind, even a clear one: a pen's dash seen as "_" or a quote mark, no space round it, and
+  // words run together ("Openingprayer", "PastorAde").
+  const JOINED = new RegExp(`^(${CHURCH.join('|')})(${CHURCH.join('|')})$`, 'i');
+  const parted = (w) => { const two = JOINED.exec(w); return two ? `${two[1]} ${two[2]}` : w.replace(/(\p{Ll}{2})(?<!Mac)(?=\p{Lu}\p{Ll})/gu, '$1 '); };
+  const tidied = (rows) => rows.map((r) => r.map((c, i) => {
+    let t = c.text.replace(/\s*(?:\s[_"“”~•]|_)\s*(?=\p{L})/gu, ' - ').replace(/(\p{L})\s?- (?=\p{L})/gu, '$1 - ').replace(/(\p{L})\s?&\s?(?=\p{L}{2})/gu, '$1 & ').replace(/\b(praise|tithes?|prayers?|hymns?) [g8§] (?=\p{L})/giu, '$1 & ');
+    if ((t.match(/["“”]/g) || []).length === 1) t = t.replace(/(\p{L})["“”]\s+(?=\p{L})/u, '$1 - ');
+    t = t.split(' ').map(parted).join(' ').replace(/\b([A-Z][a-z]{3,})-(?=(?:MC|Choir|Ushers|Pastor|Pst|Rev|Bishop|Apostle|Evangelist|Prophet|Deacon(?:ess)?|Elder|Minister|Dr|Bro(?:ther)?|Sis(?:ter)?|All)\b)/, '$1 - ');
+    return { ...c, text: i === 0 || /^\p{Lu}/u.test(t) ? t.replace(/^((?:\d[\d:.\s–-]*(?:[ap]\.?m\.?)?\s+)?)(\p{Ll})/iu, (_, n, l) => n + l.toUpperCase()) : t };
+  }));
 
   // Every order of service on the sheet, in turn; a bit of the page with no parts of its own is left out.
   function readAll(rows) {
@@ -356,7 +365,7 @@
   }
 
   const churchy = (t) => String(t).toLowerCase().split(/[^\p{L}]+/u).some((w) => w.length > 3 && !/^(?:first|second|order|activity|faith)$/.test(w) && CHURCH.includes(w));
-  const api = { churchy, versesIn, rowsOf, rowsOfText, rowsOfWord, mended, read, readAll, isOrder, coloursFor };
+  const api = { churchy, versesIn, rowsOf, rowsOfText, rowsOfWord, mended, tidied, read, readAll, isOrder, coloursFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoOrderRead = api;
 })(typeof window !== 'undefined' ? window : globalThis);
