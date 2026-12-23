@@ -91,12 +91,13 @@ On an 8 GB M1 with other work running, 22 Dec 2026, on drawn figures (Vision tak
 - One picture (1280×720, three people): 41 ms typical, 84 ms at most. The first takes about half a second.
 - Processor: about 1.6 seconds for 64 pictures, so about a quarter of one core at ten a second. Memory: 44 MB.
 - In the whole app, with a pretend camera that turns and zooms and a drawn person: 9 pictures a second. The camera kept a
-  walking person within 2.5 degrees of the middle, and zoomed in as they went away. Zooming out by itself was seen only in
-  the replayed runs: drawn figures lose their landmarks close up, and then the zoom is left alone.
+  walking person within 2.5 degrees of the middle, and zoomed in as they went away.
 
 ## Not tried
 
 - **A real camera of any make.** Speeds, zoom and delay are the original's numbers for real ones.
+- **Zooming out by itself**, as someone comes nearer. The replayed runs only zoom in, and drawn figures lose their landmarks
+  close up, when the zoom is left alone. Add a run of it before relying on it.
 - Real people, stage light, crowds, and two people crossing in front of a real camera.
 - Beside a live service: with the speech engine running, both may want the Neural Engine.
 - The Kairo app covered or minimised. In a hidden browser tab the pictures keep coming (`camera_follow_timer.js`), but the
