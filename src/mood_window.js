@@ -159,7 +159,7 @@
     const col = el('div', 'mw-list');
     col.dataset.scroll = 'list';
     const head = el('div', 'ls-head');
-    head.append(el('div', 'ls-title', 'Moods'), button('New mood', 'modal-btn secondary', makeMood, 'A mood to put up whenever you like, or to give to a part'));
+    head.append(el('div', 'ls-title', 'Moods'), button('New mood', 'modal-btn secondary set-btn', makeMood, 'A mood to put up whenever you like, or to give to a part'));
     const rows = el('div', 'ls-looks');
     const list = parts();
     const times = w.ctx.partTimes();
@@ -523,15 +523,16 @@
     .mw-top { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
     .mw-title { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
     .mw-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr) 340px; }
-    .mw-list { border-right: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-    .mw-sub { margin-top: var(--space-4); }
-    .mw-row { align-items: center; gap: 10px; }
+    .mw-list { border-right: 1px solid var(--border); padding: var(--space-4); overflow-y: auto; display: flex; flex-direction: column; }
+    .mw-list > .ls-head { margin-bottom: var(--space-4); }
+    .mw-list .ls-looks { gap: var(--space-2); }
+    .mw-sub { margin-top: var(--space-8); }
+    .mw-row { align-items: center; gap: var(--space-3); padding-block: 10px; }
     .mw-row.active .ls-look-name { font-weight: 700; }
     .mw-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .mw-row-text .ss-dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .mw-swatch { width: 34px; height: 22px; flex: none; }
     .mw-list .mw-swatch.me-none { border: 1px dashed var(--border-md); background: none; }
-    .mw-list .ls-title { margin-bottom: var(--space-2); }
     .mw-controls { min-width: 0; padding: 14px var(--space-4); overflow-y: auto; border-left: 1px solid var(--border); }
     .mw-pick { display: flex; flex-direction: column; gap: 4px; }
     .mw-pick-label { font-size: var(--fs-xs); }
@@ -541,8 +542,7 @@
     .mw-line { display: flex; align-items: center; gap: var(--space-2); }
     .mw-line > .mw-row { flex: 1; min-width: 0; }
     .mw-line > .output-toggle { flex: none; margin-left: auto; }
-    .mw-list .mw-line > .ls-title { margin-bottom: 0; }
-    .mw-service-note { margin: 2px 0 var(--space-2); font-size: var(--fs-xs); }
+    .mw-list .mw-service-note { margin: var(--space-2) 0 var(--space-4); line-height: 1.5; font-size: var(--fs-xs); }
     .mw-part { margin: 0; font-size: var(--fs-lg); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mw-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
     .mw-time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
