@@ -1432,18 +1432,6 @@
         } catch { return null; }
     }
 
-    // A theme change reaches this window twice: the storage event and the look-update broadcast
-    // (belt and suspenders). The second, identical delivery within a moment is not repainted.
-    let lastLookSig = '', lastLookAt = 0;
-    function lookIsRepeat(look) {
-        let sig = '';
-        try { sig = JSON.stringify(look); } catch { return false; }
-        const now = Date.now();
-        const repeat = sig === lastLookSig && now - lastLookAt < 500;
-        lastLookSig = sig; lastLookAt = now;
-        return repeat;
-    }
-
     // Pick this output's theme out of a broadcast payload.
     function pickLook(payload) {
         if (payload && payload.themes && payload.themes[OUTPUT_KEY]) return payload.themes[OUTPUT_KEY];
@@ -2118,14 +2106,25 @@
     // (a playlist item's own theme) are temporary and revert to this.
     let assignedLook = null;
 
-    // This output's theme was sent again or changed: a slide or verse showing in a design of its own keeps it.
-    function newTheme(animate) {
+    // This output's theme as the app last sent it. A change reaches this window twice (the storage event and the look-update
+    // broadcast), and saving any theme sends every output its own again: one that is already up is not drawn again.
+    function assignLook(look) {
+        if (KairoLookLayer.same(look, assignedLook)) return;
+        assignedLook = look;
+        newTheme();
+    }
+    // This output's theme changed: a slide or verse showing in a design of its own keeps it. Restyled in place, no
+    // transition: the words on screen are the same, and a fade on every theme edit made the live screen flicker while
+    // the theme was being changed mid-service (church PC, 25 Nov 2026).
+    function newTheme() {
         eachLayer(() => {
             const own = lastContentLook && !(frameLook && frameDictates) && slideLayer.childElementCount && (currentVerseText || currentVerseRef || slideLayer.textContent.trim());
-            if (!own) applyLook(frameBaseLook(), animate); else if (activeLook !== lastContentLook) applyLook(lastContentLook, false);
+            if (!own) applyLook(frameBaseLook(), false); else if (activeLook !== lastContentLook) applyLook(lastContentLook, false);
         });
     }
     function applyContentLook(look) {
+        // The next slide of a deck in the design already up: only its words change.
+        if (look && KairoLookLayer.same(look, lastContentLook)) look = lastContentLook;
         lastContentLook = look || null;
         // A layout that styles the text itself dictates it; otherwise the slide or verse keeps its own theme.
         const base = frameBaseLook();
@@ -2940,13 +2939,13 @@
         if (e.key === 'kairo-output-themes' && e.newValue) {
             drawStep('storage-theme', () => {
                 const map = JSON.parse(e.newValue);
-                if (map && map[OUTPUT_KEY]) { assignedLook = map[OUTPUT_KEY]; if (!lookIsRepeat(assignedLook)) newTheme(true); }
+                if (map && map[OUTPUT_KEY]) assignLook(map[OUTPUT_KEY]);
             });
         }
         if (e.key === 'kairo-active-look' && e.newValue) {
             drawStep('storage-look', () => {
-                assignedLook = JSON.parse(e.newValue);
-                if (!lookIsRepeat(assignedLook)) newTheme(true);
+                // The first screen's theme, for a window with none of its own (loadActiveLook).
+                if (!(readJson('kairo-output-themes', null) || {})[OUTPUT_KEY]) assignLook(JSON.parse(e.newValue));
             });
         }
         if (e.key === 'kairo-output-layers' && e.newValue) {
@@ -3141,7 +3140,8 @@
                     // Only scripture has a version; a song or slide leaves the layer empty.
                     currentVersion = isBible ? String(verse.translation || '') : '';
                     drawStep('layout', layoutContentBox);
-                    if (!verse.image) currentImageSlide = null;
+                    // Words after a picture slide: the layer still holds the picture, so all of it is drawn.
+                    if (!verse.image && currentImageSlide) { currentImageSlide = null; lastContentLook = null; }
                     currentIsSong = verse.songSlide === true;
                     // Keyed over a camera with a theme of its own (a lower third): every slide's and verse's words go in that
                     // theme, not in the slide's own design, whose pictures would fill the frame. A slide that is only a picture
@@ -3319,9 +3319,7 @@
         if (msg.type === 'look-update') {
             if (msg.modes && typeof msg.modes === 'object') drawStep('mode', () => applyOutputMode(msg.modes[OUTPUT_KEY]));
             const mine = pickLook(msg);
-            // Restyled in place, no transition: the words on screen are the same, and a fade on every theme edit made
-            // the live screen flicker while the theme was being changed mid-service (church PC, 25 Nov 2026).
-            if (mine) { assignedLook = mine; if (!lookIsRepeat(mine)) drawStep('look', () => newTheme(false)); }
+            if (mine) drawStep('look', () => assignLook(mine));
             const myLayers = pickLayers(msg);
             if (myLayers) drawStep('layers', () => applyOutputLayers(myLayers));
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));

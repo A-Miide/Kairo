@@ -146,3 +146,15 @@ test('a motion graphic and a zone', () => {
   assert.equal(zoneShadowCss({ frameWidth: 4, shadow: 10 }, 0.5), '0 0 0 2px #ffffff,0 1.5px 5px rgba(0,0,0,0.6)');
   assert.equal(zoneShadowCss({}), '');
 });
+
+test('two looks with the same content are the same, whatever order their keys came in', () => {
+  const { same } = require('./look_layer.js');
+  const a = { id: 'a', layers: [{ id: 'v', pos: { x: 1, y: 2 } }], canvasSize: null };
+  assert.ok(same(a, { canvasSize: null, layers: [{ pos: { y: 2, x: 1 }, id: 'v' }], id: 'a' }));
+  assert.ok(same(null, null));
+  assert.ok(!same(a, null));
+  assert.ok(!same(a, { ...a, layers: [{ id: 'v', pos: { x: 1, y: 3 } }] }));
+  assert.ok(!same(a, { ...a, layers: [] }));
+  assert.ok(!same(a, { ...a, name: 'more' }));
+  assert.ok(!same([], {}));
+});

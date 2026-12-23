@@ -199,7 +199,16 @@
     }
   }
 
-  const api = { describe, placeOf, slideLayers, hasVerse, boxCss, zoneShadowCss };
+  // Two looks (or styles, or any plain values) with the same content. What the server passes on comes back with its keys in
+  // another order, so their text can't be compared.
+  function same(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(k => k in b && same(a[k], b[k]));
+  }
+
+  const api = { same, describe, placeOf, slideLayers, hasVerse, boxCss, zoneShadowCss };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoLookLayer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

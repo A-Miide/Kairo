@@ -26,3 +26,37 @@ test('a redraw that cuts a fade short leaves the words in view', () => {
   assert.equal(layer.style.opacity, '1');
   assert.equal(box.drawn, 1);
 });
+
+const KairoLookLayer = require('./look_layer.js');
+const T1 = () => ({ id: 't1', layers: [{ id: 'v', type: 'text' }] }), T1_REORDERED = () => ({ layers: [{ type: 'text', id: 'v' }], id: 't1' }), T2 = () => ({ id: 't2', layers: [] });
+
+test('this output\'s theme sent again is not drawn again, whichever way it came', () => {
+  const box = { KairoLookLayer, assignedLook: T1(), drawn: 0, newTheme: () => { box.drawn++; } };
+  vm.createContext(box);
+  vm.runInContext(fn('assignLook'), box);
+  const up = box.assignedLook;
+  box.assignLook(T1());
+  box.assignLook(T1_REORDERED());   // the server's copy
+  assert.equal(box.drawn, 0);
+  assert.equal(box.assignedLook, up);   // the slides already drawn in it still match it
+  box.assignLook(T2());
+  assert.equal(box.drawn, 1);
+});
+
+test('another screen\'s theme never shows on a screen with a theme of its own', () => {
+  assert.match(page, /if \(!\(readJson\('kairo-output-themes', null\) \|\| \{\}\)\[OUTPUT_KEY\]\) assignLook\(JSON\.parse\(e\.newValue\)\);/);
+});
+
+test('the next slide of a deck in its own design changes only its words', () => {
+  const box = { KairoLookLayer, lastContentLook: null, activeLook: null, assigned: T2(), frameDictates: false, drawn: 0, frameBaseLook: () => box.assigned,
+    applyLook: (look) => { box.activeLook = look; box.drawn++; } };
+  vm.createContext(box);
+  vm.runInContext(fn('applyContentLook'), box);
+  box.applyContentLook(T1());
+  box.applyContentLook(T1());
+  box.applyContentLook(T1_REORDERED());
+  assert.equal(box.drawn, 1);
+  box.applyContentLook(null);           // a slide with no design of its own: the output's theme
+  box.applyContentLook(T1());
+  assert.equal(box.drawn, 3);
+});
