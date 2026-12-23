@@ -1846,8 +1846,8 @@
         document.body.classList.toggle('has-panels', !!panelPlan);
         document.body.classList.toggle('no-words', !!panelPlan && !frac(panelPlan.words));
         const st = document.getElementById('stage');
-        const w = panelPlan && frac(panelPlan.words) ? panelPlan.words : null;
-        Object.assign(st.style, w ? { position: 'fixed', left: `${w.x * 100}vw`, top: `${w.y * 100}vh`, width: `${w.w * 100}vw`, height: `${w.h * 100}vh` } : { position: '', left: '', top: '', width: '', height: '' });
+        const w = panelPlan && frac(panelPlan.words) ? panelPlan.words : null;   // %, not vw: #kroot
+        Object.assign(st.style, w ? { position: 'fixed', left: `${w.x * 100}%`, top: `${w.y * 100}%`, width: `${w.w * 100}%`, height: `${w.h * 100}%` } : { position: '', left: '', top: '', width: '', height: '' });
         window.dispatchEvent(new Event('resize'));   // the words fit their new box
         const cv = document.getElementById('panel-layer');
         cv.hidden = !panelPlan;
