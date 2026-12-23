@@ -110,3 +110,64 @@ fn a_verse_named_after_the_return_takes_over() {
     assert_eq!(s.last().map(String::as_str), Some("Romans 10:13"), "{s:?}");
     assert_eq!(s.len(), sends(CALLED_THEN_READ_ON).len() + 1, "10:10 not sent on the way: {s:?}");
 }
+
+/// John 3:16 called and read, a stretch of preaching, then Romans 8:1.
+const TWO_PASSAGES: &str = "
+    John three verse sixteen
+    for God so loved the world that he gave his only begotten son
+    and that is the heart of everything I came to tell you this morning
+    let us open to Romans chapter eight verse one
+    there is therefore now no condemnation to them which are in Christ Jesus
+";
+
+#[test]
+fn back_to_the_text_or_a_book_with_no_chapter_said() {
+    for cue in ["now back to our text", "let's go back to our first scripture", "let us go back to John", "~ now back to our\nnow back to our text"] {
+        let s = sends(&format!("{TWO_PASSAGES}\n{cue}\nthis is what I want you to see"));
+        assert_eq!(s, ["John 3:16", "Romans 8:1", "John 3:16"], "{cue}");
+    }
+}
+
+#[test]
+fn a_return_still_being_said_waits_for_its_end() {
+    let s = sends(&format!("{TWO_PASSAGES}\n~ let's go back to the scripture\n~ let's go back to the scripture in Isaiah fifty three\nlet's go back to the scripture in Isaiah fifty three verse five"));
+    assert_eq!(s, ["John 3:16", "Romans 8:1", "Isaiah 53:5"]);
+}
+
+#[test]
+fn going_back_told_as_a_story_moves_nothing() {
+    for talk in ["I went back to John and told him", "we are going back to Mark, he drove the bus", "we go back to our old ways", "and then we went back to the text", "let us go back to Mark"] {
+        let s = sends(&format!("{TWO_PASSAGES}\n{talk}\nthis is what I want you to see"));
+        assert_eq!(s, ["John 3:16", "Romans 8:1"], "{talk}");
+    }
+}
+
+#[test]
+fn a_reference_said_not_to_be_read_stays_down() {
+    assert_eq!(sends("I am not reading Romans five eight today"), Vec::<String>::new());
+    assert_eq!(sends("I'm not going to Romans five eight, I'm going to Romans six four"), ["Romans 6:4"]);
+    assert_eq!(sends("have you not read Matthew nineteen verse four"), ["Matthew 19:4"]);
+    assert_eq!(sends("we're not going to Romans today, turn with me to Romans eight verse twenty eight"), ["Romans 8:28"]);
+    assert_eq!(sends("I'm not reading John three sixteen, I'm reading First John four eight"), ["1 John 4:8"]);
+    assert_eq!(sends("I can't read Psalm twenty three verse one without weeping"), ["Psalms 23:1"]);
+}
+
+#[test]
+fn verses_counted_from_the_one_up() {
+    let from = |said: &str| sends(&format!("Romans chapter eight verse five\n{said}")).last().cloned().unwrap();
+    assert_eq!(from("skip down two verses"), "Romans 8:7");
+    assert_eq!(from("go back three verses"), "Romans 8:2");
+    assert_eq!(from("go back two years"), "Romans 8:5");
+    assert_eq!(from("let's move on second verse"), "Romans 8:5");
+    assert_eq!(from("now go to the last verse of that chapter"), "Romans 8:39");
+    assert_eq!(from("let us read the first three verses of that chapter"), "Romans 8:1");
+    assert_eq!(from("the story goes first seven verses which you saw read"), "Romans 8:5");
+}
+
+#[test]
+fn a_passage_read_through_can_be_read_again() {
+    let read = "if ye then be risen with Christ seek those things which are above where Christ sitteth on the right hand of God
+        set your affection on things above not on things on the earth";
+    let s = sends(&format!("Colossians chapter three and I want us to read these first two verses\n{read}\nand you know John three sixteen\nfor God so loved the world that he gave his only begotten son\n{read}"));
+    assert_eq!(s, ["Colossians 3:1", "Colossians 3:2", "John 3:16", "Colossians 3:1", "Colossians 3:2"], "{s:?}");
+}

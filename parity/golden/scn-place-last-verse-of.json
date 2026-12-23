@@ -1,0 +1,31 @@
+{
+ "source": "scn-place-last-verse-of",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "let us read the last verse of Matthew chapter twenty eight",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "let us read the",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "let us read the last verse of Matthew",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "let us read the last verse of Matthew chapter twenty eight",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

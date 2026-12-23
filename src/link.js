@@ -199,7 +199,7 @@
 
   function peerHeader(peer) {
     const unlink = confirmButton('Unlink', 'secondary', 'Click again to unlink', async () => { await call('DELETE', `/peers/${peer.id}`); refresh(true); });
-    const status = el('span', 'set-row-sub link-status', peer.connected ? 'Connected' : 'Not connected');
+    const status = el('span', 'set-row-sub link-status', peer.connected ? 'Connected' : peer.clockOff ? 'Clocks differ. Set both PCs to the right time.' : 'Not connected');
     status.prepend(dot(peer.connected));
     const r = row(peer.name, ROLE[peer.role], status, unlink);
     r.classList.add('link-peer-head');

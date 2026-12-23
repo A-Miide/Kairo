@@ -109,5 +109,6 @@ pub fn answer(m: &MeaningService, r: &Request) -> Answer {
         },
         Request::Scoped { id, text, verses, limit } => Answer::Scoped { id: *id, hits: m.scoped(text, verses, *limit).unwrap_or_default() },
         Request::Compare { id, texts, verses } => Answer::Compare { id: *id, scores: m.compare(texts, verses).unwrap_or_default() },
+        Request::Slides { id, said, lines } => Answer::Slides { id: *id, near: m.likeness(said, lines).unwrap_or_default() },
     }
 }

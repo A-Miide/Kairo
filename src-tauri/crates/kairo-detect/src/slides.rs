@@ -81,6 +81,8 @@ pub struct FinderConfig {
     pub sustain_ms: u64,
     pub miss_grace_ms: u64,
     pub repeat_ms: u64,
+    /// The same for a slide whose file goes up by itself: the page may have had reason not to put it up the first time.
+    pub repeat_armed_ms: u64,
     /// A run of a slide's words said in order also finds it (ENTRY_RUN_WORDS); off, only the share of its key words does
     /// (the page's original rule, which tests/slides_vs_node.rs holds the port to).
     pub read_runs: bool,
@@ -88,7 +90,7 @@ pub struct FinderConfig {
 
 impl Default for FinderConfig {
     fn default() -> Self {
-        FinderConfig { tail_words: 40, min_keys: 5, min_title_keys: 2, min_hits: 5, conf_match: 0.6, lead_margin: 1.5, sustain_ms: 1500, miss_grace_ms: 800, repeat_ms: 120_000, read_runs: true }
+        FinderConfig { tail_words: 40, min_keys: 5, min_title_keys: 2, min_hits: 5, conf_match: 0.6, lead_margin: 1.5, sustain_ms: 1500, miss_grace_ms: 800, repeat_ms: 120_000, repeat_armed_ms: 10_000, read_runs: true }
     }
 }
 
@@ -167,13 +169,26 @@ impl SlideFinder {
         self.slides.clear();
         self.by_key.clear();
         let mut seen = HashSet::new();
-        for s in slides {
-            let keys = slide_keys(&s.text);
+        // Each file's slides, as a speaker would say them (slide_words.rs).
+        let mut said_of: HashMap<usize, String> = HashMap::new();
+        if self.cfg.read_runs {
+            let mut files: HashMap<&str, Vec<usize>> = HashMap::new();
+            for (i, s) in slides.iter().enumerate().filter(|(_, s)| !s.song) {
+                files.entry(s.item.as_str()).or_default().push(i);
+            }
+            for at in files.into_values() {
+                let texts: Vec<&str> = at.iter().map(|i| slides[*i].text.as_str()).collect();
+                said_of.extend(at.iter().copied().zip(crate::slide_words::as_spoken(&texts)));
+            }
+        }
+        for (i, s) in slides.iter().enumerate() {
+            let text = said_of.get(&i).unwrap_or(&s.text);
+            let keys = slide_keys(text);
             // A short slide (a sermon point) is kept too: it is found only when said whole (`ingest`).
             if keys.len() < if s.song { self.cfg.min_title_keys } else if self.cfg.read_runs { SHORT_SLIDE_KEYS } else { self.cfg.min_keys } {
                 continue;
             }
-            let words = run_words(&s.text);
+            let words = run_words(text);
             let mut sig = keys.clone();
             sig.sort();
             if !seen.insert(sig.join(" ")) {
@@ -305,7 +320,7 @@ impl SlideFinder {
         }
         let fresh: Vec<(usize, f64)> = group
             .into_iter()
-            .filter(|g| !self.offered_at.get(&self.slides[g.0].key).is_some_and(|last| now.saturating_sub(*last) < self.cfg.repeat_ms))
+            .filter(|g| !self.offered_at.get(&self.slides[g.0].key).is_some_and(|last| now.saturating_sub(*last) < if self.slides[g.0].auto && !self.slides[g.0].song { self.cfg.repeat_armed_ms } else { self.cfg.repeat_ms }))
             .collect();
         if fresh.is_empty() {
             return Vec::new();
@@ -444,7 +459,14 @@ pub struct Slides {
     exclude: Vec<String>,
     finder: SlideFinder,
     decks: DeckLookup,
+    /// The end of the last finished sentence, and when: a slide's words are often split between two.
+    before: String,
+    before_at: u64,
 }
+
+/// How much of the last sentence is heard with the next one, and for how long after it.
+const BEFORE_WORDS: usize = 12;
+const BEFORE_MS: u64 = 6_000;
 
 impl Slides {
     pub fn set(&mut self, slides: Vec<SlideEntry>, decks: Vec<DeckEntry>, exclude: Vec<String>) {
@@ -461,6 +483,7 @@ impl Slides {
     pub fn reset(&mut self) {
         self.finder.reset();
         self.decks.reset();
+        self.before.clear();
     }
     /// The same slides and switch with nothing heard yet (a new service, or an engine started again).
     pub fn fresh(&self) -> Slides {
@@ -469,12 +492,18 @@ impl Slides {
         s.set(self.entries.clone(), self.deck_entries.clone(), self.exclude.clone());
         s
     }
-    pub fn hear(&mut self, text: &str, now: u64) -> Option<SlideHeard> {
+    pub fn hear(&mut self, text: &str, is_final: bool, now: u64) -> Option<SlideHeard> {
         if !self.on {
             return None;
         }
-        let deck = self.decks.ingest(text, now);
-        let slides = self.finder.ingest(text, now);
+        let said = if now.saturating_sub(self.before_at) < BEFORE_MS { format!("{} {text}", self.before) } else { text.to_string() };
+        if is_final && !text.trim().is_empty() {
+            let words: Vec<&str> = said.split_whitespace().collect();
+            self.before = words[words.len().saturating_sub(BEFORE_WORDS)..].join(" ");
+            self.before_at = now;
+        }
+        let deck = self.decks.ingest(&said, now);
+        let slides = self.finder.ingest(&said, now);
         (deck.is_some() || !slides.is_empty()).then_some(SlideHeard { deck, slides })
     }
 }

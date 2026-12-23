@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-place-ordinal-psalm-119",
+ "title": "Scenario: place-ordinal-psalm-119",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the eleventh verse of the one hundred and nineteenth Psalm"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Psalms",
+   "chapter": 119,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 11
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

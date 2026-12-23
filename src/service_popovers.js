@@ -269,7 +269,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       ...(window.KairoLighting?.available() ? [{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, null) }] : []),
       ...(window.KairoMidiOut?.available() ? [{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, null) }] : []),
       ...(canExportPptx(item) ? [{ label: 'Export…', onClick: () => openExportDialog(item) }] : []),
-      // Auto-advance (src/lyrics_follow.js for songs, src/slide_follow.js for decks)
+      // Auto-advance (src/lyrics_follow.js for songs, the detection engine for decks)
       // — opt-in per item, unlike a song (which always auto-follows once
       // Start Listening is on): a 'slides' deck is just as often
       // announcements or a photo set that should never react to ambient

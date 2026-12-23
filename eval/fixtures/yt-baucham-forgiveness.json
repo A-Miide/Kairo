@@ -3404,5 +3404,63 @@
    "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check"
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Ephesians",
+   "chapter": 4,
+   "verse": 26,
+   "startMs": 1566000,
+   "words": "be angry and do not sin"
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 4,
+   "verse": 29,
+   "startMs": 1578000,
+   "words": "let no corrupting talk come out of your mouths"
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 4,
+   "verse": 29,
+   "startMs": 1680000,
+   "words": "only such as is good for building up"
+  },
+  {
+   "book": "Colossians",
+   "chapter": 3,
+   "verse": 13,
+   "startMs": 1902000,
+   "words": "bearing with one another"
+  },
+  {
+   "book": "Colossians",
+   "chapter": 3,
+   "verse": 14,
+   "startMs": 1908000,
+   "words": "above all these put on love"
+  },
+  {
+   "book": "Colossians",
+   "chapter": 3,
+   "verse": 15,
+   "startMs": 1914000,
+   "words": "let the peace of Christ rule in your hearts"
+  },
+  {
+   "book": "Luke",
+   "chapter": 17,
+   "verse": 4,
+   "startMs": 3378000,
+   "words": "sins against you seven times in a day"
+  },
+  {
+   "book": "Luke",
+   "chapter": 17,
+   "verse": 3,
+   "startMs": 3516000,
+   "words": "If your brother sins rebuke him"
+  }
+ ]
 }

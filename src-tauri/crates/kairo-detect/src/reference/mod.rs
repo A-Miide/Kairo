@@ -10,6 +10,7 @@ pub mod normalize;
 pub mod numbers;
 pub mod parse;
 pub mod partial;
+pub(crate) mod positions;
 pub mod translation_command;
 
 pub use books::{AmbiguityRule, Books};

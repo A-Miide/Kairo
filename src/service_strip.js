@@ -39,8 +39,7 @@
 
   async function loadSetting() {
     try {
-      const r = await fetch(`${SERVER}/api/settings`);
-      const s = await r.json();
+      const s = await fetch(`${SERVER}/api/settings`).then(kairoReply);   // refused: the times and Auto-Start stay as they were
       serviceStart = typeof s.serviceStart === 'string' ? s.serviceStart : '';
       runByClock = s.serviceRunByClock === true;
       presets = Array.isArray(s.servicePresets) ? s.servicePresets : [];
@@ -84,9 +83,23 @@
   // The colour of a part's mood (set in the order of service editor or Room → Screens → Moods), if it has one.
   const moodColor = (seg) => window.KairoShow?.moodColor?.(seg) || null;
 
+  // Set on a PC linked to a director: what the director has live. The card then shows that instead of this PC's own service.
+  let linked = null;
+  function renderLinked(el) {
+    const c = window.KairoServiceCard.linkedState(linked);
+    el.hidden = false;
+    el.className = 'svp-card linked';
+    const html = `<div class="svp-head"><span class="ls-section-label">${escapeHtml(c.head)}</span></div>
+      <div class="svp-row1"><span class="svp-name${c.dim ? ' dim' : ''}">${escapeHtml(c.name)}</span></div>
+      <div class="svp-row2"><span class="svp-next">${escapeHtml(c.next)}</span></div>`;
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    renderHint(false);
+  }
+
   function render() {
     const el = $('svp-strip');
     if (!el || !window.KairoServiceCard) return;
+    if (linked) { renderLinked(el); return; }
     const c = window.KairoServiceCard.cardState(segments, serviceStart, Date.now(), { liveRemainingSec: liveRemaining(), moodColor, clock });
     el.hidden = false;
     el.className = `svp-card ${c.kind}${c.over ? ' over' : ''}`;
@@ -525,6 +538,8 @@
       lastTick = { triggerId: msg.triggerId, remainingMs: p.remainingMs, at: Date.now(), off: p.offScreen === true };
       render();
     },
+    // The link to the director, or what it has live, changed (app.js 'link-live'; null: not a linked PC).
+    linkedLive(view) { linked = view || null; render(); },
     openEditor,
     run: act,
     automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),
@@ -556,6 +571,7 @@
 
   async function boot() {
     await loadSetting();
+    fetch(`${SERVER}/api/link/status`).then(kairoReply).then((s) => window.KairoServiceStrip.linkedLive(s.directorLive)).catch(kairoLogFailure('link-status-load'));
     await svc()?.loadSegments();
     // Keeps overtime and the projected end moving between server ticks, and picks up changes made elsewhere.
     timer = setInterval(() => { clockTick(); if (segments.some((s) => s.status === 'live')) render(); }, 1000);

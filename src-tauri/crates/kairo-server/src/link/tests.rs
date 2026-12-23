@@ -98,6 +98,12 @@ async fn the_guard_refuses_public_addresses_unsigned_requests_and_wrong_secrets(
     assert_eq!(status_of(&d, signed("/link/ws", "192.168.1.9:5000", &[1u8; 32], W, epoch_ms(), &n)).await, StatusCode::UNAUTHORIZED);
     assert_eq!(status_of(&d, signed("/link/ws", "192.168.1.9:5000", &secret, "cccccccccccccccccccccccccccccccc", epoch_ms(), &n)).await, StatusCode::UNAUTHORIZED);
     assert_eq!(status_of(&d, signed("/link/ws", "192.168.1.9:5000", &secret, W, epoch_ms() - 10 * 60 * 1000, &n)).await, StatusCode::UNAUTHORIZED);
+    // Only the PC with the right secret is told that its clock is what is wrong, and the director notes it once.
+    let why = |r: Request<Body>| async { net::peer_router(d.clone()).oneshot(r).await.unwrap().headers().get(guard::H_WHY).is_some() };
+    let stale = epoch_ms() - 10 * 60 * 1000;
+    assert!(why(signed("/link/ws", "192.168.1.9:5000", &secret, W, stale, &n)).await);
+    assert!(!why(signed("/link/ws", "192.168.1.9:5000", &[1u8; 32], W, stale, &n)).await, "a wrong secret learns nothing");
+    assert_eq!(lock(&d.link.inner.log).iter().filter(|e| e.text.contains("clocks differ")).count(), 1);
     // A right signature gets past the guard (the route then wants a WebSocket upgrade, not 401/403/404).
     let ok = status_of(&d, signed("/link/ws", "192.168.1.9:5000", &secret, W, epoch_ms(), &n)).await;
     assert!(![StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&ok), "{ok}");
@@ -492,11 +498,15 @@ async fn a_director_and_a_worker_pair_prepare_survive_a_dropped_link_and_resync(
     }
     assert_eq!(lock(&w.link.inner.live)["segment"], "Worship (director)");
     assert!(lock(&w.hub.live).screen_now.is_none(), "nothing goes up on the worker");
+    let card = w.link.director_live();
+    assert_eq!((&card["connected"], &card["live"]["segment"]), (&json!(true), &json!("Worship (director)")), "its order of service card is given it");
+    assert!(d.link.director_live().is_null(), "only a worker has one");
     d.segments.stop(&id, true);
 
     // The link drops. Both carry on alone.
     d.link.drop_conn(&w_id);
     wait("both to notice", || !d.link.connected(&w_id) && !w.link.connected(&dir_id)).await;
+    assert_eq!(w.link.director_live()["connected"], false, "an old state is not shown as live");
     d.segments.update(&id, &json!({ "name": "Director alone" })).unwrap();
     let second = w.segments.add("Offering", &json!({}));
     let second_id = second["id"].as_str().unwrap().to_string();

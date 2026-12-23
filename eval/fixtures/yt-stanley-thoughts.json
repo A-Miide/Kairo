@@ -4089,5 +4089,35 @@
    "verse": 11
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Romans",
+   "chapter": 6,
+   "verse": 4,
+   "startMs": 318000,
+   "words": "risen to walk in newness of life"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 4,
+   "verse": 4,
+   "startMs": 768000,
+   "words": "the god of this world has blinded the minds"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 11,
+   "verse": 3,
+   "startMs": 798000,
+   "words": "as the serpent deceived Eve by his craftiness"
+  },
+  {
+   "book": "Colossians",
+   "chapter": 3,
+   "verse": 2,
+   "startMs": 2370000,
+   "words": "set your mind on things above"
+  }
+ ]
 }

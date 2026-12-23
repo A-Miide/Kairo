@@ -191,7 +191,7 @@ function timerStyleSection(item) {
   const server = `${location.protocol}//${location.host}`;
   const json = { 'Content-Type': 'application/json' };
   let saved = [];
-  const refreshStyles = (select) => fetch(`${server}/api/timer-styles`).then(r => r.json()).then(d => {
+  const refreshStyles = (select) => fetch(`${server}/api/timer-styles`).then(kairoReply).then(d => {
     saved = d.styles || [];
     sel.length = 2;
     sel.querySelectorAll('optgroup').forEach(g => g.remove());
@@ -209,11 +209,11 @@ function timerStyleSection(item) {
     if (sel.value === '__plain') {
       // Back to the plain timer: no slides, no template, its time on black.
       try {
-        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes: [], scenePace: null, themeId: null, slideStyles: {}, templateId: null }) });
+        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes: [], scenePace: null, themeId: null, slideStyles: {}, templateId: null }) }).then(kairoReply);
         await window.KairoService.loadSegments();
         window.KairoService.refreshTimerGrid?.();
         window.KairoItemStyleEditor?.open?.(item.id, 0);
-      } catch (e) { console.warn('[Template] could not clear it:', e); }
+      } catch (e) { toast(`The template wasn’t cleared: ${e.message}`, 'error'); }
       return;
     }
     try {
@@ -223,17 +223,17 @@ function timerStyleSection(item) {
       sources = (st && st.scenes) || [];
       if (!hasSlides && st) {
         // A timer with no slides of its own takes the whole template.
-        await fetch(`${server}/api/segments/${item.id}/style`, { method: 'POST', headers: json, body: JSON.stringify({ styleId: sel.value }) });
+        await fetch(`${server}/api/segments/${item.id}/style`, { method: 'POST', headers: json, body: JSON.stringify({ styleId: sel.value }) }).then(kairoReply);
         sources = null;
       }
       if (sources) {
         const scenes = hasSlides ? window.KairoTimerTemplates.restyleScenes(item.scenes, sources) : sources;
-        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes, themeId: null, slideStyles: {}, templateId: sel.value }) });
+        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes, themeId: null, slideStyles: {}, templateId: sel.value }) }).then(kairoReply);
       }
       await window.KairoService.loadSegments();
       window.KairoService.refreshTimerGrid?.();
       window.KairoItemStyleEditor?.open?.(item.id, 0);   // the editor opens again on the segment as it is now
-    } catch (e) { console.warn('[Template] could not apply it:', e); }
+    } catch (e) { toast(`The template wasn’t applied: ${e.message}`, 'error'); }
   });
   const name = document.createElement('input');
   name.type = 'text'; name.className = 'ts-prop-input'; name.placeholder = 'Name this template'; name.maxLength = 60;
@@ -243,7 +243,7 @@ function timerStyleSection(item) {
     if (!n) { name.focus(); return; }
     try {
       const res = await fetch(`${server}/api/timer-styles`, { method: 'POST', headers: json, body: JSON.stringify({ name: n, segmentId: item.id }) });
-      const made = (await res.json()).style;
+      const made = (await kairoReply(res)).style;
       name.value = '';
       if (made) {
         // This timer now uses the template it was saved as.
@@ -251,7 +251,7 @@ function timerStyleSection(item) {
         await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ templateId: made.id }) });
         refreshStyles(made.id);
       }
-    } catch (err) { kairoLogFailure('timer-template-save-failed')(err); }
+    } catch (err) { kairoLogFailure('timer-template-save-failed')(err); toast(`The template wasn’t saved: ${err.message}`, 'error'); }
   });
   return section('item', 'Template', prop('Template', sel), fieldRow([name, save]));
 }

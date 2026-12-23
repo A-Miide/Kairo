@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-not-this-but-that",
+ "title": "Scenario: not-this-but-that",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "I'm not going to Romans five eight, I'm going to Romans six four"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Romans",
+   "chapter": 6,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 4
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

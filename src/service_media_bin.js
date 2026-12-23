@@ -110,7 +110,7 @@ function toggleMediaBin() {
 // The backgrounds that come with Kairo (read-only, media.rs BUILT_IN): a folder of their own, in their own colours.
 async function fetchKairoBackgrounds() {
   try {
-    const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(r => r.json());
+    const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(kairoReply);
     window.KairoBackgroundDownloads?.take(d.items);
     return (d.items || []).map(it => ({ ...it, name: it.name.replace(/\.[^.]+$/, ''), binSource: 'kairo', binSourceName: 'Kairo backgrounds', tint: window.KairoMoodColors?.ownColors(it.url) || undefined }));
   } catch { return Object.assign([], { missed: true }); }

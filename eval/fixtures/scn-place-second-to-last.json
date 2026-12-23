@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-place-second-to-last",
+ "title": "Scenario: place-second-to-last",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the second to last verse of Jude"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Jude",
+   "chapter": 1,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 24
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

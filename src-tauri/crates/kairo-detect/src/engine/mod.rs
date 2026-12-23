@@ -2,6 +2,7 @@
 //!
 //! ```text
 //!  speech (finals and interims)
+//!     │  second_reading.rs: a number the recogniser doubted, read as everything else says (off in the app)
 //!     │
 //!     ├─ citations.rs  "Romans 8:28", "Matthew chapter six", "chapter 7 verse 22" (no book)
 //!     ├─ back_to.rs    "go back to Romans 10": the verse called there earlier
@@ -11,7 +12,7 @@
 //!     ├─ named.rs      "the prodigal son", "the Lord's Prayer"
 //!     ├─ check.rs, correction.rs   a citation the words that follow contradict
 //!     ├─ ranges.rs     a cited range reading on to its next verse
-//!     └─ deck.rs       a live slide deck moving on, by the same rules as a range
+//!     └─ deck.rs       a live slide deck moving on, every word weighed by deck_follow.rs
 //!     │
 //!     │  each builds a Candidate: verses, method, score, evidence, and — when the path
 //!     │  judged its own evidence too thin to send alone — a named Hold (types.rs)
@@ -28,6 +29,9 @@
 //!      6  fingerprints and scoped meaning only agree   13 show(): the one way out
 //!     │
 //!     ▼  Effect::Show { target: Screen | Suggestions }
+//!  judge.rs is a second way to take steps 5–9 for verses found in the words: all the evidence weighed at
+//!  once, no holds. Off in the app; a replay turns it on (`--judge`).
+//!
 //!  kairo-server detect.rs route(): Screen → on screen with Auto-send on, Possible Matches with it
 //!  off, Preview in Director mode; Suggestions → Possible Matches.
 //! ```
@@ -43,10 +47,12 @@ mod citations;
 mod core;
 mod correction;
 mod deck;
+mod deck_follow;
 mod decide;
 mod detour;
 pub mod event;
 pub mod evidence;
+pub mod judge;
 pub mod learned;
 mod meaning;
 mod named;
@@ -54,6 +60,7 @@ mod paths;
 pub(crate) mod ranges;
 mod read_in;
 pub mod scoring;
+pub mod second_reading;
 pub mod state;
 mod triggers;
 mod twins;
@@ -66,4 +73,5 @@ pub use learned::Learned;
 
 pub use event::{Answer, Effect, Event, MeaningHit, Output, Request, Segment, TimerId};
 pub use scoring::{Ledger, Score, ScoreContext};
+pub use second_reading::{Doubt, SecondReading};
 pub use types::{Evidence, Hold, Method, OnScreen, Target};

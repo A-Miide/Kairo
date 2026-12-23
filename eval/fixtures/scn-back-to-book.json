@@ -1,0 +1,54 @@
+{
+ "videoId": "scn-back-to-book",
+ "title": "Scenario: back-to-book",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "John chapter three verse sixteen"
+  },
+  {
+   "startMs": 2900,
+   "text": "for God so loved the world, that he gave his only begotten Son"
+  },
+  {
+   "startMs": 9000,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of every one of us in this room today"
+  },
+  {
+   "startMs": 32300,
+   "text": "let us open to Romans chapter eight verse one"
+  },
+  {
+   "startMs": 36800,
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus"
+  },
+  {
+   "startMs": 42900,
+   "text": "let us go back to John"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 32300,
+   "verse": 1
+  },
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 42900,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

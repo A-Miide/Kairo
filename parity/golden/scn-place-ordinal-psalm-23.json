@@ -1,0 +1,26 @@
+{
+ "source": "scn-place-ordinal-psalm-23",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the fourth verse of the twenty third Psalm",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the fourth verse of",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the fourth verse of the twenty third Psalm",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

@@ -4684,5 +4684,28 @@
    "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check"
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Lamentations",
+   "chapter": 3,
+   "verse": 23,
+   "startMs": 3114000,
+   "words": "Lamentation 3 22 to 23"
+  },
+  {
+   "book": "Lamentations",
+   "chapter": 3,
+   "verse": 22,
+   "startMs": 3114000,
+   "words": "Lamentation 3 22 to 23"
+  },
+  {
+   "book": "2 Corinthians",
+   "chapter": 12,
+   "verse": 15,
+   "startMs": 4038000,
+   "words": "I will gladly spend and be spent"
+  }
+ ]
 }

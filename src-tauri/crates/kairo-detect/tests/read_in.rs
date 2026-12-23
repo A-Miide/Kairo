@@ -1,6 +1,5 @@
-//! The translation being read goes on screen (read_in.rs): verses read in a row word for word in
-//! one wording tell the server which, never one verse alone, and never a verse put up on what the
-//! preacher's own words meant. Switching (only when it isn't the one shown) and going back at the
+//! The translation being read goes on screen (read_in.rs): a verse read word for word in one wording
+//! tells the server which, never one told in the preacher's own words. Switching (only when it isn't the one shown) and going back at the
 //! next passage are the server's (kairo-server spoken.rs).
 
 use std::path::PathBuf;
@@ -45,24 +44,34 @@ const BSB_9_6: &str = "we have not listened to your servants the prophets who sp
 const BSB_9_7: &str = "to you O Lord belongs righteousness but this day we are covered with shame the men of Judah the people of Jerusalem";
 
 #[test]
-fn two_verses_read_in_a_row_in_the_bsb_show_it() {
+fn verses_read_in_a_row_in_the_bsb_show_it_once() {
     let (up, read_in) = run(&format!("Daniel nine verse five\n{BSB_9_5}\n{BSB_9_6}\n{BSB_9_7}"));
     assert!(up.contains(&"Daniel 9:6".to_string()), "up {up:?}");
-    assert_eq!(read_in, [("BSB".to_string(), "Daniel 9:6".to_string())], "told once, on the second verse; up {up:?}");
+    assert_eq!(read_in.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(), ["BSB"], "told once; up {up:?}");
 }
 
 #[test]
-fn one_verse_read_in_the_bsb_is_not_enough() {
-    let (up, read_in) = run(&format!("Daniel nine verse five\n{BSB_9_5}\nand that is the heart of the prayer my friends"));
+fn a_verse_told_in_other_words_is_no_reading() {
+    let (up, read_in) = run(
+        "Daniel nine verse five
+         he is saying Lord we have sinned we did wrong we were wicked and we rebelled against you
+         we turned our backs on your commandments we would not listen to the prophets you sent us",
+    );
     assert_eq!(up, ["Daniel 9:5"]);
     assert!(read_in.is_empty(), "{read_in:?}");
 }
 
 #[test]
-fn verses_read_apart_are_not_a_reading() {
-    // 9:5 and then 9:7, both in the BSB's words: two quotes from the chapter, not a reading of it.
-    let (up, read_in) = run(&format!("Daniel nine verse five\n{BSB_9_5}\nnow look at verse seven\n{BSB_9_7}"));
-    assert!(up.contains(&"Daniel 9:7".to_string()), "up {up:?}");
+fn a_verse_read_again_in_another_version_is_read_in_that_one() {
+    let kjv = "we have sinned and have committed iniquity and have done wickedly and have rebelled even by departing from thy precepts and from thy judgments";
+    let (_, read_in) = run(&format!("Daniel nine verse five\n{kjv}\nlisten to it again\n{BSB_9_5}\n{BSB_9_6}"));
+    assert_eq!(read_in.last().map(|(c, _)| c.as_str()), Some("BSB"), "{read_in:?}");
+}
+
+#[test]
+fn a_verse_that_reads_alike_in_every_version_changes_nothing() {
+    let (up, read_in) = run("John one verse one\nin the beginning was the word and the word was with God and the word was God");
+    assert_eq!(up, ["John 1:1"]);
     assert!(read_in.is_empty(), "{read_in:?}");
 }
 

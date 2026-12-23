@@ -1,0 +1,35 @@
+{
+ "videoId": "scn-step-down-two",
+ "title": "Scenario: step-down-two",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "let us open to Romans chapter eight verse one"
+  },
+  {
+   "startMs": 4500,
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus"
+  },
+  {
+   "startMs": 10600,
+   "text": "skip down two verses"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 1
+  },
+  {
+   "book": "Romans",
+   "chapter": 8,
+   "kind": "citation",
+   "startMs": 10600,
+   "verse": 3
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

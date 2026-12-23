@@ -4,7 +4,7 @@
   const nav = document.getElementById('settings-nav');
   const by = (p) => nav.querySelector('.settings-nav-item[data-pane="' + p + '"]');
   const panes = document.querySelector('.settings-pane').parentElement;
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = escapeHtml;   // client_common.js
 
   // ---- nav ----
   const GROUPS = [['Set up', ['audio', 'bible', 'language', 'songs']], ['Show', ['outputs', 'director', 'streaming']], ['Control', ['integrations', 'midi', 'lighting', 'linked']], ['Tools', ['macros', 'overlays', 'shortcuts']], ['App', ['downloads', 'help', 'about']]];

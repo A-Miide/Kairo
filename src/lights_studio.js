@@ -1189,7 +1189,7 @@
     document.getElementById('lights-btn')?.classList.add('active');
     if (!lookId) sel = new Set(cfg().fixtures.map(f => f.id));
     render();
-    fetch(`${SERVER}/api/midi/inputs`).then(r => r.json()).then(d => { midiInputs = d.inputs || []; render(); }).catch(kairoLogFailure('midi-inputs-failed'));
+    fetch(`${SERVER}/api/midi/inputs`).then(kairoReply).then(d => { midiInputs = d.inputs || []; render(); }).catch(kairoLogFailure('midi-inputs-failed'));
   }
   function close$() {
     if (!overlay) return;

@@ -60,3 +60,14 @@ test('an imported slide in a theme is edited as it shows, and another theme stil
   item.themeId = null;
   assert.deepEqual(plain(ctx.slidesFor(item)[0].layers.map((l) => l.color)), ['wine', 'gold', 'pink'], 'the imported design comes back');
 });
+
+test('a line too long for one row has a slide to itself on two rows, in songs added since', () => {
+  const lines = ['Is anyone worthy? Is anyone whole?', 'Is anyone able to break the seal and open the scroll?', 'The Lion of Judah', 'Who conquered the grave'];
+  const song = (more) => ({ type: 'song', title: 'x', linesPerSlide: 2, blocks: [{ label: 'Chorus', lines }], ...more });
+  assert.deepEqual(plain(ctx.slidesFor(song()).map((s) => s.lines.length)), [2, 2], 'a song already set up keeps its slides');
+  const slides = plain(ctx.slidesFor(song({ longAlone: true })));
+  assert.deepEqual(slides.map((s) => [s.lineStart, s.lineEnd]), [[0, 1], [1, 2], [2, 4]]);
+  assert.equal(slides[1].text, lines[1], 'the words keep their own line');
+  assert.equal(slides[1].rows, 'Is anyone able to break the\nseal and open the scroll?');
+  assert.ok(slides.every((s) => (s.rows || s.text).split('\n').length <= 2));
+});

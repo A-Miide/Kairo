@@ -4,11 +4,12 @@
 (function () {
   'use strict';
 
-  const q = (s) => document.querySelector(s);
-  const byText = (sel, re) => () => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent));
-  const group = (sel) => () => q(sel)?.closest('.setting-group, .st-row, .settings-section') || q(sel);
+  function q(s) { return document.querySelector(s); }
+  function byText(sel, re) { return () => [...document.querySelectorAll(sel)].find((b) => re.test(b.textContent)); }
+  function group(sel) { return () => q(sel)?.closest('.setting-group, .st-row, .settings-section') || q(sel); }
 
-  // pane: Settings page to open · app: 'looks' opens Theme Studio, 'main' leaves Settings · sel: what to light
+  // pane: Settings page to open · app: 'looks' opens Theme Studio, 'main' leaves Settings, 'order' opens the order of
+  // service, 'director' the Director screen · sel: what to light · press: the control acts on the press, so that moves on
   const TOURS = {
     start: {
       title: 'Get started', help: 'getting started',
@@ -18,6 +19,39 @@
         { pane: 'audio', sel: '#offline-models', title: 'How Kairo hears', text: 'Kairo listens on this computer, with no internet. Download the model your language needs once.' },
         { pane: 'outputs', sel: '.out-card', title: 'Switch on an output', text: 'Nothing goes out until at least one output has On switched on. Usually that is the External Display for the projector.' },
         { app: 'main', sel: '#listen-btn', title: 'Start listening', text: 'Press Start Listening. The status beside Transcript changes from Idle to Listening and the transcript starts to fill.' },
+      ],
+    },
+    service: {
+      title: 'Your first service', help: 'building a service',
+      steps: [
+        { app: 'main', sel: '#svc-add-menu-btn', title: 'Make a playlist', text: 'One playlist for each service. It holds the slides, songs and scriptures in the order you need them.' },
+        { app: 'main', tab: 'slides', sel: '#svc-add-section-btn', title: 'Add the sermon', text: 'Type or paste the slides, or bring in a file. With Auto-Deploy on, a deck follows the preacher by itself.' },
+        { app: 'main', tab: 'songs', sel: '#song-import-btn', title: 'Add the songs', text: 'Each verse and chorus becomes slides. Click one to put it on screen.' },
+        { app: 'main', tab: 'bible', sel: '#svp-strip', press: true, title: 'Plan the order', text: 'The parts of the service and how long each runs. This card runs the service on the day.' },
+        { app: 'main', tab: 'bible', sel: '#listen-btn', title: 'Start listening', text: 'Kairo hears the preacher and puts verses up by itself. Only Stop ends it.' },
+        { app: 'main', sel: '#clear-all-layers-btn', title: 'Clear the screens', text: 'Takes everything off the screens at once. The buttons beside it clear one thing at a time.' },
+      ],
+    },
+    order: {
+      title: 'Plan the order of service', help: 'building a service',
+      steps: [
+        { app: 'main', sel: '#svp-strip', press: true, title: 'The order of service card', text: 'On the day it shows the part running, its time left and what is next. Click the card to plan the service.' },
+        { app: 'order', sel: '#oos-startbar', title: 'When it starts', text: 'Set the time. Every part works out its own start from here.' },
+        { app: 'order', sel: '#svp-rows', title: 'The parts', text: 'Name each part and give it a length. Drag to reorder, and use \u2026 to pin one to a time. Mood sets the background and lights it starts with.' },
+        { app: 'order', sel: '.oos-auto', title: 'By itself or by hand', text: 'On: each part starts on its time. Off: parts move on when you press Next part.' },
+        { app: 'order', sel: '#svp-save', title: 'Save', text: 'Save, then press Start service on the card when it is time.' },
+      ],
+    },
+    director: {
+      title: 'Director mode', help: 'director mode',
+      steps: [
+        { app: 'main', sel: '#video-director-btn', title: 'For cameras', text: 'This button opens and closes the Director screen. Next opens it. What is on your screens stays as it is.' },
+        { app: 'director', sel: '.vd-section-inputs', title: 'Inputs', text: 'Your cameras. + Add brings one in. Click one to get it ready, or double-click to put it on air.' },
+        { app: 'director', sel: '.vd-screen-pvw', title: 'Preview', text: 'What goes out next. Nobody sees it yet, so check it here.' },
+        { app: 'director', sel: '.vd-send', title: 'Send', text: 'Puts Preview on the Output. The Space key does the same. Choose Cut or Fade beside it.' },
+        { app: 'director', sel: '#vd-band .vd-screen:not(.vd-screen-pvw)', title: 'Output', text: 'What everyone sees now. Black, above it, takes everything down.' },
+        { app: 'director', sel: '.vd-section-sends', title: 'Scripture sends', text: 'Search and the Live Queue. Auto on: verses go straight to the screen. Off: they wait for you.' },
+        { app: 'director', sel: '.vd-help-btn', title: 'Keys', text: 'Every keyboard shortcut. Press the camera button at the top again to go back to the normal screen.' },
       ],
     },
     displays: {
@@ -160,7 +194,12 @@
       else { if (show?.isOpen()) show.close(); if (!q('.ls-overlay')) { lights?.open(); await wait(400); } }
       return;
     }
-    if (step.app === 'main') {
+    if (step.app === 'order') {
+      if (!q('#svp-editor')) { await prepare({ app: 'main' }); window.KairoServiceStrip?.openEditor(); await wait(200); }
+    } else if (step.app === 'director') {
+      await prepare({ app: 'main' });
+      if (!window.KairoVideoDirector?.isShown?.()) { q('#video-director-btn')?.click(); await wait(600); }
+    } else if (step.app === 'main') {
       if (settingsOpen()) { (typeof closeModal === 'function') ? closeModal() : q('#close-settings')?.click(); await wait(250); }
       if (looksOpen()) { window.KairoThemeStudio?.close(); await wait(250); }
       const tab = step.tab && q('#' + step.tab + '-btn');
@@ -220,11 +259,14 @@
   let opening = false;
   const used = (e) => {
     if (!run || opening || card.contains(e.target)) return;
+    if (e.type === 'mousedown' && !run.tour.steps[run.i].press) return;
     const at = run.i;
     if (run.target?.contains(e.target)) setTimeout(() => { if (run && run.i === at) go(1); }, 250);
   };
   const keepPlaced = () => {
     if (!run) return;
+    // The order of service was saved, started or cancelled: the rest of its tour is about a window that has closed.
+    if (!opening && run.tour.steps[run.i].app === 'order' && !q('#svp-editor')) return end();
     if (!visible(run.target)) { const s = run.tour.steps[run.i]; run.target = typeof s.sel === 'function' ? s.sel() : q(s.sel); }
     place(visible(run.target) ? run.target : null, false);
   };
@@ -240,6 +282,7 @@
     run = null;
     clearInterval(follow);
     document.removeEventListener('click', used, true);
+    document.removeEventListener('mousedown', used, true);
     document.removeEventListener('contextmenu', used, true);
     [ring, card].forEach((e) => { if (e) e.style.display = 'none'; });
     document.removeEventListener('keydown', onKey, true);
@@ -261,6 +304,7 @@
     document.addEventListener('keydown', onKey, true);
     addEventListener('resize', onResize);
     document.addEventListener('click', used, true);
+    document.addEventListener('mousedown', used, true);
     document.addEventListener('contextmenu', used, true);
     follow = setInterval(keepPlaced, 250);
     show();

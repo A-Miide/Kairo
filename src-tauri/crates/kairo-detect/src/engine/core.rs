@@ -40,11 +40,15 @@ pub struct Config {
     /// Measuring only (scripts/eval/rule_audit.sh, docs/DETECTOR_FOUNDATIONS.md stage 1): holds and methods switched
     /// off by name ("ThinStream", "fingerprint"), to see what each one earns. Always empty in the app.
     pub audit_off: Vec<String>,
+    /// Who decides a verse found in the words: the rules, unless a replay says otherwise (judge.rs).
+    pub judge: super::judge::Judge,
+    /// Whether numbers the recogniser may have misheard are read again (second_reading.rs): off, unless a replay says otherwise.
+    pub second_reading: super::second_reading::SecondReading,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { lang: Lang::En, auto_send: true, auto_correct: true, offline: false, meaning: false, explain: false, meaning_thresholds: MeaningThresholds::LEGACY, learned: Default::default(), hidden_offers: Vec::new(), audit_off: Vec::new() }
+        Config { lang: Lang::En, auto_send: true, auto_correct: true, offline: false, meaning: false, explain: false, meaning_thresholds: MeaningThresholds::LEGACY, learned: Default::default(), hidden_offers: Vec::new(), audit_off: Vec::new(), judge: Default::default(), second_reading: Default::default() }
     }
 }
 
@@ -281,13 +285,20 @@ impl Engine {
     pub fn handle(&mut self, event: Event, now: u64) -> Output {
         self.last_now = now;
         match event {
-            Event::Speech(seg) => {
+            Event::Doubted(doubts) => self.t.doubts = doubts,
+            Event::Speech(mut seg) => {
+                seg.text = self.settle_doubts(seg.text, now);
                 // Slides are found from interims too: the words grow while the preacher reads, and the finder holds a match a moment.
-                if let Some(h) = self.slides.hear(&seg.text, now) {
+                if let Some(h) = self.slides.hear(&seg.text, seg.is_final, now) {
                     self.effect(Effect::SlideHeard(h));
                 }
+                let songs = if seg.is_final { self.songs.hear(&seg.text, now, self.screen.singing) } else { None };
+                // Before the songs of the whole pack: a planned song comes first.
+                if let Some(p) = self.songs.hear_planned(&seg.text, seg.is_final, now, self.screen.singing) {
+                    self.effect(Effect::PlannedHeard(p));
+                }
                 if seg.is_final {
-                    if let Some(h) = self.songs.hear(&seg.text, now, self.screen.singing) {
+                    if let Some(h) = songs {
                         if h.strong || (h.matched && self.screen.singing) {
                             self.screen.song_matched_at = Some(now);
                         }
@@ -306,6 +317,7 @@ impl Engine {
                 self.screen.singing = on;
             }
             Event::SongsSet(songs) => self.songs.set_library(songs),
+            Event::SongsPlanned(songs) => self.songs.set_planned(songs),
             Event::SongPack(pack) => self.songs.set_pack(pack),
             Event::SlidesSet { slides, decks, exclude } => self.slides.set(slides, decks, exclude),
             Event::SlideLookup(on) => self.slides.set_on(on),
@@ -317,8 +329,8 @@ impl Engine {
                 self.jump_range_to(v, now);
             }
             Event::RangeClear => self.clear_range(now),
-            Event::DeckSet { deck, slides, current } => self.set_deck(deck, slides, current, now),
-            Event::DeckAt(i) => self.deck_at(i, now),
+            Event::DeckSet { deck, slides, current } => self.set_deck(deck, slides, current),
+            Event::DeckAt(i) => self.deck_at(i),
             Event::DeckClear => self.clear_deck(),
             Event::Reset => self.reset(),
             Event::UtteranceEnd => {
@@ -333,6 +345,7 @@ impl Engine {
             Event::Timer(TimerId::ParaphrasePause(id)) => self.on_paraphrase_pause(id, now),
             Event::Answer(Answer::Compare { id, scores }) => self.on_compare(id, &scores, now),
             Event::Answer(Answer::Paraphrase { id, candidates }) => self.on_paraphrase(id, candidates, now),
+            Event::Answer(Answer::Slides { id, near }) => self.deck_meaning(id, &near),
             Event::Answer(Answer::Scoped { id, hits }) => self.on_scoped(id, &hits, now),
             Event::Timer(TimerId::SentenceBuffer | TimerId::MeaningAnswer(_)) | Event::SecondarySpeech { .. } => {}
         }
@@ -381,7 +394,7 @@ impl Engine {
         self.t.words.drop_live();
         self.t.interim_sent.clear();
         self.t.interim_seen.clear();
-        self.t.stream_watermark = 0;
+        self.paths.fed.clear();
         self.t.utterance_start = None;
         self.t.sentence = Default::default();
         self.t.last_interim_verbatim = 0;
@@ -392,6 +405,7 @@ impl Engine {
         self.range.heard.clear();
         self.range.heard_open.clear();
         self.range.spent = 0;
+        self.deck.forget_utterance();
         self.screen.last_citation_at = 0;
     }
 
@@ -412,8 +426,8 @@ impl Engine {
 
     /// A fresh engine mid-service (new knowledge, or after a panic) that keeps what is true of the
     /// room: singing heard, and the verse on the output. Started blank, a song going on was taken for
-    /// speech (its lyrics could auto-send) and the verse up was forgotten.
-    pub fn restarted(&self, k: Arc<Knowledge>, cfg: Config) -> Engine {
+    /// speech (its lyrics could auto-send) and the verse up was forgotten. The live deck is followed on from the slide it is on.
+    pub fn restarted(&mut self, k: Arc<Knowledge>, cfg: Config) -> Engine {
         let mut e = Engine::new(k, cfg);
         e.screen.singing = self.screen.singing;
         e.screen.singing_off_at = self.screen.singing_off_at;
@@ -423,6 +437,8 @@ impl Engine {
         e.last_now = self.last_now;
         e.songs = self.songs.fresh();
         e.slides = self.slides.fresh();
+        e.deck = std::mem::take(&mut self.deck);
+        e.deck.forget_utterance();
         e
     }
 
@@ -634,6 +650,30 @@ impl Engine {
         None
     }
 
+    /// Words still being said that held no citation: looked for as a quote, a passage's wording, then by meaning.
+    fn search_live_text(&mut self, text: &str, now: u64) {
+        let words = text.split_whitespace().count();
+        if now.saturating_sub(self.t.last_interim_verbatim) > 500 {
+            self.t.last_interim_verbatim = now;
+            if words >= LIVE_QUOTE_WORDS {
+                self.process_verbatim(text, false, "", now);
+            } else {
+                // An engine that settles words a few at a time leaves a live piece of four or so: the quote runs back
+                // through the pieces before it. Looked for only in the live piece, it waited for a pause, 10 s
+                // away on average and 27 s at worst (four services, 21 Dec 2026).
+                let words = &self.t.words;
+                let newest = |n: usize| words.text(words.end().saturating_sub(n as u64).max(self.t.stretch_from)..words.end());
+                let (window, latest) = (newest(LIVE_QUOTE_WORDS), newest(LIVE_QUOTE_LATEST));
+                self.process_verbatim(&window, true, &latest, now);
+            }
+        }
+        if words >= 6 && now.saturating_sub(self.t.last_fingerprint) > 1000 {
+            self.t.last_fingerprint = now;
+            self.process_fingerprint(text, now);
+        }
+        self.maybe_search_meaning(false, now);
+    }
+
     /// The funnel.
     fn on_speech_heard(&mut self, seg: Segment, now: u64) {
         let text = fold_accents(&seg.text);
@@ -652,8 +692,7 @@ impl Engine {
             let fresh = self.note_range_speech(&text, false, false);
             self.advance_range_on_last_words(now);
             self.advance_range_on_next_opening(&fresh, now);
-            let deck_fresh = self.note_deck_speech(&text, false, false);
-            self.follow_deck(&deck_fresh, now);
+            self.follow_deck(&text, false, false, now);
             let refs = self.process_references(&text, false, now);
             let found = self.citation_found(refs, now);
             self.check_citation_siblings(&text, false, false, now);
@@ -675,26 +714,7 @@ impl Engine {
                 self.maybe_return_to_called(now);
             }
             if !found {
-                let words = text.split_whitespace().count();
-                if now.saturating_sub(self.t.last_interim_verbatim) > 500 {
-                    self.t.last_interim_verbatim = now;
-                    if words >= LIVE_QUOTE_WORDS {
-                        self.process_verbatim(&text, false, "", now);
-                    } else {
-                        // An engine that settles words a few at a time leaves a live piece of four or so: the quote runs back
-                        // through the pieces before it. Looked for only in the live piece, it waited for a pause, 10 s
-                        // away on average and 27 s at worst (four services, 21 Dec 2026).
-                        let words = &self.t.words;
-                        let newest = |n: usize| words.text(words.end().saturating_sub(n as u64).max(self.t.stretch_from)..words.end());
-                        let (window, latest) = (newest(LIVE_QUOTE_WORDS), newest(LIVE_QUOTE_LATEST));
-                        self.process_verbatim(&window, true, &latest, now);
-                    }
-                }
-                if words >= 6 && now.saturating_sub(self.t.last_fingerprint) > 1000 {
-                    self.t.last_fingerprint = now;
-                    self.process_fingerprint(&text, now);
-                }
-                self.maybe_search_meaning(false, now);
+                self.search_live_text(&text, now);
             }
             return;
         }
@@ -708,6 +728,9 @@ impl Engine {
         self.reading.set_pace(pace);
         self.stream_new_words(&text, true, seg.continues_live, now);
         let sent_from_interim = std::mem::take(&mut self.t.interim_sent);
+        if seg.speech_final && !seg.continues_live {
+            self.back_to_text(now);
+        }
         self.next_verse_trigger(&text, now);
         self.mark_verse_end(&text, now);
         self.note_topic_words(&text, now);
@@ -716,8 +739,7 @@ impl Engine {
         self.advance_range_on_last_words(now);
         self.advance_range_on_next_opening(&fresh, now);
         self.advance_range_by_content(now);
-        let deck_fresh = self.note_deck_speech(&text, true, seg.continues_live);
-        self.follow_deck(&deck_fresh, now);
+        self.follow_deck(&text, true, seg.continues_live, now);
         self.note_read_in(now);
 
         let prev_before = self.prev_words();

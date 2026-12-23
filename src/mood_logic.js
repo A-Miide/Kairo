@@ -184,7 +184,16 @@
     const c = MC.clean(colors);
     return c && Number.isFinite(lum) ? toHex(MC.inColors(Math.max(0, Math.min(1, lum)), MC.KEYS.map(k => rgb(c[k])))) : null;
   }
-  const api = { SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  // What a screen goes back to when a mood that gives it `said` is turned off: what it shows now (`now`), unless that is the mood's own
+  // picture, left behind by an earlier time it was up. `hand`: the picture chosen for the screen by hand, which is always its own.
+  function goesBackTo(now, said, hand) {
+    const left = now && said && typeof said === 'object' && now.src === said.src && !(hand && hand.src === now.src);
+    return left ? null : now || null;
+  }
+  // Whether a screen shows another picture than the mood gives it ('main': the background shared by every screen, so none of its own).
+  const otherPicture = (now, said) => said !== undefined && ((now || {}).src || null) !== ((said || {}).src || null);
+
+  const api = { goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

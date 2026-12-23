@@ -41,6 +41,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/range/jump-to", post(range_jump))
         .route("/api/capability", get(capability_get))
         .route("/api/detect/songs", post(songs_set))
+        .route("/api/detect/planned-songs", post(planned_songs_set))
         .route("/api/detect/slides", post(slides_set))
         .route("/api/follow/deck", post(deck_set))
         .route("/api/follow/deck/at", post(deck_at))
@@ -150,7 +151,8 @@ async fn post_settings(State(app): State<Shared>, Json(mut body): Json<Map<Strin
     body.remove(crate::video_control::SETTING);
     // The operator choosing a translation ends a spoken one: nothing to put back later.
     if body.contains_key("translation") {
-        crate::spoken::clear();
+        crate::spoken::clear(passage_up(&app, u64::MAX));
+        body.insert(crate::settings::CHURCH_TRANSLATION.into(), json!(""));
     }
     let animation_changed = body.contains_key("outputAnimation") || body.contains_key("outputAnimationSpeed");
     let obs_changed = ["obsEnabled", "obsUrl", "obsPassword"].iter().any(|k| body.contains_key(*k));
@@ -377,7 +379,7 @@ async fn lookup(State(app): State<Shared>, Json(body): Json<Value>) -> Response 
 /// POST /api/slides/scripture {texts: [..]} → {refs: [[{book, chapter, verse,
 /// verseEnd, raw}], ..]}: the scripture references written on each slide of a
 /// deck ("– Eph. 2:6-8", "Matt. 21:23-27/ Mak. 11:28-33"), for the slide
-/// follower (src/slide_follow.js) to line up with what is read and detected.
+/// follower and its verse buttons to line up with what is read and detected.
 async fn slides_scripture(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
     static WRITTEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?:\b[1-3]\s?)?\b[A-Za-z]{2,}\.?\s*\d{1,3}\s*:\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?").expect("reference pattern")
@@ -623,6 +625,7 @@ async fn verse_step(State(app): State<Shared>, Json(body): Json<Value>) -> Json<
 
 // ── The church's songs, for the engine to hear which one is sung (kairo-detect songs.rs) ────────
 
+static PLANNED_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SONGS_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SLIDES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -643,14 +646,13 @@ async fn capability_get() -> Json<Value> {
     Json(json!({ "capability": c, "suited_to": tier, "suited_to_text": tier.describe() }))
 }
 
-async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
-    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+fn song_entries(b: &Value, most: usize) -> Vec<kairo_detect::songs::SongEntry> {
     let text = |v: &Value, n: usize| v.as_str().unwrap_or("").chars().take(n).collect::<String>();
-    let songs: Vec<kairo_detect::songs::SongEntry> = b["songs"]
+    b["songs"]
         .as_array()
         .into_iter()
         .flatten()
-        .take(20_000)
+        .take(most)
         .map(|s| kairo_detect::songs::SongEntry {
             id: text(&s["id"], 200),
             title: text(&s["title"], 300),
@@ -658,7 +660,24 @@ async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Valu
             lang: s["lang"].as_str().map(|l| l.chars().take(12).collect()),
             lines: s["lines"].as_array().into_iter().flatten().take(1000).map(|l| text(l, 600)).collect(),
         })
-        .collect();
+        .collect()
+}
+
+/// `{ songs }` as `songs_set` takes them: the songs of the open playlist, which are looked for first.
+async fn planned_songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let songs = song_entries(&b, 1000);
+    let n = songs.len();
+    if unchanged(&PLANNED_SENT, &songs) {
+        return Json(json!({ "ok": true, "songs": n, "unchanged": true }));
+    }
+    d.send(Event::SongsPlanned(songs));
+    Json(json!({ "ok": true, "songs": n }))
+}
+
+async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let songs = song_entries(&b, 20_000);
     let n = songs.len();
     // The page sends the set at every load, library change and start; the engine (and the log that records what it was given, which
     // a replay needs) takes it only when it differs from the last.
@@ -1195,23 +1214,40 @@ pub(crate) async fn drop_missing_translation(app: &Shared) {
     app.refresh_presentation().await;
 }
 
-pub(crate) async fn spoken_translation(app: &Shared, code: &'static str, heard: String) {
+/// `read`: not asked for, but the passage heard being read in it (kairo-detect read_in.rs).
+pub(crate) async fn spoken_translation(app: &Shared, code: &str, heard: String, read: Option<crate::spoken::Passage>) {
     let Some((bible, _)) = app.ready() else { return };
     let available = translation_available(app, bible, code);
     let current = app.settings.str("translation").await.unwrap_or_else(|| "KJV".into());
-    write_debug_global("server:translation-spoken", json!({ "code": code, "available": available, "from": current }));
+    write_debug_global("server:translation-spoken", json!({ "code": code, "available": available, "from": current, "read": read }));
     if !available || current.eq_ignore_ascii_case(code) {
         return;
     }
     // For this passage only: the verse on screen if it went up just now (the one cited with the
     // request), else the next one sent.
-    let now = crate::util::lock(&app.hub.live).screen_now.clone();
-    let passage = now.as_ref().filter(|n| crate::util::epoch_ms().saturating_sub(n["timestamp"].as_u64().unwrap_or(0)) < SPOKEN_FOR_SCREEN_MS).and_then(|n| {
-        let v = n["verses"].get(0)?;
-        Some((v["book"].as_str()?.to_string(), v["chapter"].as_u64()?))
-    });
-    crate::spoken::begin(current, code, passage);
+    match read {
+        Some(passage) => {
+            // Another passage went up with the words that ended the reading: it is in the church's own.
+            let up = crate::util::lock(&app.hub.live).bible.as_ref().and_then(passage_of);
+            if up.as_ref() != Some(&passage) || !crate::spoken::begin_read(current, code, passage) {
+                return;
+            }
+        }
+        None => crate::spoken::begin(current, code, passage_up(app, SPOKEN_FOR_SCREEN_MS)),
+    }
     set_translation(app, code, &heard).await;
+}
+
+/// The passage of the verse on screen, when it went up less than `within_ms` ago.
+fn passage_up(app: &Shared, within_ms: u64) -> Option<crate::spoken::Passage> {
+    let live = crate::util::lock(&app.hub.live);
+    let now = live.screen_now.as_ref().filter(|n| crate::util::epoch_ms().saturating_sub(n["timestamp"].as_u64().unwrap_or(0)) < within_ms)?;
+    passage_of(now)
+}
+
+fn passage_of(shown: &Value) -> Option<crate::spoken::Passage> {
+    let v = shown["verses"].get(0)?;
+    Some((v["book"].as_str()?.to_string(), v["chapter"].as_u64()?))
 }
 
 /// The translation changed by voice: the setting, the windows' selects ("translation-changed",
@@ -1220,6 +1256,7 @@ async fn set_translation(app: &Shared, code: &str, heard: &str) {
     let Some((bible, _)) = app.ready() else { return };
     let mut patch = Map::new();
     patch.insert("translation".into(), json!(code));
+    patch.insert(crate::settings::CHURCH_TRANSLATION.into(), json!(crate::spoken::church().filter(|c| c != code).unwrap_or_default()));
     let _ = app.settings.merge(patch).await;
     app.refresh_presentation().await;
     app.hub.broadcast(json!({ "type": "translation-changed", "translation": code, "heard": heard }));

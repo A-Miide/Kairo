@@ -26,6 +26,7 @@ use super::citation::{Citation, Shape, Verses};
 use super::i18n::Lang;
 use super::numbers::{consume_number, is_ambiguous_number_word};
 use super::parse::Active;
+use super::positions::Position;
 use crate::re::re;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,20 @@ const NOT_BOOK_NAMES: &[&str] = &[
     "games", "palm", "june", "ester",
 ];
 
+/// "The last verse I'll read you for now", "the first verse we want to look at": which of the readings it is, not
+/// which verse of the chapter. (2 Corinthians 9:15 stayed up over two minutes for the first, Furtick.)
+fn said_of_the_reading(after: &[&str]) -> bool {
+    let after = if matches!(after.first(), Some(&"that" | &"which")) { &after[1..] } else { after };
+    let who = after.first().map_or("", |w| w.split('\'').next().unwrap_or(""));
+    matches!(who, "i" | "we" | "ill" | "im" | "id" | "were")
+        && after.iter().skip(1).take(5).any(|w| matches!(*w, "read" | "reading" | "share" | "give" | "show" | "look" | "use" | "quote" | "leave"))
+}
+
+/// "Let's read the first three verses", "look at the opening two verses": said to go there.
+fn called_to_read(before: &[&str]) -> bool {
+    before.iter().rev().take(4).any(|w| matches!(*w, "read" | "look" | "turn" | "go" | "take" | "start" | "see" | "open"))
+}
+
 pub struct PartialResolver<'a> {
     pub books: &'a Books,
     pub shape: &'a Shape,
@@ -78,6 +93,34 @@ impl PartialResolver<'_> {
         self.resolve_as_said(text, active, allow_bare_number).map(|p| Partial { citation: p.citation.in_kjv_numbering(self.lang), ..p })
     }
 
+    /// "chapter 12 verse 1": both said, the chapter one `book` has.
+    fn chapter_and_verse(&self, w: &[&str], book: kairo_bible::Book) -> Option<(u32, u32)> {
+        for i in 0..w.len() {
+            if w[i] != "chapter" {
+                continue;
+            }
+            let Some(ch) = consume_number(w, i + 1, None) else { continue };
+            // A word or two may come between: "chapter 12 … in verse 1" ("Er geht im Kapitel 12 los, in
+            // Vers 1", de-reger-roemer12), never a number or a book.
+            let mut j = i + 1 + ch.consumed;
+            let gap = |x: &str| consume_number(&[x], 0, None).is_none() && self.books.alias(x).is_none() && x != "chapter";
+            for _ in 0..2 {
+                if !is_verse_word(get(w, j)) && j < w.len() && gap(w[j]) {
+                    j += 1;
+                }
+            }
+            if !is_verse_word(get(w, j)) {
+                continue;
+            }
+            let Some(v) = consume_number(w, j + 1, None) else { continue };
+            if n32(ch.value) > self.shape.chapters(book) {
+                continue;
+            }
+            return Some((n32(ch.value), n32(v.value)));
+        }
+        None
+    }
+
     fn resolve_as_said(&self, text: &str, active: Active, allow_bare_number: bool) -> Option<Partial> {
         // "1:45", or "1.45" as the offline engine writes it: a time or a whole reference, never "verse 1" then "45"
         // ("Luke" | "1.45" put Luke 1:1 up over the 1:45 just sent).
@@ -88,42 +131,29 @@ impl PartialResolver<'_> {
         let w: Vec<&str> = prepared.split(' ').filter(|s| !s.is_empty()).collect();
         let found = |chapter: u32, verses: Verses, chapter_given: bool| Some(Partial { citation: Citation::new(book, chapter, verses), chapter_given });
 
-        for i in 0..w.len() {
-            if w[i] != "chapter" {
-                continue;
-            }
-            let Some(ch) = consume_number(&w, i + 1, None) else { continue };
-            // A word or two may come between: "chapter 12 … in verse 1" ("Er geht im Kapitel 12 los, in
-            // Vers 1", de-reger-roemer12), never a number or a book.
-            let mut j = i + 1 + ch.consumed;
-            let gap = |x: &str| consume_number(&[x], 0, None).is_none() && self.books.alias(x).is_none() && x != "chapter";
-            for _ in 0..2 {
-                if !is_verse_word(get(&w, j)) && j < w.len() && gap(w[j]) {
-                    j += 1;
-                }
-            }
-            if !is_verse_word(get(&w, j)) {
-                continue;
-            }
-            let Some(v) = consume_number(&w, j + 1, None) else { continue };
-            if n32(ch.value) > self.shape.chapters(book) {
-                continue;
-            }
-            return found(n32(ch.value), Verses::One(n32(v.value)), true);
+        if let Some((chapter, verse)) = self.chapter_and_verse(&w, book) {
+            return found(chapter, Verses::One(verse), true);
         }
 
         if let Some(chapter) = active.chapter {
             for i in 0..w.len().saturating_sub(1) {
-                if w[i + 1] != "verse" || get(&w, i + 2) == "of" {
+                let of_this_chapter = |k: usize| matches!(get(&w, k + 1), "this" | "that" | "the" | "same") && (get(&w, k + 2) == "chapter" || get(&w, k + 3) == "chapter");
+                let (at, taken) = match super::positions::position_at(&w, i) {
+                    // "The last two verses" alone are as likely the two just read as the chapter's.
+                    Some((Position::LastOf(_), n)) if get(&w, i + n) != "of" => continue,
+                    // A count of verses said in talk ("the story goes first seven verses which you saw read") isn't a call.
+                    Some((Position::First(_), n)) if get(&w, i + n) != "of" && !called_to_read(&w[..i]) => continue,
+                    Some(said) => said,
+                    None if matches!(w[i], "first" | "opening") && w[i + 1] == "verse" => (Position::First(1), 2),
+                    None => continue,
+                };
+                let after = i + taken;
+                if get(&w, after) == "of" && !of_this_chapter(after) || said_of_the_reading(&w[after..]) {
                     continue;
                 }
-                let verse = match w[i] {
-                    "first" | "opening" => Some(1),
-                    "last" | "final" | "closing" => self.shape.verses(book, chapter),
-                    _ => None,
-                };
-                if let Some(v) = verse {
-                    return found(chapter, Verses::One(v), false);
+                if let Some((a, b)) = self.shape.verses(book, chapter).and_then(|n| at.verses(n)) {
+                    // "…of that chapter" says which chapter.
+                    return found(chapter, if a == b { Verses::One(a) } else { Verses::Span(a, b) }, get(&w, after) == "of");
                 }
             }
         }

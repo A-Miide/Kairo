@@ -1,10 +1,10 @@
 'use strict';
-// Kairo Lab (never released): a "Test model" menu under the offline engine in Settings → Audio, shown only when the server
+// Kairo Lab (never released): a "Test model" menu over the speech models in Settings → Audio, shown only when the server
 // is a Lab build (lab.rs). The choice is used by the next Start Listening.
 (function () {
   const SERVER = `${location.protocol}//${location.host}`;
   async function mount() {
-    const host = document.getElementById('offline-summary-group');
+    const host = document.getElementById('offline-models');
     if (!host || document.getElementById('lab-model')) return;
     let info;
     try { info = await (await fetch(`${SERVER}/api/lab/models`)).json(); } catch { return; }
@@ -31,7 +31,7 @@
       try { await fetch(`${SERVER}/api/lab/model`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: sel.value }) }); } catch (e) { kairoLogFailure('lab-model-choose')(e); }
     });
     wrap.append(label, sel, hint);
-    host.prepend(wrap);
+    host.before(wrap);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   // Settings may be built after the page loads: try again when it opens.

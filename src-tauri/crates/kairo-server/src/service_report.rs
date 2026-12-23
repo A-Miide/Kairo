@@ -62,7 +62,7 @@ pub fn summarize(files: &[PathBuf]) -> Option<Summary> {
             "server:detect" if d["target"] == "suggestions" => s.offered += 1,
             "server:engine" if d["event"].get("OperatorSent").is_some() => s.operator_sent += 1,
             "server:likely-wrong-send" => s.taken_down += 1,
-            "client:slide-follow-advance" => s.slide_moves += 1,
+            "client:auto-show" if d["kind"] == "follow" && d["act"] == "show" => s.slide_moves += 1,
             "server:speech-behind" => s.speech_skipped_ms += d["skippedMs"].as_u64().unwrap_or(0),
             "server:native-capture-lost" => s.input_lost += 1,
             "server:speech-engine-stuck" => s.engine_stuck += 1,
@@ -146,7 +146,7 @@ mod tests {
             r#"{"event":"server:detect","t":5000,"data":{"target":"suggestions","method":"verbatim","verses":["Psalms 23:1"]}}"#,
             r#"{"event":"server:speech-behind","t":6000,"data":{"skippedMs":4000}}"#,
             r#"{"event":"server:engine","t":7000,"data":{"event":{"OperatorSent":123}}}"#,
-            r#"{"event":"client:slide-follow-advance","t":125000,"data":{}}"#,
+            r#"{"event":"client:auto-show","t":125000,"data":{"kind":"follow","act":"show"}}"#,
         ];
         std::fs::write(&log, lines.join("\n")).unwrap();
         let s = summarize(&[log]).unwrap();

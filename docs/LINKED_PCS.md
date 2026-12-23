@@ -65,7 +65,7 @@ A segment is **reached** when it has started (status live) or passed (done). Nob
 
 ## Live status (read-only)
 
-Once a second the director sends workers a snapshot (segment, screen, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it.
+Once a second the director sends workers a snapshot (segment, screen, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it. On the main screen it takes the place of the worker's own order of service card (`service_strip.js`), whose buttons a worker can't use.
 
 ## Protocol
 
@@ -82,7 +82,7 @@ One central guard (`guard.rs`) wraps the whole link router:
 1. Private addresses only (RFC 1918, link-local, loopback, IPv6 unique-local and link-local, IPv4-mapped).
 2. A PC that is not a director answers 404.
 3. Only `/link/pair/start` and `/link/pair/finish` are unsigned.
-4. Everything else needs `x-kairo-peer`, `x-kairo-ts` (within 5 min), `x-kairo-nonce` and `x-kairo-sig` = HMAC-SHA256(secret, "kairo-link-v1\nMETHOD\nPATH\nts\nnonce"). Constant-time compare. Nonces are cached for 10 min. Every refusal gives the same "Not allowed."
+4. Everything else needs `x-kairo-peer`, `x-kairo-ts` (within 5 min), `x-kairo-nonce` and `x-kairo-sig` = HMAC-SHA256(secret, "kairo-link-v1\nMETHOD\nPATH\nts\nnonce"). Constant-time compare. Nonces are cached for 10 min. Every refusal gives the same "Not allowed.", with one exception: a PC that signed with the right secret but whose clock is more than 5 min off is told so (`x-kairo-why: clock`), and both PCs show it.
 5. After the guard, `admit(role, type)` decides which message types each side accepts.
 
 The main server stays on 127.0.0.1. Only the link listener is on the network.

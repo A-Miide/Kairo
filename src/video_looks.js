@@ -107,25 +107,10 @@
     return looks;
   }
 
-  function create(ctx) {
-    let looks = load();
-    let modal = null, prevFocus = null, renaming = null, dragId = null, keyHandler = null, menu = null, undoDel = null, undoTimer = null;
-    let overlayNames = {};
-
-    function persist() {
-      settings.directorLooks = looks;
-      if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ directorLooks: looks });
-    }
-    function uniqueName(base, exceptId) {
-      const taken = new Set(looks.filter(l => l.id !== exceptId).map(l => l.name.toLowerCase()));
-      let n = base, i = 2;
-      while (taken.has(n.toLowerCase())) n = `${base} ${i++}`;
-      return n;
-    }
-    const byId = (id) => looks.find(l => l.id === id);
-
-    // ── The row under Preview and Output: None, every Look, Manage. A click loads it into Preview; Send puts it up.
-    // The one waiting on Preview has Preview's orange outline, the one on the Output the Live badge. ──
+  // ── The row under Preview and Output: None, every Look, Manage. A click loads it into Preview; Send puts it up.
+  // The one waiting on Preview has Preview's orange outline, the one on the Output the Live badge. ──
+  function looksRow(ctx, all, byId, open) {
+    const { el } = window.KairoUI;
     let strip = null, manageBtn = null, stripOf = '';
     function row() {
       const box = el('div', 'vd-lkrow');
@@ -148,10 +133,10 @@
     }
     function paintRow() {
       if (!strip) return;
-      const of = JSON.stringify(looks.map(l => [l.id, l.name]));
+      const of = JSON.stringify(all().map(l => [l.id, l.name]));
       if (of !== stripOf) {   // redrawn only when the list changed: a press must not lose its button half way
         stripOf = of;
-        strip.replaceChildren(...[{ id: 'none', name: 'None' }, ...looks].map(l => {
+        strip.replaceChildren(...[{ id: 'none', name: 'None' }, ...all()].map(l => {
           const b = el('button', 'vd-lkchip'); b.type = 'button'; b.dataset.id = l.id;
           b.append(el('span', 'vd-lkchip-name', l.name));
           if (l.id !== 'none') b.append(el('span', 'svc-live-tag', 'Live'));
@@ -173,6 +158,27 @@
       }
       markMore();
     }
+    return { row, paint: paintRow, opened(on) { if (manageBtn) manageBtn.setAttribute('aria-expanded', String(on)); } };
+  }
+
+  function create(ctx) {
+    let looks = load();
+    let modal = null, prevFocus = null, renaming = null, dragId = null, keyHandler = null, menu = null, undoDel = null, undoTimer = null;
+    let overlayNames = {};
+
+    function persist() {
+      settings.directorLooks = looks;
+      if (typeof saveSettingsPatch === 'function') saveSettingsPatch({ directorLooks: looks });
+    }
+    function uniqueName(base, exceptId) {
+      const taken = new Set(looks.filter(l => l.id !== exceptId).map(l => l.name.toLowerCase()));
+      let n = base, i = 2;
+      while (taken.has(n.toLowerCase())) n = `${base} ${i++}`;
+      return n;
+    }
+    const byId = (id) => looks.find(l => l.id === id);
+
+    const lookRow = looksRow(ctx, () => looks, byId, () => open());
     const { el } = window.KairoUI;
     const themeOf = (look) => (look.themeId && ctx.screenThemes ? ctx.screenThemes().find(t => t.id === look.themeId) : null) || null;
 
@@ -397,7 +403,7 @@
     }
 
     function render() {
-      paintRow();
+      lookRow.paint();
       if (!modal) return;
       closeMenu();
       const grid = modal.querySelector('.vd-cards');
@@ -449,7 +455,7 @@
       window.addEventListener('resize', fitThumbs);
       render();
       paintToast();
-      if (manageBtn) manageBtn.setAttribute('aria-expanded', 'true');
+      lookRow.opened(true);
       const f = focusables(); (f[0] || save).focus();
       // Overlay names for the info line arrive a moment later.
       if (window.KairoOverlays && window.KairoOverlays.load) {
@@ -566,7 +572,7 @@
       window.removeEventListener('resize', fitThumbs);
       closeMenu();
       modal.remove(); modal = null; renaming = null;
-      if (manageBtn) manageBtn.setAttribute('aria-expanded', 'false');
+      lookRow.opened(false);
       if (prevFocus && prevFocus.focus && prevFocus.isConnected) prevFocus.focus();
     }
 
@@ -583,7 +589,7 @@
     }
 
     return {
-      open, close, render, row, edit, editInStudio,
+      open, close, render, row: lookRow.row, edit, editInStudio,
       all: () => looks,
       // The Looks were changed in settings by something else (the Show grid): read them again.
       reload() { looks = normalize(settings.directorLooks) || looks; render(); },

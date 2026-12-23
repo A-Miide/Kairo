@@ -5,6 +5,8 @@
 //! rule is judged on the whole Bible, not one passage.
 //!
 //! `cargo run --release -p kairo-eval --bin read-passage -- [--passages 300] [--seed N] [--list] [--trace "Mark 14:49"] [--bibles <folder>] [--no-cite]`
+//! Also which translation it took each passage to be read in (read_in.rs), and how many words of it that took.
+//! `--misheard 15`: this share of the words is dropped or heard as another.
 //! `--trace`: the engine's notes while the passage starting at that verse is read.
 //! Versions: the KJV, the BSB and every Bible installed in the Kairo app on this computer (`--bibles`,
 //! default its translations folder), each matched as the app matches them; and the BSB again with
@@ -64,6 +66,9 @@ struct Tally {
     early: usize,
     never: usize,
     outside: Vec<String>,
+    /// Passages told to be read in the version read, with the words said by then; and in another.
+    read_in: Vec<usize>,
+    read_in_wrong: Vec<String>,
 }
 
 fn label(k: &Knowledge, v: VerseId) -> String {
@@ -106,6 +111,8 @@ struct Run<'a> {
     wakes: Vec<(u64, TimerId)>,
     /// Screen sends: verse and when.
     sent: Vec<(VerseId, u64)>,
+    /// The translations the passage was told to be read in, and when.
+    read_in: Vec<(String, u64)>,
     traced: bool,
 }
 
@@ -120,6 +127,7 @@ impl Run<'_> {
             match eff {
                 Effect::Show { verses, target: Target::Screen, .. } => self.sent.push((verses[0], t)),
                 Effect::WakeAt { id, at_ms } => self.wakes.push((at_ms, id)),
+                Effect::ReadIn { translation, .. } => self.read_in.push((translation, t)),
                 _ => {}
             }
         }
@@ -155,9 +163,9 @@ impl Run<'_> {
     }
 }
 
-fn read(k: &Arc<Knowledge>, p: &Passage, text: &dyn Fn(VerseId) -> String, tally: &mut Tally, list: bool, trace: Option<&str>) {
+fn read(k: &Arc<Knowledge>, name: &str, p: &Passage, text: &dyn Fn(VerseId) -> String, tally: &mut Tally, list: bool, trace: Option<&str>) {
     let traced = trace.is_some_and(|t| t == label(k, p.verses[0]));
-    let mut run = Run { e: Engine::new(k.clone(), Config { offline: true, explain: traced, ..Config::default() }), k, wakes: Vec::new(), sent: Vec::new(), traced };
+    let mut run = Run { e: Engine::new(k.clone(), Config { offline: true, explain: traced, ..Config::default() }), k, wakes: Vec::new(), sent: Vec::new(), read_in: Vec::new(), traced };
     let first = k.verse_ref(p.verses[0]).verse;
     let last = k.verse_ref(*p.verses.last().unwrap()).verse;
     // `--no-cite`: the passage read with no citation, its verses going up on their words alone.
@@ -172,6 +180,13 @@ fn read(k: &Arc<Knowledge>, p: &Passage, text: &dyn Fn(VerseId) -> String, tally
     }
     run.fire(t + SETTLE_MS);
     tally.passages += 1;
+    for (code, at) in &run.read_in {
+        if code == name {
+            tally.read_in.push((at.saturating_sub(starts[0]) / MS_PER_WORD) as usize);
+        } else {
+            tally.read_in_wrong.push(format!("{code} for {}", label(k, p.verses[0])));
+        }
+    }
     for (i, v) in p.verses.iter().enumerate().skip(1) {
         tally.verses += 1;
         let before_ended = ends[i - 1];
@@ -204,6 +219,19 @@ fn read(k: &Arc<Knowledge>, p: &Passage, text: &dyn Fn(VerseId) -> String, tally
     }
 }
 
+/// `text` with about `share` percent of its words dropped or heard as another word of it, the same way each time.
+fn misheard(text: &str, share: u64, v: VerseId) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut rng = Rng(u64::from(v.0) * 7919 + 1);
+    let hear = |w: &&str| -> Option<String> {
+        if rng.next(100) as u64 >= share {
+            return Some(w.to_string());
+        }
+        (rng.next(3) > 0).then(|| words[rng.next(words.len())].to_string())
+    };
+    words.iter().filter_map(hear).collect::<Vec<_>>().join(" ")
+}
+
 fn report(name: &str, t: &mut Tally) {
     t.delays.sort_unstable();
     let pct = |q: f64| t.delays.get(((t.delays.len() as f64 - 1.0) * q) as usize).map_or(0.0, |d| *d as f64 / 1000.0);
@@ -211,12 +239,16 @@ fn report(name: &str, t: &mut Tally) {
         "{name:<12} passages {:>4}  verses {:>5}  median {:.1}s  90th {:.1}s  late(>3s) {:>4}  early {:>3}  never {:>3}  outside verses up {:>3}",
         t.passages, t.verses, pct(0.5), pct(0.9), t.late, t.early, t.never, t.outside.len()
     );
+    t.read_in.sort_unstable();
+    let words = |q: f64| t.read_in.get(((t.read_in.len() as f64 - 1.0) * q) as usize).copied().unwrap_or(0);
+    println!("{:<12} told it is read in {name} {:>4} (after {} words, 90th {}), in another {:>3} {:?}", "", t.read_in.len(), words(0.5), words(0.9), t.read_in_wrong.len(), &t.read_in_wrong[..t.read_in_wrong.len().min(8)]);
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let val = |f: &str, d: u64| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (n, seed, list) = (val("--passages", 300) as usize, val("--seed", 7), args.iter().any(|a| a == "--list"));
+    let share = val("--misheard", 0);
     let trace = args.iter().position(|a| a == "--trace").and_then(|i| args.get(i + 1)).map(String::as_str);
     // The Bibles installed in the Kairo app on this computer (flat `<CODE>.json`), as the app matches them.
     let installed: PathBuf = args.iter().position(|a| a == "--bibles").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(|| {
@@ -255,7 +287,7 @@ fn main() {
             println!("{name}");
         }
         for p in &ps {
-            read(k, p, text.as_ref(), &mut t, list, trace);
+            read(k, name, p, &|v| misheard(&text(v), share, v), &mut t, list, trace);
         }
         report(name, &mut t);
     }

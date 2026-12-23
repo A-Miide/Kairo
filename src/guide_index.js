@@ -37,7 +37,7 @@
     ['see another screen in the preview', 'monitor preview screens dropdown main watch', [['main', '#monitor-view-select', 'Main is the default. Pick another screen to watch it here, one at a time.']]],
     ['see all your screens and change them', 'monitor screens room reroute quick edit all', [['main', '#monitor-screens-btn', 'Press Screens beside the preview. Room → Screens shows every screen.']]],
     ['send an alert to the stage monitor or the audience', 'message alert announcement pastor team nursery notice preacher time car park', [['main', '#monitor-message-input', 'Type the message, then press Enter. With more than one screen taking alerts, tick where it goes, then press Send. F6 takes it down. Audience screens show a crawl on a dark band once Alerts is on for them in Outputs.']]],
-    ['see what needs attention', 'problems warnings errors red dot status', [['main', '.ls-bcast-pill', 'When the dot beside Transcript changes colour, click it: each problem is listed with a button to fix it.']]],
+    ['see what needs attention', 'problems warnings errors red dot status stats speed slow memory', [['main', '.ls-bcast-pill', 'Point at the status beside Transcript: it shows how listening is running, and any problem with a button to fix it.']]],
     // Playlists and decks
     ['make a new playlist', 'service order sunday create add folder', [['main', '#svc-add-menu-btn', 'Press New, then name the playlist.']]],
     ['switch playlists', 'change open service rename delete playlist', [['main', '#ls-playlists-list', 'Pick, rename or delete a playlist here.']]],

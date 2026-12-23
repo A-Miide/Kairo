@@ -1,0 +1,31 @@
+{
+ "source": "scn-place-last-chapter-of",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "turn to the last chapter of Revelation verse twenty",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "turn to the last",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to the last chapter of Revelation verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "turn to the last chapter of Revelation verse twenty",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

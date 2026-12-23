@@ -81,16 +81,6 @@ renderOscSettings();
     return d;
   }
 
-  function ago(ms) {
-    if (!ms) return '';
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    const d = Math.round(s / 86400);
-    return `${d} day${d === 1 ? '' : 's'} ago`;
-  }
-
   // ── Cloud folder: setup only; what arrived is in Received (received.js) ──
   async function loadInbox() {
     listing = (await window.KairoReceived?.summary?.()) || listing;
@@ -209,7 +199,7 @@ renderOscSettings();
     status.classList.toggle('is-on', on && !!m.lastRequestAt);
     status.textContent = !on ? ''
       : !m.lastRequestAt ? 'Waiting for an assistant'
-      : `${seen > 1 ? `${seen} assistants connected` : 'Connected'} · used ${ago(m.lastRequestAt)}`;
+      : `${seen > 1 ? `${seen} assistants connected` : 'Connected'} · used ${kairoAgo(m.lastRequestAt)}`;
   }
 
   $('mcp-enabled')?.addEventListener('change', async (e) => {

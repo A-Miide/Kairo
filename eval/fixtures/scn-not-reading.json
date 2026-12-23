@@ -1,0 +1,28 @@
+{
+ "videoId": "scn-not-reading",
+ "title": "Scenario: not-reading",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "John chapter three verse sixteen"
+  },
+  {
+   "startMs": 2900,
+   "text": "for God so loved the world, that he gave his only begotten Son"
+  },
+  {
+   "startMs": 9000,
+   "text": "I am not reading Romans five eight today"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

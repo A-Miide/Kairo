@@ -122,6 +122,8 @@ pub(crate) struct Inner {
     pub refused: Mutex<std::collections::BTreeMap<String, (Value, String)>>,
     /// On a worker: how the director's clock compares with this one, on the current connection.
     pub clock: Mutex<live::Clock>,
+    /// The PCs whose clock is too far from this one's to link, until they connect.
+    pub clock_off: Mutex<HashSet<String>>,
 }
 
 #[derive(Clone)]
@@ -167,6 +169,7 @@ impl Link {
                 taken: Default::default(),
                 refused: Default::default(),
                 clock: Default::default(),
+                clock_off: Default::default(),
             }),
         }
     }
@@ -226,6 +229,15 @@ impl Link {
         if let Some(hub) = self.inner.hub.get() {
             hub.broadcast(serde_json::json!({ "type": "notice", "source": "link", "kind": kind, "text": text, "at": at }));
         }
+    }
+
+    /// The other PC's clock is too far from this one's, so the two can't link. Logged once, not at every try.
+    pub(crate) fn clock_differs(&self, peer: &str) {
+        if !lock(&self.inner.clock_off).insert(peer.to_string()) {
+            return;
+        }
+        let name = lock(&self.inner.store).peer(peer).map_or("the other PC".to_string(), |p| p.name.clone());
+        self.log("rejected", format!("Can't link to {name}: the two PCs' clocks differ by more than 5 minutes. Set both to the right time."));
     }
 
     pub(crate) fn connected(&self, peer: &str) -> bool {
@@ -309,6 +321,7 @@ impl Link {
             *lock(&self.inner.live) = Value::Null;
         }
         self.log("info", format!("Unlinked from {name}."));
+        self.announce_live();
         Some(name)
     }
 

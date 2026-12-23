@@ -111,6 +111,36 @@ function kairoErrorText(body, fallback = '') {
   return say(body.message) || (/\s/.test(say(body.error)) ? say(body.error) : '') || fallback;
 }
 window.kairoErrorText = kairoErrorText;
+// What a reply from Kairo's server holds, for `fetch(…).then(kairoReply)`: a refusal is thrown, with its own words, so it is
+// never taken for data. (An error body read as a list gave an empty order of service, song list or music list.)
+async function kairoReply(res) {
+  const body = await res.json().catch(() => null);
+  if (!res.ok || body === null) throw new Error(kairoErrorText(body, `Kairo’s server answered ${res.status}`));
+  return body;
+}
+window.kairoReply = kairoReply;
+// Each line of a reply that arrives as one JSON object per line (a download's progress). A line that isn't JSON is left out.
+async function kairoReadLines(res, onLine) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = '';
+  const give = (line) => {
+    if (!line.trim()) return;
+    let data;
+    try { data = JSON.parse(line); } catch { return; }   // cut short
+    onLine(data);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    rest += decoder.decode(value, { stream: true });
+    const lines = rest.split('\n');
+    rest = lines.pop();
+    lines.forEach(give);
+  }
+  give(rest);
+}
+window.kairoReadLines = kairoReadLines;
 // Copies text: through the app's clipboard where it has one (the web view's own needs a permission
 // it may not have), else the browser's, else the page's own copy command.
 async function kairoCopyText(text) {
@@ -224,6 +254,17 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+}
+
+// How long ago, in words: "just now", "5 min ago", "2 days ago".
+function kairoAgo(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  const d = Math.round(s / 86400);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
 // CSS url() for a file path: double-quoted, with the characters that would end the string

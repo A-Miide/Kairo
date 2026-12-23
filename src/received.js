@@ -65,16 +65,6 @@
     if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
     return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
   }
-  function ago(ms) {
-    if (!ms) return '';
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    const d = Math.round(s / 86400);
-    return `${d} day${d === 1 ? '' : 's'} ago`;
-  }
-
   async function call(path, body) {
     const r = await fetch(`${SERVER}${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
@@ -119,8 +109,7 @@
 
   async function mediaFolders() {
     try {
-      const r = await fetch(`${SERVER}/api/media/folders`);
-      const d = await r.json();
+      const d = await fetch(`${SERVER}/api/media/folders`).then(kairoReply);
       return Array.isArray(d.folders) ? d.folders : [];
     } catch (err) { kairoLogFailure('received-folders-failed')(err); return []; }
   }
@@ -383,7 +372,7 @@
     head.appendChild(title);
     if (!it.supported) head.appendChild(el('span', 'int-tag', 'Not supported'));
     if (dismissed) head.appendChild(el('span', 'int-tag', 'Dismissed'));
-    const sub = [KINDS[it.kind] || 'File', size(it.size), ago(it.modified)].filter(Boolean).join(' · ');
+    const sub = [KINDS[it.kind] || 'File', size(it.size), kairoAgo(it.modified)].filter(Boolean).join(' · ');
     const meta = el('span', 'rcv-meta' + (failed.has(it.id) ? ' int-failed' : ''));
     if (failed.has(it.id)) meta.textContent = failed.get(it.id);
     else {

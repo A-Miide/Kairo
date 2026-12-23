@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-place-last-chapter-of",
+ "title": "Scenario: place-last-chapter-of",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "turn to the last chapter of Revelation verse twenty"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Revelation",
+   "chapter": 22,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 20
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

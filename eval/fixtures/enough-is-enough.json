@@ -4558,5 +4558,14 @@
       "startMs": 3716445,
       "bootstrapped": true
     }
+  ],
+  "alsoSaid": [
+    {
+      "book": "1 Peter",
+      "chapter": 5,
+      "verse": 10,
+      "startMs": 2718000,
+      "words": "after you have suffered a while"
+    }
   ]
 }

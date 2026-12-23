@@ -192,6 +192,7 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     lock(&link.inner.sent_live).remove(&peer);
     lock(&link.inner.sent_state).clear();
     *lock(&link.inner.clock) = Default::default();
+    lock(&link.inner.clock_off).remove(&peer);
     let mut sealer = Sealer::new(key.clone(), me);
     let writer = tokio::spawn(async move {
         let mut tick = tokio::time::interval(PING_EVERY);
@@ -210,6 +211,7 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     link.send_policy(&peer);
     link.log("info", format!("Connected to {peer_name}."));
     super::live::on_connect(&link, &peer);
+    link.announce_live();
     let mut opener = Opener::new(key, me.other());
     let mut lost = HELLO_WAIT;
     loop {
@@ -247,6 +249,7 @@ pub(crate) async fn session(app: Shared, peer: String, me: End, key: hmac::Key, 
     lock(&link.inner.inflight).clear();
     link.log("info", format!("{peer_name} is not connected. This PC carries on alone."));
     super::live::on_drop(&link, &peer, &peer_name);
+    link.announce_live();
 }
 
 /// One frame from the other PC. False ends the connection.
@@ -327,6 +330,9 @@ pub(crate) async fn handle(app: &Shared, peer: &str, t: &str, d: &Value) -> bool
                 if was["plan"] != d["plan"] {
                     link.announce_lights();
                 }
+                if was != *d {
+                    link.announce_live();
+                }
                 // The room's colour travels with the status: this PC's screens and lights follow it as they are set to.
                 if !d["mood"].is_null() {
                     crate::mood::from_director(app, &d["mood"]).await;
@@ -395,7 +401,14 @@ async fn dial_at(app: &Shared, dir: &str, addr: &str) -> Result<(), String> {
         req.headers_mut().insert(k, v.parse().map_err(|_| "bad header")?);
     }
     let cfg = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
-    let (ws, _) = tokio::time::timeout(DIAL_WAIT, tokio_tungstenite::connect_async_with_config(req, Some(cfg), true)).await.map_err(|_| "timed out")?.map_err(|e| e.to_string())?;
+    let (ws, _) = tokio::time::timeout(DIAL_WAIT, tokio_tungstenite::connect_async_with_config(req, Some(cfg), true)).await.map_err(|_| "timed out")?.map_err(|e| {
+        if let tokio_tungstenite::tungstenite::Error::Http(r) = &e {
+            if r.headers().get(guard::H_WHY).is_some_and(|w| w == guard::WHY_CLOCK) {
+                link.clock_differs(dir);
+            }
+        }
+        e.to_string()
+    })?;
     if stored.as_deref() != Some(&addr.to_string()) {
         let mut s = lock(&link.inner.store);
         if let Some(p) = s.peer_mut(dir) {

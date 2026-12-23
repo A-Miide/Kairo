@@ -333,8 +333,7 @@ async function loadHymnBank(url = 'hymn-bank.json') {
 // line, built when the pool changes.
 let fuzzy = null;
 function fuzzyIndex(pool) {
-  const SI = (typeof require === 'function' && typeof module !== 'undefined') ? require('./song_identify.js') : window.KairoSongIdentify;
-  if (!SI) return null;
+  const SI = songIdentify();
   const key = `${pool.length}:${pool.length ? pool[pool.length - 1].id : ''}`;
   if (!fuzzy || fuzzy.key !== key) {
     fuzzy = { key, index: new SI.SongIdentifier(pool.map(h => ({ id: h.id, title: h.title, blocks: [{ label: '', lines: [h.title, ...h.blocks.flatMap(b => b.lines || [])] }] }))) };
@@ -342,16 +341,49 @@ function fuzzyIndex(pool) {
   return fuzzy.index;
 }
 
+function songIdentify() {
+  return (typeof require === 'function' && typeof module !== 'undefined') ? require('./song_identify.js') : window.KairoSongIdentify;
+}
+// All of a song as it is searched, line breaks and all: kept while the song's words stay the same.
+const searchTexts = new WeakMap();
+function searchText(h) {
+  if (!searchTexts.has(h.blocks)) searchTexts.set(h.blocks, songIdentify().plainText(h.blocks.flatMap(b => b.lines || []).join(' ')));
+  return `${songIdentify().plainText(`${h.title} ${h.author || ''}`)} ${searchTexts.get(h.blocks)}`;
+}
+// A list with each song once: the church's own songs all stay, and take the place of the hymn bank's copy.
+function uniqueHymns(list) {
+  const own = new Set(LIBRARY.map(h => h.id)), SI = songIdentify();
+  const byTitle = new Map();
+  const asSong = new Map(list.map(h => [h, { title: h.title, author: h.author, text: h.blocks.flatMap(b => b.lines || []).join(' ') }]));
+  list.forEach(h => { const k = SI.normTitle(h.title); if (!byTitle.has(k)) byTitle.set(k, []); byTitle.get(k).push(h); });
+  const drop = new Set();
+  byTitle.forEach(same => {
+    if (same.length < 2) return;
+    const first = [...same.filter(h => own.has(h.id)), ...same.filter(h => !own.has(h.id)).sort((a, b) => b.blocks.length - a.blocks.length)];   // the fullest copy of the bank's
+    const kept = new Set(SI.uniqueSongs(first, h => asSong.get(h), h => own.has(h.id)));
+    same.forEach(h => { if (!kept.has(h)) drop.add(h); });
+  });
+  return list.filter(h => !drop.has(h));
+}
+
+// The songs of a search that hold what was typed, or nearly (a misspelt word), apart from the ones that only resemble it.
+const CLOSE_LINE = 0.65;
+function surelyMeant(list, query) {
+  const q = songIdentify().plainText(query), typed = q.split(' ').filter(w => w.length >= 2);
+  const close = new Set((fuzzyIndex(allHymns())?.search(q, 8) || []).filter(r => r.score >= CLOSE_LINE).map(r => r.id));
+  const phrase = list.filter(h => close.has(h.id) || searchText(h).includes(q));
+  // Words from here and there ("zion king kadosh") mean a song only when they single out a few: many hymns hold "goodness", "of" and "god".
+  const scattered = typed.length < 3 ? [] : list.filter(h => { const words = searchText(h).split(' '); return !phrase.includes(h) && typed.every(t => words.some(w => w.startsWith(t))); });
+  const sure = new Set(scattered.length <= 3 ? [...phrase, ...scattered] : phrase);
+  return list.filter(h => sure.has(h));
+}
+
 function searchHymns(query) {
   const pool = allHymns();
-  const q = String(query || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+  const SI = songIdentify(), q = SI.plainText(query);
   if (!q) return pool;
   const exact = pool.filter(h => {
-    const hay = [
-      h.title, h.author,
-      ...h.blocks.flatMap(b => b.lines || []),
-    ].join(' ').toLowerCase().replace(/[^a-z0-9\s]/g, '');
-    return hay.includes(q);
+    return searchText(h).includes(q);
   });
   // Words remembered from different lines ("zion king kadosh": "you ancient Zion's king" is one line, "Kadosh" another) find
   // the song that holds every one of them, anywhere in its title or words; a typed word may be the start of a sung one
@@ -361,29 +393,24 @@ function searchHymns(query) {
     const have = new Set(exact.map(h => h.id));
     const holds = pool.filter(h => {
       if (have.has(h.id)) return false;
-      const words = [h.title, h.author, ...h.blocks.flatMap(b => b.lines || [])].join(' ').toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/);
+      const words = searchText(h).split(' ');
       return typed.every(t => words.some(w => w.startsWith(t)));
     });
     exact.push(...holds);
   }
-  // The exact matches come first, in the pool's order; a search with few of them is filled with the songs it resembles.
+  // The exact matches come first, the songs whose title holds the words before the others; a search with few of them is filled
+  // with the songs it resembles.
   if (q.length < 4) return exact;
+  const inTitle = new Set(exact.filter(h => SI.plainText(h.title).includes(q)));
   const index = fuzzyIndex(pool);
-  if (!index) return exact;
   const byId = new Map(pool.map(h => [h.id, h]));
-  if (exact.length >= 5) {
-    // A common phrase ("praise to the lord") matches many songs word for word, and the one meant can sit far down the list.
-    // Three or more words that are nearly a whole line or title of a song bring that song up, after the songs whose title
-    // holds the words. One or two words stay a plain word search.
-    if (q.split(/\s+/).length < 3) return exact;
-    const strong = index.search(query, 3).filter(r => r.score >= STRONG_LINE).map(r => byId.get(r.id)).filter(Boolean);
-    if (!strong.length) return exact;
-    const titled = exact.filter(h => String(h.title || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').includes(q));
-    const first = [...titled, ...strong.filter(h => !titled.includes(h))];
-    return [...first, ...exact.filter(h => !first.includes(h))];
-  }
+  // A common phrase ("praise to the lord") matches many songs word for word, and the one meant can sit far down the list. Three or
+  // more words that are nearly a whole line or title of a song bring that song up. One or two words stay a plain word search.
+  const strong = !index || exact.length < 5 || q.split(/\s+/).length < 3 ? [] : index.search(query, 3).filter(r => r.score >= STRONG_LINE).map(r => byId.get(r.id)).filter(Boolean);
+  const found = [...new Set([...inTitle, ...strong, ...exact])];
+  if (!index || exact.length >= 5) return found;
   const have = new Set(exact.map(h => h.id));
-  return [...exact, ...index.search(query, 8).filter(r => !have.has(r.id)).map(r => byId.get(r.id)).filter(Boolean)];
+  return [...found, ...index.search(query, 8).filter(r => !have.has(r.id)).map(r => byId.get(r.id)).filter(Boolean)];
 }
 
 // How close a typed phrase must be to a line or title (the matcher's score, 1 = all of it) to move that song up a long list.
@@ -391,9 +418,11 @@ function searchHymns(query) {
 const STRONG_LINE = 0.8;
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { HYMNS, searchHymns, allHymns, setLibrarySongs, cleanBankLine };
+  module.exports = { HYMNS, searchHymns, surelyMeant, uniqueHymns, allHymns, setLibrarySongs, cleanBankLine };
 } else {
   window.searchHymns    = searchHymns;
+  window.uniqueHymns    = uniqueHymns;
+  window.surelyMeant    = surelyMeant;
   window.loadHymnBank   = loadHymnBank;
   window.setLibrarySongs = setLibrarySongs;
   window.allHymns       = allHymns;

@@ -2,7 +2,7 @@
 
 // Songs found online are offered only when the worship pack holds them (song_lookup.js, setPackCheck).
 window.KairoSongLookup?.setPackCheck(async (songs) => {
-  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ songs }) }).then((x) => x.json());
+  const r = await fetchWithTimeout(`${SERVER}/api/songs/in-pack`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ songs }) }).then(kairoReply);
   return r && r.pack ? new Set(songs.filter((_, i) => r.held && r.held[i]).map((s) => s.id)) : null;
 });
 
@@ -52,10 +52,10 @@ function syncLibraryIntoHymnBank() {
 
 async function loadSongLibrary() {
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/songs`).then(r => r.json());
+    const r = await fetchWithTimeout(`${SERVER}/api/songs`).then(kairoReply);
     librarySongs = r.songs || [];
     syncLibraryIntoHymnBank();
-  } catch { librarySongs = []; }
+  } catch (err) { kairoLogFailure('songs-load')(err); }   // the songs already here stay, on the page and in the engine
 }
 
 // An assistant added a song to the library (hub 'songs-changed', mcp.rs).
@@ -217,26 +217,27 @@ async function packSongsFor(q) {
   if (q.trim().length < 3) return [];
   try {
     const r = await fetchWithTimeout(`${SERVER}/api/songs/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q }) }, 6000);
-    const hits = (await r.json()).results || [];
-    const got = await Promise.all(hits.slice(0, 3).map(async (h) => {
+    const hits = (await kairoReply(r)).results || [];
+    const got = await Promise.all(hits.map(async (h) => {
       try { const lyrics = await lrclibLyricsById(h.id); return lyrics && lyrics.trim() ? { id: h.id, title: h.title, author: h.author, lyrics } : null; } catch { return null; }
     }));
     return got.filter(Boolean);
   } catch { return []; }
 }
 
+const onlineSong = (r) => ({ title: r.title, author: r.author, text: r.lyrics });
+const librarySong = (h) => ({ title: h.title, author: h.author, text: (h.blocks || []).flatMap((b) => b.lines || []).join(' ') });
+
 async function runOnlineSearch(q) {
   const SL = window.KairoSongLookup;
   const seq = ++onlineSearch.seq;
   onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = []; onlineSearch.why = '';
   // Both lookups start together and each shows as soon as it lands: the pack's songs first, then the ones found online that are
-  // not the same song (same title and artist: two songs can share a title).
+  // not the same song by their words (song_identify.js sameSong), whoever sings it.
   let fromPack = [], byTitle = [], titleFailed = false, busy = false;
-  const key = (r) => `${window.KairoSongIdentify.normTitle(r.title)}|${String(r.author || '').trim().toLowerCase()}`;
   const show = () => {
     if (seq !== onlineSearch.seq) return;
-    const seen = new Set(fromPack.map(key));
-    onlineSearch.results = [...fromPack, ...byTitle.filter((r) => !seen.has(key(r)))];
+    onlineSearch.results = window.KairoSongIdentify.uniqueSongs([...fromPack, ...byTitle], onlineSong, null, true);
     renderHymnList(hymnListQuery);
   };
   await Promise.all([
@@ -327,8 +328,9 @@ function appendOnlineBlock(host, q) {
   else if (onlineSearch.state === 'done' && !onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
   if (onlineSearch.results.length) {
     // Not the ones the library already holds.
-    const have = new Set((window.allHymns?.() || []).map((h) => String(h.title || '').trim().toLowerCase()));
-    const fresh = onlineSearch.results.filter((r) => !have.has(r.title.trim().toLowerCase()));
+    const SI = window.KairoSongIdentify, titles = new Map();
+    (window.allHymns?.() || []).forEach((h) => { const k = SI.normTitle(h.title); titles.set(k, (titles.get(k) || []).concat(h)); });
+    const fresh = onlineSearch.results.filter((r) => !(titles.get(SI.normTitle(r.title)) || []).some((h) => SI.sameSong(librarySong(h), onlineSong(r))));
     if (!fresh.length) host.appendChild(onlineRow('Nothing new online: those songs are in your library.'));
     fresh.forEach((r) => host.appendChild(buildOnlineResult(r)));
   }
@@ -338,7 +340,7 @@ function renderHymnList(query) {
   hymnListQuery = query || '';
   const host = document.getElementById('hymn-list');
   if (!host || typeof searchHymns !== 'function') return;
-  let results = searchHymns(query);
+  let results = uniqueHymns(searchHymns(query));
   // Nothing typed: the church's own songs first, the newest on top, then the hymn bank.
   if (!hymnListQuery) results = [...results.filter(h => isLibrarySong(h.id)).reverse(), ...results.filter(h => !isLibrarySong(h.id))];
   if (activeSongCategory != null) {
@@ -389,6 +391,9 @@ function renderHymnList(query) {
     appendOnlineBlock(host, q);
     return;
   }
-  results.forEach(h => host.appendChild(buildHymnRow(h)));
-  appendOnlineBlock(host, String(hymnListQuery || '').trim());
+  // The songs that hold the typed words, then the ones found online, then the library's that only resemble them.
+  const q = String(hymnListQuery || '').trim(), sure = new Set(q.length >= ONLINE_MIN_CHARS ? surelyMeant(results, q) : results);
+  results.filter(h => sure.has(h)).forEach(h => host.appendChild(buildHymnRow(h)));
+  appendOnlineBlock(host, q);
+  results.filter(h => !sure.has(h)).forEach(h => host.appendChild(buildHymnRow(h)));
 }

@@ -83,6 +83,8 @@ pub struct Transcript {
     pub words_heard: u64,
     /// Where the words since the last pause begin.
     pub stretch_from: u64,
+    /// What the recogniser doubted in the stretch about to come (second_reading.rs).
+    pub doubts: Vec<super::second_reading::Doubt>,
     /// The interim in progress.
     pub interim: String,
     /// Words of the stretch in progress the engine locked itself (Engine::on_speech): a recogniser that
@@ -94,7 +96,6 @@ pub struct Transcript {
     pub interim_seen: HashMap<String, u64>,
     /// Verses already sent from this utterance's interims.
     pub interim_sent: HashSet<VerseId>,
-    pub stream_watermark: usize,
     /// When the utterance in progress began (its first interim).
     pub utterance_start: Option<u64>,
     /// When the segment being handled began to be heard: a pause is measured

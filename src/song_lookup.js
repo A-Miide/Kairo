@@ -151,22 +151,29 @@
 
   // The usable results of a search: vocal tracks with plain lyrics, one per title (`versions`: one per title and artist).
   function candidates(results, max, keep, { versions = false } = {}) {
-    const seen = new Set();
+    const seen = new Map();   // a title or set of words -> its place in `out`, or -1 when there was no room for it
     const out = [];
     for (const r of Array.isArray(results) ? results : []) {
       if (!r || r.instrumental || !r.plainLyrics || !r.trackName) continue;
       if (SI.looksLikeService(r.trackName, r.plainLyrics, `${r.artistName || ''} ${r.albumName || ''}`)) continue;   // a medley or a whole service is no one song
       if (keep && !keep(r)) continue;                       // before the one-per-song choice, so a secular copy can't take a worship song's place
       // One per title and one per set of words: the first of the database's order (the best known version), whatever artist or
-      // label it is filed under. The same lyrics filed under three artists is one song.
+      // label it is filed under. The same lyrics filed under three artists is one song. Of its copies, the one with all the words:
+      // many stop after a verse and a chorus.
       const key = `t:${SI.normTitle(r.trackName)}${versions ? `|${words(r.artistName).join(' ')}` : ''}`;
       const text = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
-      if (seen.has(key) || seen.has(`w:${text}`)) continue;
-      seen.add(key);
-      seen.add(`w:${text}`);
+      const at = seen.get(key) ?? seen.get(`w:${text}`);
+      if (at !== undefined) {
+        const had = out[at];
+        if (had && SI.isFuller({ title: had.title, text: r.plainLyrics }, { title: had.title, text: had.lyrics })) out[at] = { ...had, id: `lrclib:${r.id}`, lyrics: String(r.plainLyrics) };
+        continue;
+      }
+      const place = out.length < max ? out.length : -1;
+      seen.set(key, place);
+      seen.set(`w:${text}`, place);
+      if (place < 0) continue;
       const o = SI.orientTitle(r.trackName, String(r.artistName || '').trim(), r.plainLyrics);
       out.push({ id: `lrclib:${r.id}`, title: SI.cleanTitle(o.title, o.artist), author: String(o.artist || '').trim(), lyrics: String(r.plainLyrics) });
-      if (out.length >= max) break;
     }
     return out;
   }

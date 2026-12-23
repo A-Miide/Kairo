@@ -1285,12 +1285,8 @@
     band.style.setProperty('--vd-colw', Math.round(Math.min(240, Math.max(colW, w - best.fw - gap))) + 'px');
   }
 
-  function build() {
-    const center = document.querySelector('main.center-stage');
-    if (!center) return false;
-    D.layout = readLayout();
-
-    // ── Column 1: Inputs ──
+  // Column 1: Inputs.
+  function buildInputs() {
     const inputs = vEl('section', 'vd-section vd-section-inputs');
     inputs.setAttribute('aria-label', 'Inputs');
     const ihead = vEl('div', 'vd-gh');
@@ -1332,6 +1328,15 @@
       vBtn('Manage', 'Rename, reorder, switch off or remove inputs, and how they show here', (e) => openCameraManager(e.currentTarget, prefs), 'vd-mini'),
     );
     inputs.append(ihead, D.grid.el, ifoot);
+    return inputs;
+  }
+
+  function build() {
+    const center = document.querySelector('main.center-stage');
+    if (!center) return false;
+    D.layout = readLayout();
+
+    const inputs = buildInputs();
 
     // ── Column 2: Preview | strip | Output ──
     const band = vEl('section', 'vd-band');

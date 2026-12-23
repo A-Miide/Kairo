@@ -25,6 +25,7 @@ const RUNTIME = [
   'mcp-enabled', 'link-root', 'streaming-panel', 'outputs-detail', 'audio-out-host', 'overlays-panel', 'macros-panel',
   'midi-map-section', 'midi-sections-section', 'midi-out-section', 'midi-faders-section', 'midi-source',
   'lang-engine', 'lang-screen-section', 'stt-language', 'bible-translate-to-select',
+  'svp-rows', 'svp-save', 'oos-startbar', 'video-director-btn', 'vd-band',
 ];
 const inPage = (id) => page.includes(`id="${id}"`);
 
@@ -58,4 +59,9 @@ test('every Settings page a step opens is in the nav', () => {
   for (const [title, , steps] of TASKS) for (const [screen] of steps) if (!screens.has(screen)) panes.push([`guide "${title}"`, screen]);
   for (const [, p] of tourSrc.matchAll(/\bpane: '([\w-]+)'/g)) panes.push(['tour', p]);
   for (const [who, p] of panes) assert.ok(page.includes(`class="settings-nav-item" data-pane="${p}"`) || new RegExp(`data-pane="${p}"`).test(page), `${who}: no Settings page "${p}"`);
+});
+
+test('Lab\'s model menu has a place in Settings → Audio', () => {
+  const host = /const host = document\.getElementById\('([\w-]+)'\)/.exec(read('lab.js'))[1];
+  assert.ok(inPage(host), `lab.js draws its menu at #${host}, which is not in index.html`);   // it vanished with Deepgram's block, 21 Dec 2026
 });

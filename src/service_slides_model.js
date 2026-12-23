@@ -7,7 +7,23 @@
 //   n → n lines per slide, stanzas never bleeding into each other
 // `breaks` holds line indices the operator forced onto a new slide; those win
 // over the delimiter, and the delimiter then chunks each resulting segment.
-function chunkStanza(lines, n, breaks) {
+// A line too long for one row takes a slide to itself, set on two rows (`longAlone`, on songs added since 22 Dec 2026: it moves the
+// slides after it, so a song already set up stays as it is). Two such lines on a two-line slide showed as four.
+const LONG_LINE = 44;   // letters: above this a line on one row is too small to read at the back
+const isLongLine = (line) => String(line).trim().length > LONG_LINE;
+// The line on two rows, broken near its middle, at its own punctuation when that is close enough.
+function onTwoRows(line) {
+  const words = String(line).trim().split(/\s+/), total = words.join(' ').length;
+  let best = null, at = 0;
+  for (let i = 1; i < words.length; i++) {
+    at += words[i - 1].length + (i > 1 ? 1 : 0);
+    const off = Math.abs(at - total / 2) / total - (/[.,;:!?)]$/.test(words[i - 1]) ? 0.15 : 0);
+    if (!best || off < best.off) best = { off, i };
+  }
+  return best ? `${words.slice(0, best.i).join(' ')}\n${words.slice(best.i).join(' ')}` : String(line);
+}
+
+function chunkStanza(lines, n, breaks, longAlone) {
   const clean = lines.filter(l => l !== undefined && l !== null);
   const brk = new Set(breaks || []);
 
@@ -22,7 +38,14 @@ function chunkStanza(lines, n, breaks) {
   if (!n || n < 1) return segments;
   const out = [];
   segments.forEach(seg => {
-    for (let i = 0; i < seg.length; i += n) out.push(seg.slice(i, i + n));
+    let part = [], rows = 0;
+    for (const line of seg) {
+      const need = longAlone && n > 1 && isLongLine(line) ? 2 : 1;
+      if (part.length && rows + need > n) { out.push(part); part = []; rows = 0; }
+      part.push(line);
+      rows += need;
+    }
+    if (part.length) out.push(part);
   });
   return out;
 }
@@ -76,7 +99,7 @@ function songEnglish(item) {
 const englishCache = new WeakMap();
 // What a slide shows on screen: for a song with English, each line followed by its English (marked, so a look can set it smaller).
 function shownText(slide) {
-  return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && slide.text) || '';
+  return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && (slide.rows || slide.text)) || '';
 }
 
 function slidesFor(item) {
@@ -87,7 +110,7 @@ function slidesFor(item) {
       const n = item.linesPerSlide == null ? DEFAULT_LINES_PER_SLIDE : item.linesPerSlide;
       const out = [];
       (item.blocks || []).forEach((b, bi) => {
-        const parts = chunkStanza(b.lines || [], n, b.breaks);
+        const parts = chunkStanza(b.lines || [], n, b.breaks, item.longAlone);
         let cursor = 0;
         parts.forEach((lines, i) => {
           const start = cursor;
@@ -113,6 +136,7 @@ function slidesFor(item) {
             label: parts.length > 1 ? (hasRealLabel ? `${b.label} · ${i + 1}` : `${i + 1}`) : (hasRealLabel ? b.label : ''),
             // No title under the words: the church knows which song it is singing.
             lines, text: lines.join('\n'), reference: '',
+            ...(item.longAlone && n > 1 && lines.some(isLongLine) ? { rows: lines.map((l) => (isLongLine(l) ? onTwoRows(l) : l)).join('\n') } : {}),
             // English under each line, for a song of the translations file (docs/SONG_TRANSLATIONS.md); '' where a line has none.
             ...(english ? { sub: english.blocks[bi] ? lines.map((_, k) => english.blocks[bi][start + k] || '') : null } : {}),
             blockIndex: bi, lineStart: start, lineEnd: start + lines.length,

@@ -2454,5 +2454,28 @@
    "verse": 12
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Genesis",
+   "chapter": 3,
+   "verse": 17,
+   "startMs": 1560000,
+   "words": "Cursed is the ground for your sake"
+  },
+  {
+   "book": "Proverbs",
+   "chapter": 31,
+   "verse": 10,
+   "startMs": 1788000,
+   "words": "a good wife her value is far above rubies"
+  },
+  {
+   "book": "John",
+   "chapter": 1,
+   "verse": 11,
+   "startMs": 2130000,
+   "words": "he came unto his own and his own received him not"
+  }
+ ]
 }

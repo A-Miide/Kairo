@@ -140,7 +140,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   if (!auto && !follow && !direct && window.KairoVideoDirector?.stageSlide?.(item, index, () => slideSendBody(item, index))) return;
   const wasLive = liveSlideKey;
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
-  if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
+  if (sentAs !== 'refresh') { lastSlideMoveAt = Date.now(); lastMoveByHand = !auto && sentAs !== 'timer'; }
   liveSlideKey = `${item.id}:${index}`;
   window.dispatchEvent(new Event('kairo-live-changed'));
   if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
@@ -149,14 +149,13 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   if (window.KairoServiceLogic.isTimedDeck(item)) {
     if (follower) stopFollower();
   } else if (item.type === 'song') {
-    const blockIdx = slide.blockIndex ?? 0;
     if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
-    else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(blockIdx);
+    else if (follower && followItemId === item.id && !followerAdvancing) followFrom(item, index);
   } else if (sermonFollowEligible(item)) {
     if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
     else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(index);
     // Any other way this slide went up (a click, a numbered point, its scripture): the engine follows on from it.
-    if (follower && followItemId === item.id && !engineMoving) engineDeck('/at', { index });
+    if (follower && followItemId === item.id && !engineMoving && sentAs !== 'refresh') engineDeck('/at', { index });
   } else if (follower) {
     stopFollower(); // this item has nothing for either follower to track
   }
@@ -285,11 +284,12 @@ function liveIsPassageVerse(ref) {
 // keepFollower: a Bible verse went off with no slide under it. The speaker is still in the deck, so the
 // follower keeps its place and the next slide it hears goes up (it used to stop here and never advance again).
 function clearLive({ keepFollower = false } = {}) {
+  if (!keepFollower) songToShow = null;   // cleared by the operator: a song waiting to go up stays down
   if (!liveSlideKey) return;
   liveSlideKey = null;
   window.dispatchEvent(new Event('kairo-live-changed'));
   // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.
-  const followedItem = follower && findItem(followItemId);
+  const followedItem = follower && itemAnywhere(followItemId);
   if (followedItem && followedItem.type === 'slides') keepFollower = true;
   if (keepFollower && follower) renderFollowHud(follower.snapshot());
   else if (follower) stopFollower(); // already calls renderFollowHud(null) internally

@@ -921,7 +921,7 @@ fn song_item(s: &Value) -> Value {
     let mut item = json!({
         "id": page_uid("song"), "type": "song", "songBank": true,
         "title": s["title"], "author": s["author"], "year": s["year"],
-        "linesPerSlide": LINES_PER_SLIDE, "blocks": blocks,
+        "linesPerSlide": LINES_PER_SLIDE, "longAlone": true, "blocks": blocks,
     });
     if s["themeId"].is_string() {
         item["themeId"] = s["themeId"].clone();

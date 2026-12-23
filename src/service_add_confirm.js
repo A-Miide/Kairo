@@ -733,7 +733,7 @@ async function addImportToLibrary(d, title, category, target) {
     const record = { title: x.title || 'Imported song', author: x.author || '', year: null, themeId: null, category: category || null, blocks, ...(x.ccli ? { ccli: x.ccli } : {}), ...(x.copyright ? { copyright: x.copyright } : {}) };
     if (!inLibraryAlready(record) && !(await addLibrarySong(record))) throw new Error('The song couldn’t be saved.');
     if (target) {
-      const item = { id: uid('song'), type: 'song', title: record.title, linesPerSlide: DEFAULT_LINES_PER_SLIDE, blocks: blocks.map(b => ({ label: b.label, lines: [...b.lines] })) };
+      const item = { id: uid('song'), type: 'song', title: record.title, linesPerSlide: DEFAULT_LINES_PER_SLIDE, longAlone: true, blocks: blocks.map(b => ({ label: b.label, lines: [...b.lines] })) };
       if (x.author) item.author = x.author;
       if (x.ccli) item.ccli = x.ccli;
       if (x.copyright) item.copyright = x.copyright;

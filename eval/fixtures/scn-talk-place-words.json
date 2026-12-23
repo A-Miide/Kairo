@@ -1,0 +1,56 @@
+{
+ "videoId": "scn-talk-place-words",
+ "title": "Scenario: talk-place-words",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "John chapter three verse sixteen"
+  },
+  {
+   "startMs": 2900,
+   "text": "for God so loved the world, that he gave his only begotten Son"
+  },
+  {
+   "startMs": 9000,
+   "text": "my brother was in the last chapter of his life when he gave his heart to God"
+  },
+  {
+   "startMs": 16700,
+   "text": "the first three verses we read already tell you everything you need to know"
+  },
+  {
+   "startMs": 23200,
+   "text": "the last two verses we just read are about love"
+  },
+  {
+   "startMs": 28100,
+   "text": "I went back to John and told him what the doctor said"
+  },
+  {
+   "startMs": 33800,
+   "text": "we are going back to Mark, he was the one who drove the bus"
+  },
+  {
+   "startMs": 40300,
+   "text": "we all go back to our old ways after the text message comes"
+  },
+  {
+   "startMs": 46400,
+   "text": "he had to skip two meals and go back two years to find it"
+  },
+  {
+   "startMs": 52900,
+   "text": "the choir sang the second to last song"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "John",
+   "chapter": 3,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 16
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

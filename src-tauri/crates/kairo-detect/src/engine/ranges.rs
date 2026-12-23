@@ -663,6 +663,11 @@ impl Engine {
         let (Some(cur), false) = (self.range.current, self.range.soft) else { return false };
         let at = |x: VerseId| self.range.all.iter().position(|y| *y == x);
         let (Some(i), Some(c)) = (at(v), at(cur)) else { return false };
+        // Read to its end and another verse up since, the passage is read again from any of its verses: Colossians 3:1-8, then
+        // Romans 6:4, then 3:1 again was held as already passed (Stanley, 22 Dec 2026).
+        if self.range.queue.is_empty() && self.screen.up_verse().is_some_and(|u| !self.range.all.contains(&u)) {
+            return false;
+        }
         let just_moved = now.saturating_sub(self.range.moved_at) < EARLY_MOVE_MS;
         i < c && !(i + 1 == c && just_moved)
     }
@@ -675,8 +680,7 @@ impl Engine {
     }
 }
 
-// ── The rules a reading moves on by, for any passage: a range's verses, or a slide deck's slides
-// (deck.rs). One set, so a deck follows the speaker exactly as a passage does.
+// ── The rules a reading moves on by
 
 /// How many of a text's meaningful words (by stem) are in `said`.
 fn hits(said: &HashSet<String>, text: &str) -> usize {

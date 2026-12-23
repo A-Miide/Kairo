@@ -497,6 +497,7 @@ async function startListeningInner() {
     // Start the speech engine
     window.KairoInterpreter?.reset();
     window.KairoService?.syncSongsToEngine?.(true);
+    window.KairoService?.syncPlannedSongs?.(true);
     window.KairoService?.syncSlidesToEngine?.(true);   // the engine finds songs from what it holds: send the church's songs as listening starts
     const r = await fetch(`${SERVER}/api/start-listening`, {
       method: 'POST',

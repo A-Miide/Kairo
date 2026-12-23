@@ -136,6 +136,21 @@ impl MeaningService {
         Ok(self.index.search_within(&q[0], verses, limit).into_iter().map(|h| (h.verse, h.score)).collect())
     }
 
+    /// How near in meaning each line is to what was said (cosine). A few lines not seen before are read a call, so a long
+    /// deck never holds up the verses waiting behind it; the rest are None until their turn.
+    pub fn likeness(&self, said: &str, lines: &[String]) -> Result<Vec<Option<f32>>, SemanticError> {
+        const NEW_LINES: usize = 16;
+        let mut new = 0;
+        let known: Vec<bool> = {
+            let cache = self.cache.lock().unwrap();
+            lines.iter().map(|l| cache.contains_key(l) || { new += 1; new <= NEW_LINES }).collect()
+        };
+        let texts: Vec<&str> = std::iter::once(said).chain(lines.iter().zip(&known).filter(|(_, k)| **k).map(|(l, _)| l.as_str())).collect();
+        let vecs = self.queries(&texts)?;
+        let (q, mut rest) = (&vecs[0], vecs[1..].iter());
+        Ok(known.iter().map(|k| if *k { rest.next().map(|v| v.iter().zip(q).map(|(a, b)| a * b).sum()) } else { None }).collect())
+    }
+
     /// How well each verse fits the speech: best cosine over the texts, and
     /// the cross-encoder's best over the texts and both wordings.
     pub fn compare(&self, texts: &[String], verses: &[VerseId]) -> Result<Vec<(Option<f32>, Option<f32>)>, SemanticError> {

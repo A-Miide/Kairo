@@ -12,7 +12,7 @@ use super::scoring::SAME_BOOK_WINDOW_MS;
 use super::twins::TWIN_SPEECH_MARGIN;
 use super::types::{Hold, Method, Target};
 use crate::re::{re, re_kept};
-use crate::reference::numbers::{consume_number, spoken_to_number};
+use crate::reference::numbers::{consume_number, spoken_to_number, stops_inside_a_number};
 use crate::reference::{book_mentions, Citation, Verses};
 
 /// A citation split by a pause is joined with the previous final this long after it.
@@ -117,6 +117,9 @@ pub(crate) fn interim_looks_incomplete(text: &str, lang: crate::reference::Lang)
     if last.ends_with([',', '.', ';', '!', '?']) {
         return false;
     }
+    if stops_inside_a_number(text) {
+        return true;
+    }
     // In the service's language too: "vinte", "vinte e…", "veinti".
     if crate::reference::i18n::ends_open_number(last, lang) {
         return true;
@@ -126,7 +129,7 @@ pub(crate) fn interim_looks_incomplete(text: &str, lang: crate::reference::Lang)
 }
 
 /// The interim stops on a word that carries a citation on to where it ends ("nineteen to…").
-fn ends_on_range_word(text: &str) -> bool {
+pub(crate) fn ends_on_range_word(text: &str) -> bool {
     matches!(last_raw_word(text).to_lowercase().as_str(), "to" | "through" | "thru" | "and" | "till" | "until")
 }
 
@@ -144,11 +147,28 @@ pub(crate) fn ends_on_growable_number(text: &str, lang: crate::reference::Lang) 
         return true;
     }
     let w: String = last.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    if w == "hundred" {
+    // "Verse one oh…five", and a number stopped in the middle of its next word.
+    if w == "hundred" || (w == "oh" && ends_on_digit_then_oh(text)) || stops_inside_a_number(text) {
         return true;
     }
     let n = if !w.is_empty() && w.chars().all(|c| c.is_ascii_digit()) { w.parse().ok() } else { spoken_to_number(&w) };
     n.is_some_and(|n| GROWABLE.contains(&n))
+}
+
+fn ends_on_digit_then_oh(text: &str) -> bool {
+    text.split_whitespace().rev().nth(1).and_then(spoken_to_number).is_some_and(|n| (1..=9).contains(&n))
+}
+
+/// "Genesis 12 verse one and I will make of thee now verse" | "one now the Lord had said": the citation was said whole,
+/// and the last word begins another. Dropped with it, its numbers were tried without their book, and the chapter being
+/// read took them (Genesis 24:1). "Verse five to verse" still waits for its end.
+fn another_verse_begins(text: &str, refs: &[Cite]) -> bool {
+    let w = tokens(text);
+    let [.., before, last] = w.as_slice() else { return false };
+    matches!(last.as_str(), "verse" | "verses")
+        && !matches!(before.as_str(), "to" | "through" | "and" | "from")
+        && !is_number_word(before)
+        && refs.last().is_some_and(|r| !matches!(r.c.verses, Verses::Chapter))
 }
 
 /// Stops on a number called as the verse ("…and verse fifteen"), and one that can't grow (`ends_on_growable_number` is asked
@@ -456,7 +476,7 @@ impl Engine {
         self.references(text, true, sent_from_interim, now)
     }
 
-    fn parse(&self, text: &str, now: u64) -> Vec<Citation> {
+    pub(crate) fn parse(&self, text: &str, now: u64) -> Vec<Citation> {
         // The preacher asking the room and answering: "Daniel chapter what? Chapter six".
         static ASKED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| re(r"(?i)\b(chapter|verse)\s+what\W*\s+(chapter|verse)\b"));
         let text = ASKED.replace_all(text, "$2");
@@ -540,6 +560,64 @@ impl Engine {
         parsed
     }
 
+    /// A citation that could be more than one book's: never sent, every reading is offered for the operator to pick.
+    fn offer_readings(&mut self, verses: Vec<VerseId>, now: u64) {
+        let words_end = self.t.words.end();
+        self.screen.cited_heard.retain(|_, (at, _)| now.saturating_sub(*at) < CITED_HEARD_MS);
+        for v in &verses {
+            self.screen.cited_heard.entry(*v).or_insert((now, words_end));
+        }
+        // Each reading comes as its own citation ("Timothy": 1 Timothy, then 2 Timothy), so those of one
+        // utterance are gathered; the same readings heard again keep their first words_from.
+        match self.cites.unsure_book.as_mut() {
+            Some(u) if u.at == now => {
+                for v in &verses {
+                    if !u.verses.contains(v) {
+                        u.verses.push(*v);
+                    }
+                }
+            }
+            Some(u) if now.saturating_sub(u.at) < BARE_CITATION_MS && verses.iter().all(|v| u.verses.contains(v)) => {}
+            _ => self.cites.unsure_book = Some(UnsureBook { verses: verses.clone(), at: now, words_from: words_end }),
+        }
+        self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(Hold::AmbiguousCitation), now);
+    }
+
+    /// "I am not reading Romans five eight today": named to say it won't be read, so it is only offered.
+    /// The others, each with its place in the sentence.
+    fn without_refused(&mut self, refs: Vec<Cite>, heard: &str, is_final: bool, now: u64) -> Vec<(usize, Cite)> {
+        let mut kept = Vec::with_capacity(refs.len());
+        for (i, r) in refs.into_iter().enumerate() {
+            if !self.said_not_to_be_read(heard, &r.c, now) {
+                kept.push((i, r));
+                continue;
+            }
+            let verses = self.citation_verses(&r.c);
+            self.note(|_| format!("{} {}: said not to be read", r.c.book.name(), r.c.chapter));
+            if is_final && !verses.is_empty() {
+                self.offer_readings(verses, now);
+            }
+        }
+        kept
+    }
+
+    /// "I'm not reading", "we won't turn to", said right before the mention of the book these numbers follow: "we're not going to
+    /// Romans, turn to Romans eight" refuses neither. Never "have you not read Matthew nineteen", which points at it.
+    fn said_not_to_be_read(&self, heard: &str, c: &Citation, now: u64) -> bool {
+        static REFUSED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            re(r"(?i)\b(?:(?:i|we)(?:'m|'re|\s+am|\s+are)?\s+not|(?:i|we)\s+(?:won't|will not|don't want to|do not want to|don't have time to))\s+(?:(?:going to|gonna|even|actually)\s+)*(?:read|reading|open|opening|turn|turning|go|going)\s+(?:(?:to|into|from|in|the|book|of|gospel|back)\s+)*$")
+        });
+        let text = heard.replace('\u{2019}', "'");
+        let at = super::back_to::mentions(&text, c.book);
+        let refused = |i: usize| REFUSED.is_match(&text[..at[i]]);
+        if !(0..at.len()).any(refused) {
+            return false;
+        }
+        let key = cite_key(c);
+        let says_it = |i: &usize| self.parse(&text[at[*i]..at.get(i + 1).copied().unwrap_or(text.len())], now).iter().any(|p| cite_key(p) == key);
+        (0..at.len()).rev().find(says_it).is_some_and(refused)
+    }
+
     fn references(&mut self, text: &str, is_final: bool, sent_from_interim: &HashSet<VerseId>, now: u64) -> bool {
         let parsed = self.parse(text, now);
         let mut refs = self.resolve_ambiguous(parsed, now);
@@ -553,7 +631,7 @@ impl Engine {
             // only Psalms has) nor "verse one" in the chapter being read send 119:1.
             return true;
         }
-        if !refs.is_empty() && is_final && DANGLING.contains(&tail.as_str()) {
+        if !refs.is_empty() && is_final && DANGLING.contains(&tail.as_str()) && !another_verse_begins(text, &refs) {
             refs.clear(); // the next segment's join finishes it
         }
 
@@ -635,7 +713,7 @@ impl Engine {
             .filter_map(|r| first_verse(&r.c).and_then(|v| self.k.id(VerseRef::new(r.c.book, n16(r.c.chapter), n16(v)))))
             .collect();
         let count = refs.len();
-        for (i, Cite { c, mut unresolved }) in refs.into_iter().enumerate() {
+        for (i, Cite { c, mut unresolved }) in self.without_refused(refs, joined_text.as_deref().unwrap_or(text), is_final, now) {
             let (book, chapter) = (c.book, c.chapter);
             let ch = n16(chapter);
             // Even a chapter alone is context for what's said next — unless it's mentioned in passing
@@ -739,26 +817,7 @@ impl Engine {
                     return true;
                 }
             } else {
-                // Never sent: every reading is offered for the operator to pick.
-                let words_end = self.t.words.end();
-                self.screen.cited_heard.retain(|_, (at, _)| now.saturating_sub(*at) < CITED_HEARD_MS);
-                for v in &verses {
-                    self.screen.cited_heard.entry(*v).or_insert((now, words_end));
-                }
-                // Each reading comes as its own citation ("Timothy": 1 Timothy, then 2 Timothy), so those of one
-                // utterance are gathered; the same readings heard again keep their first words_from.
-                match self.cites.unsure_book.as_mut() {
-                    Some(u) if u.at == now => {
-                        for v in &verses {
-                            if !u.verses.contains(v) {
-                                u.verses.push(*v);
-                            }
-                        }
-                    }
-                    Some(u) if now.saturating_sub(u.at) < BARE_CITATION_MS && verses.iter().all(|v| u.verses.contains(v)) => {}
-                    _ => self.cites.unsure_book = Some(UnsureBook { verses: verses.clone(), at: now, words_from: words_end }),
-                }
-                self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(Hold::AmbiguousCitation), now);
+                self.offer_readings(verses, now);
                 continue;
             }
 

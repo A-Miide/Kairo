@@ -68,21 +68,7 @@
     try {
       const res = await fetch(`${SERVER}/api/offline/install?model=${model}`, { method: 'POST' });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          let evt;
-          try { evt = JSON.parse(line); } catch { continue; }
-          if (evt.phase === 'complete' && !evt.ok) toast(`The download stopped: ${evt.error || 'unknown error'}`, 'error');
-        }
-      }
+      await kairoReadLines(res, (evt) => { if (evt.phase === 'complete' && !evt.ok) toast(`The download stopped: ${evt.error || 'unknown error'}`, 'error'); });
     } catch (err) {
       toast(`The download stopped: ${err.message}`, 'error');
     }

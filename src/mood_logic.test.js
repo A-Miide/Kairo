@@ -127,3 +127,20 @@ test('a switch the operator changed while the mood was up is left as they put it
   const before = { bible: { was: true, set: false }, timer: { was: false, set: true } };
   assert.deepEqual(M.layerSwitches({ bible: true, timer: true }, {}, before), { set: { timer: false }, before: {} });
 });
+
+test('turning a mood off never puts the mood\'s own picture back', () => {
+  const coils = { src: '/Coils.mp4' }, glass = { src: '/Glass.mp4' };
+  assert.equal(M.goesBackTo(glass, coils, null), glass);
+  assert.equal(M.goesBackTo(null, coils, null), null);
+  assert.equal(M.goesBackTo(coils, coils, null), null);            // left behind by an earlier time
+  assert.equal(M.goesBackTo(coils, coils, coils), coils);          // chosen for the screen by hand as well
+  assert.equal(M.goesBackTo(glass, 'main', null), glass);
+});
+
+test('a saved change to the running mood sends only the pictures that differ', () => {
+  assert.equal(M.otherPicture({ src: '/a' }, { src: '/b' }), true);
+  assert.equal(M.otherPicture({ src: '/a', at: 1 }, { src: '/a' }), false);
+  assert.equal(M.otherPicture({ src: '/a' }, null), true);
+  assert.equal(M.otherPicture(null, 'main'), false);
+  assert.equal(M.otherPicture({ src: '/a' }, undefined), false);   // the mood says nothing about it
+});

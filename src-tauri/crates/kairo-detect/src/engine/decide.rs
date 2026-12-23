@@ -1,8 +1,11 @@
 //! The one place a candidate becomes a decision (`detection-spec/01-decision.md`).
 
+use std::ops::ControlFlow::{self, Break, Continue};
+
 use kairo_bible::VerseId;
 
 use super::core::{Candidate, Engine, Held};
+use super::judge::{judges, Judge, Judged};
 use super::evidence::fits_first_at_least_as_well;
 use super::scoring::{self, ScoreContext, SAME_BOOK_WINDOW_MS};
 use super::twins::TwinOutcome;
@@ -69,12 +72,46 @@ const PARAPHRASE_STANDS_ALONE: f32 = 0.995;
 /// every right one that relied on standing alone shared 15 or more but one.
 const PARAPHRASE_STANDS_ALONE_LEX: f32 = 13.0;
 
+/// What steps 0–4 found about the moment a candidate came in.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Moment {
+    /// It goes on with the chapter on screen.
+    pub continuity: bool,
+    pub score: scoring::Score,
+    /// Where the score alone would put it.
+    pub decided: Target,
+    pub corroborated: bool,
+}
+
 impl Engine {
     /// Decides a candidate and applies the decision. Returns where it landed.
     pub(crate) fn decide(&mut self, mut c: Candidate, now: u64) -> Target {
-        let Some(&top) = c.verses.first() else { return Target::Drop };
+        let m = match self.weigh(&mut c, now) {
+            Continue(m) => m,
+            Break(done) => return done,
+        };
+        let score = if m.continuity { c.score.max(m.score.total) } else { m.score.total };
+        let judge = self.cfg.judge.clone();
+        let seen = (judge != Judge::Rules && judges(c.method)).then(|| (c.verses[0], c.method, self.screen.up_verse() == Some(c.verses[0]), self.evidence_for(&c, &m, now)));
+        let judged = match &judge {
+            Judge::Evidence(w) if judges(c.method) => self.judge_by_evidence(&mut c, &m, w, now),
+            _ => self.judge_by_rules(&mut c, &m, now),
+        };
+        let target = match judged {
+            Continue(target) => self.put_out(c, target, score, now),
+            Break(done) => done,
+        };
+        if let Some((verse, method, already_up, evidence)) = seen {
+            self.out.judged.push(Judged { verse, method, evidence, already_up, target });
+        }
+        target
+    }
+
+    /// Steps 0–4: what the moment says about a candidate, before anything is judged.
+    fn weigh(&mut self, c: &mut Candidate, now: u64) -> ControlFlow<Target, Moment> {
+        let Some(&top) = c.verses.first() else { return Break(Target::Drop) };
         if !self.cfg.audit_off.is_empty() && self.cfg.audit_off.iter().any(|o| o == c.method.wire()) {
-            return Target::Drop;
+            return Break(Target::Drop);
         }
         self.detour_seen(&c, now);
 
@@ -86,17 +123,17 @@ impl Engine {
         // 0. A range the preacher cited moving on: its next verse goes up as named, no scoring.
         if c.reading_on {
             self.put_up(top, c.method, now);
-            return Target::Screen;
+            return Break(Target::Screen);
         }
 
         // 0b. A quote of a verse just cited by its numbers alone names the book.
         if c.method.is_text_match() {
             if let Some(cited) = self.bare_citation_quoted(&c, now) {
-                return self.decide(cited, now);
+                return Break(self.decide(cited, now));
             }
             // …and one whose book was taken from the sermon so far, then quoted in another book.
             if let Some(named) = self.quote_names_borrowed_book(&c, now) {
-                return self.decide(named, now);
+                return Break(self.decide(named, now));
             }
             // …and a quote of a verse with other numbers waits: "chapter seven verse twenty two …
             // unless the beast of the field multiply" put Exodus 23:29 up before "little by little"
@@ -123,7 +160,7 @@ impl Engine {
         // 1. A cited range's next verse moves the range, from any method.
         let advance = if matches!(c.hold, Some(Hold::NumberReadInPassage | Hold::BookWordReadInPassage)) { RangeAdvance::No } else { self.try_range_advance_by_detection(&c, now) };
         match advance {
-            RangeAdvance::Moved => return Target::Screen,
+            RangeAdvance::Moved => return Break(Target::Screen),
             RangeAdvance::Held => c.hold = Some(Hold::RangeNotReadOnYet),
             RangeAdvance::No => {}
         }
@@ -133,7 +170,7 @@ impl Engine {
         // 28:1–6 cited and read, then 28:13 ("…if that thou hearken unto the commandments of the LORD
         // thy God"): a fingerprint put 28:2 ("hearken unto the voice of the LORD thy God") back up,
         // its rare word "hearken" taken for 28:2 said again (church PC, 22 Nov 2026).
-        if c.method.is_text_match() && c.hold.is_none() && self.behind_in_passage(top, now) {
+        if c.method.is_text_match() && c.hold.is_none() && self.behind_in_passage(top, now) && !self.number_said(top, now) {
             c.hold = Some(Hold::QuoteBehindReading);
         }
 
@@ -201,16 +238,9 @@ impl Engine {
         let evidence = c.source.as_deref().map(|s| self.evidence_key(top, s));
         self.ledger.record_evidence(r, c.method, now, second_opinion, evidence);
 
-        // 4. A match held for want of a second method (running words, or a quote of the verse's own
-        // words): another method has now landed it on the verse's words or its reference.
-        if second_opinion && !self.passage_fits_as_well(top) && self.awaiting.get(&top).is_some_and(|h| scoring::vouches(c.method, h.candidate.method)) {
-            if let Some(held) = self.awaiting.remove(&top) {
-                if now.saturating_sub(held.at) < LATE_CORROBORATION_WINDOW_MS {
-                    self.redo.push(held.candidate);
-                }
-            }
+        if second_opinion {
+            self.second_opinion_for(top, c.method, now);
         }
-
         self.note(|e| {
             format!(
                 "{} {} {:.3}: B {:.2} D {:+.2} A {:+.2} = {:.2} → {decided:?}{}{}{}",
@@ -226,8 +256,28 @@ impl Engine {
                 c.hold.map_or(String::new(), |h| format!(" (held: {h:?})"))
             )
         });
+        Continue(Moment { continuity, score: s, decided, corroborated })
+    }
+
+    /// Step 4: `method` landed `top`, which may be the second opinion a held match waited for.
+    fn second_opinion_for(&mut self, top: VerseId, method: Method, now: u64) {
+        // 4. A match held for want of a second method (running words, or a quote of the verse's own
+        // words): another method has now landed it on the verse's words or its reference.
+        if !self.passage_fits_as_well(top) && self.awaiting.get(&top).is_some_and(|h| scoring::vouches(method, h.candidate.method)) {
+            if let Some(held) = self.awaiting.remove(&top) {
+                if now.saturating_sub(held.at) < LATE_CORROBORATION_WINDOW_MS {
+                    self.redo.push(held.candidate);
+                }
+            }
+        }
+    }
+
+    /// Steps 5–9: the score, then what the paths and the passage in play hold against it.
+    fn judge_by_rules(&mut self, c: &mut Candidate, m: &Moment, now: u64) -> ControlFlow<Target, Target> {
+        let Moment { continuity, score: s, decided, corroborated } = *m;
+        let top = c.verses[0];
+        let r = self.r(top);
         let mut target = if continuity { Target::Screen } else { decided };
-        let score = if continuity { c.score.max(s.total) } else { s.total };
 
         // 5. What the path knew and the score can't see only ever demotes: a named hold (types::Hold)
         // keeps it to Possible Matches whatever the score.
@@ -297,13 +347,13 @@ impl Engine {
         // The same for a meaning search within the chapters in play: never right
         // on its own (0 of 21 on the dev sermons), so it only corroborates.
         if target == Target::Drop || (target == Target::Suggestions && matches!(c.method, Method::Fingerprint | Method::Semantic)) {
-            return Target::Drop;
+            return Break(Target::Drop);
         }
 
         // 7. A twin of the passage in play is explained by it — unless it's the other reading
         // offered on purpose (a refrain's other verses).
         if target == Target::Suggestions && c.method.is_text_match() && c.hold != Some(Hold::OtherReading) && self.twin_in_play(top, now) {
-            return Target::Drop;
+            return Break(Target::Drop);
         }
 
         // 7b. Part of a verse's wording (a phrase, a fragment of a quote) is
@@ -316,9 +366,24 @@ impl Engine {
         }
         if target == Target::Suggestions && self.partial_text_match(&c) && !distinctive_wording(&c) && !corroborated && !c.unique_phrase && !self.context_supports(top, now) {
             self.note(|e| format!("{} offer of {} dropped: partial wording, nothing in the sermon points at it [{:?}] «{}»", c.method.wire(), e.label(top), c.evidence, c.source.as_deref().unwrap_or("")));
-            return Target::Drop;
+            return Break(Target::Drop);
         }
 
+        target = match self.settle_twins(c, target, now) {
+            Continue(t) => t,
+            done => return done,
+        };
+
+        // 9. A text match doesn't replace what's on screen unless what's being said favours it.
+        if target == Target::Screen && c.method.is_text_match() && !c.returning && self.text_match_held(c, top, now) {
+            target = Target::Suggestions;
+        }
+        Continue(target)
+    }
+
+    /// Step 8, for whatever judged the candidate.
+    fn settle_twins(&mut self, c: &mut Candidate, mut target: Target, now: u64) -> ControlFlow<Target, Target> {
+        let top = c.verses[0];
         // 8. Near-duplicate twins: the better-supported one, or both offered.
         if target == Target::Screen && !c.twin_resolved && !c.method.names_its_verse() {
             match self.resolve_twin(top, now) {
@@ -327,7 +392,7 @@ impl Engine {
                     t.verses = vec![twin];
                     t.twin_resolved = true;
                     t.intent = Target::Screen;
-                    return self.decide(t, now);
+                    return Break(self.decide(t, now));
                 }
                 Some(TwinOutcome::Hold(twin)) => {
                     if let Some((reached, others)) = self.refrain_reached(top, now) {
@@ -343,7 +408,7 @@ impl Engine {
                             o.twin_resolved = true;
                             self.decide(o, now);
                         }
-                        return sent;
+                        return Break(sent);
                     }
                     target = Target::Suggestions;
                     c.verses = vec![top, twin];
@@ -352,11 +417,13 @@ impl Engine {
             }
         }
 
-        // 9. A text match doesn't replace what's on screen unless what's being said favours it.
-        if target == Target::Screen && c.method.is_text_match() && !c.returning && self.text_match_held(&c, top, now) {
-            target = Target::Suggestions;
-        }
+        Continue(target)
+    }
 
+    /// Steps 10–13: repeats, corrections and the one way out, whatever judged the candidate.
+    fn put_out(&mut self, mut c: Candidate, mut target: Target, score: f32, now: u64) -> Target {
+        let top = c.verses[0];
+        let r = self.r(top);
         // 10. Offer a verse once per three minutes, and never one the operator has on screen or just
         // had there. Another kind of match finding it again does offer it again: two kinds agreeing
         // are shown even where one alone wouldn't be (the meaning match for Romans 10:9 was hidden,
@@ -503,7 +570,7 @@ impl Engine {
     }
 
     /// A quote of another chapter than `r`'s was held for a second opinion just now.
-    fn held_quote_elsewhere(&self, r: kairo_bible::VerseRef, now: u64) -> bool {
+    pub(crate) fn held_quote_elsewhere(&self, r: kairo_bible::VerseRef, now: u64) -> bool {
         self.paths.held_quote.is_some_and(|(b, ch, at)| (b, ch) != (r.book, r.chapter) && now.saturating_sub(at) < HELD_QUOTE_MS)
     }
 
@@ -527,7 +594,7 @@ impl Engine {
     /// in play (cited, read, on screen, a range, a person named there, a book
     /// just named), it's among the verses the sermon keeps returning to, or
     /// the preacher has just introduced scripture ("the Bible says").
-    fn context_supports(&self, v: VerseId, now: u64) -> bool {
+    pub(crate) fn context_supports(&self, v: VerseId, now: u64) -> bool {
         if self.passage_affinity(v, now) >= 1.0 {
             return true;
         }
@@ -554,7 +621,7 @@ impl Engine {
     }
 
     /// The text-match guards (rule 9).
-    fn text_match_held(&self, c: &Candidate, top: VerseId, now: u64) -> bool {
+    pub(crate) fn text_match_held(&self, c: &Candidate, top: VerseId, now: u64) -> bool {
         if self.song_ongoing(now) {
             return true;
         }

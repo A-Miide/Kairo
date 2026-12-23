@@ -152,6 +152,16 @@ function showEmptyTranscript(show) {
   }
 }
 
+// While a song is on the screen, a final that follows it is shown in the song's own words, marked with a note; what isn't in the
+// song (a prayer, an ad-lib) stays as heard. For the eye only: the saved transcript, the detector and the song follower keep the
+// words as heard.
+function finalHtml(text, lyrics) {
+  if (!lyrics) return highlightScriptureRefs(text);
+  return lyrics.map((p) => (p.lyric
+    ? `<span class="transcript-lyric" title="From the song on screen. Heard: ${escapeHtml(p.heard)}">${escapeHtml(p.text)}</span>`
+    : highlightScriptureRefs(p.text))).join(' ');
+}
+
 // Cap DOM nodes in the Live Transcript Log — unlike Candidates/Live Queue
 // (both trimmed to 50), this panel had no limit and grew for the whole
 // service. Every interim update forces a scrollHeight reflow over the full
@@ -204,6 +214,7 @@ let settled = { words: [], spans: [] };
 const plainWord = (w) => String(w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function handleTranscriptSettled(msg) {
   if (!msg.text || !transcriptDiv) return;
+  if (window.KairoService?.asLyrics?.(msg.text)) return;   // a song's words show as one piece, live and final (handleTranscript)
   const wasAtBottom = isTranscriptAtBottom();
   const span = document.createElement('span');
   span.className = 'transcript-final';
@@ -241,15 +252,18 @@ function handleTranscript(msg) {
   // final show only what follows them. A final worded otherwise replaces them.
   const settledWords = settled.words.length;
   const words = String(msg.text || '').split(/\s+/).filter(Boolean);
-  const carries = settledWords > 0 && settledWords <= words.length && settled.words.every((w, i) => plainWord(w) === plainWord(words[i]));
+  // While a song is being followed, only its words show, live and final; until some are clear, a note shows that Kairo is listening.
+  const lyrics = window.KairoService?.asLyrics?.(msg.text) || null;
+  const carries = !lyrics && settledWords > 0 && settledWords <= words.length && settled.words.every((w, i) => plainWord(w) === plainWord(words[i]));
   const shown = carries ? words.slice(settledWords).join(' ') : msg.text;
   if (settledWords && !carries) { settled.spans.forEach((s) => s.remove()); }
   if (msg.isFinal || !carries) settled = { words: [], spans: [] };
   if (msg.isFinal) {
     const span = document.createElement('span');
     span.className = 'transcript-final';
-    span.innerHTML = highlightScriptureRefs(shown) + ' ';
-    if (interimSpan) transcriptDiv.insertBefore(span, interimSpan);
+    span.innerHTML = finalHtml(shown, lyrics) + ' ';
+    if (lyrics && !lyrics.length) span.remove();
+    else if (interimSpan) transcriptDiv.insertBefore(span, interimSpan);
     else transcriptDiv.appendChild(span);
     if (interimSpan) interimSpan.textContent = '';
     // Only prune while the operator is following along at the bottom — the
@@ -273,7 +287,7 @@ function handleTranscript(msg) {
     // Auto-scroll — only if the operator was already following along.
     if (wasAtBottom) scheduleTranscriptScroll();
   } else {
-    if (interimSpan) { interimSpan.innerHTML = highlightScriptureRefs(shown); interimSpan.style.opacity = '0.5'; }
+    if (interimSpan) { interimSpan.innerHTML = finalHtml(shown, lyrics) || '♪'; interimSpan.style.opacity = '0.5'; }
     if (wasAtBottom) scheduleTranscriptScroll();
   }
   // Lyric follower (service.js) — every transcript segment, final or interim,

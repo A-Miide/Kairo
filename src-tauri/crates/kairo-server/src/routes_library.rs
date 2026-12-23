@@ -226,12 +226,15 @@ async fn songs(State(app): State<Shared>) -> Json<Value> {
 async fn add_song(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     Json(json!({ "ok": true, "song": app.songs.add(&body_or_empty(b)) }))
 }
+/// Songs a typed phrase brings: the page fetches the words of each.
+const SONGS_FOUND: usize = 6;
+
 /// `{ text }`: worship songs whose lines a typed phrase resembles, from the worship pack (no network, no lyrics kept): the page
 /// fetches the words of the one chosen by its id. `{ results: [{ id, title, author, score }] }`.
 async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
     let text: String = b["text"].as_str().unwrap_or("").chars().take(300).collect();
     let results: Vec<Value> = crate::detect::song_pack()
-        .map(|p| p.search(&text, 3))
+        .map(|p| p.search(&text, SONGS_FOUND))
         .unwrap_or_default()
         .iter()
         .map(|m| json!({ "id": m.id, "title": m.title, "author": m.author, "score": m.score }))

@@ -162,6 +162,19 @@ impl Link {
         }
     }
 
+    /// On a worker: what its director has live, for the order of service card on this PC. Null on any other PC.
+    pub(crate) fn director_live(&self) -> Value {
+        let Some(id) = self.director_id() else { return Value::Null };
+        json!({ "director": super::sync::director_name(self), "connected": self.connected(&id), "live": lock(&self.inner.live).clone() })
+    }
+
+    /// Tells this PC's pages that what the director has live, or the link to it, changed.
+    pub(crate) fn announce_live(&self) {
+        if let Some(hub) = self.inner.hub.get() {
+            hub.broadcast(json!({ "type": "link-live", "view": self.director_live() }));
+        }
+    }
+
     /// Tells this PC's pages that where the lights run, or what that PC reports, changed.
     pub(crate) fn announce_lights(&self) {
         if let Some(hub) = self.inner.hub.get() {

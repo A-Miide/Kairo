@@ -19,16 +19,12 @@ function showMediaLibrary() {
 
 async function loadMediaFolders() {
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/media/folders`);
-    const d = await r.json();
+    const d = await fetchWithTimeout(`${SERVER}/api/media/folders`).then(kairoReply);
     mediaFolders = d.folders || [];
   } catch (err) {
-    // Distinguish "server unreachable" from "genuinely no folders" — both
-    // used to render identically as an empty rail with no indication
-    // anything went wrong.
+    // The folders already here stay: not being able to read them is not having none.
     console.warn('[Media] Could not load folders:', err);
     if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
-    mediaFolders = [];
   }
   renderMediaFolderRail();
   renderMediaGrid();
@@ -473,7 +469,7 @@ async function downloadFromCloud(item) {
     const folderUrl = item.url.replace(/\/file\/[^/]*$/, '/items');
     for (let i = 0; i < 60; i++) {
       await new Promise(r => setTimeout(r, 3000));
-      const d = await fetchWithTimeout(folderUrl).then(r => r.json()).catch(() => null);
+      const d = await fetchWithTimeout(folderUrl).then(kairoReply).catch(() => null);
       const now = d?.items?.find(x => x.url === item.url);
       if (now && !now.cloud) {
         window.kairoProblemCleared?.('media-cloud');

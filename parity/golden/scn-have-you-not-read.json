@@ -1,0 +1,31 @@
+{
+ "source": "scn-have-you-not-read",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "have you not read Matthew chapter nineteen verse four",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "have you not read",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "have you not read Matthew chapter nineteen verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "have you not read Matthew chapter nineteen verse four",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

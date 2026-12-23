@@ -1310,6 +1310,8 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
 pub(crate) enum FromWorker {
     Ready,
     Heard(Heard),
+    /// The words it wasn't sure of in what it says next.
+    Doubted(Vec<kairo_detect::engine::Doubt>),
     /// Recognition had fallen behind: this much waiting audio was dropped to stay live (and
     /// whether it was singing).
     Skipped(u64, bool),
@@ -1345,6 +1347,7 @@ pub(crate) fn spawn_worker(dir: &std::path::Path, language: &Option<String>, cor
                 let Ok(line) = line else { break };
                 if let Some(note) = line.strip_prefix("[Ultra] ").filter(|n| !n.starts_with("pass at")) {
                     crate::routes::write_debug_global("server:engine-note", json!({ "note": note }));
+                    crate::live_stats::engine_note(note);
                 }
                 eprintln!("{line}");
             }
@@ -1365,6 +1368,9 @@ pub(crate) fn spawn_worker(dir: &std::path::Path, language: &Option<String>, cor
                     if tx.send(FromWorker::Skipped(v["ms"].as_u64().unwrap_or(0), v["sung"].as_bool().unwrap_or(false))).is_err() { return; }
                     continue;
                 }
+                if let Ok(doubts) = serde_json::from_value(v["d"].clone()) {
+                    if tx.send(FromWorker::Doubted(doubts)).is_err() { return; }
+                }
                 FromWorker::Heard(match v["k"].as_str() {
                     Some("f") => Heard::Final(t),
                     Some("l") => Heard::Locked(t),
@@ -1378,6 +1384,24 @@ pub(crate) fn spawn_worker(dir: &std::path::Path, language: &Option<String>, cor
         let _ = tx.send(FromWorker::Gone);
     });
     Ok((child, rx))
+}
+
+/// Listening stopped: the engine says its last words, then ends (made to, after 3 s).
+fn finish_worker(mut child: std::process::Child, input: Option<std::process::ChildStdin>, from: &std::sync::mpsc::Receiver<FromWorker>, tell: &mut impl FnMut(Heard)) {
+    use std::io::Write;
+    if let Some(mut w) = input {
+        let _ = w.write_all(&0u32.to_le_bytes());
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        match from.recv_timeout(Duration::from_millis(50)) {
+            Ok(FromWorker::Heard(h)) => tell(h),
+            Ok(FromWorker::Gone) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            _ => {}
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn supervise(
@@ -1476,6 +1500,7 @@ fn supervise(
                 return;
             }
         };
+        crate::live_stats::started(engine, child.id());
         if let Some(s) = started.take() {
             let _ = s.send(Ok(()));
         } else {
@@ -1504,10 +1529,7 @@ fn supervise(
         loop {
             if last_report.elapsed() >= Duration::from_secs(60) {
                 last_report = Instant::now();
-                let mem = helper_memory_mb(child.id());
-                let (u, s) = (updates.take(), sentences.take());
-                eprintln!("[Offline] last minute: {engine}, {u} updates, {s} sentences, helper memory {} MB", mem.map_or("?".to_string(), |m| m.to_string()));
-                crate::routes::write_debug_global("server:engine-minute", json!({ "engine": engine, "updates": u, "sentences": s, "helperMemoryMB": mem }));
+                log_minute(engine, child.id(), updates.take(), sentences.take());
             }
             while let Ok(m) = from.try_recv() {
                 match m {
@@ -1531,6 +1553,7 @@ fn supervise(
                         }
                     }
                     FromWorker::Gone => dead = true,
+                    FromWorker::Doubted(doubts) => detector.doubted(doubts),
                     FromWorker::Ready => {}
                 }
             }
@@ -1538,20 +1561,7 @@ fn supervise(
                 break;
             }
             if stopping.load(Ordering::SeqCst) {
-                // Finish: the last words, then the engine ends itself.
-                if let Some(mut w) = input.take() {
-                    let _ = w.write_all(&0u32.to_le_bytes());
-                }
-                let deadline = Instant::now() + Duration::from_secs(3);
-                while Instant::now() < deadline {
-                    match from.recv_timeout(Duration::from_millis(50)) {
-                        Ok(FromWorker::Heard(h)) => tell(h),
-                        Ok(FromWorker::Gone) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                        _ => {}
-                    }
-                }
-                let _ = child.kill();
-                let _ = child.wait();
+                finish_worker(child, input.take(), &from, &mut tell);
                 return;
             }
             let singing = crate::music::SINGING.load(Ordering::Relaxed);
@@ -1612,7 +1622,7 @@ fn supervise(
         crate::routes::write_debug_line(&app, "server:speech-engine", json!({ "stopped": status, "recentStops": deaths.len() }));
         if deaths.len() >= RESTARTS_PER_MINUTE {
             eprintln!("[Offline] Speech engine stopped {} times in a minute ({status}) — giving up", deaths.len());
-            state(&app, "error", Some(("unknown", "The offline speech engine keeps stopping. Stop and start listening again; if it keeps happening, switch the Speech Engine in Settings → Audio.".into())));
+            state(&app, "error", Some(("unknown", "The offline speech engine keeps stopping. Stop and start listening again; if it keeps happening, quit Kairo and open it again.".into())));
             return;
         }
         eprintln!("[Offline] Speech engine stopped ({status}) — restarting; what's said meanwhile is kept");
@@ -1621,7 +1631,14 @@ fn supervise(
 }
 
 /// The resident memory of the engine's process, in MB, where the system can say (macOS and Linux).
-fn helper_memory_mb(pid: u32) -> Option<u64> {
+fn log_minute(engine: &str, helper: u32, updates: u32, sentences: u32) {
+    let mem = memory_mb(helper);
+    eprintln!("[Offline] last minute: {engine}, {updates} updates, {sentences} sentences, helper memory {} MB", mem.map_or("?".to_string(), |m| m.to_string()));
+    crate::routes::write_debug_global("server:engine-minute", json!({ "engine": engine, "updates": updates, "sentences": sentences, "helperMemoryMB": mem }));
+}
+
+/// The memory a program holds, in MB (not known on Windows).
+pub fn memory_mb(pid: u32) -> Option<u64> {
     #[cfg(unix)]
     {
         let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok()?;
@@ -1636,6 +1653,7 @@ fn helper_memory_mb(pid: u32) -> Option<u64> {
 
 /// After a session: the audio channel closed, the state told.
 pub async fn stopped(app: &Shared) {
+    crate::live_stats::stopped();
     *app.audio.lock().await = None;
     if let Some((_, d)) = app.ready() {
         d.configure(|c| c.offline = false);

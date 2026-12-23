@@ -1,0 +1,36 @@
+{
+ "source": "scn-not-this-but-that",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "I'm not going to Romans five eight, I'm going to Romans six four",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "I'm not going to",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I'm not going to Romans five eight, I'm",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I'm not going to Romans five eight, I'm going to Romans six",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "I'm not going to Romans five eight, I'm going to Romans six four",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

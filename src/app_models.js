@@ -195,28 +195,11 @@ async function streamMtInstall(code, { onProgress, onDone, onComplete, onError }
     return;
   }
 
-  const reader  = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop();
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      let evt;
-      try { evt = JSON.parse(line); } catch { continue; }
-      if (evt.phase === 'download' && typeof evt.pct === 'number') {
-        onProgress?.(evt.pct);
-      } else if (evt.phase === 'done') {
-        onDone?.(!!evt.already);
-      } else if (evt.phase === 'complete') {
-        onComplete?.(!!evt.ok, evt.error);
-      }
-    }
-  }
+  await kairoReadLines(res, (evt) => {
+    if (evt.phase === 'download' && typeof evt.pct === 'number') onProgress?.(evt.pct);
+    else if (evt.phase === 'done') onDone?.(!!evt.already);
+    else if (evt.phase === 'complete') onComplete?.(!!evt.ok, evt.error);
+  });
 }
 
 // ── Downloadable Bibles (bible_packs.rs): the same streaming, for a language's Bible ──

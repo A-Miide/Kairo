@@ -686,15 +686,15 @@ function updateOBSHeaderStatus(connected, enabled) {
   // entirely, since textContent assignment replaces ALL child nodes.
   document.querySelectorAll('#obs-detail-status-text').forEach(txt => { txt.textContent = text; });
 }
-async function pollOBSStatus() {
+async function pollOBSStatus(drawn) {
+  if (!drawn && (document.hidden || !document.getElementById('obs-detail-dot'))) return;   // nobody is looking: the panel asks when it is drawn
   try {
     const r = await fetch(`${SERVER}/api/obs/status`);
     const d = await r.json();
     updateOBSHeaderStatus(d.connected, d.enabled);
   } catch { updateOBSHeaderStatus(false, false); }
 }
-pollOBSStatus();
-setInterval(pollOBSStatus, 5000);
+setInterval(() => pollOBSStatus(), 5000);
 
 
 // A field being typed in saves as it loses focus, and hiding the dialog would skip that: leave it first.

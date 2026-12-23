@@ -1980,7 +1980,7 @@
                                 <p><strong>+ Add content.</strong> Pick the playlist, give it a title and choose a theme. Scripture asks for a <strong>Reference</strong>: a passage is one item with one slide per verse.</p>
                                 <p>Click any slide in an item to send it live; the currently-live slide is highlighted. Right-click a slide for more options (duplicate, delete, split, etc.).</p>
                                 <p><strong>Edit text</strong> (the ⋯ on a deck or song, or on a slide to open it at that slide) shows every slide as one line of its text, large, with the slide's number at the left and a menu (⋯) at the right. Click a slide to send it to the screens. A sermon slide also shows what it is (Title, Point 2 of 26, Section) and its scriptures under the words; click the scriptures to retype them, or choose <strong>Add scriptures</strong> in its menu. Shift+Enter or ⌘Enter splits a slide at the caret, and Backspace at the very start joins it onto the one before. The menu also duplicates, copies and deletes a slide. <strong>Actions</strong> at the top holds <strong>Text view</strong> (the whole song or deck as one piece of writing: a blank line starts a new slide, and a line like <code>[Chorus]</code> starts a part), <strong>Lines per slide</strong>, <strong>Theme</strong> and <strong>Design</strong>, the full slide editor. To rename an item, double-click its name in the playlist.</p>
-                                <p>While Kairo is listening, slides follow along by themselves: a live song or sermon deck advances as it's sung or preached (the bar under the playlist shows <strong>Following</strong> and where it is), and a slide deck in the playlist comes up on its own when its first slide is said. When the slides move on while a scripture is on screen, the slide takes the screen back — the preacher has moved on. A slide that is itself scripture (the sermon's verses put on slides) is left to Bible detection, which puts the verse up as it's read. Click any slide to take over — following carries on from there. Stop listening and it stops.</p>
+                                <p>While Kairo is listening, slides follow along by themselves: a live song or sermon deck advances as it's sung or preached (the bar under the playlist shows <strong>Following</strong> and where it is), and a slide deck in the playlist comes up on its own when its first slide is said. When the slides move on while a scripture is on screen, the slide takes the screen back — the preacher has moved on. A slide that is itself scripture (the sermon's verses put on slides) is left to Bible detection, which puts the verse up as it's read. Skip a part or go back to one and Kairo finds the slide once it is clearly said. Click any slide to take over — following carries on from there. Stop listening and it stops.</p>
                                 <p><strong>Media Bin.</strong> It shows on Bible, Slides, Timer and Songs; the <strong>Media Bin</strong> button in the top bar hides or shows it. Drag its top edge to change its height; double-click the edge to line it up with the transcript again. A video has a <strong>Repeat</strong> button under the preview.</p>
                             </div>
                         </details>
@@ -2886,7 +2886,9 @@
     <script src="content_browser.js"></script>
     <script src="hymns.js"></script>
     <script src="lyrics_follow.js"></script>
+    <script src="lyrics_words.js"></script>
     <script src="song_identify.js"></script>
+    <script src="song_choice.js"></script>
     <script src="song_lookup.js"></script>
     <script src="song_translations.js"></script>
     <script src="slide_markers.js"></script>
@@ -2905,7 +2907,9 @@
     <script src="midi_settings.js"></script>
     <script src="midi_out.js"></script>
     <script src="link.js"></script>
+    <script src="auto_show.js"></script>
     <script src="service_follower.js"></script>
+    <script src="service_planned.js"></script>
     <script src="service_live.js"></script>
     <script src="service_sidebar.js"></script>
     <script src="service_media_bin.js"></script>
@@ -2980,6 +2984,7 @@
     <script src="bible_import.js"></script>
     <script src="settings_saved.js"></script>
     <script src="settings_language.js"></script>
+    <script src="listening_stats.js"></script>
     <script src="lab.js"></script>
     <script src="dev_reload.js"></script>
 </body>

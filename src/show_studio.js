@@ -12,12 +12,20 @@
   let overlay = null;
   let grid = null;
   // The mood that is up, kept in settings.moodUp as { id, before }: `before` is what each screen and canvas it gave a picture had, for
-  // when it is turned off. One whose background was cleared (Clear All, or Kairo opened again) and that holds nothing else is not up.
+  // when it is turned off. One whose background was cleared (Clear All, or Kairo opened again) and that holds nothing else is not up;
+  // one that still has its picture on a screen is.
   function upId() {
     const id = (settings.moodUp || {}).id, c = id && cues().columns.find(x => x.id === id);
     if (!c) return null;
     const playing = [clipState].concat(Object.values(clipHeld)).some(x => Object.values(x).some(Boolean));
-    return G.columnPlan(c).clips.background && !playing && !Object.keys(settings.layersBefore || {}).length ? null : id;
+    const plan = G.columnPlan(c);
+    return plan.clips.background && !playing && !Object.keys(settings.layersBefore || {}).length && !stillShown(plan) ? null : id;
+  }
+  // A screen or canvas still has the picture this mood gave it by name.
+  function stillShown(plan) {
+    const setup = S().cleanSetup(settings.screenSetup), same = (now, said) => !!(now && said && typeof said === 'object' && now.src === said.src);
+    return Object.entries(plan.screens).some(([id, r]) => same((setup[id] || {}).media, r.media))
+      || canvases().some(cv => same(cv.media, (plan.canvases[cv.id] || {}).media));
   }
   let overlayList = [];   // the overlays the app has, for the Overlay row
   let mediaItems = [];    // the Media Bin's videos and pictures, for the Background and Motion rows
@@ -497,12 +505,13 @@
   }
   // What the screens and canvases this mood gives a picture have now. One the mood already up changed keeps what it had before that.
   function pictureBefore(c, plan, ids, rows) {
-    const was = upId() ? settings.moodUp.before || {} : {}, setup = S().cleanSetup(settings.screenSetup);
+    const was = (settings.moodUp || {}).before || {}, setup = S().cleanSetup(settings.screenSetup), hand = S().cleanScreenStyles(settings.screenStyles);
+    const back = (id, now, said) => window.KairoMoodLogic.goesBackTo(now, said, (hand[id] || {}).media);
     const out = { screens: Object.assign({}, was.screens), canvases: Object.assign({}, was.canvases) };
-    Object.keys(rows).filter(id => rows[id].media !== undefined && !(id in out.screens)).forEach(id => { out.screens[id] = (setup[id] || {}).media || null; });
+    Object.keys(rows).filter(id => rows[id].media !== undefined && !(id in out.screens)).forEach(id => { out.screens[id] = back(id, (setup[id] || {}).media, rows[id].media); });
     Object.entries(S().canvasMembers(settings, ids)).forEach(([cid, members]) => {
-      const cv = canvases().find(x => x.id === cid);
-      if (cv && !(cid in out.canvases) && S().canvasPlay(plan, cid, members)) out.canvases[cid] = { media: cv.media || null, followsMain: cv.followsMain };
+      const cv = canvases().find(x => x.id === cid), p = S().canvasPlay(plan, cid, members);
+      if (cv && p && !(cid in out.canvases)) out.canvases[cid] = { media: back(cid, cv.media, p.media), followsMain: cv.followsMain };
     });
     return out;
   }
@@ -557,8 +566,39 @@
   }
   // A background chosen by hand is the screen's (or canvas's) own from then on; null: none.
   function keepOwn(id, media) {
-    settings.screenStyles = S().withScreenStyle(settings, [id], { media: media || null });
-    saveSettingsPatch({ screenStyles: settings.screenStyles });
+    const patch = { screenStyles: S().withScreenStyle(settings, [id], { media: media || null }) }, up = settings.moodUp;
+    if (up && up.before) {   // what it had before the mood is no longer what it goes back to
+      const without = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k !== id));
+      patch.moodUp = { id: up.id, before: { screens: without(up.before.screens), canvases: without(up.before.canvases) } };
+    }
+    Object.assign(settings, patch);
+    saveSettingsPatch(patch);
+  }
+  // The mood that is up was changed and saved: the pictures and switches that differ from what is on the screens go up, the ones that
+  // are the same play on. A screen the mood no longer names gets back what it had.
+  function showEdited(c) {
+    const { otherPicture } = window.KairoMoodLogic, plan = G.columnPlan(c);
+    const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
+    const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids)), before = pictureBefore(c, plan, ids, rows);
+    if (otherPicture(clipState.background, plan.clips.background)) sendClips({ background: plan.clips.background }, plan.every ? ids.filter(id => !rows[id]) : []);
+    const setup = S().cleanSetup(settings.screenSetup), at = Date.now();
+    const dropped = Object.keys(before.screens).filter(id => !rows[id] || rows[id].media === undefined);
+    if (dropped.length) {
+      dropped.forEach(id => { settings.screenSetup = S().withSetup(settings, id, { media: before.screens[id] ? Object.assign({}, before.screens[id], { at }) : null }); delete before.screens[id]; });
+      saveSettingsPatch({ screenSetup: settings.screenSetup });
+    }
+    const plays = {};
+    Object.entries(S().canvasMembers(settings, ids)).forEach(([cid, members]) => {
+      const cv = canvases().find(x => x.id === cid), p = S().canvasPlay(plan, cid, members);
+      if (cv && p && (otherPicture(cv.media, p.plays === 'media' ? p.media : null) || (p.plays !== 'media' && cv.followsMain !== (p.plays === 'main')))) plays[cid] = p;
+    });
+    if (Object.keys(plays).length) applyCanvasPlays(plays);
+    const changed = Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, otherPicture((setup[id] || {}).media, r.media) ? r : Object.assign({}, r, { media: undefined })]));
+    if (Object.keys(changed).length) applyScreenLayers(changed, []);
+    if (dropped.length && typeof applyOutputCanvases === 'function') applyOutputCanvases();
+    settings.moodUp = { id: c.id, before };
+    saveSettingsPatch({ moodUp: settings.moodUp });
+    recolour(c);
   }
   // The mood that is up has new colours: the same pictures ease to them where they play, and the lights with them.
   function recolour(c) {
@@ -1177,7 +1217,7 @@
         grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? Object.assign({}, x, change) : x)) }));
         persist();
         // Held until Save, and sent only if that mood is still the one up then (another may have fired meanwhile).
-        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === upId()) recolour(grid.columns.find(x => x.id === mid)); });
+        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === upId()) history.aside(() => showEdited(grid.columns.find(x => x.id === mid))); });
       },
       room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
       across,
@@ -2182,6 +2222,7 @@
 
   function deleteMood(id) {
     window.KairoLiveEdit.drop('mood', k => k !== `mood:${id}`);
+    if ((settings.moodUp || {}).id === id && cues().columns.some(x => x.id === id)) history.aside(putBack);   // off first, so its picture does not stay
     setGrid(G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== id) })));
     unlinkSegments(id);
   }

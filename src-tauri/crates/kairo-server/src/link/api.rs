@@ -47,7 +47,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         .map(|p| {
             let switches: Map<String, Value> = AREAS.iter().map(|a| (a.id().to_string(), json!(p.areas.get(a.id()).copied().unwrap_or(false)))).collect();
             let shares: Map<String, Value> = AREAS.iter().map(|a| (a.id().to_string(), json!(p.share.get(a.id()).copied().unwrap_or(false)))).collect();
-            json!({ "id": p.id, "name": p.name, "role": p.role.word(), "connected": l.connected(&p.id), "areas": switches, "share": shares, "status": p.status, "addr": p.addr })
+            json!({ "id": p.id, "name": p.name, "role": p.role.word(), "connected": l.connected(&p.id), "clockOff": lock(&l.inner.clock_off).contains(&p.id), "areas": switches, "share": shares, "status": p.status, "addr": p.addr })
         })
         .collect();
     let log: Vec<Value> = lock(&l.inner.log).iter().rev().take(30).map(|e| json!({ "at": e.at, "kind": e.kind, "text": e.text })).collect();
@@ -63,6 +63,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         "found": found,
         "policy": lock(&l.inner.policy).clone(),
         "live": lock(&l.inner.live).clone(),
+        "directorLive": l.director_live(),
         "liveAreas": l.live_areas_json(),
         "log": log,
     }))

@@ -1505,7 +1505,7 @@ function renderObsDetail(host, o) {
   testBtn.addEventListener('click', () => testObsConnection(testStatusEl, testBtn));
   testRow.append(testBtn, statusEl, testStatusEl);
   words.appendChild(testRow);
-  pollOBSStatus(); // one immediate check so this fresh dot isn't stuck on "Checking…" until the next 5s tick
+  pollOBSStatus(true); // one immediate check so this fresh dot isn't stuck on "Checking…" until the next 5s tick
 }
 
 // NDI/Syphon detail panel — name, network source name, resolution,
@@ -1532,7 +1532,7 @@ function buildNdiRuntimeOffer(o, invokeFn) {
   note.className = 'setting-hint ndi-offer-note';
   box.append(lead, fine, btn, note);
 
-  fetch(`${SERVER}/api/ndi/runtime`).then(r => r.json()).then(st => {
+  fetch(`${SERVER}/api/ndi/runtime`).then(kairoReply).then(st => {
     if (!st.available) {
       btn.hidden = true;
       lead.innerHTML = '<strong>NDI isn’t installed.</strong> Install the free NDI runtime from <a href="https://ndi.video/tools/" target="_blank" rel="noopener">ndi.video</a>, then turn this output on.';
@@ -1546,11 +1546,11 @@ function buildNdiRuntimeOffer(o, invokeFn) {
     btn.textContent = 'Downloading…';
     note.textContent = '';
     try {
-      await fetch(`${SERVER}/api/ndi/runtime/install`, { method: 'POST' });
+      await fetch(`${SERVER}/api/ndi/runtime/install`, { method: 'POST' }).then(kairoReply);
       let st;
       for (let i = 0; i < 600; i++) {
         await new Promise(r => setTimeout(r, 500));
-        st = await (await fetch(`${SERVER}/api/ndi/runtime`)).json();
+        st = await fetch(`${SERVER}/api/ndi/runtime`).then(kairoReply);
         if (st.percent != null && st.running) btn.textContent = `Downloading… ${st.percent}%`;
         if (!st.running) break;
       }

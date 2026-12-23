@@ -138,8 +138,12 @@ impl Engine {
         }
         self.note(|e| format!("twin check {}: speech {:?}, candidate affinity {cand_aff}, best {:?}", e.label(v), speech, best.map(|(o, h)| (o, h))));
         match best {
-            Some((TwinOutcome::Switch(t), _)) => {
-                self.twins.decided.insert(v, (Decided::Switch(t), now));
+            Some((TwinOutcome::Switch(t), hits)) => {
+                // Kept only when the words said chose it. Picked for where the sermon is, it is weighed again with the
+                // words that follow: Luke 22:20 up, "for the remission of sins" still makes it Matthew 26:28.
+                if hits > 0 {
+                    self.twins.decided.insert(v, (Decided::Switch(t), now));
+                }
                 Some(TwinOutcome::Switch(t))
             }
             Some((hold, _)) => Some(hold),

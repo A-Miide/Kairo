@@ -10,9 +10,8 @@
 //    church holds and turns what it finds into cards or sends.
 //  • src/lyrics_follow.js — once a SONG is live, chases an exact token
 //    position (sung verbatim from a known script).
-//  • src/slide_follow.js — once a 'slides' deck (not turned Off) is
-//    live, moves it on when a slide's own words are heard in order, or
-//    when Kairo puts up a verse one of the next slides carries.
+//  • src/slide_follow.js — once a 'slides' deck (not turned Off) is live, keeps the slide it is on and hears its
+//    numbered points; its words are followed by the detection engine (crates/kairo-detect engine/deck.rs).
 // Only one position-tracking engine is ever live at once; the lookup
 // engine runs alongside it independently, so it can still catch the
 // NEXT song starting while the current one is still being tracked. Fed
@@ -91,8 +90,51 @@ function sermonFollowEligible(item) {
 // The Bible tab's Auto-Deploy is the master for everything Kairo puts up by itself: with it off, a deck's
 // follower does not move the deck either (it used to, ignoring the master).
 const autoDeployMasterOn = () => !(window.KairoAutoDeployOn && !window.KairoAutoDeployOn());
-function songFollowOn(item) {
-  return !!(item && item.auto) && !(window.KairoAutoDeployOn && !window.KairoAutoDeployOn());
+// What the decider needs to know of the screen (auto_show.js).
+const screenNow = () => ({
+  listening: autoFollow, master: autoDeployMasterOn(), live: liveSlideKey, following: follower && followItemId, singing: followingSong(),
+  movedAt: lastSlideMoveAt, byHand: lastMoveByHand, now: Date.now(),
+});
+// Every slide or song that goes up with no click comes through here: the decider says what to do with what was heard, and a slide
+// it shows is sent. Answers 'show', 'offer' (the caller has the card) or 'ignore'.
+let lastDecision = '';
+function autoShow(item, e) {
+  const { act, why } = window.KairoAutoShow.decide({ itemId: item.id, armed: !!item.auto, ...e }, screenNow());
+  const said = `${e.kind} ${item.id}:${e.index} ${act} ${why}`;   // a song still being sung gets the same answer with every line: logged once
+  if (said !== lastDecision) debugLog('auto-show', { kind: e.kind, itemId: item.id, index: e.index, from: liveSlideKey, strength: e.strength, by: e.by, act, why });
+  lastDecision = said;
+  if (act !== 'show') return act;
+  if (e.kind === 'cue') sendSlide(item, e.index, { auto: true, source: 'cue' });
+  else if (e.kind === 'follow') {
+    followerAdvancing = true;
+    Promise.resolve(sendSlide(item, e.index, { auto: true, follow: true })).finally(() => { followerAdvancing = false; });
+  } else {
+    const at = playlists.find((p) => p.id === e.playlistId) || playlists.find((p) => p.items?.includes(item));
+    openFound({ kind: 'slide', playlistId: at.id, itemId: item.id, index: e.index }, { send: true, auto: true });
+  }
+  return act;
+}
+// The slide of a part that shows a line of it (the follower's own form of the line), else the part's first; null when it has none.
+function slideOfLine(item, blockIdx, line) {
+  const first = firstSlideOfBlock(item, blockIdx), LF = window.KairoLyricsFollow;
+  if (first == null || !line) return first;
+  const lang = LF.flattenSong(songShapeForFollow(item)).lang;
+  return Math.max(first, window.KairoServiceLogic.slideForLine(slidesFor(item), first, blockIdx, line, (t) => LF.tokenizeKeys(t, lang).join('')));
+}
+// The operator put up a slide of the song followed: it is followed from that slide's first line. A click on the slide the singers
+// are on already leaves the follower where it is.
+function followFrom(item, index) {
+  const s = slidesFor(item)[index], LF = window.KairoLyricsFollow;
+  if (!s) return;
+  const blockIdx = s.blockIndex ?? 0, at = follower.lines[follower.nextLine - 1];
+  if (at && at.blockIdx === blockIdx && follower.blockIdx === blockIdx && slideOfLine(item, blockIdx, at.s) === index) return;
+  const line = (s.lines || []).map((l) => LF.tokenizeKeys(l, follower.lang).join('')).find(Boolean);
+  follower.resync(blockIdx, Date.now(), line);
+}
+// The singers are in another part of the song, or back at an earlier slide of this one.
+function moveSong(item, blockIdx, line, by) {
+  const index = slideOfLine(item, blockIdx, line);
+  if (index != null) autoShow(item, { kind: 'follow', index, by });
 }
 function startFollower(item, fromIndex) {
   if (!item) return;
@@ -101,19 +143,14 @@ function startFollower(item, fromIndex) {
     if (!LF) return;
     if (!item.auto) { stopFollower(); return; }
     follower = new LF.LyricsFollower(songShapeForFollow(item), {
-      onAdvance: (e) => {
-        if (!songFollowOn(item)) return;
-        const idx = firstSlideOfBlock(item, e.toBlockIdx);
-        if (idx == null || `${item.id}:${idx}` === liveSlideKey) return;
-        followerAdvancing = true;
-        Promise.resolve(sendSlide(item, idx, { auto: true, follow: true })).finally(() => { followerAdvancing = false; });
-      },
+      onAdvance: (e) => moveSong(item, e.toBlockIdx, e.line, e.reason),
+      onBack: (e) => moveSong(item, e.blockIdx, e.line, `back-${e.reason}`),
       onPosition: (s) => { renderFollowHud(s); followSlideInVerse(item, s); },
     });
     followItemId = item.id;
     followStarted = { item, key: followKey(item) };
-    const blockIdx = fromIndex != null ? (slidesFor(item)[fromIndex]?.blockIndex ?? 0) : null;
-    if (blockIdx != null) follower.resync(blockIdx);
+    debugLog('song-follow-start', { itemId: item.id, title: item.title, fromIndex });
+    if (fromIndex != null) followFrom(item, fromIndex);
   } else if (followModeOf(item) === 'slide') {
     const SF = window.KairoSlideFollow;
     if (!SF) return;
@@ -121,7 +158,6 @@ function startFollower(item, fromIndex) {
     const f = new SF.SlideFollower({ slides: texts }, {
       onAdvance: (e) => onSlideFollowAdvance(item, e),
       onPosition: (s) => renderFollowHud(s),
-      wordsByEngine: true,
     });
     follower = f;
     followItemId = item.id;
@@ -140,7 +176,7 @@ function startFollower(item, fromIndex) {
 // slide of it the singers are on. Forward only, and not faster than one slide a second.
 let lastVerseMoveAt = 0;
 function followSlideInVerse(item, s) {
-  if (!follower || followItemId !== item.id || !songFollowOn(item) || s.frozen || followerAdvancing) return;
+  if (!follower || followItemId !== item.id || s.frozen || followerAdvancing) return;
   if (!liveSlideKey || !liveSlideKey.startsWith(`${item.id}:`)) return;
   const now = Date.now();
   if (now - lastVerseMoveAt < 1000) return;
@@ -150,8 +186,7 @@ function followSlideInVerse(item, s) {
   const target = window.KairoServiceLogic.slideForLine(slidesFor(item), Number(liveSlideKey.slice(item.id.length + 1)), s.blockIdx, line.s, (t) => LF.tokenizeKeys(t, follower.lang).join(''));
   if (target < 0) return;
   lastVerseMoveAt = now;
-  followerAdvancing = true;
-  Promise.resolve(sendSlide(item, target, { auto: true, follow: true })).finally(() => { followerAdvancing = false; });
+  autoShow(item, { kind: 'follow', index: target, by: 'line' });
 }
 // The deck the detection engine follows (server: /api/follow/deck, kairo-detect engine/deck.rs).
 function engineDeck(path, body) {
@@ -162,7 +197,7 @@ function engineDeck(path, body) {
 let engineMoving = false;   // the engine's own move must not be sent back to it
 // The speaker reached another slide of the live deck (the engine's `slide-follow`).
 function onEngineSlideFollow(msg) {
-  if (!msg || !autoFollow || !follower || !follower.slides || followItemId !== msg.deck || !autoDeployMasterOn()) return;
+  if (!msg || !autoFollow || !follower || !follower.slides || followItemId !== msg.deck) return;
   const item = allItems().find(i => i.id === msg.deck);
   if (!item || !follower.slides[msg.index]) return;
   follower.resync(msg.index);
@@ -185,7 +220,7 @@ function syncFollowerToPlaylists() {
   else if (change === 'restart' && item.type !== 'song' && !followModeOf(item)) stopFollower();
   else if (change === 'restart') {
     const live = liveSlideKey && liveSlideKey.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : null;
-    startFollower(item, live);
+    startFollower(item, live ?? (follower.slides ? follower.index : null));   // cleared from the screen, a deck stays where it was
   }
 }
 
@@ -217,28 +252,26 @@ function onSectionCall(msg) {
   const t = window.KairoSectionCues.target(msg && msg.name, slides, labels, live);
   if (t.index == null) return report(`${item.title || 'This song'} has ${t.why}`);
   report(`${item.title || 'Song'}: ${t.section}`);
-  if (t.index !== live) sendSlide(item, t.index, { auto: true, source: 'cue' });
+  autoShow(item, { kind: 'cue', index: t.index });
 }
 
 // ── Slide follow and the Bible layer ──────────────────────────────────────
 // Bible is the top layer: a verse covers the live slide. What's up there
 // now (app.js tells us), and whether Kairo put it up itself.
 let bibleOnTop = false;
-let bibleLive = null; // { book, chapter, verse, text, auto, at }
+const VERSE_KEPT_MS = 10000;
+let bibleLive = null; // { book, chapter, verse, text, auto, byDeck, at }
 let ownVerseRef = null; // a verse the slide follower sent through the Bible
 
 function onLayerState(msg) {
   bibleOnTop = !!(msg && msg.bibleOnTop);
   if (!bibleOnTop) bibleLive = null;
 }
-// A verse went live. Auto-detected ones (and the follower's own) can move
-// the deck to the slide that carries them; one sent by hand never does.
+// A verse went live. The detection engine moves the deck to the slide that carries it (kairo-detect deck.rs `deck_on_verse`).
 function noteBibleVerse(v, auto) {
   if (!v || !v.book) return;
-  const own = ownVerseRef && v.reference === ownVerseRef;
-  bibleLive = { book: v.book, chapter: Number(v.chapter), verse: Number(v.verse), text: v.text || '', auto: !!auto || own, at: Date.now() };
+  bibleLive = { book: v.book, chapter: Number(v.chapter), verse: Number(v.verse), text: v.text || '', auto: !!auto || v.reference === ownVerseRef, byDeck: v.reference === ownVerseRef, at: Date.now() };
   bibleOnTop = true;
-  if (bibleLive.auto && !own && follower && follower.noteVerse && autoDeployMasterOn()) follower.noteVerse({ book: v.book, chapter: bibleLive.chapter, verse: bibleLive.verse });
 }
 
 const slideRefsCache = new Map();
@@ -262,15 +295,20 @@ async function slideScriptureRefs(texts) {
 function onSlideFollowAdvance(item, e) {
   const idx = e.toIndex;
   if (idx == null || `${item.id}:${idx}` === liveSlideKey) return;
-  debugLog('slide-follow-advance', { itemId: item.id, from: liveSlideKey ? Number(liveSlideKey.split(':')[1]) : null, to: idx, by: e.by, confidence: e.confidence, heard: e.heard ? e.heard.join(' ') : null });
   const s = follower && follower.slides ? follower.slides[idx] : null;
+  // Not to be put up: whoever follows the deck goes back to the slide that is.
+  if (autoShow(item, { kind: 'follow', index: idx, by: e.by }) !== 'show') {
+    const live = liveSlideKey?.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : null;
+    if (live != null && follower) { follower.resync(live); engineDeck('/at', { index: live }); }
+    return;
+  }
   const refs = (s && s.refs) || [];
   const covers = (v) => !!v && (window.KairoSlideMarkers ? window.KairoSlideMarkers.carries(s, v) : refs.some(r => r.book === v.book && r.chapter === v.chapter && v.verse >= r.verse && v.verse <= r.verseEnd));
-  followerAdvancing = true;
-  Promise.resolve(sendSlide(item, idx, { auto: true, follow: true })).finally(() => { followerAdvancing = false; });
   const text = (s && s.text) || '';
   const scriptureLed = refs.length && refs[0].raw && text.trim().indexOf(refs[0].raw) <= 2;
-  if (e.by === 'words' && scriptureLed && !(bibleOnTop && covers(bibleLive))) sendVerseThroughBible(refs[0]);
+  // A verse just cited or picked was asked for by name; the deck's was only read off its words, so it doesn't replace that one.
+  const justNamed = bibleOnTop && !!bibleLive && !bibleLive.byDeck && Date.now() - bibleLive.at < VERSE_KEPT_MS;
+  if (e.by === 'words' && scriptureLed && !justNamed && !(bibleOnTop && covers(bibleLive))) sendVerseThroughBible(refs[0]);
 }
 async function sendVerseThroughBible(ref) {
   try {
@@ -372,7 +410,7 @@ function songItem(h) {
     id: uid('song'), type: 'song', songBank: true,
     title: h.title, author: h.author, year: h.year,
     ...(h.ccli ? { ccli: h.ccli } : {}), ...(h.copyright ? { copyright: h.copyright } : {}),
-    linesPerSlide: DEFAULT_LINES_PER_SLIDE,
+    linesPerSlide: DEFAULT_LINES_PER_SLIDE, longAlone: true,
     blocks: JSON.parse(JSON.stringify(h.blocks || [])),
   };
   if (h.themeId) item.themeId = h.themeId;
@@ -402,50 +440,48 @@ function addHymnToPlaylist(h, playlist = service) {
   return item;
 }
 
-// ── Auto-Deploy: a file (deck, song or hymn) the operator switched on is shown when a slide of it is heard ────────────────────
-// The switch is the operator's consent, given ahead of time for that one slide. Even so it only acts while
-// Kairo is listening, not over a verse that just went up (scripture stays on top), not for the slide already
-// live, not twice within a few seconds, and (for a slide) only on a match stronger than an offer needs.
-const AUTO_SHOW_CONFIDENCE = 0.7;
-const AUTO_SHOW_GAP_MS = 4000;
-// While another deck is the one being followed, it is left only for a clearly strong match, and not soon after the
-// last slide moved (owner's rules, 26 Nov 2026: the deck that is live is sticky).
-const AUTO_SWITCH_CONFIDENCE = 0.85;
-const AUTO_SWITCH_GAP_MS = 20000;
-let lastAutoShowAt = 0;
-let lastSlideMoveAt = 0;   // when a slide last went up by any route but a refresh (sendSlide)
-// Every automatic entry into a deck passes this: listening, the master on, no verse just up, not the slide already up, not
-// soon after the last entry, and a deck being followed is not left soon after it moved.
-function autoEntryOk(o) {
-  if (!autoFollow) return false;
-  // The Bible tab's Auto-Deploy is the master: off, every match is offered and nothing goes up without a click.
-  if (window.KairoAutoDeployOn && !window.KairoAutoDeployOn()) return false;
-  if (bibleOnTop && bibleLive && Date.now() - bibleLive.at < 15000) return false;
-  if (liveSlideKey === `${o.itemId}:${o.index}`) return false;
-  if (Date.now() - lastAutoShowAt < AUTO_SHOW_GAP_MS) return false;
-  if (follower && followItemId && followItemId !== o.itemId && Date.now() - lastSlideMoveAt < AUTO_SWITCH_GAP_MS) return false;
-  return true;
+// ── A song switched on while it is being sung ────────────────────
+let lastSlideMoveAt = 0, lastMoveByHand = false;   // when a slide last went up by any route but a refresh, and whether the operator sent it (sendSlide)
+// The engine names a song once, and not again for five minutes, so its offer has
+// come and gone: the switch did nothing (live, 22 Dec 2026). It goes up at the next line clearly heard, on that line's slide.
+const SONG_NAMED_MS = 5 * 60 * 1000, LAST_WORDS_MS = 10000;
+const songsNamed = new Map();   // title -> when the engine last named it
+let songToShow = null;          // { item, live: what was up when it was switched on }
+let lastFinalAt = 0;
+function awaitSungLine(item) {
+  songToShow = null;
+  const named = songsNamed.get(window.KairoSongIdentify.normTitle(item.title));
+  if (item.type !== 'song' || !autoFollow || songCopies(item).some((it) => liveSlideKey?.startsWith(`${it.id}:`)) || !(Date.now() - named < SONG_NAMED_MS)) return;
+  songToShow = { item, live: liveSlideKey };
+  if (Date.now() - lastFinalAt < LAST_WORDS_MS) showSungSong(lastFinalText);
 }
-// …and a slide found from speech also needs enough confidence (more to leave a deck that is being followed).
-function autoShowOk(o) {
-  if (!autoEntryOk(o)) return false;
-  if (o.kind === 'song') return true;
-  const leaving = follower && followItemId && followItemId !== o.itemId;
-  return (o.confidence || 0) >= (leaving ? AUTO_SWITCH_CONFIDENCE : AUTO_SHOW_CONFIDENCE);
+function showSungSong(text) {
+  const { live } = songToShow, item = itemAnywhere(songToShow.item.id);
+  // Something else went up, or the song was switched off or removed: no longer wanted.
+  if (liveSlideKey !== live || !item?.auto) { songToShow = null; return; }
+  const at = new window.KairoLyricsFollow.LyricsFollower(songShapeForFollow(item)).locate(text);
+  const index = at && slideOfLine(item, at.blockIdx, at.line);
+  if (index == null) return;
+  if (autoShow(item, { kind: 'sung', index, strength: 1 }) === 'show') songToShow = null;
 }
-function autoShowFound(o) {
-  lastAutoShowAt = Date.now();
-  debugLog('slide-finder-auto', { itemId: o.itemId, index: o.index, playlistId: o.playlistId, confidence: o.confidence, kind: o.kind });
-  openFound({ kind: 'slide', playlistId: o.playlistId, itemId: o.itemId, index: o.index }, { send: true, auto: true });
+// A song added to a playlist is kept in Default as well (archiveImportToDefault): one song to the operator, so one switch.
+function songCopies(item) {
+  if (item.type !== 'song') return [item];
+  const kept = item.libraryId || item.id;
+  const linked = playlists.flatMap((p) => p.items || []).filter((it) => it.type === 'song' && (it.id === kept || it.libraryId === kept));
+  return linked.includes(item) ? linked : [item, ...linked];
 }
 // The file's Auto-Deploy switch, saved with the item so it goes wherever the item goes.
 function setItemAuto(item, on) {
-  if (on) item.auto = true; else delete item.auto;
+  const copies = songCopies(item);
+  for (const it of copies) if (on) it.auto = true; else delete it.auto;
   saveService();
+  if (on) awaitSungLine(item);
   // A song already on the screen starts or stops being followed as its switch is flipped.
-  if (item.type === 'song' && liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) {
-    if (on && autoFollow) startFollower(item, Number(liveSlideKey.slice(item.id.length + 1)));
-    else if (!on && followItemId === item.id) stopFollower();
+  const shown = item.type === 'song' && liveSlideKey && copies.find((it) => liveSlideKey.startsWith(`${it.id}:`));
+  if (shown) {
+    if (on && autoFollow) startFollower(shown, Number(liveSlideKey.slice(shown.id.length + 1)));
+    else if (!on && followItemId === shown.id) stopFollower();
   }
   // A deck already on screen starts or stops following as its switch is flipped: off means off.
   if (item.type === 'slides' && liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) {
@@ -457,8 +493,8 @@ function setItemAuto(item, on) {
 // ── Slides: the engine finds them (kairo-detect slides.rs), so the same audio gives the same finds on every device. It is
 // told, while listening, every slide of every deck in every playlist (the live playlist's first, so a deck copied into several
 // is found in the live one), every song by its title, and the staged decks by their opening; and which deck is live (that one is
-// followed, not found). A slide found from somewhere else is offered in Possible Matches, and sent by itself only if its file's
-// Auto-Deploy switch is on and it is safe to (autoShowOk). A staged deck whose opening is heard is brought up the same way.
+// followed, not found). A slide found from somewhere else is offered in Possible Matches, and sent by itself only if the
+// decider says so (auto_show.js). A staged deck whose opening is heard is brought up the same way.
 let slidesDirty = true, slidesSentFor = '', slidesSyncTimer = null;
 const slideEntries = new Map();   // the key the engine echoes -> the slide it stands for
 function markSlidesDirty() { slidesDirty = true; scheduleSlidesSync(); }
@@ -473,53 +509,43 @@ function syncSlidesToEngine(force) {
   if (!force && !slidesDirty && state === slidesSentFor) return;
   slidesDirty = false;
   slidesSentFor = state;
+  syncPlannedSongs();
   slideEntries.clear();
   const slides = [];
   const add = (e) => { const key = `${e.playlistId}|${e.itemId}|${e.index}`; slideEntries.set(key, e); slides.push({ key, auto: !!e.auto, song: e.kind === 'song', item: e.itemId, text: e.text }); };
   const ordered = [...playlists].sort((a, b) => (b.id === activePlaylistId) - (a.id === activePlaylistId));
   for (const p of ordered) {
     for (const it of p.items || []) {
-      // A song or hymn is found by its title being said (offered, or sent if its Auto switch is on).
+      // A song or hymn is found by its title being said (offered, never sent on that alone).
       if (it.type === 'song' && it.title) { add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title, index: 0, text: it.title, kind: 'song', auto: !!it.auto }); continue; }
       if (it.type !== 'slides') continue;
       // auto: the file's Auto-Deploy switch is on, so finding any of its slides sends it. A deck set to Off never does.
       (it.blocks || []).forEach((b, i) => { if (b && b.text) add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title || 'Slides', index: i, text: b.text, auto: !!it.auto }); });
     }
   }
+  const liveItem = liveItemAnywhere(), liveCopies = liveItem ? songCopies(liveItem).map((i) => i.id) : liveId ? [liveId] : [];
   // Staged decks of the current playlist whose Auto-Deploy switch is on (rule 5, docs/SLIDES_OUTPUT_FOUNDATIONS.md), not the live one.
   const decks = service.items.filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
     .map((i) => { const b = (i.blocks || [])[0]; return { id: i.id, opening: b ? (b.text || (isPictureBlock(b) ? imageTriggerPhrase(b) : '')) : '' }; });
   fetchWithTimeout(`${SERVER}/api/detect/slides`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ on: autoFollow, slides, decks, exclude: liveId ? [liveId] : [] }),
+    body: JSON.stringify({ on: autoFollow, slides, decks, exclude: liveCopies }),
   }, 15000).catch(() => { slidesSentFor = ''; slidesDirty = true; });   // not delivered: the next change or start sends it again
 }
 
 function onSlideHeard(msg) {
-  // A staged deck's opening was heard: brought up by itself only if its switch is on, and through the same gate as a slide found
-  // from speech (the master, the cooldown, a verse just up). An Off deck is never sent.
-  if (msg.deck) {
-    const item = findItem(msg.deck.id);
-    if (item && item.auto && autoEntryOk({ itemId: item.id, index: 0 })) {
-      lastAutoShowAt = Date.now();
-      debugLog('content-lookup-match', { itemId: item.id, itemType: item.type, confidence: msg.deck.confidence });
-      sendSlide(item, 0, { auto: true, follow: true, source: 'find' });
-    } else if (item) {
-      // Not safe to put up by itself just now (a verse is up, the cooldown, the master switch): its first slide is offered instead,
-      // unless the finder found that very slide in the same breath.
-      const first = [...slideEntries.values()].find((e) => e.itemId === item.id && e.index === 0);
-      if (first && !(msg.slides || []).some((f) => slideEntries.get(f.key) === first)) window.KairoSlideOffer?.({ ...first, auto: false, ambiguous: false, confidence: msg.deck.confidence });
-    }
+  // A staged deck whose opening was heard. One not put up is offered, unless the finder found that very slide in the same breath.
+  const deck = msg.deck && findItem(msg.deck.id);
+  if (deck && autoShow(deck, { kind: 'opening', index: 0, playlistId: activePlaylistId, strength: 1 }) === 'offer') {
+    const first = [...slideEntries.values()].find((e) => e.itemId === deck.id && e.index === 0);
+    if (first && !(msg.slides || []).some((f) => slideEntries.get(f.key) === first)) window.KairoSlideOffer?.({ ...first, auto: false, ambiguous: false, confidence: msg.deck.confidence });
   }
   for (const f of msg.slides || []) {
-    const e = slideEntries.get(f.key);
-    if (!e) continue;
-    const o = { ...e, auto: f.auto, ambiguous: f.ambiguous, confidence: f.confidence };
-    // A slide of a deck the operator switched on is sent as soon as it is found (when it is safe to: see autoShowOk);
-    // otherwise, and for anything not switched on, it is offered in Possible Matches.
-    if (o.auto && autoShowOk(o)) { autoShowFound(o); continue; }
-    debugLog('slide-finder-offer', { itemId: o.itemId, index: o.index, playlistId: o.playlistId, confidence: o.confidence, kind: o.kind, ambiguous: !!o.ambiguous });
-    window.KairoSlideOffer?.(o);
+    const e = slideEntries.get(f.key), item = e && itemAnywhere(e.itemId);
+    if (!item) continue;
+    if (autoShow(item, { kind: e.kind === 'song' ? 'title' : 'slide', index: e.index, playlistId: e.playlistId, strength: f.confidence, ambiguous: f.ambiguous }) === 'offer') {
+      window.KairoSlideOffer?.({ ...e, auto: f.auto, ambiguous: f.ambiguous, confidence: f.confidence });
+    }
   }
 }
 
@@ -534,21 +560,26 @@ const singingNow = () => !!(window.KairoSinging && window.KairoSinging.active);
 const sameTitle = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 // A song of that title in any playlist, and the slide of it holding a lyric line (the first slide if the line is not found).
+// An item wherever it is: the operator may have opened another playlist since it went up (findItem knows only the open one).
+function itemAnywhere(id) {
+  for (const p of playlists) for (const it of p.items || []) if (it.id === id) return it;
+  return null;
+}
+const liveItemAnywhere = () => (liveSlideKey ? itemAnywhere(liveSlideKey.split(':')[0]) : null);
 function playlistSong(title) {
   const SI = window.KairoSongIdentify;
   const want = SI.normTitle(title);
-  for (const p of playlists) for (const it of p.items || []) if (it.type === 'song' && SI.normTitle(it.title) === want) return { playlist: p, item: it };
+  const open = playlists.filter((p) => p.id === activePlaylistId);
+  for (const p of [...open, ...playlists]) for (const it of p.items || []) if (it.type === 'song' && SI.normTitle(it.title) === want) return { playlist: p, item: it };
   return null;
 }
+// The slide of a song that shows a line of it: the one a song goes up on, so it opens where the singers are.
 function slideIndexForLine(item, line) {
-  const LF = window.KairoLyricsFollow;
-  const key = (t) => LF.tokenizeKeys(t).join('');
+  const LF = window.KairoLyricsFollow, lang = LF.flattenSong(songShapeForFollow(item)).lang;
+  const key = (t) => LF.tokenizeKeys(t, lang).join('');
   const want = key(line);
-  if (!want) return 0;
-  const bi = (item.blocks || []).findIndex((b) => (b.lines || []).some((l) => key(l) === want));
-  if (bi < 0) return 0;
-  const at = slidesFor(item).findIndex((sl) => sl.blockIndex === bi);
-  return at < 0 ? 0 : at;
+  const bi = want ? (item.blocks || []).findIndex((b) => (b.lines || []).some((l) => key(l) === want)) : -1;
+  return bi < 0 ? 0 : slideOfLine(item, bi, want) ?? 0;
 }
 
 // Which song is being sung is the detection engine's work (kairo-detect songs.rs), so the same audio gives the same songs on every
@@ -567,67 +598,177 @@ function syncSongsToEngine(force) {
     .catch(() => { songsSentKey = ''; });   // not delivered: the next start sends it again
 }
 
-// The few songs it could be, from the first few sung words, for the operator to pick from. Nothing is listed while the song is
-// known (it is live, or was just added from the list): while it is the likeliest or is being followed, and a moment after,
-// since a misheard line names other songs.
+// The one song being sung, as far as can be told (song_choice.js), on a card to add it from. None is shown while the song is known
+// (it is live, or was just added from the card): while it is the answer or is being followed, and a moment after, since a misheard
+// line names other songs.
 const SONG_KNOWN_MS = 10000;
+const SONG_OFFERED_MS = 45000;   // a song on its own card this recently is the one put to the operator
+const songsHeard = window.KairoSongChoice.listener();
 let addedSong = '', knownHeardAt = 0;
-function songsToList(suggestions, { live, following, offered, now }) {
-  const SI = window.KairoSongIdentify;
-  const key = (t) => SI.normTitle(t || '').replace(/\s+/g, '');
-  const known = [live, addedSong].filter(Boolean).map(key);
-  const likeliest = suggestions.reduce((a, b) => (!a || b.score > a.score ? b : a), null);
-  if ((live && following) || (likeliest && known.includes(key(likeliest.title)))) knownHeardAt = now;
-  if (now - knownHeardAt < SONG_KNOWN_MS) return [];
-  // The one song offered on its own card: when it is also the likeliest, the list has nothing to add; else it lists the others.
-  if (likeliest && offered && key(likeliest.title) === offered) return [];
-  return suggestions.filter((s) => key(s.title) !== offered && !known.includes(key(s.title)));
+function songToOffer({ song, sure }, { live, following, offered, now }) {
+  const { sameSong } = window.KairoSongChoice;
+  const isKnown = !!song && [live, addedSong].some((k) => k && sameSong(k, song.title));
+  if ((live && following) || isKnown) knownHeardAt = now;
+  if (!song || now - knownHeardAt < SONG_KNOWN_MS) return null;
+  // One song at a time: only another it can only be takes the place of a song offered on its own card.
+  if (offered && (!sure || sameSong(offered, song.title))) return null;
+  return song;
 }
-function listSongs(suggestions, live, pool) {
-  const snap = follower && follower.slides == null ? follower.snapshot() : null;
-  const songs = songsToList(suggestions, {
-    live: live && live.type === 'song' ? live.title : '', following: !!snap && !snap.frozen, offered: window.KairoSongOffered?.() || '', now: Date.now(),
+// A song it can only be adds itself to the open playlist, and is never put on screen by it. Under the same master switch as
+// everything else done with no click, and once for a song: taken out again, it stays out.
+const addedAlone = [];
+function addSureSong(song) {
+  if (!autoFollow || !autoDeployMasterOn() || song.open || (song.online && settings.songLookupOnline === false)) return;
+  if (addedAlone.some((t) => window.KairoSongChoice.sameSong(t, song.title))) return;
+  addedAlone.push(song.title);
+  debugLog('song-added-alone', { title: song.title });
+  song.add().then((item) => {
+    showLikelySong(null);
+    window.KairoSongAdded?.(song.title);
+    const at = playlists.find((p) => p.items?.includes(item));
+    if (at) window.KairoSlideOffer?.({ kind: 'song', playlistId: at.id, playlistName: at.name, itemId: item.id, itemTitle: item.title, index: 0, text: 'Added to the playlist' });
+  }).catch(kairoLogFailure('song-added-alone'));   // the words didn't come: it is still on its card, to add by hand
+}
+let likelySong = null;
+function showLikelySong(song) {
+  likelySong = song;
+  const line = () => { if (likelySong === song) showLikelySong(song); };
+  window.KairoLikelySong?.(song && { ...song, line: sungLineOf(song, line) });
+}
+function offerLikelySong(heard, live, pool) {
+  const offered = window.KairoSongOffered?.();
+  const s = songToOffer(heard, {
+    live: live && live.type === 'song' ? live.title : '', following: followingSong(), now: Date.now(),
+    offered: offered && Date.now() - offered.at < SONG_OFFERED_MS ? offered.title : '',
   });
-  window.KairoSongList?.(songs.map((s) => {
-    const held = playlistSong(s.title);
-    const song = s.source === 'library' ? pool.find((h) => h.id === s.id) : null;
-    const add = held ? () => window.KairoService?.openFound?.({ kind: 'slide', playlistId: held.playlist.id, itemId: held.item.id, index: 0 }, { send: false })
-      : song ? () => addHymnToPlaylist(song)
-      : () => addPackSong(s.id, s.title, s.author || '', false);
-    return { title: s.title, artist: s.author || '', online: !held && !song, open: !!held, add: async () => { await add(); addedSong = s.title; knownHeardAt = Date.now(); } };
-  }));
+  if (!s) { showLikelySong(null); return; }
+  offerSong(s, heard.sure, pool);
+}
+function offerSong(s, sure, pool) {
+  const held = playlistSong(s.title);
+  const own = s.source === 'library' ? pool.find((h) => h.id === s.id) : null;
+  const add = held ? () => window.KairoService?.openFound?.({ kind: 'slide', playlistId: held.playlist.id, itemId: held.item.id, index: 0 }, { send: false })
+    : own ? () => addHymnToPlaylist(own)
+    : () => addPackSong(s.id, s.title, s.author || '');
+  const song = {
+    id: s.id, title: s.title, artist: s.author || '', online: !held && !own, open: !!held, words: held ? held.item : own,
+    add: async () => { const item = await add(); addedSong = s.title; knownHeardAt = Date.now(); return item; },
+  };
+  showLikelySong(song);
+  if (sure) addSureSong(song);
+}
+
+// The line of a suggested song that is being sung, so that anyone can check the song against what they hear. The church's own
+// songs have their words here; the pack holds none, so they are fetched once, by the song's number.
+const HEARD_FOR_LINE_MS = 12000;
+const songLines = new Map();   // song id -> { song (songWords), line }, or { waiting } while its words are on their way
+let recentFinals = [];         // [{ text, at }]
+function sungLineOf(s, whenHere) {
+  const LW = window.KairoLyricsWords;
+  if (!songLines.has(s.id)) {
+    if (songLines.size >= 200) songLines.delete(songLines.keys().next().value);
+    if (s.words) songLines.set(s.id, { song: LW.songWords((s.words.blocks || []).flatMap((b) => b.lines || [])), line: '' });
+    else if (settings.songLookupOnline === false) return '';
+    else {
+      const waiting = [];
+      songLines.set(s.id, { waiting });
+      lrclibLyricsById(s.id).then((text) => { songLines.set(s.id, { song: LW.songWords(text.split('\n')), line: '' }); waiting.forEach((f) => f()); })
+        .catch((err) => { songLines.set(s.id, { song: LW.songWords([]), line: '' }); kairoLogFailure('song-line')(err); });
+    }
+  }
+  const known = songLines.get(s.id);
+  if (known.waiting) { if (whenHere) known.waiting.push(whenHere); return ''; }
+  const now = Date.now();
+  known.line = LW.sungLine(known.song, recentFinals.filter((f) => now - f.at < HEARD_FOR_LINE_MS).map((f) => f.text).join(' ')) || known.line;
+  return known.line;
+}
+
+// What is heard in the words of the song on screen, for the transcript to show (app_transcript.js): [{ text, lyric, heard }], or null
+// when no song is up or it isn't the one being sung. From when the song is followed, or its words are heard, until the singing stops or
+// another song is named, only its words are left (none, maybe), and longer talk (owner, 22 Dec 2026: "what is in the slides, not the
+// garbled text").
+let liveSongWords = { key: '', song: null, heardAt: 0 };
+function asLyrics(text) {
+  const live = liveItemAnywhere();
+  if (!live || live.type !== 'song') return null;
+  const LW = window.KairoLyricsWords, key = `${live.id} ${followKey(live)}`, now = Date.now();
+  if (liveSongWords.key !== key) liveSongWords = { key, song: LW.songWords((live.blocks || []).flatMap((b) => b.lines || [])), heardAt: 0 };
+  // The words on the screen, and on the next slide: what is most likely being sung, so less is asked of them.
+  const at = Number(liveSlideKey.slice(live.id.length + 1)), near = slidesFor(live).slice(at, at + 2).flatMap((s) => s.lines || []);
+  const nearWords = LW.songWords(near, liveSongWords.song.lang), heard = liveSongWords;
+  if (followingSong() && followItemId === live.id) heard.heardAt = now;
+  const stillSung = now - heard.heardAt < SONG_LOCK_MS || (singingNow() && window.KairoSinging.at <= heard.heardAt && !likelySong);
+  if (!stillSung) {
+    if (!LW.asLyrics(heard.song, text, nearWords).some((p) => p.lyric)) return null;
+    heard.heardAt = now;
+  }
+  return LW.onlyLyrics(heard.song, text, nearWords, singingNow() && !fastAsTalk(text, now));
+}
+// Someone praying or talking over the band, which the singing check takes for singing: sung words are drawn out (songs.rs `talking`).
+const TALK_WORDS_PER_SEC = 2;
+// The first live words after a settled piece were partly said before it settled (the engine holds the last few back): not counted.
+const HELD_WORDS = 4;
+let firstLive = { after: -1, words: 0 };
+function fastAsTalk(text, now) {
+  const words = text.trim().split(/\s+/).length;
+  if (firstLive.after !== lastFinalAt) firstLive = { after: lastFinalAt, words: Math.min(words, HELD_WORDS) };
+  return (words - firstLive.words) * 1000 > TALK_WORDS_PER_SEC * (now - lastFinalAt);
+}
+
+// ── The song lock: while the song on screen is being followed, no other song is offered. It opens when the singing has left the
+// song for SONG_LOCK_MS, or the song is taken down. The engine names a song once and not again for five minutes, so what it
+// named meanwhile is held, and offered when the lock opens.
+const SONG_LOCK_MS = 12000;
+const HELD_OFFER_MS = 45000;
+let songFollowedAt = 0;
+let heldOffers = null;   // { msg, at }
+const followingSong = () => !!follower && follower.slides == null && !follower.snapshot().frozen;
+function songLocked(now) {
+  if (!follower || follower.slides != null) return false;
+  if (followingSong()) songFollowedAt = now;
+  return now - songFollowedAt < SONG_LOCK_MS;
+}
+// A song the operator switched to Auto-Deploy needn't wait out the lock once the singing has left the one on screen.
+const switchedOn = (msg) => msg.offers.some((m) => playlistSong(m.title)?.item.auto);
+function offerHeldSongs(now) {
+  if (!heldOffers) return;
+  if (now - heldOffers.at > HELD_OFFER_MS) { heldOffers = null; return; }
+  if (followingSong() || (songLocked(now) && !switchedOn(heldOffers.msg))) return;
+  const { msg } = heldOffers;
+  heldOffers = null;
+  offerSongs(msg, liveItemAnywhere(), window.allHymns?.() || []);
 }
 
 function onSongHeard(msg) {
+  if (msg.type === 'planned-heard') { onPlannedHeard(msg); return; }
   const now = Date.now();
   if (msg.matched) lastLibraryMatchAt = now;
-  const live = liveSlideKey ? findItem(liveSlideKey.split(':')[0]) : null;
+  const live = liveItemAnywhere();
   const pool = window.allHymns?.() || [];
-  offerSongs(msg, live, pool);
-  listSongs(msg.suggestions || [], live, pool);
+  for (const m of msg.offers || []) songsNamed.set(window.KairoSongIdentify.normTitle(m.title), now);
+  const other = (msg.offers || []).filter((m) => !(live && live.type === 'song' && window.KairoSongChoice.sameSong(live.title, m.title)));
+  const heard = songsHeard.hear(msg.suggestions || [], now);
+  if (songLocked(now)) {
+    if (other.length) { heldOffers = { msg: { ...msg, offers: other }, at: now }; debugLog('song-offer-held', { titles: other.map((m) => m.title) }); offerHeldSongs(now); }
+    if (!plannedToOffer(live)) showLikelySong(null);
+    return;
+  }
+  offerSongs({ ...msg, offers: other }, live, pool);
+  if (plannedSong) { if (!plannedToOffer(live)) showLikelySong(null); return; }   // a planned song first (service_planned.js)
+  offerLikelySong(heard, live, pool);
 }
 function offerSongs(msg, live, pool) {
   for (const m of msg.offers || []) {
     if (live && live.type === 'song' && sameTitle(live.title, m.title)) continue;   // it is on screen already
     const inList = playlistSong(m.title);
-    // The same song by several artists: one card listing each recording, the church's own first, to pick the one it sings.
-    if (!inList && (m.versions || []).length > 1) {
-      offerVersions(m, pool, lastFinalText);
-      continue;
-    }
-    if (m.source === 'pack') {
-      if (inList) continue;   // held already: the library's own path offers it
-      offerPackMatch(m, lastFinalText);
-      continue;
-    }
-    // Already in a playlist: the card goes to its slide (and does not send), or the slide goes up by itself if the song's
-    // Auto-Deploy switch is on and it is safe to (autoShowOk), like any slide found from speech.
+    if (m.source === 'pack') continue;   // a song the church doesn't hold is offered when it is the answer (offerLikelySong)
+    // Already in a playlist: it goes up by itself, or its card goes to its slide (and does not send).
     if (inList) {
       const o = {
         kind: 'song', playlistId: inList.playlist.id, playlistName: inList.playlist.name, itemId: inList.item.id, itemTitle: inList.item.title,
         index: slideIndexForLine(inList.item, m.line), text: m.line, confidence: Math.min(1, m.score / 2), auto: !!inList.item.auto,
       };
-      if (o.auto && autoShowOk(o)) autoShowFound(o); else window.KairoSlideOffer?.(o);
+      if (autoShow(inList.item, { kind: 'sung', index: o.index, playlistId: o.playlistId, strength: o.confidence }) === 'offer') window.KairoSlideOffer?.(o);
       continue;
     }
     const song = pool.find((h) => h.id === m.id);
@@ -662,31 +803,10 @@ async function lrclibLyricsById(packId) {
   const n = String(packId).replace(/^lrclib:/, '');
   return (await window.KairoSongLookup.lyricsJson(`https://lrclib.net/api/get/${encodeURIComponent(n)}`)).plainLyrics || '';
 }
-async function addPackSong(id, title, artist, andSend) {
+async function addPackSong(id, title, artist) {
   const lyrics = await lrclibLyricsById(id);
   if (!lyrics.trim()) throw new Error('no lyrics');
-  return addFoundSong(title, artist, lyrics, andSend, id);
-}
-function offerVersions(m, pool, heard) {
-  const versions = m.versions.map((v) => {
-    if (v.source === 'library') {
-      const song = pool.find((h) => h.id === v.id);
-      return song && { artist: v.author || song.author || '', online: false, add: () => addHymnToPlaylist(song) };
-    }
-    return {
-      artist: v.author || '', online: true,
-      add: (andSend) => addPackSong(v.id, v.title, v.author || '', andSend),
-    };
-  }).filter(Boolean);
-  window.KairoSongOffer?.({ title: m.title, line: m.line || `“${String(heard).replace(/\s+/g, ' ').trim().slice(0, 90)}”`, lines: m.lines, versions });
-}
-
-function offerPackMatch(m, heard) {
-  const title = m.title, artist = m.author || '';
-  window.KairoSongOffer?.({
-    online: true, title, artist, line: `“${String(heard).replace(/\s+/g, ' ').trim().slice(0, 90)}”`,
-    add: (andSend) => addPackSong(m.id, title, artist, andSend),
-  });
+  return addFoundSong(title, artist, lyrics, false, id);
 }
 
 // A sung song the library lacks: LRCLIB, by the chorus's repeated words, checked against what was heard; a tap adds it to the
@@ -700,7 +820,7 @@ function feedSongLookup(text) {
       enabled: () => settings.songLookupOnline !== false,
       libraryMatched: () => Date.now() - lastLibraryMatchAt < 60000,
       inLibrary: (title) => (window.allHymns?.() || []).some((h) => sameTitle(h.title, title)) || !!(service && service.items.some((i) => i.type === 'song' && sameTitle(i.title, title))),
-      onOffer: (o) => window.KairoSongOffer?.({
+      onOffer: (o) => likelySong || window.KairoSongOffer?.({
         online: true, title: o.title, artist: o.artist,
         line: SL.previewLines(o.lyrics),
         add: (andSend) => addFoundSong(o.title, o.artist, o.lyrics, andSend, o.id),
@@ -710,9 +830,17 @@ function feedSongLookup(text) {
   songLookup.hear(text, { singing: singingNow(), now: Date.now() }).catch(kairoLogFailure('song-lookup-hear'));
 }
 
+function heardFinal(text) {
+  const now = lastFinalAt = Date.now();
+  lastFinalText = text;
+  recentFinals = [...recentFinals.filter((f) => now - f.at < HEARD_FOR_LINE_MS), { text, at: now }];
+  offerHeldSongs(now);
+  if (!songLocked(now)) feedSongLookup(text);
+}
 function onTranscript(msg) {
   const text = (msg && msg.text) || '';
-  if (msg && msg.isFinal && text.trim()) { lastFinalText = text; feedSongLookup(text); }
+  if (msg && msg.isFinal && text.trim()) heardFinal(text);
+  if (songToShow && autoFollow) showSungSong(text);
   // words: real per-word timestamps (Deepgram always sends these; see
   // the server's handleTranscriptSegment) — LyricsFollower uses them for
   // actual audio-time-based rate tracking instead of estimating tempo
@@ -721,7 +849,7 @@ function onTranscript(msg) {
   const meta = { isFinal: !!(msg && msg.isFinal), words: msg && msg.words,
     // A Bible verse went up a moment ago: the speaker is in scripture, so a number is a verse, not a point.
     scriptureActive: !!(bibleOnTop && bibleLive && Date.now() - bibleLive.at < 15000) };
-  if (follower && autoFollow && (follower.slides == null || autoDeployMasterOn())) follower.ingest(text, meta);
+  if (follower && autoFollow) follower.ingest(text, meta);
   if (autoFollow) syncSlidesToEngine();   // cheap unless the playlists, the live deck or the switch changed
 }
 function setAutoFollow(on) {
@@ -730,7 +858,7 @@ function setAutoFollow(on) {
   if (!autoFollow) { stopFollower(); }
   else if (liveSlideKey) {
     const [id, idx] = liveSlideKey.split(':');
-    const live = findItem(id);
+    const live = itemAnywhere(id);
     if (live && (live.type === 'song' || sermonFollowEligible(live))) startFollower(live, Number(idx));
   }
   renderFollowHud(follower ? follower.snapshot() : null);

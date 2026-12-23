@@ -77,6 +77,7 @@ mod mood;
 mod lighting_discovery;
 mod lighting_library;
 mod lighting_usb;
+mod live_stats;
 pub mod link;
 mod osc;
 mod guide;
@@ -309,9 +310,9 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         let detector = Detector::start(bible.clone(), starting.hub.clone(), cfg, starting.presentation.clone(), rt.clone(), starting.log.clone());
         let (a, h) = (starting.clone(), rt);
         let (a2, h2, h3) = (a.clone(), h.clone(), h.clone());
-        detector.on_translation(move |code, heard| {
-            let a = a.clone();
-            h.spawn(async move { routes::spoken_translation(&a, code, heard).await });
+        detector.on_translation(move |code, heard, read| {
+            let (a, code) = (a.clone(), code.to_string());
+            h.spawn(async move { routes::spoken_translation(&a, &code, heard, read).await });
         });
         spoken::on_restore(move |code| {
             let a = a2.clone();
@@ -349,7 +350,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(live_stats::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())

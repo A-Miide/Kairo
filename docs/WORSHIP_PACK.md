@@ -25,8 +25,10 @@ answers as the JavaScript one.
 
 - Every final heard is scored against the pack with the same matcher as the library.
 - While the singing check is on, a match is offered in Possible Matches (a globe card, one button: Add to library and
-  playlist). With the check off (it comes on late) only a very strong match is offered: eight different lines and a score of 2.
-  A pack of thousands of songs also finds look-alikes in preaching, which is why.
+  playlist). With the check off (it comes on late) only a very strong match is offered: eight different lines and a score of 2, because a pack of thousands of songs also finds look-alikes in preaching.
+  A pack song matched on fewer than four lines must also have been among the suggestions in the last 20 seconds
+  (`AGREED_MS`): on the 7 Nov recording that took offers outside songs from 45 to 13 on Ultra and 13 to 10 on Nemotron, and
+  wrong ones during songs from 27 to 11 and 22 to 14, for one right offer fewer on each (it stays in the suggestions).
 - Songs the church already holds (library or playlist) are not offered from the pack; the library's own path offers them.
 
 ### Likely songs, from about three sung words
@@ -132,3 +134,12 @@ These used 300 to 400 passages and earlier, smaller packs, so compare the table 
 `kairo-detect/data/not_worship_artists.txt` lists artists whose songs are never suggested, whatever the words say: their songs are
 left out when the pack is read. A song found online must be in the pack, or have an artist the pack holds three songs of, or match
 one of its songs by title and artist (`Pack::holds`). A title alone is not enough: "Arise" by a pop group once came up that way.
+
+## Typed searches
+
+`Pack::search` answers the Songs tab's search box: a title, any part of one, or one with the artist or some of its words typed beside
+it (`by_title`), a whole line, a phrase inside a line or running into the next
+(`holds_phrase`: 78% of its letter-runs, or 58% when nothing holds that much, for a misspelt word), or words from here and there when they
+single out a few songs. Songs that match equally come best known first. The page then shows each song once by its words
+(`song_identify.js` `sameSong`) and keeps the copy with the most of them. Measure with
+`tests/pack_search_check.rs` (`KAIRO_PACK`, `KAIRO_CASES`).

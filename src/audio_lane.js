@@ -125,8 +125,7 @@
 
   lane.refresh = async function () {
     try {
-      const r = await fetch(`${SERVER}/api/audio/tracks`, { headers: typeof authHeaders === 'function' ? authHeaders() : undefined });
-      const d = await r.json();
+      const d = await fetch(`${SERVER}/api/audio/tracks`, { headers: typeof authHeaders === 'function' ? authHeaders() : undefined }).then(kairoReply);
       const playing = lane.tracks[lane.index]?.name;
       lane.tracks = (d.items || []).map(i => ({ name: i.name, label: i.label, url: i.url }));
       lane.index = playing ? lane.tracks.findIndex(t => t.name === playing) : -1;
@@ -232,7 +231,7 @@
           body: JSON.stringify({ filename: f.name, dataBase64: btoa(bin) }),
         });
         const d = await r.json();
-        if (d.ok) out.added++; else out.failed.push(`${f.name}: ${d.error || 'failed'}`);
+        if (d.ok) out.added++; else out.failed.push(`${f.name}: ${kairoErrorText(d, 'failed')}`);
       } catch (e) { out.failed.push(`${f.name}: ${e.message || e}`); }
     }
     await lane.refresh();

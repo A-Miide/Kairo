@@ -22,7 +22,24 @@
 
   // ── The status dot's colour, and the list behind it ──
   const shown = new Map();   // key → { text, count, at, kind, actions? }; kind: problem | suggestion | note
-  let pill = null, dot = null, list = null, titled = false;
+  let pill = null, dot = null, list = null;
+  // The card opens under the pointer, or stays open once the pill is clicked. It starts with how listening is running
+  // (listening_stats.js), read again while it is open; the problems follow.
+  const STATS_EVERY = 2000;
+  let stats = [], pinned = false, hoverTimer = null, statsTimer = null;
+  function hover(on) {
+    clearTimeout(hoverTimer);
+    if (pinned) return;
+    hoverTimer = setTimeout(() => open(on), on ? 150 : 250);
+  }
+  async function readStats() {
+    clearTimeout(statsTimer);
+    if (!window.KairoListeningStats) return;
+    try { stats = await window.KairoListeningStats.read(); } catch { stats = [['Listening', 'No answer from Kairo']]; }
+    if (list.hidden) return;
+    draw();
+    statsTimer = setTimeout(readStats, STATS_EVERY);
+  }
   function build() {
     if (!list) {
       list = document.createElement('div');
@@ -30,31 +47,39 @@
       list.setAttribute('role', 'status');
       list.hidden = true;
       document.body.appendChild(list);
-      document.addEventListener('click', (e) => { if (!list.hidden && !list.contains(e.target)) open(false); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) open(false); });
+      document.addEventListener('click', (e) => { if (!list.hidden && !list.contains(e.target)) { pinned = false; open(false); } });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { pinned = false; open(false); } });
+      list.addEventListener('mouseenter', () => hover(true));
+      list.addEventListener('mouseleave', () => hover(false));
     }
     if (pill) return;
     pill = document.querySelector('.ls-bcast-pill');
     dot = document.querySelector('.ls-bcast-dot');
     if (!pill) return;
     const toggle = (e) => {
-      if (!shown.size) return;
       e.preventDefault();
       e.stopPropagation();
-      open(list.hidden);
+      clearTimeout(hoverTimer);
+      pinned = !pinned;
+      open(pinned);
     };
+    pill.addEventListener('mouseenter', () => hover(true));
+    pill.addEventListener('mouseleave', () => hover(false));
     pill.addEventListener('click', toggle);
     pill.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
   }
   function open(on) {
-    list.hidden = !on || !shown.size || !pill;
-    if (pill && shown.size) pill.setAttribute('aria-expanded', String(!list.hidden));
-    if (list.hidden) return;
+    const was = !list.hidden;
+    list.hidden = !on || !pill;
+    if (pill) pill.setAttribute('aria-expanded', String(!list.hidden));
+    if (list.hidden) { clearTimeout(statsTimer); return; }
+    if (!was) readStats();
     const r = pill.getBoundingClientRect();
     list.style.left = `${Math.max(8, Math.min(r.left, innerWidth - list.offsetWidth - 8))}px`;
-    list.style.top = `${r.bottom + 6}px`;
+    // Above the pill when there is no room for it below.
+    const below = r.bottom + 6, tall = list.offsetHeight;
+    list.style.top = `${below + tall > innerHeight - 8 ? Math.max(8, r.top - 6 - tall) : below}px`;
   }
-  // The pill is a button only while there is something to read.
   function paint() {
     if (!pill) return;
     const n = shown.size;
@@ -64,18 +89,10 @@
       dot.classList.toggle('has-note', !kinds.has('problem') && kinds.has('suggestion'));
     }
     pill.classList.toggle('has-items', !!n);
-    if (n) {
-      const label = n === 1 ? '1 thing needs a look' : `${n} things need a look`;
-      pill.setAttribute('role', 'button');
-      pill.setAttribute('tabindex', '0');
-      pill.setAttribute('aria-label', label);
-      pill.title = label;
-      titled = true;
-    } else {
-      ['role', 'tabindex', 'aria-label', 'aria-expanded'].forEach((a) => pill.removeAttribute(a));
-      if (titled) pill.removeAttribute('title');
-      titled = false;
-    }
+    const state = document.getElementById?.('ls-bcast-label')?.textContent || 'Listening';
+    pill.setAttribute('role', 'button');
+    pill.setAttribute('tabindex', '0');
+    pill.setAttribute('aria-label', n ? `${state}. ${n === 1 ? '1 thing needs' : `${n} things need`} a look` : `${state}. How it is running`);
   }
   function draw() {
     if (!document.body) { document.addEventListener('DOMContentLoaded', draw, { once: true }); return; }
@@ -83,6 +100,17 @@
     const n = shown.size;
     paint();
     list.innerHTML = '';
+    if (stats.length) {
+      const block = document.createElement('dl');
+      block.className = 'kp-stats';
+      stats.forEach(([name, value, slow]) => {
+        const k = document.createElement('dt'), v = document.createElement('dd');
+        k.textContent = name; v.textContent = value;
+        if (slow) v.className = 'kp-slow';
+        block.append(k, v);
+      });
+      list.appendChild(block);
+    }
     [...shown.entries()].sort((a, b) => b[1].at - a[1].at).forEach(([key, p]) => {
       const row = document.createElement('div');
       row.className = 'kp-row';
@@ -104,7 +132,7 @@
       row.appendChild(x);
       list.appendChild(row);
     });
-    if (!n) open(false); else if (!list.hidden) open(true);
+    if (!list.hidden) open(true);
   }
 
   // `actions` ({label, run}) put a fix button on the row, e.g. "Audio settings".
@@ -290,6 +318,11 @@
   style.textContent = `
     .kp-list { position: fixed; z-index: 3001; display: flex; flex-direction: column; gap: 4px; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 6px; border-radius: 10px; border: 1px solid var(--border, rgba(255,255,255,.12)); background: var(--bg-elevated, #1b1b1f); color: var(--text, #e6e6e6); box-shadow: 0 10px 28px rgba(0,0,0,.4); }
     .kp-list[hidden] { display: none; }
+    .kp-stats { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; padding: 8px 10px; font-size: var(--fs-sm, 12px); }
+    .kp-stats dt { color: var(--text-2, #a9a9b2); }
+    .kp-stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .kp-stats .kp-slow { color: var(--red, #ed1c24); }
+    .kp-stats + .kp-row { border-top: 1px solid var(--border, rgba(255,255,255,.12)); }
     .kp-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px 6px 8px; font-size: 12px; line-height: 1.4; }
     .kp-text { flex: 1; min-width: 0; }
     .kp-action { flex: none; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border, rgba(255,255,255,.12)); background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
@@ -298,4 +331,5 @@
     .kp-close:hover { opacity: 1; background: rgba(255,255,255,.08); }
   `;
   document.head.appendChild(style);
+  draw();   // the pill answers the pointer from the start, with nothing to report
 })();

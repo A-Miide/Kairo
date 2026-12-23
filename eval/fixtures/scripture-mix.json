@@ -649,5 +649,21 @@
    "from": "enough-is-enough @ 7.6 min"
   }
  ],
- "note": "Built from the sermons' own answer keys; audio in engine-test/audio/mix/scripture-mix.wav. Clips start mid-sentence."
+ "note": "Built from the sermons' own answer keys; audio in engine-test/audio/mix/scripture-mix.wav. Clips start mid-sentence.",
+ "alsoSaid": [
+  {
+   "book": "Acts",
+   "chapter": 3,
+   "verse": 21,
+   "startMs": 915000,
+   "words": "his holy prophets since the world began"
+  },
+  {
+   "book": "Joel",
+   "chapter": 2,
+   "verse": 23,
+   "startMs": 1103000,
+   "words": "the former rain moderately"
+  }
+ ]
 }

@@ -284,52 +284,62 @@ const songTag = (isOnline) => isOnline
   ? `<span class="cand-globe" role="img" aria-label="Found online" title="Found online, in a free lyrics database. Check the words before they go up.">${SONG_GLOBE}</span>`
   : '<span class="cand-badge conf-good" title="This song is in your library">In library</span>';
 
-// The few songs it could be, from the first few sung words (service_follower.js listSongs): one card, kept up to date in its
-// place, gone when there is nothing to list. It holds still while the pointer is on it, so a click lands on the song it was
-// meant for.
-const SONG_LIST_STAY_MS = 45000;
-window.KairoSongList = function (songs) {
+// The one song it is, as far as can be told, with the line of it being sung (service_follower.js offerLikelySong): one card, kept up
+// to date in its place, gone when there is no answer. It holds still while the pointer is on it, so a click lands on the song it
+// was meant for.
+const LIKELY_SONG_STAY_MS = 45000;
+window.KairoLikelySong = function (song) {
   if (!queueList) return;
-  let card = queueList.querySelector('.cand-songs:not(.is-leaving)');
+  let card = queueList.querySelector('.cand-likely:not(.is-leaving)');
   if (card && (card.matches(':hover') || card.contains(document.activeElement) || card.classList.contains('is-busy'))) return;
-  if (!songs.length) { if (card) dropSuggestionCard(card); return; }
+  if (!song) { if (card) dropSuggestionCard(card); return; }
   if (!card) {
     queueList.querySelector('.display-empty')?.remove();
+    queueList.querySelectorAll('.cand-song').forEach((old) => dropSuggestionCard(old));   // one song at a time
     card = document.createElement('div');
-    card.className = 'cand-card cand-slide cand-songs';
-    card.dataset.stay = String(SONG_LIST_STAY_MS);
+    card.className = 'cand-card cand-slide cand-likely';
+    card.dataset.stay = String(LIKELY_SONG_STAY_MS);
     queueList.insertBefore(card, queueList.firstChild);
   }
   card.dataset.at = String(Date.now());
-  card._songs = songs;
-  const showing = JSON.stringify(songs.map((s) => [s.title, s.artist, s.online, s.open]));
-  if (card._showing === showing) return;
+  card._song = song;
+  const putLine = () => { const el = card.querySelector('.cand-text'); el.textContent = song.line || ''; el.hidden = !song.line; };
+  const showing = JSON.stringify([song.title, song.artist, song.online, song.open]);
+  if (card._showing === showing) { putLine(); return; }
   card._showing = showing;
   card.innerHTML = `
-    <div class="cand-row"><span class="cand-ref">Likely songs</span></div>
-    <div class="cand-versions">
-      ${songs.map((s, i) => `
-        <div class="cand-version">
-          <span class="cand-version-artist" title="${escapeHtml([s.title, s.artist].filter(Boolean).join(' · '))}">${escapeHtml(s.title)}${s.artist ? `<span class="cand-song-by"> · ${escapeHtml(s.artist)}</span>` : ''}</span>
-          ${songTag(s.online)}
-          <button class="cand-send" data-song="${i}" title="${s.open ? 'Open this song in its playlist' : s.online ? 'Save this song to the library and add it to the playlist' : 'Add this song to the playlist'}">${s.open ? 'Open' : 'Add'}</button>
-        </div>`).join('')}
+    <div class="cand-row">
+      <span class="cand-ref">${escapeHtml([song.title, song.artist].filter(Boolean).join(' · '))}</span>
+      ${songTag(song.online)}
+    </div>
+    <div class="cand-text" hidden></div>
+    <div class="cand-actions">
+      <button class="cand-send cand-primary" title="${song.open ? 'Open this song in its playlist' : song.online ? 'Save this song to the library and add it to the playlist' : 'Add this song to the playlist'}">${song.open ? 'Open in playlist' : song.online ? 'Add to library and playlist' : 'Add to playlist'}</button>
     </div>
   `;
-  card.querySelectorAll('[data-song]').forEach((b) => b.addEventListener('click', async () => {
-    const song = card._songs[Number(b.dataset.song)];
+  putLine();
+  card.querySelector('button').addEventListener('click', async (e) => {
+    const chosen = card._song;
     card.classList.add('is-busy');
-    card.querySelectorAll('button').forEach((x) => { x.disabled = true; });
-    try { await song.add(); dropSuggestionCard(card); } catch {
-      window.kairoProblem?.(`Couldn’t add ${song.title}.`, 'queue-add-song');
+    e.target.disabled = true;
+    try { await chosen.add(); dropSuggestionCard(card); } catch {
+      window.kairoProblem?.(`Couldn’t add ${chosen.title}.`, 'queue-add-song');
       card.classList.remove('is-busy');
-      card.querySelectorAll('button').forEach((x) => { x.disabled = false; });   // the card stays, to try again
+      e.target.disabled = false;   // the card stays, to try again
     }
-  }));
+  });
   updateSuggestionCount();
 };
-// The song offered on its own card now, as its card names it ("" when none is).
-window.KairoSongOffered = () => (queueList?.querySelector('.cand-song:not(.is-leaving)')?.dataset.ref || '').replace(/^song:/, '');
+// The song offered on its own card now, and since when (null when none is).
+window.KairoSongOffered = () => {
+  const card = queueList?.querySelector('.cand-song:not(.is-leaving)');
+  return card ? { title: card.dataset.title, at: Number(card.dataset.at) } : null;
+};
+
+// The song added itself to the playlist: its own card has nothing left to add.
+window.KairoSongAdded = (title) => {
+  queueList?.querySelectorAll('.cand-song').forEach((card) => { if (window.KairoSongChoice.sameSong(card.dataset.title, title)) dropSuggestionCard(card); });
+};
 
 // A song heard that the library holds (service_follower.js feedSongIdentifier, song_identify.js). Offered like a verse: a tap adds
 // it to the playlist, or adds it and puts it up; nothing is sent by itself.
@@ -344,23 +354,10 @@ window.KairoSongOffer = function (o) {
   const card = document.createElement('div');
   card.className = 'cand-card cand-slide cand-song';
   card.dataset.ref = ref;
+  card.dataset.title = o.title;
   card.dataset.at = String(Date.now());
   // One button does the whole job.
-  const versions = Array.isArray(o.versions) && o.versions.length > 1 ? o.versions : null;
-  card.innerHTML = versions ? `
-    <div class="cand-row">
-      <span class="cand-ref">${escapeHtml(`${o.title} · ${versions.length} versions`)}</span>
-    </div>
-    <div class="cand-text">${escapeHtml(String(o.line || '').replace(/\s+/g, ' ').trim())}</div>
-    <div class="cand-versions">
-      ${versions.map((v, i) => `
-        <div class="cand-version">
-          <span class="cand-version-artist">${escapeHtml(v.artist || 'Unknown artist')}</span>
-          ${songTag(v.online)}
-          <button class="cand-send cand-add" data-version="${i}" title="${v.online ? 'Save this version to the library and add it to the playlist' : 'Add this version to the playlist'}">Add</button>
-        </div>`).join('')}
-    </div>
-  ` : `
+  card.innerHTML = `
     <div class="cand-row">
       <span class="cand-ref">${escapeHtml(`${o.title}${o.artist ? ` · ${o.artist}` : ' · Song'}`)}</span>
       ${songTag(online)}
@@ -380,7 +377,7 @@ window.KairoSongOffer = function (o) {
     card.remove();
     updateSuggestionCount();
   };
-  card.querySelectorAll('.cand-add').forEach((b) => b.addEventListener('click', () => done(false, versions ? versions[Number(b.dataset.version)].add : o.add)));
+  card.querySelectorAll('.cand-add').forEach((b) => b.addEventListener('click', () => done(false, o.add)));
   queueList.insertBefore(card, queueList.firstChild);
   updateSuggestionCount();
 };
@@ -502,7 +499,7 @@ async function chapterVerses(book, chapter) {
   const key = `${book} ${chapter}`;
   if (!chapterCache.has(key)) {
     chapterCache.set(key, fetch(`${SERVER}/api/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ book, chapter: Number(chapter), verse: 1, verseEnd: 200 }) })
-      .then(r => r.json()).then(d => d.results || []).catch((err) => { chapterCache.delete(key); kairoLogFailure('chapter-load', { key })(err); return []; }));   // asked again next time
+      .then(kairoReply).then(d => d.results || []).catch((err) => { chapterCache.delete(key); kairoLogFailure('chapter-load', { key })(err); return []; }));   // asked again next time
   }
   return chapterCache.get(key);
 }

@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 use tokio::sync::RwLock;
 
+/// The church's own translation, while "translation" is a passage's (empty otherwise).
+pub(crate) const CHURCH_TRANSLATION: &str = "churchTranslation";
+
 pub struct Settings {
     path: PathBuf,
     values: RwLock<Map<String, Value>>,
@@ -21,6 +24,10 @@ impl Settings {
         // The cloud speech engine is gone (21 Dec 2026): its key isn't kept, and everyone listens on this computer.
         for gone in ["deepgramApiKey", "speechEngine"] {
             values.remove(gone);
+        }
+        // Closed while a passage was up in the translation its preacher asked for or read (spoken.rs): the church's own again.
+        if let Some(own) = values.remove(CHURCH_TRANSLATION).filter(|v| v.as_str().is_some_and(|c| !c.is_empty())) {
+            values.insert("translation".into(), own);
         }
         Settings { path, values: RwLock::new(values), saving: tokio::sync::Mutex::new(()) }
     }
@@ -72,6 +79,16 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_passages_translation_doesnt_outlast_the_run() {
+        let dir = crate::util::test_util::temp_dir("church-translation");
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{"translation":"NLT","churchTranslation":"KJV"}"#).unwrap();
+        assert_eq!(Settings::load(path.clone()).str("translation").await.as_deref(), Some("KJV"));
+        std::fs::write(&path, r#"{"translation":"NLT","churchTranslation":""}"#).unwrap();
+        assert_eq!(Settings::load(path).str("translation").await.as_deref(), Some("NLT"), "the church's own");
+    }
 
     fn one(k: &str, v: Value) -> Map<String, Value> {
         Map::from_iter([(k.to_string(), v)])

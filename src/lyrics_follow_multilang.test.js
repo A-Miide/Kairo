@@ -130,27 +130,13 @@ test('several songs in one deck: followed across song boundaries, no wrong advan
   assert.ok(t.got / t.need >= 0.95, `${t.got}/${t.need}`);
 });
 
-test('a repeat jump needs two updates with new words, or one final segment', () => {
-  const song = ev.englishChorusSong();
-  const chorus = 'Holy holy holy Lord God Almighty early in the morning our song shall rise'.split(' ');
-  const run = (final) => {
-    const adv = [];
-    const f = new LyricsFollower(song, { onAdvance: (e) => adv.push(e) });
-    f.resync(2, 1000000);                                  // showing verse 2; the chorus comes back
-    const out = [];
-    const t0 = 1010000;
-    out.push(f.ingest(chorus.slice(0, 10).join(' '), { now: t0, isFinal: final }) || f.blockIdx);
-    out.push(f.ingest(chorus.slice(0, 10).join(' '), { now: t0 + 100 }) || f.blockIdx);   // nothing new
-    out.push(f.ingest(chorus.slice(0, 12).join(' '), { now: t0 + 600 }) || f.blockIdx);   // two more words
-    return { blocks: out, adv };
-  };
-  const slow = run(false);
-  assert.equal(slow.blocks[0], 2, 'one update is not enough');
-  assert.equal(slow.blocks[1], 2, 'the same words again are not a second look');
-  assert.equal(slow.blocks[2], 1, 'two more words confirm it');
-  assert.equal(slow.adv[0].reason, 'repeat');
-  const fast = run(true);
-  assert.equal(fast.blocks[0], 1, 'a final segment is enough on its own');
+test('a clear line of another part is gone to at once, from live words', () => {
+  const adv = [];
+  const f = new LyricsFollower(ev.englishChorusSong(), { onAdvance: (e) => adv.push(e) });
+  f.resync(2, 1000000);                                  // showing verse 2; the chorus comes back
+  f.ingest('Holy holy holy Lord God Almighty early in the morning', { now: 1010000, isFinal: false });
+  assert.equal(f.blockIdx, 1);
+  assert.equal(adv[0].reason, 'repeat');
 });
 
 test('the line just sung does not pull the slide back after a flip (stale words)', () => {

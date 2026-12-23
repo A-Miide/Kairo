@@ -165,7 +165,7 @@ A deck whose switch is Off never follows and is never entered from speech, even 
 
 **Built (26 Nov 2026, dev branch).** The deck's Auto-Advance setting (`followMode`) is gone: `followModeOf` is the
 switch (`item.auto`). Entering from speech: a different deck is left only for a match of 0.85 or more and not within 20 s of the
-last slide move (`autoShowOk`); an ambiguous match was already never auto (the engine's slide finder, kairo-detect `slides.rs`). Every send carries a `source`
+last slide move (now in `src/auto_show.js`, below); an ambiguous match was already never auto (the engine's slide finder, kairo-detect `slides.rs`). Every send carries a `source`
 (click, next, follow, find, refresh) in the log and in `sendSlide`.
 An audit of every route that sends a slide found one that ignored the switch: content lookup (the opening slide of any deck in the
 playlist). It now searches only switched-on decks and uses the same entry checks (master, cooldown, verse just up, sticky).
@@ -173,6 +173,17 @@ The other automatic routes were already gated: the song and deck followers (star
 finder (`auto` per file), and refreshes (the slide already up). Manual routes (click, Next/Previous, Flow view, Video
 Director) and the external send API (an assistant's explicit request) are not speech-driven and are left as they are. Checked in the page: an Off deck does not follow, a deck
 just moved is not left, a weak match does not take over, a strong one after a pause does. Not checked: a live service.
+
+**One decider (22 Dec 2026).** Every way a slide or song can go up with no click hands its evidence to `src/auto_show.js`, which
+answers show, offer or ignore: the followed deck or song moving on, a called section, a slide found, a deck's opening, a song named
+from its lines, a title said. `autoShow` in `service_follower.js` is the only caller that sends (`src/auto_show.test.js` checks that no
+other code does). Gone with it: the 15 s wait after a verse (a verse has its own layer, the slide goes up beneath it) and the 4 s wait
+after any entry. New: nothing replaces what the operator put up in the last 10 s, except the live deck's own next slide.
+Verses are weighed in the detection engine (`decide.rs`), which holds the passage, the range and the words they need.
+
+**A verse and a slide or song in the same moment:** both go up, each on its own layer, and the verse is the one seen, being on top
+(`hub.rs` tests). Clearing the verse shows the slide. The one place they met on the same layer: a scripture slide reached by its words is
+shown through the Bible, and it no longer replaces a verse cited or picked in the last 10 s (`src/verse_and_slide.test.js`).
 
 Still unscored: the church logs have slide numbers, not slide text. On 25 Nov the follower moved 54, 55, 56, 57, 58 in order, with
 no skips or steps back; whether each matched the speech needs the deck.

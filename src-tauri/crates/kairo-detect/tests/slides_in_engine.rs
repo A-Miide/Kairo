@@ -46,8 +46,9 @@ fn a_slide_read_is_found_once_it_has_held_and_its_deck_is_brought_up_by_its_open
     assert_eq!(slides[0].key, "p|a|0");
     assert!(slides[0].auto && !slides[0].ambiguous, "an armed slide that clearly won");
     assert_eq!(heard.iter().filter_map(|h| h.deck.as_ref()).count(), 1, "the deck opening is heard once");
-    // the same slide is not offered again for two minutes
-    assert!(say_for(&mut e, WELCOME, 20_000).iter().all(|h| h.slides.is_empty()));
+    // Said on, it isn't found again at once; said again later it is: the page may not have been able to put it up the first time.
+    assert!(say_for(&mut e, WELCOME, 13_500).iter().all(|h| h.slides.is_empty()));
+    assert_eq!(say_for(&mut e, WELCOME, 40_000).iter().map(|h| h.slides.len()).sum::<usize>(), 1);
 }
 
 #[test]
@@ -59,6 +60,20 @@ fn another_slide_is_offered_but_not_armed() {
     assert_eq!(slides.len(), 1);
     assert_eq!(slides[0].key, "p|b|0");
     assert!(!slides[0].auto);
+    // a slide that is only offered is not offered again for two minutes
+    assert!(say_for(&mut e, OFFERING, 60_000).iter().all(|h| h.slides.is_empty()));
+}
+
+#[test]
+fn a_slide_said_across_two_sentences_is_found() {
+    let mut e = Engine::new(K.clone(), Config::default());
+    set(&mut e, true);
+    assert!(hear(&mut e, "remember that giving is an act", true, 10_000).is_none());
+    let h = hear(&mut e, "of worship and every", false, 11_000).expect("found");
+    assert_eq!(h.slides[0].key, "p|b|0");
+    e.handle(Event::Reset, 20_000);
+    assert!(hear(&mut e, "remember that giving is an act", true, 30_000).is_none());
+    assert!(hear(&mut e, "of worship and every", false, 60_000).is_none(), "not half a minute apart");
 }
 
 #[test]
