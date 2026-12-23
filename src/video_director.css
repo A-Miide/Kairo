@@ -895,3 +895,45 @@ body.video-director .range-nav-bar.is-idle .range-nav-left { display: none; }
 .vd-band.is-short .vd-seg2 .vd-take { height: 24px; }
 .vd-band.is-short .vd-dur[hidden] { display: none; }
 .vd-section-sends .cs-search-input:placeholder-shown { text-overflow: ellipsis; }
+
+/* ── Moving a camera (camera_control.js): on the Preview picture, and its shots under the cameras. ── */
+.cc-pad { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.cc-pad[hidden], .cc-lock[hidden], .cc-box[hidden] { display: none; }
+.cc-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid rgba(255,255,255,0.25); border-radius: var(--radius); background: rgba(0,0,0,0.65); color: #fff; cursor: pointer; pointer-events: auto; touch-action: none; }
+.cc-btn:hover { background: rgba(0,0,0,0.85); border-color: rgba(255,255,255,0.6); }
+.cc-btn:active { background: var(--brand); border-color: var(--brand); }
+.cc-btn:focus-visible, .cc-lock:focus-visible, .cc-x:focus-visible { outline: 2px solid var(--selected-border); outline-offset: 1px; }
+.cc-pad > .cc-btn { position: absolute; }
+.cc-up { top: 8px; left: calc(50% - 16px); }
+.cc-down { bottom: 8px; left: calc(50% - 16px); }
+.cc-left { left: 8px; top: calc(50% - 16px); }
+.cc-right { right: 8px; top: calc(50% - 16px); }
+.cc-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; border-radius: var(--radius); background: rgba(0,0,0,0.65); }
+.cc-zoom .cc-btn { background: transparent; border-color: transparent; }
+.cc-zoom .cc-btn:active { background: var(--brand); }
+.cc-zoom-word { font-size: 11px; font-weight: 600; color: #fff; }
+.cc-lock { position: absolute; z-index: 4; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: calc(100% - 16px); height: 30px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.35); border-radius: var(--radius); background: rgba(0,0,0,0.75); color: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-lock:hover { background: rgba(0,0,0,0.9); }
+.cc-mark { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: rgba(0,0,0,0.65); color: #fff; }
+.cc-mark-in { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; background: var(--bg-hover); color: var(--text); vertical-align: -3px; }
+.cc-box { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.cc-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.cc-title { font-size: 11px; font-weight: 700; color: var(--text); }
+.cc-line { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.cc-x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: inherit; font-size: 14px; cursor: pointer; }
+.cc-x:hover { color: var(--text); background: var(--bg-hover); }
+.cc-shots { display: flex; flex-wrap: wrap; gap: 4px; max-height: 76px; overflow-y: auto; }
+.cc-shot { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.cc-shot.is-on { background: var(--bg-hover); border-color: var(--selected-border); }
+.cc-shot:disabled { opacity: 0.45; cursor: default; }
+.cc-name { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.cc-name .setting-hint { grid-column: 1 / -1; margin: 0; }
+.cc-finds { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.cc-finds:empty { display: none; }
+
+/* Following a person (camera_follow.js): clicks on the Preview picture, under the arrows, and the person's outline. */
+.cf-catch { position: absolute; inset: 0; z-index: 3; cursor: crosshair; }
+.cf-catch[hidden], .cf-outline[hidden] { display: none; }
+.cf-outline { position: absolute; z-index: 3; border: 2px solid #fff; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px rgba(0,0,0,0.6); pointer-events: none; transition: left 120ms linear, top 120ms linear, width 120ms linear, height 120ms linear; }
+@media (prefers-reduced-motion: reduce) { .cf-outline { transition: none; } }
+.cf-section { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

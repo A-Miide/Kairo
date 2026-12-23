@@ -152,6 +152,11 @@ fn drive_bytes(pan: f64, tilt: f64) -> Vec<u8> {
     vec![0x81, 0x01, 0x06, 0x01, speed(pan, 0x18), speed(tilt, 0x14), way(pan, 0x02, 0x01), way(tilt, 0x01, 0x02), 0xFF]
 }
 
+/// The speed, -1 to 1, that turns a camera about this many hundredths of a degree a second.
+fn from_exact(v: i32) -> f64 {
+    f64::from(v.signum()) * ((f64::from(v.abs()) / 10000.0).sqrt() * 1.8).min(1.0)
+}
+
 fn zoom_bytes(v: f64) -> Vec<u8> {
     let p = ((v.abs() * 7.0).round() as u8).min(7);
     let byte = if v == 0.0 { 0x00 } else { (if v > 0.0 { 0x20 } else { 0x30 }) | p };
@@ -233,6 +238,7 @@ impl Visca {
     fn order(&mut self, o: Order, now: Instant) {
         match o {
             Order::Drive(pan, tilt) => self.command(Slot::Drive, drive_bytes(pan, tilt), now),
+            Order::DriveExact(pan, tilt) => self.command(Slot::Drive, drive_bytes(from_exact(pan), from_exact(tilt)), now),
             Order::Zoom(v) => self.command(Slot::Zoom, zoom_bytes(v), now),
             Order::AutoFocus(on) => self.command(Slot::Other, vec![0x81, 0x01, 0x04, 0x38, if on { 0x02 } else { 0x03 }, 0xFF], now),
             Order::FocusOnce => self.command(Slot::Other, vec![0x81, 0x01, 0x04, 0x18, 0x01, 0xFF], now),

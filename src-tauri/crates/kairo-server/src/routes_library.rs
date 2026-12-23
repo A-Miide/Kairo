@@ -393,10 +393,16 @@ async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Opt
             }
         }
     }
+    if r.get("error").is_none() {
+        crate::video_control::part_started(&app, app.segments.get(&id).as_ref());
+    }
     answer(r, bad_request)
 }
 async fn stop_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let r = app.segments.stop(&id, body_or_empty(b)["markDone"] == true);
+    if app.segments.list().iter().all(|s| s["status"] != "live") {
+        crate::video_control::part_started(&app, None);
+    }
     answer(r, not_found)
 }
 async fn timer_styles(State(app): State<Shared>) -> Json<Value> {

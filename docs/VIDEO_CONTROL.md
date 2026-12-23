@@ -14,6 +14,8 @@ Code: `src-tauri/crates/kairo-video-control` (connections, protocols, safety rul
 | `visca-tcp`: PTZOptics and most budget cameras | VISCA over TCP | 5678 |
 | `canon`: CR-N and other Canon PTZ cameras | HTTP | 80 |
 
+The pages show none of it for now: `docs/CAMERA_FOLLOW.md` has the switch, and following a person.
+
 Nothing connects, and nothing is searched, until a device is set up or a search is asked for.
 
 ## Safeguards
@@ -154,7 +156,7 @@ A name, a shot or an input number changes without reconnecting. `POST /api/setti
 | `{ "action": "shot", "shot": "7f0c" }` | A shot by id or name. |
 | `{ "action": "preset", "preset": 1 }`, `{ "action": "store-preset", "preset": 1 }` | Kept on the camera, 1 to 255. A Canon can't store one from here. |
 
-`POST /api/video-control/stop` stops every camera being moved by hand.
+`POST /api/video-control/stop` stops every camera being moved by hand or following a person.
 
 `GET /api/video-control/cameras/{id}/position` answers
 `{ "ok": true, "reading": { "position": { "pan": 291, "tilt": -292, "zoom": 8192 }, "panDegrees": 20.21, "tiltDegrees": -20.28, "viewDegrees": 12.97 } }`.
@@ -179,14 +181,15 @@ It asks every address on the /24 networks this computer is on for a switcher and
 announces itself. `kind` is `switcher`, `canon-camera`, `ndi-source` (often a PTZ camera, which then usually takes
 VISCA), `blackmagic-device` or `web-page`. VISCA cameras that announce nothing are not found: their address is typed in.
 
-## A camera for a part of the service (not built)
+## A shot for a part of the service (not built)
+
+A part can have a camera follow the preacher (`docs/CAMERA_FOLLOW.md`). Going to a shot is not built.
 
 The smallest hook, so that a part of the order of service can choose a shot and an input:
 
 1. **The part keeps** one optional field, `"video": { "camera": "left", "shot": "7f0c", "input": 2 }`. Each is optional;
    without `input`, the camera's `switcherInput` is used.
-2. **`library.rs`, `Segments::update`**: add `"video"` to the list of kept fields. **`link/areas.rs`**: add it to
-   `SEGMENT_KEYS` and to the Service area's `all_blank` list, so linked computers share it.
+2. **`library.rs`, `Segments::update`**: add `"video"` to the list of kept fields, beside `"follow"`.
 3. **`routes_library.rs`, `start_segment`**: after the `look` block and beside its `serviceMoods` check, not inside
    it, when `start` gave no error:
 
@@ -209,6 +212,7 @@ separate, later choice of the operator, and has to wait until the camera has arr
 - `tests/against_original.rs`: the same list of calls gives the same bytes and requests, in the same order, as the program
   this was ported from (`tests/original/commands.txt`), for the switcher and all three kinds of camera.
 - `atem.rs`: the switcher state after each of 26 steps of a recorded session matches the original's.
+- `tests/follow.rs`, `tests/follow_original.rs`, `tests/follow_camera.rs`: following a person (`docs/CAMERA_FOLLOW.md`).
 - `tests/safeguards.rs`: the original's camera safety tests, and one for each safeguard above.
 
 ## Not tested on real devices
@@ -221,4 +225,4 @@ Everything above was checked against pretend devices only. Before a service reli
 - A camera with a login; Canon models other than the CR-N.
 - The device search on a church network, and all of it on Windows, where the firewall may ask first.
 
-Left out of this round: following a person, exposure and white balance, deleting a camera's presets, and camera pictures.
+Left out of this round: exposure and white balance, deleting a camera's presets, and camera pictures.

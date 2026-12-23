@@ -256,6 +256,7 @@
     if (isBibleMsg(msg) || !isBibleMsg(D.liveMsg)) D.liveMsg = msg;
   }
   function onServerMessage(msg) {
+    if (msg && msg.type === 'video-control') { window.KairoCameraControl?.onStatus(msg.status); return; }
     if (msg && msg.type === 'overlays') { liveOverlays = msg; if (D.active) post('pvw', msg); return; }
     if (!D.active || !msg) return;
     if (msg.type === 'timer-slide') { D.liveTimer = msg.clear ? null : msg; if (!D.timer) post('pvw', msg); refresh(); return; }
@@ -1104,6 +1105,18 @@
     D.ui.down.hidden = !down || !!D.said;
     D.ui.downText.textContent = down;
   }
+  // What moving a camera needs to know (camera_control.js): the input Preview shows, and whether a screen shows it now.
+  const cameraHost = {
+    preview() {
+      const inputs = videoSourceList().filter(x => x.enabled !== false);
+      const id = D.previewId || programState().id;
+      const live = videoLiveMap();
+      return { on: inputs.find(x => x.id === id) || null, live: outputsOn().some(o => live[o.id] === id), inputs: inputs.length };
+    },
+    tiles: () => [...D.grid.el.querySelectorAll('.vg-tile[data-id]')].map(t => [t.dataset.id, t]),
+    refresh: () => refresh(),
+    show: (id) => setPreview(id),
+  };
   function setPreview(id) {
     if (id && inputsOff()) { inputsOffNote(); return; }
     if (id) { turnOnLayer('video'); D.pvwBlank = false; }
@@ -1327,7 +1340,7 @@
       D.ui.ready,
       vBtn('Manage', 'Rename, reorder, switch off or remove inputs, and how they show here', (e) => openCameraManager(e.currentTarget, prefs), 'vd-mini'),
     );
-    inputs.append(ihead, D.grid.el, ifoot);
+    inputs.append(ihead, D.grid.el, ...(window.KairoCameraControl ? [KairoCameraControl.box()] : []), ifoot);
     return inputs;
   }
 
@@ -1664,6 +1677,7 @@
       D.ui.detChip.hidden = !D.detected;
       D.ui.detChip.textContent = D.detected ? `Heard: ${D.detected.verse.reference || D.detected.verse.ref || 'a verse'}` : '';
     }
+    window.KairoCameraControl?.paint();
   }
 
   // ── Settings → Director mode: rows for what the screen no longer carries ─
@@ -1803,6 +1817,7 @@
       D.liveObserver = new MutationObserver(() => D.ui.pgm && D.ui.pgm.classList.toggle('is-live', isOnAir()));
       D.liveObserver.observe(queue, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
     }
+    window.KairoCameraControl?.start(cameraHost, D.frames.pvw.box);
     refresh();
     // Never start black: a Fade to black left on when the app last closed (or crashed) would leave the
     // screens dark with nothing on this screen saying why (owner, 2026-10-18).
@@ -1840,6 +1855,7 @@
     unwrapSend();
     D.staged = null; D.timer = null; D.liveTimer = null;   // a staged verse is dropped, never sent: the screen keeps what it shows
     document.removeEventListener('click', trackClick, true);
+    window.KairoCameraControl?.stop();
     D.liveObserver?.disconnect();
     unmountSettings();
     window.KairoVideoDock?.unmount();

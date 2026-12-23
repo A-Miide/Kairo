@@ -57,6 +57,7 @@ mod pdf;
 pub mod easyworship;
 pub mod propresenter;
 mod pdf_metrics;
+mod person_finder;
 mod qr;
 mod music;
 mod report;

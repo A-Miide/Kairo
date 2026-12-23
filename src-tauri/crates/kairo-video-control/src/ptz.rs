@@ -48,6 +48,8 @@ pub struct Reading {
 pub(crate) enum Order {
     /// Speeds from -1 to 1, up is positive tilt. Zero stops that axis.
     Drive(f64, f64),
+    /// Speeds in hundredths of a degree a second (0 to 10000), right and up positive: for following a person.
+    DriveExact(i32, i32),
     /// -1 (wide) to 1 (tight); zero stops.
     Zoom(f64),
     GoTo(Position),
@@ -80,7 +82,7 @@ impl Mailbox {
         {
             let mut w = self.lock();
             match o {
-                Order::Drive(..) => w.0.retain(|x| !matches!(x, Order::Drive(..))),
+                Order::Drive(..) | Order::DriveExact(..) => w.0.retain(|x| !matches!(x, Order::Drive(..) | Order::DriveExact(..))),
                 Order::Zoom(_) => w.0.retain(|x| !matches!(x, Order::Zoom(_))),
                 _ if w.0.len() >= MAX_WAITING => return false,
                 _ => {}

@@ -138,8 +138,10 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
 - **Churchfront Video**, Copyright 2026 Churchfront LLC, licensed under the Apache License, Version 2.0
   (a copy is in `src-tauri/crates/kairo-video-control/LICENSE-APACHE`). `kairo-video-control` ports its switcher and camera code
   (`Sources/CueATEM/ATEM.swift`, `Sources/CueATEM/PTZ.swift`, `Sources/CueVideo/DeviceFinder.swift`, parts of
-  `Sources/CueVideo/ShotDeck.swift`) and its tests from Swift to Rust. **Changed**: each ported file says at its top
-  what differs. The recordings in `tests/original/` were made by running that code against pretend devices. None of
+  `Sources/CueVideo/ShotDeck.swift`), its following of a person (`Sources/CueVideo/Tracker.swift`, `Identity.swift`, and
+  the sums of `StageScan.swift`) and its tests (`Tests/CueVideoTests/StageTests.swift` among them) from Swift to Rust.
+  `src-tauri/person-finder/main.swift` is taken from `Tracker.swift` and `Identity.swift`. **Changed**: each ported file says at its top
+  what differs. The recordings in `tests/original/` were made by running that code against pretend devices and people. None of
   its name, logo, typeface or pictures is used; the licence doesn't grant the use of its trademark.
 - **socket2** (MIT or Apache 2.0): keeps the connection to a camera alive. **if-addrs** (MIT or BSD-3-Clause): lists
   this computer's own addresses for the device search. Both unmodified.

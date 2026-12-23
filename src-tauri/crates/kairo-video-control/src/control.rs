@@ -3,7 +3,8 @@
 //! - A camera is never left moving. A move lasts only as long as it is asked for (`HOLD_FOR`): the page repeats it
 //!   while the stick is held, so a page that closes, hangs or loses the connection lets go. A camera being moved is
 //!   also stopped when it is cut to live, when the setup drops it, and when Kairo quits.
-//! - A camera that is live isn't moved unless the call says `allow_live`.
+//! - A camera that is live isn't moved unless the call says `allow_live`. One that already follows a person
+//!   (`following.rs`) keeps doing so when it goes live: that is what it is for.
 //!
 //! The rules are ported from Churchfront Video's `PTZController` (`PTZ.swift`), `ControlTools.swift` and
 //! `ShotDeck.swift` (Copyright 2026 Churchfront LLC, Apache License 2.0) and changed: the repeat-to-keep-moving
@@ -18,7 +19,11 @@ use tokio::sync::{oneshot, watch};
 
 use crate::atem::{self, State};
 use crate::config::{Camera, CameraKind, Setup, Shot, MAX_PRESET, MAX_SHOTS};
+use crate::follow::{Look, Size};
 use crate::ptz::{Link, LinkStatus, Order, Reading};
+
+mod following;
+pub use following::{FollowView, Seen};
 
 /// How long a move lasts unless it is asked for again.
 const HOLD_FOR: Duration = Duration::from_millis(1000);
@@ -81,6 +86,20 @@ pub enum CameraOrder {
     /// A preset kept on the camera, from 1.
     Preset { preset: u16 },
     StorePreset { preset: u16 },
+    /// Follow a person: the one at `at` (shares of the picture, from its top left), or the one nearest the middle.
+    /// `size`: how to frame them; without it, as the shot is now. `known`: the person kept with `RememberPerson`, if
+    /// there is one.
+    Follow {
+        at: Option<(f64, f64)>,
+        size: Option<Size>,
+        #[serde(default)]
+        known: bool,
+    },
+    /// Frame the person followed another way.
+    FollowSize { size: Size },
+    StopFollowing,
+    /// Keeps what the person followed looks like, to find them again on any camera until Kairo quits.
+    RememberPerson,
 }
 
 fn normal() -> f64 {
@@ -109,6 +128,7 @@ struct Cam {
     live: bool,
     /// The place it was last sent: "shot:<id>" or "preset:<number>".
     last_used: Option<String>,
+    following: Option<Box<following::Following>>,
 }
 
 impl Cam {
@@ -122,7 +142,7 @@ impl Cam {
                 }
             }),
         );
-        Cam { camera: camera.clone(), link, status: LinkStatus::default(), drive_until: None, zoom_until: None, watched: false, step: None, live: false, last_used: None }
+        Cam { camera: camera.clone(), link, status: LinkStatus::default(), drive_until: None, zoom_until: None, watched: false, step: None, live: false, last_used: None, following: None }
     }
 
     fn stop_drive(&mut self) {
@@ -152,6 +172,12 @@ impl Cam {
         was
     }
 
+    /// Stops it, whatever moves it. True if something did.
+    fn stop_all(&mut self) -> bool {
+        let followed = self.unfollow();
+        self.stop_manual() || followed
+    }
+
     /// The hand is off it: it is being sent somewhere, and must not be stopped on the way.
     fn let_go(&mut self) {
         (self.drive_until, self.zoom_until, self.step) = (None, None, None);
@@ -178,6 +204,8 @@ struct Held {
     state: State,
     link: atem::Link,
     cameras: BTreeMap<String, Cam>,
+    /// The person kept with `RememberPerson`.
+    person: Vec<Look>,
     /// Where connections run, for stopping them from outside.
     runtime: Option<tokio::runtime::Handle>,
 }
@@ -211,6 +239,9 @@ impl Inner {
             // It may have missed what it was last told: send the next move even if it is the same one.
             if c.status.control != status.control {
                 c.step = None;
+                if let Some(f) = &mut c.following {
+                    f.forget_sent();
+                }
             }
             c.status = status.clone();
         }
@@ -361,7 +392,7 @@ impl Control {
             old
         };
         for (_, mut c) in retired {
-            c.stop_manual();
+            c.stop_all();
             c.link.retire();
         }
         self.0.changed();
@@ -446,10 +477,12 @@ impl Control {
         let numbered = |n: u16| if (1..=MAX_PRESET).contains(&n) { Ok(n) } else { Err(Failure::Invalid(format!("Presets are 1 to {MAX_PRESET}."))) };
         let ok = |sent: bool| if sent { Ok(()) } else { Err(Failure::Busy) };
         let mut watch = false;
+        let mut tend = None;
         match order {
             // Letting go is always allowed, and always sent.
             CameraOrder::Stop => {
                 let c = h.camera(id)?;
+                c.unfollow();
                 c.stop_drive();
                 c.stop_zoom();
             }
@@ -458,9 +491,13 @@ impl Control {
                 let rest = |v: f64| if v.abs() < DEAD_DRIVE { 0.0 } else { v.clamp(-1.0, 1.0) };
                 let (px, py) = (rest(x), rest(y));
                 if px == 0.0 && py == 0.0 {
-                    h.camera(id)?.stop_drive();
+                    let c = h.camera(id)?;
+                    if c.following.is_none() {
+                        c.stop_drive();
+                    }
                 } else {
                     let c = h.movable(id, allow_live)?;
+                    c.unfollow();
                     let twelfths = |v: f64| (v * 12.0).round() as i32;
                     let step = (twelfths(px), twelfths(py), (speed * 100.0).round() as i32);
                     c.drive_until = Some(until);
@@ -474,9 +511,15 @@ impl Control {
             CameraOrder::Zoom { z, speed, duration_ms } => {
                 let (until, ()) = (held(duration_ms)?, fits(speed)?);
                 if z.abs() < DEAD_ZOOM {
-                    h.camera(id)?.stop_zoom();
+                    let c = h.camera(id)?;
+                    if c.following.is_none() || c.zoom_until.is_some() {
+                        c.stop_zoom();
+                    }
                 } else {
                     let c = h.movable(id, allow_live)?;
+                    if let Some(f) = &mut c.following {
+                        f.zoomed_by_hand();
+                    }
                     c.zoom_until = Some(until);
                     c.link.send(Order::Zoom(z.clamp(-1.0, 1.0) * speed));
                     watch = !std::mem::replace(&mut c.watched, true);
@@ -486,6 +529,7 @@ impl Control {
             CameraOrder::AutoFocus { on } => ok(h.movable(id, allow_live)?.link.send(Order::AutoFocus(on)))?,
             CameraOrder::Home => {
                 let c = h.movable(id, allow_live)?;
+                c.unfollow();
                 ok(c.link.send(Order::Home))?;
                 c.let_go();
             }
@@ -494,13 +538,16 @@ impl Control {
                 let named = |s: &&Shot| s.name.to_lowercase() == shot.trim().to_lowercase();
                 let found = c.camera.shots.iter().find(|s| s.id == shot).or_else(|| c.camera.shots.iter().find(named)).cloned();
                 let s = found.ok_or_else(|| Failure::NotFound(format!("{} has no shot like that.", c.camera.name)))?;
+                c.unfollow();
                 ok(c.link.send(Order::GoTo(s.position)))?;
                 c.let_go();
                 c.last_used = Some(format!("shot:{}", s.id));
             }
             CameraOrder::Preset { preset } => {
                 let c = h.movable(id, allow_live)?;
-                ok(c.link.send(Order::Recall(numbered(preset)?)))?;
+                let n = numbered(preset)?;
+                c.unfollow();
+                ok(c.link.send(Order::Recall(n)))?;
                 c.let_go();
                 c.last_used = Some(format!("preset:{preset}"));
             }
@@ -512,11 +559,35 @@ impl Control {
                 }
                 ok(c.link.send(Order::Store(numbered(preset)?)))?;
             }
+            CameraOrder::Follow { at, size, known } => {
+                if at.is_some_and(|(x, y)| !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y)) {
+                    return Err(Failure::Invalid("A place in the picture is 0 to 1 across and down.".into()));
+                }
+                let looks = if known { h.person.clone() } else { Vec::new() };
+                let c = h.movable(id, allow_live)?;
+                tend = Some(c.follow(following::Whom { at, size }, looks));
+            }
+            CameraOrder::FollowSize { size } => h.follower(id)?.set_size(size),
+            CameraOrder::StopFollowing => {
+                h.camera(id)?.unfollow();
+            }
+            CameraOrder::RememberPerson => {
+                let looks = h.follower(id)?.looks().to_vec();
+                if looks.is_empty() {
+                    return Err(Failure::Invalid("They are too small in the picture to remember. Zoom in and try again.".into()));
+                }
+                h.person = looks;
+            }
         }
         let run = h.runtime.clone();
         drop(h);
-        if let Some(run) = run.filter(|_| watch) {
-            run.spawn(watch_holds(Arc::downgrade(&self.0), id.to_string()));
+        if let Some(run) = &run {
+            if watch {
+                run.spawn(watch_holds(Arc::downgrade(&self.0), id.to_string()));
+            }
+            if let Some(serial) = tend {
+                run.spawn(following::tend(Arc::downgrade(&self.0), id.to_string(), serial));
+            }
         }
         self.0.changed();
         Ok(())
@@ -596,9 +667,9 @@ impl Control {
         Ok(done)
     }
 
-    /// Stops every camera being moved by hand.
+    /// Stops every camera being moved by hand or following a person.
     pub fn stop_all(&self) {
-        let stopped = self.0.lock().cameras.values_mut().filter(|c| c.moving()).map(Cam::stop_manual).count();
+        let stopped = self.0.lock().cameras.values_mut().filter_map(|c| c.stop_all().then_some(())).count();
         if stopped > 0 {
             self.0.changed();
         }
@@ -610,10 +681,7 @@ impl Control {
     pub fn quit(&self) {
         let (runtime, stops) = {
             let mut h = self.0.lock();
-            let stops: Vec<_> = h.cameras.values_mut().filter(|c| c.moving()).map(|c| {
-                c.stop_manual();
-                c.link.settled(QUIT_WAIT)
-            }).collect();
+            let stops: Vec<_> = h.cameras.values_mut().filter_map(|c| c.stop_all().then(|| c.link.settled(QUIT_WAIT))).collect();
             (h.runtime.clone(), stops)
         };
         let Some(runtime) = runtime.filter(|_| !stops.is_empty()) else { return };
@@ -644,9 +712,10 @@ impl Control {
                 stores_presets: c.kind.stores_presets(),
                 places: cam.map(Cam::places).unwrap_or_default(),
                 last_used: cam.and_then(|c| c.last_used.clone()),
+                following: cam.and_then(|c| c.following.as_ref().map(|f| f.view())),
             }
         });
-        Status { switcher: SwitcherView::new(&h), cameras: cameras.collect() }
+        Status { switcher: SwitcherView::new(&h), cameras: cameras.collect(), person_known: !h.person.is_empty() }
     }
 }
 
@@ -659,6 +728,9 @@ fn no_shot() -> Failure {
 pub struct Status {
     pub switcher: SwitcherView,
     pub cameras: Vec<CameraView>,
+    /// A person is kept for `follow` with `known`.
+    #[serde(rename = "personKnown")]
+    pub person_known: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -675,6 +747,8 @@ pub struct CameraView {
     pub stores_presets: bool,
     pub places: Vec<Place>,
     pub last_used: Option<String>,
+    /// The person it follows; None when it follows nobody.
+    pub following: Option<FollowView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

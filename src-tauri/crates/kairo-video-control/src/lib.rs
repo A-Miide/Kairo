@@ -12,10 +12,11 @@ mod canon;
 pub mod config;
 mod control;
 pub mod discover;
+pub mod follow;
 pub mod net;
 mod ptz;
 mod visca;
 
 pub use config::{Camera, CameraKind, Setup, Shot, Switcher};
-pub use control::{CameraOrder, CameraView, Control, Failure, Place, Status};
+pub use control::{CameraOrder, CameraView, Control, Failure, FollowView, Place, Seen, Status};
 pub use ptz::{Position, Reading};

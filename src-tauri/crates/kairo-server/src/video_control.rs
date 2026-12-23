@@ -6,10 +6,12 @@
 //! docs/VIDEO_CONTROL.md.
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use kairo_video_control::discover::{self, Found, Kind};
-use kairo_video_control::{atem, CameraKind, Control, Setup};
+use kairo_video_control::follow::{FindPeople, Size};
+use kairo_video_control::{atem, CameraKind, CameraOrder, Control, Failure, Seen, Setup};
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use serde_json::{json, Map, Value};
 
@@ -20,12 +22,38 @@ pub(crate) const SETTING: &str = "videoControl";
 const TELL_EVERY: Duration = Duration::from_millis(100);
 const SEARCH_FOR: Duration = Duration::from_secs(4);
 
-#[derive(Default)]
+/// The one switch: with `KAIRO_CAMERA_CONTROL=1` the pages show the camera controls, and cameras can follow a person.
+/// Off for now, because no real camera has been tried (docs/CAMERA_FOLLOW.md).
+fn switched_on() -> bool {
+    std::env::var("KAIRO_CAMERA_CONTROL").as_deref() == Ok("1")
+}
+
 pub(crate) struct VideoControl {
     pub control: Control,
+    pub shown: AtomicBool,
+    /// What finds people in a picture; running only while a camera follows someone.
+    pub finder: std::sync::Arc<std::sync::Mutex<Option<Box<dyn FindPeople>>>>,
+    /// Pictures in a row the finder failed on.
+    failures: AtomicU32,
+    /// The camera a part of the service told to follow, until another part starts.
+    by_part: std::sync::Mutex<Option<String>>,
     /// One change of the setup at a time, each saved before the next is made.
     pub changing: tokio::sync::Mutex<()>,
     pub searching: tokio::sync::Mutex<()>,
+}
+
+impl Default for VideoControl {
+    fn default() -> Self {
+        VideoControl {
+            control: Control::default(),
+            shown: AtomicBool::new(switched_on()),
+            finder: Default::default(),
+            failures: AtomicU32::new(0),
+            by_part: Default::default(),
+            changing: Default::default(),
+            searching: Default::default(),
+        }
+    }
 }
 
 /// Connects what the saved setup names. A saved setup that no longer validates is left out, not used.
@@ -47,6 +75,13 @@ pub(crate) async fn run(app: Shared) {
             app.hub.broadcast(now.clone());
             told = now;
         }
+        // Only where a finder was started: with the camera controls off this costs nothing.
+        let idle = app.video_control.finder.try_lock().is_ok_and(|f| f.is_some()) && !app.video_control.control.anyone_followed();
+        if idle {
+            let finder = app.video_control.finder.clone();
+            // Taken out here, ended off this thread: it may be busy with a last picture.
+            tokio::task::spawn_blocking(move || drop(crate::util::lock(&finder).take()));
+        }
         tokio::time::sleep(TELL_EVERY).await;
     }
 }
@@ -56,6 +91,88 @@ pub(crate) async fn keep(app: &Shared) -> Result<(), String> {
     let setup = serde_json::to_value(app.video_control.control.setup()).map_err(|e| e.to_string())?;
     let (_, error) = app.settings.merge(Map::from_iter([(SETTING.to_string(), setup)])).await;
     error.map_or(Ok(()), |e| Err(format!("The camera setup couldn't be saved to disk ({e}). It applies until Kairo restarts.")))
+}
+
+pub(crate) fn is_shown(app: &Shared) -> bool {
+    app.video_control.shown.load(Ordering::SeqCst)
+}
+
+/// Whether this computer can follow a person at all.
+pub(crate) fn can_follow(app: &Shared) -> bool {
+    is_shown(app) && crate::person_finder::program(app).is_some()
+}
+
+/// Asks a camera something. Following also needs the switch and something that finds people.
+pub(crate) fn order(app: &Shared, id: &str, order: CameraOrder, allow_live: bool) -> Result<(), Failure> {
+    if matches!(order, CameraOrder::Follow { .. }) {
+        if !can_follow(app) {
+            return Err(Failure::Invalid("Following a person isn't available on this computer yet.".into()));
+        }
+        app.video_control.failures.store(0, Ordering::SeqCst);
+    }
+    app.video_control.control.camera(id, order, allow_live)
+}
+
+/// A newer picture from a camera that follows someone: finds the people in it and moves the camera. `Ok(None)`: that
+/// camera follows nobody. A finder that fails is started again; at the third failure in a row following ends.
+pub(crate) async fn picture(app: &Shared, id: &str, jpeg: axum::body::Bytes) -> Result<Option<Seen>, String> {
+    const TRIES: u32 = 3;
+    let v = &app.video_control;
+    if !v.control.is_following(id) {
+        return Ok(None);
+    }
+    let (finder, exe) = (v.finder.clone(), crate::person_finder::program(app));
+    let found = tokio::task::spawn_blocking(move || {
+        let mut finder = crate::util::lock(&finder);
+        if finder.is_none() {
+            let exe = exe.ok_or("there is no person finder")?;
+            *finder = Some(Box::new(crate::person_finder::Helper::start(&exe)?));
+        }
+        let found = finder.as_mut().expect("just started").find(&jpeg);
+        if found.is_err() {
+            *finder = None;
+        }
+        found
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    match found {
+        Ok(people) => {
+            v.failures.store(0, Ordering::SeqCst);
+            Ok(v.control.seen(id, &people))
+        }
+        Err(why) if v.failures.fetch_add(1, Ordering::SeqCst) + 1 < TRIES => {
+            eprintln!("[Video control] {why}; trying again");
+            Ok(v.control.seen(id, &[]))
+        }
+        Err(why) => {
+            crate::routes::write_debug_global("server:follow-failed", json!({ "why": why }));
+            let _ = v.control.camera(id, CameraOrder::StopFollowing, true);
+            Err("Kairo can't find people in the picture on this computer, so the camera stopped following.".into())
+        }
+    }
+}
+
+/// A part of the service starts (`Some`) or stops (`None`). One that names a camera has it follow the preacher: the person
+/// kept with "This is the preacher", or whoever is nearest the middle. It may be live: the part said so beforehand. A
+/// camera an earlier part set following stops, unless this part wants the same one.
+pub(crate) fn part_started(app: &Shared, part: Option<&Value>) {
+    if !is_shown(app) {
+        return;
+    }
+    let follow = part.map(|p| &p["follow"]);
+    let camera = follow.and_then(|f| f["camera"].as_str()).filter(|c| !c.is_empty()).map(str::to_string);
+    let before = std::mem::replace(&mut *crate::util::lock(&app.video_control.by_part), camera.clone());
+    if let Some(old) = before.filter(|b| Some(b) != camera.as_ref()) {
+        let _ = app.video_control.control.camera(&old, CameraOrder::StopFollowing, true);
+    }
+    let Some(camera) = camera else { return };
+    let size: Option<Size> = follow.and_then(|f| serde_json::from_value(f["size"].clone()).ok());
+    if let Err(e) = order(app, &camera, CameraOrder::Follow { at: None, size, known: true }, true) {
+        eprintln!("[Video control] The part's camera doesn't follow: {e}");
+        app.hub.broadcast(json!({ "type": "cue-problem", "message": format!("The part's camera doesn't follow the preacher. {e}") }));
+    }
 }
 
 /// What the page sent laid over what is saved: a part, or a field of a camera, that is left out stays as it was,

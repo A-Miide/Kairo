@@ -5,7 +5,7 @@
 // the engine and its safeguards on the server (docs/VIDEO_CONTROL.md).
 'use strict';
 (function () {
-  const L = window.KairoCameraLogic;
+  const L = window.KairoCameraLogic, Follow = window.KairoCameraFollow;
   const S = { status: { cameras: [] }, config: { cameras: [] }, host: null, pad: null, box: null, unlocked: null, order: null, orderFor: null, note: '', noteTimer: null };
   const ICON = {
     move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
@@ -28,6 +28,8 @@
   function took(r) {
     if (!r.ok) return;
     S.config = r.data.config; S.status = r.data.status;
+    if (r.data.canFollow !== undefined) Follow.available(r.data.canFollow);
+    Follow.onStatus(S.status);
     changed();
   }
   const load = async () => took(await call('GET', ''));
@@ -83,6 +85,7 @@
     pad.append(padButton('up', 'Tilt up'), padButton('down', 'Tilt down'), padButton('left', 'Pan left'), padButton('right', 'Pan right'), zoom);
     const lock = vBtn('', 'This camera is on a screen now: everyone sees it move', () => { S.unlocked = now().on?.id || null; paint(); }, 'cc-lock');
     lock.hidden = true;
+    Follow.mount(frameBox, send);
     frameBox.append(pad, lock);
     S.pad = pad; S.lock = lock;
   }
@@ -125,7 +128,7 @@
   function mountBox() { S.box = vEl('div', 'cc-box'); S.box.hidden = true; return S.box; }
 
   function paintBox(v) {
-    const key = JSON.stringify([v.kind, v.on?.id, v.on?.name, v.live, v.cam?.places, v.cam?.lastUsed, S.note]);
+    const key = JSON.stringify([v.kind, v.on?.id, v.on?.name, v.live, v.cam?.places, v.cam?.lastUsed, S.note, Follow.state(v.on?.id)]);
     if (S.box.dataset.key === key) return;
     S.box.dataset.key = key;
     S.box.hidden = v.kind === 'hidden';
@@ -153,6 +156,8 @@
       S.box.appendChild(setUp('Check its address'));
       return;
     }
+    const follow = Follow.section(v.on.id, v.kind === 'ready');
+    if (follow) S.box.append(vEl('span', 'cc-title', `${v.on.name}: follow a person`), follow);
     S.box.appendChild(vEl('span', 'cc-title', `${v.on.name} shots`));
     const row = vEl('div', 'cc-shots');
     for (const p of v.cam.places || []) {
@@ -174,6 +179,7 @@
     S.lock.hidden = v.kind !== 'locked';
     if (v.kind === 'locked') S.lock.textContent = `${v.on.name} is live. Move it anyway`;
     if (S.pad.hidden && mover.held) mover.end();
+    Follow.paint(v.cam?.control ? v.on.id : null, v.kind === 'ready');
     paintBox(v);
     const can = new Set((S.status.cameras || []).map((c) => c.id));
     S.host.tiles().forEach(([id, tile]) => {
@@ -239,9 +245,9 @@
   window.KairoCameraControl = {
     // `host`: { preview(), tiles(), refresh(), show(id) } from the Director.
     start(host, frameBox) { S.host = host; mountPad(frameBox); load(); },
-    stop() { mover.end(); S.host = S.pad = S.box = S.unlocked = null; },
+    stop() { mover.end(); Follow.unmount(); S.host = S.pad = S.box = S.unlocked = null; },
     box: mountBox, paint, forget, setUp: openCameraSetup,
     controls: (id) => (S.config.cameras || []).some((c) => c.id === id),
-    onStatus(status) { S.status = status; paint(); },
+    onStatus(status) { S.status = status; Follow.onStatus(status); paint(); },
   };
 })();

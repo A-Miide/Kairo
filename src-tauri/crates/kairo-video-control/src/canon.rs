@@ -48,6 +48,15 @@ fn drive_query(pan: f64, tilt: f64) -> String {
     format!("{}&{}", axis("pan", pan, "right", "left"), axis("tilt", tilt, "up", "down"))
 }
 
+/// The same in the camera's own units, hundredths of a degree a second.
+fn exact_query(pan: i32, tilt: i32) -> String {
+    let axis = |name: &str, v: i32, positive: &str, negative: &str| match v {
+        0 => format!("{name}=stop"),
+        _ => format!("{name}={}&{name}.speed={}", if v > 0 { positive } else { negative }, v.abs().clamp(20, 10000)),
+    };
+    format!("{}&{}", axis("pan", pan, "right", "left"), axis("tilt", tilt, "up", "down"))
+}
+
 fn zoom_query(v: f64) -> String {
     if v == 0.0 {
         return STOP[1].into();
@@ -277,6 +286,7 @@ impl Canon {
     fn order(&mut self, o: Order, now: Instant) {
         match o {
             Order::Drive(pan, tilt) => self.steer(0, drive_query(pan, tilt), now),
+            Order::DriveExact(pan, tilt) => self.steer(0, exact_query(pan, tilt), now),
             Order::Zoom(v) => self.steer(1, zoom_query(v), now),
             Order::GoTo(p) => {
                 self.elsewhere();

@@ -350,7 +350,7 @@ function registerActionHandler(actionId, fn) { _actionHandlers.set(actionId, fn)
 function handleProblemMessage(msg) {
   switch (msg.type) {
     case 'notice': window.kairoNotice?.(msg); break;   // a recent change: a quiet row in the status dot's list (problems.js)
-    case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // the server could not send a cue's MIDI
+    case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // a cue's MIDI wasn't sent, or a part's camera can't follow
     // Detection itself in trouble (detect.rs): it restarted after an error, matching by meaning is
     // too slow here, or audio was dropped before the speech engine. Through the problem strip like
     // every other problem; `ok` says that one is over.

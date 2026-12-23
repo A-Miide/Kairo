@@ -447,6 +447,8 @@ function openInputSettings(sourceId, anchor) {
     field('Key', keyBtn);
     box.appendChild(keyNote);
 
+    if (window.KairoCameraControl) field('Movement', vBtn(KairoCameraControl.controls(sourceId) ? 'Change…' : 'Set up…', 'Pan, tilt, zoom and saved shots, for a PTZ camera', () => { close(); KairoCameraControl.setUp(sourceId, anchor); }, 'vd-mini'));
+
     const actions = vEl('div', 'vsrc-prop-actions');
     actions.appendChild(vBtn('Switch off', 'Hide this input in Director mode (it goes off air)', () => {
       saveVideoSources(VSRC.setEnabled(videoSourceList(), sourceId, false));
@@ -454,7 +456,7 @@ function openInputSettings(sourceId, anchor) {
       if (ids.length) setVideoLiveFor(ids, null);
       close();
     }, 'vd-mini'));
-    actions.appendChild(vBtn('Remove', `Remove ${src().name}`, () => { saveVideoSources(VSRC.removeSource(videoSourceList(), sourceId)); close(); }, 'vd-mini vsrc-remove'));
+    actions.appendChild(vBtn('Remove', `Remove ${src().name}`, () => { saveVideoSources(VSRC.removeSource(videoSourceList(), sourceId)); window.KairoCameraControl?.forget(sourceId); close(); }, 'vd-mini vsrc-remove'));
     box.appendChild(actions);
     return box;
   });
@@ -502,7 +504,7 @@ function renderVideoSources() {
       if (!cb.checked) { const live = videoLiveMap(); const ids = Object.keys(live).filter(k => live[k] === src.id); if (ids.length) setVideoLiveFor(ids, null); }
     });
     sw.append(cb, vEl('span', 'output-toggle-track'));
-    const rm = vBtn('', `Remove ${src.name}`, () => saveVideoSources(VSRC.removeSource(videoSourceList(), src.id)), 'vsrc-trash');
+    const rm = vBtn('', `Remove ${src.name}`, () => { saveVideoSources(VSRC.removeSource(videoSourceList(), src.id)); window.KairoCameraControl?.forget(src.id); }, 'vsrc-trash');
     rm.setAttribute('aria-label', `Remove ${src.name}`);
     rm.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
     top.append(name, sw, rm);

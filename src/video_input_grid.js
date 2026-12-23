@@ -184,7 +184,7 @@
       const onAir = !st.mixed && st.hasOutputs && st.programId === source.id;
       const staged = st.previewId === source.id;
       const t = h('div', 'vg-tile' + (onAir ? ' is-pgm' : '') + (staged ? ' is-pvw' : ''));
-      t.tabIndex = 0;
+      t.tabIndex = 0; t.dataset.id = source.id;
       t.setAttribute('role', 'button');
       t.setAttribute('aria-label', `${source.name}${onAir ? ', on air' : staged ? ', on Preview' : ''}. Click to stage on Preview, double-click to put on air`);
       t.title = `Click: stage on Preview. Double-click: on air. Right-click: settings.${source.key ? ` Key ${source.key.toUpperCase()} stages it.` : index < 9 ? ` Key ${index + 1} stages it.` : ''} Space sends what is staged.`;

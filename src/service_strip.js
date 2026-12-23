@@ -211,6 +211,11 @@
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
     .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '' }));
 
+  // Only with the camera controls (camera_follow_part.js), and for a part that is saved.
+  function followEntry(row) {
+    const part = window.KairoFollowPart && segments.find((x) => x.id === row.dataset.id);
+    return part ? [{ label: 'Follow the preacher…', onClick: () => window.KairoFollowPart.open(row.querySelector('.oos-dots'), part) }] : [];
+  }
   function openEditor() {
     if ($('svp-editor')) return;
     // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two
@@ -300,7 +305,7 @@
         [
           { label: 'Rename', onClick: () => { const n = row.querySelector('.oos-name'); n.focus(); n.select(); } },
           { label: 'Duplicate', onClick: copy },
-          { label: row.dataset.fixed ? 'Unpin' : 'Pin to a time', onClick: pin },
+          { label: row.dataset.fixed ? 'Unpin' : 'Pin to a time', onClick: pin }, ...followEntry(row),
         ],
         [{ label: 'Delete', danger: true, onClick: () => { row.remove(); preview(); } }],
       ]);

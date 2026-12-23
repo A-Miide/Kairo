@@ -207,7 +207,7 @@ pub fn coreml_worker(app: &Shared) -> Option<std::path::PathBuf> {
     find_program(app, "kairo-coreml-speech", "KAIRO_COREML_SPEECH")
 }
 
-fn find_program(app: &Shared, exe: &str, env: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn find_program(app: &Shared, exe: &str, env: &str) -> Option<std::path::PathBuf> {
     if let Some(p) = std::env::var_os(env).map(std::path::PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
