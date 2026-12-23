@@ -2999,7 +2999,7 @@
 
     // Re-fit when the output window resizes (projector attach, fullscreen toggle).
     window.addEventListener('resize', () => drawStep('fit', () => { eachLayer(fitVerse); fitConfidenceText(); }));
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => drawStep('fit', () => eachLayer(fitVerse)));   // the words take their real size once the font is in
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => drawStep('fit', () => { eachLayer(fitVerse); fitMonitorLook(); }));   // the words take their real size once the font is in
 
     // ── F key → fullscreen ─────────────────────────────────────────────────
     document.addEventListener('keydown', (e) => {
@@ -3368,7 +3368,7 @@
         outputMode = mode;
         document.body.dataset.mode = mode;
         if (mode === 'theme' && lastMediaArgs) renderMediaStage(...lastMediaArgs);
-        else if (mode !== 'theme') mediaLayer.innerHTML = '';
+        else if (mode !== 'theme') { if (mediaPaint) { mediaPaint.stop(); mediaPaint = null; } mediaLayer.innerHTML = ''; }
         if (mode === 'confidence') { startConfidenceClock(); renderConfidenceView(); } else stopConfidenceClock();
         if (mode === 'multiview') startMultiview(); else stopMultiview();
         // A layout frame shows on theme outputs only.
@@ -3475,11 +3475,14 @@
         monitorLookEl.innerHTML = '';
         mountCanvas(monitorLookEl, monitorLook, frag);
         refreshMonitorLook();
+        fitMonitorLook();
     }
     // The parts that change by themselves (the time, the countdown, the message) without a redraw.
     function refreshMonitorLook() {
         if (!monitorLook || outputMode !== 'confidence') return;
         const svc = boardPoll ? serviceView() : null;
+        // Only a text that changed is written and fitted again: this runs every second, for hours.
+        const put = (el, t) => { if (el.textContent !== t) { el.textContent = t; fitMonitorText(el); } };
         monitorLookEl.querySelectorAll('[data-binding]').forEach(el => {
             const b = el.dataset.binding;
             if (b === 'svc-progress') {
@@ -3489,31 +3492,28 @@
                 if (svc && svc.over) el.style.background = '#ed1c24';
             }
             else if (b && b.startsWith('svc-')) {
-                const t = svc ? svc.text[b] || '' : '';
-                if (el.textContent !== t) el.textContent = t;
+                put(el, svc ? svc.text[b] || '' : '');
                 if (b === 'svc-time' || b === 'svc-next-in') el.classList.toggle('is-overtime', !!(svc && svc.over));
             }
-            else if (isMonitorBinding(b)) { const t = monitorBindingText(b, monitorLook.layers.find(l => l.id === el.dataset.layerId)); if (el.textContent !== t) el.textContent = t; }
-            else if (b === 'timer') { el.textContent = monitorTimer.text; el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
+            else if (isMonitorBinding(b)) put(el, monitorBindingText(b, monitorLook.layers.find(l => l.id === el.dataset.layerId)));
+            else if (b === 'timer') { put(el, monitorTimer.text); el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
         });
-        fitMonitorLook();
     }
     // Each text as large as its box allows (from its designed size), like the verse on a screen.
-    function fitMonitorLook() {
+    function fitMonitorLook() { monitorLookEl.querySelectorAll('[data-eff-pos]').forEach(fitMonitorText); }
+    function fitMonitorText(el) {
+        if (!el.dataset.effPos || !monitorLookEl.clientHeight) return;
         const H = monitorLookEl.querySelector('.canvas-box')?.offsetHeight || DESIGN_H;
-        if (!monitorLookEl.clientHeight) return;
-        monitorLookEl.querySelectorAll('[data-eff-pos]').forEach(el => {
-            let p; try { p = JSON.parse(el.dataset.effPos); } catch { return; }
-            if (!p || !(p.h > 0)) return;
-            const maxH = H * (p.h / DESIGN_H);
-            let size = parseFloat(el.dataset.baseSize) || 48;
-            el.style.fontSize = size + 'px';
-            const prevH = el.style.height;
-            el.style.height = 'auto';
-            let guard = 60;
-            while (el.scrollHeight > maxH && size > 12 && guard-- > 0) { size = Math.floor(size * 0.94); el.style.fontSize = size + 'px'; }
-            el.style.height = prevH;
-        });
+        let p; try { p = JSON.parse(el.dataset.effPos); } catch { return; }
+        if (!p || !(p.h > 0)) return;
+        const maxH = H * (p.h / DESIGN_H);
+        let size = parseFloat(el.dataset.baseSize) || 48;
+        el.style.fontSize = size + 'px';
+        const prevH = el.style.height;
+        el.style.height = 'auto';
+        let guard = 60;
+        while (el.scrollHeight > maxH && size > 12 && guard-- > 0) { size = Math.floor(size * 0.94); el.style.fontSize = size + 'px'; }
+        el.style.height = prevH;
     }
     // What goes under "Next": the range's next verse when the reading goes on, else the
     // playlist's next slide.

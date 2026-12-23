@@ -116,3 +116,19 @@ test('a screen\'s own style and a Monitor\'s design, sent again as the server pa
   box.setMonitorLook(null);
   assert.deepEqual(calls.splice(0), ['monitor']);
 });
+
+test('a Monitor fits again only the texts that changed', () => {
+  const fitted = [];
+  const el = (binding, textContent) => ({ dataset: { binding }, textContent, classList: { toggle() {} } });
+  const texts = [el('mon-clock', '10:00'), el('timer', '4:59'), el('verse', 'In the beginning')];
+  const box = { monitorLook: { layers: [] }, outputMode: 'confidence', boardPoll: null, monitorTimer: { text: '4:59' }, monitorLookEl: { querySelectorAll: () => texts },
+    isMonitorBinding: b => b === 'mon-clock', monitorBindingText: () => '10:00', fitMonitorText: (e) => fitted.push(e.dataset.binding) };
+  vm.createContext(box);
+  vm.runInContext(fn('refreshMonitorLook'), box);
+  box.refreshMonitorLook();
+  assert.deepEqual(fitted, []);
+  box.monitorTimer.text = '4:58';
+  box.refreshMonitorLook();
+  assert.deepEqual(fitted, ['timer']);
+  assert.equal(texts[1].textContent, '4:58');
+});
