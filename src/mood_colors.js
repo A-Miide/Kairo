@@ -52,8 +52,8 @@
   const TEAL = ['#00625e', '#16b8a6', '#d8fff4'], ROSE = ['#8a0f4e', '#e8488e', '#ffe0ec'], RED = ['#8f0500', '#e0220c', '#ff9a6a'];
   const WEARS = { Pillars: WARM, Lines: RED, Horizon: WARM, Blades: TEAL, Arches: BLUE, Drift: VIOLET, Grain: BLUE,
     Halo: WARM, Curtain: ROSE, Rays: BLUE, Silk: TEAL, Molten: WARM, Fold: BLUE, Hall: VIOLET,
-    Fan: WARM, Lanes: RED, Wall: WARM, Swell: WARM, Sweep: WARM, Rings: WARM,
-    Zoom: WARM, Glass: VIOLET, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM };
+    Fan: WARM, Lanes: RED, Wall: WARM, Swell: WARM,
+    Zoom: WARM, Glass: WARM, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM };
   function ownColors(src) {
     if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
     const file = decodeURIComponent(src.slice(BUILT_IN.length));

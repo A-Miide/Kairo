@@ -32,6 +32,14 @@ const RETRY_AFTER: [u64; 7] = [60, 120, 300, 600, 1200, 1800, 1800];
 /// The launch scan waits, so the speech engine and the windows come first.
 const LAUNCH_DELAY: Duration = Duration::from_secs(20);
 
+/// Backgrounds of 4.9.2 that are no longer in the list, and the one each is now: a slide or a mood that was saved with one
+/// shows that instead of nothing.
+const RETIRED: [(&str, &str); 2] = [("Rings.mp4", "Arches.mp4"), ("Sweep.mp4", "Swell.mp4")];
+
+fn current(name: &str) -> &str {
+    RETIRED.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| now)
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub name: String,
@@ -81,7 +89,7 @@ impl Backgrounds {
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
-        self.catalog.iter().find(|e| e.name == name)
+        self.catalog.iter().find(|e| e.name == current(name))
     }
 
     fn address(&self, name: &str) -> String {
@@ -90,13 +98,13 @@ impl Backgrounds {
 
     /// The video on this computer: the downloaded one, else the one in the app's own folder.
     pub fn file(&self, name: &str) -> Option<PathBuf> {
-        self.entry(name)?;
+        let name = &self.entry(name)?.name;
         [&self.dir, &self.bundled].into_iter().map(|d| d.join(name)).find(|p| p.is_file())
     }
 
     /// The bundled still picture of a video.
     pub fn still(&self, name: &str) -> Option<PathBuf> {
-        self.entry(name)?;
+        let name = &self.entry(name)?.name;
         let p = self.bundled.join("stills").join(Path::new(name).with_extension("jpg"));
         p.is_file().then_some(p)
     }
@@ -111,6 +119,7 @@ impl Backgrounds {
 
     /// Asks for a video: nothing when it is here or already asked for. `urgent` (the operator picked it) goes first.
     pub fn request(self: &Arc<Self>, name: &str, urgent: bool) -> bool {
+        let name = current(name);
         if !self.missing(name) {
             return false;
         }
@@ -259,13 +268,14 @@ impl Backgrounds {
         let mut files = entries(app_data);
         files.extend(files.clone().iter().filter(|p| p.is_dir()).flat_map(|d| entries(d)));
         files.retain(|p| p.extension().is_some_and(|x| x == "json") && std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() < (64 << 20)));
-        let mut unseen: Vec<(&str, String)> = self.names().map(|n| (n, format!("{BUILT_IN_ADDRESS}{n}"))).collect();
+        let mut seen = std::collections::HashSet::new();
+        let addresses: Vec<(&str, String)> = self.names().chain(RETIRED.iter().map(|(old, _)| *old)).map(|n| (current(n), format!("{BUILT_IN_ADDRESS}{n}"))).collect();
         for p in files {
             let Ok(bytes) = std::fs::read(&p) else { continue };
             let text = String::from_utf8_lossy(&bytes);
-            unseen.retain(|(_, address)| !text.contains(address));
+            seen.extend(addresses.iter().filter(|(_, address)| text.contains(address.as_str())).map(|(n, _)| *n));
         }
-        self.names().filter(|n| !unseen.iter().any(|(u, _)| u == n)).map(String::from).collect()
+        self.names().filter(|n| seen.contains(n)).map(String::from).collect()
     }
 
     /// After an update the videos are no longer inside the app: fetches, quietly and in the background, the ones saved
@@ -351,7 +361,7 @@ mod tests {
     #[test]
     fn every_video_in_the_list_has_a_size_and_a_checksum() {
         let list = bundled_catalog();
-        assert_eq!(list.len(), 26);
+        assert_eq!(list.len(), 24);
         for e in list {
             assert!(e.sha256.len() == 64 && e.bytes > 1_000_000, "{}", e.name);
         }
@@ -457,6 +467,24 @@ mod tests {
         assert!(b.file("Rays.mp4").is_none());
         assert!(!d.join("data/backgrounds/Rays.mp4.part").exists());
         assert!(b.list()[0]["error"].is_string());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_retired_background_shows_the_one_that_took_its_place() {
+        let d = temp_dir("bg-retired");
+        let b = make(&d, vec![entry("Arches.mp4", b"arches"), entry("Swell.mp4", b"swell")], None);
+        assert!(b.missing("Rings.mp4") && b.entry("Rings.mp4").is_some());
+        let data = d.join("data");
+        std::fs::create_dir_all(data.join("backgrounds")).unwrap();
+        std::fs::write(data.join("settings.json"), r#"{"src":"/api/media/folders/kairo/file/Rings.mp4"}"#).unwrap();
+        assert_eq!(b.used_in(&data), ["Arches.mp4"]);
+        std::fs::write(data.join("backgrounds/Arches.mp4"), b"arches").unwrap();
+        assert!(b.file("Rings.mp4").unwrap().ends_with("Arches.mp4"));
+        assert!(!b.list().iter().any(|v| v["name"] == "Rings.mp4"));
+        for (old, now) in RETIRED {
+            assert!(bundled_catalog().iter().any(|e| e.name == now) && !bundled_catalog().iter().any(|e| e.name == old));
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

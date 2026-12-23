@@ -41,13 +41,13 @@
   },
   {
     "name": "Glass.mp4",
-    "bytes": 13603914,
-    "sha256": "b4f6708d7767f6a179e13bec9541a70dfb57d585368fe8d5016bae5ea882965d"
+    "bytes": 13103466,
+    "sha256": "8ea5f9f8884ea2a9c5fad4a955cc8a55b1aa3194b07b3bc8d540cd1ffa164a3e"
   },
   {
     "name": "Grain.mp4",
-    "bytes": 36564262,
-    "sha256": "682bac9a0fb48d51ef929b1675c57d46087145a32122d9ee0289b4b2f6239de0"
+    "bytes": 43360209,
+    "sha256": "fc66d1b23721d3b233b47eceaf1d4bc70cbc0ccda4aeb34a8cf0337dae1468b4"
   },
   {
     "name": "Hall.mp4",
@@ -95,24 +95,14 @@
     "sha256": "f09083720d982b53e5665441d7b35a0e2c9a83e0aedb71e8b0aba1f565209160"
   },
   {
-    "name": "Rings.mp4",
-    "bytes": 13443762,
-    "sha256": "9ce5ea0a627bc3d215d473d1dee03a75149bbd05a1fc5ed8a801b6fdfc9a7190"
-  },
-  {
     "name": "Silk.mp4",
-    "bytes": 12743366,
-    "sha256": "b6f13aca2941b8961cf6d48e365dbf00c800e1c8d6fd59c7976b52b0872a3e2a"
+    "bytes": 14435844,
+    "sha256": "14a68ca74bb78bb79dc9ac55b314daaaf3c4505167ecd0d7b818b736e52d0bc2"
   },
   {
     "name": "Spokes.mp4",
     "bytes": 6192125,
     "sha256": "5ec2485499c2da945325d9785640d02434ac5944ffd013445d5f55ac36a8325c"
-  },
-  {
-    "name": "Sweep.mp4",
-    "bytes": 13601803,
-    "sha256": "89f6e8629ef71aca7a8da5967e2e8a1ae9e191b137edfae11b270b4bb31af795"
   },
   {
     "name": "Swell.mp4",
@@ -121,12 +111,12 @@
   },
   {
     "name": "Wall.mp4",
-    "bytes": 43091554,
-    "sha256": "cb42c1794b3acc6cb3723c221286a0f75250cb2d99d9c7a1c523c871f8164128"
+    "bytes": 30595862,
+    "sha256": "1491fb5db1178fb2ef3167fd8fb10c682ccc45d9346f91bf9a1490f7cb3d5d1f"
   },
   {
     "name": "Zoom.mp4",
-    "bytes": 11233108,
-    "sha256": "f8f3b2e1f3b29c0cbb875657b96c0534a53f4ee2f60fac1e5034d0d4afae1b05"
+    "bytes": 11044884,
+    "sha256": "a3c8a65e74b6fbabd0967532cdadd22474422dddf95f78c6114d4735e71e67d8"
   }
 ]

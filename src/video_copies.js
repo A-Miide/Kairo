@@ -18,9 +18,11 @@
   // computer its still picture stands in (the poster), and the video takes over when it arrives.
   const BUILT_IN = '/api/media/folders/kairo/file/';
   const here = new Set();   // the names of those known to be on this computer
+  // No longer in the list; the server plays the second for the first (RETIRED in backgrounds.rs).
+  const RETIRED = { 'Rings.mp4': 'Arches.mp4', 'Sweep.mp4': 'Swell.mp4' };
   function builtInName(src) {
     if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
-    try { const name = decodeURIComponent(src.slice(BUILT_IN.length).split(/[?#]/)[0]); return /\.mp4$/i.test(name) ? name : null; } catch { return null; }
+    try { const name = decodeURIComponent(src.slice(BUILT_IN.length).split(/[?#]/)[0]); return /\.mp4$/i.test(name) ? RETIRED[name] || name : null; } catch { return null; }
   }
   // True for one of them that may not be here yet: it is not played by its own address until the server says so.
   const mayWait = (src) => { const n = builtInName(src); return !!n && !here.has(n); };
