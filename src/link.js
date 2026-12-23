@@ -1,6 +1,6 @@
 // KAIRO — Settings → Linked PCs: several PCs on the same network, one of them the director.
 //
-// The director goes live. Workers prepare things for it (order of service, lights, setlists) and
+// The director goes live. Workers prepare things for it (order of service, lights, setlists, moods) and
 // nothing they do goes on screen. This file draws the pane and sends the person's choices to the
 // server (kairo-server link/, routes /api/link/*). The pane never decides anything itself: what a
 // worker may do is enforced on the director's server (docs/LINKED_PCS.md).
@@ -301,5 +301,13 @@
   }
 
   document.querySelector('.settings-nav-item[data-pane="linked"]')?.addEventListener('click', () => open());
-  window.KairoLink = { refresh, open };
+  // A mood from a linked PC is in the saved list now (link/areas.rs): the page takes the list up, so its own next save
+  // doesn't put the old one back. Nothing goes on screen.
+  function moodsArrived(clipGrid) {
+    settings.clipGrid = clipGrid;
+    notifySettings('loaded', ['clipGrid']);
+    window.KairoShow?.moodsArrived();
+  }
+
+  window.KairoLink = { refresh, open, moodsArrived };
 })();

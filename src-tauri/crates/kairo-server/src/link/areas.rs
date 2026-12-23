@@ -2,7 +2,8 @@
 //! read one, write one, remove one, and whether one is live now. The link itself (sync.rs) knows
 //! nothing else about the data.
 //!
-//! The areas: the order of service (segments), the lights' looks, and the setlists (playlists file).
+//! The areas: the order of service (segments), the lights' looks, the setlists (playlists file) and the moods
+//! (the saved mood list, settings `clipGrid`).
 
 use serde_json::{json, Map, Value};
 
@@ -13,9 +14,11 @@ pub(crate) enum Area {
     Service,
     Lights,
     Setlists,
+    Moods,
 }
 
-pub(crate) const AREAS: [Area; 3] = [Area::Service, Area::Lights, Area::Setlists];
+/// Moods before the order of service: a part names its mood, so the mood is there when the part arrives.
+pub(crate) const AREAS: [Area; 4] = [Area::Moods, Area::Service, Area::Lights, Area::Setlists];
 
 /// A change this big is not sent (it would be a deck with its pictures).
 pub(crate) const MAX_CONTENT: usize = 200 * 1024;
@@ -39,7 +42,10 @@ pub(crate) fn valid_item_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-const SEGMENT_KEYS: [&str; 8] = ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId", "light"];
+const SEGMENT_KEYS: [&str; 9] = ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId", "light", "column"];
+
+/// The most moods a PC keeps (clip_grid_logic.js MAX_COLUMNS).
+const MAX_MOODS: usize = 64;
 
 fn segment_item(s: &Value) -> Option<Item> {
     let id = s["id"].as_str()?.to_string();
@@ -59,6 +65,53 @@ fn segment_item(s: &Value) -> Option<Item> {
 
 fn id_of(v: &Value) -> Option<String> {
     v["id"].as_str().map(str::to_string).or_else(|| v["id"].as_u64().map(|n| n.to_string()))
+}
+
+fn moods_of(grid: Option<&Value>) -> Vec<Value> {
+    grid.and_then(|g| g["columns"].as_array()).cloned().unwrap_or_default()
+}
+
+/// A mood as another PC sent it: only the fields a mood has, each the kind it should be. The page cleans what is
+/// inside them before it draws or plays anything (clip_grid_logic.js normalize).
+fn clean_mood(id: &str, name: &str, content: &Value) -> Value {
+    let mut o = Map::new();
+    o.insert("id".into(), json!(id));
+    o.insert("name".into(), json!(name));
+    for (keys, ok) in [
+        (&["themeId", "light", "midiCue"][..], Value::is_string as fn(&Value) -> bool),
+        (&["sound", "colors", "every", "screens", "canvases", "midiTrigger", "cells"][..], Value::is_object),
+        (&["lightsTake"][..], Value::is_boolean),
+    ] {
+        for k in keys {
+            if let Some(v) = content.get(*k).filter(|v| v.is_null() || ok(v)) {
+                o.insert((*k).into(), v.clone());
+            }
+        }
+    }
+    Value::Object(o)
+}
+
+/// Writes a mood into the saved list and tells this PC's pages, which hold the list too and would otherwise save
+/// their old one over it. Nothing is put up: the screens change only when someone here or the service fires a mood.
+async fn put_mood(app: &Shared, id: &str, name: &str, content: &Value) -> Result<(), String> {
+    let mood = clean_mood(id, name, content);
+    let grid = app
+        .settings
+        .update("clipGrid", |grid| {
+            let mut grid = grid.filter(|g| g.is_object()).cloned().unwrap_or_else(|| json!({}));
+            let mut moods = moods_of(Some(&grid));
+            let full = moods.len() >= MAX_MOODS;
+            match moods.iter_mut().find(|m| m["id"] == id) {
+                Some(m) => *m = mood,
+                None if full => return Err("There is no room for more moods.".into()),
+                None => moods.push(mood),
+            }
+            grid["columns"] = Value::Array(moods);
+            Ok(grid)
+        })
+        .await?;
+    app.hub.broadcast(json!({ "type": "link-moods", "clipGrid": grid }));
+    Ok(())
 }
 
 async fn playlists_read(app: &Shared) -> Vec<Value> {
@@ -90,6 +143,7 @@ impl Area {
             Area::Service => "service",
             Area::Lights => "lights",
             Area::Setlists => "setlists",
+            Area::Moods => "moods",
         }
     }
 
@@ -98,6 +152,7 @@ impl Area {
             Area::Service => "Order of service",
             Area::Lights => "Lights",
             Area::Setlists => "Setlists",
+            Area::Moods => "Moods",
         }
     }
 
@@ -122,6 +177,7 @@ impl Area {
             Area::Service => app.segments.list().iter().filter_map(segment_item).collect(),
             Area::Lights => crate::lighting::scenes().into_iter().filter_map(|s| Some(Item { id: s["id"].as_str()?.to_string(), name: s["name"].as_str().unwrap_or("Look").to_string(), content: s })).collect(),
             Area::Setlists => playlists_read(app).await.into_iter().filter_map(|p| Some(Item { id: id_of(&p)?, name: p["name"].as_str().unwrap_or("Setlist").to_string(), content: p })).collect(),
+            Area::Moods => moods_of(app.settings.get("clipGrid").await.as_ref()).into_iter().filter_map(|m| Some(Item { id: m["id"].as_str()?.to_string(), name: m["name"].as_str().unwrap_or("Mood").to_string(), content: m })).collect(),
         }
     }
 
@@ -169,11 +225,12 @@ impl Area {
                 })
                 .await
             }
+            Area::Moods => put_mood(app, id, name, content).await,
         }
     }
 
     /// Whether the show has reached the item. Only the order of service has a timeline (a segment is pending, live or done);
-    /// a look is reached while it is the one lit. Everything else has no "time", so it is never reached.
+    /// a look is reached while it is the one lit, a mood while it is up. Everything else has no "time", so it is never reached.
     pub(crate) async fn reach(self, app: &Shared, id: &str) -> Reach {
         match self {
             Area::Service => match app.segments.get(id).as_ref().and_then(|s| s["status"].as_str()) {
@@ -198,7 +255,8 @@ impl Area {
         };
         let all_blank = |keys: &[&str]| keys.iter().all(|k| content.get(*k).map_or(true, blank));
         match self {
-            Area::Service => all_blank(&["themeId", "slideStyles", "scenes", "included", "templateId", "light"]),
+            Area::Service => all_blank(&["themeId", "slideStyles", "scenes", "included", "templateId", "light", "column"]),
+            Area::Moods => all_blank(&["themeId", "light", "midiCue", "sound", "colors", "screens", "canvases", "cells"]) && content["every"]["layers"].as_object().map_or(true, Map::is_empty),
             Area::Setlists => all_blank(&["items"]),
             Area::Lights => all_blank(&["levels", "effect"]),
         }
@@ -209,6 +267,7 @@ impl Area {
         match self {
             Area::Service => app.segments.get(id).is_some_and(|s| s["status"] == "live"),
             Area::Lights => crate::lighting::live_scene_id().as_deref() == Some(id),
+            Area::Moods => app.settings.get("moodUp").await.is_some_and(|m| m["id"] == id),
             _ => false,
         }
     }
@@ -267,6 +326,33 @@ mod tests {
         assert!(!Area::Service.is_empty(&json!({ "name": "Worship", "light": "warm" })));
         assert!(Area::Setlists.is_empty(&json!({ "name": "Sunday", "items": [] })));
         assert!(!Area::Setlists.is_empty(&json!({ "items": [1] })));
+    }
+
+    #[tokio::test]
+    async fn a_mood_joins_the_saved_list_and_nothing_goes_up() {
+        let app = app();
+        let grid = json!({ "version": 1, "columns": [{ "id": "a", "name": "Worship", "light": "warm" }] });
+        app.settings.merge(Map::from_iter([("clipGrid".to_string(), grid)])).await;
+        let screens = json!({ "d-not-here": { "layers": { "bible": false } } });
+        Area::Moods.put(&app, "b", "Sermon", &json!({ "screens": screens, "themeId": 7, "extra": "<x>", "lightsTake": true })).await.unwrap();
+        let got = Area::Moods.get(&app, "b").await.unwrap().content;
+        assert_eq!(got, json!({ "id": "b", "name": "Sermon", "screens": screens, "lightsTake": true }), "only a mood's own fields, each of its kind");
+        assert_eq!(Area::Moods.items(&app).await.len(), 2);
+        assert_eq!(app.settings.get("clipGrid").await.unwrap()["version"], 1, "the rest of the list is kept");
+        assert!(app.settings.get("moodUp").await.is_none() && app.settings.get("screenSetup").await.is_none(), "nothing went up and no screen changed");
+        assert!(!Area::Moods.is_live(&app, "b").await);
+        app.settings.merge(Map::from_iter([("moodUp".to_string(), json!({ "id": "b" }))])).await;
+        assert_eq!(Area::Moods.reach(&app, "b").await, Reach::Live, "the mood that is up isn't changed from another PC");
+        assert!(Area::Moods.is_empty(&json!({ "name": "Mood 1", "every": { "layers": {} }, "screens": {}, "cells": {}, "light": null })));
+        assert!(!Area::Moods.is_empty(&got));
+    }
+
+    #[tokio::test]
+    async fn a_parts_mood_travels_with_the_order_of_service() {
+        let app = app();
+        Area::Service.put(&app, "seg-m", "Worship", &json!({ "column": "a" })).await.unwrap();
+        assert_eq!(Area::Service.get(&app, "seg-m").await.unwrap().content["column"], "a");
+        app.segments.remove("seg-m");
     }
 
     #[tokio::test]

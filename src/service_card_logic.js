@@ -46,10 +46,13 @@
 
   // On a linked PC the card shows what the director has live (link/live.rs director_live), to look at: a worker starts nothing.
   function linkedState(view) {
-    const head = `Live on ${view.director}`, live = view.live;
-    if (!view.connected) return { head, name: 'Not connected', next: `${view.director} isn’t answering`, dim: true };
+    const live = view.live, down = (name, next) => ({ head: `Linked to ${view.director}`, name, next, dim: true });
+    if (view.paused) return down('Linking paused', 'Resume it in Settings, Linked PCs');
+    if (!view.connected) return view.clockOff ? down('Clocks differ', 'Set both PCs to the right time') : down('Not connected', `${view.director} isn’t answering`);
+    const head = `Live on ${view.director}`;
     if (!live || typeof live !== 'object') return { head, name: 'Not shared yet', next: 'Allow it there, in Linked PCs', dim: true };
-    return { head, name: live.segment || 'No part running', next: live.screen ? `On screen: ${live.screen}` : 'Nothing on screen', dim: !live.segment };
+    const up = [live.screen, live.words].filter(Boolean).join(' · ');
+    return { head, name: live.segment || 'No part running', next: up || 'Nothing on screen', dim: !live.segment };
   }
 
   const API = { cardState, linkedState };

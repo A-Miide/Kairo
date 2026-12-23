@@ -56,6 +56,16 @@
     saveSettingsPatch(patch);
   }
   function setGrid(next) { grid = next; persist(); render(); }
+  // The saved moods changed from outside this page (a linked PC, link.js): shown, never an undo step and never put up.
+  function moodsArrived() {
+    const take = () => {
+      grid = G.gridFor(settings);
+      if (mine()) { saveSettingsPatch({ directorLooks: (settings.directorLooks = G.mirrorLayouts(grid)) }); window.KairoVideoDirector?.reloadLayouts(); }
+    };
+    if (!overlay) { take(); return; }
+    history.aside(take);
+    render(); window.KairoMoodWindow?.redraw(); window.KairoMoodEditor?.redraw();
+  }
 
   // ── Undo (undo_steps.js): every setting changed while Screens is open, from any of its panels ──
   // A burst of saves is one step. What goes live on its own (a mood put up, a screen switched on) is not a step, and a
@@ -3128,5 +3138,5 @@
     };
   }
   function openCanvas(id) { openRoom(); setTab('room'); pickCanvas(id); }
-  window.KairoShow = { searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
+  window.KairoShow = { moodsArrived, searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();

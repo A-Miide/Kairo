@@ -91,8 +91,11 @@ test('the last part started while earlier ones wait: the button finishes the ser
 
 test('on a linked PC the card shows what the director has live, and says when it can\'t', () => {
   const at = (v) => linkedState({ director: 'Sanctuary PC', connected: true, ...v });
-  assert.deepStrictEqual(at({ live: { segment: 'Sermon', screen: 'John 3:16' } }), { head: 'Live on Sanctuary PC', name: 'Sermon', next: 'On screen: John 3:16', dim: false });
+  assert.deepStrictEqual(at({ live: { segment: 'Sermon', screen: 'John 3:16' } }), { head: 'Live on Sanctuary PC', name: 'Sermon', next: 'John 3:16', dim: false });
+  assert.strictEqual(at({ live: { segment: 'Sermon', screen: 'John 3:16', words: 'For God so loved' } }).next, 'John 3:16 · For God so loved');
   assert.strictEqual(at({ live: { segment: null, screen: null } }).next, 'Nothing on screen');
   assert.strictEqual(at({ live: null }).name, 'Not shared yet');
   assert.strictEqual(at({ connected: false, live: { segment: 'Sermon' } }).name, 'Not connected');   // never an old state as if it were live
+  assert.strictEqual(at({ connected: false, clockOff: true }).name, 'Clocks differ');
+  assert.strictEqual(at({ paused: true, live: { segment: 'Sermon' } }).name, 'Linking paused');
 });

@@ -58,6 +58,25 @@ impl Settings {
                 v.insert(k, x);
             }
         }
+        self.save().await
+    }
+
+    /// Changes one key from its own value, with no other save in between (a linked PC's mood joining the list).
+    /// `change` says why not, or gives the new value. The new value is in use even if the file couldn't be written.
+    pub async fn update(&self, key: &str, change: impl FnOnce(Option<&Value>) -> Result<Value, String>) -> Result<Value, String> {
+        let new = {
+            let mut v = self.values.write().await;
+            let new = change(v.get(key))?;
+            v.insert(key.to_string(), new.clone());
+            new
+        };
+        match self.save().await.1 {
+            Some(e) => Err(e),
+            None => Ok(new),
+        }
+    }
+
+    async fn save(&self) -> (Map<String, Value>, Option<String>) {
         let _one = self.saving.lock().await;
         let snapshot = self.values.read().await.clone();
         let result = match serde_json::to_vec_pretty(&snapshot) {

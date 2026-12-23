@@ -405,7 +405,7 @@ function handleServerMessage(msg) {
 
     case 'cue-call': window.KairoShow?.fireById(msg.id); break;   // a MIDI note a cue listens for: the whole cue, lights included
     case 'column-call': if (window.KairoShow?.fireById(msg.id, true) === false) window.kairoProblem?.('This part’s mood no longer exists. Pick another in the order of service.', 'show-segment'); break;   // a segment started a moment: its layers go up (the server called the lights)
-    case 'link-live': window.KairoServiceStrip?.linkedLive(msg.view); break;   // on a linked PC: what the director has live
+    case 'link-moods': window.KairoLink?.moodsArrived(msg.clipGrid); break; case 'link-live': window.KairoServiceStrip?.linkedLive(msg.view); break;   // on a linked PC: what the director has live
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
     case 'lighting-live': window.KairoLighting?.onLive(msg); break;
 

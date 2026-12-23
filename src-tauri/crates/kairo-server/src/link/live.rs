@@ -165,7 +165,9 @@ impl Link {
     /// On a worker: what its director has live, for the order of service card on this PC. Null on any other PC.
     pub(crate) fn director_live(&self) -> Value {
         let Some(id) = self.director_id() else { return Value::Null };
-        json!({ "director": super::sync::director_name(self), "connected": self.connected(&id), "live": lock(&self.inner.live).clone() })
+        let clock_off = lock(&self.inner.clock_off).contains(&id);
+        let paused = self.paused() || lock(&self.inner.policy).as_ref().is_some_and(|p| p["paused"] == true);
+        json!({ "director": super::sync::director_name(self), "connected": self.connected(&id), "clockOff": clock_off, "paused": paused, "live": lock(&self.inner.live).clone() })
     }
 
     /// Tells this PC's pages that what the director has live, or the link to it, changed.

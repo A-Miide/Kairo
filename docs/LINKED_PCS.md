@@ -28,6 +28,9 @@ Code: `src-tauri/crates/kairo-server/src/link/`. UI: `src/link.js` (Settings, Li
 | Order of service | wired (segments) |
 | Lights | wired (scenes) |
 | Setlists | wired (playlists; the director reloads the page to see them) |
+| Moods | wired (the saved mood list, settings `clipGrid`; the page takes a change up at once) |
+
+**Moods** travel as the mood window keeps them: name, theme, lights look, sound, colours, and what each screen and canvas does. A copy never puts anything up and never touches a screen's setup: a mood that names screens a PC doesn't have is kept, and those lines do nothing there. Which mood each part uses travels with the order of service. Media files, themes and MIDI cues don't travel, so a mood that uses one the other PC lacks can't play it there. The mood that is up on the director can't be changed from a worker. A PC that has never saved its mood list sends none.
 
 Each item id must match `[A-Za-z0-9._-]{1,64}`. Content is at most 200 KB.
 
@@ -65,7 +68,7 @@ A segment is **reached** when it has started (status live) or passed (done). Nob
 
 ## Live status (read-only)
 
-Once a second the director sends workers a snapshot (segment, screen, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it. On the main screen it takes the place of the worker's own order of service card (`service_strip.js`), whose buttons a worker can't use.
+Once a second the director sends workers a snapshot (segment, screen and its words, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it. On the main screen it takes the place of the worker's own order of service card (`service_strip.js`), whose buttons a worker can't use: the part, what is up, and whether the link is up (or why not: paused, or the clocks differ). Switching it off or pausing takes the last picture down.
 
 ## Protocol
 

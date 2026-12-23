@@ -405,6 +405,9 @@ async fn dial_at(app: &Shared, dir: &str, addr: &str) -> Result<(), String> {
         if let tokio_tungstenite::tungstenite::Error::Http(r) = &e {
             if r.headers().get(guard::H_WHY).is_some_and(|w| w == guard::WHY_CLOCK) {
                 link.clock_differs(dir);
+            } else if lock(&link.inner.clock_off).remove(dir) {
+                // Refused for something else now: the clocks have been put right.
+                link.announce_live();
             }
         }
         e.to_string()

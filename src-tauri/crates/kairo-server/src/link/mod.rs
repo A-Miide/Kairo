@@ -238,6 +238,7 @@ impl Link {
         }
         let name = lock(&self.inner.store).peer(peer).map_or("the other PC".to_string(), |p| p.name.clone());
         self.log("rejected", format!("Can't link to {name}: the two PCs' clocks differ by more than 5 minutes. Set both to the right time."));
+        self.announce_live();
     }
 
     pub(crate) fn connected(&self, peer: &str) -> bool {
@@ -279,6 +280,13 @@ impl Link {
     pub fn set_paused(&self, paused: bool) {
         lock(&self.inner.store).paused = paused;
         self.save_store();
+        // The other side is told; what is live is sent again once resumed.
+        lock(&self.inner.sent_live).clear();
+        let peers: Vec<String> = lock(&self.inner.store).peers.iter().map(|p| p.id.clone()).collect();
+        for p in peers {
+            self.send_policy(&p);
+        }
+        self.announce_live();
         self.log("info", if paused { "Linking paused." } else { "Linking resumed." });
     }
 
@@ -415,7 +423,7 @@ impl Link {
             if s.gave_lights(peer) && !old {
                 share.insert("lights".into(), true);
             }
-            serde_json::json!({ "areas": p.areas, "status": p.status || s.gave_lights(peer), "share": share, "runs": runs })
+            serde_json::json!({ "areas": p.areas, "status": p.status || s.gave_lights(peer), "share": share, "runs": runs, "paused": s.paused })
         };
         if let Some(s) = start {
             d["start"] = s;
