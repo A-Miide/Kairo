@@ -490,7 +490,7 @@ function renderImageCycleProps(panel, layer) {
     const rm = document.createElement('button');
     rm.className = 'ts-cycle-thumb-remove';
     rm.title = 'Remove';
-    rm.innerHTML = '<svg width="10" height="10" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    rm.innerHTML = window.KairoUI.icon('close', 10);
     rm.addEventListener('click', () => { layer.sources.splice(i, 1); up(); renderProps(); });
     card.appendChild(rm);
     grid.appendChild(card);
@@ -526,7 +526,7 @@ async function openCycleImagePicker(layer) {
   header.innerHTML = '<span>Add from Media Library</span>';
   const closeBtn = document.createElement('button');
   closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Close</span>';
+  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
   closeBtn.addEventListener('click', closeCycleImagePicker);
   header.appendChild(closeBtn);
   panel.appendChild(header);

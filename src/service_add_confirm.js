@@ -959,7 +959,7 @@ async function openSlideMediaLibraryPicker(item) {
   header.innerHTML = '<span>Add from Media Library</span>';
   const closeBtn = document.createElement('button');
   closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Close</span>';
+  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
   closeBtn.addEventListener('click', closeSlideMediaLibraryPicker);
   header.appendChild(closeBtn);
   panel.appendChild(header);

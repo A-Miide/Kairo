@@ -6,6 +6,7 @@
 // headSwitch(label, checked, onChange)
 //                             a section's main on/off switch with its label, for the top right of
 //                             .settings-section-head (primary functions sit top right)
+// icon(name, size)            the markup of a small line icon: close, grip, more or trash
 // ownSelects(root)            every <select> under root, now and drawn later, becomes Kairo's own dropdown
 //                             (buildCustomSelect, app_settings.js), never the system one
 // popover(anchor, content, { cls, label, role, width, onClose })
@@ -22,6 +23,18 @@
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
+  }
+
+  const LINE = 'viewBox="0 0 24 24" fill="none" stroke="currentColor"';
+  const ICONS = {
+    close: ['viewBox="0 0 16 16"', '<path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'],
+    grip: [`${LINE} stroke-linecap="round"`, '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>'],
+    more: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'],
+    trash: [`${LINE} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`, '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'],
+  };
+  function icon(name, size) {
+    const [frame, shapes] = ICONS[name];
+    return `<svg width="${size}" height="${size}" ${frame}>${shapes}</svg>`;
   }
 
   function toggle(checked, title, onChange, opts = {}) {
@@ -158,5 +171,5 @@
     else document.getElementById(DIALOG_CANCEL[id]).click();
   }, true);
 
-  window.KairoUI = { el, toggle, headSwitch, popover, ownSelects, undoButtons, undoKeys };
+  window.KairoUI = { el, icon, toggle, headSwitch, popover, ownSelects, undoButtons, undoKeys };
 })();

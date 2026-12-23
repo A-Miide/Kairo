@@ -238,7 +238,7 @@ function sectionCard(item, idx, was) {
 
   const grip = document.createElement('span');
   grip.className = 'svc-card-grip';
-  grip.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>`;
+  grip.innerHTML = window.KairoUI.icon('grip', 11);
   grip.addEventListener('mousedown', () => { card.draggable = true; });
   card.addEventListener('mouseup', () => { card.draggable = false; });
 
@@ -747,7 +747,7 @@ function slideCard(item, s, i) {
   more.className = 'svc-slide-more';
   more.title = 'Slide options';
   more.setAttribute('aria-label', `Slide ${i + 1} options`);
-  more.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
+  more.innerHTML = window.KairoUI.icon('more', 14);
   more.addEventListener('click', (e) => {
     e.stopPropagation();   // a menu, not a send
     const r = more.getBoundingClientRect();

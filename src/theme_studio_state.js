@@ -350,7 +350,7 @@ function buildGroupHeader(groupId, groupName, groupLooks) {
     const del = document.createElement('button');
     del.className = 'ts-theme-del';
     del.title = 'Delete this whole theme (all its slides)';
-    del.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    del.innerHTML = window.KairoUI.icon('trash', 11);
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       deleteThemeGroup(groupId, groupName, groupLooks);

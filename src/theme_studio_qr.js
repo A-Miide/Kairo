@@ -152,7 +152,7 @@ function openQrDialog(layer = null) {
       <div class="modal-header">
         <h2>${layer ? 'Edit QR code' : 'QR code'}</h2>
         <button class="modal-close-btn" data-close>
-          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          ${window.KairoUI.icon('close', 16)}
           <span>Close</span>
         </button>
       </div>

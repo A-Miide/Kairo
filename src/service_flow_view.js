@@ -378,7 +378,7 @@ function flowRow(item, slide, i, total) {
 
   const grip = document.createElement('span');
   grip.className = 'svc-flow-grip' + (canReorder ? '' : ' is-disabled');
-  grip.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>`;
+  grip.innerHTML = window.KairoUI.icon('grip', 11);
   // draggable is switched on only for the duration of a press on the grip
   // itself (see the confirmed top-bar-disappearing bug fix on the sidebar
   // row/stack card above) rather than left permanently true and merely
@@ -526,7 +526,7 @@ function flowRow(item, slide, i, total) {
   more.className = 'svc-flow-more';
   more.title = 'Slide options';
   more.setAttribute('aria-label', 'Slide options');
-  more.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>`;
+  more.innerHTML = window.KairoUI.icon('more', 14);
   let caretAtPress = null;
   more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? caretLineIndex(content) : null; });
   more.addEventListener('click', (e) => {

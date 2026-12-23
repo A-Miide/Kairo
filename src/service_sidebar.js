@@ -139,7 +139,7 @@ function playlistRow(p, { done = () => {}, redraw = () => {}, menu = false } = {
     more.className = 'svc-playlist-row-more';
     more.title = 'Playlist options';
     more.setAttribute('aria-label', `${p.name} options`);
-    more.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
+    more.innerHTML = window.KairoUI.icon('more', 14);
     more.addEventListener('click', (e) => {
       e.stopPropagation();
       const r = more.getBoundingClientRect();
@@ -158,7 +158,7 @@ function playlistRow(p, { done = () => {}, redraw = () => {}, menu = false } = {
     row.appendChild(edit);
     const del = document.createElement('button');
     del.className = 'svc-playlist-row-del';
-    del.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    del.innerHTML = window.KairoUI.icon('trash', 12);
     del.title = 'Delete playlist';
     del.setAttribute('aria-label', `Delete ${p.name}`);
     del.addEventListener('click', (e) => { e.stopPropagation(); remove(del); });
@@ -339,7 +339,7 @@ function renderSidebar() {
 
     const del = document.createElement('button');
     del.className = 'svc-item-del';
-    del.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    del.innerHTML = window.KairoUI.icon('trash', 12);
     del.title = 'Remove';
     del.addEventListener('click', (e) => {
       e.stopPropagation();

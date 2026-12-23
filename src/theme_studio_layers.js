@@ -199,7 +199,7 @@ function renderLayersList() {
     grip.title = isBg ? 'The canvas stays at the bottom — it\'s the artboard' : 'Drag to reorder';
     grip.innerHTML = isBg
       ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`
-      : `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>`;
+      : window.KairoUI.icon('grip', 11);
 
     // The padlock: shown on a locked layer, and on hover for the rest.
     const lockBtn = document.createElement('button');
