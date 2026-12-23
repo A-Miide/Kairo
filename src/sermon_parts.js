@@ -43,7 +43,8 @@
     if (/^week\s*\d+/i.test(t)) return 'week';
     if (/^(?:[\p{L}'’]+\s+){0,2}theme\b[^:]*:/iu.test(t)) return 'theme';
     if (/^(?:[\p{L}'’]+\s+){0,2}series\b[^:]*:/iu.test(t)) return 'series';
-    if (/^(?:(?:sermon|message|teaching)\s+)?(?:title|topic|subject|sermon|message)\s*:/i.test(t)) return 'title';
+    if (/^(?:(?:sermon|message|teaching)\s+)?(?:title|topic|subject|sermon|message|teaching)\s*:/i.test(t)) return 'title';
+    if (/\b(?:outline|sermon notes|teaching notes|order of service)$/i.test(t)) return 'document';   // "Christmas service teaching outline"
     if (SCRIPTURE.test(t) || isRef(t)) return 'scripture';
     if (DATE.test(t)) return 'date';
     if (SPEAKER.test(t) || BYLINE.test(t)) return 'speaker';
@@ -53,7 +54,7 @@
   function headerPlan(header, isRef) {
     const roles = header.map(h => headerRole(h.text, isRef));
     const first = (...wanted) => { for (const r of wanted) { const i = roles.indexOf(r); if (i >= 0) return i; } return -1; };
-    const title = first('theme', 'title', 'plain', 'church', 'series');
+    const title = first('theme', 'title', 'plain', 'document', 'church', 'series');
     const footer = ['church', 'speaker', 'plain'].map(r => roles.findIndex((x, i) => x === r && i !== title)).find(i => i >= 0);
     return { roles, title: title < 0 ? null : title, footer: footer == null ? null : footer };
   }
@@ -86,6 +87,14 @@
       top = outer;
     }
     return top ? { family: top, count: counts[top] } : { family: null, count: 0 };
+  }
+
+  // A line that isn't a list line, a verse or a sentence: it heads what is under it.
+  const heads = (p) => !p.family && wordCount(p.text) >= 2 && wordCount(p.text) <= 20 && !/^\d/.test(p.text) && !/\d$/.test(p.text) && !/[.,;!\x22”]$/.test(p.text);
+  // Whether the numbers carry on over a line (… 2. | 3. …), so it divides one list instead of starting another.
+  function goesOnFrom(paras, at) {
+    const before = paras.slice(0, at).filter(p => p.num != null).pop(), after = paras.slice(at).find(p => p.num != null);
+    return !!before && !!after && after.num === before.num + 1;
   }
 
   // ── the parts ────────────────────────────────────────────────────────────────────────────────────
@@ -123,6 +132,11 @@
     if (introAt >= 0 && bodyAt < 0) {
       const point = isPoint(topFrom(introAt + 1, end));
       from = paras.findIndex((p, i) => i > introAt && i < end && point(p, i));
+      // Points straight under "Introduction", then a line that heads more of them: the introduction's own, up to that line.
+      if (from === introAt + 1 && !labels[introAt].rest) {
+        const divider = paras.findIndex((p, i) => i > from && i < end - 1 && heads(p) && !labels[i] && point(paras[i + 1], i + 1) && !goesOnFrom(paras, i));
+        if (divider > 0) from = divider;
+      }
       if (from < 0) from = Math.min(end, introAt + (labels[introAt].rest ? 1 : 2));   // nothing marks the points: the one paragraph under it
       // A heading right above the points, with the introduction's own words before it, is the points'.
       else if ((paras[from - 1].heading || (wordCount(paras[from - 1].text) <= 8 && !paras[from - 1].family && !/[.!,;\x22”]$/.test(paras[from - 1].text))) && !labels[from - 1] && from - 1 > introAt + (labels[introAt].rest ? 0 : 1)) lead = 1;

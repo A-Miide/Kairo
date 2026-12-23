@@ -469,3 +469,24 @@ test('what each line above the sermon is', () => {
     'By John Smith': 'speaker', 'By His Stripes': 'plain', 'Sunday 27 December 2026': 'date', 'Grace Chapel International': 'church', 'Week 2': 'week', 'The March of Faith': 'plain', '6152Edited': 'mark' };
   for (const [text, role] of Object.entries(roles)) assert.equal(P.headerRole(text, isRef), role, text);
 });
+
+// A church's own outline, 25 Dec 2026: points under "Introduction", unnumbered lines in Word's list style between the points, a
+// question swallowed by the verse above it, "I Jn." for 1 John, and "Teaching:" naming the title.
+test('a Word outline with points under its introduction and lines that divide the rest', () => {
+  const p = (t) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const li = (t, num = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>') => `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/>${num}</w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const verse = 'And she shall bring forth a son, and thou shalt call his name JESUS.';
+  const o = S.outlineFrom(S.docxParagraphs([p('Grace Church Worldwide'), p('CHRISTMAS SERVICE TEACHING OUTLINE'), p('Friday, 25TH DECEMBER 2026'), p('Teaching: WHY CHRIST CAME'), p('…Jhn. 10:10…'),
+    p('Introduction:'), li('Christmas celebrates salvation – Mat. 1:21'), p('Matt 1:21'), p(`21 ${verse}`),
+    li('A new chapter was opened – Jn 3:3-5/21'), p('John 3:21'), p('21 But he that doeth truth cometh to the light.'), p('But why did Jesus come into the world?'),
+    li('To save mankind from sin – Matt. 1:21/ Rom. 6:23.'), p('Matt 1:21'), p(`21 ${verse}`),
+    li('To destroy the works of the devil - I Jn.3:8/ Acts 10:38'), p('1 John 3:8'), p('8 He that committeth sin is of the devil.'),
+    li('But to enjoy the blessings of His coming', ''), li('Receive Him as Lord – Jn 3:3/ Jn.1:12'), p('John 3:3'), p('3 Jesus answered and said unto him.'),
+    li('However, there is something one must do to connect with these blessings, for example:', ''), li('One must repent – Acts 2:38-41'), li('Jesus is Lord!', '')].join('')), { always: true });
+  assert.deepEqual(shown(o), ['title | WHY CHRIST CAME | John 10:10', 'Introduction | Christmas celebrates salvation | Matthew 1:21', 'Introduction | A new chapter was opened | John 3:3–5, 21',
+    'section | But why did Jesus come into the world? | ', 'Point 1 of 4 | To save mankind from sin | Matthew 1:21; Romans 6:23', 'Point 2 of 4 | To destroy the works of the devil | 1 John 3:8; Acts 10:38',
+    'section | But to enjoy the blessings of His coming | ', 'Point 3 of 4 | Receive Him as Lord | John 3:3; John 1:12',
+    'section | However, there is something one must do to connect with these blessings, for example | ', 'Point 4 of 4 | One must repent | Acts 2:38–41', 'closing | Jesus is Lord! | ']);
+  assert.equal(o.how.verses, 5, 'every typed verse is offered, under the point it was typed for');
+  assert.equal(S.build(o, {})[0].gen.footer, 'Grace Church Worldwide');
+});
