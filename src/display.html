@@ -1307,9 +1307,10 @@
         clearTexts(slideLayer);
     }
 
-    function fitTextLayer(binding) {
-        const el = slideLayer.querySelector(`[data-binding="${binding}"]`);
-        if (!el || el.dataset.noShrink) return;
+    // A theme can show the same words more than once (a coloured copy behind them, as in Lyrics: Printed): each is fitted.
+    const fitTextLayer = (binding) => slideLayer.querySelectorAll(`[data-binding="${binding}"]`).forEach(fitText);
+    function fitText(el) {
+        if (el.dataset.noShrink) return;
         const layout = (activeLook || FALLBACK_LOOK).layout || 'fullscreen';
         const stageH = el.closest('.canvas-box')?.offsetHeight || stage.clientHeight || window.innerHeight || 0;
 
