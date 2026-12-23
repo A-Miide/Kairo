@@ -58,7 +58,7 @@
     ['remove a deck or song from the playlist', 'delete', deckMenu(/^Delete/, 'Choose Delete.')],
     ['find a slide', 'search words lyrics in decks', [['slides', '#svc-slide-search', 'Type words from the slide.']]],
     ['make the slide thumbnails bigger', 'size zoom smaller grid', [['slides', '#svc-view-chips', 'Point at the grid button, then drag the size slider.']]],
-    ['edit the words on a slide', 'change text type quick edit', slideMenu(/^Edit text/, 'Choose Edit text and type.')],
+    ['edit the words on a slide', 'change text type quick edit', slideMenu(/^Quick editor$/, 'Choose Quick editor and type.')],
     ['edit a slide', 'design layout editor open', slideMenu(/^Design$/, 'Choose Design to open the slide editor.')],
     ['duplicate or copy a slide', 'paste repeat', slideMenu(/^Duplicate/, 'Choose Duplicate, or Copy and then Paste.')],
     ['delete a slide', 'remove', slideMenu(/^Delete this slide/, 'Choose Delete this slide. ⌘Z or Ctrl+Z brings it back.')],

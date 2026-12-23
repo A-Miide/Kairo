@@ -211,7 +211,7 @@ function pasteSlides(item, afterIndex) {
 // A blank slide at the end, for the slide editor.
 function addSlide(item) {
   if (item.type === 'slides') item.blocks.push({ label: `Slide ${item.blocks.length + 1}`, text: '' });
-  else if (item.type === 'song') item.blocks.push({ label: `Verse ${item.blocks.length + 1}`, lines: [''] });
+  else if (item.type === 'song') item.blocks.push({ label: `Verse ${item.blocks.length + 1}`, lines: [''], open: true });
   else return;
   refreshAfterSlideEdit(item);
 }
@@ -224,7 +224,10 @@ function selectAllSlidesFor(item) {
 // slide's removal — deleteFlowSlideOrSong (below) delegates here too, so
 // there's one implementation of the per-type branch, not two. Answers how to put the slide back.
 function deleteSlideAt(item, index, slide) {
-  return window.KairoServiceLogic.removeSlide(item.type, item.blocks, index, slide, shiftBreaks);
+  const { slideThemes, slideStyles } = item;
+  const restore = keepingSlideDesigns(item, () => window.KairoServiceLogic.removeSlide(item.type, item.blocks, index, slide, shiftBreaks));
+  if (restore && item.type === 'song') restore.designs = { slideThemes, slideStyles };
+  return restore;
 }
 
 // Undo for slides deleted on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
@@ -254,7 +257,9 @@ function undoSlideDelete() {
   }
   const item = last && playlists.flatMap((p) => p.items).find((i) => i.id === last.itemId);
   if (!item) return;
-  [...last.restores].reverse().forEach((restore) => restore(item.blocks));
+  keepingSlideDesigns(item, () => [...last.restores].reverse().forEach((restore) => restore(item.blocks)));
+  // The looks of the slides that came back, where nothing has taken their place.
+  for (const [k, was] of Object.entries(last.restores[0].designs || {})) if (was) item[k] = { ...was, ...item[k] };
   clearSlideSelection();
   refreshAfterSlideEdit(item);
 }
@@ -278,8 +283,8 @@ function bulkDeleteSlides(item, indices) {
 }
 
 // Unified re-render fan-out for slide operations. Originally built only
-// for duplicate/copy/paste/bulk-delete — deleteFlowSlideOrSong/
-// splitSlideAtCaretAt/splitFlowSlideAtCaretAt were deliberately left on
+// for duplicate/copy/paste/bulk-delete — deleteFlowSlideOrSong
+// and the slide splits were deliberately left on
 // their own narrower saveService()+renderFullEdit()+renderSidebar() calls,
 // which never refreshed the Stack/Grid view. That gap turned into a real,
 // reported bug once those same three became reachable from the grid

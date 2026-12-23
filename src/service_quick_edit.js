@@ -137,7 +137,7 @@ function renderTextView(item) {
     const blocks = textToBlocks(item, ta.value);
     if (!blocks.length) return;   // never leave a section with no slides
     if (JSON.stringify(blocks) === JSON.stringify(item.blocks)) return;
-    item.blocks = blocks;
+    keepingSlideDesigns(item, () => { item.blocks = blocks; });
     saveService(); renderSidebar();
     holdLiveSlideEdit(item.id);
     updateTextCount(host, item);
@@ -189,6 +189,15 @@ function renderFullEditHeader() {
   const item = activeItem();
   const titleEl = document.getElementById('svc-fs-title');
   if (titleEl) { titleEl.textContent = item?.title || ''; titleEl.title = item?.title || ''; }
+  // One slide at a time, or all the words as one page. Only where the second is possible.
+  const view = document.getElementById('svc-flow-view'), can = textEditable(item);
+  if (!view) return;
+  view.hidden = !can;
+  view.querySelectorAll('.toggle-btn').forEach(b => {
+    const on = b.dataset.view === (can ? flowMode : 'slides');
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
 }
 
 // ── Export: each slide as export items ───────────────────────────────────────────────────────────────────────
@@ -416,26 +425,17 @@ async function exportPlaylist(playlist, format) {
 
 const canExportPptx = (item) => !!item && ['slides', 'song', 'scripture', 'image'].includes(item.type);
 
-// The Actions menu in Quick edit's header: how to see the item (slides or text view), lines per slide, the
-// theme, and the design canvas, all for this item.
+// The Actions menu in Quick edit's header: the design canvas, lines per slide and the theme, all for this item.
 function openFullEditActions(anchor) {
   const item = activeItem();
   if (!item) return;
   const multi = item.type === 'song' || item.type === 'slides';
-  const can = textEditable(item);
-  const as = can && flowMode === 'text' ? 'text' : 'slides';
   const sections = [];
-  if (multi) {
-    sections.push([
-      { label: 'Slides view', selected: as === 'slides', onClick: () => setFlowMode('slides') },
-      { label: 'Text view', selected: as === 'text', disabled: !can, onClick: () => setFlowMode('text') },
-    ]);
-  }
   sections.push([
+    { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
     ...(multi ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchor, item) }] : []),
     ...(multi ? [{ label: timerLabel(item), beside: () => openTimerPopover(anchor, item) }] : []),
     { label: 'Theme', theme: true, beside: () => openThemePopover(anchor, item) },
-    { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
   ]);
   if (canExportPptx(item)) sections.push([{ label: 'Export…', onClick: () => openExportDialog(item) }]);
   const r = anchor.getBoundingClientRect();

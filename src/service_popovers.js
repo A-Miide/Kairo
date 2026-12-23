@@ -257,10 +257,10 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
   const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
   const sections = [
     [
+      { label: 'Quick editor', onClick: () => openFullEdit(item.id) },
+      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
-      { label: 'Edit text', onClick: () => openFullEdit(item.id) },
-      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Theme', theme: true, beside: () => openThemePopover(anchorEl, item) },
       ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: 'Style', beside: () => openDesignPopover(anchorEl, item) }] : []),
       ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchorEl, item) }] : []),

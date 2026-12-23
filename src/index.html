@@ -413,9 +413,12 @@
                     <div id="svc-fs-title" class="svc-fs-title"></div>
 
                     <div class="svc-header-right">
-                        <!-- View (Slides: a field per slide; Text: the whole section as one document),
-                             Lines per slide, Theme and Edit are all in this one menu. -->
-                        <button id="svc-actions-btn" class="ls-icon-btn ls-icon-btn-labeled" title="View, lines per slide, theme and design for this section" aria-haspopup="menu">
+                        <!-- Slides: a field for each slide. Text: the whole section as one page. -->
+                        <span class="toggle-group svc-flow-view" id="svc-flow-view" role="group" aria-label="Edit by" hidden>
+                            <button type="button" class="toggle-btn" data-view="slides" title="Each slide with its picture">Slides</button>
+                            <button type="button" class="toggle-btn" data-view="text" title="All the words as one page">Text</button>
+                        </span>
+                        <button id="svc-actions-btn" class="ls-icon-btn ls-icon-btn-labeled" title="Design, lines per slide and theme for this section" aria-haspopup="menu">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
                             <span>Actions</span>
                         </button>

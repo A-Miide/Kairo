@@ -663,7 +663,7 @@ function slideCard(item, s, i) {
     // style it or re-theme it without leaving to find that other menu.
     // Both jump straight to THIS slide (index i), not always slide 0.
     sections.push([
-      { label: 'Edit text', onClick: () => openFullEdit(item.id, i) },
+      { label: 'Quick editor', onClick: () => openFullEdit(item.id, i) },
       { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) },
       (() => {
         // Right-clicking inside a multi-slide selection re-themes the whole

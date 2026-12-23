@@ -634,6 +634,7 @@ function initService() {
   flowSave.id = 'svc-save-btn';
   document.querySelector('#svc-fullscreen .svc-header-right')?.prepend(flowSave);
   window.addEventListener('kairo-live-changed', () => window.KairoLiveEdit.drop('slide', (key) => { const [, id, at] = key.split(':'); return slideIsOnScreen(id, Number(at)); }));
+  document.getElementById('svc-flow-view')?.addEventListener('click', (e) => { const b = e.target.closest('.toggle-btn'); if (b) setFlowMode(b.dataset.view); });
   document.getElementById('svc-actions-btn')?.addEventListener('click', (e) => openFullEditActions(e.currentTarget));
   // On the Slides view Space and ↓ / ↑ also step the live slide (← and → do it from every tab: app_range.js). Only a slide
   // that is live moves: with nothing up they do nothing, as Next does.

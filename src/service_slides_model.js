@@ -115,7 +115,7 @@ function slidesFor(item) {
         parts.forEach((lines, i) => {
           const start = cursor;
           cursor += lines.length;
-          if (!lines.length || lines.every(l => !String(l).trim())) return;
+          if (!lines.length || (!b.open && lines.every(l => !String(l).trim()))) return;
           // b.label is empty for a Custom-lines import's single flattened
           // block (see confirmAddConfirm) — that block never had a real
           // section name, just the deck's own title, which repeated on
@@ -212,6 +212,33 @@ function slidesFor(item) {
     default:
       return [];
   }
+}
+
+// A song's per-slide themes and designs are kept by the slide's place in the list, so a change that adds, takes out or
+// cuts slides moves them along with their slides. A slide cut in two leaves its look on both halves.
+let movingDesigns = false;
+function keepingSlideDesigns(item, change) {
+  const kept = ['slideThemes', 'slideStyles'].filter(k => item.type === 'song' && Object.keys(item[k] || {}).length);
+  if (movingDesigns || !kept.length) return change();
+  const was = slidesFor(item).map(s => s.text);
+  let answer;
+  movingDesigns = true;
+  try { answer = change(); } finally { movingDesigns = false; }
+  const now = slidesFor(item).map(s => s.text), least = Math.min(was.length, now.length);
+  let top = 0, end = 0;
+  while (top < least && was[top] === now[top]) top++;
+  while (end < least - top && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+  const from = (i) => {
+    if (i < top) return i;
+    if (i >= now.length - end) return i - now.length + was.length;
+    return was.length - end - top === 1 ? top : (i < was.length - end ? i : -1);
+  };
+  for (const k of kept) {
+    const old = item[k];
+    item[k] = {};
+    now.forEach((_, i) => { const d = old[from(i)]; if (d) item[k][i] = typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : d; });
+  }
+  return answer;
 }
 
 const hasAddedPicture = (style) => (style?.__customLayers || []).some(l => l.type === 'image');

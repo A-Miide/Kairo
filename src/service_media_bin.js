@@ -622,5 +622,6 @@ function openFullEdit(id, slideIndex = 0) {
   }
 }
 function closeFullEdit() {
+  if (document.activeElement?.closest('#svc-flow')) document.activeElement.blur();   // what is being typed is saved first
   if (activeItemId) focusInStack(activeItemId); else openStack();
 }
