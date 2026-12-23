@@ -100,7 +100,7 @@
     ['add lights', 'fixtures usb dmx art-net network find', [['lights', ['.ls-overlay button', /^Add lights/], 'Find lights on the network or a USB adapter, or add them by hand.']]],
     // Outputs and settings
     ['set up the projector or second screen', 'external display output hdmi tv monitor turn on', [['outputs', '.out-card', 'Open the screen you want.'], ['', '#outputs-detail .output-screen-select', 'Pick the physical screen, then switch Enable on.']]],
-    ['show one picture across several screens', 'canvas join wall led panels blend projectors span into one picture', [['screens', '.ls-overlay .ls-col', 'Pick two screens (drag a box or Shift-click), then press Join into one picture.']]],
+    ['show one picture across several screens', 'canvas join wall led panels blend projectors span into one picture', [['screens', '.ls-overlay .ls-col', 'Shift-click two or more screens, then press Join into one picture on the right. Monitors can’t be joined.']]],
     ['use a split LED wall as one screen', 'led wall pieces one screen kind stage setup', [['screens', '.ls-overlay .ss-tabs', 'Open Stage setup, pick the wall and press Use as one screen. Any other Kind does the same.']]],
     ['add another output', 'ndi syphon screen new', [['outputs', '#outputs-add-btn', 'Press Add a screen.']]],
     ['send to OBS', 'streaming browser source link output', [['outputs', '.out-card[data-type="obs"]', 'Open OBS, then copy its link.']]],

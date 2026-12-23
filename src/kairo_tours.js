@@ -1,6 +1,9 @@
 // KAIRO — guided walkthroughs, for Help's tours and for "how to …" answers (guide_index.js). The page opens, the
 // control is highlighted, a short card says what it does, and the app stays usable: using the control moves on.
 // Esc ends it.
+// A tour may draw its own card (app_tutor.js): render(card, i) fills it, place(target, ring, card) puts it,
+// click(name, button) takes its data-kt buttons, tick() runs while it is up and onEnd(why) hears it close.
+// Such a tour only explains: using the lit part does not move it on.
 (function () {
   'use strict';
 
@@ -126,12 +129,12 @@
     screens: {
       title: 'Screens', help: 'screens',
       steps: [
-        { app: 'screens', sel: '.ls-overlay .ls-col', title: 'Your screens', text: 'Every screen in the room. Click one to set it up. Drag a box or Shift-click to pick several; with two picked, Join into one picture puts one picture across them.' },
+        { app: 'screens', sel: '.ls-overlay .ls-col', title: 'Your screens', text: 'Every screen in the room. Click one to set it up. Shift-click two or more, then press Join into one picture on the right. Monitors can\u2019t be joined.' },
         { app: 'screens', sel: '.ss-tabs', title: 'Room, Moods, Stage setup', text: 'Room: see and style each screen. Moods: the look of each part of the service. Stage setup: where your screens stand.' },
         { app: 'screens', sel: '.ss-stage', title: 'Room', text: 'Every screen to scale. Click one to set it up; nothing drags here.' },
-        { app: 'screens', sel: '.ls-overlay .ls-props', title: 'Style this screen', text: 'Settings for what you picked, in tabs. Style this screen is the one place to style it.' },
+        { app: 'screens', sel: '.ls-overlay .ls-props', title: 'Style this screen', text: 'Settings for what you picked. Style this screen is the one place to change how it looks.' },
         { app: 'screens', sel: () => byText('.ss-tabs button', /^Moods$/)(), title: 'Moods', text: 'Pick a part of the service on the left, then set its background, colours, lights and sound. Never slide text.' },
-        { app: 'screens', sel: () => byText('.ss-tabs button', /^Stage setup$/)(), title: 'Stage setup', text: 'Drag screens and LED pieces to where they stand, or Scan a photo. Use as one screen puts a split LED wall back to one picture.' },
+        { app: 'screens', sel: () => byText('.ss-tabs button', /^Stage setup$/)(), title: 'Stage setup', text: 'Drag screens and LED pieces to where they stand, or Scan a photo. For a split LED wall, Use as one screen makes it one picture again.' },
       ],
     },
     lights: {
@@ -164,6 +167,7 @@
     document.body.append(ring, card);
     card.addEventListener('click', (e) => {
       const b = e.target.closest('[data-kt]'); if (!b) return;
+      if (run?.tour.click) return run.tour.click(b.dataset.kt, b);
       if (b.dataset.kt === 'next') go(1); else if (b.dataset.kt === 'back') go(-1); else end();
     });
   };
@@ -190,7 +194,7 @@
       if (settingsOpen()) { (typeof closeModal === 'function') ? closeModal() : q('#close-settings')?.click(); await wait(250); }
       if (looksOpen()) { window.KairoThemeStudio?.close(); await wait(250); }
       const show = window.KairoShow, lights = window.KairoLightsStudio, room = !!q('.ls-overlay');
-      if (step.app === 'screens') { if (room && !show?.isOpen()) lights?.close(); if (!show?.isOpen()) { show?.open(); await wait(400); } }
+      if (step.app === 'screens') { if (room && !show?.isOpen()) lights?.close(); if (!show?.isOpen()) { show?.open({ quiet: step.quiet }); await wait(400); } }
       else { if (show?.isOpen()) show.close(); if (!q('.ls-overlay')) { lights?.open(); await wait(400); } }
       return;
     }
@@ -215,6 +219,7 @@
     }
   }
   function place(target, scroll = true) {
+    if (run?.tour.place) return run.tour.place(target, ring, card, scroll);
     const pad = 6, vw = innerWidth, vh = innerHeight;
     if (!target) {
       ring.style.display = 'none';
@@ -239,11 +244,23 @@
   async function show() {
     const t = run.tour, i = run.i, s = t.steps[i];
     // The tour's own clicks that open the screen for this step are not the operator's, so they do not advance it.
-    opening = true;
-    try { await prepare(s); } finally { opening = false; }
+    const stale = () => run?.tour !== t || run.i !== i;
+    // One screen change at a time: Next pressed quickly must not have two opening together.
+    pending = pending.then(async () => {
+      if (stale()) return;
+      opening = true;
+      try { await prepare(s); s.before?.(); } finally { opening = false; }
+    }).catch((err) => console.warn('[KAIRO] tour step could not open:', err));
+    await pending;
     const target = await find(s.sel);
-    if (run?.tour !== t || run.i !== i) return;   // ended or moved on while the screen was opening
+    if (stale()) return;   // ended or moved on while the screen was opening
     run.target = target;
+    if (t.render) {
+      card.style.display = 'block';
+      t.render(card, i, target);
+      place(target);
+      return;
+    }
     const dots = t.steps.map((_, k) => '<i class="' + (k === i ? 'on' : k < i ? 'done' : '') + '"></i>').join('');
     card.innerHTML = '<div class="kt-top"><span class="kt-tour">' + t.title + '</span><button class="kt-x" data-kt="end" aria-label="End the tour">✕</button></div>' +
       (s.title === t.title ? '' : '<div class="kt-title">' + s.title + '</div>') + '<p class="kt-text">' + s.text + '</p>' +
@@ -257,6 +274,7 @@
   // to the next step.
   let follow = 0;
   let opening = false;
+  let pending = Promise.resolve();
   const used = (e) => {
     if (!run || opening || card.contains(e.target)) return;
     if (e.type === 'mousedown' && !run.tour.steps[run.i].press) return;
@@ -267,6 +285,8 @@
     if (!run) return;
     // The order of service was saved, started or cancelled: the rest of its tour is about a window that has closed.
     if (!opening && run.tour.steps[run.i].app === 'order' && !q('#svp-editor')) return end();
+    run.tour.tick?.();
+    if (!run) return;
     if (!visible(run.target)) { const s = run.tour.steps[run.i]; run.target = typeof s.sel === 'function' ? s.sel() : q(s.sel); }
     place(visible(run.target) ? run.target : null, false);
   };
@@ -277,8 +297,9 @@
     if (n < 0) return;
     run.i = n; show();
   }
-  function end() {
+  function end(why) {
     if (!run) return;
+    const { tour } = run;
     run = null;
     clearInterval(follow);
     document.removeEventListener('click', used, true);
@@ -287,10 +308,11 @@
     [ring, card].forEach((e) => { if (e) e.style.display = 'none'; });
     document.removeEventListener('keydown', onKey, true);
     removeEventListener('resize', onResize);
+    tour.onEnd?.(why);
   }
   // Only Esc is taken: every other key belongs to the app, which the operator is using.
   const onKey = (e) => {
-    if (run && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); }
+    if (run && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end('esc'); }
   };
   const onResize = () => { if (run) show(); };
   // A tour whose Settings page this copy doesn't have is not offered.
@@ -298,14 +320,18 @@
   function start(id) {
     const tour = TOURS[id]; if (tour && usable(tour)) walk(tour);
   }
-  function walk(tour) {
-    build(); end();
-    run = { tour, i: 0 };
+  function walk(tour, at = 0) {
+    build(); end('replaced');
+    card.classList.toggle('kt-tutor', !!tour.render);
+    card.style.width = '';
+    run = { tour, i: at };
     document.addEventListener('keydown', onKey, true);
     addEventListener('resize', onResize);
-    document.addEventListener('click', used, true);
-    document.addEventListener('mousedown', used, true);
-    document.addEventListener('contextmenu', used, true);
+    if (!tour.render) {
+      document.addEventListener('click', used, true);
+      document.addEventListener('mousedown', used, true);
+      document.addEventListener('contextmenu', used, true);
+    }
     follow = setInterval(keepPlaced, 250);
     show();
   }
@@ -331,6 +357,9 @@
       g.querySelector('summary')?.append(b);
     });
   }
-  window.KairoTours = { start, walk, end, list: () => Object.keys(TOURS), topicKey, topics: () => Object.values(TOURS).map((t) => t.help).filter(Boolean) };
+  // For a tour that draws its own card: go to a step, or draw the one it is on again.
+  const jump = (i) => { if (run && i >= 0 && i < run.tour.steps.length) { run.i = i; show(); } };
+  const at = () => (run ? run.i : -1);
+  window.KairoTours = { start, walk, end, jump, at, settled: () => pending, list: () => Object.keys(TOURS), topicKey, topics: () => Object.values(TOURS).map((t) => t.help).filter(Boolean) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addToHelp); else addToHelp();
 })();

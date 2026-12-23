@@ -1889,6 +1889,7 @@
                     <div class="settings-section-head">
                         <div class="settings-section-label">Help &amp; Guide</div>
                         <button id="report-problem-btn" class="modal-btn secondary">Report a problem</button>
+                        <button id="app-tutor-btn" class="modal-btn secondary">App tutor</button>
                         <button id="replay-onboarding-btn" class="modal-btn primary">Take the tour again</button>
                     </div>
                     <p class="setting-hint" style="margin:10px 0 14px;">How Kairo works, start to finish. Click a section to expand it, or search for a word.</p>
@@ -1914,6 +1915,7 @@
                                 <p>Playlists, slides, songs and themes can be prepared before or during the service. The <strong>Order of service</strong> card at the top left runs the service (see Building a service).</p>
                                 <p>There is one status dot, beside Transcript. When something needs you it changes colour: click it to see each problem with a button to fix it.</p>
                                 <p>Cameras, layouts and the live stream are there when you want them: see <strong>Director mode</strong> and <strong>Streaming</strong> below.</p>
+                                <p><strong>App tutor</strong>, at the top of this page, shows what each part of Kairo is for, one at a time. Close it with <kbd>Esc</kbd>; it starts again where you left off.</p>
                             </div>
                         </details>
 
@@ -2087,8 +2089,8 @@
                             <div class="help-body">
                                 <p>Open <strong>Room → Screens</strong>, or press the <strong>Screens</strong> button beside the preview. It has three tabs.</p>
                                 <ul>
-                                    <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two picked, <strong>Join into one picture</strong> puts one picture across them. <strong>Style this screen</strong> is the one place to style a screen: it lists the slide's own texts and pictures. The eye or <kbd>Delete</kbd> hides one on this screen, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes; screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
-                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound, never slide text. Parts are on the left, controls in the middle, the room on the right. A warning shows when words would be hard to read.</li>
+                                    <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two or more picked, <strong>Join into one picture</strong> on the right puts one picture across them (not Monitors, or screens already joined). <strong>Style this screen</strong> is the one place to style a screen: it lists the slide's own texts and pictures. The eye or <kbd>Delete</kbd> hides one on this screen, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes; screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
+                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound, never slide text. Parts are on the left, the room in the middle, controls on the right. A warning shows when words would be hard to read.</li>
                                     <li><strong>Stage setup</strong> — drag screens and LED pieces to where they stand. <strong>Scan a photo</strong> finds them from a photo, <strong>Numbers on the wall</strong> labels them, <strong>Arrange in rows</strong> lines them up, and an LED wall can be shown <strong>On the stage</strong> or <strong>In the feed</strong>.</li>
                                 </ul>
                                 <p><strong>Kind</strong> decides what is an LED wall. Any other kind puts a split wall back to one picture; <strong>Use as one screen</strong> in Stage setup does the same and keeps it an LED wall. ⌘Z (Ctrl+Z) undoes a change and ⇧⌘Z (Ctrl+Y) redoes it.</p>
@@ -2875,6 +2877,7 @@
     <script src="settings_redesign.js"></script>
     <script src="kairo_tours.js"></script>
     <script src="guide_index.js"></script>
+    <script src="app_tutor.js"></script>
     <script src="design_space.js"></script>
     <script src="lyric_layout.js"></script>
     <script src="word_split.js"></script>

@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { TASKS } = require('./guide_index.js');
+const { AREAS } = require('./app_tutor.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const page = read('index.html');
@@ -64,4 +65,16 @@ test('every Settings page a step opens is in the nav', () => {
 test('Lab\'s model menu has a place in Settings → Audio', () => {
   const host = /const host = document\.getElementById\('([\w-]+)'\)/.exec(read('lab.js'))[1];
   assert.ok(inPage(host), `lab.js draws its menu at #${host}, which is not in index.html`);   // it vanished with Deepgram's block, 21 Dec 2026
+});
+
+test('every app tutor area points at something that exists', () => {
+  const made = (name) => new RegExp(`['" .]${name}[ '"]`).test(scripts) || page.includes(name);
+  for (const a of AREAS) for (const sel of [].concat(a.sel)) {
+    const ids = [...sel.matchAll(/#([\w-]+)/g)].map((m) => m[1]);
+    for (const id of ids) assert.ok(inPage(id) || RUNTIME.includes(id), `tutor "${a.id}": #${id} is not in index.html`);
+    for (const [, cls] of sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)) assert.ok(made(cls), `tutor "${a.id}": nothing has the class ${cls}`);
+    if (!['main', 'bible', 'slides', 'songs', 'media', 'timer', 'looks', 'screens', 'lights'].includes(a.screen)) assert.ok(page.includes(`data-pane="${a.screen}"`), `tutor "${a.id}": no Settings page "${a.screen}"`);
+  }
+  const tabs = read('show_studio.js');
+  for (const a of AREAS.filter((x) => x.view)) assert.ok(tabs.includes(`'${a.view}', '`), `tutor "${a.id}": no Screens tab "${a.view}"`);
 });

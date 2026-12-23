@@ -1163,7 +1163,8 @@
   }
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
   // With no lights yet it opens the Add lights panel by itself.
-  function open() {
+  // quiet: only showing the workspace (the app tutor), so no scan and no Add lights window.
+  function open({ quiet = false } = {}) {
     if (overlay) return;
     addOpen = false; busy = false; sliding = false; holding = false;
     // Kairo controls the lights itself: with none here yet it opens the scan, unless another linked PC runs them, or the church
@@ -1171,7 +1172,7 @@
     const elsewhere = !!(L().status().remote || {}).runsOn;
     const outside = window.KairoLightsControl.external();
     choosing = false;
-    if (!outside && !cfg().fixtures.length && !elsewhere) window.KairoLightsSetup.rescan(), addStartedEmpty = !cfg().fixtures.length, addOpen = true;
+    if (!quiet && !outside && !cfg().fixtures.length && !elsewhere) window.KairoLightsSetup.rescan(), addStartedEmpty = !cfg().fixtures.length, addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');

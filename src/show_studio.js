@@ -2805,12 +2805,13 @@
 
   // The workspace draws at once from what is known; the display list, overlays and media library load behind it and it
   // redraws when they arrive (the media library alone can take seconds on a church's drive).
-  async function open() {
+  // quiet: only showing the workspace (the app tutor), so the starter looks are not written yet.
+  async function open({ quiet = false } = {}) {
     if (overlay) return;
     grid = G.gridFor(settings);
     focus = 'screen';
     // The Looks list with its starters (a room that never opened the Director has none saved yet).
-    if (window.KairoVideoLooks) { const before = (settings.directorLooks || []).length; window.KairoVideoLooks.load(); if ((settings.directorLooks || []).length !== before) window.KairoVideoDirector?.reloadLayouts?.(); }
+    if (!quiet && window.KairoVideoLooks) { const before = (settings.directorLooks || []).length; window.KairoVideoLooks.load(); if ((settings.directorLooks || []).length !== before) window.KairoVideoDirector?.reloadLayouts?.(); }
     overlay = el('div', 'ls-overlay');
     overlay.appendChild(el('div', 'ls-panel'));
     overlay.setAttribute('role', 'region');

@@ -443,6 +443,7 @@ async function endOnboarding() {
   const kept = await commitOnboarding();
   onboardingEnding = false;
   if (!kept && !onboardingEndFailed) { onboardingEndFailed = true; return; }
+  const firstRun = !settings.onboardingCompleted;
   firstRunDismissed = true;
   watchOnboardingScreens(false);
   obEl('first-run-modal')?.classList.add('hidden');
@@ -450,6 +451,7 @@ async function endOnboarding() {
   obEl('bible-btn')?.click();
   const box = obEl('scripture-search-input');
   box?.focus();
+  if (firstRun) window.KairoTutor?.offer();
 }
 
 // Settings has no Save or Cancel: every setting saves the moment it changes, and settings_saved.js says so beside
