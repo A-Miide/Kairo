@@ -1801,6 +1801,13 @@
                         <select id="midi-source" class="setting-input"></select>
                         <span class="setting-hint" id="midi-status"></span>
                     </div>
+                    <div class="settings-section-head">
+                        <label class="setting-label" for="midi-band-enabled">Band cues</label>
+                        <label class="output-toggle"><input type="checkbox" id="midi-band-enabled"><span class="output-toggle-track"></span></label>
+                    </div>
+                    <p class="setting-hint">Press Learn, then play that cue from your tracks. It moves the song on screen.</p>
+                    <div class="set-rows" id="midi-band-cues"></div>
+                    <span class="setting-hint" id="midi-band-result" role="status"></span>
                 </div>
                 <div class="settings-section" id="midi-out-section">
                     <div class="settings-section-head">
@@ -2061,7 +2068,7 @@
                                     <li>Choose when a section starts: <strong>After the count</strong> (right for guides that count the bar in), a number of <strong>bars</strong> or <strong>seconds</strong> after the call, or <strong>On the call</strong>.</li>
                                 </ol>
                                 <p>The song is the one open in your playlist, else the one on screen. A call puts up that section's first slide; &ldquo;Chorus&rdquo; goes to the next chorus after the slide on screen. The last calls and what each did are listed under the switch. It works with or without Start Listening, uses the offline speech model, and follows the Bible tab's Auto-Deploy switch: off, nothing moves.</p>
-                                <p><strong>MIDI instead.</strong> If your tracks app sends MIDI section markers, turn on <strong>Settings → MIDI → Section markers</strong>. Markers on channel 16 name sections by number (6 is Chorus); <strong>Marker numbers</strong> shows each number and can rename it. MIDI clock from the tracks gives Kairo the tempo for &ldquo;bars after the call&rdquo;. The <strong>Note map</strong> (channel 2) lets a keyboard or controller clear layers, choose a playlist or item, put up a slide or run a macro, on the same notes show controllers commonly use (100 clears all). For the numbered ones the note's velocity is the number: choose playlist 2, choose item 4, then put up slide 1.</p>
+                                <p><strong>MIDI instead.</strong> If your tracks app can send MIDI notes, open <strong>Settings → MIDI</strong>, choose what to listen to, turn on <strong>Band cues</strong> and Learn each one; a cue moves the song that is on screen. When the tracks play on this computer, a Mac needs the IAC Driver turned on in Audio MIDI Setup, and Windows needs a virtual MIDI cable. If your app sends numbered section markers, turn on <strong>Settings → MIDI → Section markers</strong>. Markers on channel 16 name sections by number (6 is Chorus); <strong>Marker numbers</strong> shows each number and can rename it. MIDI clock from the tracks gives Kairo the tempo for &ldquo;bars after the call&rdquo;. The <strong>Note map</strong> (channel 2) lets a keyboard or controller clear layers, choose a playlist or item, put up a slide or run a macro, on the same notes show controllers commonly use (100 clears all). For the numbered ones the note's velocity is the number: choose playlist 2, choose item 4, then put up slide 1.</p>
                             </div>
                         </details>
 

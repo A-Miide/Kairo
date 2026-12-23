@@ -362,6 +362,8 @@ function onMidiMap(msg) {
   const n = Math.round(Number(msg && msg.n)) || 0;
   const miss = (what) => debugLog('midi-map-miss', { action: msg && msg.action, n, what });
   switch (msg && msg.action) {
+    case 'band-next': return bandStep(1);
+    case 'band-prev': return bandStep(-1);
     case 'select-playlist': {
       const p = playlists[n - 1];
       if (!p) return miss('playlist');

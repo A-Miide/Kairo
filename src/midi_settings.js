@@ -1,4 +1,4 @@
-// KAIRO — Settings → MIDI: which input is heard, section markers (their channel and
+// KAIRO — Settings → MIDI: which input is heard, the band cues taught with Learn, section markers (their channel and
 // what each number means) and the note map (its channel and each action's note). The listening is
 // the server's (kairo-server midi.rs); a marker goes up through onSectionCall (service_follower.js),
 // a note through onMidiMap (service_live.js) or the remote actions (app_startup.js).
@@ -17,7 +17,14 @@
     ['trigger-slide', 'Put up slide (number)', 119], ['trigger-macro', 'Run macro (number)', 127],
   ];
 
-  window.KairoMidiNotes = { map: MAP, sections: DEFAULT_SECTIONS };   // for the cue editor's clash warning
+  // Kept in step with midi_rules.rs BAND.
+  const BAND = [
+    ['next', 'Next slide'], ['prev', 'Previous slide'], ['verse-1', 'Verse 1'], ['verse-2', 'Verse 2'], ['verse-3', 'Verse 3'],
+    ['verse-4', 'Verse 4'], ['chorus', 'Chorus'], ['bridge', 'Bridge'], ['pre-chorus', 'Pre-chorus'], ['tag', 'Tag'],
+    ['ending', 'Ending'], ['clear', 'Clear'],
+  ];
+
+  window.KairoMidiNotes = { map: MAP, sections: DEFAULT_SECTIONS, band: BAND };   // for the cue editor's clash warning
 
   function channels(sel, value, any) {
     sel.innerHTML = '';
@@ -76,10 +83,101 @@
     }
   }
 
+  const bandCues = () => (settings.midiBandCues && typeof settings.midiBandCues === 'object' ? settings.midiBandCues : {});
+  const heardText = (c) => `${c.program ? 'Program' : 'Note'} ${c.number}, channel ${c.channel}`;
+
+  // The Screens cue that listens for the same note: it answers first (midi.rs).
+  const screensCueOn = (c) => !c.program && ((settings.clipGrid && settings.clipGrid.columns) || [])
+    .find((x) => x.midiTrigger && x.midiTrigger.note === c.number && (!x.midiTrigger.channel || x.midiTrigger.channel === c.channel))?.name;
+
+  // The cue being learned, the timer watching for it, and why the last Learn got nothing.
+  let learning = null;
+  let learnTimer = null;
+  let learnProblem = null;   // { id, text }
+
+  function renderBand() {
+    const rows = $('midi-band-cues');
+    const on = !!settings.midiBandEnabled;
+    $('midi-band-enabled').checked = on;
+    const focused = rows.contains(document.activeElement) ? document.activeElement.dataset.cue : null;
+    rows.innerHTML = '';
+    BAND.forEach(([id, label]) => {
+      const cue = bandCues()[id];
+      const row = document.createElement('div');
+      row.className = 'set-row';
+      const problem = learnProblem && learnProblem.id === id ? learnProblem.text : '';
+      const taken = cue && screensCueOn(cue);
+      const sub = learning === id ? 'Play it now…' : problem || (cue ? heardText(cue) + (taken ? ` · the “${taken}” cue in Screens uses this note and answers instead` : '') : 'Not set');
+      row.innerHTML = `<div class="set-row-text"><div class="set-row-title">${label}</div><div class="set-row-sub">${escapeHtml(sub)}</div></div><div class="set-row-side"></div>`;
+      const side = row.lastElementChild;
+      const button = (text, name, run) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'set-btn modal-btn secondary'; b.textContent = text; b.disabled = !on;
+        b.dataset.cue = `${id}:${name}`;
+        b.setAttribute('aria-label', `${text} ${label}`);
+        b.addEventListener('click', run);
+        side.appendChild(b);
+      };
+      if (cue && learning !== id) button('Remove', 'remove', () => { const { [id]: gone, ...rest } = bandCues(); save({ midiBandCues: rest }); });
+      button(learning === id ? 'Cancel' : 'Learn', 'learn', () => (learning === id ? stopLearning() : learn(id)));
+      rows.appendChild(row);
+    });
+    if (focused) rows.querySelector(`[data-cue="${focused}"]`)?.focus();
+  }
+
+  const askLearn = async (on) => {
+    const r = await fetch(`${SERVER}/api/midi/learn-cue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
+    if (!r.ok) throw new Error(String(r.status));
+    return (await r.json()).count;
+  };
+
+  // Stops watching. With `tell` the server is told too, so it stops keeping the next message.
+  function stopLearning(problem, tell = true) {
+    clearInterval(learnTimer);
+    learnProblem = problem ? { id: learning, text: problem } : null;
+    if (learning && tell) askLearn(false).catch(kairoLogFailure('midi-learn-cancel'));
+    learning = learnTimer = null;
+    renderBand();
+  }
+
+  // One message is one cue: learning it here takes it from any other.
+  function keep(id, heard) {
+    const cue = { channel: heard.channel, number: heard.number, program: !!heard.program };
+    const same = (c) => c.channel === cue.channel && c.number === cue.number && !!c.program === cue.program;
+    const rest = Object.fromEntries(Object.entries(bandCues()).filter(([, c]) => !same(c)));
+    save({ midiBandCues: { ...rest, [id]: cue } });
+  }
+
+  async function learn(id) {
+    clearInterval(learnTimer);
+    learning = id; learnProblem = null;
+    renderBand();
+    try {
+      const before = await askLearn(true);
+      if (learning !== id) return;
+      const began = Date.now();
+      clearInterval(learnTimer);
+      learnTimer = setInterval(async () => {
+        try {
+          const s = await (await fetch(`${SERVER}/api/midi/status`)).json();
+          if (learning !== id) return;
+          if (!$('midi-band-cues').checkVisibility()) return stopLearning();   // Settings was left: the next cue is the band's
+          if (s.learned && s.learned.count > before) { stopLearning('', false); keep(id, s.learned); }
+          else if (Date.now() - began > 30000) stopLearning(s.inputs.length ? 'Nothing arrived. Press Learn and play it again.' : 'No MIDI input found. Plug it in, then press Learn.');
+        } catch (err) { kairoLogFailure('midi-learn-failed')(err); stopLearning('Could not reach the MIDI input.'); }
+      }, 300);
+    } catch (err) { kairoLogFailure('midi-learn-failed')(err); stopLearning('Learn did not start.', false); }
+  }
+
+  // What the last MIDI section cue did ("Amazing Grace has no Bridge"), so a set-up can be checked here.
+  window.addEventListener('kairo-section-cue', (e) => {
+    if (e.detail.source === 'midi') $('midi-band-result').textContent = `${e.detail.name}: ${e.detail.what}`;
+  });
+
   async function renderStatus() {
     const el = $('midi-status');
     if (!el) return;
-    if (!settings.midiSectionsEnabled && !settings.midiMapEnabled) { el.textContent = 'Off'; return; }
+    if (!settings.midiBandEnabled && !settings.midiSectionsEnabled && !settings.midiMapEnabled) { el.textContent = 'Off'; return; }
     try {
       const s = await (await fetch(`${SERVER}/api/midi/status`)).json();
       const parts = [];
@@ -111,6 +209,7 @@
     channels($('midi-map-channel'), settings.midiMapChannel ?? 2, true);
     $('midi-section-channel').disabled = !settings.midiSectionsEnabled;
     $('midi-map-channel').disabled = !settings.midiMapEnabled;
+    renderBand();
     renderTables();
   }
 
@@ -122,6 +221,7 @@
   }
 
   $('midi-source')?.addEventListener('change', (e) => save({ midiSource: e.target.value }));
+  $('midi-band-enabled')?.addEventListener('change', (e) => { if (!e.target.checked) stopLearning(); save({ midiBandEnabled: e.target.checked }); });
   $('midi-sections-enabled')?.addEventListener('change', (e) => save({ midiSectionsEnabled: e.target.checked }));
   $('midi-map-enabled')?.addEventListener('change', (e) => save({ midiMapEnabled: e.target.checked }));
   $('midi-section-channel')?.addEventListener('change', (e) => save({ midiSectionChannel: Number(e.target.value) }));

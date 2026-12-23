@@ -411,6 +411,14 @@
     this.confidence = Math.max(this.confidence, 0.5); // trust the human
   };
 
+  // A track app's cue put a section up, often a bar before it is sung: for `ms` the words still
+  // being sung don't take the song back to another section. It is the dwell floor, made longer; a
+  // resync (the operator's click) starts the usual floor again.
+  LyricsFollower.prototype.hold = function (ms, now) {
+    this._lastAdvanceAt = (now || Date.now()) + Math.max(0, ms - this.cfg.minDwellMs);
+    this._movedAt = this._clock;
+  };
+
   LyricsFollower.prototype.snapshot = function () {
     const b = this.blocks[this.blockIdx];
     return {

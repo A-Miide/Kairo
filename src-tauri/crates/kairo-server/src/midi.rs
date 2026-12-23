@@ -1,8 +1,9 @@
 //! MIDI in: a track app's section markers move the current song's slides, its MIDI clock gives the
-//! tempo (the guide track's "bars after the call"), and a note map runs Kairo's actions: clear a
-//! layer, choose a playlist or item, put up a slide, run a macro.
+//! tempo (the guide track's "bars after the call"), band cues taught with Learn move the live song,
+//! and a note map runs Kairo's actions: clear a layer, choose a playlist or item, put up a slide,
+//! run a macro.
 //!
-//! Off until the operator turns markers or the note map on (Settings → Integrations → MIDI). Kairo
+//! Off until the operator turns band cues, markers or the note map on (Settings → MIDI). Kairo
 //! then listens to every MIDI input on this computer, or the one chosen, and finds inputs plugged
 //! in later. This is input only; cues Kairo sends are `midi_out.rs`. What each message means is in
 //! `midi_rules.rs`; markers become the guide track's `section-call`, the note map a
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::midi_rules::{self, ClockTempo, MapFn, Marker, Msg};
+use crate::midi_rules::{self, Band, ClockTempo, MapFn, Marker, Msg};
 use crate::Shared;
 
 const SETTINGS_EVERY: Duration = Duration::from_secs(2);
@@ -36,6 +37,9 @@ struct Config {
     cues: Vec<midi_rules::CueNote>,
     /// A cue's note is being learned (the Screens tab asked in the last half minute).
     learning: bool,
+    /// Band cues are on, and what each was learned from.
+    band_on: bool,
+    band: Vec<midi_rules::BandCue>,
 }
 
 impl Config {
@@ -57,6 +61,8 @@ async fn config(app: &Shared) -> Config {
         .and_then(|v| v.as_object().cloned())
         .map(|o| o.into_iter().map(|(k, v)| (k, v.as_u64().filter(|n| *n <= 127).map(|n| n as u8))).collect())
         .unwrap_or_default();
+    let band_on = s.bool("midiBandEnabled").await.unwrap_or(false);
+    let band = if band_on { band_cues(s.get("midiBandCues").await.as_ref()) } else { Vec::new() };
     Config {
         sections: s.bool("midiSectionsEnabled").await.unwrap_or(false),
         section_channel: channel(s.get("midiSectionChannel").await, midi_rules::DEFAULT_SECTION_CHANNEL),
@@ -67,8 +73,23 @@ async fn config(app: &Shared) -> Config {
         source: s.str("midiSource").await.unwrap_or_default(),
         faders: crate::lighting::wants_midi(),
         cues: cue_notes(s.get("clipGrid").await.as_ref()),
-        learning: learning_note(),
+        learning: learning_note() || learning_band(),
+        band_on,
+        band,
     }
+}
+
+/// The saved band cues: { id: { channel 1 to 16, number 0 to 127, program } }. Anything else is left out.
+fn band_cues(saved: Option<&Value>) -> Vec<midi_rules::BandCue> {
+    let Some(all) = saved.and_then(|v| v.as_object()) else { return Vec::new() };
+    all.iter()
+        .filter_map(|(id, c)| {
+            let channel = c.get("channel")?.as_u64().filter(|n| (1..=16).contains(n))? as u8;
+            let number = c.get("number")?.as_u64().filter(|n| *n <= 127)? as u8;
+            let program = c.get("program").and_then(Value::as_bool).unwrap_or(false);
+            Some(midi_rules::BandCue { id: id.clone(), channel, number, program })
+        })
+        .collect()
 }
 
 /// The notes cues listen for: each cue's `midiTrigger` { channel 0 to 16, note 0 to 127 }. Anything else is left out.
@@ -99,6 +120,35 @@ pub fn learn_note() {
     wake();
 }
 
+/// While a band cue is being learned, the next note or program change is kept for the page and does nothing else.
+static BAND_LEARN_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn learning_band() -> bool {
+    crate::util::lock(&BAND_LEARN_UNTIL).is_some_and(|t| t > Instant::now())
+}
+
+/// Settings → MIDI's Learn (and its Cancel). Answers how many messages had been learned, so the page knows a new one.
+pub fn learn_band(on: bool) -> u64 {
+    *crate::util::lock(&BAND_LEARN_UNTIL) = on.then(|| Instant::now() + LEARN_FOR);
+    wake();
+    with_state(|s| s.learn_count)
+}
+
+/// Keeps `m` if a band cue is being learned. True when it was kept.
+fn take_for_learn(m: Msg) -> bool {
+    let Some(heard) = midi_rules::trigger(m) else { return false };
+    let mut until = crate::util::lock(&BAND_LEARN_UNTIL);
+    if !until.is_some_and(|t| t > Instant::now()) {
+        return false;
+    }
+    *until = None;
+    with_state(|s| {
+        s.learned = Some(heard);
+        s.learn_count += 1;
+    });
+    true
+}
+
 #[derive(Default)]
 struct State {
     clock: ClockTempo,
@@ -109,6 +159,9 @@ struct State {
     /// The last note played (channel, note) and how many there have been, so the page can see a new one.
     last_note: Option<(u8, u8)>,
     note_count: u64,
+    /// The last message Learn kept for a band cue (channel, number, program change) and how many there have been.
+    learned: Option<(u8, u8, bool)>,
+    learn_count: u64,
     error: Option<String>,
 }
 
@@ -131,7 +184,7 @@ pub fn bpm() -> Option<f64> {
 
 pub fn status() -> Value {
     let now = secs();
-    with_state(|s| json!({ "inputs": s.inputs, "last": s.last, "error": s.error, "bpm": s.clock.bpm(now), "lastNote": s.last_note.map(|(channel, note)| json!({ "channel": channel, "note": note, "count": s.note_count })) }))
+    with_state(|s| json!({ "inputs": s.inputs, "last": s.last, "error": s.error, "bpm": s.clock.bpm(now), "lastNote": s.last_note.map(|(channel, note)| json!({ "channel": channel, "note": note, "count": s.note_count })), "learned": s.learned.map(|(channel, number, program)| json!({ "channel": channel, "number": number, "program": program, "count": s.learn_count })) }))
 }
 
 /// On macOS the list of MIDI devices only changes for this program on the run loop where its first
@@ -189,6 +242,9 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
         Msg::Continue | Msg::Other => return,
         _ => {}
     }
+    if take_for_learn(m) {
+        return;
+    }
     let what = match m {
         Msg::NoteOn { channel, note, .. } => format!("note {note}, channel {channel}"),
         Msg::Program { channel, number } => format!("program {number}, channel {channel}"),
@@ -205,6 +261,18 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
         crate::routes::write_debug_global("server:midi-cue", json!({ "cue": cue, "input": input, "message": what }));
         with_state(|s| s.last = Some(format!("Cue ({what})")));
         app.hub.broadcast(json!({ "type": "cue-call", "id": cue }));
+        return;
+    }
+    // Then what was taught with Learn, ahead of the numbered markers and the note map.
+    if let Some((id, band)) = midi_rules::band_cue(m, &cfg.band) {
+        crate::routes::write_debug_global("server:midi-band", json!({ "cue": id, "input": input, "message": what }));
+        with_state(|s| s.last = Some(format!("{id} ({what})")));
+        app.hub.broadcast(match band {
+            Band::Section(name) => json!({ "type": "section-call", "name": name, "source": "midi" }),
+            Band::Next => json!({ "type": "midi-map", "action": "band-next" }),
+            Band::Previous => json!({ "type": "midi-map", "action": "band-prev" }),
+            Band::Clear => json!({ "type": "remote", "action": "clear-slide" }),
+        });
         return;
     }
     if cfg.sections {
@@ -238,7 +306,7 @@ pub async fn run(app: Shared) {
     loop {
         let want = config(&app).await;
         *crate::util::lock(&cfg) = want.clone();
-        let on = want.sections || want.map || want.faders || !want.cues.is_empty() || want.learning;
+        let on = want.band_on || want.sections || want.map || want.faders || !want.cues.is_empty() || want.learning;
         let found = if on { tokio::task::spawn_blocking(ports).await.unwrap_or_default() } else { Vec::new() };
         let wanted: Vec<(String, String)> = found.into_iter().filter(|(_, name)| want.source.is_empty() || *name == want.source).collect();
         // Inputs gone, or no longer wanted.

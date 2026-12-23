@@ -77,6 +77,11 @@
   const sameChannel = (a, b) => !a || !b || a === b;
   const triggerSettingsClash = (t, s, midi) => {
     if (!t || !s || !midi) return null;
+    if (s.midiBandEnabled) {
+      const taught = (s.midiBandCues || {});
+      const hit = (midi.band || []).find(([id]) => taught[id] && !taught[id].program && taught[id].number === t.note && sameChannel(t.channel, taught[id].channel));
+      if (hit) return `the “${hit[1]}” band cue`;
+    }
     if (s.midiMapEnabled && sameChannel(t.channel, s.midiMapChannel ?? 2)) {
       const notes = s.midiMapNotes || {};
       const hit = (midi.map || []).find(([id, , def]) => (Object.prototype.hasOwnProperty.call(notes, id) ? notes[id] : def) === t.note);

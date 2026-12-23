@@ -260,6 +260,9 @@ test('a cue note that Settings → MIDI also uses is named, on overlapping chann
   assert.equal(G.triggerSettingsClash({ note: 2, channel: 16 }, s, midi), null);                // a blank section name is no marker
   assert.equal(G.triggerSettingsClash({ note: 3, channel: 16 }, { midiMapEnabled: true }, midi), null);
   assert.equal(G.triggerSettingsClash(null, s, midi), null);
+  const band = { midiBandEnabled: true, midiBandCues: { chorus: { channel: 3, number: 60 } } };
+  assert.equal(G.triggerSettingsClash({ note: 60, channel: 0 }, band, { band: [['chorus', 'Chorus']] }), 'the “Chorus” band cue');
+  assert.equal(G.triggerSettingsClash({ note: 60, channel: 4 }, band, { band: [['chorus', 'Chorus']] }), null);
 });
 
 test('a mood keeps each screen it was built on and its switches, and drops the text style and shade older moods had', () => {

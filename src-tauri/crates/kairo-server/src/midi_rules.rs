@@ -267,6 +267,58 @@ pub fn cue_for<'a>(m: Msg, cues: &'a [CueNote]) -> Option<&'a str> {
     cues.iter().find(|c| c.note == note && on_channel(channel, c.channel)).map(|c| c.cue.as_str())
 }
 
+/// What Learn keeps of a message, and what a learned cue is matched on: the channel, the number, and
+/// whether it was a program change. A note off, a release (velocity 0) and everything else is None.
+pub fn trigger(m: Msg) -> Option<(u8, u8, bool)> {
+    match m {
+        Msg::NoteOn { channel, note, velocity } if velocity > 0 => Some((channel, note, false)),
+        Msg::Program { channel, number } => Some((channel, number, true)),
+        _ => None,
+    }
+}
+
+/// A band cue taught with Learn (Settings → MIDI → Band cues).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BandCue {
+    pub id: String,
+    pub channel: u8,
+    pub number: u8,
+    pub program: bool,
+}
+
+/// What a band cue does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    /// Go to this section of the live song.
+    Section(&'static str),
+    Next,
+    Previous,
+    Clear,
+}
+
+/// The band cues there are, by the id the settings use (midi_settings.js BAND keeps the same list).
+pub const BAND: &[(&str, Band)] = &[
+    ("next", Band::Next),
+    ("prev", Band::Previous),
+    ("verse-1", Band::Section("Verse 1")),
+    ("verse-2", Band::Section("Verse 2")),
+    ("verse-3", Band::Section("Verse 3")),
+    ("verse-4", Band::Section("Verse 4")),
+    ("chorus", Band::Section("Chorus")),
+    ("bridge", Band::Section("Bridge")),
+    ("pre-chorus", Band::Section("Pre-Chorus")),
+    ("tag", Band::Section("Tag")),
+    ("ending", Band::Section("Ending")),
+    ("clear", Band::Clear),
+];
+
+/// The band cue a message is: exactly the note or program change, on the channel, it was learned from.
+pub fn band_cue(m: Msg, cues: &[BandCue]) -> Option<(&str, Band)> {
+    let (channel, number, program) = trigger(m)?;
+    let cue = cues.iter().find(|c| c.channel == channel && c.number == number && c.program == program)?;
+    BAND.iter().find(|(id, _)| *id == cue.id).map(|(id, band)| (*id, *band))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +339,32 @@ mod tests {
         assert_eq!(cue_for(Msg::NoteOn { channel: 3, note: 62, velocity: 90 }, &cues), None);
         assert_eq!(cue_for(Msg::Program { channel: 3, number: 60 }, &cues), None);
         assert_eq!(cue_for(Msg::Clock, &cues), None);
+    }
+
+    #[test]
+    fn a_learned_band_cue_is_its_own_message_only() {
+        let cues = vec![
+            BandCue { id: "chorus".into(), channel: 3, number: 60, program: false },
+            BandCue { id: "next".into(), channel: 3, number: 60, program: true },
+            BandCue { id: "nonsense".into(), channel: 3, number: 61, program: false },
+        ];
+        assert_eq!(band_cue(parse(&[0x92, 60, 1]), &cues), Some(("chorus", Band::Section("Chorus"))));
+        assert_eq!(band_cue(parse(&[0xC2, 60]), &cues), Some(("next", Band::Next)));
+        // another channel, a release, a note off, a fader, an id Kairo doesn't have
+        assert_eq!(band_cue(parse(&[0x90, 60, 100]), &cues), None);
+        assert_eq!(band_cue(parse(&[0x92, 60, 0]), &cues), None);
+        assert_eq!(band_cue(parse(&[0x82, 60, 0]), &cues), None);
+        assert_eq!(band_cue(parse(&[0xB2, 60, 100]), &cues), None);
+        assert_eq!(band_cue(parse(&[0x92, 61, 100]), &cues), None);
+    }
+
+    #[test]
+    fn learn_keeps_a_note_or_program_and_nothing_else() {
+        assert_eq!(trigger(parse(&[0x90, 7, 9])), Some((1, 7, false)));
+        assert_eq!(trigger(parse(&[0xC1, 4])), Some((2, 4, true)));
+        assert_eq!(trigger(parse(&[0x90, 7, 0])), None);
+        assert_eq!(trigger(parse(&[0xF8])), None);
+        assert_eq!(trigger(parse(&[0xB0, 1, 1])), None);
     }
 
     fn names() -> Vec<String> {
