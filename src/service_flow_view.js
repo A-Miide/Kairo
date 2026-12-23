@@ -456,26 +456,7 @@ function flowRow(item, slide, i, total) {
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     if (refsBox) sections.push([{ label: (item.blocks[i].gen.refs || []).length ? 'Edit scriptures' : 'Add scriptures', onClick: () => refsBox.edit() }]);
-    // Duplicate/Copy/Paste are omitted (not just disabled) when they don't apply: this slide
-    // can't be duplicated, or nothing's been copied yet, or this item type can't take a paste.
-    const editGroup = [];
-    if (canDuplicateSlide(item, slide)) {
-      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
-    }
-    const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
-    if (anySlidesDuplicable(item, selection)) {
-      editGroup.push({
-        label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy',
-        onClick: () => copySlides(item, selection),
-      });
-    }
-    if (slideClipboard && item.type === 'slides') {
-      editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
-    }
-    if (editGroup.length) sections.push(editGroup);
-    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
-    sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete,
-      onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
+    sections.push(...slideEditSections(item, slide, i, { canDelete }));
     openContextMenu(x, y, sections);
   };
   if (canSplit || slide.image || designed) {
@@ -541,36 +522,9 @@ function flowRow(item, slide, i, total) {
   // editable text area, so a drag started from anywhere else would fight
   // with text selection. Only 'slides' items support this (see canReorder).
   if (canReorder) {
-    row.draggable = false;
-    row.addEventListener('mouseup', () => { row.draggable = false; });
-    row.addEventListener('dragstart', (e) => {
-      if (!grip.contains(e.target)) { e.preventDefault(); return; }
-      dragFlowIndex = i;
-      row.classList.add('svc-item-dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', String(i)); } catch {}
-    });
-    row.addEventListener('dragend', () => {
-      dragFlowIndex = null;
-      document.querySelectorAll('.svc-flow-row').forEach(r => {
-        r.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-        r.draggable = false;
-      });
-    });
-    row.addEventListener('dragover', (e) => {
-      if (dragFlowIndex == null || dragFlowIndex === i) return;
-      e.preventDefault();
-      const r = row.getBoundingClientRect();
-      const after = (e.clientY - r.top) > r.height / 2;
-      row.classList.toggle('svc-drop-after', after);
-      row.classList.toggle('svc-drop-before', !after);
-    });
-    row.addEventListener('dragleave', () => row.classList.remove('svc-drop-before', 'svc-drop-after'));
-    row.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const after = row.classList.contains('svc-drop-after');
-      row.classList.remove('svc-drop-before', 'svc-drop-after');
-      reorderFlowSlide(item, dragFlowIndex, i, after);
+    wireReorder(row, '.svc-flow-row', {
+      startsOn: (el) => grip.contains(el), id: i, getDragged: () => dragFlowIndex, setDragged: (v) => { dragFlowIndex = v; },
+      onDrop: (from, after) => reorderFlowSlide(item, from, i, after),
     });
   }
 

@@ -219,6 +219,51 @@ function openPlaylistSwitcherPopover(anchor) {
 // ── Sidebar list (drag to reorder; click expands in the stack) ──────────
 let dragItemId = null;
 
+// Reorder by dragging, for one `row` of a list whose rows match `rows`. The caller switches `draggable` on for a press where a
+// drag may start; it goes off again here. `id` is this row's own, `getDragged`/`setDragged` hold the id of the one being dragged.
+function wireReorder(row, rows, { startsOn, id, getDragged, setDragged, onDrop }) {
+  const unmark = (r) => r.classList.remove('svc-drop-before', 'svc-drop-after');
+  row.draggable = false;
+  row.addEventListener('mouseup', () => { row.draggable = false; });
+  row.addEventListener('dragstart', (e) => {
+    if (!startsOn(e.target)) { e.preventDefault(); return; }
+    setDragged(id);
+    row.classList.add('svc-item-dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', String(id)); } catch {}
+  });
+  row.addEventListener('dragend', () => {
+    setDragged(null);
+    document.querySelectorAll(rows).forEach(r => {
+      unmark(r);
+      r.classList.remove('svc-item-dragging');
+      r.draggable = false;
+    });
+  });
+  row.addEventListener('dragover', (e) => {
+    if (getDragged() == null || getDragged() === id) return;
+    e.preventDefault();
+    const box = row.getBoundingClientRect();
+    const after = (e.clientY - box.top) > box.height / 2;
+    row.classList.toggle('svc-drop-after', after);
+    row.classList.toggle('svc-drop-before', !after);
+  });
+  row.addEventListener('dragleave', () => unmark(row));
+  row.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const after = row.classList.contains('svc-drop-after');
+    unmark(row);
+    onDrop(getDragged(), after);
+  });
+}
+// The same for a playlist item, in the sidebar and in the stack: both move the item, and a playlist's name takes it too.
+function wireItemReorder(row, rows, item) {
+  wireReorder(row, rows, {
+    startsOn: (el) => !el.closest('input,button,textarea'), id: item.id, getDragged: () => dragItemId, setDragged: (v) => { dragItemId = v; },
+    onDrop: (from, after) => moveItem(from, item.id, after),
+  });
+}
+
 function renderSidebar() {
   const host = document.getElementById('svc-items-list');
   const section = document.querySelector('.ls-playlist-section');
@@ -289,14 +334,11 @@ function renderSidebar() {
     // session. Now it's only switched on for the duration of a press on
     // the number badge (the de facto handle below), same fix as the stack
     // card's grip.
-    row.draggable = false;
-
     const n = document.createElement('span');
     n.className = 'svc-item-num';
     n.textContent = idx + 1;
     n.title = 'Drag to reorder';
     n.addEventListener('mousedown', () => { row.draggable = true; });
-    row.addEventListener('mouseup', () => { row.draggable = false; });
 
     const body = document.createElement('div');
     body.className = 'svc-item-body';
@@ -383,36 +425,7 @@ function renderSidebar() {
       openItemContextMenu(e.clientX, e.clientY, item, title, row);
     });
 
-    row.addEventListener('dragstart', (e) => {
-      if (e.target.closest('input,button,textarea')) { e.preventDefault(); return; }
-      dragItemId = item.id;
-      row.classList.add('svc-item-dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', item.id); } catch {}
-    });
-    row.addEventListener('dragend', () => {
-      dragItemId = null;
-      document.querySelectorAll('.svc-item').forEach(r => {
-        r.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-        r.draggable = false;
-      });
-    });
-    row.addEventListener('dragover', (e) => {
-      if (!dragItemId || dragItemId === item.id) return;
-      e.preventDefault();
-      const r = row.getBoundingClientRect();
-      const after = (e.clientY - r.top) > r.height / 2;
-      row.classList.toggle('svc-drop-after', after);
-      row.classList.toggle('svc-drop-before', !after);
-    });
-    row.addEventListener('dragleave', () =>
-      row.classList.remove('svc-drop-before', 'svc-drop-after'));
-    row.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const after = row.classList.contains('svc-drop-after');
-      row.classList.remove('svc-drop-before', 'svc-drop-after');
-      moveItem(dragItemId, item.id, after);
-    });
+    wireItemReorder(row, '.svc-item', item);
 
     host.appendChild(row);
   });

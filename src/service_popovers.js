@@ -321,6 +321,21 @@ function fitModeMenuItems(item) {
   }));
 }
 
+// What ends a slide's menu in both views: Duplicate, Copy and Paste (left out, not disabled, where they don't apply), Undo delete, Delete.
+function slideEditSections(item, slide, i, { canDelete = true } = {}) {
+  const sections = [], edit = [];
+  if (canDuplicateSlide(item, slide)) edit.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
+  const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
+  if (anySlidesDuplicable(item, selection)) {
+    edit.push({ label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy', onClick: () => copySlides(item, selection) });
+  }
+  if (slideClipboard && item.type === 'slides') edit.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
+  if (edit.length) sections.push(edit);
+  if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
+  sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete, onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
+  return sections;
+}
+
 // Direct pick, mirroring cycleSectionLabel's own normalize-and-compare
 // logic (so a manually-imported "Chorus:" label and a menu-picked
 // "Chorus" are recognized as the same value, not treated as distinct).

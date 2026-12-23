@@ -227,20 +227,18 @@ function sectionCard(item, idx, was) {
   const card = document.createElement('div');
   card.className = 'svc-card' + (isOpen ? ' open' : '') + (item.id === activeItemId ? ' active' : '');
   card.dataset.id = item.id;
-  // Confirmed by isolation test: native HTML5 drag-and-drop was the
-  // top-bar-disappearing bug's trigger (see the matching comment on the
-  // sidebar row above). draggable is only switched on for the duration of
-  // a press on the grip below, not permanently on the whole card.
-  card.draggable = false;
 
   const head = document.createElement('div');
   head.className = 'svc-card-head';
 
+  // Confirmed by isolation test: native HTML5 drag-and-drop was the
+  // top-bar-disappearing bug's trigger (see the matching comment on the
+  // sidebar's row). draggable is only switched on for the duration of
+  // a press on the grip, not permanently on the whole card.
   const grip = document.createElement('span');
   grip.className = 'svc-card-grip';
   grip.innerHTML = window.KairoUI.icon('grip', 11);
   grip.addEventListener('mousedown', () => { card.draggable = true; });
-  card.addEventListener('mouseup', () => { card.draggable = false; });
 
   const chevron = document.createElement('button');
   chevron.className = 'svc-card-chevron';
@@ -334,37 +332,8 @@ function sectionCard(item, idx, was) {
     else card.appendChild(Object.assign(document.createElement('div'), { className: 'svc-card-body' })).dataset.type = item.type;
   }
 
-  // Reorder by dragging the grip (draggable is only switched on for the
-  // duration of a press on it — see the grip's mousedown listener above).
-  card.addEventListener('dragstart', (e) => {
-    if (e.target.closest('input,button,textarea')) { e.preventDefault(); return; }
-    dragItemId = item.id;
-    card.classList.add('svc-item-dragging');
-    e.dataTransfer.effectAllowed = 'move';
-    try { e.dataTransfer.setData('text/plain', item.id); } catch {}
-  });
-  card.addEventListener('dragend', () => {
-    dragItemId = null;
-    document.querySelectorAll('.svc-card').forEach(c => {
-      c.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-      c.draggable = false;
-    });
-  });
-  card.addEventListener('dragover', (e) => {
-    if (!dragItemId || dragItemId === item.id) return;
-    e.preventDefault();
-    const r = card.getBoundingClientRect();
-    const after = (e.clientY - r.top) > r.height / 2;
-    card.classList.toggle('svc-drop-after', after);
-    card.classList.toggle('svc-drop-before', !after);
-  });
-  card.addEventListener('dragleave', () => card.classList.remove('svc-drop-before', 'svc-drop-after'));
-  card.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const after = card.classList.contains('svc-drop-after');
-    card.classList.remove('svc-drop-before', 'svc-drop-after');
-    moveItem(dragItemId, item.id, after);
-  });
+  // Reorder by dragging the grip.
+  wireItemReorder(card, '.svc-card', item);
 
   return card;
 }
@@ -722,23 +691,7 @@ function slideCard(item, s, i) {
     if (item.type === 'song' && s.blockIndex != null) {
       sections.push([{ label: 'Section', submenu: sectionMenuItems(item, s, i) }]);
     }
-    const editGroup = [];
-    if (canDuplicateSlide(item, s)) {
-      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
-    }
-    const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
-    if (anySlidesDuplicable(item, selection)) {
-      editGroup.push({
-        label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy',
-        onClick: () => copySlides(item, selection),
-      });
-    }
-    if (slideClipboard && item.type === 'slides') {
-      editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
-    }
-    if (editGroup.length) sections.push(editGroup);
-    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
-    sections.push([{ label: 'Delete this slide', danger: true, onClick: () => deleteFlowSlideOrSong(item, i, s) }]);
+    sections.push(...slideEditSections(item, s, i));
     openContextMenu(x, y, sections);
   };
   card.addEventListener('contextmenu', (e) => { e.preventDefault(); openCardMenu(e.clientX, e.clientY); });
