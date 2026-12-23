@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="logo.png">
-  <meta property="og:image" content="https://a-miide.github.io/Kairo/tour-monitor.jpg">
+  <meta property="og:image" content="https://a-miide.github.io/Kairo/tour-outputs.jpg">
   <title>KAIRO — AI Scripture Detection for Church Services</title>
   <meta name="description" content="KAIRO listens to the preacher, works out which scripture is cited or quoted, and puts it on your church screens within a second or two. Free to download.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -531,7 +531,6 @@
     .room-cues span { border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; color: #bbb; }
     .room-row.live .room-cues span { border-color: rgba(245,48,26,0.5); color: #eee; }
     .spot-shot img { width: 100%; display: block; border-radius: 16px; border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
-    .spot-shot .spot-inset { position: absolute; width: 46%; right: -18px; bottom: -36px; border-radius: 12px; }
     /* A wide shot (Director mode's whole screen): the text above it, the shot across the page. */
     .spot.wide { grid-template-columns: 1fr; gap: 32px; }
     .spot.wide .spot-text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 56px; align-items: end; }
@@ -544,7 +543,6 @@
     @media (max-width: 900px) {
       .spot, .spot.flip { grid-template-columns: 1fr; gap: 28px; }
       .spot.flip .spot-text { order: 0; }
-      .spot-shot .spot-inset { position: static; width: 70%; margin: -40px 0 0 auto; }
     }
   </style>
 </head>
@@ -678,7 +676,7 @@
       <div class="hear"><q>Turn with me to John chapter three, verse sixteen</q><div class="got"><b>John 3:16</b><span>The reference, as it&rsquo;s said</span></div></div>
       <div class="hear"><q>For God so loved the world, that he gave his only begotten Son&hellip;</q><div class="got"><b>John 3:16</b><span>Just reading it, no reference</span></div></div>
       <div class="hear"><q>Genesis twenty-one, verse one, and then we go to verse six</q><div class="got"><b>Genesis 21:1, 6</b><span>Verses called together</span></div></div>
-      <div class="hear"><q>God works everything together for good for those who love him</q><div class="got offer"><b>Romans 8:28</b><span>In their own words: offered, not sent</span></div></div>
+      <div class="hear"><q>God works everything together for good for those who love him</q><div class="got offer"><b>Romans 8:28</b><span>In their own words: sent when it&rsquo;s sure, offered when it isn&rsquo;t</span></div></div>
     </div>
   </section>
 
@@ -744,9 +742,35 @@
         </div>
       </div>
 
+      <div class="bc span2">
+        <h3>Names the song being sung</h3>
+        <p>KAIRO listens during worship too. When it knows the song, it offers the lyrics, from your own library or found online, ready to put up line by line.</p>
+        <div class="viz viz-detect">
+          <div class="vz-transcript">
+            <div class="vz-label">Hearing</div>
+            <p>&hellip;<mark>amazing grace, how sweet the sound</mark>, that saved a wretch like me&hellip;</p>
+          </div>
+          <div class="vz-queue">
+            <div class="vz-label">Song</div>
+            <div class="vz-card live"><b>Amazing Grace</b><span class="vz-live">VERSE 1</span><i>Amazing grace! how sweet the sound, that saved a wretch like me</i></div>
+            <div class="vz-card"><b>Next</b><i>&rsquo;Twas grace that taught my heart to fear&hellip;</i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bc">
+        <h3>An assistant, if you want one</h3>
+        <p>Let an AI assistant on your computer get the service ready, or help run it. You choose how far it goes, and it never starts or stops listening, streaming or recording.</p>
+        <div class="viz viz-offline">
+          <div class="vz-offline-row"><span class="vz-dot ok"></span>Prepare<span class="vz-right">Songs, slides, playlists</span></div>
+          <div class="vz-offline-row"><span class="vz-dot off"></span>Watch and suggest<span class="vz-right">Offers verses</span></div>
+          <div class="vz-offline-row"><span class="vz-dot off"></span>Run the service<span class="vz-right">Only if you allow it</span></div>
+        </div>
+      </div>
+
     </div>
 
-    <p class="bento-more">Also in KAIRO: slides, songs, timers and media &middot; Theme Studio &middot; lights &middot; linked PCs &middot; works with any app that reads NDI, Syphon or Spout</p>
+    <p class="bento-more">Also in KAIRO: slides, timers and media &middot; Theme Studio &middot; lights &middot; linked PCs &middot; works with any app that reads NDI, Syphon or Spout</p>
   </section>
 
   <!-- ── Spotlight: the order of service runs the room ── -->
@@ -773,8 +797,26 @@
     </div>
   </section>
 
+  <!-- ── Spotlight: moods and the built-in moving backgrounds ── -->
+  <section class="spot" id="moods">
+    <div class="spot-text">
+      <div class="section-label">Moods</div>
+      <h2>The room changes with the service</h2>
+      <p>Give each part of the service a mood: a background and colours for every audience screen, with the lights to match.</p>
+      <ul>
+        <li>26 moving backgrounds in 4K, made for LED walls</li>
+        <li>They take on the mood&rsquo;s colours, so one background suits many services</li>
+        <li>The stage monitor keeps its own plain look</li>
+        <li>Use your own pictures and videos too</li>
+      </ul>
+    </div>
+    <div class="spot-shot">
+      <img src="backgrounds.jpg" alt="Six of KAIRO's moving backgrounds, before a mood colours them" loading="lazy">
+    </div>
+  </section>
+
   <!-- ── Spotlight: outputs ── -->
-  <section class="spot" id="outputs">
+  <section class="spot flip" id="outputs">
     <div class="spot-text">
       <div class="section-label">Outputs</div>
       <h2>Every screen gets its own look</h2>
@@ -787,8 +829,7 @@
       </ul>
     </div>
     <div class="spot-shot">
-      <img src="tour-monitor.jpg" alt="KAIRO's monitor showing the same verse on four outputs, each in its own theme" loading="lazy">
-      <img class="spot-inset" src="tour-outputs.jpg" alt="Choosing a theme for an output in KAIRO" loading="lazy">
+      <img src="tour-outputs.jpg" alt="One verse on a projector, a stage monitor, a livestream and a lobby screen, each in its own theme" loading="lazy">
     </div>
   </section>
 
@@ -814,8 +855,8 @@
     <div class="req-panel">
       <div class="req-row"><h4>A computer</h4><p>A Mac with macOS 12 or later (offline listening on Apple Silicon needs macOS 14), Windows 10 or 11, or Ubuntu, Debian or Fedora. An ordinary office PC with 8 GB of memory is plenty.</p></div>
       <div class="req-row"><h4>The preacher&rsquo;s sound</h4><p>A feed from your sound desk or a USB audio interface. The computer&rsquo;s own microphone is fine for trying it.</p></div>
-      <div class="req-row"><h4>Internet</h4><p>Only to download KAIRO and its offline speech model. After that, services run without it.</p></div>
-      <div class="req-row"><h4>Optional</h4><p>A screen or projector per output, a Deepgram key for cloud listening, NDI Tools for NDI outputs, a DeckLink card, cameras for Director mode, lights on Art-Net or sACN or a USB DMX adapter, more PCs on the same network.</p></div>
+      <div class="req-row"><h4>Internet</h4><p>Only to download KAIRO and its offline speech model, or to look up a song you don&rsquo;t have. Services run without it.</p></div>
+      <div class="req-row"><h4>Optional</h4><p>A screen or projector per output, NDI Tools for NDI outputs, a DeckLink card, cameras for Director mode, lights on Art-Net or sACN or a USB DMX adapter, more PCs on the same network.</p></div>
     </div>
   </section>
 
