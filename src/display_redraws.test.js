@@ -60,3 +60,15 @@ test('the next slide of a deck in its own design changes only its words', () => 
   box.applyContentLook(T1());
   assert.equal(box.drawn, 3);
 });
+
+test('several reasons to draw the words again in one change draw them once', () => {
+  const timers = [];
+  const box = { drawn: 0, activeLook: {}, applyLook: () => { box.drawn++; }, eachLayer: f => f(), setTimeout: f => timers.push(f) };
+  vm.createContext(box);
+  vm.runInContext(page.match(/^ {4}let repaintDue = [\s\S]*?^ {4}const repaintWords = .*$/m)[0].replace('const repaintWords', 'var repaintWords'), box);
+  const run = () => timers.splice(0).forEach(f => f());
+  box.repaintWords(); box.repaintWords(); run();
+  assert.equal(box.drawn, 1);
+  box.repaintWords(); run();   // a later change is drawn too
+  assert.equal(box.drawn, 2);
+});

@@ -1721,7 +1721,8 @@
     var sharedPicture = false;   // the background every screen follows is up here
     // A picture or video is behind the words, this screen's own or the shared one: the theme's background is left out.
     function pictureUp() { return !!(canvasPart && canvasPart.media) || (sharedPicture && !(canvasPart && canvasPart.empty)); }
-    const repaintWords = () => setTimeout(() => eachLayer(() => applyLook(activeLook, false)), 0);
+    let repaintDue = 0;   // one change asks for this from several places: the words are drawn again once
+    const repaintWords = () => { if (!repaintDue) repaintDue = setTimeout(() => { repaintDue = 0; eachLayer(() => applyLook(activeLook, false)); }, 0); };
     // What the words, theme and overlays are laid out on: this screen, or the whole canvas when they go across it. Every
     // screen on a canvas lays out the same canvas, so the halves of a line meet; each moves it so its own part is in view.
     function drawArea() {
