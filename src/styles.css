@@ -7038,7 +7038,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .obr-s4.is-on .obr-s4-say p { animation: obr-in 0.5s var(--obr-ease) both; animation-delay: 0.2s; }
 .obr-s4.is-on .obr-kjv { animation: obr-out 0.45s ease-in both; animation-delay: 1.5s; }
 @keyframes obr-out { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-1cqw); } }
-.obr-s4.is-on .obr-niv { animation: obr-in 0.5s var(--obr-ease) both; animation-delay: 1.75s; }
+.obr-s4.is-on .obr-next { animation: obr-in 0.5s var(--obr-ease) both; animation-delay: 1.75s; }
 /* with one column only until Yoruba comes in, then the screen opens up */
 .obr-s4.is-on .obr-s4-screen { animation: obr-split 0.7s cubic-bezier(0.65, 0, 0.35, 1) both; animation-delay: 2.6s; }
 @keyframes obr-split { from { grid-template-columns: 1fr 0fr; } }
@@ -7050,6 +7050,24 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .obr-s4.is-on .obr-langs > div { animation: obr-pass 1.35s var(--obr-ease) both; animation-delay: calc(3s + var(--k, 0) * 1.25s); }
 .obr-s4.is-on .obr-langs > div:last-child { animation: obr-in 0.5s var(--obr-ease) both; animation-delay: calc(3s + 2 * 1.25s); }
 .obr-langs > div:nth-child(2) { --k: 1; }
+
+/* Slides that follow the preacher: what is said, the deck, the screen; on to 1, over 2 to 3, back to 1. */
+.obr-s8-said { display: grid; }
+.obr-s8-said p { grid-area: 1 / 1; opacity: 0; }
+.obr-s8-said p:last-child { opacity: 1; }
+.obr-s8-deck { position: absolute; left: 4cqw; top: 18cqw; bottom: 5cqw; width: 26cqw; display: flex; flex-direction: column; gap: 1.6cqw; }
+.obr-s8-deck span { flex: 1; display: flex; align-items: center; gap: 1.6cqw; padding: 0 1.8cqw; border-radius: 1.2cqw; background: rgba(255, 255, 255, 0.05); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09); font-size: 1.6cqw; color: var(--text-2); }
+.obr-s8-deck b { font-size: 2.2cqw; color: #fff; }
+.obr-s8-deck span:first-child { box-shadow: 0 0 0 0.35cqw var(--brand); }
+.obr-s8-screen { left: 34cqw; right: 4cqw; top: 18cqw; bottom: 5cqw; }
+.obr-s8-screen .obr-v p { font-size: 5cqw; }
+.obr-s8.is-on .obr-s8-said p, .obr-s8.is-on .obr-s8-screen .obr-v { animation: obr-pass 2.1s var(--obr-ease) both; animation-delay: 0.3s; }
+.obr-s8.is-on .obr-s8-said p:nth-child(2), .obr-s8.is-on .obr-s8-screen .obr-v:nth-child(2) { animation-delay: 2.4s; }
+.obr-s8.is-on .obr-s8-said p:last-child, .obr-s8.is-on .obr-s8-screen .obr-v:last-child { animation: obr-in 0.5s var(--obr-ease) both; animation-delay: 4.5s; }
+.obr-s8.is-on .obr-s8-deck span:first-child { animation: obr-live-back 4.7s linear both; }
+.obr-s8.is-on .obr-s8-deck span:last-child { animation: obr-live-once 4.7s linear both; }
+@keyframes obr-live-back { 0%, 6%, 52%, 96% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09); } 8%, 50%, 100% { box-shadow: 0 0 0 0.35cqw var(--brand); } }
+@keyframes obr-live-once { 0%, 50%, 98%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09); } 52%, 96% { box-shadow: 0 0 0 0.35cqw var(--brand); } }
 
 /* 4 · bring your library: files land as slides */
 .obr-files { position: absolute; left: 4cqw; top: 6cqw; bottom: 6cqw; width: 30cqw; display: flex; flex-direction: column; justify-content: space-between; }
@@ -7135,11 +7153,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ob-action:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .ob-visual { position: relative; min-width: 0; }
 .ob-pic { display: block; width: 100%; border: 1px solid var(--border-md); border-radius: 14px; background: #0c0c0e; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5); }
-/* Two pictures, one over the other's corner. */
-.ob-stack { min-height: 440px; }
-.ob-stack .ob-pic { position: absolute; }
-.ob-stack .ob-pic-a { left: 0; top: 0; width: 76%; }
-.ob-stack .ob-pic-b { right: 0; bottom: 0; width: 56%; }
 /* Listening: a line heard from the sermon, and the verse it named on the output, one under the other. */
 .ob-listen { display: flex; flex-direction: column; gap: 14px; width: min(100%, 520px); margin: 0 auto; }
 .ob-heard { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border: 1px solid var(--border-md); border-radius: 14px; background: rgba(255, 255, 255, 0.04); }
@@ -7154,7 +7167,6 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 
 @media (max-width: 760px) {
   .ob-welcome, .ob-feature { grid-template-columns: 1fr; gap: 26px; }
-  .ob-stack { min-height: 300px; }
   .ob-seg { width: auto; font-size: 0; }
 
 }
