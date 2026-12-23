@@ -2267,6 +2267,12 @@ input.svc-item-title {
 .svc-flow-under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px 0; color: var(--text-3); font-size: var(--fs-xs); }
 .svc-flow-under:empty { display: none; }
 .svc-flow-label { font-weight: 600; white-space: nowrap; }
+.svc-flow-next { display: flex; flex-wrap: wrap; gap: 4px var(--space-2); margin-left: auto; }
+.svc-flow-next-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; }
+.svc-flow-next-btn:hover, .svc-flow-next-btn:focus-visible { background: var(--bg-hover); color: var(--text); }
+.svc-flow-next-btn.is-rest { background: var(--brand-dim); color: var(--brand); }
+.svc-flow-next-btn.is-rest:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--brand) 24%, transparent); }
+.svc-flow-next-btn[hidden] { display: none; }
 .svc-flow-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 10px 0; }
 .svc-flow-field { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 220px; color: var(--text-3); font-size: var(--fs-xs); }
 .svc-flow-field span { font-weight: 600; white-space: nowrap; }

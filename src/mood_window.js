@@ -29,7 +29,20 @@
     select(want || {});
     if (want && want.make) makeMood();
   }
-  function makeMood() { const id = w.ctx.newMood(); if (id) pickRow({ mood: id }); }
+  // New mood: its own small window first (mood_new.js), then this one on what was made.
+  function makeMood() {
+    window.KairoMoodNew.open({
+      ctx: w.ctx, name: ML().newName(w.ctx.columns()), targets: targets(), screenBox,
+      save: (made, on) => {
+        const id = w && w.ctx.newMood();
+        if (!id) return;
+        const { id: _id, ...set } = made;
+        w.ctx.edit(id, set);
+        pickRow({ mood: id });
+        if (on) turn(id, true);
+      },
+    });
+  }
   function close() {
     if (!w) return;
     const { ctx, root, onKey } = w;
@@ -214,7 +227,7 @@
     box.dataset.scroll = 'controls';
     const { seg, mood } = current();
     const c = shown();
-    if (!c) { box.appendChild(el('p', 'setting-hint', 'Pick a part of the service.')); return box; }
+    if (!c) return box;
     const uses = seg ? usesRows(seg, mood) : [nameRow(mood)];
     if (uses.length) box.appendChild(section(seg ? 'Mood' : 'Name', ...uses));
     box.append(screensSection(c), coloursSection(c), lightsSection(c), ...w.ctx.soundSections(c, edit).slice(0, mood ? undefined : 1));   // a MIDI note is learned for a mood that exists
@@ -392,7 +405,12 @@
     head.appendChild(el('h3', 'mw-part', seg ? seg.name : c ? c.name : 'The room'));
     if (mood && w.ctx.running(mood.id)) head.appendChild(el('span', 'mw-now', 'On now'));
     col.appendChild(head);
-    if (!c) { col.appendChild(el('p', 'setting-hint', 'Pick a part to see the room.')); return col; }
+    if (!c) {
+      const first = !parts().length;
+      col.appendChild(el('p', 'setting-hint', first ? 'A mood sets the background and colours on your screens, and the lights if you have them. Make one and turn it on whenever you like.' : 'Pick a part to see the room.'));
+      if (first) { const go = w.ctx.button('Make your first mood', 'modal-btn primary', makeMood); go.style.alignSelf = 'flex-start'; col.appendChild(go); }
+      return col;
+    }
     if (!mood) col.appendChild(el('p', 'mw-note', 'Nothing set yet: the screens and lights stay as they are when this part starts, showing what Room sets. Choose on the right to change that.'));
     const room = el('div', 'mw-room');
     const list = targets();
@@ -422,12 +440,13 @@
     const bg = c.cells && c.cells.background;
     return bg && (bg.kind === 'file' || bg.kind === 'picture') ? { kind: bg.kind, src: bg.path, name: bg.name, tint: bg.tint } : w.ctx.chosenFor(sc.id);   // the mood gives none: the one the screen has in Room
   }
-  function screenBox(c, sc) {
+  // `pick`: { on, title, toggle } where the screen can be ticked, null where it can't.
+  const tickOf = (sc) => { const on = (w.scope || []).includes(sc.id); return targets().length > 1 ? { on, toggle: () => togglePick(sc.id), title: on ? `Untick ${sc.name}` : `Tick ${sc.name} to set it differently, with any others ticked` } : null; };
+  function screenBox(c, sc, pick = tickOf(sc)) {
     const { el } = w.ctx;
     const size = sc.one ? { w: sc.one.width, h: sc.one.height } : w.ctx.sizeOf(sc);
-    const on = (w.scope || []).includes(sc.id), many = targets().length > 1;
-    const box = many ? w.ctx.button('', 'mw-scr mw-pickable' + (on ? ' sel' : ''), () => togglePick(sc.id), on ? `Untick ${sc.name}` : `Tick ${sc.name} to set it differently, with any others ticked`) : el('div', 'mw-scr');
-    if (many) { box.setAttribute('aria-pressed', String(on)); box.appendChild(el('span', 'mw-tick', on ? '\u2713' : '')); }
+    const box = pick ? w.ctx.button('', 'mw-scr mw-pickable' + (pick.on ? ' sel' : ''), pick.toggle, pick.title) : el('div', 'mw-scr');
+    if (pick) { box.setAttribute('aria-pressed', String(pick.on)); box.appendChild(el('span', 'mw-tick', pick.on ? '\u2713' : '')); }
     box.style.setProperty('--w', String(size.w / size.h));
     const media = backgroundOf(c, sc), said = (S().moodRow(c, sc.id, across()) || {}).layers;
     const up = Object.assign({}, (sc.shows || {}).layers, said);
@@ -436,7 +455,7 @@
     if (media === undefined) { box.classList.add('mw-kept'); box.appendChild(el('span', 'mw-kept-text', 'Stays as it is')); return box; }
     const tint = media ? MC().tintOf(media, c.colors) : null;
     const over = MC().overOf(media, c.colors, draw);
-    const look = w.ctx.themeOf(sc, over);
+    const look = w.ctx.themeOf(sc, over, !!media);
     const isBg = (l) => l.type === 'background';
     const layer = (keep) => {
       const host = el('div', 'mw-look');

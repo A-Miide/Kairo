@@ -189,3 +189,8 @@ test('a mood with nothing to show yet has nothing on the screens to protect', ()
   const all = M.setEveryMedia(c, { kind: 'file', src: '/a.mp4' });
   assert.equal(M.putsUp(Object.assign({}, c, { every: all.every, cells: all.cells })), true);
 });
+
+test('a new mood starts with the first number no mood has', () => {
+  assert.equal(M.newName([]), 'Mood 1');
+  assert.equal(M.newName([{ name: 'Mood 1' }, { name: 'Prayer' }, { name: 'Mood 3' }]), 'Mood 2');
+});

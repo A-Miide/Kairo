@@ -1207,9 +1207,12 @@
     return Object.assign(S().sharedStyle(mine, ids), { overlays: first ? mine[first].overlays : null });
   }
   // The theme a screen draws its words with (set in Room), with the screen's own text style laid on.
-  // `over`: what the background behind asks of the words (mood_colors.js overOf).
-  const themeOf = (sc, over) => S().styleLook(plainTheme(sc, over), ownStyle(sc).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
-  const plainTheme = (sc, over) => S().wordsOver(setTheme(sc), over, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  // `over`: what the background behind asks of the words (mood_colors.js overOf). `back`: the screen has a background of its own.
+  const themeOf = (sc, over, back) => S().styleLook(plainTheme(sc, over, back), ownStyle(sc).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  const plainTheme = (sc, over, back) => {
+    const W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080, look = setTheme(sc);
+    return S().wordsOver(back ? S().wordsCentred(look, W, H) : look, over, W, H);
+  };
   function setTheme(sc) {
     const all = typeof looks !== 'undefined' ? looks : [];
     const a = across()[sc.id];

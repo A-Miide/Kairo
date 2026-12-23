@@ -295,7 +295,8 @@
   function lookHere(sc, now = liveNow()) {
     if (!now || (!now.image && !now.look)) return themeHere(sc);
     if (now.image) return { layers: [{ id: 'live-image', type: 'image', visible: true, src: now.image.src, fit: now.image.fit || 'contain', opacity: 100, pos: { x: 0, y: 0, w: DW(), h: DH() } }] };
-    const look = backgroundOf(mood(), sc) && !isVerse(now) ? S().withoutBuried(now.look, now.style, DW(), DH()).look : now.look;
+    const back = backgroundOf(mood(), sc), bare = back && !isVerse(now) ? S().withoutBuried(now.look, now.style, DW(), DH()).look : now.look;
+    const look = back ? S().wordsCentred(bare, DW(), DH()) : bare;
     return S().wordsOver(look, overHere(sc), DW(), DH());
   }
   const DW = () => window.KAIRO_DESIGN_W || 1920, DH = () => window.KAIRO_DESIGN_H || 1080;
@@ -504,7 +505,7 @@
     return cv ? canvasPicture(c, cv, ed.ctx.room().filter(x => x.canvas && x.canvas.id === cv.id)).playing : backgroundOf(c, sc);
   }
   const overHere = (sc) => window.KairoMoodColors.overOf(pictureHere(sc), mood().colors, () => { if (ed && !ed.shaping) ed.root.querySelectorAll('.me-words').forEach(h => h._fresh()); });
-  const themeHere = (sc) => ed.ctx.themeOf(sc, overHere(sc));
+  const themeHere = (sc) => ed.ctx.themeOf(sc, overHere(sc), !!backgroundOf(mood(), sc));
   const showsWords = (row) => !(row.layers && row.layers.bible === false && row.layers.slide === false);
   // Part of the screen's theme (with the mood's words style laid on), painted by the app's own theme renderer once
   // the box has its size (fitRoom), with a sample verse or song line.

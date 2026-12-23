@@ -96,6 +96,8 @@
     ['set up screens', 'room led wall projector tv canvas join add screen', [['screens', '.ls-overlay .ls-col', 'Every screen in the room is listed here. Add one from here.']]],
     ['control the lights', 'lighting look scene dmx blackout', [['lights', '.ls-overlay .ls-col', 'Looks are here. Pick one and press GO.']]],
     ['undo a change to the lights', 'redo mistake back revert look', [['lights', '.ls-overlay .ls-col', 'Press ⌘Z (Ctrl+Z on Windows) to undo, ⇧⌘Z (Ctrl+Y) to redo.']]],
+    ['make a mood', 'new mood background colours look room atmosphere displays screens', [['screens', ['.ss-tabs button', /^Moods$/], 'Open Moods, then press New mood.']]],
+    ['find help and guides', 'learn app tour tutor walkthrough question mark show me around', [['main', '#help-btn', 'Press the question mark at the top.']]],
     ['undo a change to the screens', 'redo mistake back revert mood canvas', [['screens', '.ls-overlay .ss-tabs', 'Press ⌘Z (Ctrl+Z on Windows) to undo, ⇧⌘Z (Ctrl+Y) to redo.']]],
     ['add lights', 'fixtures usb dmx art-net network find', [['lights', ['.ls-overlay button', /^Add lights/], 'Find lights on the network or a USB adapter, or add them by hand.']]],
     // Outputs and settings

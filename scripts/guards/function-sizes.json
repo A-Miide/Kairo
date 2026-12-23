@@ -24,7 +24,7 @@
  "src/sermon_slides_ui.js:styleButton": 166,
  "src/service_add_confirm.js:confirmAddConfirm": 174,
  "src/service_add_confirm.js:openAddConfirm": 165,
- "src/service_flow_view.js:flowRow": 179,
+ "src/service_flow_view.js:flowRow": 176,
  "src/service_init.js:initService": 469,
  "src/service_look_paint.js:paintLookLayers": 325,
  "src/service_look_paint.js:paintOne": 262,

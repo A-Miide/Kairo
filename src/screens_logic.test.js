@@ -1068,3 +1068,13 @@ test('a slide in a lower third: a song, a plain slide, several long boxes and a 
   const flyer = S.slideInFrame(lowerThird, { layers: [{ id: 'p', type: 'image', visible: true, src: '/a.png', pos: { x: 0, y: 0, w: 1920, h: 1080 } }] }, {}, { verse: '' }, null, 1920, 1080);
   assert.equal(flyer.verse + flyer.reference, '');
 });
+
+test('words set beside a theme\'s picture go to the middle once the screen has a background of its own', () => {
+  const text = (binding, x, w, more) => ({ id: binding, type: 'text', visible: true, binding, align: 'left', pos: { x, y: 190, w, h: 610 }, ...more });
+  const photo = { id: 'p', type: 'background', src: '/a.webp', pos: { x: 1320, y: 0, w: 600, h: 1080 } };
+  const at = (layers) => S.wordsCentred({ layers }, 1920, 1080).layers.filter(l => l.type === 'text').map(l => [l.pos.x, l.align]);
+  assert.deepEqual(at([photo, text('verse', 150, 1020), text('reference', 150, 1020)]), [[450, 'center'], [450, 'center']]);
+  assert.deepEqual(at([{ id: 'b', type: 'background' }, text('verse', 120, 1000)]), [[120, 'left']], 'no picture to clear: left on purpose');
+  assert.deepEqual(at([photo, text('verse', 120, 1500)]), [[120, 'left']], 'already across the slide');
+  assert.deepEqual(at([photo, text('verse', 150, 1020), text('custom', 1300, 400)]), [[150, 'left'], [1300, 'left']], 'something beside them');
+});

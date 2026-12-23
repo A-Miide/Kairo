@@ -212,7 +212,7 @@
     el.setAttribute('aria-label', 'App tutor');
     if (session.mode === 'offer') {
       el.replaceChildren(head('App tutor'), make('div', 'kt-title', 'Take a look around?'),
-        make('p', 'kt-text', 'A few minutes on what each part of Kairo is for. You can also start it any time from Settings → Help.'),
+        make('p', 'kt-text', 'A few minutes on what each part of Kairo is for. You can also start it any time from the question mark at the top.'),
         foot(null, button('modal-btn secondary', 'Not now', 'end'), button('modal-btn primary', 'Show me around', 'begin')));
     } else if (session.mode === 'list') {
       const list = make('div', 'kt-areas');
@@ -345,4 +345,13 @@
   };
   root.KairoTutor = api;
   document.getElementById('app-tutor-btn')?.addEventListener('click', api.start);
+  // Help in the top bar: the ways to learn the app, one press away from every screen.
+  document.getElementById('help-btn')?.addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), walk = (label, id) => ({ label, onClick: () => window.KairoTours.start(id) });
+    window.KairoService.openContextMenu(r.right, r.bottom + 6, [
+      [{ label: 'Show me around', onClick: api.start }],
+      [walk('Get started', 'start'), walk('Your first service', 'service'), walk('Plan the service', 'order'), walk('Screens and moods', 'screens')],
+      [{ label: 'How do I…', onClick: () => { showSettingsPane('help'); document.getElementById('help-search')?.focus(); } }],
+    ]);
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -30,6 +30,14 @@
     return (columns || []).filter(c => !used.has(c.id));
   }
 
+  // The name a new mood starts with: the first number no mood has.
+  function newName(columns) {
+    const taken = new Set((columns || []).map(c => c.name));
+    let n = 1;
+    while (taken.has(`Mood ${n}`)) n++;
+    return `Mood ${n}`;
+  }
+
   // The names of the other parts that call the same mood as `seg`.
   function sharedWith(segments, seg) {
     if (!seg || !seg.column) return [];
@@ -235,7 +243,7 @@
     return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
   }
 
-  const api = { forTicked, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  const api = { newName, forTicked, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

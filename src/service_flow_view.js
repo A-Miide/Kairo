@@ -482,15 +482,6 @@ function flowActions(item, slide, i, content, canSplit, openSlideMenu) {
   more.innerHTML = window.KairoUI.icon('more', 14);
   let caretAtPress = null;
   more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? wordsBeforeCaret(content) : null; });
-  if (item.type === 'slides' || item.type === 'song') {
-    const below = document.createElement('button');
-    below.className = 'svc-flow-more';
-    below.title = 'Add a slide after this one';
-    below.setAttribute('aria-label', below.title);
-    below.innerHTML = window.KairoUI.icon('plus', 14);
-    below.addEventListener('click', (e) => { e.stopPropagation(); reshape(item, i, () => addSlideAfter(item, i, slide)); });
-    actions.appendChild(below);
-  }
   more.addEventListener('click', (e) => {
     e.stopPropagation();
     const r = more.getBoundingClientRect();
@@ -498,6 +489,39 @@ function flowActions(item, slide, i, content, canSplit, openSlideMenu) {
   });
   actions.appendChild(more);
   return actions;
+}
+
+// The words as the slides they need, each full at the size that was set: one when they fit, or when their box can't be measured.
+function wordsAsSlides(item, i, slide, words) {
+  const style = (item.slideStyles || {})[i] || {}, own = (slideLook(item, slide, i)?.layers || []).find(l => l.type === 'text' && l.binding === 'verse' && l.visible !== false);
+  const layer = own && { ...own, ...style[own.id], font: { ...own.font, ...style[own.id]?.font } };
+  if (!layer?.pos?.h || !layer.font.size || layer.scroll?.enabled) return [words];
+  return window.KairoSlideFit.splitToFit(words, (t) => window.KairoSlideFit.heightOf(t, layer.font, layer.font.size, layer.pos.w, wordWidth).h <= layer.pos.h * 1.02, item.type === 'song');
+}
+// Under a slide's words, said in words: a new slide after it, and with too many words for it, where the rest goes.
+function flowNext(item, slide, i, text, canSplit) {
+  const box = KairoUI.el('span', 'svc-flow-next');
+  const button = (name, title, act) => {
+    const b = Object.assign(KairoUI.el('button', 'svc-flow-next-btn'), { type: 'button', title });
+    b.append(KairoUI.el('span', '', name));
+    b.addEventListener('click', (e) => { e.stopPropagation(); reshape(item, i, act); });
+    box.appendChild(b);
+    return b;
+  };
+  const words = () => fieldWords(text).trim();
+  if (canSplit) {
+    const rest = button('Move the rest to a new slide', 'Keeps what fits here. The other words go on slides of their own, in the same design', () => {
+      const pieces = wordsAsSlides(item, i, slide, words());
+      if (pieces.length < 2) return null;
+      if (fieldWords(text) !== text.dataset.startWords) saveFlowWords(item, i, slide, fieldWords(text));
+      return cutSlide(item, i, slidesFor(item)[i], pieces) ? [i + 1, 0] : null;
+    });
+    rest.classList.add('is-rest');
+    box.check = () => { rest.hidden = wordsAsSlides(item, i, slide, words()).length < 2; };
+    box.check();
+  }
+  button('New slide below', 'Adds an empty slide after this one', () => addSlideAfter(item, i, slide, text)).insertAdjacentHTML('afterbegin', window.KairoUI.icon('plus', 12));
+  return box;
 }
 
 function flowRow(item, slide, i, total, drawn) {
@@ -576,6 +600,7 @@ function flowRow(item, slide, i, total, drawn) {
     // The picture follows the typing, a moment behind so a fast typist is never held up.
     let painting = 0;
     const paintWords = () => {
+      row.querySelector('.svc-flow-next')?.check?.();
       const preview = picture.firstChild;
       if (!preview.isConnected) return;
       preview.__pendingPaint = { item, s: slideWithWords(item, i, slide, fieldWords(text)), i };
@@ -650,17 +675,13 @@ function flowRow(item, slide, i, total, drawn) {
   main.appendChild(content);
   const under = document.createElement('div');
   under.className = 'svc-flow-under';
-  if (meta.label) {
-    const label = document.createElement('span');
-    label.className = 'svc-flow-label';
-    label.textContent = meta.label;
-    under.appendChild(label);
-  }
+  if (meta.label) under.appendChild(KairoUI.el('span', 'svc-flow-label', meta.label));
   // Scriptures go on a title, an introduction or a point; a section or closing line carries none.
   if (designed && !['section', 'closing'].includes(block.gen.kind)) {
     refsBox = flowRefs(item, i, slide, block);
     under.appendChild(refsBox);
   }
+  if (item.type === 'slides' || item.type === 'song') under.appendChild(flowNext(item, slide, i, slide.image ? null : content, canSplit));
   main.appendChild(under);
   const extra = flowExtraFields(item, i, block);
   if (extra) main.appendChild(extra);

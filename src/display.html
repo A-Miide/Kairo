@@ -905,6 +905,7 @@
             look = seen.look;
             if (!seen.words) verseText = verseRef = translatedText = '';
         }
+        if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
         // The screen's own text style; the theme itself is not changed.
         if (wordsOver && !dictated && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
         // On a background of its own, a slide's pictures all stay off: its words go on that background.
