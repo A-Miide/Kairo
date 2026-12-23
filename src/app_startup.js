@@ -52,7 +52,7 @@
     for (const b of [btn, installBtn(), document.getElementById('upd-modal-install')]) {
       if (b) { b.textContent = 'Downloading…'; b.disabled = true; }
     }
-    status(`Downloading Kairo ${pending?.version || ''}… Kairo restarts when it's in.`);
+    status(`Downloading Kairo ${pending?.version || ''}… Then it closes and opens again by itself.`);
     try {
       await tauri.core.invoke('install_update');
     } catch (e) {

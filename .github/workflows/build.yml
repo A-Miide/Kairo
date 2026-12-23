@@ -401,7 +401,7 @@ jobs:
 
             ### Install
             - **macOS**: download the `.dmg`, drag KAIRO to Applications, and open it.
-            - **Windows**: run the `.msi`. If SmartScreen warns about an unrecognized publisher: **More info** → **Run anyway**.
+            - **Windows**: run the `-setup.exe`. It needs no administrator, and later updates install by themselves. If SmartScreen warns about an unrecognized publisher: **More info** → **Run anyway**.
             - **Linux**: `.deb` (Ubuntu 24.04+, Debian 13+) or `.rpm` (Fedora 39+).
           releaseDraft: true
           prerelease: false

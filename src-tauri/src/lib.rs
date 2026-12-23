@@ -17,6 +17,8 @@ mod syphon;
 #[cfg(target_os = "windows")]
 mod spout;
 mod fonts;
+#[cfg(any(windows, test))]
+mod windows_pin;
 
 use std::process::Child;
 use std::sync::{Arc, Mutex};
@@ -278,6 +280,26 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .build()
 }
 
+/// The updater. On Windows it always takes the setup `.exe`, however Kairo was first installed: that one needs no permission, so it can
+/// close Kairo, replace it and open it again by itself. The `.msi` asks each time. What Kairo has running is stopped first,
+/// or its files couldn't be replaced: the updater ends the app without the usual goodbye.
+fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
+    #[cfg(windows)]
+    {
+        let ending = app.clone();
+        app.updater_builder()
+            .target(format!("windows-{}-nsis", std::env::consts::ARCH))
+            .on_before_exit(move || {
+                kairo_server::shutdown();
+                ending.state::<stream::Engines>().kill_now();
+                ending.cleanup_before_exit();
+            })
+            .build()
+    }
+    #[cfg(not(windows))]
+    app.updater()
+}
+
 // Shared by both the startup background check and the on-demand "Check for
 // Updates…" menu item. `announce_up_to_date` distinguishes them: the silent
 // startup check should stay silent unless there's actually something to
@@ -285,8 +307,13 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
 // either way (a "Check for Updates" button that says nothing when there's
 // nothing new reads as broken, not reassuring).
 fn check_for_updates(app: AppHandle, announce_up_to_date: bool) {
+    // At the start, which may be the first one after an update.
+    #[cfg(windows)]
+    if !announce_up_to_date {
+        windows_pin::check(&app.package_info().name);
+    }
     tauri::async_runtime::spawn(async move {
-        match app.updater() {
+        match updater(&app) {
             Ok(updater) => match updater.check().await {
                 Ok(Some(update)) => {
                     println!("[KAIRO] Update available: {}", update.version);
@@ -684,8 +711,7 @@ fn check_updates(app: AppHandle) {
 /// Re-fetches the update (already confirmed available) and installs it.
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
-    let update = app
-        .updater()
+    let update = updater(&app)
         .map_err(|e| e.to_string())?
         .check()
         .await
