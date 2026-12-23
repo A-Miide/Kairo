@@ -230,10 +230,22 @@ function syncFollowerToPlaylists() {
 // call and a numbered marker are for the song open here, else the song on screen; a band cue only for the song on screen. The
 // Bible tab's master Auto-Deploy rules it, as it rules everything Kairo puts up by itself. What it did
 // goes to Settings → Audio → Guide track, or Settings → MIDI.
+// The song a band's own Clear took down, and the slide it was on: its next cue brings it back. The clear arrives here by way
+// of the server (clearLive), so the cue only says one is coming. Clearing anything else forgets the song.
+let bandCleared = null;   // { id, index }
+let bandClearAt = 0;
+const BAND_CLEAR_MS = 3000;
+function onBandClear() { bandClearAt = Date.now(); }
+function noteCleared() {
+  const live = liveItemAnywhere(), byBand = Date.now() - bandClearAt < BAND_CLEAR_MS;
+  bandClearAt = 0;
+  bandCleared = byBand && live && live.type === 'song' ? { id: live.id, index: Number(liveSlideKey.slice(live.id.length + 1)) } : null;
+}
+const clearedSong = () => (!liveSlideKey && bandCleared ? itemAnywhere(bandCleared.id) : null);
 function songForCue(band) {
   const open = !band && allItems().find(i => i.id === activeItemId);
   if (open && open.type === 'song') return open;
-  const live = liveItemAnywhere();
+  const live = liveItemAnywhere() || (band ? clearedSong() : null);
   return live && live.type === 'song' ? live : null;
 }
 // A band cue beats the listening, as an operator's click does: the follower is already on the slide sent
@@ -263,8 +275,14 @@ function onSectionCall(msg) {
   autoShow(item, { kind: 'cue', index: t.index });
   if (band) holdForCue(item);
 }
-// A band cue's Next or Previous slide (Settings → MIDI): steps what is on screen, and never starts anything.
+// A band cue's Next or Previous slide (Settings → MIDI): steps what is on screen. With nothing there it only brings back
+// the song the band cleared: Next at the slide after, Previous at the one that was up.
 function bandStep(delta) {
+  const back = clearedSong();
+  if (back) {
+    sendSlide(back, Math.min(slidesFor(back).length - 1, bandCleared.index + Math.max(0, delta)), { direct: true });
+    return holdForCue(back);
+  }
   if (!liveSlideKey) return debugLog('section-cue', { name: delta > 0 ? 'Next slide' : 'Previous slide', source: 'band', what: 'Nothing is on screen' });
   advanceLiveSlide(delta, { direct: true });
   const live = liveItemAnywhere();

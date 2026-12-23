@@ -286,6 +286,7 @@ function liveIsPassageVerse(ref) {
 function clearLive({ keepFollower = false } = {}) {
   if (!keepFollower) songToShow = null;   // cleared by the operator: a song waiting to go up stays down
   if (!liveSlideKey) return;
+  noteCleared();
   liveSlideKey = null;
   window.dispatchEvent(new Event('kairo-live-changed'));
   // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.

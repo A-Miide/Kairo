@@ -271,7 +271,7 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
             Band::Section(name) => json!({ "type": "section-call", "name": name, "source": "band" }),
             Band::Next => json!({ "type": "midi-map", "action": "band-next" }),
             Band::Previous => json!({ "type": "midi-map", "action": "band-prev" }),
-            Band::Clear => json!({ "type": "remote", "action": "clear-slide" }),
+            Band::Clear => json!({ "type": "remote", "action": "clear-slide", "source": "band" }),
         });
         return;
     }

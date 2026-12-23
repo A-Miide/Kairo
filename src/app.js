@@ -409,8 +409,8 @@ function handleServerMessage(msg) {
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
     case 'lighting-live': window.KairoLighting?.onLive(msg); break;
 
-    case 'remote': // OSC remote control (server osc.rs)
-      window.runRemoteAction?.(msg.action);
+    case 'remote': // OSC remote control (server osc.rs), or the band's own Clear (midi.rs)
+      if (msg.source === 'band') window.KairoService?.onBandClear?.(); window.runRemoteAction?.(msg.action);
       break;
 
     case 'worker-ready':
