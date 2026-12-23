@@ -690,8 +690,8 @@ function openThemePopover(anchor, item, opts = {}) {
         if (themeNeedsTranslation(l)) {
           const beside = pop.matches('.svc-submenu') && pop.isConnected;
           if (beside) { shutFlyout(pop); besideMenu(() => openThemePopover(anchor, item, opts))(pop); return; }
-          // renderStack() just destroyed and rebuilt every card, so the
-          // original `anchor` (that card's theme button) is now a detached
+          // renderStack() may just have replaced this card, and then the
+          // original `anchor` (that card's theme button) is a detached
           // node — getBoundingClientRect() on it returns an all-zero rect,
           // which pinned the reopened popover to the top-left corner
           // instead of back under the button. Re-find the fresh one.

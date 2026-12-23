@@ -2,8 +2,8 @@
 
 // ── Stack: one card per section ──────────────────────────────────────────
 // While anything is being dragged in the playlist (a slide, a card, a picture from the Media Bin), redraws wait for the
-// drop: renderStack rebuilds every card, and a live service redraws on every send (the follower, a theme refresh), so
-// the card being held was thrown away mid-drag and the drag died, the slide left dimmed (church PC, 25 Nov 2026).
+// drop: a live service redraws by itself (the follower, a theme refresh), and a redraw that replaces the card being held
+// ends the drag and leaves the slide dimmed (church PC, 25 Nov 2026).
 let stackDragging = false;
 let stackRedrawWaiting = false;
 document.addEventListener('dragstart', () => { stackDragging = true; }, true);
@@ -131,7 +131,6 @@ function renderStack() {
   const host = document.getElementById('svc-stack-list');
   if (!host) return;
   const outerScroll = host.scrollTop;
-  host.innerHTML = '';
 
   const items = service ? service.items : [];
   if (!items.length) {
@@ -148,9 +147,13 @@ function renderStack() {
     return;
   }
 
-  items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
-  // Every card (and its .svc-slides-grid) is rebuilt from scratch above, so
-  // a freshly-expanded card would otherwise render at the CSS default
+  // Only the sections and slides that changed are drawn again (keyed_list.js).
+  const cards = KairoKeyedList.draw(host, items.map((item, idx) => ({
+    id: item.id, of: item, key: sectionKey(item, idx), make: (was) => sectionCard(item, idx, was),
+  })));
+  items.forEach((item, idx) => { if (expanded.has(item.id)) drawSlides(cards[idx].querySelector('.svc-card-body'), item); });
+  moveLiveMarks();
+  // A freshly-expanded card would otherwise render at the CSS default
   // (Grid, 190px) until the next unrelated Grid/List/slider interaction.
   // Must run BEFORE the scroll restore below: toggling Grid<->List changes
   // each card's height (list mode stacks slides in one column instead of
@@ -166,7 +169,60 @@ function renderStack() {
   repaintSlidePreviews();   // after the scroll is back, so the slides on view are the ones painted
 }
 
-function sectionCard(item, idx) {
+// Everything a section's card shows, apart from its slides.
+function sectionKey(item, idx) {
+  return JSON.stringify([idx, item.type, item.title, !!item.auto, expanded.has(item.id), item.id === activeItemId]);
+}
+
+// The slides of an open section. A card whose slide, look, notes and place are as they were stays; one that is drawn again
+// for its place alone (a slide added, deleted or moved before it) keeps its painted picture.
+function drawSlides(body, item) {
+  const slides = slidesFor(item);
+  if (!slides.length) {
+    body.innerHTML = '<div class="svc-empty-sm">No slides yet — Edit to add content.</div>';
+    // Still a valid drop target — an empty announcement deck is the
+    // MOST likely case someone's about to build by dragging images in.
+    if (item.type === 'slides') wireMediaBinDropTarget(body.firstElementChild, item);
+    return;
+  }
+  let grid = body.querySelector(':scope > .svc-slides-grid, :scope > .svc-slides-text');
+  if (!grid) {
+    grid = document.createElement('div');
+    if (item.type === 'slides') wireMediaBinDropTarget(grid, item);
+    body.replaceChildren(grid);
+  }
+  // The fit marks are measured from the words, so they are checked again once a late font has arrived.
+  const view = slideView(), screens = fitScreensKey() + fontsArrived;
+  grid.className = view === 'text' ? 'svc-slides-text' : 'svc-slides-grid';
+  const cards = KairoKeyedList.draw(grid, slides.map((s, i) => {
+    const picture = JSON.stringify(slidePicture(item, s, i));
+    return {
+      id: i, of: item,
+      key: JSON.stringify([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i)]) + picture + screens,
+      make: (_was, spare) => {
+        const card = slideCard(item, s, i), preview = card.querySelector('.svc-slide-preview');
+        if (!preview.__pendingPaint) return card;
+        card.__picture = picture;
+        const twin = [...spare].find(c => c.__picture === picture);
+        if (!twin) return card;
+        const painted = twin.querySelector('.svc-slide-preview');
+        twin.__picture = null;
+        painted.__pendingPaint = preview.__pendingPaint;
+        preview.replaceWith(painted);
+        return card;
+      },
+    };
+  }));
+  cards.forEach((card, i) => markSlidePicked(card, slides[i], i));
+}
+// Selected, or holding the words searched for: marks put on a card as it stands.
+function markSlidePicked(card, s, i) {
+  card.classList.toggle('selected', isSlideSelected(i));
+  card.classList.toggle('search-match', !!slideSearchQuery && (s.text || '').toLowerCase().includes(slideSearchQuery));
+}
+
+// `was`: the card this section had. Its slides move over when they are still of the same kind.
+function sectionCard(item, idx, was) {
   const isOpen = expanded.has(item.id);
   const card = document.createElement('div');
   card.className = 'svc-card' + (isOpen ? ' open' : '') + (item.id === activeItemId ? ' active' : '');
@@ -273,22 +329,9 @@ function sectionCard(item, idx) {
   card.appendChild(head);
 
   if (isOpen) {
-    const body = document.createElement('div');
-    body.className = 'svc-card-body';
-    const slides = slidesFor(item);
-    if (!slides.length) {
-      body.innerHTML = '<div class="svc-empty-sm">No slides yet — Edit to add content.</div>';
-      // Still a valid drop target — an empty announcement deck is the
-      // MOST likely case someone's about to build by dragging images in.
-      if (item.type === 'slides') wireMediaBinDropTarget(body.firstElementChild, item);
-    } else {
-      const grid = document.createElement('div');
-      grid.className = slideView() === 'text' ? 'svc-slides-text' : 'svc-slides-grid';
-      slides.forEach((s, i) => grid.appendChild(slideCard(item, s, i, slides[i - 1])));
-      if (item.type === 'slides') wireMediaBinDropTarget(grid, item);
-      body.appendChild(grid);
-    }
-    card.appendChild(body);
+    const body = was?.querySelector('.svc-card-body');
+    if (body && was.__drawn.of === item && body.dataset.type === item.type) card.appendChild(body);
+    else card.appendChild(Object.assign(document.createElement('div'), { className: 'svc-card-body' })).dataset.type = item.type;
   }
 
   // Reorder by dragging the grip (draggable is only switched on for the
@@ -339,10 +382,12 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
   input.select();
 
   let settled = false;
+  // The label goes back in its place: a redraw leaves a card alone when its title is still the same.
   const commit = () => {
     if (settled) return;
     settled = true;
     item.title = input.value.trim() || item.title;
+    input.replaceWith(titleEl);
     saveService();
     onCommit();
   };
@@ -350,7 +395,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
   input.addEventListener('blur', commit);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); settled = true; onCommit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); settled = true; input.replaceWith(titleEl); onCommit(); }
   });
 }
 // Destructive actions get an explicit confirm step — a stray click on a
@@ -402,6 +447,10 @@ function fitScreens() {
     .map(x => Object.assign({ name: x.name, words: (styles[x.id] || {}).words || null, textOnly: modes[x.id] === 'text', cover: fits[x.id] === 'cover' }, SC.wordsSize((settings.screenSetup || {})[x.id], x.size.width, x.size.height)));
   setTimeout(() => { fitScreensNow = null; }, 0);   // one reading serves a whole deck of cards
   return fitScreensNow;
+}
+// The screens the marks are checked against, as text. Before the outputs are known there are none, and no marks either.
+function fitScreensKey() {
+  try { return JSON.stringify(fitScreens()); } catch { return ''; }
 }
 const wordWidths = new Map();
 let wordPen = null;
@@ -522,11 +571,11 @@ function moveLiveMarks() {
   if (card) markCardLive(card, liveSlideKey);
 }
 
-function slideCard(item, s, i, prev) {
+function slideCard(item, s, i) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
-  const isMatch = !!slideSearchQuery && (s.text || '').toLowerCase().includes(slideSearchQuery);
-  card.className = 'svc-slide' + (isSlideSelected(i) ? ' selected' : '') + (isMatch ? ' search-match' : '');
+  card.className = 'svc-slide';
+  markSlidePicked(card, s, i);
   card.dataset.index = i;
   card.title = 'Send to all outputs';
 

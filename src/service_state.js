@@ -94,10 +94,10 @@ function keepOpenSections() {
   try { localStorage.setItem(OPEN_SECTIONS_KEY, now); } catch { /* opens closed next time */ }
 }
 // Single-open by design: expanding a card closes any other open one instead
-// of piling up. renderStack() rebuilds and repaints every *expanded*
-// card's full slide grid on every single call (any sidebar click, any
-// send, etc.), so letting more than one stay open at once meant that cost
-// multiplied with every card ever opened, and — confirmed live via the
+// of piling up. renderStack() goes through every *expanded* card's full
+// slide grid on every single call (any sidebar click, any edit), so
+// letting more than one stay open at once meant that cost multiplied with
+// every card ever opened, and — confirmed live via the
 // topbar-diag logging in app.js — a couple of open cards was enough to
 // block the main thread for several hundred ms on a real machine, long
 // enough to trip the WebView compositor bug where the top bar stops

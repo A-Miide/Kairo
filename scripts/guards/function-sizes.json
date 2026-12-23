@@ -31,7 +31,6 @@
  "src/service_popovers.js:openThemePopover": 169,
  "src/service_segment_cards.js:openSegmentTimePopover": 181,
  "src/service_sidebar.js:renderSidebar": 199,
- "src/service_stack.js:sectionCard": 159,
  "src/service_stack.js:slideCard": 189,
  "src/service_strip.js:openEditor": 349,
  "src/show_studio.js:photoEditor": 261,

@@ -134,20 +134,31 @@ function repaintSlidePreviews() {
 function slideLook(item, s, i) {
   return s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
 }
-function paintSlidePreview(preview) {
-  const pending = preview.__pendingPaint;
-  const { item, s, i, label } = pending;
+// What a slide's thumbnail shows, for any size: its design, this slide's own changes to it, and its words.
+function slidePicture(item, s, i) {
   // A scene slide (s.layers — a ProPresenter import preserved
   // as-authored, see slidesFor's 'slides' case) has no shared item
   // theme to apply at all; themeForItem(item) would be either the
   // wrong theme or nothing. Same convention Full-scale Edit's own
   // thumbnail painter already uses for this (renderItemSlidesList).
-  const look = slideLook(item, s, i);
-  const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
-  paintLookLayers(preview, look, style, {
+  return {
+    look: slideLook(item, s, i), style: s.isScene ? {} : (item.slideStyles?.[i] || {}),
     verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
-    translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
-  }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
+  };
+}
+// A thumbnail already painted with the same picture at the same size is left as it is: painting one takes several
+// milliseconds, and a redraw of the stack asks for every one on view.
+let fontsArrived = 0;
+function paintSlidePreview(preview) {
+  const { item, s, i, label } = preview.__pendingPaint;
+  const { look, style, ...content } = slidePicture(item, s, i);
+  content.translatedText = getTranslatedText(item, s, () => repaintSlidePreviews());
+  const painted = JSON.stringify([preview.clientWidth, preview.clientHeight, fontsArrived, look, style, content]);
+  if (preview.__painted === painted) return;
+  preview.__painted = painted;
+  paintLookLayers(preview, look, style, content, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
+  // Its words are fitted once more on the next frame: hidden by then, they were measured with no size.
+  requestAnimationFrame(() => { if (!preview.clientWidth) preview.__painted = null; });
   if (label) preview.appendChild(label);
   markClipped(preview);
 }
@@ -182,8 +193,10 @@ function markClipped(host) {
   for (const ms of [600, 2000]) setTimeout(() => clipCheck(host), ms);
 }
 // A web font that arrives after the slides were drawn changes how the words fit: check again.
-document.fonts?.addEventListener?.('loadingdone', () => requestAnimationFrame(() =>
-  document.querySelectorAll('.clip-checked').forEach(clipCheck)));
+document.fonts?.addEventListener?.('loadingdone', () => {
+  fontsArrived++;   // the next redraw paints the thumbnails again, in the font they were waiting for
+  requestAnimationFrame(() => document.querySelectorAll('.clip-checked').forEach(clipCheck));
+});
 
 // One slide painted the way the slide grid paints it (the same look, per-slide
 // styles and layers), for any host that is attached and sized. Used by
