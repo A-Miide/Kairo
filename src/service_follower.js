@@ -227,16 +227,16 @@ function syncFollowerToPlaylists() {
 // ── Section cues ───────────────────────────────────────────────────────────
 // The band's guide track named the section starting now (kairo-server guide.rs), or its tracks sent
 // a MIDI cue (midi.rs): the section's first slide goes up (src/section_cues.js picks which). A spoken
-// call is for the song open here, else the song on screen; a MIDI cue only for the song on screen. The
+// call and a numbered marker are for the song open here, else the song on screen; a band cue only for the song on screen. The
 // Bible tab's master Auto-Deploy rules it, as it rules everything Kairo puts up by itself. What it did
 // goes to Settings → Audio → Guide track, or Settings → MIDI.
-function songForCue(midi) {
-  const open = !midi && allItems().find(i => i.id === activeItemId);
+function songForCue(band) {
+  const open = !band && allItems().find(i => i.id === activeItemId);
   if (open && open.type === 'song') return open;
   const live = liveItemAnywhere();
   return live && live.type === 'song' ? live : null;
 }
-// A MIDI cue beats the listening, as an operator's click does: the follower is already on the slide sent
+// A band cue beats the listening, as an operator's click does: the follower is already on the slide sent
 // (sendSlide), it stays in that section as long as the screen is left to the operator after a click, and
 // nothing found from speech takes the screen straight away.
 function holdForCue(item) {
@@ -246,26 +246,26 @@ function holdForCue(item) {
 }
 function onSectionCall(msg) {
   const said = msg && msg.name ? msg.name : 'Next section';
-  const midi = !!msg && msg.source === 'midi';
+  const band = !!msg && msg.source === 'band';
   const report = (what) => {
     debugLog('section-cue', { name: msg && msg.name, source: msg && msg.source, what });
     window.dispatchEvent(new CustomEvent('kairo-section-cue', { detail: { name: said, what, source: msg && msg.source } }));
   };
   if (!autoDeployMasterOn()) return report('Auto-send is off');
-  const item = songForCue(midi);
-  if (!item) return report(midi ? 'No song is on screen' : 'No song open or on screen');
+  const item = songForCue(band);
+  if (!item) return report(band ? 'No song is on screen' : 'No song open or on screen');
   const slides = slidesFor(item);
   const live = liveSlideKey && liveSlideKey.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : -1;
   const labels = (item.blocks || []).map(b => b.label || '');
-  const t = window.KairoSectionCues.target(msg && msg.name, slides, labels, live, { exact: midi });
+  const t = window.KairoSectionCues.target(msg && msg.name, slides, labels, live, { exact: band });
   if (t.index == null) return report(`${item.title || 'This song'} has ${t.why}`);
   report(`${item.title || 'Song'}: ${t.section}`);
   autoShow(item, { kind: 'cue', index: t.index });
-  if (midi) holdForCue(item);
+  if (band) holdForCue(item);
 }
 // A band cue's Next or Previous slide (Settings → MIDI): steps what is on screen, and never starts anything.
 function bandStep(delta) {
-  if (!liveSlideKey) return debugLog('section-cue', { name: delta > 0 ? 'Next slide' : 'Previous slide', source: 'midi', what: 'Nothing is on screen' });
+  if (!liveSlideKey) return debugLog('section-cue', { name: delta > 0 ? 'Next slide' : 'Previous slide', source: 'band', what: 'Nothing is on screen' });
   advanceLiveSlide(delta, { direct: true });
   const live = liveItemAnywhere();
   if (live && live.type === 'song') holdForCue(live);

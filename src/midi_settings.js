@@ -171,7 +171,7 @@
 
   // What the last MIDI section cue did ("Amazing Grace has no Bridge"), so a set-up can be checked here.
   window.addEventListener('kairo-section-cue', (e) => {
-    if (e.detail.source === 'midi') $('midi-band-result').textContent = `${e.detail.name}: ${e.detail.what}`;
+    if (e.detail.source === 'band') $('midi-band-result').textContent = `${e.detail.name}: ${e.detail.what}`;
   });
 
   async function renderStatus() {

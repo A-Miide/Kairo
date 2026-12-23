@@ -268,7 +268,7 @@ fn handle(app: &Shared, cfg: &Mutex<Config>, input: &str, bytes: &[u8]) {
         crate::routes::write_debug_global("server:midi-band", json!({ "cue": id, "input": input, "message": what }));
         with_state(|s| s.last = Some(format!("{id} ({what})")));
         app.hub.broadcast(match band {
-            Band::Section(name) => json!({ "type": "section-call", "name": name, "source": "midi" }),
+            Band::Section(name) => json!({ "type": "section-call", "name": name, "source": "band" }),
             Band::Next => json!({ "type": "midi-map", "action": "band-next" }),
             Band::Previous => json!({ "type": "midi-map", "action": "band-prev" }),
             Band::Clear => json!({ "type": "remote", "action": "clear-slide" }),
