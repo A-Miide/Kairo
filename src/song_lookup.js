@@ -80,10 +80,26 @@
     return out.map((x) => x.k);
   }
 
+  // Lyrics typed as one paragraph, given lines: a line far too long to be sung as one is broken at its sentences, else its commas,
+  // else between words (owner, 23 Dec 2026: a search result showed a whole song as its first line).
+  const LINE_MAX = 90, LINE_FULL = 60;   // letters: longer than this is no line; and how full a line made here may be
+  function withLines(lyrics) {
+    const pack = (parts) => parts.reduce((out, part) => {
+      const last = out[out.length - 1];
+      if (last !== undefined && last.length + part.length < LINE_FULL) out[out.length - 1] = `${last} ${part}`;
+      else out.push(part);
+      return out;
+    }, []);
+    const breaks = [/([.!?;][)"\u201d]?)\s+|\s+\/\s+/g, /([,:])\s+/g, /\s+()/g];
+    const split = (line, at) => (line.length <= LINE_MAX || at >= breaks.length ? [line]
+      : pack(line.replace(breaks[at], (_, end) => `${end || ''}\n`).split('\n').filter(Boolean).flatMap((part) => split(part, at + 1))));
+    return String(lyrics || '').split(/\r?\n/).flatMap((l) => split(l.trim(), 0)).join('\n');
+  }
+
   // Plain lyrics as song blocks: a blank line ends a stanza. The lyrics carry no section names, so they are given: a stanza sung
   // again (the same words, or nearly) is the Chorus, the others are Verse 1, 2, 3 in order, as a hymnal or ProPresenter names them.
   function lyricsToBlocks(lyrics) {
-    const blocks = String(lyrics || '').split(/\r?\n\s*\r?\n/)
+    const blocks = withLines(lyrics).split(/\r?\n\s*\r?\n/)
       .map((p) => p.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))
       .filter((lines) => lines.length)
       .map((lines) => ({ label: '', lines }));
@@ -142,7 +158,7 @@
 
   // Two lines to show someone which song this is: the first that say something (three words or more), not "(Holy)" or "Ooh".
   function previewLines(lyrics) {
-    const lines = String(lyrics || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const lines = withLines(lyrics).split('\n').filter(Boolean);
     const full = lines.filter((l) => l.split(/\s+/).length >= 3);
     return (full.length >= 2 ? full : lines).slice(0, 2).join(' / ');
   }
@@ -193,7 +209,7 @@
 
   // Do the heard finals match this lyric? (The library's matcher over just this song, asking for several different lines.)
   function verified(candidate, heardLines, needLines) {
-    const song = { id: candidate.id, title: candidate.title, author: candidate.author, blocks: [{ label: '', lines: candidate.lyrics.split(/\r?\n/) }] };
+    const song = { id: candidate.id, title: candidate.title, author: candidate.author, blocks: [{ label: '', lines: withLines(candidate.lyrics).split('\n') }] };
     const id = new SI.SongIdentifier([song], { soloWords: 1e9 });
     let hit = false;
     heardLines.forEach((l, i) => { if (id.feed(l, 1000 + i * 3500).some((m) => m.lines >= (needLines || 3))) hit = true; });
@@ -285,7 +301,7 @@
   }
   const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url)) : null;
 
-  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
+  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, withLines, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoSongLookup = API;
 })(typeof window !== 'undefined' ? window : null);

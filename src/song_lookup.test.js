@@ -185,3 +185,15 @@ test('a typed title shows each worship artist\'s own version, and no one else\'s
     assert.deepEqual((await L.searchTitle(async () => reply, 'omemma')).map((c) => c.author), ['Some Pop Group'], 'no pack: only the words can say');
   } finally { L.setPackCheck(null); }
 });
+
+test('lyrics typed as one paragraph are given lines, and lyrics with lines keep them', () => {
+  const para = 'Chorus: The river runs to the sea (echoed) So I could walk by its side. The morning came for me, and the evening too / The lamp is lit! '
+    + 'And when the night is long and the road is far and the hills are steep and no one is near I will keep on walking home';
+  const lines = L.withLines(para).split('\n');
+  assert.ok(lines.length >= 5 && lines.every((l) => l.length <= 90), JSON.stringify(lines));
+  assert.equal(lines.join(' '), para.replace(' / ', ' '), 'no word is lost');
+  assert.ok(L.previewLines(para).length <= 183);
+  assert.equal(L.lyricsToBlocks(para)[0].lines.length, lines.length);
+  const kept = 'A line sung as it is, with a comma. And a stop\nAnother\n\nA second verse';
+  assert.equal(L.withLines(kept), kept);
+});

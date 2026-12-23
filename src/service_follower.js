@@ -706,7 +706,7 @@ function sungLineOf(s, whenHere) {
     else {
       const waiting = [];
       songLines.set(s.id, { waiting });
-      lrclibLyricsById(s.id).then((text) => { songLines.set(s.id, { song: LW.songWords(text.split('\n')), line: '' }); waiting.forEach((f) => f()); })
+      lrclibLyricsById(s.id).then((text) => { songLines.set(s.id, { song: LW.songWords(window.KairoSongLookup.withLines(text).split('\n')), line: '' }); waiting.forEach((f) => f()); })
         .catch((err) => { songLines.set(s.id, { song: LW.songWords([]), line: '' }); kairoLogFailure('song-line')(err); });
     }
   }
