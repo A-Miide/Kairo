@@ -119,6 +119,8 @@
       }));
       document.addEventListener('visibilitychange', () => watched.forEach(v2 => { if (v2.isConnected) settle(v2); else { watcher.unobserve(v2); watched.delete(v2); } }));
     }
+    // One taken off the page while out of sight is never told so: it goes here, or every video ever previewed is kept.
+    watched.forEach(v2 => { if (inView.has(v2) && !v2.isConnected) { watcher.unobserve(v2); watched.delete(v2); } });
     watched.add(v);
     watcher.observe(v);
     v.addEventListener('playing', () => { if (away.has(v)) v.pause(); });   // its source arrived while out of sight
