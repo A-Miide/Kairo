@@ -303,7 +303,7 @@ function deleteFlowSlideOrSong(item, index, slide) {
 // any other slide's label unless it is only a number ("4", "Slide 4").
 function flowMeta(item, slide, block) {
   if (block && block.gen) {
-    const kinds = { title: 'Title', story: 'Introduction', section: 'Section', closing: 'Closing' };
+    const kinds = { title: 'Title', story: 'Text', section: 'Section', closing: 'Closing' };
     return { label: block.gen.label || kinds[block.gen.kind] || '' };
   }
   const l = String(slide.label || '');

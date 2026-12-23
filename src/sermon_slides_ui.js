@@ -9,7 +9,7 @@
   'use strict';
   const S = () => window.KairoSermonSlides;
   const { el } = window.KairoUI;
-  const TAG = { title: 'Title', story: 'Introduction', section: 'Section', closing: 'Closing', note: 'Note', line: 'Line' };
+  const TAG = { title: 'Title', story: 'Text', section: 'Section', closing: 'Closing', note: 'Note', line: 'Line' };
 
   // The panel is drawn anew after every change, and the "This slide" section above the contents list
   // comes and goes with the slide selected: the list jumped under the pointer at every tick (owner,
@@ -191,7 +191,7 @@
       box.id = `ssp-part-${p.id}`;
       const lab = el('label');
       lab.htmlFor = box.id;
-      const tag = p.kind === 'point' ? `Point ${p.n}` : p.kind === 'verse' ? (api.normaliseRef(p.refs[0]) || p.refs[0] || 'Verse') : TAG[p.kind] || p.kind;
+      const tag = p.kind === 'point' ? `Point ${p.n}` : p.kind === 'verse' ? (api.normaliseRef(p.refs[0]) || p.refs[0] || 'Verse') : (p.kind === 'story' && p.part) || TAG[p.kind] || p.kind;
       lab.append(el('span', 'ssp-part-tag', tag), el('span', 'ssp-part-text', p.text));
       box.addEventListener('change', () => {
         touched = p.id;

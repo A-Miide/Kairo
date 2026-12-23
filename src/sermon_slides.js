@@ -17,6 +17,7 @@
 // line (the closing). Recognised from layout, not from any one document's words.
 (function () {
   'use strict';
+  const Parts = (typeof window !== 'undefined' && window.KairoSermonParts) || require('./sermon_parts.js');   // eslint-disable-line global-require
 
   const W = 1920, H = 1080;
   const M = 120;                       // left/right margin (over the 5% safe area)
@@ -234,9 +235,11 @@
   function markerOf(line) {
     let m;
     if ((m = /^(?:main\s+|key\s+)?(?:point|pt|step|reason|lesson|principle|truth|key)\s*(?:no\.?\s*)?(\d{1,2}|[a-z]{3,6})\s*[:.\-–—)]?\s+(\S.*)$/i.exec(line)) && (/^\d/.test(m[1]) || NUMBER_NAMES.includes(m[1].toLowerCase()))) return { family: 'word', text: m[2] };
-    if ((m = /^\(?(\d{1,2})(?:[.)]|:(?=\s))\s*(\S.*)$/.exec(line))) return { family: 'num', text: m[2] };
-    if ((m = /^\(?((?:[IVXLC]{2,6})|I)[.)]\s+(\S.*)$/.exec(line))) return { family: 'roman', text: m[2] };
-    if ((m = /^\(?([A-Za-z])[.)]\s+(\S.*)$/.exec(line))) return { family: 'alpha', text: m[2] };
+    if ((m = /^\(?(\d{1,2})(?:[.)]|:(?=\s))\s*(\S.*)$/.exec(line))) return { family: 'num', num: +m[1], text: m[2] };
+    if ((m = /^\(?([IVXLC]{2,6}|I|[ivxlc]{2,6}|i)[.)]\s+(\S.*)$/.exec(line))) return { family: /[A-Z]/.test(m[1]) ? 'roman' : 'roman-small', num: Parts.romanValue(m[1]), text: m[2] };
+    if ((m = /^\(?([A-Za-z])[.)]\s+(\S.*)$/.exec(line))) return { family: 'alpha', num: m[1].toLowerCase().charCodeAt(0) - 96, letter: m[1], text: m[2] };
+    // "Firstly, …" "Second: …": spoken numbering (kept only when there are two or more, see marked).
+    if ((m = /^(first|second|third|fourth|fifth|sixth|seventh|last|final)(?:ly)?\s*(?:point\s*)?[,:]\s*(\S.*)$/i.exec(line))) return { family: 'spoken', num: null, text: m[2].charAt(0).toUpperCase() + m[2].slice(1) };
     if ((m = /^(?:[•●▪◦‣*]|[–—-])\s+(\S.*)$/.exec(line))) return { family: 'bullet', text: m[1] };
     return null;
   }
@@ -271,20 +274,39 @@
     return out;
   }
 
-  // Pasted text: a line that starts with a marker ("1." "2)" "II." "B)" "•" "-" "Point 3:") is a
-  // list paragraph (its marker taken off).
+  // Lines typed with a marker ("1." "2)" "II." "B)" "•" "-" "Point 3:" "Firstly,") become list paragraphs, the marker taken off.
+  // A number that is the next verse of the reference above it ("Isaiah 8:18" then "18. Behold …") is a verse, not a point.
+  function marked(paras) {
+    let verse = null, roman = null, point = 0;
+    const out = paras.map((p) => {
+      const ref = refsOnly(p.text) || (inlineVerse(p.text) ? [inlineVerse(p.text).raw] : null);
+      if (ref) { verse = +((/:\s*(\d+)/.exec(ref[ref.length - 1]) || [])[1] || 1) + (refsOnly(p.text) ? 0 : 1); return p; }
+      let m = markerOf(p.text);
+      if (m && m.family === 'num' && m.num === verse && m.num !== point + 1) { verse += 1; return p; }
+      if (!m) return p;
+      // "V." and "X." are letters by themselves; after "IV." and "IX." they are the next number.
+      if (m.letter && roman && Parts.romanValue(m.letter) === roman.num + 1) m = { family: roman.family, num: roman.num + 1, text: m.text };
+      if (/^roman/.test(m.family)) roman = m;
+      if (m.family === 'num') point = m.num;
+      verse = null;
+      return { ...p, text: m.text.trim(), list: true, family: m.family, num: m.num, heading: false, typed: p.text };
+    });
+    const spoken = out.filter(p => p.family === 'spoken').length;
+    return spoken === 1 ? out.map((p, i) => (p.family === 'spoken' ? paras[i] : p)) : out;
+  }
+
+  // Pasted text. Notes written in Markdown keep their headings ("## Conclusion") and lose the marks.
   function textParagraphs(text) {
     let gap = 0;
     const out = [];
     for (const raw of String(text || '').replace(/\r/g, '').split(/\n/)) {
-      const l = raw.trim();
-      if (!l) { gap += 1; continue; }
-      const m = markerOf(l);
-      out.push(m ? { text: m.text.trim(), list: true, family: m.family, level: 0, heading: false, gap }
-        : { text: l, list: false, family: null, level: 0, heading: capsHeading(l), gap });
+      const md = /^\s*#{1,6}\s+/.test(raw);
+      const l = raw.trim().replace(/^#{1,6}\s+/, '').replace(/(\*\*|__)(?=\S)(.+?)\1/g, '$2').trim();
+      if (!l || /^(?:[-*_=]\s*){3,}$/.test(l)) { gap += 1; continue; }
+      out.push({ text: l, list: false, family: null, level: 0, heading: md || capsHeading(l), gap });
       gap = 0;
     }
-    return out;
+    return marked(out);
   }
 
   // ── scriptures in a line ───────────────────────────────────────────────────────────────────────
@@ -303,7 +325,7 @@
   // A statement and the references after it, after a dash ("Daniel had to … – Dan. 6:10-23") or in
   // brackets at the end ("Daniel had to … (Dan. 6:10-23)").
   function splitStatement(text) {
-    const dash = /\s+[–—-]\s*(?=(?:[1-3] ?)?[A-Z][a-z]{1,11}(?: of [A-Z][a-z]+)?\.? ?\d)/g;
+    const dash = /\s+[–—-]\s*(?=(?:[1-3] ?)?[A-Z][a-z]{1,12}(?: of [A-Z][a-z]+)?\.? ?\d)/g;
     let m;
     while ((m = dash.exec(text))) {
       const rest = text.slice(m.index + m[0].length);
@@ -318,13 +340,16 @@
       const refs = refsIn(br[1]);
       if (refs.length && refs.every(r => normaliseRef(r))) return { statement: text.slice(0, br.index).trim(), refs };
     }
+    // Written on after the sentence: "Giving starts with the heart. 2 Corinthians 9:7".
+    const tail = /[.!?;,:][\x22\x27”’]?\s+((?:[1-3] ?)?[A-Z][A-Za-z]{1,12}\.? ?\d{1,3}:\d[\d\s,:;/–-]*)$/.exec(text);
+    if (tail && refsOnly(tail[1])) return { statement: text.slice(0, text.length - tail[1].length).replace(/[\s;,:]+$/, ''), refs: refsIn(tail[1]) };
     return { statement: text.trim(), refs: [] };
   }
   const isReferenceLine = (text) => wordCount(text) <= 12 && /^(?:[1-3] ?)?[A-Z][A-Za-z]{1,}\.? ?\d+(?::\d+)?/.test(text);
   // Every scripture named in running text ("As Romans 10:17 says"): a book and a chapter with a verse.
   function findRefs(text) {
     const out = [];
-    const re = /\b((?:[1-3]\s?)?[A-Z][a-z]{1,11}(?:\s+of\s+[A-Z][a-z]+)?\.?)\s?(\d{1,3}:\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?)*)/g;
+    const re = /\b((?:[1-3]\s?)?(?:[A-Z][a-z]{1,12}(?:\s+of\s+[A-Z][a-z]+)?|[A-Z]{3,13})\.?)\s?(\d{1,3}:\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?)*)/g;
     let m;
     while ((m = re.exec(String(text || '')))) {
       const ref = normaliseRef(`${m[1]} ${m[2]}`);
@@ -341,16 +366,89 @@
   // `how` says which, for the import dialog. Null when the text is not a sermon (a song's words, a
   // notice), unless `always`: a Word file the operator chose is read whatever it looks like.
   function outlineFrom(paras, { always = false } = {}) {
-    // The kind of marker the points use: the one most lines begin with; any other is a sub-point.
-    const counts = {};
-    for (const p of paras) if (p.family && !(p.family === 'list' && p.level > 0)) counts[p.family] = (counts[p.family] || 0) + 1;
-    const top = Object.keys(counts).sort((x, y) => counts[y] - counts[x])[0];
-    const marked = top ? paras.map(p => ({ ...p, list: p.family === top && !(p.level > 0), sub: !!p.family && !(p.family === top && !(p.level > 0)) })) : paras;
-    const byRoles = rolesOutline(paras);
+    // A Word file whose numbers were typed, not made with Word's list button.
+    if (!paras.some(p => p.list)) paras = marked(paras);
+    const parts = Parts.splitParts(paras);
+    const read = parts && bySermonParts(parts);
+    return titled(read || byLayout(paras, always));
+  }
+  function byLayout(paras, always, { sure = false } = {}) {
+    // The kind of marker the points use; any other is a sub-point.
+    const { family: top, count } = Parts.topFamily(paras);
+    const lines = top ? paras.map(p => ({ ...p, list: p.family === top && !(p.level > 0), sub: !!p.family && !(p.family === top && !(p.level > 0)) })) : paras;
+    const byRoles = rolesOutline(paras, sure || (always && count >= 2));
     if (byRoles) return byRoles;
-    const strict = top && counts[top] >= 2 ? pointsOutline(marked) : null;
+    const strict = top && count >= 2 ? pointsOutline(lines) : null;
     if (strict) return strict;
+    // Plain lines, each with its scripture on the line below: those are the points.
+    if (!top && (sure || always)) {
+      const points = paras.map((p, i) => i > 0 && wordCount(p.text) >= 2 && wordCount(p.text) <= 20 && !refsOnly(p.text) && !!paras[i + 1] && !!refsOnly(paras[i + 1].text));
+      if (points.filter(Boolean).length >= 2) {
+        const o = rolesOutline(paras.map((p, i) => (points[i] ? { ...p, list: true, family: 'plain' } : p)), true);
+        if (o) return o;
+      }
+    }
     return headingsOutline(paras) || paragraphsOutline(paras, always);
+  }
+  // Notes that name their parts ("Introduction", "Main points", "Conclusion", "Altar call"): the points are read from the
+  // lines between, and the lines under each name are that part's own slides. Null when no point is found between them.
+  function bySermonParts({ front, intro, body, close }) {
+    const core = body.length ? byLayout(body, false, { sure: true }) : null;
+    if (!core || !core.items.some(i => i.kind === 'point')) return null;
+    // Above the points without an "Introduction": the reader found the heading itself.
+    const header = front ? headerFrom(front) : { lines: core.header, week: core.week, prose: [] };
+    // A scripture on its own under "Introduction" is the sermon's; a heading between the introduction and the points divides them.
+    if (front) header.lines.push(...intro.filter(p => refsOnly(p.text)).map(p => ({ text: p.text, refs: refsOnly(p.text) })));
+    const dividers = front ? core.header.map(h => ({ kind: 'section', text: h.text })) : [];
+    const lastBody = core.items[core.items.length - 1];
+    if (close.length && lastBody.kind === 'closing') lastBody.kind = 'section';
+    const items = [...header.prose, ...partItems(front ? intro.filter(p => !refsOnly(p.text)) : intro), ...dividers, ...core.items, ...partItems(close, true)];
+    const o = finish({ header: header.lines, week: header.week || core.week || null, items, other: core.other }, core.how.mode);
+    o.how.verses = core.how.verses;
+    o.how.versesOn = core.how.versesOn;
+    return o;
+  }
+  // The document's own heading, from the lines above a named part.
+  function headerFrom(paras) {
+    const lines = [], prose = [];
+    let week = null;
+    for (const { text } of paras) {
+      if (!week && /^week\s*\d+/i.test(text)) week = text;
+      else if (wordCount(text) > 30) prose.push({ kind: 'story', part: 'Introduction', text, refs: findRefs(text) });
+      else if (refsOnly(text)) lines.push({ text, refs: refsOnly(text) });
+      else { const h = splitStatement(text); lines.push({ text: h.statement, refs: h.refs }); }
+    }
+    return { lines, week, prose };
+  }
+  // A named part's lines, each a slide under that name. A name with nothing under it ("Altar call") is a slide of its own, and
+  // one short line at the very end is the closing.
+  function partItems(paras, atEnd) {
+    const items = [];
+    let notes = false;
+    for (const p of paras) {
+      if (/^(?:notes?|nb)\s*:?$/i.test(p.text)) { notes = true; continue; }
+      if (notes || /^nb\s*:/i.test(p.text)) items.push({ kind: 'note', text: p.text });
+      else if (p.alone) items.push({ kind: 'section', text: p.text });
+      else items.push({ kind: 'story', part: p.part, text: p.text, refs: findRefs(p.text) });
+    }
+    const shown = items.filter(i => i.kind !== 'note');
+    const last = shown[shown.length - 1];
+    const only = last && (last.kind === 'section' || shown.filter(i => i.part === last.part).length === 1);
+    if (atEnd && only && wordCount(last.text) <= 10) last.kind = 'closing';
+    return items;
+  }
+  // Which header line is the title and which the footer, and the scripture the sermon is on.
+  function titled(o) {
+    if (!o) return o;
+    o.header = o.header.map(h => ({ ...h, text: Parts.withColon(h.text) }));
+    const plan = Parts.headerPlan(o.header, (t) => !!refsOnly(t));
+    o.title = plan.title;
+    o.footer = plan.footer;
+    o.scripture = [...new Set(o.header.filter((h, i) => plan.roles[i] === 'scripture').flatMap(h => [...(refsOnly(h.text) || findRefs(h.text)), ...(h.refs || [])]))];
+    // Prose before the first point introduces the sermon; anywhere else it is that place's own words.
+    const first = o.items.findIndex(i => i.kind === 'point');
+    o.items.forEach((it, i) => { if (it.kind === 'story' && it.part == null) it.part = i < first ? 'Introduction' : ''; });
+    return o;
   }
   // Numbered or bulleted points.
   function pointsOutline(paras) {
@@ -452,7 +550,9 @@
   function labelParagraphs(paras, hasList) {
     const roles = [];
     let inNotes = false;
-    const isStatement = (p) => !p.sub && (hasList ? p.list : (p.list || isBold(p) || p.heading)) && wordCount(p.text) >= 2 && !refsOnly(p.text);
+    // One word is a point only as a heading with words under it ("Rooted", then a paragraph).
+    const opens = (i) => { const next = paras[i + 1]; return !hasList && !!next && !isBold(next) && !next.heading && !next.list && wordCount(next.text) > 2; };
+    const isStatement = (p, i) => !p.sub && (hasList ? p.list : (p.list || isBold(p) || p.heading)) && (wordCount(p.text) >= 2 || opens(i)) && !refsOnly(p.text);
     let verseOpen = false;   // words are being read as a verse (a "VS:10" marker inside them doesn't end it)
     paras.forEach((p, i) => {
       const text = p.text.trim().replace(/^\d{6,}(?=[A-Za-z])/, '');
@@ -468,7 +568,7 @@
         const prevOpen = prev.role === 'statement' && !prev.refs;
         role = prevOpen && !(isBold(p) && verseBodyAt(paras, i + 1, hasList)) ? 'scriptures' : (verseBodyAt(paras, i + 1, hasList) ? 'verseHead' : 'scriptures');
       } else if (verseOpen && (startsVerse(text) || wordCount(text) > 10 || (!isBold(p) && wordCount(text) >= 6)) && (hasList || !isBold(p) || startsVerse(text)) && !p.list && !capsHeading(text) && !/^vs\b/i.test(text)) role = 'verseText';
-      else if (isStatement(p)) role = 'statement';
+      else if (isStatement(p, i)) role = 'statement';
       else if (wordCount(text) > 30) role = 'story';
       else if (wordCount(text) <= 10 && !/^\d/.test(text)) role = 'short';
       if (role !== 'vs') verseOpen = role === 'verseHead' || role === 'verseText';
@@ -479,13 +579,11 @@
   }
 
   // The outline from the roles. Returns null when it holds fewer than the points of a sermon.
-  function rolesOutline(paras) {
-    const counts = {};
-    for (const p of paras) if (p.family && !(p.family === 'list' && p.level > 0)) counts[p.family] = (counts[p.family] || 0) + 1;
-    const top = Object.keys(counts).sort((x, y) => counts[y] - counts[x])[0];
-    const marked = top && counts[top] >= 2 ? paras.map(p => ({ ...p, list: p.family === top && !(p.level > 0), sub: !!p.family && !(p.family === top && !(p.level > 0)) })) : paras.map(p => ({ ...p, sub: false }));
-    const hasList = marked.some(p => p.list);
-    const roles = labelParagraphs(marked, hasList);
+  function rolesOutline(paras, sure) {
+    const { family: top, count } = Parts.topFamily(paras);
+    const listed = top && count >= 2 ? paras.map(p => ({ ...p, list: p.family === top && !(p.level > 0), sub: !!p.family && !(p.family === top && !(p.level > 0)) })) : paras.map(p => ({ ...p, sub: false }));
+    const hasList = listed.some(p => p.list);
+    const roles = labelParagraphs(listed, hasList);
     const items = [], other = [], header = [];
     let cur = null, verse = null, week = null, pointSeen = false;
     const flushVerse = () => { verse = null; };
@@ -498,7 +596,7 @@
       if (!['verseHead', 'verseInline'].includes(nextRole(i))) return null;
       const split = splitStatement(r.text);
       if (split.refs && split.refs.length && split.statement) return split;
-      const dash = /\s*[–—]\s*(?=(?:[1-3] ?)?[A-Z][a-z]{1,11}\.? ?\d)/.exec(r.text);   // "…church growth–Zch.12:10"
+      const dash = /\s*[–—]\s*(?=(?:[1-3] ?)?[A-Z][a-z]{1,12}\.? ?\d)/.exec(r.text);   // "…church growth–Zch.12:10"
       return dash ? { statement: r.text.slice(0, dash.index).trim(), refs: refsIn(r.text.slice(dash.index + dash[0].length)) } : null;
     };
     // The document's own heading: the lines before its first point (numbered documents), or the capitals at its top.
@@ -529,6 +627,7 @@
       if (role === 'scriptures') {
         const [first, ...rest] = r.text.split('|').map(t => t.trim());
         const refs = refsIn(bareRef(first));
+        if (!cur && !pointSeen) header.push({ text: first, refs });   // the sermon's own scripture, above the points
         if (cur) { cur.refs.push(...refs); if (cur.kind === 'headerline') { const h = header[header.length - 1]; if (h) h.refs = cur.refs; } }
         const wk = rest.find(x => /^week\b/i.test(x));
         if (wk && !week) week = wk;
@@ -550,6 +649,12 @@
         return;
       }
       if (role === 'verseText') { if (verse) verse.text.push(r.text.replace(/^\d{1,3}\s*[.)]\s*(?=\S)/, '')); return; }
+      // "Application: Call on Him" under a point: its own slide, under that name.
+      const own = pointSeen && (role === 'short' || role === 'line' || role === 'story') ? Parts.labelOf(r.text) : null;
+      if (own && own.rest) { flushVerse(); items.push({ kind: 'story', part: own.name, text: own.rest, refs: findRefs(own.rest) }); return; }
+      // A sentence of explanation under a point, or a line that names its own scripture ("Memory verse: …"), is offered.
+      if (cur && cur.kind === 'point' && ((role === 'short' && wordCount(r.text) > 5 && /\.[\x22\x27”’]?$/.test(r.text) && !findRefs(r.text).length)
+        || (role !== 'story' && Parts.headerRole(r.text, () => false) === 'scripture'))) { flushVerse(); other.push(r.text); return; }
       if ((role === 'short' || role === 'line') && cur && cur.kind === 'point' && findRefs(r.text).length) {
         cur.notes.push(r.text);
         for (const ref of findRefs(r.text)) if (!cur.refs.includes(ref)) cur.refs.push(ref);
@@ -582,6 +687,7 @@
       it.verses = it.verses.filter(v => v.text.length).map(v => ({ ref: v.ref, text: v.text.join(' ') }));
       it.notes = it.notes.join('\n'); if (!it.notes) delete it.notes;
       if (!it.verses.length) delete it.verses;
+      else if (!it.refs.length) it.refs = [...new Set(it.verses.map(v => v.ref))];   // the verse typed under a point is its scripture
       if (!it.text && it.verses) it.text = it.verses[0].ref;
       if (capsHeading(it.text) && !it.refs.length && !it.verses) it.kind = 'section';
     }
@@ -591,7 +697,7 @@
     for (const it of items) { if (it.kind === 'point') it.n = ++n; else delete it.n; }
     const points = items.filter(i => i.kind === 'point');
     const withRefs = points.filter(p => p.refs.length || p.verses).length;
-    if (!(points.length >= 3 || (points.length >= 2 && withRefs >= 1))) return null;
+    if (!(points.length >= 3 || (points.length >= (sure ? 1 : 2) && (sure || withRefs >= 1)))) return null;
     const out = finish({ header, week, items, other, titleIndex: hasList ? undefined : 0 }, 'roles');
     const typed = items.reduce((c, i) => c + (i.verses ? i.verses.length : 0), 0);
     const named = new Set(items.flatMap(i => [...(i.refs || []), ...((i.verses || []).map(v => v.ref))])).size;
@@ -627,7 +733,8 @@
     const refs = paras.reduce((n, p) => n + findRefs(p.text).length, 0);
     if (!paras.length || (!always && !(words >= 150 && refs >= 1))) return null;
     const firstLong = paras.findIndex(p => wordCount(p.text) > 30);
-    const lead = firstLong < 0 ? 0 : Math.min(firstLong, 4);
+    const titleOnly = paras.length > 1 && wordCount(paras[0].text) <= 10 && !/[.?!,;]$/.test(paras[0].text) ? 1 : 0;
+    const lead = firstLong < 0 ? titleOnly : Math.min(firstLong, 4);
     const header = paras.slice(0, lead).map(p => ({ text: p.text, refs: [] }));
     const items = paras.slice(lead).map(p => (wordCount(p.text) <= 10
       ? { kind: 'section', text: p.text.replace(/:$/, '') }
@@ -683,7 +790,7 @@
     (outline.header || []).forEach(h => { take(h.text); take(h.refs); });
     take(outline.week);
     (outline.items || []).forEach(it => {
-      take(it.text); take(it.refs); take(it.notes);
+      take(it.text); take(it.refs); take(it.notes); take(it.part);
       take(it.verses);
     });
     take(outline.other);
@@ -712,7 +819,19 @@
   const readNotes = (text) => { const paras = textParagraphs(text); return withEverything(outlineFrom(paras, { always: true }), paras); };
 
   // The name a deck made from notes is given: the document's first header line.
-  const notesTitle = (outline) => String(((outline && outline.header) || [])[(outline && outline.titleIndex) || 0]?.text || '').trim();
+  const afterColon = (t) => String(t || '').replace(/^[^:]{1,40}:\s*/, '').trim();
+  const notesTitle = (outline) => {
+    const line = outline && titleLine(outline);
+    return line ? (labelled(outline, line) ? afterColon(line.text) : line.text).trim() : '';
+  };
+  // Whether the title's words follow a label ("Theme: …") rather than hold a colon of their own ("Ruth: A Story of Loyalty").
+  const labelled = (outline, line) => /:/.test(line.text) && (outline.title === undefined || ['theme', 'title', 'series'].includes(Parts.headerRole(line.text, () => false)));
+  // The header line on the title slide. A deck saved before the reader named it (no `title`) keeps the line it was made with.
+  function titleLine(outline) {
+    const header = (outline.header || []).filter(h => h && h.text);
+    if (outline.title !== undefined) return outline.title == null ? null : outline.header[outline.title];
+    return header.find(h => /theme/i.test(h.text)) || header[outline.titleIndex != null ? outline.titleIndex : 1] || header[0];
+  }
 
   // ── words on a slide ────────────────────────────────────────────────────────────────────────────
   const STOP = new Set('the a an of to and as with from for that who which in on at is are was were be been had have has his her their our your my i we you they it this these those not only also but or so than then when while into by up out over all one every each whole even most there here just very really some what will would could should must can may through about after before because being does done him them its itself himself herself themselves us me'.split(' '));
@@ -1515,7 +1634,7 @@
   //   { id, kind: 'title'|'story'|'point'|'section'|'closing'|'note'|'verse'|'line', text, refs, on }
   function partsOf(outline) {
     const header = (outline.header || []).filter(h => h && h.text);
-    const themeLine = header.find(h => /theme/i.test(h.text)) || header[outline.titleIndex != null ? outline.titleIndex : 1] || header[0];
+    const themeLine = titleLine(outline);
     const seriesLine = header.find(h => /series|topic|title/i.test(h.text) && h !== themeLine);
     const parts = [];
     header.forEach((h, i) => {
@@ -1523,7 +1642,7 @@
       else if (h !== seriesLine) parts.push({ id: `h${i}`, kind: 'line', text: h.text, refs: h.refs || [], on: false });
     });
     (outline.items || []).forEach((it, i) => {
-      parts.push({ id: `i${i}`, kind: it.kind, text: it.text, refs: it.refs || [], n: it.n, notes: it.notes, on: it.kind !== 'note' });
+      parts.push({ id: `i${i}`, kind: it.kind, part: it.part, text: it.text, refs: it.refs || [], n: it.n, notes: it.notes, on: it.kind !== 'note' });
       (it.verses || []).forEach((v, j) => parts.push({ id: `i${i}v${j}`, kind: 'verse', text: v.text, refs: [v.ref], on: !!(outline.how && outline.how.versesOn) }));
     });
     (outline.other || []).forEach((t, i) => parts.push({ id: `o${i}`, kind: 'line', text: t, refs: [], on: false }));
@@ -1571,14 +1690,13 @@
     // they put "Edited" in every slide's footer (owner's outline, 15 Nov 2026).
     const mark = (t) => /^[\d\s]*(edited|draft|final|revised|confidential|copy)\.?$/i.test(String(t).trim()) || !/\p{L}{2}/u.test(t);
     const named = header.filter((h, i) => i !== outline.titleIndex && !mark(h.text));
-    const footerLine = named[0];
+    const footerLine = outline.title !== undefined ? header[outline.footer] : named[0];
     const footer = opts.footer != null ? opts.footer : (footerLine ? footerLine.text.replace(/\.?\s*inc\.?$/i, '').trim() : '');
     // What the operator said a line is, over what the reader made of it.
     const parts = partsOf(outline).map(p => (opts.kinds && opts.kinds[p.id] ? { ...p, kind: opts.kinds[p.id] } : p));
     const on = (p) => (opts.include ? opts.include.has(p.id) : p.on);
     const blocks = [];
-    const afterColon = (t) => String(t || '').replace(/^[^:]{1,40}:\s*/, '').trim();
-    const themeLine = header.find(h => /theme/i.test(h.text)) || header[outline.titleIndex != null ? outline.titleIndex : 1] || header[0];
+    const themeLine = titleLine(outline);
     const seriesLine = header.find(h => /series|topic|title/i.test(h.text) && h !== themeLine);
     const refsOf = (list) => [...new Set(list.map(r => normaliseRef(r) || null).filter(Boolean))];
     const total = parts.filter(p => p.kind === 'point' && on(p)).length;
@@ -1587,14 +1705,19 @@
       if (!on(p)) continue;
       const make = (gen, extra) => blocks.push(makeBlock({ ...gen, part: p.id, layout }, kit, style, footer, { ...extra, photo: opts.photo }));
       if (p.kind === 'title') {
-        const head = /:/.test(themeLine.text) ? afterColon(themeLine.text) : themeLine.text;
+        const named0 = labelled(outline, themeLine);
+        const head = named0 ? afterColon(themeLine.text) : themeLine.text;
         const sub = seriesLine ? afterColon(seriesLine.text) || seriesLine.text : '';
         const week = String(outline.week || '').split(/[(:]/)[0].trim();
-        const label = week || (/:/.test(themeLine.text) ? themeLine.text.split(':')[0].trim() : '');
-        make({ kind: 'title', label, lines: [head, sub].filter(Boolean), refs: refsOf([...(themeLine.refs || []), ...((seriesLine && seriesLine.refs) || [])]) });
+        // "Prophetic theme" says something above the title; "Title" and "Sermon" only name it.
+        const head0 = named0 ? themeLine.text.split(':')[0].trim() : '';
+        const label = week || (outline.title !== undefined && Parts.headerRole(themeLine.text, () => false) === 'title' ? '' : head0);
+        const own = [...(themeLine.refs || []), ...((seriesLine && seriesLine.refs) || [])];
+        make({ kind: 'title', label, lines: [head, sub].filter(Boolean), refs: refsOf(own.length ? own : outline.scripture || []) });
       } else if (p.kind === 'story') {
         const pages = chunks(p.text, SLIDE_WORDS.text);
-        pages.forEach((t, k) => make({ kind: 'story', label: pages.length > 1 ? `Introduction · ${k + 1} of ${pages.length}` : 'Introduction', lines: [t], refs: k === 0 ? refsOf(p.refs) : [] }, { notes: p.text }));
+        const name = p.part != null && !(opts.kinds && opts.kinds[p.id]) ? p.part : 'Introduction';
+        pages.forEach((t, k) => make({ kind: 'story', label: [name, pages.length > 1 ? `${k + 1} of ${pages.length}` : ''].filter(Boolean).join(' · '), lines: [t], refs: k === 0 ? refsOf(p.refs) : [] }, { notes: p.text }));
       } else if (p.kind === 'point') {
         n += 1;
         const pages = chunks(p.text, SLIDE_WORDS.point);
