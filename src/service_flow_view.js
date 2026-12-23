@@ -523,7 +523,7 @@ function flowRow(item, slide, i, total) {
   // with text selection. Only 'slides' items support this (see canReorder).
   if (canReorder) {
     wireReorder(row, '.svc-flow-row', {
-      startsOn: (el) => grip.contains(el), id: i, getDragged: () => dragFlowIndex, setDragged: (v) => { dragFlowIndex = v; },
+      startsOn: (el) => el === row, id: i, getDragged: () => dragFlowIndex, setDragged: (v) => { dragFlowIndex = v; },
       onDrop: (from, after) => reorderFlowSlide(item, from, i, after),
     });
   }
