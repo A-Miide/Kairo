@@ -2255,6 +2255,9 @@
             }), outMs + 20);
         } else {
             doRender();
+            // It may have cut short a fade above, at its darkest: that one no longer brings the words back.
+            slideLayer.style.opacity = '1';
+            slideLayer.style.transform = 'none';
         }
     }
 
