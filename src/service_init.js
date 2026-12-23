@@ -153,7 +153,7 @@ function paintSlidePreview(preview) {
   const { item, s, i, label } = preview.__pendingPaint;
   const { look, style, ...content } = slidePicture(item, s, i);
   content.translatedText = getTranslatedText(item, s, () => repaintSlidePreviews());
-  const painted = JSON.stringify([preview.clientWidth, preview.clientHeight, fontsArrived, look, style, content]);
+  const painted = KairoKeyedList.text([preview.clientWidth, preview.clientHeight, fontsArrived, look, style, content]);
   if (preview.__painted === painted) return;
   preview.__painted = painted;
   paintLookLayers(preview, look, style, content, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal

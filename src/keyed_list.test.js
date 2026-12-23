@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { draw } = require('./keyed_list.js');
+const KairoKeyedList = require('./keyed_list.js');
+const { draw } = KairoKeyedList;
 
 // The few parts of an element the list uses, counting what is moved.
 function host(...els) {
@@ -100,4 +101,15 @@ test('two entries with one id both show', () => {
   show(h, 'aa');
   show(h, 'aa');
   assert.equal(order(h), 'aa');
+});
+
+test('a picture kept inside a slide is told apart without being copied whole', () => {
+  const pic = (c) => `data:image/png;base64,${'abcdefgh'.repeat(50000)}${c}`;
+  assert.ok(KairoKeyedList.text({ src: pic('x') }).length < 500);
+  assert.notEqual(KairoKeyedList.text({ src: pic('x') }), KairoKeyedList.text({ src: pic('y') }));
+  const words = 'w'.repeat(5000);
+  assert.ok(KairoKeyedList.text({ words }).includes(words), 'long words are compared in full');
+  const was = { a: [{ t: 'one' }] }, kept = KairoKeyedList.copy(was);
+  was.a[0].t = 'two';
+  assert.equal(kept.a[0].t, 'one');
 });

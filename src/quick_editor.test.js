@@ -8,6 +8,7 @@ const vm = require('vm');
 const ctx = vm.createContext({ window: {}, console, setTimeout: () => 0, document: { addEventListener() {}, getElementById: () => null }, localStorage: { getItem: () => null, setItem() {} },
   DEFAULT_LINES_PER_SLIDE: 2, saveService() {}, renderSidebar() {}, refreshAfterSlideEdit() {}, holdLiveSlideEdit() {} });
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
+ctx.KairoKeyedList = require('./keyed_list.js');
 for (const f of ['pp_boxes.js', 'service_slides_model.js']) vm.runInContext(read(f), ctx);
 vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns });`, ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));

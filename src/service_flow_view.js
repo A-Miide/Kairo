@@ -102,12 +102,12 @@ function cutAt(words, before) {
 // Splits, joins and added slides, to be undone with ⌘Z from the words the caret is left in. A step goes only while the
 // slides are still as it left them: words typed since are never lost to it.
 const shapeSteps = [];
-const shapeOf = (item) => JSON.stringify(item.type === 'song' ? [item.blocks, item.slideThemes, item.slideStyles] : [item.blocks]);
+const shapeOf = (item) => (item.type === 'song' ? [item.blocks, item.slideThemes, item.slideStyles] : [item.blocks]);
 // `change` answers where the caret goes, [slide, place in its words], or null when nothing was changed.
 function reshape(item, i, change) {
-  const before = shapeOf(item), to = keepingSlideDesigns(item, change);
+  const before = KairoKeyedList.copy(shapeOf(item)), to = keepingSlideDesigns(item, change);
   if (!to) return false;
-  shapeSteps.push({ id: item.id, i, before, after: shapeOf(item) });
+  shapeSteps.push({ id: item.id, i, before, after: KairoKeyedList.text(shapeOf(item)) });
   if (shapeSteps.length > 20) shapeSteps.shift();
   refreshAfterSlideEdit(item);
   editSlide(...to);
@@ -115,9 +115,9 @@ function reshape(item, i, change) {
 }
 function undoReshape(item) {
   const last = shapeSteps[shapeSteps.length - 1];
-  if (!last || last.id !== item.id || last.after !== shapeOf(item)) return false;
+  if (!last || last.id !== item.id || last.after !== KairoKeyedList.text(shapeOf(item))) return false;
   shapeSteps.pop();
-  const [blocks, slideThemes, slideStyles] = JSON.parse(last.before);
+  const [blocks, slideThemes, slideStyles] = last.before;
   item.blocks = blocks;
   if (item.type === 'song') Object.assign(item, { slideThemes: slideThemes || undefined, slideStyles: slideStyles || undefined });
   refreshAfterSlideEdit(item);

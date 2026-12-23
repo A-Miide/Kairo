@@ -195,10 +195,10 @@ function drawSlides(body, item) {
   const view = slideView(), screens = fitScreensKey() + fontsArrived;
   grid.className = view === 'text' ? 'svc-slides-text' : 'svc-slides-grid';
   const cards = KairoKeyedList.draw(grid, slides.map((s, i) => {
-    const picture = JSON.stringify(slidePicture(item, s, i));
+    const picture = KairoKeyedList.text(slidePicture(item, s, i));
     return {
       id: i, of: item,
-      key: JSON.stringify([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i)]) + picture + screens,
+      key: KairoKeyedList.text([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i)]) + picture + screens,
       make: (_was, spare) => {
         const card = slideCard(item, s, i), preview = card.querySelector('.svc-slide-preview');
         if (!preview.__pendingPaint) return card;

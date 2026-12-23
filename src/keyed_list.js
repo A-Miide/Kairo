@@ -28,7 +28,19 @@
     return els;
   }
 
-  const api = { draw };
+  // A value as text, to tell whether it changed. A picture kept inside a slide is a very long string: it goes in as its
+  // length and letters taken evenly along it, so a deck of pictures isn't copied whole on every redraw.
+  const LONG = 2000, TAKEN = 200;
+  function brief(s) {
+    let out = `${s.length}:`;
+    for (let i = 0; i < TAKEN; i++) out += s[Math.floor(i * (s.length - 1) / (TAKEN - 1))];
+    return out;
+  }
+  const text = (value) => JSON.stringify(value, (_k, v) => (typeof v === 'string' && v.length > LONG && v.startsWith('data:') ? brief(v) : v));
+  // A copy that can be kept while the original goes on changing. Strings are shared, not copied.
+  const copy = (v) => (Array.isArray(v) ? v.map(copy) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v);
+
+  const api = { draw, text, copy };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoKeyedList = api;
 })(typeof window !== 'undefined' ? window : globalThis);
