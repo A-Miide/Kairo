@@ -18,7 +18,7 @@
   const TYPO_LETTERS = 12;    // titles at least this long may differ by one letter ("Monarch of the Univers")
 
   const SI = () => (typeof require === 'function' && typeof module !== 'undefined' ? require('./song_identify.js') : root.KairoSongIdentify);
-  const names = (title) => String(title || '').split('/').map((p) => SI().normTitle(p).replace(/\s+/g, '')).filter(Boolean);
+  const names = (title) => String(title || '').split('/').map((p) => SI().normTitle(p).replace(/^(the|an?) (?=\S)/, '').replace(/\s+/g, '')).filter(Boolean);
 
   function oneLetterApart(a, b) {
     if (a === b) return true;
@@ -27,7 +27,8 @@
     while (i < a.length && a[i] === b[i]) i++;
     return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
   }
-  // One song under two titles: a medley that opens with it or holds it, or the same title mistyped.
+  // One song under two titles: a medley that opens with it or holds it, the same title mistyped, or with and without "The" (as two
+  // songs, "Little Drummer Boy" and "The Little Drummer Boy" kept each other from being the answer, 23 Dec 2026).
   const sameSong = (a, b) => { const y = names(b); return names(a).some((x) => y.some((n) => oneLetterApart(x, n))); };
 
   function listener() {
