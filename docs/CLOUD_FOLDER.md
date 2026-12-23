@@ -81,12 +81,13 @@ stays exactly as the volunteers left it.
 | ProPresenter | `.pro`, `.pro6`, `.pro7`, `.probundle`, `.proplaylist` |
 | PowerPoint | `.pptx` |
 | Word | `.docx` |
+| PDF | `.pdf` |
 | Text / lyrics | `.txt`, `.md`, `.rtf` |
 | EasyWorship schedule | `.ews`, `.ewsx` |
 | Theme | `.protheme`, `.kairotheme` |
 | Picture, video, sound | the types the Media Bin and audio library take |
 
-Anything else (a PDF, for instance) is listed under **Not supported**, so nobody wonders where it went.
+Anything else (a spreadsheet, for instance) is listed under **Not supported**, so nobody wonders where it went.
 Those files are left out of **All**, the count on the Settings button and the count in Settings.
 
 These are left out: hidden files (names starting with `.`), Office lock files (`~$…`), files a sync

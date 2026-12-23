@@ -245,7 +245,7 @@ function closeSermonSlidesDialog() {
 
 function setSermonSlidesHint(text) {
   document.getElementById('ss-hint').textContent = text
-    || 'Each numbered point becomes a slide, with its scriptures. Notes without points get one slide for each paragraph.';
+    || 'The title, introduction, points and conclusion each get their own slides, with their scriptures. Notes without points get one slide for each paragraph.';
 }
 
 async function chooseSermonNotesFile(file) {
@@ -253,12 +253,16 @@ async function chooseSermonNotesFile(file) {
   const title = file.name.replace(/\.[^.]+$/, '');
   const box = document.getElementById('ss-notes');
   try {
-    if (/\.docx$/i.test(file.name)) {
-      const outline = await S.readDocx(await file.arrayBuffer());
-      if (!outline) { setSermonSlidesHint('That Word file has no text Kairo can read.'); return; }
+    if (/\.(?:docx|pdf)$/i.test(file.name)) {
+      const pdf = /\.pdf$/i.test(file.name);
+      if (pdf) setSermonSlidesHint(`Reading ${file.name}…`);
+      const buf = await file.arrayBuffer();
+      const outline = pdf ? S.readParagraphs((await window.KairoPdf.read(buf, { notes: true })).paras) : await S.readDocx(buf);
+      if (!outline) { setSermonSlidesHint('That file has no text Kairo can read.'); return; }
       ssFile = { outline, title };
       box.value = '';
-      setSermonSlidesHint(`${file.name}: ${outline.how.slides} ${outline.how.slides === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
+      const made = S.build(outline).length;
+      setSermonSlidesHint(`${file.name}: ${made} ${made === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
     } else {
       ssFile = { outline: null, title };
       box.value = await file.text();
@@ -683,7 +687,7 @@ function playlistForChoice(choice = {}) {
 // presentation lands as the step would have made it with its own defaults (laid-out slides kept
 // as they are, text in slides of DEFAULT_LINES_PER_SLIDE lines), archived into Default too.
 function addImportResult(d, title, target) {
-  const keepAsIs = /^(pro|pptx$|easyworship$)/.test(d.format || '');
+  const keepAsIs = /^(pro|pptx$|pdf$|easyworship$)/.test(d.format || '');
   const parts = d.items && d.items.length ? d.items.map(x => ({ blocks: x.blocks || [], title: x.name || title, author: x.author, ccli: x.ccli, copyright: x.copyright })) : [{ blocks: d.blocks || [], title }];
   const made = parts.filter(x => x.blocks.length).map(x => {
     const item = keepAsIs || x.blocks.some(b => b.layers)

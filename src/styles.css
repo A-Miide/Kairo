@@ -7309,6 +7309,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .imp-ico-ew { background: #2b5f9e; font-size: 11px; letter-spacing: -0.02em; }
 .imp-ico-ppt { background: #c4472b; }
 .imp-ico-doc { background: #2b5797; }
+.imp-ico-pdf { background: #8f2f2f; font-size: 10px; }
 .imp-ico-txt { background: #4b4b52; }
 .imp-ico-clip, .imp-ico-theme, .imp-ico-cloud { background: #2c2c30; color: var(--text-2); }
 .imp-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }

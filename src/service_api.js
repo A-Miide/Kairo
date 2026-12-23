@@ -208,6 +208,7 @@ window.KairoService = {
   playlistList: () => playlists.map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
   get activePlaylistId() { return activePlaylistId; },
   playlistForChoice,
+  importPdf,
   addImportResult: async (d, title, target) => addImportResult(await rehydrateMedia(d), title, target),
   // …as songs into the Song Library (and a playlist), and a picture as an item of its own.
   addImportToLibrary: async (d, title, category, target) => addImportToLibrary(await rehydrateMedia(d), title, category, target),

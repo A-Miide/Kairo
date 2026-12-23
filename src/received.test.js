@@ -13,7 +13,16 @@ test('each kind offers only what it can become, the guess first', () => {
   assert.deepEqual(DETECTED.video.as, ['media']);
   assert.deepEqual(DETECTED.audio.as, ['audio']);
   assert.deepEqual(DETECTED.powerpoint.as, ['slides']);
+  assert.deepEqual(DETECTED.pdf.as, ['slides', 'song']);
   assert.deepEqual(DETECTED.theme.as, ['theme']);
+});
+
+test('every kind the server can bring in has a row here', () => {
+  const rust = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src-tauri/crates/kairo-server/src/inbox.rs'), 'utf8');
+  const names = rust.slice(rust.indexOf('fn as_str'));
+  const kinds = [...names.slice(0, names.indexOf('\n    }')).matchAll(/Kind::\w+ => "(\w+)",/g)].map(m => m[1]).filter(k => k !== 'unsupported');
+  assert.ok(kinds.length > 8);
+  assert.deepEqual(kinds.filter(k => !DETECTED[k]), []);
 });
 
 test('lyrics read as a song; an outline or prose does not', () => {

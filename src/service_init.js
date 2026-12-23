@@ -490,7 +490,7 @@ function initService() {
     quickFileInput = document.createElement('input');
     quickFileInput.type = 'file';
     quickFileInput.id = 'quick-import-file';
-    quickFileInput.accept = '.txt,.md,.rtf,.docx,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json';
+    quickFileInput.accept = '.txt,.md,.rtf,.docx,.pdf,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json';
     quickFileInput.style.display = 'none';
     document.body.appendChild(quickFileInput);
   }

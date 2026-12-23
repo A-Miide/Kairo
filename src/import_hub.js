@@ -14,10 +14,11 @@
     easyworship: ['ewsx', 'ews', 'db', 'mb'],
     pptx: ['pptx'],
     docx: ['docx'],
+    pdf: ['pdf'],
     text: ['txt', 'md', 'rtf'],
     theme: ['protheme', 'kairotheme', 'json'],
   };
-  const CONTENT_EXTS = [...KINDS.kairo, ...KINDS.propresenter, ...KINDS.easyworship, ...KINDS.pptx, ...KINDS.docx, ...KINDS.text];
+  const CONTENT_EXTS = [...KINDS.kairo, ...KINDS.propresenter, ...KINDS.easyworship, ...KINDS.pptx, ...KINDS.docx, ...KINDS.pdf, ...KINDS.text];
   const THEME_EXTS = ['protheme', 'kairotheme'];
   const extOf = (name) => (name.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
 
@@ -81,9 +82,7 @@
       window.KairoService?.quickImportFile?.(file, to.destination || destination, [], to);
       return;
     }
-    setStatus(ext === 'pdf'
-      ? 'PDF isn’t supported yet. Export it as PowerPoint or text first.'
-      : `Kairo can’t import .${ext || '?'} files. Pick one of the formats listed above.`);
+    setStatus(`Kairo can’t import .${ext || '?'} files. Pick one of the formats listed above.`);
   }
 
   function choose(kind) {

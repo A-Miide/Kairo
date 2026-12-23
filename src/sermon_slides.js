@@ -846,6 +846,9 @@
   // down to one slide per paragraph. Null only when there is no text at all.
   const readNotes = (text) => { const paras = textParagraphs(text); return withEverything(outlineFrom(paras, { always: true }), paras); };
 
+  // A PDF's paragraphs (pdf_read.js).
+  const readParagraphs = (list) => { const paras = list.map(p => ({ ...p, text: numberedBooks(p.text) })); return withEverything(outlineFrom(paras, { always: true }), paras); };
+
   // The name a deck made from notes is given: the document's first header line.
   const afterColon = (t) => String(t || '').replace(/^[^:]{1,40}:\s*/, '').trim();
   const notesTitle = (outline) => {
@@ -1933,7 +1936,7 @@
   }
 
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, readNotes, notesTitle, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, readText, readNotes, readParagraphs, notesTitle, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

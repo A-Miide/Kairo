@@ -804,8 +804,8 @@
                     <textarea id="ss-notes" class="setting-input ss-notes" spellcheck="true" placeholder="Paste your sermon notes here"></textarea>
                     <p class="setting-hint" id="ss-hint">The title, introduction, points and conclusion each get their own slides, with their scriptures. Notes without points get one slide for each paragraph.</p>
                 </div>
-                <button type="button" id="ss-file-btn" class="modal-btn secondary">Choose a Word or text file…</button>
-                <input type="file" id="ss-file" accept=".docx,.txt,.md,text/plain" hidden>
+                <button type="button" id="ss-file-btn" class="modal-btn secondary">Choose a Word, PDF or text file…</button>
+                <input type="file" id="ss-file" accept=".docx,.pdf,.txt,.md,text/plain" hidden>
             </div>
             <div class="modal-footer">
                 <button id="ss-cancel" class="modal-btn secondary">Cancel</button>
@@ -997,9 +997,9 @@
                     <label class="setting-label">Or import a file</label>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button id="import-file-btn" class="modal-btn secondary">Choose file…</button>
-                        <span class="setting-hint" style="align-self:center;">.txt · .md · .rtf · .docx · .pptx · ProPresenter .pro6/.pro7/.probundle/.proplaylist</span>
+                        <span class="setting-hint" style="align-self:center;">.txt · .md · .rtf · .docx · .pdf · .pptx · ProPresenter .pro6/.pro7/.probundle/.proplaylist</span>
                     </div>
-                    <input type="file" id="import-file" accept=".txt,.md,.rtf,.docx,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json" style="display:none">
+                    <input type="file" id="import-file" accept=".txt,.md,.rtf,.docx,.pdf,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json" style="display:none">
                     <p class="setting-hint" id="import-status"></p>
                 </div>
             </div>
@@ -1064,6 +1064,11 @@
                         <span class="imp-ico imp-ico-doc">W</span>
                         <span class="imp-text"><b>Word</b><small>Paragraphs become slides</small></span>
                         <span class="imp-exts"><i>.docx</i></span>
+                    </button>
+                    <button type="button" class="imp-row" data-kind="pdf">
+                        <span class="imp-ico imp-ico-pdf">PDF</span>
+                        <span class="imp-text"><b>PDF</b><small>Slides keep their look; notes become sermon slides</small></span>
+                        <span class="imp-exts"><i>.pdf</i></span>
                     </button>
                     <button type="button" class="imp-row" data-kind="text">
                         <span class="imp-ico imp-ico-txt">T</span>
@@ -2002,7 +2007,7 @@
                             <div class="help-body">
                                 <p>Bring in existing material instead of rebuilding it by hand, from either <strong>File → Import</strong> or the <strong>+</strong> button on a playlist item:</p>
                                 <ul>
-                                    <li><strong>Import…</strong> opens the Import window, which lists every format Kairo reads: ProPresenter (<code>.pro</code>/<code>.pro6</code>/<code>.probundle</code>/<code>.proplaylist</code>, plus <code>.protheme</code> themes), PowerPoint (<code>.pptx</code>), Word (<code>.docx</code>) and text (<code>.txt</code>/<code>.md</code>/<code>.rtf</code>). Pick a row, or drop a file on the window.</li>
+                                    <li><strong>Import…</strong> opens the Import window, which lists every format Kairo reads: ProPresenter (<code>.pro</code>/<code>.pro6</code>/<code>.probundle</code>/<code>.proplaylist</code>, plus <code>.protheme</code> themes), PowerPoint (<code>.pptx</code>), Word (<code>.docx</code>), PDF (<code>.pdf</code>: slides come in as they look, notes as their words) and text (<code>.txt</code>/<code>.md</code>/<code>.rtf</code>). Pick a row, or drop a file on the window.</li>
                                     <li><strong>Paste from clipboard</strong> — pasted lyrics/text, split into slides automatically.</li>
                                 </ul>
                                 <p><strong>ProPresenter files are handled specially.</strong> Kairo auto-detects them and preserves the file's own design exactly as authored — fonts, colors, positions, images, layer structure — instead of reformatting it into a Kairo theme. The Add dialog shows a notice confirming this rather than asking you to pick a theme, since none is needed. A playlist file with several presentations imports all of them at once, each keeping its own original layout.</p>
@@ -2899,6 +2904,7 @@
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
     <script src="pp_boxes.js"></script>
+    <script src="pdf_read.js"></script>
     <script src="sermon_parts.js"></script>
     <script src="sermon_slides.js"></script>
     <script src="export_pptx.js"></script>

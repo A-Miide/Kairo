@@ -43,6 +43,7 @@ pub(crate) enum Kind {
     ProPresenter,
     PowerPoint,
     Word,
+    Pdf,
     Text,
     EasyWorship,
     Theme,
@@ -60,6 +61,7 @@ impl Kind {
             "pro" | "pro6" | "pro7" | "probundle" | "proplaylist" => Kind::ProPresenter,
             "pptx" => Kind::PowerPoint,
             "docx" => Kind::Word,
+            "pdf" => Kind::Pdf,
             "txt" | "md" | "rtf" => Kind::Text,
             // A song library's .db needs its companion file picked with it: not on its own.
             "ews" | "ewsx" => Kind::EasyWorship,
@@ -90,6 +92,7 @@ impl Kind {
             Kind::ProPresenter => "propresenter",
             Kind::PowerPoint => "powerpoint",
             Kind::Word => "word",
+            Kind::Pdf => "pdf",
             Kind::Text => "text",
             Kind::EasyWorship => "easyworship",
             Kind::Theme => "theme",
@@ -766,8 +769,9 @@ async fn import(State(app): State<Shared>, Extension(inbox): Ext, UrlPath(id): U
                 Err(e) => crate::util::internal(e),
             }
         }
-        Kind::Deck | Kind::Theme => Json(json!({
-            "ok": true, "format": if item.kind == Kind::Deck { "kairo" } else { "theme" }, "name": item.name, "fileUrl": format!("/api/inbox/{id}/file"),
+        // The page reads these itself.
+        Kind::Deck | Kind::Theme | Kind::Pdf => Json(json!({
+            "ok": true, "format": match item.kind { Kind::Deck => "kairo", Kind::Pdf => "pdf", _ => "theme" }, "name": item.name, "fileUrl": format!("/api/inbox/{id}/file"),
         }))
         .into_response(),
         _ => {
@@ -850,7 +854,7 @@ mod tests {
         assert_eq!(k("photo.JPG"), "image");
         assert_eq!(k("walk-in.mov"), "video");
         assert_eq!(k("intro.mp3"), "audio");
-        assert_eq!(k("handout.pdf"), "unsupported");
+        assert_eq!(k("handout.pdf"), "pdf");
         assert_eq!(k("Songs.db"), "unsupported");
         assert_eq!(k("README"), "unsupported");
     }
@@ -863,7 +867,7 @@ mod tests {
         }
         std::fs::write(d.join("empty.jpg"), b"").unwrap();
         std::fs::write(d.join("good.jpg"), b"jpg").unwrap();
-        std::fs::write(d.join("handout.pdf"), b"pdf").unwrap();
+        std::fs::write(d.join("handout.xlsx"), b"pdf").unwrap();
         for sub in ["Songs", "Songs/Deeper", ".sync"] {
             std::fs::create_dir_all(d.join(sub)).unwrap();
         }
@@ -874,9 +878,9 @@ mod tests {
         assert!(names(&i).is_empty(), "nothing listed before it has been seen twice");
         assert_eq!(i.listing()["arriving"], 3);
         i.scan(Some(&d), None);
-        assert_eq!(names(&i), ["Songs/Amazing Grace.txt", "good.jpg", "handout.pdf"]);
+        assert_eq!(names(&i), ["Songs/Amazing Grace.txt", "good.jpg", "handout.xlsx"]);
         let l = i.listing();
-        assert_eq!(item(&l, "handout.pdf")["supported"], false, "listed as not supported, not hidden");
+        assert_eq!(item(&l, "handout.xlsx")["supported"], false, "listed as not supported, not hidden");
         assert_eq!(item(&l, "good.jpg")["status"], "new");
         assert_eq!(l["newCount"], 3);
         let _ = (std::fs::remove_dir_all(&d), std::fs::remove_dir_all(&data));
@@ -1138,7 +1142,7 @@ mod tests {
         let (i, data, d) = inbox("inbox-filter");
         std::fs::create_dir_all(d.join("Sunday")).unwrap();
         std::fs::create_dir_all(d.join("Youth")).unwrap();
-        let files = ["a.txt", "b.jpg", "Sunday/c.pptx", "Sunday/d.mp4", "Youth/e.mp3", "Youth/f.pdf", "g.png"];
+        let files = ["a.txt", "b.jpg", "Sunday/c.pptx", "Sunday/d.mp4", "Youth/e.mp3", "Youth/f.xlsx", "g.png"];
         let base = std::time::SystemTime::now() - Duration::from_secs(3600);
         for (n, f) in files.iter().enumerate() {
             std::fs::write(d.join(f), b"x").unwrap();
@@ -1151,7 +1155,7 @@ mod tests {
         let paths = |l: &Value| l["items"].as_array().unwrap().iter().map(|x| x["path"].as_str().unwrap().to_string()).collect::<Vec<_>>();
 
         let all = i.listing_by(&q(&[]));
-        assert_eq!(paths(&all), ["g.png", "b.jpg", "a.txt", "Youth/f.pdf", "Youth/e.mp3", "Sunday/d.mp4", "Sunday/c.pptx"], "top level has the newest file, then Youth, then Sunday");
+        assert_eq!(paths(&all), ["g.png", "b.jpg", "a.txt", "Youth/f.xlsx", "Youth/e.mp3", "Sunday/d.mp4", "Sunday/c.pptx"], "top level has the newest file, then Youth, then Sunday");
         assert_eq!(all["total"], 7);
         assert_eq!(all["hasFolders"], true);
         assert_eq!(all["counts"]["groups"], json!({ "slides": 2, "media": 3, "audio": 1, "unsupported": 1 }));
@@ -1164,7 +1168,7 @@ mod tests {
         assert_eq!(media["counts"]["all"], 7, "the labels count every group");
 
         let page = i.listing_by(&q(&[("offset", "2"), ("limit", "3")]));
-        assert_eq!(paths(&page), ["a.txt", "Youth/f.pdf", "Youth/e.mp3"]);
+        assert_eq!(paths(&page), ["a.txt", "Youth/f.xlsx", "Youth/e.mp3"]);
         assert_eq!(page["total"], 7);
         assert_eq!(page["offset"], 2);
 

@@ -1085,7 +1085,7 @@ pub fn import_slides(filename: &str, buf: &[u8], assets: &pp::Assets) -> Result<
             let items = from_pro_playlist(buf, assets, &mut warnings)?;
             Ok(Imported::Items { format: "proplaylist", items, warnings })
         }
-        "pdf" => Err(ImportError("PDF import isn't supported yet".into(), Some("pdf_unsupported"))),
+        "pdf" => Err(ImportError("A PDF is read in Kairo itself: use Import in the app.".into(), Some("pdf_unsupported"))),
         _ => Ok(Imported::Blocks { format: "text", blocks: from_text(&text_of(buf, &ext)?), note: Some(format!("treated .{ext} as plain text")), warnings }),
     }
 }

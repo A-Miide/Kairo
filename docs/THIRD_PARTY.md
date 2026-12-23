@@ -147,3 +147,12 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   this computer's own addresses for the device search. Both unmodified.
 - ATEM is a trademark of Blackmagic Design. Canon and PTZOptics are trademarks of their owners. Kairo is not
   affiliated with or endorsed by any of them.
+
+## PDF.js
+
+[PDF.js](https://mozilla.github.io/pdf.js/) (Apache License 2.0, Mozilla Foundation) reads PDFs in Kairo's own page
+(`src/pdf_read.js`). It is loaded only when a PDF is imported and nothing is sent anywhere.
+
+- **Version:** `pdfjs-dist` 6.5.438 from npm, the `legacy` build, unmodified, in `src/vendor/pdfjs/` with its licence.
+- `wasm/` holds its plain JavaScript decoders for scanned pages (JBIG2, JPEG 2000), with their licences.
+- Scripts inside a PDF never run: `isEvalSupported` is off and the scripting build is not shipped.
