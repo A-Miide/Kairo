@@ -72,6 +72,15 @@ see-through parts, or a wide screen that is not on a canvas; a tall screen gets 
 fills out of shape, and Repeat on each screen (offered while there is a canvas) shows the whole picture or video on every screen of
 it. The Fit Mode picked for a file is kept after a restart (`kairo-media-fits`).
 
+## A camera over a mood's background
+
+A sent camera covers the background, and the background is there again when the camera comes off (it plays on underneath).
+
+- Behind a lower third the camera fills the screen; in a split it shows in its place, with the background round it.
+- A screen in panels shows the camera in the same pieces as the background.
+- The live stream leaves the background out where its camera is: FFmpeg puts the camera under the page (`updateStreamHole`).
+- NDI, Syphon and DeckLink carry no camera yet, so they keep the background.
+
 ## Mood pictures on NDI, Syphon and DeckLink (Mac)
 
 The hidden page behind these outputs draws a mood's picture, and the screen's own shade and text areas, into its snapshots. A video it hands to the

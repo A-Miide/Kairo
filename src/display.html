@@ -31,12 +31,16 @@
             z-index: 1;
             overflow: hidden;
         }
-        /* Live video input (display_video.js): the bottom layer, under media,
-           slide and timer, so scripture and slides draw over the picture. */
+        /* Live video input (display_video.js): over the background clips, under media,
+           slide and timer, so scripture and slides draw over the picture. The page order decides:
+           a camera that is on covers the background, which is there again when the camera comes off. */
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-        #panel-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
+        #panel-layer { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }   /* %, not vw: #kroot */
         body.has-panels #clip-layer { opacity: 0; }
+        body.has-panels #video-layer:not([data-zone="part"]) { opacity: 0 !important; }   /* drawn into the panels (drawPanels) */
+        /* The stream's camera is put under this page (src-tauri stream.rs): a background here would cover it. */
+        body.camera-below #clip-layer, body.camera-below #panel-layer { visibility: hidden; }
         body.has-panels.no-words #stage { visibility: hidden; }
         /* The screen's own shade over its video or picture, under the words (Style this screen). */
         #screen-shade { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
@@ -50,6 +54,8 @@
         /* Capture windows (NDI, Syphon, DeckLink, the stream) never show the 'No video' hint: the
            stream puts the camera there, and other outputs get the empty frame. */
         html.is-capture #video-layer[data-zone]::after { content: none; }
+        /* Nor does a background showing where a whole-screen camera would be. */
+        html.is-monitor #clip-layer:not(:empty) ~ #video-layer[data-zone="whole"]::after { content: none !important; }
         /* On a Monitor the video is a dimmed backdrop for the confidence text. */
         body[data-mode="confidence"] #video-layer video { filter: brightness(0.4); }
         body[data-mode="confidence"].has-video #confidence-view { background: transparent; }
@@ -361,11 +367,11 @@
 </style>
 </head>
 <body>
-    <div id="video-layer" aria-hidden="true"></div>
     <!-- Clips from the Show grid (Background and Motion rows): looping videos or pictures behind the words. -->
     <div id="clip-layer" aria-hidden="true"></div>
-    <!-- An LED processor's feed in panels: the clips drawn piece by piece where each panel sits in the feed. -->
+    <!-- An LED processor's feed in panels: the clips and the camera drawn piece by piece where each panel sits in the feed. -->
     <canvas id="panel-layer" aria-hidden="true" hidden></canvas>
+    <div id="video-layer" aria-hidden="true"></div>
     <canvas id="test-pattern" aria-hidden="true" hidden></canvas>
     <div id="screen-shade" aria-hidden="true" hidden></div>
     <div id="stage">
@@ -697,11 +703,11 @@
         const props = ['inset', 'left', 'top', 'width', 'height', 'z-index', 'border-radius', 'box-shadow', 'opacity'];
         if (!z) { if (host.dataset.zone) { host.removeAttribute('data-zone'); host.removeAttribute('data-fit'); props.forEach(k => host.style.removeProperty(k)); } placeAcross(); return; }
         const p = z.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
-        host.dataset.zone = '1';
         // A zone over the whole screen (the Lower third) is the picture under everything: the theme's
         // layers after it (a band, the verse) draw on top, as their order says. A smaller zone sits
         // over the theme's background and frames, beside the words (the splits).
         const whole = zoneCoversScreen(z);
+        host.dataset.zone = whole ? 'whole' : 'part';
         const b = zoneScreenBox(p, look);
         const px = (n) => (n * b.k) + 'px';
         host.style.setProperty('inset', 'auto');
@@ -722,6 +728,9 @@
         if (shadows.length) host.style.setProperty('box-shadow', shadows.join(',')); else host.style.removeProperty('box-shadow');
     }
 
+    // A camera is on and fills the screen: nothing of the background shows.
+    const cameraCovers = () => videoOn && document.getElementById('video-layer').dataset.zone !== 'part';
+
     // ── Stream capture: tell the engine the camera and its place, and cut its window ──
     let streamReportTimer = null, lastStreamReport = '';
     function queueStreamReport() {
@@ -729,7 +738,7 @@
         clearTimeout(streamReportTimer);
         streamReportTimer = setTimeout(() => {
             const program = (outputLayers.video && readJson('kairo-video-live', {})[OUTPUT_KEY]) || null;
-            const zone = program ? currentZone : null;
+            const zone = program && !zoneCoversScreen({ pos: currentZone }) ? currentZone : null;   // over the whole screen: no window to cut
             updateStreamHole(program ? zone : null, !!program);
             const msg = JSON.stringify({ output: OUTPUT_KEY, program, zone });
             if (msg === lastStreamReport) return;
@@ -741,10 +750,12 @@
     // Again every 2 s: the stream may have started after this window first said it (the
     // engine ignores a repeat that changes nothing).
     if (STREAM_CAP) setInterval(() => { lastStreamReport = ''; queueStreamReport(); }, 2000);
-    // The camera's window: everything on #stage is cut away there (overlays stay on top).
+    // The camera's window: the background, the shade and everything on #stage are cut away there (overlays stay on top).
     function updateStreamHole(zone, on) {
-        const st = document.getElementById('stage');
-        if (!st) return;
+        document.body.classList.toggle('camera-below', on && !zone);
+        ['clip-layer', 'panel-layer', 'screen-shade', 'stage'].forEach(id => cutHole(document.getElementById(id), zone, on));
+    }
+    function cutHole(st, zone, on) {
         if (!on || !zone) {
             ['-webkit-mask-image', '-webkit-mask-size', '-webkit-mask-position', '-webkit-mask-repeat', '-webkit-mask-composite', 'mask-composite']
                 .forEach(k => st.style.removeProperty(k));
@@ -1817,7 +1828,7 @@
         if (STREAM_CAP) {
             // The stream's camera comes from FFmpeg; here only whether it is on decides the page.
             const on = !!(outputLayers.video && readJson('kairo-video-live', {})[OUTPUT_KEY]);
-            if (on !== videoOn) { videoOn = on; if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false))); }
+            if (on !== videoOn) { videoOn = on; colourWords(); if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false))); }
             queueStreamReport();
             return;
         }
@@ -1851,6 +1862,7 @@
             onActive: (on) => {
                 videoOn = on;
                 document.body.classList.toggle('has-video', on);
+                colourWords();
                 // The words repaint with or without their theme background.
                 if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false)));
             },
@@ -2158,22 +2170,24 @@
         const W = Math.round(window.innerWidth * k), H = Math.round(window.innerHeight * k);
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
         const g = cv.getContext('2d');
-        // A clip that is seeking or still loading has no frame: keep the last one drawn rather than flash black.
         const rows = ['background', 'motion'].filter(row => clipSlots[row]);
+        // A clip that is seeking or still loading has no frame: keep the last one drawn rather than flash black.
         const ready = (m) => (m.videoWidth || m.naturalWidth) && !(m.tagName === 'VIDEO' && (m.readyState < 2 || m.seeking));
-        if (rows.length && !rows.every(row => ready(clipSlots[row].el))) { panelFrame = requestAnimationFrame(drawPanels); return; }
+        // A camera filling the screen goes over the clips, in the same pieces; one fading in or out at its own strength.
+        const layer = document.getElementById('video-layer');
+        const cameras = layer.dataset.zone === 'part' ? [] : [...layer.querySelectorAll('video')].filter(v => v.srcObject && v.readyState >= 2)
+            .map(v => ({ v, seen: Number(getComputedStyle(v).opacity) * Number(layer.style.opacity || 1) })).filter(c => c.seen > 0);
+        if (!cameras.some(c => c.seen >= 1) && !rows.every(row => ready(clipSlots[row].el))) { panelFrame = requestAnimationFrame(drawPanels); return; }
         // Drawn again only when a picture has moved on: a 25 frames-a-second clip is not drawn 60 times.
-        const sig = [W, H, panelKey, ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; })].join();
+        const sig = [W, H, panelKey, ...cameras.map(c => `${c.seen}|${c.v.currentTime}`), ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; })].join();
         if (sig === panelDrawn) { panelFrame = requestAnimationFrame(drawPanels); return; }
         panelDrawn = sig;
         if (window.KairoMoodColors.onDraw) window.KairoMoodColors.onDraw();
         g.clearRect(0, 0, W, H);
-        rows.forEach(row => {
-            const s = clipSlots[row];
-            if (!s) return;
-            const m = s.paint ? s.paint.canvas : s.el, vw = m.videoWidth || m.naturalWidth || m.width, vh = m.videoHeight || m.naturalHeight || m.height;
+        const draw = (m, opacity) => {
+            const vw = m.videoWidth || m.naturalWidth || m.width, vh = m.videoHeight || m.naturalHeight || m.height;
             if (!vw || !vh || (m.tagName === 'VIDEO' && m.readyState < 2)) return;
-            g.globalAlpha = Number(s.opacity || 1);
+            g.globalAlpha = opacity;
             const aspect = Number(panelPlan.aspect) > 0 ? Number(panelPlan.aspect) : vw / vh;
             // The area the panels cover, filled by the clip (cropped, not stretched).
             let cw = vw, ch = vw / aspect;
@@ -2183,7 +2197,9 @@
                 const sp = p.part, o = p.out;
                 g.drawImage(m, cx + sp.x * cw, cy + sp.y * ch, sp.w * cw, sp.h * ch, o.x * W, o.y * H, o.w * W, o.h * H);
             });
-        });
+        };
+        rows.forEach(row => { const s = clipSlots[row]; if (s) draw(s.paint ? s.paint.canvas : s.el, Number(s.opacity || 1)); });
+        cameras.forEach(c => draw(c.v, c.seen));
         g.globalAlpha = 1;
         panelFrame = requestAnimationFrame(drawPanels);
     }
@@ -2390,6 +2406,7 @@
         colourWords();
     }
     function colourWords() {
+        if (cameraCovers()) { if (wordsOver) { wordsOver = null; repaintWords(); } return; }   // the words are over the camera, not the background
         const c = canvasPart && canvasPart.media ? canvasPart.media : lastClips.background;
         const over = Object.values(clipSlots).some(s => s.tint) ? 'white' : clipSlots.background ? window.KairoMoodColors.overOf(c, null, colourWords) : null;
         if (over !== wordsOver) { wordsOver = over; repaintWords(); }
@@ -4286,7 +4303,7 @@
         const clipOf = (v) => { const s = clipSlots.background; return s && s.el === v ? s : null; };
         const wholeClip = () => {
             const s = clipSlots.background;
-            return s && s.el.tagName === 'VIDEO' && (s.el.currentSrc || s.el.src) && !refused.has(s.el) && !clipSlots.motion && !panelPlan && !shaped()
+            return s && !videoOn && s.el.tagName === 'VIDEO' && (s.el.currentSrc || s.el.src) && !refused.has(s.el) && !clipSlots.motion && !panelPlan && !shaped()
                 && !(canvasPart && canvasPart.empty) && Number(s.opacity) >= 0.99 && s.el.style.mixBlendMode === 'normal' ? s.el : null;
         };
         const fullFrame = (v) => {
@@ -4329,8 +4346,7 @@
                     // the video, everything drawn before it in its layer, and the layers under that one
                     v.classList.add('cap-under');
                     for (let e = v.previousElementSibling; e; e = e.previousElementSibling) e.classList.add('cap-under');
-                    const under = ['video-layer'];
-                    if (!clip) under.push('clip-layer', 'panel-layer', 'screen-shade');
+                    const under = clip ? [] : ['clip-layer', 'panel-layer', 'video-layer', 'screen-shade'];
                     if (v.closest('#slide-layer, #bible-layer')) under.push('media-layer');
                     under.forEach(id => document.getElementById(id)?.classList.add('cap-under'));
                     if (clip && !clip.app) { if (clip.paint) { clip.paint.stop(); clip.paint = null; } clip.app = true; v.style.opacity = clip.opacity; }
@@ -4359,9 +4375,12 @@
             if (!layer) return;
             const v = baseVideo ? null : [...layer.querySelectorAll('video')].find(e => e.srcObject && parseFloat(getComputedStyle(e).opacity) >= 0.99);
             const track = v && v.srcObject.getVideoTracks ? v.srcObject.getVideoTracks()[0] : null;
-            const label = track && track.readyState === 'live' && !layer.dataset.zone ? track.label : '';
-            const handed = !!label && label !== camRefused && !Object.keys(clipSlots).length;   // a background covers it
-            layer.classList.toggle('cap-under', handed || !!baseVideo);
+            const label = track && track.readyState === 'live' && !layer.dataset.zone && !panelPlan ? track.label : '';
+            const handed = !!label && label !== camRefused;
+            // The app's picture lies under the snapshot: the background the camera covers is left out of it too.
+            const hide = handed || !!(baseVideo && !clipOf(baseVideo));
+            const under = [layer, document.getElementById('clip-layer'), document.getElementById('panel-layer')];
+            under.forEach(e => e.classList.toggle('cap-under', hide));
             const fit = layer.dataset.fit === 'contain' ? 'contain' : 'cover';
             const key = handed ? `${label}|${fit}` : '';
             if (key === camKey) return;
@@ -4371,7 +4390,7 @@
                     console.warn('[capture] camera stays in the snapshots:', err);
                     if (camKey !== key) return;
                     camRefused = label; camKey = '';
-                    layer.classList.remove('cap-under');
+                    under.forEach(e => e.classList.remove('cap-under'));
                     request(0);
                 });
         };
