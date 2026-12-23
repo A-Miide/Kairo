@@ -118,6 +118,10 @@ function writeItemSlideStyleFromSynthetic() {
     window.KairoService?.saveService?.();
     return;
   }
+  writeSlideStyle(item, slideIndex, baseLook, activeLook);
+}
+// What `look` changes of its base theme, kept on this one slide.
+function writeSlideStyle(item, slideIndex, baseLook, look) {
   const overrides = {};
   // Media Bin background (bgMedia) — buildSyntheticLook prepends a synthetic
   // '__bg-media' layer for it via applyBgMediaOverride, purely for this
@@ -130,11 +134,11 @@ function writeItemSlideStyleFromSynthetic() {
   // (nothing in baseLook.layers shares its id) — the operator's own "remove
   // it" affordance is deleting it from the Layers panel, so its absence
   // from activeLook.layers here is read as exactly that, not preserved.
-  const stillPresent = (activeLook.layers || []).some(l => l.id === '__bg-media');
+  const stillPresent = (look.layers || []).some(l => l.id === '__bg-media');
   const existingBgMedia = item.slideStyles?.[slideIndex]?.bgMedia;
   if (existingBgMedia && stillPresent) overrides.bgMedia = existingBgMedia;
   const customLayers = [];
-  (activeLook.layers || []).forEach(layer => {
+  (look.layers || []).forEach(layer => {
     if (layer.id === '__bg-media') return;
     const baseLayer = (baseLook.layers || []).find(l => l.id === layer.id);
     if (!baseLayer) { customLayers.push(deepClone(layer)); return; }
@@ -153,14 +157,14 @@ function writeItemSlideStyleFromSynthetic() {
   });
   if (customLayers.length) overrides.__customLayers = customLayers;
   // The canvas's own size, when this slide has one other than its base theme's.
-  if (activeLook.canvasSize && (activeLook.canvasSize.w !== themeCanvasSize(baseLook).w || activeLook.canvasSize.h !== themeCanvasSize(baseLook).h)) overrides.__canvasSize = { ...activeLook.canvasSize };
+  if (look.canvasSize && (look.canvasSize.w !== themeCanvasSize(baseLook).w || look.canvasSize.h !== themeCanvasSize(baseLook).h)) overrides.__canvasSize = { ...look.canvasSize };
   // Layer order (z-order — see reorderLayer) is per-slide too. Sparse like
   // everything else here: only stored when it actually differs from the
   // natural order (base theme layers in their original order, then custom
   // layers in the order they were added), so a slide nobody reordered
   // carries no override at all.
   const naturalOrder = [...(baseLook.layers || []).map(l => l.id), ...customLayers.map(l => l.id)];
-  const currentOrder = (activeLook.layers || []).filter(l => l.id !== '__bg-media').map(l => l.id);
+  const currentOrder = (look.layers || []).filter(l => l.id !== '__bg-media').map(l => l.id);
   if (currentOrder.join('|') !== naturalOrder.join('|')) overrides.__layerOrder = currentOrder;
   if (Object.keys(overrides).length) {
     item.slideStyles = item.slideStyles || {};

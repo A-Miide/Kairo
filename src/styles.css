@@ -8667,14 +8667,24 @@ select option:checked { background: var(--menu-selected); }
 .ts-field :focus-visible:not(input[type="checkbox"]) { outline: none !important; }
 
 /* ── The helper (helper.js): the Kairo logo at the bottom right, and the panel it opens ── */
-.kh-logo { position: fixed; z-index: 55; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border-md); background: var(--bg-input); box-shadow: var(--shadow-md); cursor: pointer; touch-action: none; opacity: 0.75; }
-.kh-logo:hover, .kh-logo:focus-visible, .kh-logo[aria-expanded="true"] { opacity: 1; }
-.kh-logo svg { width: 19px; height: 15px; pointer-events: none; }
-.kh-panel { position: fixed; z-index: 55; width: min(380px, calc(100vw - 24px)); height: 460px; display: flex; flex-direction: column; border: 1px solid var(--border-md); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: var(--shadow-md); overflow: hidden; transform-origin: 100% 100%; animation: m-window 200ms var(--ease-out); }
-.kh-panel[hidden], body.video-director :is(.kh-logo, .kh-panel) { display: none; }
+.kh-logo { position: fixed; z-index: 61; width: 56px; height: 56px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; touch-action: none; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55)); }
+.kh-bubble { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.kh-bubble path { fill: var(--bg-input); stroke: #fff; stroke-width: 3; stroke-linejoin: round; transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out); }
+.kh-logo[aria-expanded="true"] .kh-bubble path { fill: var(--brand); stroke: var(--brand); }
+.kh-mark { position: absolute; left: 12px; top: 12px; width: 32px; height: 25px; pointer-events: none; }
+.kh-mark :is(path, polygon, ellipse, circle, g) { fill: #fff; }
+.kh-logo:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 14px; }
+.kh-hint { position: absolute; top: 9px; right: calc(100% + 8px); padding: 6px 10px; border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-input); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
+.kh-logo.at-left .kh-hint { right: auto; left: calc(100% + 8px); }
+.kh-logo[aria-expanded="false"]:is(:hover, :focus-visible) .kh-hint { opacity: 1; }
+.kh-panel { position: fixed; z-index: 61; width: min(380px, calc(100vw - 24px)); height: 540px; display: flex; flex-direction: column; border: 1px solid var(--border-md); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: var(--shadow-md); overflow: hidden; transform-origin: 100% 100%; animation: m-window 200ms var(--ease-out); }
+.kh-panel[hidden] { display: none; }
+/* The mood window and the order of service lie over everything; the helper stays on top of them. */
+body:has(.mw-shade, .svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; }
+.mw-controls { padding-bottom: 80px; }
 .kh-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .kh-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
-.kh-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.kh-log { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
 .kh-log > * { flex: none; }
 .kh-log p { margin: 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .kh-mine { align-self: flex-end; max-width: 85%; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--bg-hover); white-space: pre-line; }
@@ -8690,10 +8700,21 @@ select option:checked { background: var(--menu-selected); }
 .kh-pic { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-input); outline: 1px solid var(--border-md); }
 .kh-tile:hover .kh-pic { outline: 2px solid var(--text); }
 .kh-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kh-tools > *, .kh-tips > * { flex: none; }
+.kh-card > .kh-wide { position: sticky; top: 0; z-index: 1; }
+.kh-tips:empty, .kh-tools:empty { display: none; }
+.kh-tips, .kh-tools { display: flex; flex-direction: column; gap: var(--space-3); }
+.kh-row { align-items: center; }
+.kh-size { min-width: 52px; text-align: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.kh-dot, .kh-swatch { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-md); border-radius: 50%; cursor: pointer; }
+.kh-swatch { appearance: none; -webkit-appearance: none; overflow: hidden; background: none; }
+.kh-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.kh-swatch::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .kh-slide { position: absolute; inset: 0; display: block; }
 .kh-foot { flex: none; display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
 .kh-box { flex: 1; min-width: 0; min-height: 30px; padding: 6px 10px; line-height: 18px; resize: none; }
 .kh-foot .modal-btn { height: 30px; }
 .kh-attach { width: 30px; padding: 0; display: grid; place-items: center; }
 /* The last match scrolls clear of the logo. */
-.rs-candidates-body:has(.cand-card, .locked-verse-card) { padding-bottom: 52px; }
+.rs-candidates-body:has(.cand-card, .locked-verse-card) { padding-bottom: 80px; }
+#ts-props-col > :is(#ts-props-panel, #ts-props-item-pane) { padding-bottom: 80px; }

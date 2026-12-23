@@ -177,7 +177,7 @@
 
   // Tasks first, then the settings that match, each ready to walk to.
   function results(query) {
-    const tasks = find(query).map((r) => ({ title: r.title, sub: 'Show me', run: () => walk(r.title, r.steps) }));
+    const tasks = find(query).map((r) => ({ title: r.title, sub: 'Show me', steps: r.steps, run: () => walk(r.title, r.steps) }));
     const settings = (root.KairoSettingsSearch?.find?.(query) || []).map((e) => ({
       title: e.name,
       sub: 'Settings · ' + e.pageName + (e.section ? ' · ' + e.section : ''),
@@ -186,6 +186,7 @@
     return [...tasks, ...settings].slice(0, 8);
   }
   api.results = results;
+  api.tour = tour;
 
   // Help's own search box lists the same answers above the topics.
   function addToHelp() {

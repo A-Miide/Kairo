@@ -5,19 +5,21 @@
   const { el } = window.KairoUI;
   const STARTERS = [
     ['Set a mood', 'new mood'], ['Put my sermon on slides', 'make slides from my sermon'], ['Connect a projector', 'connect a projector'],
-    ['Add a song', null, 'Add the song '], ['Add a verse', null, 'Add '], ['Show me around', () => { show(false); window.KairoTutor.start(); }],
-    ['Step-by-step guides', guides],
+    ['Change text or colours', edits], ['Change a setting', () => { ui.say('Which setting? Say it like “turn off auto-send” or “set the media volume to 40”.'); box.focus(); }], ['Add a song', null, 'Add the song '], ['Add a verse', null, 'Add '], ['Show me around', () => { show(false); window.KairoTutor.here(); }],
+    ['Tour the whole app', () => { show(false); window.KairoTutor.start(); }], ['Step-by-step guides', guides],
   ];
-  const EDGE = 12, SIZE = 32;
+  const EDGE = 12, SIZE = 56;
 
   const logo = el('button', 'kh-logo'), panel = el('section', 'kh-panel'), log = el('div', 'kh-log');
   const box = el('textarea', 'setting-input kh-box'), pick = el('input');
   let fileFor;   // what was asked for when a file was wanted
-  logo.id = 'kairo-helper'; logo.type = 'button'; logo.title = 'What do you want to do?';
+  let answer = null, next = null, open = null;   // reads an answer to the question just asked; a follow-up to the last job; the card whose buttons can be typed
+  logo.id = 'kairo-helper'; logo.type = 'button';
   logo.setAttribute('aria-label', 'Kairo helper'); logo.setAttribute('aria-expanded', 'false'); logo.setAttribute('aria-controls', 'kairo-helper-panel');
   const mark = document.querySelector('.app-logo-icon').cloneNode(true);
-  mark.removeAttribute('class');
-  logo.append(mark);
+  mark.setAttribute('class', 'kh-mark');
+  logo.innerHTML = '<svg class="kh-bubble" viewBox="0 0 56 56" aria-hidden="true"><path d="M15 4h26a11 11 0 0 1 11 11v19a11 11 0 0 1-11 11h-3v8l-10-8H15A11 11 0 0 1 4 34V15A11 11 0 0 1 15 4Z"/></svg>';
+  logo.append(mark, el('span', 'kh-hint', 'What do you want to do?'));
   panel.id = 'kairo-helper-panel'; panel.hidden = true;
   panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Kairo helper');
   log.setAttribute('aria-live', 'polite');
@@ -33,12 +35,33 @@
   const ui = {
     button, row,
     say: (text) => put(el('p', 'kh-say', text)),
-    card: (...parts) => { const c = el('div', 'kh-card'); c.append(...parts); return put(c); },
+    card: (...parts) => { const c = el('div', 'kh-card'); c.append(...parts); open = c; return put(c); },
+    tiles,
+    walk: (text) => walk(text),
+    expect: (fn) => { answer = fn; },       // the next thing typed is read as an answer first
+    then: (fn) => { next = fn; },           // later, "make it purple" goes to the job that made it
+    // A tall card starts at its top, with the line above it.
+    end: () => { if (open) log.scrollTop = Math.min(log.scrollHeight, (open.previousElementSibling || open).offsetTop - 12); },
     working: (text) => { const p = put(el('p', 'kh-note', text)); return () => p.remove(); },
     leave: () => show(false),
     chooseFile: (asked) => { fileFor = asked; pick.click(); },
   };
 
+  function tiles(list) {
+    const g = el('div', 'kh-tiles');
+    g.append(...list.map((t) => {
+      const b = el('button', 'kh-tile'), pic = el('span', 'kh-pic');
+      b.type = 'button'; pic.append(t.picture); b.append(pic, el('span', 'kh-tile-name', t.name));
+      b.addEventListener('click', t.pick);
+      return b;
+    }));
+    return g;
+  }
+
+  function edits() {
+    ui.say('What should change?');
+    ui.card(row(...[['Text size', 'change the font size'], ['Font', 'change the font'], ['Text colour', 'change the text colour'], ['Gradient', 'make a gradient'], ['Background', 'change the background']].map(([label, does]) => button(label, () => ask(does)))));
+  }
   function starters() {
     put(row(...STARTERS.map(([label, does, begin]) => button(label, () => {
       if (begin) { box.value = begin; grow(); box.focus(); } else if (typeof does === 'function') does(); else { mine(label); ask(does); }
@@ -51,16 +74,50 @@
   }
   const mine = (text) => put(el('p', 'kh-mine', text));
 
+  // A typed answer that is one of the buttons on show: "turn it on", "midnight", "the bible verses".
+  const plain = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\b(?:it|them|the|please|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  function typedButton(text) {
+    const t = plain(text), list = open && open.isConnected ? [...open.querySelectorAll('button')].filter((b) => !b.disabled) : [];
+    if (!t) return null;
+    const name = (b) => plain((b.querySelector('.kh-tile-name') || b).textContent), exact = list.filter((b) => name(b) === t);
+    const near = exact.length ? exact : t.length > 3 ? list.filter((b) => ` ${name(b)} `.includes(` ${t} `)) : [];
+    return near.length === 1 ? near[0] : null;
+  }
   function ask(text) {
+    const wasAsked = answer, follow = next, pressed = typedButton(text);
+    answer = null;
+    if (pressed) { pressed.click(); return; }
+    if (wasAsked && wasAsked(text)) return;
+    if (follow && follow(text)) return;
+    next = null;
+    if (window.KairoHelperEdit.take(ui, text)) return;
     const asked = window.KairoHelperLogic.understand(text, window.KairoHelperJobs.screens());
+    if (!HOW.test(text) && !['mood', 'display'].includes(asked.job) && window.KairoHelperControls.take(ui, text, true)) return;
+    if (asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text) && (window.KairoHelperControls.take(ui, text) || carry(text))) return;
+    // Not an answer and not a request: the question stays open.
+    if (wasAsked && asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text)) {
+      answer = wasAsked;
+      ui.say('I didn’t get that. Pick one above, or say it another way.');
+      return;
+    }
+    window.KairoHelperEdit.forget();
     const job = window.KairoHelperJobs.run[asked.job];
     if (job) Promise.resolve(job(ui, asked)).catch((err) => { kairoLogFailure('helper-job')(err); ui.say('That didn’t work. Try it again.'); });
     else walk(text);
   }
+  const HOW = /^\s*(?:how (?:do|can|would) (?:i|we|you)|how to|show me how to|where (?:do|can) i)\s+/i;
+  // A how-to that can be pressed through, when one answers the request well ahead of the rest.
+  function howTo(text) {
+    const [first, second] = window.KairoGuide.find(text);
+    return first && window.KairoHelperSteps.can(first.steps) && (!second || first.score - second.score >= 1 || first.title.toLowerCase() === `how to ${text.trim().toLowerCase()}`) ? first : null;
+  }
+  function carry(text) { const t = howTo(text); if (t) window.KairoHelperSteps.start(ui, t.title, t.steps); return !!t; }
   // Not a job: the places that answer it, each walked to, and the job itself when a question is about one ("how do I make a mood").
   function walk(text) {
-    const jobs = window.KairoHelperJobs, asked = window.KairoHelperLogic.understand(text.replace(/^\s*(?:how (?:do|can|would) (?:i|we|you)|how to|show me how to|where (?:do|can) i)\s+/i, ''), jobs.screens());
-    const does = jobs.run[asked.job] ? [button('Do it for me', () => jobs.run[asked.job](ui, asked), 'primary')] : [];
+    const jobs = window.KairoHelperJobs, asked = window.KairoHelperLogic.understand(text.replace(HOW, ''), jobs.screens());
+    const wanted = text.replace(HOW, ''), edit = window.KairoHelperEdit.reads(wanted);
+    const guide = howTo(wanted);
+    const does = !edit && !jobs.run[asked.job] && guide ? [button('Do it for me', () => carry(wanted), 'primary')] : !edit && window.KairoHelperControls.reads(wanted) ? [button('Do it for me', () => window.KairoHelperControls.take(ui, wanted), 'primary')] : edit ? [button('Do it for me', () => window.KairoHelperEdit.take(ui, wanted), 'primary')] : jobs.run[asked.job] ? [button('Do it for me', () => jobs.run[asked.job](ui, asked), 'primary')] : [];
     const places = (window.KairoGuide.results(text) || []).slice(0, 4).map((r) => button(does.length ? `Show me: ${r.title.replace(/^How to /, '')}` : r.title.replace(/^How to (.)/, (_, c) => c.toUpperCase()), () => { show(false); r.run(); }));
     if (!does.length && !places.length) {
       kairoLog('helper-missed', { text: text.slice(0, 200) });   // what to teach it next
@@ -83,7 +140,7 @@
   function take(f, asked) { mine(f.name); window.KairoHelperJobs.file(ui, f, asked); }
 
   // ── The panel and the logo ──
-  function restart() { log.replaceChildren(); starters(); }
+  function restart() { answer = next = open = null; window.KairoHelperEdit.forget(); log.replaceChildren(); starters(); }
   function show(on) {
     if (on === !panel.hidden) return;
     panel.hidden = !on;
@@ -91,11 +148,20 @@
     if (on) { if (!log.childElementCount) starters(); place(); box.focus({ preventScroll: true }); } else if (panel.contains(document.activeElement)) logo.focus({ preventScroll: true });
   }
   // Where the logo is, from the right and bottom edges; the panel opens beside it, wherever there is room.
+  // In Director mode the corner holds live controls, so it sits in Possible Matches there and keeps a place of its own.
   let at = null;
+  const directing = () => document.body.classList.contains('video-director');
+  const placeKey = () => (directing() ? 'helperAtDirector' : 'helperAt');
+  function corner() {
+    const box = directing() && document.querySelector('.rs-candidates');
+    const r = box && box.getBoundingClientRect();
+    return r && r.height > SIZE ? { right: innerWidth - r.right + EDGE, bottom: innerHeight - r.bottom + EDGE } : { right: EDGE + 6, bottom: EDGE + 6 };
+  }
   function place() {
-    const a = at || settings.helperAt || { right: EDGE + 6, bottom: EDGE + 6 };
+    const a = at || settings[placeKey()] || corner();
     const right = Math.max(EDGE, Math.min(innerWidth - SIZE - EDGE, a.right)), bottom = Math.max(EDGE, Math.min(innerHeight - SIZE - EDGE, a.bottom));
     logo.style.right = `${right}px`; logo.style.bottom = `${bottom}px`;
+    logo.classList.toggle('at-left', right > innerWidth / 2);
     if (panel.hidden) return;
     const w = panel.offsetWidth, above = innerHeight - bottom - SIZE > innerHeight / 2;
     panel.style.right = `${Math.max(EDGE, Math.min(innerWidth - w - EDGE, right))}px`;
@@ -113,7 +179,7 @@
     at = { right: Math.round(drag.right - dx), bottom: Math.round(drag.bottom - dy) };
     place();
   });
-  logo.addEventListener('pointerup', () => { if (drag && drag.moved) { settings.helperAt = { right: parseInt(logo.style.right, 10), bottom: parseInt(logo.style.bottom, 10) }; saveSettingsPatch({ helperAt: settings.helperAt }); } at = null; setTimeout(() => { drag = null; }); });
+  logo.addEventListener('pointerup', () => { if (drag && drag.moved) { const key = placeKey(); settings[key] = { right: parseInt(logo.style.right, 10), bottom: parseInt(logo.style.bottom, 10) }; saveSettingsPatch({ [key]: settings[key] }); } at = null; setTimeout(() => { drag = null; }); });
   logo.addEventListener('pointercancel', () => { drag = null; at = null; place(); });
   logo.addEventListener('click', () => { if (!(drag && drag.moved)) show(panel.hidden); });
 
@@ -134,8 +200,11 @@
   panel.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) take(f); });
   document.body.append(panel, logo);
   window.addEventListener('resize', place);
-  onSettingsChange((d) => { if (!drag && (d.reason === 'loaded' || d.keys.includes('helperAt'))) place(); });
+  onSettingsChange((d) => { if (!drag && (d.reason === 'loaded' || d.keys.some((k) => k === 'helperAt' || k === 'helperAtDirector'))) place(); });
   place();
+  new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  const beside = document.querySelector('.rs-candidates');
+  if (beside) new ResizeObserver(() => { if (directing()) place(); }).observe(beside);
   // A verse to decide on comes first: while listening, the panel gets out of its way. What was typed stays.
   const matches = document.getElementById('queue-list');
   if (matches) new MutationObserver((list) => { if (isListening && !panel.hidden && list.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && n.matches('.cand-card, .locked-verse-card')))) show(false); }).observe(matches, { childList: true });

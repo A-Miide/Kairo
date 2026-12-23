@@ -657,9 +657,10 @@ function outputsChanged() {
 
 // Settings → Outputs: one card per output, with its settings and what it shows (settings_redesign.js folds and pictures them).
 // The everyday page; canvases, moods and the room are in Room → Screens. `openId`: the card to open, for one just added.
-function renderOutputsPane(openId) {
+// `unseen`: drawn while Settings is closed, for the helper, which works these same controls.
+function renderOutputsPane(openId, unseen) {
   const host = document.getElementById('outputs-detail');
-  if (!host || document.getElementById('settings-modal')?.classList.contains('hidden')) return;
+  if (!host || (!unseen && document.getElementById('settings-modal')?.classList.contains('hidden'))) return;
   const map = outputLayerMap(), textOnly = outputTextOnlyMap();
   host.replaceChildren(...allConfiguredOutputs().map((o) => {
     const card = document.createElement('section');

@@ -194,7 +194,8 @@ function offerThemeUpdate(anchor) {
 
 rememberSavedThemes(); // the themes as loaded, before any edit this session
 
-function saveLooks() {
+// `heldId`: a theme changed from outside Theme Studio (helper_edit.js) while it is on a screen, held back the same way.
+function saveLooks(heldId = null) {
   looks.forEach(splitCanvasFill);
   keepDeckThemeVersions();
   refreshThemeUsage();
@@ -213,8 +214,9 @@ function saveLooks() {
   }
   // Keep every live output in step with the edit (by design: an output showing this theme follows it) - except a theme
   // being edited in Theme Studio while it is on a screen: that waits for Save. Screens draws again if open.
-  if (themeHeldBack()) {
-    const id = activeLook.id;
+  const held = heldId || (themeHeldBack() ? activeLook.id : null);
+  if (held) {
+    const id = held;
     window.KairoLiveEdit.edited(`theme:${id}`, true, () => { pushThemeToScreens(); resendLiveTheme(id); });
     return;
   }

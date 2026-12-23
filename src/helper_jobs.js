@@ -35,28 +35,19 @@
       return b;
     });
     ui.card(ui.row(...ticks), ui.row(next));
+    ui.expect((t) => { const ids = H().screensIn(t, all); if (ids.length) background(ui, asked, all.filter((s) => ids.includes(s.id))); return !!ids.length; });
   }
 
-  function background(ui, asked, on) {
+  function background(ui, asked, on, use = (b) => makeMood(ui, asked, on, b)) {
     const list = backgrounds(), mine = asked.colour ? list.filter((b) => b.family === asked.colour) : [];
-    if (mine.length === 1) { makeMood(ui, asked, on, mine[0]); return; }
+    if (mine.length === 1) { use(mine[0]); return; }
     // One of each colour when none was named.
     const shown = mine.length ? mine : H().COLOURS.map((c) => list.find((b) => b.family === c.id)).filter(Boolean);
     ui.say('Which background?');
-    ui.card(tiles(shown.slice(0, 6).map((b) => ({ name: b.name, picture: MC().stillImg(b.src, b.tint), pick: () => makeMood(ui, asked, on, b) }))),
-      ui.row(ui.button('Choose from my media', () => { const c = moods(); c.openMediaPicker([], (v) => makeMood(ui, asked, on, v)); })));
+    ui.card(ui.tiles(shown.slice(0, 6).map((b) => ({ name: b.name, picture: MC().stillImg(b.src, b.tint), pick: () => use(b) }))),
+      ui.row(ui.button('Choose from my media', () => { const c = moods(); c.openMediaPicker([], use); })));
+    ui.expect((t) => { const c = H().colourIn(t); if (c) background(ui, { ...asked, colour: c.id }, on, use); return !!c; });
   }
-  function tiles(list) {
-    const g = el('div', 'kh-tiles');
-    g.append(...list.map((t) => {
-      const b = el('button', 'kh-tile'), pic = el('span', 'kh-pic');
-      b.type = 'button'; pic.append(t.picture); b.append(pic, el('span', 'kh-tile-name', t.name));
-      b.addEventListener('click', t.pick);
-      return b;
-    }));
-    return g;
-  }
-
   // The look to dim to: one of the church's own whose name says so.
   const dimLook = () => (window.KairoLighting?.config?.()?.scenes || []).find((s) => /\b(dim|low|soft|half)/i.test(s.name || '')) || null;
   function lightsLine(asked, set, state) {
@@ -91,7 +82,18 @@
     const paint = () => { turn.textContent = moods().running(id) ? 'Turn off' : 'Turn on'; };
     const card = ui.card(pic, el('p', 'kh-note', [`On ${on.map((s) => s.name).join(', ')}.`, lightsLine(asked, set, lights)].filter(Boolean).join(' ')),
       ui.row(turn, ui.button('Change it', () => { ui.leave(); window.KairoShow.openMoods({ mood: id }); }), ui.button('Undo', () => { moods().deleteMood(id); gone(); })));
-    const gone = () => card.replaceChildren(el('p', 'kh-note', 'Undone: that mood is gone.'));
+    const gone = (text = 'Undone: that mood is gone.') => card.replaceChildren(el('p', 'kh-note', text));
+    // "make it purple", "on the stream too", "call it Youth night": the mood made again with that changed. One that is on stays on.
+    ui.then((text) => {
+      const now = moods(), colour = H().colourIn(text), name = H().nameIn(text), more = H().screensIn(text, screens()).filter((x) => !ids.has(x));
+      if (!now.mood(id) || !(colour || name || more.length)) return false;
+      const wasOn = now.running(id), next = { ...asked, name: name || asked.name, colour: colour ? colour.id : asked.colour, turnOn: wasOn };
+      const screensNow = screens().filter((x) => ids.has(x.id) || more.includes(x.id));
+      const swap = (v) => { moods().deleteMood(id); gone('Changed below.'); makeMood(ui, next, screensNow, v); };
+      if (colour) background(ui, next, screensNow, swap); else swap(picked);
+      return true;
+    });
+    if (asked.turnOn) turn.click();
   }
 
   // ── Slides from notes ──
@@ -132,10 +134,11 @@
     const mine = ui.button('Same as last time', () => deck(ui, outline, last, title));
     function draw() {
       const list = order.slice(at, at + pages);
-      host.replaceChildren(tiles(list.map((d) => ({ name: S.kitById(d.kit).name, picture: titleSlide(outline, d), pick: () => deck(ui, outline, d, title) }))));
+      host.replaceChildren(ui.tiles(list.map((d) => ({ name: S.kitById(d.kit).name, picture: titleSlide(outline, d), pick: () => deck(ui, outline, d, title) }))));
     }
     draw();
     ui.card(host, ui.row(more, mine));
+    ui.expect((t) => { const c = H().colourIn(t); if (c) style(ui, { ...asked, colour: c.id }, outline, title); return !!c; });
   }
   function titleSlide(outline, d) {
     const S = window.KairoSermonSlides, host = el('span', 'kh-slide'), b = S.newDeck(outline, d).blocks[0];
@@ -150,7 +153,14 @@
     commitItem(into, item, true);
     const n = item.blocks.length;
     ui.say(`Made ${n} ${n === 1 ? 'slide' : 'slides'}: “${item.title}”, in ${into.name}.`);
-    inPlaylist(ui, item, into, titleSlide(outline, choice));
+    const undo = inPlaylist(ui, item, into, titleSlide(outline, choice));
+    ui.then((text) => {
+      const c = H().colourIn(text);
+      if (!into.items.some((x) => x.id === item.id) || !(/\b(?:style|design|look)\b/i.test(text) || (c && /\b(?:it|them|slides|instead)\b/i.test(text) && !/\b(?:text|words|background|font|title)\b/i.test(text)))) return false;
+      undo('Changed below.');
+      style(ui, { colour: c && c.id }, outline, title);
+      return true;
+    });
   }
 
   // What was put in a playlist: open it, or take it out again.
@@ -160,7 +170,9 @@
     if (pic) pic.append(picture);
     const card = ui.card(...(pic ? [pic] : []), ui.row(
       ui.button('Open it', () => { ui.leave(); here(); focusInStack(item.id); }, 'primary'),
-      ui.button('Undo', () => { here(); removeItems([item.id], { alsoDefault: true }); card.replaceChildren(el('p', 'kh-note', `Undone: “${item.title}” is out of the playlist.`)); })));
+      ui.button('Undo', () => takeOut())));
+    const takeOut = (text = `Undone: “${item.title}” is out of the playlist.`) => { here(); removeItems([item.id], { alsoDefault: true }); card.replaceChildren(el('p', 'kh-note', text)); };
+    return takeOut;
   }
 
   // ── A projector or TV ──

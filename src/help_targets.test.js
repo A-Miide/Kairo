@@ -13,10 +13,11 @@ const fs = require('fs');
 const path = require('path');
 const { TASKS } = require('./guide_index.js');
 const { AREAS } = require('./app_tutor.js');
+const { PARTS } = require('./app_tutor_parts.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const page = read('index.html');
-const scripts = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map(read).join('\n');
+const scripts = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js') && f !== 'app_tutor_parts.js').map(read).join('\n');
 
 // Drawn by a script, not in index.html.
 const RUNTIME = ['kairo-helper', 
@@ -74,6 +75,10 @@ test('every app tutor area points at something that exists', () => {
     for (const id of ids) assert.ok(inPage(id) || RUNTIME.includes(id), `tutor "${a.id}": #${id} is not in index.html`);
     for (const [, cls] of sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)) assert.ok(made(cls), `tutor "${a.id}": nothing has the class ${cls}`);
     if (!['main', 'bible', 'slides', 'songs', 'media', 'timer', 'looks', 'screens', 'lights'].includes(a.screen)) assert.ok(page.includes(`data-pane="${a.screen}"`), `tutor "${a.id}": no Settings page "${a.screen}"`);
+  }
+  for (const [id, screen] of Object.entries(PARTS)) for (const [name, sel] of screen.parts) {
+    for (const [, x] of sel.matchAll(/#([\w-]+)/g)) assert.ok(inPage(x) || RUNTIME.includes(x) || scripts.includes(`'${x}'`), `${id} "${name}": no #${x}`);
+    for (const [, cls] of sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)) assert.ok(made(cls), `${id} "${name}": nothing has the class ${cls}`);
   }
   const tabs = read('show_studio.js');
   for (const a of AREAS.filter((x) => x.view)) assert.ok(tabs.includes(`'${a.view}', '`), `tutor "${a.id}": no Screens tab "${a.view}"`);

@@ -208,7 +208,7 @@
   }
 
   function render(el, i) {
-    const a = AREAS[i];
+    const a = session.here ? session.here.areas[i] : AREAS[i];
     el.setAttribute('aria-label', 'App tutor');
     if (session.mode === 'offer') {
       el.replaceChildren(head('App tutor'), make('div', 'kt-title', 'Take a look around?'),
@@ -225,8 +225,9 @@
       });
       el.replaceChildren(head('All areas'), list, foot(null, button('modal-btn primary', 'Back', 'list-close')));
     } else {
-      save({ at: a.id, seen: [...new Set([...load().seen, a.id])] });
-      const parts = [head(`App tutor · ${i + 1} of ${AREAS.length}`), make('div', 'kt-title', a.name), make('p', 'kt-text', a.text)];
+      const here = session.here, count = here ? here.areas.length : AREAS.length;
+      if (!here) save({ at: a.id, seen: [...new Set([...load().seen, a.id])] });
+      const parts = [head(`${here ? here.title : 'App tutor'} · ${i + 1} of ${count}`), make('div', 'kt-title', a.name), make('p', 'kt-text', a.text)];
       if (a.how.length) {
         const how = make('div', 'kt-how');
         how.append(make('span', 'kt-how-label', 'Show me how to'));
@@ -237,9 +238,9 @@
         });
         parts.push(how);
       }
-      parts.push(foot(button('modal-btn secondary', 'All areas', 'list'),
+      parts.push(foot(here ? null : button('modal-btn secondary', 'All areas', 'list'),
         i > 0 && button('modal-btn secondary', 'Back', 'back'),
-        button('modal-btn primary', i === AREAS.length - 1 ? 'Done' : 'Next', 'next')));
+        button('modal-btn primary', i === count - 1 ? 'Done' : 'Next', 'next')));
       el.replaceChildren(...parts);
     }
     // Keys start on the way forward.
@@ -271,7 +272,7 @@
 
   function click(act, b) {
     const i = window.KairoTours.at();
-    if (act === 'next') { if (i === AREAS.length - 1) { window.KairoTours.end('done'); save({ at: AREAS[0].id }); } else window.KairoTours.jump(i + 1); }
+    if (act === 'next') { if (session.here && i === session.here.areas.length - 1) window.KairoTours.end('done'); else if (!session.here && i === AREAS.length - 1) { window.KairoTours.end('done'); save({ at: AREAS[0].id }); } else window.KairoTours.jump(i + 1); }
     else if (act === 'back') window.KairoTours.jump(i - 1);
     else if (act === 'begin') { session.mode = 'area'; window.KairoTours.walk(areasTour(session), 0); }
     else if (act === 'list' || act === 'list-close') { session.mode = act === 'list' ? 'list' : 'area'; window.KairoTours.jump(i); }
@@ -321,7 +322,8 @@
         hold(false);
         session = null;
         // A "how to" goes on from here to its own screen.
-        if (why !== 'how' && why !== 'replaced') putBack(mine.was);
+        if (why !== 'how' && why !== 'replaced' && !mine.here) putBack(mine.was);
+        else if (mine.here && mine.was.focus?.isConnected && shown(mine.was.focus)) mine.was.focus.focus({ preventScroll: true });
       },
     };
   }
@@ -337,6 +339,17 @@
   }
 
   api.start = () => begin('area');
+  // The screen the operator is on, and nothing outside it. No screen is opened or closed.
+  api.here = () => {
+    if (session || !window.KairoTours) return;
+    const P = window.KairoTutorParts, rooms = !!window.KairoShow?.isOpen();
+    const screen = P.PARTS[P.screenOf({ director: document.body.classList.contains('video-director'), themes: open('#looks-modal'), moods: !!window.KairoMoodWindow?.isOpen(), screens: rooms, tab: q('.ss-tabs [aria-selected="true"]')?.textContent.trim(), lights: !rooms && !!q('.ls-overlay'), view: typeof currentCenterView !== 'undefined' ? currentCenterView : '' })];
+    const areas = screen.parts.map(([name, sel, text]) => ({ name, sel, text, how: [] })).filter((a) => [...document.querySelectorAll(a.sel)].some(shown));
+    if (!areas.length) return;
+    session = { mode: 'area', idle: !busy(), was: snapshot(), here: { title: screen.title, areas } };
+    hold(true);
+    window.KairoTours.walk(tour(session, areas.map((a) => ({ sel: () => [...document.querySelectorAll(a.sel)].find(shown) || null }))));
+  };
   // Once, at the end of the first-run tour, and never over a service.
   api.offer = () => {
     if (load().offered || busy()) return;

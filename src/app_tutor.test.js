@@ -55,3 +55,14 @@ test('the tutor writes nothing but its own place', () => {
   const src = fs.readFileSync(path.join(__dirname, 'app_tutor.js'), 'utf8');
   assert.ok(!/saveSettingsPatch|fetch\(|sendSlide|listen-btn'\)\.click|method:/.test(src));
 });
+
+test('"Show me around" is about the screen someone is on', () => {
+  const { PARTS, screenOf } = require('./app_tutor_parts.js');
+  const is = (o) => screenOf({ view: 'bible', ...o });
+  assert.equal(is({ themes: true, view: 'stack' }), 'looks');
+  assert.equal(is({ screens: true, moods: true }), 'moods');
+  assert.equal(is({ screens: true, tab: 'Stage setup' }), 'stage');
+  assert.equal(is({ director: true, themes: false }), 'director');
+  assert.deepEqual([is({}), is({ view: 'stack' }), is({ view: 'songs' }), is({ lights: true })], ['bible', 'slides', 'songs', 'lights']);
+  for (const [id, s] of Object.entries(PARTS)) for (const [name, , text] of s.parts) assert.ok(name && text.length <= 125, `${id} "${name}": too wordy`);
+});

@@ -361,6 +361,6 @@
   // For a tour that draws its own card: go to a step, or draw the one it is on again.
   const jump = (i) => { if (run && i >= 0 && i < run.tour.steps.length) { run.i = i; show(); } };
   const at = () => (run ? run.i : -1);
-  window.KairoTours = { start, walk, end, jump, at, settled: () => pending, list: () => Object.keys(TOURS), topicKey, topics: () => Object.values(TOURS).map((t) => t.help).filter(Boolean) };
+  window.KairoTours = { start, walk, open: prepare, end, jump, at, settled: () => pending, list: () => Object.keys(TOURS), topicKey, topics: () => Object.values(TOURS).map((t) => t.help).filter(Boolean) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addToHelp); else addToHelp();
 })();
