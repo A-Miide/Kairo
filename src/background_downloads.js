@@ -12,7 +12,12 @@
     return { count: gone.length, bytes: gone.reduce((n, i) => n + (Number(i.bytes) || 0), 0), busy: gone.filter(i => i.downloading).length };
   }
   const labelOf = (name) => String(name || '').replace(/\.[^.]+$/, '');
-  const api = { sizeText, remaining, labelOf };
+  // Why one didn't come. An answer from the download page ("HTTP 404"), or a wrong file from it, is not the connection's fault.
+  function failure(label, error) {
+    if (/space/.test(error)) return error;
+    return /HTTP \d|checksum/.test(error) ? `${label} isn’t available to download right now. Pick another, or try again later.` : `${label} didn’t download. Check the internet connection and pick it again.`;
+  }
+  const api = { sizeText, remaining, labelOf, failure };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.KairoBackgroundDownloads = api;
 
@@ -43,7 +48,7 @@
     state.forEach((item, name) => {
       if (!asked.has(name) || item.here || item.downloading) return;
       asked.delete(name);
-      if (item.error && typeof toast === 'function') toast(/space/.test(item.error) ? item.error : `${labelOf(name)} didn’t download. Check the internet connection and pick it again.`, 'error');
+      if (item.error && typeof toast === 'function') toast(api.failure(labelOf(name), item.error), 'error');
     });
   }
 

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sizeText, remaining, labelOf } = require('./background_downloads.js');
+const { sizeText, remaining, labelOf, failure } = require('./background_downloads.js');
 const copies = require('./video_copies.js');
 
 test('sizes read in MB, and in GB from one', () => {
@@ -41,4 +41,12 @@ test('a background waits for the server until the list says it is here', () => {
   assert.equal(copies.mayWait('/api/media/folders/kairo/file/Silk.mp4'), true);
   assert.equal(copies.mayWait('/api/media/bin/file/mine.mp4'), false, 'the operator’s own files play as they are');
   assert.equal(copies.mayWait('backgrounds/x.jpg'), false);
+});
+
+test('the internet connection is blamed only when it is the reason', () => {
+  assert.match(failure('Pillars', 'Download failed after 6 attempts: HTTP 404'), /^Pillars isn’t available/);
+  assert.match(failure('Pillars', 'The downloaded file did not match the expected one (checksum).'), /isn’t available/);
+  assert.match(failure('Pillars', 'Download failed after 6 attempts: error sending request'), /internet connection/);
+  const full = "There isn't enough free space on this computer for that background.";
+  assert.equal(failure('Pillars', full), full);
 });
