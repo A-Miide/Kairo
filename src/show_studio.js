@@ -507,7 +507,8 @@
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
     settings.moodUp = { id: c.id, before };
-    saveSettingsPatch({ moodUp: settings.moodUp });
+    settings.moodLast = c.id;
+    saveSettingsPatch({ moodUp: settings.moodUp, moodLast: c.id });
     // A change held for the mood that was up belongs to a mood that is no longer on the screens.
     window.KairoLiveEdit.drop('mood', k => k === `mood:${c.id}`);
     // What could not happen is said where the operator is, however the mood was fired (the window, a segment, a MIDI note, OSC, a macro).
@@ -546,12 +547,19 @@
     const live = on && cueOf(tableSegments().find(x => x.status === 'live'));
     if (live) fire(live);
   }
-  // The order of service card's mood switch (service_strip.js): what it says, and the same off and on as the Moods tab.
+  // The order of service card's mood switch (service_strip.js): what it says, and the same off and on as the Moods tab. With no
+  // moods on the parts, it is the switch of one mood: the last one up, or the newest.
+  const partsHaveMoods = () => tableSegments().some(x => x.included !== false && cues().columns.some(y => y.id === x.column));
+  const readyMood = () => { const list = cues().columns; return list.find(x => x.id === settings.moodLast) || list[list.length - 1] || null; };
   function moodState() {
-    const id = upId(), columns = cues().columns, c = id && columns.find(x => x.id === id);
-    return { up: c ? c.name : null, parts: tableSegments().some(x => x.included !== false && columns.some(y => y.id === x.column)), any: columns.length > 0, on: serviceMoods() };
+    const id = upId(), c = id && cues().columns.find(x => x.id === id), ready = readyMood();
+    return { up: c ? c.name : null, parts: partsHaveMoods(), ready: ready ? ready.name : null, on: serviceMoods() };
   }
-  function setMoods(on) { setServiceMoods(on); window.KairoMoodWindow?.redraw(); }
+  function setMoods(on) {
+    if (on && !partsHaveMoods()) fire(readyMood());
+    else setServiceMoods(on);
+    window.KairoMoodWindow?.redraw();
+  }
   function putBack() {
     const { id, before } = settings.moodUp, plan = G.columnPlan(cues().columns.find(x => x.id === id)), at = Date.now();
     const again = (m) => (m ? Object.assign({}, m, { at }) : null);
@@ -1239,15 +1247,17 @@
       // The mood that is up (a part running now) changes the pictures and lights as they are: that waits for Save in the window (live_edit.js).
       running: (mid) => mid === upId(),
       edit: (mid, change) => {
+        const seen = window.KairoMoodLogic.putsUp(grid.columns.find(x => x.id === mid) || {});
         grid = G.normalize(Object.assign({}, grid, { columns: grid.columns.map(x => (x.id === mid ? Object.assign({}, x, change) : x)) }));
         persist();
-        // Held until Save, and sent only if that mood is still the one up then (another may have fired meanwhile).
-        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, true, () => { if (mid === upId()) history.aside(() => showEdited(grid.columns.find(x => x.id === mid))); });
+        // Held until Save (at once when the mood had nothing up yet), and sent only if that mood is still the one up then (another may have fired meanwhile).
+        if (mid === upId()) window.KairoLiveEdit.edited(`mood:${mid}`, seen, () => { if (mid === upId()) history.aside(() => showEdited(grid.columns.find(x => x.id === mid))); });
       },
       room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
       across,
       fire: (c) => fire(c),
       takeDown, serviceMoods, setServiceMoods,
+      ready: () => (readyMood() || {}).id,
       blankMood: (name) => { const c = G.newColumn({ columns: [] }, name).columns[0]; return Object.assign(c, { every: { layers: {} } }); },
       partTimes, chosenFor,
       setPartMood, moodForPart, newMood, duplicateMood, deleteMood,

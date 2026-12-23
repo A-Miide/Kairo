@@ -29,7 +29,7 @@
     select(want || {});
     if (want && want.make) makeMood();
   }
-  function makeMood() { const id = w.ctx.newMood(); if (id) select({ mood: id }); }
+  function makeMood() { const id = w.ctx.newMood(); if (id) pickRow({ mood: id }); }
   function close() {
     if (!w) return;
     const { ctx, root, onKey } = w;
@@ -58,7 +58,11 @@
     let pick = null;
     if (want.part && list.some(r => r.id === want.part)) pick = { part: want.part };
     else if (want.mood) { const r = list.find(x => x.moodId === want.mood); pick = r ? { part: r.id } : spare().some(c => c.id === want.mood) ? { mood: want.mood } : null; }
-    if (!pick) pick = list[0] ? { part: list[0].id } : spare()[0] ? { mood: spare()[0].id } : {};
+    // Nothing asked for: the mood that is up, then a mood on its own while no part has one, then the first part.
+    if (!pick) {
+      const own = spare(), up = own.find(c => w.ctx.running(c.id)) || (list.some(r => r.moodId) ? null : own.find(c => c.id === w.ctx.ready()) || own[0]);
+      pick = up ? { mood: up.id } : list[0] ? { part: list[0].id } : own[0] ? { mood: own[0].id } : {};
+    }
     w.pick = pick;
     prepare();
     draw();
@@ -126,6 +130,17 @@
     const on = [shows && 'screens', (ML().everyMedia(c) || own) && 'background', c.colors && 'colours', (c.light || window.KairoClipGridLogic.lightColors(c)) && 'lights', c.sound && 'sound'].filter(Boolean).join(', ');
     return on ? on[0].toUpperCase() + on.slice(1) : 'Nothing set';
   }
+  // A mood's switch: it opens the mood, so the room and the controls are of what was just turned on. On, it goes to the screens
+  // ticked for it, or to all of them.
+  function turn(id, on) {
+    if (w.pick.mood !== id) pickRow({ mood: id });
+    if (on) {
+      const list = targets(), change = ML().forTicked(w.ctx.mood(id), list, pickedOf(list), across());
+      if (change) w.ctx.edit(id, change);
+      w.ctx.fire(w.ctx.mood(id));
+    } else w.ctx.takeDown();
+    draw();
+  }
   function listColumn() {
     const { el, button } = w.ctx;
     const col = el('div', 'mw-list');
@@ -163,7 +178,7 @@
         ]]);
       });
       const on = w.ctx.running(c.id), line = el('div', 'mw-line');
-      line.append(b, window.KairoUI.toggle(on, on ? `Turn ${c.name} off: the screens go back to what they had before` : `Turn ${c.name} on: it goes on the screens and lights now, and any other mood goes off`, (v) => { if (v) w.ctx.fire(c); else w.ctx.takeDown(); draw(); }));
+      line.append(b, window.KairoUI.toggle(on, on ? `Turn ${c.name} off: the screens go back to what they had before` : `Turn ${c.name} on: it goes on the screens and lights now, and any other mood goes off`, (v) => turn(c.id, v)));
       rest.appendChild(line);
     });
     if (!rest.children.length) rest.appendChild(el('p', 'setting-hint', 'Moods you make here can go up at any time, with or without an order of service.'));

@@ -113,19 +113,13 @@
     mood.dataset.state = key;
     mood.replaceChildren();
     if (!m) return;
-    const name = window.KairoUI.el('span', 'svp-mood-name', m.text);
-    name.title = m.text;
-    mood.appendChild(name);
-    if (m.link) {
-      const b = window.KairoUI.el('button', 'svp-link', m.link);
-      b.type = 'button'; b.title = m.title;
-      b.addEventListener('click', () => window.KairoShow.openMoods({}));
-      mood.appendChild(b);
-    } else {
-      const sw = window.KairoUI.toggle(m.checked, m.title, (on) => { window.KairoShow.setMoods(on); render(); });
-      sw.firstChild.setAttribute('aria-label', 'Mood');
-      mood.appendChild(sw);
-    }
+    // The switch turns the mood on and off; its name opens Moods, to pick or change one.
+    const name = window.KairoUI.el('button', 'svp-mood-name', m.text);
+    name.type = 'button'; name.title = `${m.text}. Open Moods`;
+    name.addEventListener('click', () => window.KairoShow.openMoods({}));
+    const sw = window.KairoUI.toggle(m.checked, m.title, (on) => { window.KairoShow.setMoods(on); render(); });
+    sw.firstChild.setAttribute('aria-label', 'Mood');
+    mood.append(name, sw);
   }
 
   function render() {

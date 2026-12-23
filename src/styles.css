@@ -8272,7 +8272,8 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .svp-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .svp-mood { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 24px; padding-top: var(--space-1); border-top: 1px solid var(--border); box-sizing: content-box; cursor: default; }
 .svp-mood[hidden] { display: none; }
-.svp-mood-name { flex: 1; min-width: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svp-mood-name { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; font: 600 var(--fs-xs)/1.5 var(--font); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svp-mood-name:hover { text-decoration: underline; }
 .svp-mood .output-toggle { flex: none; }
 .svp-card.linked { height: auto; padding-block: var(--space-2); }
 .svp-card.linked .svp-row2 { height: auto; }

@@ -146,11 +146,12 @@ test('a saved change to the running mood sends only the pictures that differ', (
 });
 
 test('the card\'s switch says which mood is up, and only offers what can happen', () => {
-  assert.deepEqual([M.cardMood({ up: 'Worship', parts: true, any: true, on: true }).text, M.cardMood({ up: 'Welcome', parts: false, any: true, on: false }).checked], ['Mood: Worship', true]);
-  assert.equal(M.cardMood({ up: null, parts: true, any: true, on: false }).checked, false);
-  assert.equal(M.cardMood({ up: null, parts: true, any: true, on: true }).checked, true);
-  assert.equal(M.cardMood({ up: null, parts: false, any: true, on: true }).link, 'Choose', 'no part has a mood: a switch would do nothing');
-  assert.equal(M.cardMood({ up: null, parts: false, any: false, on: true }), null);
+  assert.deepEqual([M.cardMood({ up: 'Worship', parts: true, ready: 'Mood 1', on: true }).text, M.cardMood({ up: 'Welcome', parts: false, ready: 'Mood 1', on: false }).checked], ['Mood: Worship', true]);
+  assert.equal(M.cardMood({ up: null, parts: true, ready: 'Mood 1', on: false }).checked, false);
+  assert.equal(M.cardMood({ up: null, parts: true, ready: 'Mood 1', on: true }).checked, true);
+  const own = M.cardMood({ up: null, parts: false, ready: 'Mood 1', on: false });
+  assert.deepEqual([own.text, own.checked], ['Mood: Mood 1', false], 'no part has a mood: the switch is the mood\'s own');
+  assert.equal(M.cardMood({ up: null, parts: false, ready: null, on: true }), null);
 });
 
 test('the screens a mood sets apart or leaves alone are named', () => {
@@ -163,4 +164,28 @@ test('the screens a mood sets apart or leaves alone are named', () => {
 test('a saved change to the running mood knows which screens are newly left alone, and which come back', () => {
   assert.deepEqual(M.heldChange({ a: {} }, ['a', 'b']), { left: ['b'], back: [] });
   assert.deepEqual(M.heldChange({ a: {}, b: {} }, ['b']), { left: [], back: ['a'] });
+});
+
+test('a mood switched on goes to the screens ticked, and the others are left as they are', () => {
+  const room = [{ id: 'a' }, { id: 'l' }, { id: 't' }], [a, l] = room, c = { every: { layers: {} }, screens: {}, canvases: {}, cells: {} };
+  const how = (m) => room.map(sc => M.partOf(m, sc, {}));
+  assert.equal(M.forTicked(c, room, [], {}), null, 'none ticked: every screen');
+  assert.equal(M.forTicked(c, room, room, {}), null);
+  const one = Object.assign({}, c, M.forTicked(c, room, [l], {}));
+  assert.deepEqual(how(one), ['leave', 'every', 'leave']);
+  const other = Object.assign({}, one, M.forTicked(one, room, [a], {}));
+  assert.deepEqual(how(other), ['every', 'leave', 'leave'], 'ticks changed before the next time');
+  const apart = Object.assign({}, c, M.withPart(c, 'l', { media: { kind: 'file', src: '/a.mp4' } }, {}));
+  assert.equal(M.forTicked(apart, room, [l], {}), null, 'ticked only to set it differently: the others still take the mood');
+});
+
+test('a mood with nothing to show yet has nothing on the screens to protect', () => {
+  const c = { every: { layers: {} }, screens: {}, canvases: {}, cells: {} };
+  assert.equal(M.putsUp(c), false);
+  assert.equal(M.putsUp(Object.assign({}, c, { colors: { main: '#572613' }, screens: { a: { layers: {}, leave: true } } })), false);
+  assert.equal(M.putsUp(Object.assign({}, c, { colors: { main: '#572613' }, lightsTake: true })), true);
+  assert.equal(M.putsUp(Object.assign({}, c, { every: { layers: { media: false } } })), true);
+  assert.equal(M.putsUp(Object.assign({}, c, M.withPart(c, 'a', { media: { kind: 'file', src: '/a.mp4' } }, {}))), true);
+  const all = M.setEveryMedia(c, { kind: 'file', src: '/a.mp4' });
+  assert.equal(M.putsUp(Object.assign({}, c, { every: all.every, cells: all.cells })), true);
 });

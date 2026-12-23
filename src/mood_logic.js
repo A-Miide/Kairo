@@ -200,15 +200,33 @@
     return [own && `Set differently: ${own}.`, left && `Left as it is: ${left}.`].filter(Boolean).join(' ');
   }
 
+  // The change that makes a mood switched on go to the screens ticked (`picked`), or null when it already does. The others are left
+  // as they are, unless a screen was set apart on purpose: then only a ticked screen that was left out is taken back in.
+  function forTicked(c, list, picked, across) {
+    if (!picked.length) return null;
+    const how = (sc) => partOf(c, sc, across), apart = list.some(sc => how(sc) === 'own');
+    const back = picked.filter(sc => how(sc) === 'leave'), out = apart ? [] : list.filter(sc => !picked.includes(sc) && how(sc) !== 'leave');
+    if (!back.length && !out.length) return null;
+    const next = Object.assign({}, c, setParts(c, back, 'every', across));
+    return setParts(next, out, 'leave', across);
+  }
+  // Whether a mood changes anything seen: a picture, what a screen shows, or the lights. One that doesn't has nothing on the
+  // screens to protect, so what is set first goes up at once (show_studio.js edit).
+  function putsUp(c) {
+    const rows = Object.values(c.screens || {}).concat(Object.values(c.canvases || {})).filter(r => r && !r.leave);
+    return everyMedia(c) !== undefined || rows.some(r => r.media !== undefined || r.plays !== undefined)
+      || [c.every].concat(rows).some(r => r && saysLayers(r.layers)) || !!(c.light || (c.lightsTake && c.colors));
+  }
+
   // ── The mood switch on the order of service card ──
-  // `up`: the name of the mood on the screens, or null; `parts`: whether any part of the service has a mood; `any`: whether there are
-  // moods at all; `on`: the Moods tab's order of service switch. Null: nothing to show. `link`: no switch could bring a mood up.
-  function cardMood({ up, parts, any, on }) {
+  // `up`: the name of the mood on the screens, or null; `parts`: whether any part of the service has a mood; `ready`: with none, the
+  // mood the switch puts up; `on`: the Moods tab's order of service switch. Null: nothing to show.
+  function cardMood({ up, parts, ready, on }) {
     if (up) return { text: `Mood: ${up}`, checked: true, title: 'Turn the mood off: every screen goes back to what it had before' };
     if (parts) return on
       ? { text: 'No mood up yet', checked: true, title: 'Turn moods off: parts start without changing the screens or lights' }
       : { text: 'Moods off', checked: false, title: 'Turn moods on: each part of the service puts its mood up' };
-    return any ? { text: 'No mood up', link: 'Choose', title: 'Open Moods' } : null;
+    return ready ? { text: `Mood: ${ready}`, checked: false, title: `Turn ${ready} on: it goes on its screens and lights now` } : null;
   }
 
   // Screens a saved change to the mood that is up newly leaves alone (`leave`, not yet holding their own clips in `held`), and
@@ -217,7 +235,7 @@
     return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
   }
 
-  const api = { apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  const api = { forTicked, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

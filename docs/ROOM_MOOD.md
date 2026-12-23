@@ -33,7 +33,11 @@ backgrounds that were chosen on purpose, and no one asked for it.
   no screen, light or MIDI cue. Both are kept after a restart (`settings.moodUp`, `settings.serviceMoods`).
 - **On and off on the card**: the card's bottom line names the mood that is up and has one switch. It is the same state as the
   Moods tab (`moodUp`, `serviceMoods`): off is the order of service switch off, which also takes down a mood made on its own; on
-  is that switch on. With no part given a mood it offers Choose (opens Moods) in place of a switch.
+  is that switch on. With no part given a mood it is the switch of one mood: the last one up (`settings.moodLast`), or the newest.
+  Pressing the name opens Moods.
+- **The switch and the screens ticked**: with some screens ticked in a mood, its switch puts it on those and leaves the others as
+  they are, unless one is set differently in the mood (then a tick only says which one is being changed). What a mood gets first
+  goes up at once when it is on; after that, changes wait for Save.
 - **Several screens at once**: tick the box beside each screen's name in the mood's grid, or Tick all, then set them together.
   The line above the room names the screens set differently and the ones left as they are.
 - **Room → Screens** has two tabs: Room (the screens) and Moods (the mood window). A part's background on each screen, its
