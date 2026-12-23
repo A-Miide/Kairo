@@ -144,3 +144,23 @@ test('a saved change to the running mood sends only the pictures that differ', (
   assert.equal(M.otherPicture(null, 'main'), false);
   assert.equal(M.otherPicture({ src: '/a' }, undefined), false);   // the mood says nothing about it
 });
+
+test('the card\'s switch says which mood is up, and only offers what can happen', () => {
+  assert.deepEqual([M.cardMood({ up: 'Worship', parts: true, any: true, on: true }).text, M.cardMood({ up: 'Welcome', parts: false, any: true, on: false }).checked], ['Mood: Worship', true]);
+  assert.equal(M.cardMood({ up: null, parts: true, any: true, on: false }).checked, false);
+  assert.equal(M.cardMood({ up: null, parts: true, any: true, on: true }).checked, true);
+  assert.equal(M.cardMood({ up: null, parts: false, any: true, on: true }).link, 'Choose', 'no part has a mood: a switch would do nothing');
+  assert.equal(M.cardMood({ up: null, parts: false, any: false, on: true }), null);
+});
+
+test('the screens a mood sets apart or leaves alone are named', () => {
+  const room = [{ id: 'a', name: 'Audience' }, { id: 'l', name: 'LED wall' }, { id: 't', name: 'Lobby TV' }];
+  const c = { every: { layers: {} }, screens: { l: { built: true, layers: {} }, t: { leave: true, layers: {} } }, canvases: {}, cells: {} };
+  assert.equal(M.apartText(c, room, {}), 'Set differently: LED wall. Left as it is: Lobby TV.');
+  assert.equal(M.apartText({ every: { layers: {} } }, room, {}), '');
+});
+
+test('a saved change to the running mood knows which screens are newly left alone, and which come back', () => {
+  assert.deepEqual(M.heldChange({ a: {} }, ['a', 'b']), { left: ['b'], back: [] });
+  assert.deepEqual(M.heldChange({ a: {}, b: {} }, ['b']), { left: [], back: ['a'] });
+});

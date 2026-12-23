@@ -193,7 +193,31 @@
   // Whether a screen shows another picture than the mood gives it ('main': the background shared by every screen, so none of its own).
   const otherPicture = (now, said) => said !== undefined && ((now || {}).src || null) !== ((said || {}).src || null);
 
-  const api = { goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  // Which screens don't simply match: said over the room in the mood window, so it is seen without ticking.
+  function apartText(c, list, across) {
+    const named = (how) => list.filter(sc => partOf(c, sc, across) === how).map(sc => sc.name).join(', ');
+    const own = named('own'), left = named('leave');
+    return [own && `Set differently: ${own}.`, left && `Left as it is: ${left}.`].filter(Boolean).join(' ');
+  }
+
+  // ── The mood switch on the order of service card ──
+  // `up`: the name of the mood on the screens, or null; `parts`: whether any part of the service has a mood; `any`: whether there are
+  // moods at all; `on`: the Moods tab's order of service switch. Null: nothing to show. `link`: no switch could bring a mood up.
+  function cardMood({ up, parts, any, on }) {
+    if (up) return { text: `Mood: ${up}`, checked: true, title: 'Turn the mood off: every screen goes back to what it had before' };
+    if (parts) return on
+      ? { text: 'No mood up yet', checked: true, title: 'Turn moods off: parts start without changing the screens or lights' }
+      : { text: 'Moods off', checked: false, title: 'Turn moods on: each part of the service puts its mood up' };
+    return any ? { text: 'No mood up', link: 'Choose', title: 'Open Moods' } : null;
+  }
+
+  // Screens a saved change to the mood that is up newly leaves alone (`leave`, not yet holding their own clips in `held`), and
+  // ones it takes back.
+  function heldChange(held, leave) {
+    return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
+  }
+
+  const api = { apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

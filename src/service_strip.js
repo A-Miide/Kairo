@@ -92,8 +92,40 @@
     const html = `<div class="svp-head"><span class="ls-section-label">${escapeHtml(c.head)}</span></div>
       <div class="svp-row1"><span class="svp-name${c.dim ? ' dim' : ''}">${escapeHtml(c.name)}</span></div>
       <div class="svp-row2"><span class="svp-next">${escapeHtml(c.next)}</span></div>`;
-    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    paint(el, html);
     renderHint(false);
+  }
+
+  // The card's own lines, then the mood switch. Each is written only when it changes: the countdown redraws every second, and a
+  // switch replaced under the pointer would lose the click.
+  function paint(el, html) {
+    if (!el.firstChild) el.append(document.createElement('div'), document.createElement('div'));
+    const [body, mood] = el.children;
+    body.className = 'svp-body';
+    if (body.dataset.html !== html) { body.dataset.html = html; body.innerHTML = html; }
+    const state = window.KairoShow?.moodState?.();
+    const m = state ? window.KairoMoodLogic.cardMood(state) : null;
+    el.classList.toggle('moods', !!m);
+    mood.className = 'svp-mood';
+    mood.hidden = !m;
+    const key = m ? JSON.stringify(m) : '';
+    if (mood.dataset.state === key) return;
+    mood.dataset.state = key;
+    mood.replaceChildren();
+    if (!m) return;
+    const name = window.KairoUI.el('span', 'svp-mood-name', m.text);
+    name.title = m.text;
+    mood.appendChild(name);
+    if (m.link) {
+      const b = window.KairoUI.el('button', 'svp-link', m.link);
+      b.type = 'button'; b.title = m.title;
+      b.addEventListener('click', () => window.KairoShow.openMoods({}));
+      mood.appendChild(b);
+    } else {
+      const sw = window.KairoUI.toggle(m.checked, m.title, (on) => { window.KairoShow.setMoods(on); render(); });
+      sw.firstChild.setAttribute('aria-label', 'Mood');
+      mood.appendChild(sw);
+    }
   }
 
   function render() {
@@ -121,7 +153,7 @@
       html = `${head()}
         <div class="svp-row1"><span class="svp-name">${escapeHtml(c.text)}</span><button type="button" class="svp-main" data-act="reset">${c.button}</button></div>`;
     }
-    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    paint(el, html);
     renderHint(c.kind === 'running');
   }
 
@@ -542,6 +574,7 @@
     linkedLive(view) { linked = view || null; render(); },
     openEditor,
     run: act,
+    redraw: render,
     automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),
     setAutomatic,
   };
@@ -557,7 +590,8 @@
       return;
     }
     const card = $('svp-strip');
-    if (card && card.contains(e.target)) {
+    // The mood switch is its own control: it neither opens the editor nor acts on the press.
+    if (card && card.contains(e.target) && !e.target.closest('.svp-mood')) {
       e.preventDefault();
       act(e.target.closest('[data-act]')?.dataset.act || 'open');
     }
@@ -566,10 +600,12 @@
     if (e.target.closest && e.target.closest('#segment-plan-btn')) openEditor();
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest) { const b = e.target.closest('#svp-strip button'); if (b) { e.preventDefault(); act(b.dataset.act); } }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest) { const b = e.target.closest('#svp-strip button[data-act]'); if (b) { e.preventDefault(); act(b.dataset.act); } }
   });
 
   async function boot() {
+    // A mood put up or turned off anywhere (the Moods tab, a part, a macro) shows here at once.
+    onSettingsChange(() => render());
     await loadSetting();
     fetch(`${SERVER}/api/link/status`).then(kairoReply).then((s) => window.KairoServiceStrip.linkedLive(s.directorLive)).catch(kairoLogFailure('link-status-load'));
     await svc()?.loadSegments();

@@ -116,7 +116,7 @@
     postClips();
   }
   // Clear everything took the clips off every screen (server clear_layer): a later mood starts from none.
-  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); paintPreviewEmpty(); }
+  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); paintPreviewEmpty(); window.KairoServiceStrip?.redraw(); }
   // What the screens are showing, told by the server when this window opens: a mood put up before it opened is still up.
   function clipsNow(clips) {
     if (Object.keys(clipState).length) return;
@@ -124,6 +124,7 @@
     clipState = Object.assign({}, all);
     clipHeld = held;
     paintPreviewEmpty();
+    window.KairoServiceStrip?.redraw();
   }
   // A mood on every screen borrows the ones with a background of their own. Once no mood's background is up (Clear All, or
   // Kairo opened again) they have their own back. A picture a mood gave one screen by name stays, as it does on Clear All.
@@ -535,6 +536,12 @@
     const live = on && cueOf(tableSegments().find(x => x.status === 'live'));
     if (live) fire(live);
   }
+  // The order of service card's mood switch (service_strip.js): what it says, and the same off and on as the Moods tab.
+  function moodState() {
+    const id = upId(), columns = cues().columns, c = id && columns.find(x => x.id === id);
+    return { up: c ? c.name : null, parts: tableSegments().some(x => x.included !== false && columns.some(y => y.id === x.column)), any: columns.length > 0, on: serviceMoods() };
+  }
+  function setMoods(on) { setServiceMoods(on); window.KairoMoodWindow?.redraw(); }
   function putBack() {
     const { id, before } = settings.moodUp, plan = G.columnPlan(cues().columns.find(x => x.id === id)), at = Date.now();
     const again = (m) => (m ? Object.assign({}, m, { at }) : null);
@@ -580,7 +587,12 @@
     const { otherPicture } = window.KairoMoodLogic, plan = G.columnPlan(c);
     const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
     const rows = S().moodRows(plan, ids, S().acrossMap(settings, ids)), before = pictureBefore(c, plan, ids, rows);
-    if (otherPicture(clipState.background, plan.clips.background)) sendClips({ background: plan.clips.background }, plan.every ? ids.filter(id => !rows[id]) : []);
+    // Also sent when only who is left alone changed. A screen newly left out has no clip of the mood's, as when it is turned off.
+    const leave = plan.every ? ids.filter(id => !rows[id]) : [], moved = window.KairoMoodLogic.heldChange(clipHeld, leave), other = otherPicture(clipState.background, plan.clips.background);
+    if (Object.keys(plan.clips).length && (other || moved.left.length || moved.back.length)) {
+      moved.left.forEach(id => { clipHeld[id] = Object.fromEntries(Object.keys(clipState).map(k => [k, null])); });
+      sendClips(other ? { background: plan.clips.background } : {}, leave);
+    }
     const setup = S().cleanSetup(settings.screenSetup), at = Date.now();
     const dropped = Object.keys(before.screens).filter(id => !rows[id] || rows[id].media === undefined);
     if (dropped.length) {
@@ -595,6 +607,9 @@
     if (Object.keys(plays).length) applyCanvasPlays(plays);
     const changed = Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, otherPicture((setup[id] || {}).media, r.media) ? r : Object.assign({}, r, { media: undefined })]));
     if (Object.keys(changed).length) applyScreenLayers(changed, []);
+    // A screen the mood now leaves alone gets back what it showed, too.
+    const out = new Set(dropped.concat(moved.left).filter(id => !rows[id]));
+    S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => out.has(x.id)).forEach(sc => showLayers(sc, {}));
     if (dropped.length && typeof applyOutputCanvases === 'function') applyOutputCanvases();
     settings.moodUp = { id: c.id, before };
     saveSettingsPatch({ moodUp: settings.moodUp });
@@ -3112,5 +3127,5 @@
     };
   }
   function openCanvas(id) { openRoom(); setTab('room'); pickCanvas(id); }
-  window.KairoShow = { searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
+  window.KairoShow = { searchList, openCanvas, segmentsChanged, openMoods: openMoodsFor, moodOf, moodColor, moodState, setMoods, outputsChanged, overlaysChanged, clipsCleared, clipsNow, lentBack, clipsPlaying, open, openRoom, openTab, openRouting, openAddScreen, close, fireById, fireAt, fireByName, cueActions, layoutSent, isOpen: () => !!overlay };
 })();

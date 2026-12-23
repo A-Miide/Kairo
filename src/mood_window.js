@@ -251,7 +251,7 @@
       return sel;
     };
     const rows = [], several = picked.length > 1;
-    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', picked.length ? names : 'All screens')));   // the screens ticked in the room
+    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', !picked.length || picked.length === list.length ? 'All screens' : picked.length > 2 ? `${picked.length} screens` : names)));   // the screens ticked in the room
     // What is shown, as one choice, or one by one.
     const key = picked.length ? picked.map(x => x.id).join() : 'every';
     const shows = (layers, now, save, mixed) => {
@@ -262,15 +262,13 @@
     if (!picked.length) {
       shows((c.every || {}).layers || {}, (list[0].shows || {}).layers, (layers) => edit({ every: { layers } }));
       rows.push(pickerRow(c, 'Background', ML().everyMedia(c), 'every', (v) => { const n = ML().setEveryMedia(c, v); return { every: n.every, cells: n.cells }; }));
-      const apart = list.filter(x => ML().partOf(c, x, across()) !== 'every').map(x => x.name);
-      if (apart.length) rows.push(hint(`Set apart: ${apart.join(', ')}.`));
       return section('Screens', ...rows);
     }
     // The screens picked, set together: a change makes each its own.
     const same = (of) => picked.every(x => JSON.stringify(of(x)) === JSON.stringify(of(picked[0])));
     const how = (x) => ML().partOf(c, x, across()), is = same(how) ? how(picked[0]) : '';
     const layersOf = (x) => (S().moodRow(c, x.id, across()) || {}).layers || {};
-    rows.push(prop('In this mood', choose(`What ${names} ${several ? 'do' : 'does'} in this mood`, (is ? [] : [['', 'Different on each']]).concat([['every', 'Match all the other screens'], ['own', several ? 'Set these screens differently' : 'Set this screen differently'], ['leave', several ? 'Don\u2019t change these screens' : 'Don\u2019t change this screen']]), is, (v) => { if (v) edit(ML().setParts(c, picked, v, across())); })));
+    rows.push(prop('In this mood', choose(`What ${names} ${several ? 'do' : 'does'} in this mood`, (is ? [] : [['', 'Different on each']]).concat([['every', 'Match all the other screens'], ['own', several ? 'Set these screens differently' : 'Set this screen differently'], ['leave', several ? 'Leave these screens as they are' : 'Leave this screen as it is']]), is, (v) => { if (v) edit(ML().setParts(c, picked, v, across())); })));
     if (is !== 'leave') {
       shows(layersOf(picked[0]), (picked[0].shows || {}).layers, (layers) => edit(ML().withParts(c, picked, { layers }, across())), !same(layersOf));
       const pic = (x) => { const m = ML().pictureOf(c, x); return m === undefined && how(x) !== 'own' ? ML().everyMedia(c) : m; };
@@ -386,9 +384,12 @@
     if (list.length > 1) {
       const n = pickedOf(list).length;
       const note = el('div', 'mw-ticked');
-      note.appendChild(el('p', 'mw-note', n ? `${n} of ${list.length} screens ticked. What you change on the right goes to ${n === 1 ? 'it' : 'them'} only.` : 'What you change on the right goes to every screen. To set some differently, tick them, as many as you like.'));
+      note.appendChild(el('p', 'mw-note', n ? `${n} of ${list.length} screens ticked. What you change on the right goes to ${n === 1 ? 'it' : 'them'} only.` : 'What you change on the right goes to every screen. To change or leave out some, tick them.'));
       if (n) note.appendChild(w.ctx.button('Untick all', 'modal-btn secondary', () => { w.scope = null; w.picking = null; draw(); }, 'Go back to setting every screen'));
       col.appendChild(note);
+      if (n < list.length) note.appendChild(w.ctx.button('Tick all', 'modal-btn secondary', () => { w.scope = list.map(x => x.id); w.picking = null; draw(); }, 'Tick every screen, then untick the ones to leave out'));
+      const apart = mood ? ML().apartText(c, list, across()) : '';
+      if (apart) col.appendChild(el('p', 'mw-note', apart));
     }
     if (!list.length) room.appendChild(el('p', 'setting-hint', 'No screens yet. Add them under Room.'));
     list.forEach(sc => room.appendChild(screenBox(c, sc)));
@@ -522,7 +523,8 @@
     .mw-pickable .mw-tag { left: 34px; bottom: 8px; }
     .mw-pickable.sel .mw-tick { background: var(--brand); border-color: var(--brand); }
     .mw-who { min-width: 0; text-align: right; overflow-wrap: anywhere; }
-    .mw-ticked { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 32px; }
+    .mw-ticked { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 32px; }
+    .mw-ticked .mw-note { margin-right: auto; }
     .mw-ticked .modal-btn { flex: none; white-space: nowrap; }
     .mw-kept { background: repeating-linear-gradient(45deg, #0d0d0f 0 12px, #121215 12px 24px); display: grid; place-items: center; }
     button.mw-kept { display: grid; }
