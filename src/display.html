@@ -3112,6 +3112,10 @@
     setInterval(reportState, 5000);
 
     // ── Message handler ────────────────────────────────────────────────────
+    // A window whose connection dropped is told again what is on screen, by the same messages (their time is the same). What
+    // is still up here stays as it is: a video goes on playing instead of starting over, a countdown keeps its slide and time.
+    const sentAgain = (msg, up) => !!up && msg !== up && !!msg.timestamp && msg.timestamp === up.timestamp;
+    let lastTimerSlide = null;
     function handleMessage(msg) {
         // Output Looks: this output's own Bible/Slide/Media/Timer visibility
         // (see applyOutputLayers/pickLayers above) — a disabled layer simply
@@ -3133,6 +3137,7 @@
             const isBible = !!(verse && verse.book && verse.chapter && verse.verse);
             // Each goes to its own layer: a verse never touches the slide beneath it, nor a slide the verse above it.
             return withLayer(isBible ? bibleCtx : slideCtx, () => {
+                if (verse && verse.image && currentImageSlide && slideLayer.querySelector('img') && lastLiveSlide && sentAgain(msg, lastLiveSlide.msg)) return;
                 if (verse) lastLiveSlide = { msg, isBible };
                 if (isBible ? !outputLayers.bible : !outputLayers.slide) return;
                 // The Monitor view follows what the congregation sees: a verse, or a slide while no verse covers it.
@@ -3249,6 +3254,11 @@
         }
 
         if (msg.type === 'media' && msg.target === 'viewer') {
+            const el = sentAgain(msg, lastLiveMedia) && outputLayers.media && mediaLayer.querySelector('video, img');
+            if (el && !el.error && !(el.complete && !el.naturalWidth)) {
+                if (msg.loop !== lastLiveMedia.loop) applyMediaControl('loop', msg.loop);   // Repeat was changed while this window was away
+                return;
+            }
             lastLiveMedia = msg.src ? msg : null;
             repaintSceneForMedia();
             if (!outputLayers.media) return;
@@ -3262,6 +3272,8 @@
         if (msg.type === 'timer-slide') {
             if (!outputLayers.timer) return;
             if (!msg.clear && layoutBlocksTimer()) return;   // this layout has no place for a countdown
+            if (!msg.clear && sentAgain(msg, lastTimerSlide) && timerLayer.childElementCount) return;
+            lastTimerSlide = msg.clear ? null : msg;
             // Uses the look carried in the message directly — never touches
             // activeLook, so the slide layer's own theme is unaffected.
             if (msg.clear) {

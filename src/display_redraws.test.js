@@ -72,3 +72,30 @@ test('several reasons to draw the words again in one change draw them once', () 
   box.repaintWords(); run();   // a later change is drawn too
   assert.equal(box.drawn, 2);
 });
+
+test('a screen whose connection dropped keeps its video playing and its countdown where it is', () => {
+  const calls = [];
+  const video = {}, mediaLayer = { up: null, querySelector: () => mediaLayer.up }, timerLayer = { innerHTML: '', childElementCount: 0 };
+  const box = { outputLayers: { media: true, timer: true }, mediaLayer, timerLayer, lastLiveMedia: null, timerScenes: null, layoutBlocksTimer: () => false, repaintSceneForMedia() {}, syncTimerOverSlide() {},
+    transitionMedia: (src) => { calls.push(['media', src]); mediaLayer.up = src ? video : null; }, applyMediaControl: (...a) => calls.push(a),
+    renderTimerLayer: () => { calls.push(['timer']); timerLayer.childElementCount = 1; } };
+  vm.createContext(box);
+  vm.runInContext(page.match(/^ {4}const sentAgain = .*$/m)[0] + '\nlet lastTimerSlide = null;\n' + fn('handleMessage'), box);
+  const media = (timestamp, more) => box.handleMessage({ type: 'media', target: 'viewer', src: '/a.mp4', kind: 'video', loop: true, timestamp, ...more });
+  const timer = (timestamp) => box.handleMessage({ type: 'timer-slide', look: {}, timestamp });
+  media(1); timer(2);
+  calls.length = 0;
+  media(1); timer(2);                 // told again on reconnecting
+  assert.deepEqual(calls, []);
+  media(1, { loop: false });          // Repeat was switched off meanwhile
+  assert.deepEqual(calls, [['loop', false]]);
+  calls.length = 0;
+  media(3); timer(4);                 // the operator sends the same ones again: they start over
+  assert.deepEqual(calls, [['media', '/a.mp4'], ['timer']]);
+  calls.length = 0;
+  video.error = { code: 2 };          // one that broke is started again
+  media(3);
+  mediaLayer.up = null; timerLayer.childElementCount = 0;
+  media(3); timer(4);                 // nothing of them is up here any more
+  assert.deepEqual(calls, [['media', '/a.mp4'], ['media', '/a.mp4'], ['timer']]);
+});
