@@ -21,7 +21,8 @@
     // Some dialogs are the whole dimmed window with a card inside: the line belongs in the card.
     const box = host?.getBoundingClientRect?.();
     if (box && box.width >= window.innerWidth && box.height >= window.innerHeight) host = host.firstElementChild || host;
-    return host;
+    // The helper's panel is as tall as it gets: the line goes into its conversation.
+    return host?.querySelector?.(':scope > .kh-log') || host;
   }
 
   let last = null;   // the control last used

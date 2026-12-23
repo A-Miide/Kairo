@@ -8327,7 +8327,7 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 
 /* The order of service editor: the title and the saved order of service on the left, the time now large on the
    right; one start bar with Start service; rows of in, drag, name, length, worked-out start and a "…" menu. */
-.svp-editor.oos { width: min(820px, 94vw); }
+.svp-editor.oos { width: min(900px, 94vw); }
 .oos-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .oos-head h3 { font-size: 22px; font-weight: 600; }
 .oos-now { text-align: right; }
@@ -8366,12 +8366,12 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-startbtn:disabled { opacity: .45; cursor: default; }
 .oos-endbtn { border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-endbtn:hover { background: var(--bg-card); }
-.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) 110px 130px 96px 30px; gap: 10px; align-items: center; }
+.oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 90px 130px 96px 30px; gap: 10px; align-items: center; }
 .oos-cols { margin-top: 16px; padding-bottom: 6px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border-md); }
 .oos-row { padding: 7px 0; border-bottom: 1px solid var(--border-md); font-size: 14px; }
 .oos-row.dragging { opacity: 0.4; }
-.svp-editor.oos.with-lights { width: min(940px, 94vw); }
-.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1fr) 90px 130px 140px 96px 30px; }
+.svp-editor.oos.with-lights { width: min(1040px, 94vw); }
+.oos.with-lights .oos-cols, .oos.with-lights .oos-row { grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 84px 120px 130px 88px 30px; }
 .oos-row .oos-mood { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid var(--border-md); border-radius: 6px; background: var(--bg-input); color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
 .oos-row .oos-mood:hover:not(:disabled) { border-color: var(--text-3); }
 .oos-row .oos-mood:disabled { opacity: 0.45; cursor: default; }
@@ -8386,6 +8386,8 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-row .oos-name:hover, .oos-row .oos-name:focus { border-color: var(--border-md); background: var(--bg-input); }
 .oos-row .svp-len { font: 14px var(--font); padding: 5px 7px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); min-width: 0; }
 .oos-row .svp-ewhen { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.oos-row .oos-who { font-weight: 400; color: var(--text-2); }
+.oos-check { grid-column: 3 / -1; padding: 0 6px; font-size: var(--fs-xs); color: var(--brand); }
 .oos-more { position: relative; }
 /* The time field of Pin to a time drops under the … so it doesn't squeeze the row. */
 .oos-pintime { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; font: 13px var(--font); margin: 0; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text); }
@@ -8669,11 +8671,16 @@ select option:checked { background: var(--menu-selected); }
 /* ── The helper (helper.js): the Kairo logo at the bottom right, and the panel it opens ── */
 .kh-logo { position: fixed; z-index: 61; width: 56px; height: 56px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; touch-action: none; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55)); }
 .kh-bubble { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.kh-bubble path { fill: var(--bg-input); stroke: #fff; stroke-width: 3; stroke-linejoin: round; transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out); }
+.kh-bubble path { fill: var(--bg-input); stroke: var(--text-2); stroke-width: 1.75; stroke-linejoin: round; transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out); }
 .kh-logo[aria-expanded="true"] .kh-bubble path { fill: var(--brand); stroke: var(--brand); }
 .kh-mark { position: absolute; left: 12px; top: 12px; width: 32px; height: 25px; pointer-events: none; }
-.kh-mark :is(path, polygon, ellipse, circle, g) { fill: #fff; }
-.kh-logo:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 14px; }
+.kh-mark :is(path, polygon, ellipse, circle, g) { fill: var(--text-2); transition: fill 140ms var(--ease-out); }
+.kh-logo:is(:hover, [aria-expanded="true"]) .kh-mark :is(path, polygon, ellipse, circle, g) { fill: #fff; }
+.kh-logo[aria-expanded="false"]:hover .kh-bubble path { stroke: var(--text); }
+/* The ring for the keyboard is the bubble's own line: a box around it would not follow its shape. */
+.kh-logo:focus-visible { outline: none; }
+.kh-logo[aria-expanded="false"]:focus-visible .kh-bubble path { stroke: var(--brand); }
+.kh-logo[aria-expanded="true"]:focus-visible .kh-bubble path { stroke: #fff; }
 .kh-hint { position: absolute; top: 9px; right: calc(100% + 8px); padding: 6px 10px; border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-input); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
 .kh-logo.at-left .kh-hint { right: auto; left: calc(100% + 8px); }
 .kh-logo[aria-expanded="false"]:is(:hover, :focus-visible) .kh-hint { opacity: 1; }
@@ -8705,6 +8712,12 @@ body:has(.mw-shade, .svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; 
 .kh-tips:empty, .kh-tools:empty { display: none; }
 .kh-tips, .kh-tools { display: flex; flex-direction: column; gap: var(--space-3); }
 .kh-row { align-items: center; }
+.kh-list { display: flex; flex-direction: column; gap: var(--space-1); }
+.kh-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; font-size: var(--fs-sm); }
+.kh-line > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kh-line .modal-btn { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); }
+.kh-line i { width: 10px; height: 10px; border-radius: 50%; }
+.kh-card h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
 .kh-size { min-width: 52px; text-align: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .kh-dot, .kh-swatch { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-md); border-radius: 50%; cursor: pointer; }
 .kh-swatch { appearance: none; -webkit-appearance: none; overflow: hidden; background: none; }

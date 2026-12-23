@@ -52,3 +52,31 @@ test('every background that comes with Kairo has a colour family', () => {
   assert.equal(H.familyOf(MC.WEARS.Coils[0]).id, 'red');
   assert.equal(H.familyOf(MC.WEARS.Halo[0]).id, 'orange');
 });
+
+test('a theme for an output, a deck or a slide', () => {
+  const themes = [{ id: 'm', name: 'Midnight' }, { id: 'mb', name: 'Midnight Blue' }], outs = [{ id: 'main', name: 'Main', type: 'display' }, { id: 'n', name: 'Stream', type: 'ndi' }];
+  const t = (text) => { const r = H.themeIn(text, themes, outs); return r && [r.theme, r.where, r.slide, r.screens]; };
+  assert.deepEqual(t('use the Midnight Blue theme on the projector'), ['mb', 'output', null, ['main']]);
+  assert.deepEqual(t('set the theme of slide 3 to midnight'), ['m', 'slide', 3, []]);
+  assert.deepEqual(t('change the theme on this deck'), [null, 'item', null, []]);
+  assert.deepEqual(t('change the theme'), [null, null, null, []]);
+  assert.equal(t('make a new theme'), null);
+  assert.equal(t('open theme studio'), null);
+  assert.equal(t('how do I change the theme?'), null);
+});
+
+test('small jobs on one thing by name', () => {
+  const d = H.deedIn;
+  assert.deepEqual(d('make a new playlist called Easter Sunday'), { deed: 'playlist', name: 'Easter Sunday' });
+  assert.deepEqual(d('rename the Sermon deck to Walking by faith'), { deed: 'rename', name: 'Sermon deck', to: 'Walking by faith' });
+  assert.deepEqual(d('start a 10 minute countdown for Offering'), { deed: 'countdown', minutes: 10, name: 'Offering', start: true });
+  assert.deepEqual(d('add a countdown of half an hour'), { deed: 'countdown', minutes: 30, name: '', start: false });
+  assert.deepEqual(d('next part'), { deed: 'part' });
+  assert.deepEqual(d('add 5 more minutes'), { deed: 'extend', minutes: 5 });
+  assert.deepEqual(d('end the service'), { deed: 'service', run: false });
+  assert.deepEqual(d('tell the pastor to wrap up'), { deed: 'alert', text: 'wrap up', to: 'monitors' });
+  assert.deepEqual(d('send an alert saying Car ABC 123 is blocking the gate'), { deed: 'alert', text: 'Car ABC 123 is blocking the gate', to: null });
+  assert.deepEqual(d('take the alert down'), { deed: 'alert', text: '', to: null });
+  assert.deepEqual(d('remove Way Maker from the playlist'), { deed: 'delete', name: 'Way Maker' });
+  for (const t of ['how do I delete a deck?', 'add John 3:16', 'make a blue mood', 'start listening', 'add 5 slides']) assert.equal(d(t), null, t);
+});

@@ -592,6 +592,22 @@ function openDesignPopover(anchor, item, opts = {}) {
   });
 }
 
+// A theme (null: the output's own) for a whole item, or for the slides named: what the picker below and the helper both do.
+function setItemTheme(item, slideIdx, id) {
+  if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
+  if (slideIdx) {
+    slideIdx.forEach(i => setSlideThemeId(item, i, id));
+    saveService(); refreshAfterSlideEdit(item);
+  } else {
+    // Re-theming a whole deck replaces any slide-by-slide choices.
+    if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
+    delete item.slideThemes;
+    item.themeId = id; saveService(); renderStack();
+  }
+  // The slide on the screen takes the new theme now, not at the next send.
+  if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
+}
+
 // `opts.slideIndices` aims the pick at those slides of a Slides deck (the
 // slide's own theme) instead of the whole item.
 function openThemePopover(anchor, item, opts = {}) {
@@ -599,20 +615,7 @@ function openThemePopover(anchor, item, opts = {}) {
   const slideThemes = slideIdx ? slideIdx.map(i => slideThemeIdOf(item, i)) : [];
   const sharedSlideTheme = slideIdx && slideThemes.every(t => t === slideThemes[0]) ? slideThemes[0] : undefined;
   const currentThemeId = slideIdx ? sharedSlideTheme : item.themeId;
-  const applyTheme = (id) => {
-    if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
-    if (slideIdx) {
-      slideIdx.forEach(i => setSlideThemeId(item, i, id));
-      saveService(); refreshAfterSlideEdit(item);
-    } else {
-      // Re-theming a whole deck replaces any slide-by-slide choices.
-      if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
-      delete item.slideThemes;
-      item.themeId = id; saveService(); renderStack();
-    }
-    // The slide on the screen takes the new theme now, not at the next send.
-    if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
-  };
+  const applyTheme = (id) => setItemTheme(item, slideIdx, id);
   // The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
   const fixedTextOf = (look) => (look.layers || [])
     .filter(x => x.type === 'text' && x.binding === 'custom' && !x.decor && String(x.customText || '').trim() && !/\{\w+\}/.test(x.customText))

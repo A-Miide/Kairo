@@ -204,7 +204,28 @@
     }
   }
 
-  const api = { linesOf, paragraphsOf, read };
+  // The app's own rules don't let a page fetch a data: address.
+  const blobOf = (src) => new Blob([Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+  // Each page's words with their places, down from the top (order_read.js); a page that is only a picture is handed to `readPicture`.
+  const MAX_SCANNED = 6;
+  async function pieces(buf, readPicture) {
+    const { lib, doc, close } = await open(buf);
+    try {
+      const pages = [];
+      for (let n = 1; n <= Math.min(doc.numPages, 20); n += 1) {
+        const t = await pageText(doc, n);
+        const items = t.items.filter(i => i.str.trim()).map(i => ({ text: i.str, x: i.x, y: t.height - i.y - i.h, w: i.w, h: i.h }));
+        if (items.length) pages.push({ pieces: items, angle: 0 });
+        else if (pages.length < MAX_SCANNED) { const { src } = await picture(lib, t.page); pages.push(await readPicture(blobOf(src))); }
+        t.page.cleanup();
+      }
+      return pages;
+    } finally {
+      await close();
+    }
+  }
+
+  const api = { linesOf, paragraphsOf, read, pieces };
   if (typeof window !== 'undefined') window.KairoPdf = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -203,23 +203,26 @@
   const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
   // The segments the Timer tab holds, as an order of service.
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '' }));
+    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '', who: x.who || '' }));
 
   // Only with the camera controls (camera_follow_part.js), and for a part that is saved.
   function followEntry(row) {
     const part = window.KairoFollowPart && segments.find((x) => x.id === row.dataset.id);
     return part ? [{ label: 'Follow the preacher…', onClick: () => window.KairoFollowPart.open(row.querySelector('.oos-dots'), part) }] : [];
   }
-  function openEditor() {
+  // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two start as copies of it.
+  function savedOrders() {
+    if (Array.isArray(presets) && presets.length) return presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => ({ ...r })) }));
+    const cur = fromSegments();
+    return PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
+  }
+  // `fresh`: new ones to look over, [{ name, start, segments }] (the helper, from a sheet it read; a row's `check` says why to look at
+  // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
+  function openEditor({ fresh = null, saved = null } = {}) {
     if ($('svp-editor')) return;
-    // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two
-    // start as copies of it.
-    let list = Array.isArray(presets) && presets.length ? presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => ({ ...r })) })) : [];
-    if (!list.length) {
-      const cur = fromSegments();
-      list = PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
-    }
+    let list = savedOrders();
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
+    if (fresh) { const added = fresh.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; }
     const active = () => list.find((x) => x.id === activeId);
 
     // With lighting set up, each segment can call a look as it starts.
@@ -238,7 +241,7 @@
         <div class="oos-now"><span>Now</span><b id="svp-now"></b></div>
       </div>
       <div class="oos-startbar" id="oos-startbar"></div>
-      <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
+      <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Who</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
       <div class="svp-rows" id="svp-rows"></div>
       <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button></div>
       <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
@@ -261,12 +264,13 @@
       d.innerHTML = `<label class="bs-check-label oos-in"><input type="checkbox" class="svp-include" aria-label="In the service" ${r.include ? 'checked' : ''}></label>
         <span class="oos-grip" title="Drag to move" aria-hidden="true">${SVG('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>')}</span>
         <input type="text" class="oos-name" aria-label="Part name" maxlength="60" placeholder="Part name" value="${escapeHtml(r.name || '')}">
+        <input type="text" class="oos-name oos-who" aria-label="Who leads it" maxlength="60" placeholder="Add a name" value="${escapeHtml(r.who !== undefined ? r.who : (seg && seg.who) || '')}">
         <input type="number" min="1" step="1" class="svp-len" aria-label="Length in minutes" value="${r.len > 0 ? escapeHtml(String(r.len)) : ''}" placeholder="min">
         <button type="button" class="oos-mood" aria-label="Mood for this part"><i class="oos-swatch"></i><span class="oos-mood-name"></span></button>
         ${lookSelect(r.light !== undefined ? r.light : (seg && seg.light) || '')}
         <span class="svp-ewhen"></span>
         <span class="oos-more"><button type="button" class="oos-dots" aria-label="More for this part">${SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</button>
-          <input type="time" class="oos-pintime" aria-label="Pinned start time" hidden></span>`;
+          <input type="time" class="oos-pintime" aria-label="Pinned start time" hidden></span>${r.check ? `<span class="oos-check">${escapeHtml(r.check)}</span>` : ''}`;
       drawMood(d);
       return d;
     }
@@ -292,7 +296,7 @@
       };
       const copy = () => {
         const r = read(row);
-        const d = rowEl({ name: r.name, len: r.len, include: r.include, fixed: r.fixed, light: r.light === null ? undefined : r.light });
+        const d = rowEl({ name: r.name, who: r.who, len: r.len, include: r.include, fixed: r.fixed, light: r.light === null ? undefined : r.light });
         row.after(d); preview();
       };
       svc().openContextMenu(x, y, [
@@ -305,7 +309,7 @@
       ]);
     }
     const allRows = () => [...rowsEl.querySelectorAll('.oos-row')];
-    const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
+    const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), who: d.querySelector('.oos-who').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
       include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', light: d.querySelector('.svp-light')?.value ?? null });
     const startInput = () => $('oos-start');
 
@@ -367,7 +371,7 @@
     // What is on screen goes back into the order of service being edited (before switching to another, or saving).
     const keep = () => {
       const pr = active();
-      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, len, include, fixed, light }) => ({ name, len, include, fixed, ...(light !== null ? { light } : {}) }));
+      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, who, len, include, fixed, light }) => ({ name, who, len, include, fixed, ...(light !== null ? { light } : {}) }));
       pr.start = startInput().value || '';
     };
 
@@ -439,7 +443,7 @@
       const r = over.getBoundingClientRect();
       over.parentNode.insertBefore(dragging, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
     });
-    wrap.addEventListener('input', (e) => { wrap.querySelector('.oos-why')?.remove(); if (!e.target.closest('#oos-menu')) preview(); clockNote(); });
+    wrap.addEventListener('input', (e) => { wrap.querySelector('.oos-why')?.remove(); e.target.closest('.oos-row')?.querySelector('.oos-check')?.remove(); if (!e.target.closest('#oos-menu')) preview(); clockNote(); });
     wrap.addEventListener('contextmenu', (e) => {
       const row = e.target.closest('.oos-row');
       if (!row) return;
@@ -540,7 +544,7 @@
           added.push(r.id);
         }
         for (const r of rows) {
-          const body = { name: r.name, fixedAt: r.fixed || null, included: r.include };
+          const body = { name: r.name, fixedAt: r.fixed || null, included: r.include, who: r.who };
           if (r.light !== null) body.light = r.light || null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: r.len * 60 };
           await send('PUT', `/api/segments/${r.id}`, body);
@@ -550,6 +554,7 @@
         close();
         await svc()?.loadSegments();
         svc()?.refreshTimerGrid?.();
+        if (saved) saved(rows.map(({ id, name, include }) => ({ id, name, include })));
         return true;
       } catch (err) {
         kairoLogFailure('service-save-failed')(err);
@@ -572,6 +577,7 @@
     // The link to the director, or what it has live, changed (app.js 'link-live'; null: not a linked PC).
     linkedLive(view) { linked = view || null; render(); },
     openEditor,
+    running: () => segments.some((x) => x.status === 'live'),
     run: act,
     redraw: render,
     automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),

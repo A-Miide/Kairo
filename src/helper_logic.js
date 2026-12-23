@@ -63,8 +63,12 @@
   function understand(text, screens = []) {
     const raw = String(text || '').trim(), t = plain(raw);
     if (!t) return { job: 'none' };
+    const sheet = /\b(?:order of (?:service|worship|events)|run ?sheet|running order|service (?:plan|order)|programme sheet)\b/i;
+    if (/\n\s*\S.*\n/.test(raw)) { const O = root.KairoOrderRead, read = O ? O.readAll(O.rowsOfText(raw)) : []; if (read.some((o) => O.isOrder(o))) return { job: 'order', orders: read, text: '' }; }
     if (raw.length >= NOTES_FROM || /\n\s*\S.*\n/.test(raw)) return { job: 'slides', notes: raw, colour: null };
     if (ASKS_WHERE.test(raw)) return { job: 'guide' };
+    // "Set up this order of service, blue for worship": what is said about colours goes with it.
+    if (sheet.test(raw) && /\b(?:read|import|add|from|picture|photo|scan|image|document|file|paste|make|create|new|upload|build|set ?up|turn|fill)\b/.test(t)) return { job: 'order', text: raw };
     const mood = /\bmoods?\b/.test(t), makes = /\b(make|create|new|set|start|give|do|need|want|turn)\b/.test(t);
     const colour = colourIn(t), asked = { screens: screensIn(t, screens), colour: colour && colour.id, name: nameIn(raw), dim: /\b(dim|dimmed|low|darker|down)\b/.test(t) && /\blights?\b/.test(t) };
     if (mood && !/\b(delete|remove|copy|duplicate|rename)\b/.test(t)) return { job: 'mood', ...asked };
@@ -79,7 +83,54 @@
     return { job: 'guide' };
   }
 
-  const api = { COLOURS, understand, familyOf, colourIn, screensIn, thingIn, nameIn };
+  // "Use the Midnight theme on the projector": { name: the theme named, or null, where: 'output' | 'slide' | 'item' | null, slide }, or
+  // null when a theme isn't being chosen. `themes`: [{ id, name }]; `screens` as screensIn has them.
+  function themeIn(text, themes, screens = []) {
+    const t = plain(text);
+    if (!/\bthemes?\b/.test(t) || ASKS_WHERE.test(text) || !/\b(?:use|set|change|put|apply|give|switch|pick|choose|assign|with|to)\b/.test(t)) return null;
+    if (/\b(?:make|create|new|design|import|export|delete|remove|rename|duplicate|copy|open|edit|studio|save)\b/.test(t)) return null;
+    // The longest name wins: "Midnight blue" over "Midnight".
+    const named = themes.filter((x) => plain(x.name) && ` ${t} `.includes(` ${plain(x.name)} `)).sort((a, b) => b.name.length - a.name.length)[0] || null;
+    const left = named ? ` ${t} `.replace(` ${plain(named.name)} `, ' ') : t, n = /\bslide (\d{1,3})\b/.exec(left);
+    const outs = screensIn(left, screens);
+    const where = n || /\b(?:this|that|current|selected) slide\b/.test(left) ? 'slide' : /\b(?:deck|slides?|song|lyrics|presentation|item)\b/.test(left) ? 'item' : outs.length || /\b(?:output|screen|display|monitor|bible|verses?|scriptures?)s?\b/.test(left) ? 'output' : null;
+    return { theme: named && named.id, where, slide: n ? +n[1] : null, screens: where === 'output' ? outs : [], verses: where === 'output' && !outs.length && /\b(?:bible|verses?|scriptures?)\b/.test(left) };
+  }
+
+  // A job on one thing by name: { deed, ... } or null. 'playlist' { name }, 'rename' { name, to }, 'copy' 'delete' { name }, 'countdown'
+  // { minutes, name, start }, 'timer' { name, run }, 'part' (the next one), 'extend' { minutes }, 'service' { run }, 'alert' { text, to }.
+  const NUMBERS = { five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, one: 1, two: 2, three: 3, an: 60, half: 30 };
+  function deedIn(text) {
+    const t = String(text || '').trim().replace(/^(?:please\s+|can you\s+|could you\s+|i want to\s+|let['’]?s\s+)+/i, '').replace(/[.!?]+$/, ''), bare = (s) => String(s || '').trim().replace(/^(?:the|my|this)\s+/i, '').replace(/^["“'‘]|["”'’]$/g, '').trim();
+    if (!t || t.length > 260 || ASKS_WHERE.test(t)) return null;
+    let m = /^(?:make|create|add|start|new)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?playlist(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t);
+    if (m) return { deed: 'playlist', name: bare(m[1]) };
+    m = /^rename\s+(.+?)\s+(?:to|as)\s+(.+)$/i.exec(t);
+    if (m) return { deed: 'rename', name: bare(m[1]), to: bare(m[2]) };
+    m = /^(?:make|create|add|set|start|put|run)\s+(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)[\s-]*(min(?:ute)?s?|hours?|hrs?)\s+(?:timer|countdown)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t)
+      || /^(?:make|create|add|set|start|put|run)\s+(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(?:timer|countdown)\s+(?:for|of)\s+(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)\s*(min(?:ute)?s?|hours?|hrs?)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t);
+    if (m) {
+      const w = m[1].toLowerCase(), n = /^\d/.test(w) ? +w : NUMBERS[w.split(' ')[0]], hour = /^h/i.test(m[2]);
+      return { deed: 'countdown', minutes: w === 'an' || w === 'half an' ? n : n * (hour ? 60 : 1), name: bare(m[3]), start: /^(?:start|run)/i.test(t) };
+    }
+    m = /^(start|run|stop|end)\s+(.+?)\s+(?:timer|countdown)$/i.exec(t);
+    if (m) return { deed: 'timer', name: bare(m[2]), run: /^(?:start|run)/i.test(m[1]) };
+    if (/^(?:go to |move (?:on )?to |start )?(?:the )?next part(?: of the service)?$/i.test(t)) return { deed: 'part' };
+    m = /^(?:add|give (?:it|them|us|this part))\s+(\d{1,2}|five|ten|fifteen)\s+(?:more\s+)?min(?:ute)?s?(?:\s+more)?(?:\s+to\s+(?:this|the|the current) part)?$/i.exec(t);
+    if (m) return { deed: 'extend', minutes: +m[1] || NUMBERS[m[1].toLowerCase()] };
+    m = /^(start|begin|end|finish|stop)\s+(?:the\s+)?(?:order of )?service$/i.exec(t);
+    if (m) return { deed: 'service', run: /^(?:start|begin)/i.test(m[1]) };
+    if (/^(?:take (?:down|off)|remove|clear|hide|stop)\s+(?:the\s+)?(?:alert|message)(?:\s+down)?$/i.test(t) || /^take (?:the )?(?:alert|message) (?:down|off)$/i.test(t)) return { deed: 'alert', text: '', to: null };
+    m = /^(?:send|show|put up|put)\s+(?:an?\s+|the\s+)?(?:alert|message)(?:\s+(?:to|on)\s+(?:the\s+)?(.+?))?\s*(?:[:,-]|saying|that says|says)\s*(.+)$/i.exec(t) || /^tell\s+(?:the\s+)?(pastor|preacher|stage|team|band|audience|congregation|church)\s+(?:to\s+|that\s+)?(.+)$/i.exec(t);
+    if (m) return { deed: 'alert', text: bare(m[2]), to: /pastor|preacher|stage|monitor|team|band|speaker/i.test(m[1] || '') ? 'monitors' : /audience|congregation|church|projector|main|everyone/i.test(m[1] || '') ? 'screens' : null };
+    m = /^(?:duplicate|copy|make a copy of)\s+(.+)$/i.exec(t);
+    if (m) return { deed: 'copy', name: bare(m[1]) };
+    m = /^(?:delete|remove|take out)\s+(.+?)(?:\s+from\s+(?:the |my |this )?(?:playlist|service|list))?$/i.exec(t);
+    if (m) return { deed: 'delete', name: bare(m[1]) };
+    return null;
+  }
+
+  const api = { COLOURS, understand, familyOf, colourIn, screensIn, thingIn, nameIn, themeIn, deedIn, plainText: plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoHelperLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

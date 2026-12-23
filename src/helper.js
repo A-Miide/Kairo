@@ -4,7 +4,7 @@
   'use strict';
   const { el } = window.KairoUI;
   const STARTERS = [
-    ['Set a mood', 'new mood'], ['Put my sermon on slides', 'make slides from my sermon'], ['Connect a projector', 'connect a projector'],
+    ['Set a mood', 'new mood'], ['Set up my order of service', 'new order of service'], ['Put my sermon on slides', 'make slides from my sermon'], ['Connect a projector', 'connect a projector'],
     ['Change text or colours', edits], ['Change a setting', () => { ui.say('Which setting? Say it like “turn off auto-send” or “set the media volume to 40”.'); box.focus(); }], ['Add a song', null, 'Add the song '], ['Add a verse', null, 'Add '], ['Show me around', () => { show(false); window.KairoTutor.here(); }],
     ['Tour the whole app', () => { show(false); window.KairoTutor.start(); }], ['Step-by-step guides', guides],
   ];
@@ -87,17 +87,24 @@
     const wasAsked = answer, follow = next, pressed = typedButton(text);
     answer = null;
     if (pressed) { pressed.click(); return; }
-    if (wasAsked && wasAsked(text)) return;
-    if (follow && follow(text)) return;
+    // A whole new request is that, whatever was being asked: "make a new playlist" is no answer to "Make it?".
+    const fresh = text.trim().split(/\s+/).length > 3 && !!window.KairoHelperLogic.deedIn(text);
+    if (!fresh && wasAsked && wasAsked(text)) return;
+    if (!fresh && follow && follow(text)) return;
     next = null;
-    if (window.KairoHelperEdit.take(ui, text)) return;
+    if (window.KairoHelperDeeds.take(ui, text) || window.KairoHelperTheme.take(ui, text) || window.KairoHelperEdit.take(ui, text)) return;
     const asked = window.KairoHelperLogic.understand(text, window.KairoHelperJobs.screens());
     if (!HOW.test(text) && !['mood', 'display'].includes(asked.job) && window.KairoHelperControls.take(ui, text, true)) return;
-    if (asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text) && (window.KairoHelperControls.take(ui, text) || carry(text))) return;
-    // Not an answer and not a request: the question stays open.
-    if (wasAsked && asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text)) {
-      answer = wasAsked;
-      ui.say('I didn’t get that. Pick one above, or say it another way.');
+    const wants = asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text);
+    if (wants && (window.KairoHelperControls.take(ui, text) || carry(text))) return;
+    if (wants) {
+      window.KairoHelperControls.elsewhere(ui, text).catch((err) => { kairoLogFailure('helper-elsewhere')(err); return false; }).then((done) => {
+        if (done) return;
+        // Not an answer and not a request: the question stays open.
+        if (wasAsked) { answer = wasAsked; ui.say('I didn’t get that. Pick one above, or say it another way.'); return; }
+        window.KairoHelperEdit.forget();
+        walk(text);
+      });
       return;
     }
     window.KairoHelperEdit.forget();
@@ -118,14 +125,14 @@
     const wanted = text.replace(HOW, ''), edit = window.KairoHelperEdit.reads(wanted);
     const guide = howTo(wanted);
     const does = !edit && !jobs.run[asked.job] && guide ? [button('Do it for me', () => carry(wanted), 'primary')] : !edit && window.KairoHelperControls.reads(wanted) ? [button('Do it for me', () => window.KairoHelperControls.take(ui, wanted), 'primary')] : edit ? [button('Do it for me', () => window.KairoHelperEdit.take(ui, wanted), 'primary')] : jobs.run[asked.job] ? [button('Do it for me', () => jobs.run[asked.job](ui, asked), 'primary')] : [];
-    const places = (window.KairoGuide.results(text) || []).slice(0, 4).map((r) => button(does.length ? `Show me: ${r.title.replace(/^How to /, '')}` : r.title.replace(/^How to (.)/, (_, c) => c.toUpperCase()), () => { show(false); r.run(); }));
+    const places = (window.KairoGuide.results(text) || []).slice(0, 4).map((r) => button(does.length ? `Show me: ${r.title.replace(/^How to /, '')}` : r.title.replace(/^How to (.)/, (_, c) => c.toUpperCase()), () => { if (!HOW.test(text) && carry(r.title)) return; show(false); r.run(); }));
     if (!does.length && !places.length) {
       kairoLog('helper-missed', { text: text.slice(0, 200) });   // what to teach it next
       ui.say('I haven’t been taught that yet. I can do these:');
       starters();
       return;
     }
-    ui.say(does.length ? 'I can do it, or show you where it is.' : places.length === 1 ? 'I can show you where that is.' : 'Which of these? I’ll show you where it is.');
+    ui.say(does.length ? 'I can do it, or show you where it is.' : HOW.test(text) ? 'I can show you.' : places.length === 1 ? 'Is it this?' : 'Which of these?');
     ui.card(row(...does, ...places));
   }
   function send() {
@@ -185,17 +192,19 @@
 
   const head = el('div', 'kh-head'), foot = el('div', 'kh-foot');
   const attach = button('', () => ui.chooseFile(undefined)), go = button('Go', send, 'primary');
-  attach.classList.add('kh-attach'); attach.title = 'Attach a document'; attach.setAttribute('aria-label', 'Attach a document');
+  attach.classList.add('kh-attach'); attach.title = 'Attach a document or picture'; attach.setAttribute('aria-label', 'Attach a document or picture');
   attach.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12 19.4a5 5 0 0 1-7.1-7.1l8.3-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.3"/></svg>';
   head.append(el('h2', '', 'What do you want to do?'), button('Start over', restart));
   box.rows = 1; box.placeholder = 'Blue mood for the projector'; box.setAttribute('aria-label', 'What do you want to do?');
-  pick.type = 'file'; pick.hidden = true; pick.accept = '.docx,.pdf,.txt,.md,.pptx';
+  pick.type = 'file'; pick.hidden = true; pick.accept = '.docx,.pdf,.txt,.md,.pptx,image/*';
   pick.addEventListener('change', () => { const f = pick.files[0]; pick.value = ''; if (f) take(f, fileFor); });
   foot.append(attach, box, go);
   panel.append(head, log, foot, pick);
   box.addEventListener('input', grow);
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); show(false); } });
+  // A picture copied from somewhere (a screenshot, a photo in a message) is pasted like words.
+  box.addEventListener('paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])][0]; if (f) { e.preventDefault(); take(f, fileFor); } });
   panel.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
   panel.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) take(f); });
   document.body.append(panel, logo);

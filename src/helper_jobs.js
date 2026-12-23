@@ -56,9 +56,9 @@
     if (asked.dim) return 'There is no dim look yet. Make one in Lights, then choose it in the mood.';
     return set.colors ? (state.follows ? 'The lights take its colour.' : 'No light takes a mood’s colours yet.') : '';
   }
-  function makeMood(ui, asked, on, picked) {
-    const c = moods(), id = c.newMood();
-    if (!id) return;   // no room for more: newMood has said so
+  // A mood that exists is given a background, its colours, the lights and the screens it is for.
+  function dress(id, asked, on, picked) {
+    const c = moods();
     window.KairoBackgroundDownloads?.want(picked.src);
     const { media, colors } = MC().forMood({ kind: picked.kind, src: picked.src, name: picked.name, ...(picked.tint && { tint: picked.tint }) }, null);
     const lights = c.lightsState(), look = asked.dim && lights.setUp && dimLook();
@@ -69,6 +69,12 @@
     Object.assign(whole, ML().setEveryMedia(whole, media));
     const { id: _id, ...change } = Object.assign(whole, ML().forTicked(whole, list, list.filter((s) => ids.has(s.id)), c.across()) || {});
     c.edit(id, change);
+    return { set, lights, named };
+  }
+  function makeMood(ui, asked, on, picked) {
+    const id = moods().newMood();
+    if (!id) return;   // no room for more: newMood has said so
+    const { set, lights, named } = dress(id, asked, on, picked);
     ui.say(`Made “${named}”. It isn’t on yet.`);
     const pic = el('span', 'kh-pic kh-wide');
     const still = picked.tint ? MC().stillImg(picked.src, picked.tint) : Object.assign(el('img'), { alt: '', src: picked.kind === 'file' ? window.KairoVideoCopies.still(picked.src) : picked.src });
@@ -109,6 +115,7 @@
     style(ui, asked, outline, '');
   }
   async function file(ui, f, asked = { colour: null }) {
+    if (await window.KairoHelperOrder.file(ui, f, asked)) return;
     if (!SERMON_FILE.test(f.name)) {
       if (window.KairoImport?.importFiles([f])) { ui.say(`${f.name} is open in the import window.`); ui.leave(); } else ui.say(`Kairo can’t read ${f.name}. Word, PDF, PowerPoint and text files work.`);
       return;
@@ -118,7 +125,7 @@
     try { outline = /\.(docx|pdf)$/i.test(f.name) ? await readSermonFile(f) : window.KairoSermonSlides.readNotes(await f.text()); }
     catch (err) { why = (err && err.message) || String(err); }
     done();
-    if (!outline) { ui.say(`I couldn’t make slides from ${f.name}: ${why}.`); return; }
+    if (!outline) { ui.say(`I couldn’t make slides from ${f.name}: ${why.replace(/\.$/, '')}.`); return; }
     style(ui, asked, outline, f.name.replace(/\.[^.]+$/, ''));
   }
   // Which style: the sermon's own title slide in each. The colour asked for comes first, else the style used last.
@@ -203,15 +210,19 @@
 
   // ── A song or a verse for the playlist ──
   function add(ui, asked) { return asked.verse ? verse(ui, asked.query) : song(ui, asked.query); }
+  // A passage as something for the playlist; null when there is no such place, undefined when it couldn't be looked up.
+  async function passage(query) {
+    try {
+      const d = await fetchWithTimeout(`${SERVER}/api/search/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, limit: 40 }) }, 8000).then(kairoReply);
+      return d.reference && (d.results || []).length ? window.KairoServiceLogic.scriptureItem(d.results, uid, null) : null;
+    } catch (err) { kairoLogFailure('helper-lookup')(err); return undefined; }
+  }
   async function verse(ui, query) {
-    const done = ui.working(`Looking up ${query}…`);
-    let d = null;
-    try { d = await fetchWithTimeout(`${SERVER}/api/search/lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, limit: 40 }) }, 8000).then(kairoReply); }
-    catch (err) { kairoLogFailure('helper-lookup')(err); }
+    const done = ui.working(`Looking up ${query}…`), item = await passage(query);
     done();
-    if (!d) { ui.say('Kairo couldn’t look that up just now. Try again.'); return; }
-    if (!d.reference || !(d.results || []).length) { ui.say(`I couldn’t find ${query} in the Bible. Check the reference, like John 3:16.`); return; }
-    const into = service, item = window.KairoServiceLogic.scriptureItem(d.results, uid, null);
+    if (item === undefined) { ui.say('Kairo couldn’t look that up just now. Try again.'); return; }
+    if (!item) { ui.say(`I couldn’t find ${query} in the Bible. Check the reference, like John 3:16.`); return; }
+    const into = service;
     commitItem(into, item, true);
     ui.say(`${item.title} is in ${into.name}.`);
     inPlaylist(ui, item, into);
@@ -242,5 +253,6 @@
     ui.card(ui.row(...found));
   }
 
-  window.KairoHelperJobs = { screens, file, run: { mood, slides, display, add } };
+  const order = (ui, asked) => window.KairoHelperOrder.job(ui, asked);
+  window.KairoHelperJobs = { screens, file, backgrounds, dress, passage, style, run: { mood, slides, display, add, order } };
 })();

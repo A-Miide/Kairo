@@ -525,7 +525,7 @@ impl Segments {
         if let Some(p) = r.get("params") {
             self.triggers.update(&trigger_id, &json!({ "params": p }));
         }
-        for k in ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId", "light", "column", "follow"] {
+        for k in ["themeId", "slideStyles", "scenes", "scenePace", "fixedAt", "included", "templateId", "light", "column", "follow", "who"] {
             if let Some(v) = r.get(k) {
                 s[k] = v.clone();
             }

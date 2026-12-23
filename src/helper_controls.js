@@ -45,12 +45,15 @@
     const group = head ? firstWords(head) : '';
     return { el: e, name, group: group === name ? '' : group, page, kind, near: !page, off: e.disabled, secret: e.type === 'password', options: kind === 'list' ? [...e.options].map((o) => ({ value: o.value, text: clean(o.textContent) })) : null };
   }
+  const TABS = { bible: 'Bible', stack: 'Slides', timer: 'Timer', songs: 'Songs', media: 'Media' };
   const paneName = (id) => clean((document.querySelector(`#settings-nav [data-pane="${id}"] span`) || {}).textContent) || id;
   function all() {
     const list = [];
     if (document.getElementById('settings-modal').classList.contains('hidden')) renderOutputsPane('', true);   // as the outputs are now
     document.querySelectorAll('#settings-panes .settings-pane').forEach((pane) => { if (pane.dataset.pane !== 'help') pane.querySelectorAll(CONTROL).forEach((e) => { const c = describe(e, pane, paneName(pane.dataset.pane)); if (c) list.push({ ...c, pane: pane.dataset.pane }); }); });
     document.body.querySelectorAll(CONTROL).forEach((e) => { if (e.closest('#settings-modal, .kh-panel, .kh-logo, .kt-card, .modal.hidden') || !drawn(e).getClientRects().length) return; const c = describe(e, document.body, ''); if (c) list.push(c); });
+    // The tabs that are not open are read as they stand, and their switches and lists work without going there.
+    Object.entries(CENTER_VIEWS).forEach(([view, id]) => { const box = document.getElementById(id); if (view === 'fullscreen' || !box || !box.classList.contains('hidden')) return; box.querySelectorAll(CONTROL).forEach((e) => { const c = describe(e, box, TABS[view]); if (c) list.push({ ...c, near: false, view }); }); });
     // Two of the same name are told apart by their group when spoken of.
     const names = new Map();
     list.forEach((c) => names.set(c.name, (names.get(c.name) || 0) + 1));
@@ -74,21 +77,27 @@
 
   // ── The control, in the conversation ──
   let undo = null;
-  async function apply(ui, was, v) {
-    const c = now(was);
+  // A control of a screen that has been closed since (Lights, Room, Theme Studio): opened for as long as `work` takes.
+  async function reach(c, work) {
+    const shut = c.cover && !document.querySelector('.ls-overlay, #looks-modal:not(.hidden)');
+    if (shut) await window.KairoTours.open({ app: c.cover[0], quiet: true });
+    try { return await work(now(c)); } finally { if (shut) { await settle(); await settle(); await settle(); c.cover[2](); } }
+  }
+  const apply = (ui, was, v) => reach(was, (c) => change(ui, c && { ...c, cover: was.cover }, v));
+  async function change(ui, c, v) {
     if (!c) { ui.say('That one isn’t there any more.'); return; }
     const before = value(c);
     if (before === v) { ui.say(c.kind === 'switch' ? `${fullName(c)} is already ${v ? 'on' : 'off'}.` : `${fullName(c)} is already ${shownValue(c)}.`); card(ui, c); return; }
     put(c, v);
     await settle();
-    const after = now(c);
+    const found = now(c), after = found && { ...found, cover: c.cover };
     // The app may refuse a value, or put it right (a number out of its range).
     if (after && value(after) === before) { ui.say(`${fullName(c)} didn’t change. I’ll show you where it is.`); ui.card(ui.row(show(ui, after))); return; }
-    undo = async () => { const u = now(c); if (u) put(u, before); await settle(); ui.say('Undone.'); };
+    undo = () => reach(c, async (u) => { if (u) put(u, before); await settle(); ui.say(u ? 'Undone.' : 'That one isn’t there any more, so I can’t undo it.'); });
     ui.say(after ? (c.kind === 'switch' ? `${fullName(c)} is ${value(after) ? 'on' : 'off'}.` : `${fullName(c)} is now ${shownValue(after)}.`) : 'Done.');
-    if (after) card(ui, after, true);
+    if (after) card(ui, { ...after, cover: c.cover }, true);
   }
-  const show = (ui, c) => ui.button('Show me where', () => { ui.leave(); if (c.pane) showSettingsPane(c.pane); requestAnimationFrame(() => { const t = drawn(c.el); t.scrollIntoView({ block: 'center' }); window.KairoTours.walk({ title: c.page || c.name, steps: [{ sel: () => { const x = now(c); return x && drawn(x.el); }, title: c.name, text: 'This is it.' }] }); }); });
+  const show = (ui, c) => ui.button('Show me where', async () => { ui.leave(); if (c.cover) await window.KairoTours.open({ app: c.cover[0], quiet: true }); if (c.pane) showSettingsPane(c.pane); if (c.view) showCenterView(c.view); requestAnimationFrame(() => { const t = drawn((now(c) || c).el); t.scrollIntoView({ block: 'center' }); window.KairoTours.walk({ title: c.page || c.name, steps: [{ sel: () => { const x = now(c); return x && drawn(x.el); }, title: c.name, text: 'This is it.' }] }); }); });
   function press(ui, was, sure) {
     const c = now(was);
     if (!c) { ui.say('That one isn’t there any more.'); return; }
@@ -99,6 +108,7 @@
     }
     // Settings opens on its page first, so what the button does is seen.
     if (c.pane) { ui.leave(); showSettingsPane(c.pane); requestAnimationFrame(() => { c.el.scrollIntoView({ block: 'center' }); c.el.click(); }); return; }
+    if (c.view) { ui.leave(); showCenterView(c.view); requestAnimationFrame(() => c.el.click()); return; }
     c.el.click();
     ui.say(`Pressed ${c.name}.`);
     ui.then((t) => { if (!/^\s*undo\b/i.test(t)) return false; ui.say('That was a button, so I can’t take it back from here.'); return true; });
@@ -154,6 +164,24 @@
     ui.card(ui.row(...hit.others.map((c) => ui.button([fullName(c), c.page].filter(Boolean).join(' · '), () => carryOut(ui, now(c) || c, asked)))));
     return true;
   }
+  // Lights, Room and Theme Studio build their controls when they open: opened, the thing done, and closed again. A button there, or a
+  // question about which one, leaves it open.
+  const COVERS = [['lights', /\b(?:lights?|lighting|fixtures?|blackout|dmx|haze|wash|spots?|par|movers?|master level|chases?)\b/i, () => window.KairoLightsStudio?.close()], ['screens', /\b(?:room|canvas|led wall|stage setup|floor plan)\b/i, () => window.KairoShow?.close()], ['looks', /\b(?:theme studio|grid|guides|snap)\b/i, () => window.KairoThemeStudio?.close()]];
+  const PLACE = /\s*\b(?:in|on|for|of|to|from)\s+(?:the\s+)?(?:theme studio|room|stage setup|lights?(?: tab| screen| page)?|lighting)\b/gi;
+  async function elsewhere(ui, text) {
+    const cover = COVERS.find(([, re]) => re.test(text));
+    if (!cover || document.querySelector('.ls-overlay, #looks-modal:not(.hidden)')) return false;
+    await window.KairoTours.open({ app: cover[0], quiet: true });
+    const own = all().filter((c) => c.near && c.el.closest('.ls-overlay, #looks-modal')), asked = L.wants(text.replace(PLACE, ''));
+    // "Turn on blackout": a button that is pressed, not a switch.
+    const press = { does: 'press', about: asked.about }, first = L.find(own, asked), [hit, how] = first && first.sure ? [first, asked] : [asked.does === 'on' ? L.find(own, press) : first, press];
+    if (!hit || !hit.sure) { cover[2](); return false; }
+    carryOut(ui, { ...hit.control, cover }, how);
+    if (hit.control.kind === 'button') return true;
+    await new Promise((r) => setTimeout(r, 500));   // it saves as it is changed
+    cover[2]();
+    return true;
+  }
   const reads = (text) => { const hit = L.find(all(), L.wants(text)); return !!hit && hit.sure; };
-  window.KairoHelperControls = { take, reads, all };
+  window.KairoHelperControls = { elsewhere, take, reads, all };
 })();
