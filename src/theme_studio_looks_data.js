@@ -171,19 +171,21 @@ const DEFAULT_LOOKS = [
     // violet with a violet glow, dark enough under white verse text (the
     // default from 2026-10-01 until Full — Background on Crimson replaced
     // it). Same text layout as Full — Background.
-    id: 'full-gradient', name: 'Full — Gradient', layout: 'fullscreen', animation: 'fade',
+// Stacked blue edges on near-black, the words in the clear half (owner, 23 Dec 2026: the flat blue gradient needed a rework).
+    id: 'full-gradient', name: 'Full — Blue', layout: 'fullscreen', animation: 'fade',
     groupId: 'grp-bible', groupName: 'Bible',
     layers: [
-      gradientCanvas('blue-hour'),
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'image', src: 'backgrounds/blue-edges.jpg',
+        color: '#050b30', color2: '#0f35d0', opacity: 100, angle: 0 },
       { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
-        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        pos: { x: 130, y: 190, w: 900, h: 610 },
         font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
+        color: '#ffffff', opacity: 100, align: 'left',
         shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
       { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
-        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        pos: { x: 130, y: 820, w: 900, h: 0 },
         font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
-        color: '#ffffff', opacity: 90, align: 'center',
+        color: '#a8dcff', opacity: 100, align: 'left',
         shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
     ],
   },
@@ -1259,6 +1261,17 @@ function isRetiredTheme(look) {
 }
 window.isRetiredTheme = isRetiredTheme;
 
+// The blue gradient theme as it shipped before 23 Dec 2026: same name, colours and text style, nothing added.
+function isOldBlueGradient(look) {
+  if (look.id !== 'full-gradient' || look.name !== 'Full — Gradient') return false;
+  const layers = (look.layers || []).filter(ly => ly.id !== 'canvas');
+  const [bg, verse, ref] = ['bg', 'verse', 'ref'].map(id => layers.find(ly => ly.id === id));
+  const plain = (ly, size, weight) => ly?.color === '#ffffff' && ly.align === 'center' && ly.pos?.x === 210 && ly.pos?.w === 1500
+    && ly.font?.family === 'Manrope' && ly.font.size === size && ly.font.weight === weight;
+  return layers.length === 3 && bg?.fill === 'gradient' && bg.color === '#0b97df' && bg.color2 === '#5a34ec' && !bg.src
+    && plain(verse, 64, 500) && plain(ref, 28, 700);
+}
+
 // Load saved looks from localStorage and back-fill any NEW default-look IDs
 // the user doesn't have yet (so adding new built-in lower-third designs in
 // future releases shows up for existing users without nuking their custom themes).
@@ -1319,6 +1332,16 @@ let looks = (function loadLooks() {
         return fresh ? deepClone(fresh) : l;
       });
       if (redrawn) localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
+    }
+    // The blue gradient theme became Full — Blue (23 Dec 2026). Once, a saved copy still as it shipped takes the new design.
+    const BLUE_REDRAW_KEY = 'kairo-migrated-blue-edges';
+    if (!localStorage.getItem(BLUE_REDRAW_KEY)) {
+      localStorage.setItem(BLUE_REDRAW_KEY, '1');
+      const at = stored.findIndex(isOldBlueGradient);
+      if (at >= 0) {
+        stored[at] = deepClone(DEFAULT_LOOKS.find(d => d.id === 'full-gradient'));
+        localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
+      }
     }
     const knownIds = new Set(stored.map(l => l.id));
     const missing  = DEFAULT_LOOKS.filter(d => !knownIds.has(d.id));
