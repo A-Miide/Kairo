@@ -8327,7 +8327,8 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 
 /* The order of service editor: the title and the saved order of service on the left, the time now large on the
    right; one start bar with Start service; rows of in, drag, name, length, worked-out start and a "…" menu. */
-.svp-editor.oos { width: min(900px, 94vw); }
+.svp-editor.oos { position: relative; width: min(900px, 94vw); }
+.oos-close { position: absolute; top: 12px; right: 16px; }
 .oos-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .oos-head h3 { font-size: 22px; font-weight: 600; }
 .oos-now { text-align: right; }
@@ -8364,6 +8365,9 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-startbtn { border: 1px solid var(--brand); background: var(--brand); color: #fff; }
 .oos-startbtn:hover:not(:disabled) { background: var(--brand-hover); }
 .oos-startbtn:disabled { opacity: .45; cursor: default; }
+/* With something to save, Save is the button to press. */
+.oos.changed .oos-startbtn { background: transparent; border-color: var(--border-md); color: var(--text); }
+.oos.changed .oos-startbtn:hover:not(:disabled) { background: var(--bg-card); }
 .oos-endbtn { border: 1px solid var(--border-md); background: transparent; color: var(--text); }
 .oos-endbtn:hover { background: var(--bg-card); }
 .oos-cols, .oos-row { display: grid; grid-template-columns: 22px 18px minmax(0, 1.5fr) minmax(0, 1fr) 90px 130px 96px 30px; gap: 10px; align-items: center; }
@@ -8404,12 +8408,16 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .oos-type { flex: 1; min-width: 0; }
 .oos-fill-says { margin: 6px 0 0; }
 .oos-fill-says[hidden] { display: none; }
-.oos-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px -22px 0; padding: 12px 22px; border-top: 1px solid var(--border-md); }
-.oos-foot #oos-end { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.oos-auto { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0 0; color: var(--text-2); }
+.oos-foot { display: flex; align-items: center; gap: var(--space-4); margin: var(--space-4) -22px 0; padding: var(--space-3) 22px; border-top: 1px solid var(--border-md); background: var(--bg-panel); }
+.oos-foot .modal-btn { flex: none; min-width: 88px; }
+.oos-end { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oos-end b { display: block; font-size: var(--fs-sm); font-weight: 600; }
+.oos-end span { display: block; font-size: var(--fs-xs); color: var(--text-3); }
+.oos-auto { display: flex; align-items: center; gap: var(--space-3); min-width: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.oos-auto .output-toggle { flex: none; }
+.oos-auto label { cursor: pointer; }
 .oos-auto b { display: block; color: var(--text); font-weight: 600; }
 .oos-auto-hint { display: block; font-size: var(--fs-xs); color: var(--text-3); }
-.oos-footbtns { display: flex; gap: 8px; }
 .oos-footbtns button { padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border-md); background: transparent; color: var(--text); font: 600 13px var(--font); cursor: pointer; }
 .oos-footbtns #svp-save { background: var(--bg-input); }
 .oos-footbtns button:hover { background: var(--bg-input); }
@@ -8674,19 +8682,19 @@ select option:checked { background: var(--menu-selected); }
 .ts-field :focus-visible:not(input[type="checkbox"]) { outline: none !important; }
 
 /* ── The helper (helper.js): the Kairo logo at the bottom right, and the panel it opens ── */
-.kh-logo { position: fixed; z-index: 61; width: 56px; height: 56px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; touch-action: none; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55)); }
+.kh-logo { position: fixed; z-index: 61; width: 50px; height: 50px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; touch-action: none; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55)); }
 .kh-bubble { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.kh-bubble path { fill: var(--bg-input); stroke: var(--text-2); stroke-width: 1.75; stroke-linejoin: round; transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out); }
-.kh-logo[aria-expanded="true"] .kh-bubble path { fill: var(--brand); stroke: var(--brand); }
-.kh-mark { position: absolute; left: 12px; top: 12px; width: 32px; height: 25px; pointer-events: none; }
+.kh-bubble path { fill: var(--bg-input); stroke: var(--text-2); stroke-opacity: 0.45; stroke-width: 1.25; stroke-linejoin: round; transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out); }
+.kh-logo[aria-expanded="true"] .kh-bubble path { fill: var(--brand); stroke: var(--brand); stroke-opacity: 1; }
+.kh-mark { position: absolute; left: 10px; top: 10px; width: 30px; height: 23px; pointer-events: none; }
 .kh-mark :is(path, polygon, ellipse, circle, g) { fill: var(--text-2); transition: fill 140ms var(--ease-out); }
 .kh-logo:is(:hover, [aria-expanded="true"]) .kh-mark :is(path, polygon, ellipse, circle, g) { fill: #fff; }
-.kh-logo[aria-expanded="false"]:hover .kh-bubble path { stroke: var(--text); }
+.kh-logo[aria-expanded="false"]:hover .kh-bubble path { stroke: var(--text); stroke-opacity: 0.8; }
 /* The ring for the keyboard is the bubble's own line: a box around it would not follow its shape. */
 .kh-logo:focus-visible { outline: none; }
-.kh-logo[aria-expanded="false"]:focus-visible .kh-bubble path { stroke: var(--brand); }
+.kh-logo[aria-expanded="false"]:focus-visible .kh-bubble path { stroke: var(--brand); stroke-opacity: 1; }
 .kh-logo[aria-expanded="true"]:focus-visible .kh-bubble path { stroke: #fff; }
-.kh-hint { position: absolute; top: 9px; right: calc(100% + 8px); padding: 6px 10px; border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-input); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
+.kh-hint { position: absolute; top: 6px; right: calc(100% + 8px); padding: 6px 10px; border: 1px solid var(--border-md); border-radius: var(--radius); background: var(--bg-input); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
 .kh-logo.at-left .kh-hint { right: auto; left: calc(100% + 8px); }
 .kh-logo[aria-expanded="false"]:is(:hover, :focus-visible) .kh-hint { opacity: 1; }
 .kh-panel { position: fixed; z-index: 61; width: min(380px, calc(100vw - 24px)); height: 540px; display: flex; flex-direction: column; border: 1px solid var(--border-md); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: var(--shadow-md); overflow: hidden; transform-origin: 100% 100%; animation: m-window 200ms var(--ease-out); }
@@ -8704,6 +8712,8 @@ body:has(.mw-shade, .svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; 
 .kh-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .kh-row .modal-btn { max-width: 100%; text-align: left; white-space: normal; height: auto; min-height: 28px; }
 .kh-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-md); border-radius: var(--radius); }
+/* Only buttons in it: they have their own outlines, so no frame around them. */
+.kh-card:has(> .kh-row:only-child) { padding: 0; border: 0; }
 .kh-tick[aria-pressed="true"] { background: var(--selected-solid); border-color: var(--selected-border); }
 .kh-tick[aria-pressed="false"] { color: var(--text-3); }
 .kh-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
@@ -8729,10 +8739,19 @@ body:has(.mw-shade, .svp-editor-back) :is(.kh-logo, .kh-panel) { z-index: 2001; 
 .kh-swatch::-webkit-color-swatch-wrapper { padding: 0; }
 .kh-swatch::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .kh-slide { position: absolute; inset: 0; display: block; }
-.kh-foot { flex: none; display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
-.kh-box { flex: 1; min-width: 0; min-height: 30px; padding: 6px 10px; line-height: 18px; resize: none; }
-.kh-foot .modal-btn { height: 30px; }
-.kh-attach { width: 30px; padding: 0; display: grid; place-items: center; }
+.kh-foot { flex: none; padding: 0 var(--space-3) var(--space-3); }
+/* One box to talk in: the words on top, a file and Send under them. It grows with what is typed. */
+.kh-field { display: flex; flex-direction: column; border: 1px solid var(--border-md); border-radius: 18px; background: var(--bg-input); cursor: text; transition: border-color 140ms var(--ease-out); }
+.kh-field:hover, .kh-field:focus-within { border-color: var(--text-3); }
+.kh-box { display: block; width: 100%; box-sizing: border-box; min-height: 42px; padding: 12px 16px 6px; border: 0; background: none; color: var(--text); font: 400 14px/1.5 var(--font); resize: none; }
+.kh-box::placeholder { color: var(--text-3); }
+.kh-under { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 8px; }
+.kh-under .modal-btn { width: 32px; height: 32px; min-width: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
+.kh-under .kh-attach { border-color: transparent; background: none; color: var(--text-2); }
+.kh-under .kh-attach:hover { background: var(--bg-hover); color: var(--text); }
+.kh-under .kh-go:disabled { background: var(--bg-hover); color: var(--text-3); opacity: 1; cursor: default; }
+.kh-starters:first-child { margin-top: auto; }
+.kh-panel.typing .kh-starters { display: none; }
 /* The last match scrolls clear of the logo. */
 .rs-candidates-body:has(.cand-card, .locked-verse-card) { padding-bottom: 80px; }
 #ts-props-col > :is(#ts-props-panel, #ts-props-item-pane) { padding-bottom: 80px; }

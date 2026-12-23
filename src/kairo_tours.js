@@ -42,7 +42,7 @@
         { app: 'order', sel: '#oos-startbar', title: 'When it starts', text: 'Set the time. Every part works out its own start from here.' },
         { app: 'order', sel: '#svp-rows', title: 'The parts', text: 'Name each part and give it a length. Drag to reorder, and use \u2026 to pin one to a time. Mood sets the background and lights it starts with.' },
         { app: 'order', sel: '.oos-auto', title: 'By itself or by hand', text: 'On: each part starts on its time. Off: parts move on when you press Next part.' },
-        { app: 'order', sel: '#svp-save', title: 'Save', text: 'Save, then press Start service on the card when it is time.' },
+        { app: 'order', sel: '#svp-save', title: 'Save', text: 'Lights up when something has changed. Save, then press Start service on the card when it is time.' },
       ],
     },
     director: {

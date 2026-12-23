@@ -8,10 +8,10 @@
     ['Change text or colours', edits], ['Change a setting', () => { ui.say('Which setting? Say it like “turn off auto-send” or “set the media volume to 40”.'); box.focus(); }], ['Add a song', null, 'Add the song '], ['Add a verse', null, 'Add '], ['Show me around', () => { show(false); window.KairoTutor.here(); }],
     ['Tour the whole app', () => { show(false); window.KairoTutor.start(); }], ['Step-by-step guides', guides],
   ];
-  const EDGE = 12, SIZE = 56;
+  const EDGE = 12, SIZE = 50;
 
   const logo = el('button', 'kh-logo'), panel = el('section', 'kh-panel'), log = el('div', 'kh-log');
-  const box = el('textarea', 'setting-input kh-box'), pick = el('input');
+  const box = el('textarea', 'kh-box'), pick = el('input');
   let fileFor;   // what was asked for when a file was wanted
   let answer = null, next = null, open = null;   // reads an answer to the question just asked; a follow-up to the last job; the card whose buttons can be typed
   logo.id = 'kairo-helper'; logo.type = 'button';
@@ -31,6 +31,7 @@
     return b;
   };
   const row = (...kids) => { const r = el('div', 'kh-row'); r.append(...kids); return r; };
+  const go = button('', () => send(), 'primary');
   const put = (node) => { log.append(node); log.scrollTop = log.scrollHeight; return node; };
   const ui = {
     button, row,
@@ -62,17 +63,19 @@
     ui.say('What should change?');
     ui.card(row(...[['Text size', 'change the font size'], ['Font', 'change the font'], ['Text colour', 'change the text colour'], ['Gradient', 'make a gradient'], ['Background', 'change the background']].map(([label, does]) => button(label, () => ask(does)))));
   }
+  // Things to press for someone who doesn't know what to say; gone once they are saying it.
   function starters() {
-    put(row(...STARTERS.map(([label, does, begin]) => button(label, () => {
+    const s = put(row(...STARTERS.map(([label, does, begin]) => button(label, () => {
       if (begin) { box.value = begin; grow(); box.focus(); } else if (typeof does === 'function') does(); else { mine(label); ask(does); }
     }))));
+    s.classList.add('kh-starters');
   }
   function guides() {
     ui.say('Which one? Kairo points to each button in turn.');
     ui.card(row(...[['Get started', 'start'], ['Your first service', 'service'], ['Plan the order of service', 'order'], ['Screens and moods', 'screens'], ['Make a theme', 'themes'], ['Lights', 'lights'], ['Start a stream', 'streaming']]
       .map(([label, id]) => button(label, () => { show(false); window.KairoTours.start(id); }))));
   }
-  const mine = (text) => put(el('p', 'kh-mine', text));
+  const mine = (text) => { log.querySelectorAll('.kh-starters').forEach((s) => s.remove()); return put(el('p', 'kh-mine', text)); };
 
   // A typed answer that is one of the buttons on show: "turn it on", "midnight", "the bible verses".
   const plain = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\b(?:it|them|the|please|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -128,7 +131,7 @@
     const places = (window.KairoGuide.results(text) || []).slice(0, 4).map((r) => button(does.length ? `Show me: ${r.title.replace(/^How to /, '')}` : r.title.replace(/^How to (.)/, (_, c) => c.toUpperCase()), () => { if (!HOW.test(text) && carry(r.title)) return; show(false); r.run(); }));
     if (!does.length && !places.length) {
       kairoLog('helper-missed', { text: text.slice(0, 200) });   // what to teach it next
-      ui.say('I haven’t been taught that yet. I can do these:');
+      ui.say('I haven’t been taught that yet. Try one of these.');
       starters();
       return;
     }
@@ -143,7 +146,7 @@
     box.value = ''; grow();
     ask(text);
   }
-  const grow = () => { box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight + 2, 96)}px`; };
+  const grow = () => { box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight + 2, 160)}px`; go.disabled = !box.value.trim(); panel.classList.toggle('typing', !go.disabled); };
   function take(f, asked) { mine(f.name); window.KairoHelperJobs.file(ui, f, asked); }
 
   // ── The panel and the logo ──
@@ -190,15 +193,18 @@
   logo.addEventListener('pointercancel', () => { drag = null; at = null; place(); });
   logo.addEventListener('click', () => { if (!(drag && drag.moved)) show(panel.hidden); });
 
-  const head = el('div', 'kh-head'), foot = el('div', 'kh-foot');
-  const attach = button('', () => ui.chooseFile(undefined)), go = button('Go', send, 'primary');
+  const head = el('div', 'kh-head'), foot = el('div', 'kh-foot'), field = el('div', 'kh-field'), under = el('div', 'kh-under');
+  const attach = button('', () => ui.chooseFile(undefined));
+  go.classList.add('kh-go'); go.title = 'Send'; go.setAttribute('aria-label', 'Send'); go.disabled = true;
+  go.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>';
   attach.classList.add('kh-attach'); attach.title = 'Attach a document or picture'; attach.setAttribute('aria-label', 'Attach a document or picture');
   attach.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12 19.4a5 5 0 0 1-7.1-7.1l8.3-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.3"/></svg>';
   head.append(el('h2', '', 'What do you want to do?'), button('Start over', restart));
-  box.rows = 1; box.placeholder = 'Blue mood for the projector'; box.setAttribute('aria-label', 'What do you want to do?');
+  box.rows = 1; box.placeholder = 'Tell Kairo what to do'; box.setAttribute('aria-label', 'What do you want to do?');
   pick.type = 'file'; pick.hidden = true; pick.accept = '.docx,.pdf,.txt,.md,.pptx,image/*';
   pick.addEventListener('change', () => { const f = pick.files[0]; pick.value = ''; if (f) take(f, fileFor); });
-  foot.append(attach, box, go);
+  under.append(attach, go); field.append(box, under); foot.append(field);
+  field.addEventListener('click', (e) => { if (!e.target.closest('button')) box.focus(); });
   panel.append(head, log, foot, pick);
   box.addEventListener('input', grow);
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });

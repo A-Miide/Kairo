@@ -101,6 +101,7 @@
     for (const o of orders) {
       const n = o.parts.filter((p) => p.include).length, look = o.parts.filter((p) => p.check).length;
       ui.say(`${orders.length > 1 ? `${o.name}: ` : 'I read '}${many(n, 'part')}${o.start ? `, starting at ${clock(o.start)}` : ''}.${look ? ` ${many(look, 'needs', 'need')} a look.` : ''}`);
+      const out = window.KairoOrderFill.leftOut([o]); if (out) ui.say(out);
     }
     if (window.KairoServiceStrip.running()) { ui.say('The service is running now. Attach it again when it has ended, so its parts don’t change under you.'); return; }
     const bare = orders.filter((o) => o.start && !BEFORE.test(o.parts[0].name));

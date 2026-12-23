@@ -218,7 +218,7 @@
   }
 
   // rows (rowsOf, rowsOfText, or a table's own) → { name, start: 'HH:MM' or '', parts, above, timed, score }, or null when nothing reads.
-  // A part: { name, who, len (min), fixed, songs, verses, check ('' or why to look at it), raw, include }.
+  // A part: { name, who, len (min), fixed, songs, verses, check ('' or why to look at it), raw, include }. `leftOut`: lines with no time.
   function read(rows) {
     let heads = null, started = false;
     const above = [], got = [];
@@ -252,7 +252,7 @@
       else if (host && (isWho(bare) || (!bare && words.who))) host.who = [host.who, words.who || bare].filter(Boolean).join(', ');
       else if (host && SINGS.test(host.name) && bare && bare.split(' ').length <= 9 && !PARTS.test(bare.replace(SINGS, ''))) { if (words.who) host.who = [host.who, words.who].filter(Boolean).join(', '); (words.songs.length ? words.songs : [songOf(words.name || bare)]).filter(Boolean).forEach((s) => host.songs.push(s)); }
       else if (host && host === prev && /^\p{Ll}/u.test(bare) && `${host.name} ${bare}`.length <= 60) host.name = `${host.name} ${bare}`;
-      else parts.push({ ...words, name: words.name || bare, len: 0, raw: text, aside: true, check: 'It has no time on the page, so it is left out until you tick it.' });
+      else parts.push({ ...words, name: words.name || bare, len: 0, raw: text, aside: true });
     }
     if (!parts.length) return null;
     const start = lengths(parts);
@@ -262,8 +262,9 @@
     const score = (timed ? 2 : 0) + (heads ? 1 : 0) + (above.concat(rows[0].map((c) => c.text)).some((l) => /\border of (?:service|worship|events)|run ?sheet|running order\b/i.test(l)) ? 2 : 0) + (known >= 3 && known >= parts.length * 0.4 ? 1 : 0);
     return {
       name: titleOf(above), start: start || (said ? hhmm((() => { const t = timeAt(said[1]).from; return t.half === 'pm' && t.hour < 12 ? t.at + 720 : t.at; })()) : ''), timed, score, above,
-      parts: parts.map((p) => ({ name: (p.name || p.who || (p.songs[0] ? 'Song' : p.verses.length ? 'Scripture reading' : p.raw)).slice(0, 60).trim(), who: p.name ? p.who.slice(0, 60) : '', len: p.len || 0, fixed: p.fixed || '',
-        songs: [...new Set(p.songs)], verses: [...new Set(p.verses)], check: p.check || '', raw: p.raw, include: !p.aside })),
+      leftOut: parts.filter((p) => p.aside).map((p) => p.name || p.raw),
+      parts: parts.filter((p) => !p.aside).map((p) => ({ name: (p.name || p.who || (p.songs[0] ? 'Song' : p.verses.length ? 'Scripture reading' : p.raw)).slice(0, 60).trim(), who: p.name ? p.who.slice(0, 60) : '', len: p.len || 0, fixed: p.fixed || '',
+        songs: [...new Set(p.songs)], verses: [...new Set(p.verses)], check: p.check || '', raw: p.raw, include: true })),
     };
   }
   // A sheet can hold more than one service: a heading of its own ("Second Service"), the table's headings again, or the clock written

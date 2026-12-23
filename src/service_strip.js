@@ -224,6 +224,39 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
     inp.addEventListener('blur', () => finish(true), { once: true });
   }
+  // What was changed in the window and not saved yet: Save lights up for it, and closing the window asks first.
+  function unsavedIn(wrap, { state, save, close }) {
+    let was = null;
+    const changed = () => was !== null && state() !== was;
+    return {
+      from: (already) => { was = already ? '' : state(); unsavedIn.draw(wrap, already); },
+      mark: () => { if (was !== null) unsavedIn.draw(wrap, changed()); },
+      leave() {
+        if (!changed()) { close(); return; }
+        const { el, popover } = window.KairoUI;
+        const box = el('div', 'ts-update-prompt'), actions = el('div', 'ts-update-actions');
+        const no = el('button', 'modal-btn secondary set-btn', 'Don’t save'), yes = el('button', 'modal-btn primary set-btn', 'Save');
+        actions.append(no, yes);
+        box.append(el('div', 'ts-update-title', 'Save your changes?'), el('div', 'setting-hint', 'You changed this order of service and haven’t saved it.'), actions);
+        const pop = popover($('svp-close'), box, { label: 'Save your changes?', width: 280 });
+        no.addEventListener('click', () => { pop.close(); close(); });
+        yes.addEventListener('click', () => { pop.close(); save(); });
+        yes.focus();
+      },
+    };
+  }
+  unsavedIn.draw = (wrap, on) => { wrap.firstElementChild.classList.toggle('changed', on); $('svp-save').disabled = !on; };
+  const footHtml = () => `<div class="oos-foot">
+      <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
+        <label for="svp-clock"><b>Start each part on its time</b><span class="oos-auto-hint">Off: parts move on only when you press Next part.</span></label></div>
+      <div class="oos-end" id="oos-end"></div>
+      <button type="button" id="svp-save" class="modal-btn primary">Save</button></div></div>`;
+  // The end and how long it all is; no end until every part has a length (`open`: how many haven't).
+  function endHtml(total, open, end) {
+    if (!total) return '';
+    const length = `${Math.floor(total / 60) ? `${Math.floor(total / 60)} h ` : ''}${total % 60} min`;
+    return open ? `<b>${length} so far</b><span>${open} ${open > 1 ? 'parts have' : 'part has'} no length</span>` : `<b>Ends ${end()}</b><span>${length} in all</span>`;
+  }
   // `fresh`: new ones to look over, [{ name, start, segments }] (the helper, from a sheet it read; a row's `check` says why to look at
   // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
   function openEditor({ fresh = null, saved = null } = {}) {
@@ -248,15 +281,13 @@
           <div class="oos-pick"><button type="button" id="oos-pick" class="oos-pickbtn" aria-haspopup="listbox"><span id="oos-pickname"></span>${SVG('<polyline points="6 9 12 15 18 9"/>')}</button>
           <div class="oos-menu" id="oos-menu" hidden></div></div></div>
         <div class="oos-now"><span>Now</span><b id="svp-now"></b></div>
+        <button type="button" class="modal-close-btn oos-close" id="svp-close" title="Close">${SVG('<path d="M18 6 6 18M6 6l12 12"/>')}<span>Close</span></button>
       </div>
       <div class="oos-startbar" id="oos-startbar"></div>
       <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Who</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
       <div class="svp-rows" id="svp-rows"></div>
       <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button><span class="oos-fill" id="oos-fill"></span></div>
-      <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
-        <span><b>Start each part on its time</b><span class="oos-auto-hint">Off: parts move on only when you press Next part.</span></span></div>
-      <div class="oos-foot"><span id="oos-end"></span>
-        <span class="oos-footbtns"><button type="button" id="svp-cancel">Cancel</button><button type="button" id="svp-save">Save</button></span></div></div>`;
+      ${footHtml()}</div>`;
     document.body.appendChild(wrap);
     const rowsEl = $('svp-rows');
 
@@ -372,10 +403,9 @@
         r.el.querySelector('.svp-ewhen').innerHTML = !show ? '—' : `${r.fixed ? SVG('<path d="M12 17v5M9 3h6l-1 7 4 3H6l4-3z"/>', 'aria-label="Pinned"') : ''}${clock(at(pr))}`;
       });
       const total = rows.filter((r) => r.include).reduce((a, r) => a + r.len, 0);
-      const length = `${Math.floor(total / 60) ? `${Math.floor(total / 60)} h ` : ''}${total % 60} min`;
-      const whole = rows.every((r) => !r.include || r.len);   // no end time until every segment has a length
-      $('oos-end').textContent = !rows.some((r) => r.include) || !total ? ''
-        : whole ? `Ends ${clock(running ? plan.projectedEndMs : plan.plannedEndMs)} · ${length}` : `${length} so far`;
+      const open = rows.filter((r) => r.include && !r.len).length;   // no end time until every segment has a length
+      $('oos-end').innerHTML = endHtml(total, open, () => clock(running ? plan.projectedEndMs : plan.plannedEndMs));
+      unsaved.mark();
     }
     // What is on screen goes back into the order of service being edited (before switching to another, or saving).
     const keep = () => {
@@ -383,6 +413,7 @@
       pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, who, len, include, fixed, light }) => ({ name, who, len, include, fixed, ...(light !== null ? { light } : {}) }));
       pr.start = startInput().value || '';
     };
+    const unsaved = unsavedIn(wrap, { state: () => { keep(); return JSON.stringify([list, activeId, $('svp-clock').checked]); }, save: () => save(), close: () => close() });
 
     window.KairoOrderFill?.mount($('oos-fill'), { rows: rowsEl, rowEl, preview, start: (t) => { startInput().value = t; }, then: (fn) => { saved = fn; },
       adopt: (orders, fn) => { keep(); adopt(orders.map(window.KairoHelperOrder.asPreset)); saved = fn; loadPreset(); } });
@@ -390,6 +421,7 @@
     // ── picking, adding, renaming, duplicating and deleting saved orders of service ──
     function drawMenu() {
       const m = $('oos-menu');
+      unsaved.mark();
       m.innerHTML = list.map((x) => `<div class="oos-mrow${x.id === activeId ? ' on' : ''}" data-pid="${escapeHtml(x.id)}">
           <button type="button" class="oos-mpick" role="option" aria-selected="${x.id === activeId}">${escapeHtml(x.name)}${x.id === activeId ? SVG('<polyline points="20 6 9 17 4 12"/>') : ''}</button>
           <button type="button" class="oos-dots" data-mact="more" aria-label="More for ${escapeHtml(x.name)}">${SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</button></div>
@@ -455,7 +487,7 @@
       rowMenu(row, e.clientX, e.clientY);
     });
     wrap.addEventListener('click', async (e) => {
-      if (e.target === wrap) { close(); return; }
+      if (e.target === wrap) { unsaved.leave(); return; }
       if (!e.target.closest('.oos-pick')) $('oos-menu').hidden = true;
       const b = e.target.closest('button');
       if (!b) return;
@@ -474,7 +506,7 @@
         d.querySelector('.oos-name').focus();
         preview();
       }
-      if (b.id === 'svp-cancel') close();
+      if (b.id === 'svp-close') unsaved.leave();
       if (b.id === 'svp-save') save();
       if (b.id === 'oos-start-service') {
         // Saving closes the window, so what would stop the start is said first, here.
@@ -489,10 +521,10 @@
           try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch (e) { kairoLogFailure('segment-stop')(e); }
           await svc()?.loadSegments();
         }
-        close();
+        unsaved.leave();
       }
     });
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && wrap.style.display !== 'none') unsaved.leave(); };
     document.addEventListener('keydown', onKey);
     function close() { clearInterval(clockTimer); document.removeEventListener('keydown', onKey); wrap.remove(); }
     // The computer's own clock, live, and how long until the service starts.
@@ -509,6 +541,7 @@
     }
     const clockTimer = setInterval(clockNote, 1000);
     loadPreset();
+    unsaved.from(!!fresh);
     clockNote();
 
     // The first segment has no length, so the service can't start: said at the button, with that box ready to fill.

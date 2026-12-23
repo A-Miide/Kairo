@@ -36,7 +36,8 @@ test('a table is read by its headings', () => {
 test('lengths alone are enough, and a gap between times is kept', () => {
   assert.deepStrictEqual(brief(of('Welcome (5 mins)\nWorship (20 mins): Oceans, Way Maker\nSermon – 1 hr 10 mins')), [['Welcome', 5, ''], ['Worship', 20, ''], ['Sermon', 70, '']]);
   const o = of('9:00 - 9:15 Prayer meeting\n10:15 - 10:30 Praise\n12:50 - 1:05 Closing\nPlease be on time');
-  assert.deepStrictEqual(o.parts.map((p) => [p.len, p.fixed, p.include]), [[15, '', true], [15, '10:15', true], [15, '12:50', true], [0, '', false]]);
+  assert.deepStrictEqual(o.parts.map((p) => [p.len, p.fixed, p.include]), [[15, '', true], [15, '10:15', true], [15, '12:50', true]]);
+  assert.deepStrictEqual(o.leftOut, ['Please be on time'], 'a line with no time is no part, and is named');
 });
 
 test('an evening service without a.m. or p.m. is an evening one when the page says so once', () => {

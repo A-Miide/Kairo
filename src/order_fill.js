@@ -5,6 +5,11 @@
   'use strict';
   const { el } = window.KairoUI, CLIP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>';
   const plain = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Lines on a sheet with no time are not parts: named once, in case one was.
+  function leftOut(orders) {
+    const names = orders.flatMap((o) => o.leftOut || []);
+    return names.length ? `Left out, no time on the sheet: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}.` : '';
+  }
   let now = null;   // the open window's hooks
 
   // `w`, from the window: rows (their box), rowEl(row), preview(), start(hhmm), adopt(orders, then), then(fn): called with the parts once saved.
@@ -16,14 +21,14 @@
     pick.type = 'button'; pick.innerHTML = CLIP; pick.append(' Attach a sheet');
     pick.title = 'A photo, scan, Word or PDF file of the order of service';
     const say = (t) => { says.textContent = t; says.hidden = !t; };
-    const type = () => { const t = box.value.trim(); if (!t) return; if (put(t)) { box.value = ''; say(''); } else say('Say each part with its length, such as “prayer 10 min, worship 55 min”.'); };
+    const type = () => { const t = box.value.trim(); if (!t) return; const done = put(t); if (done) { box.value = ''; say(leftOut([done.order])); } else say('Say each part with its length, such as “prayer 10 min, worship 55 min”.'); };
     async function take(f) {
       if (!f || pick.disabled) return;
       pick.disabled = true; say(''); pick.lastChild.data = ' Reading…';
       try {
         const orders = await window.KairoHelperOrder.ordersIn(f);
         if (!host.isConnected) return;
-        if (orders.length) w.adopt(orders, (rows) => window.KairoHelperOrder.after(orders, rows)); else say(`There are no parts or times to read in ${f.name}.`);
+        if (orders.length) { w.adopt(orders, (rows) => window.KairoHelperOrder.after(orders, rows)); say(leftOut(orders)); } else say(`There are no parts or times to read in ${f.name}.`);
       } catch (err) { kairoLogFailure('order-fill')(err); say(`${f.name} couldn’t be read: ${String((err && err.message) || err).replace(/\.$/, '')}.`); }
       pick.disabled = false; pick.lastChild.data = ' Attach a sheet';
     }
@@ -56,5 +61,5 @@
     if (all.some((o) => o.parts.some((p) => p.songs.length || p.verses.length))) now.then((saved) => window.KairoHelperOrder.after(all, saved));
     return { at: at ? at.querySelector('.oos-name').value : '', order };
   }
-  window.KairoOrderFill = { mount, put };
+  window.KairoOrderFill = { mount, put, leftOut };
 })();
