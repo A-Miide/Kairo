@@ -289,6 +289,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     });
 
     // The engine's knowledge takes a moment: listen first, announce readiness after.
+    LOADING.send_replace(true);
     let starting = app.clone();
     let rt = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
@@ -300,6 +301,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             Ok(built) => built,
             Err(e) => {
                 eprintln!("[Server] Bible data unavailable: {e}");
+                LOADING.send_replace(false);
                 starting.hub.broadcast(json!({ "type": "worker-error", "error": e.to_string() }));
                 return;
             }
@@ -327,6 +329,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         h3.spawn(detect::update_song_pack(starting.cfg.app_data_dir.clone(), detector.clone()));
         let _ = starting.bible.set(bible);
         let _ = starting.detector.set(detector);
+        LOADING.send_replace(false);
         // Chapters of a Bible the church connected through API.Bible are fetched as verses are shown.
         let for_api = starting.clone();
         h3.spawn(async move {
@@ -355,6 +358,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
     routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(live_stats::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
+        .layer(middleware::from_fn(once_loaded))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())
@@ -581,6 +585,23 @@ fn is_static_asset(path: &str) -> bool {
             .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
+/// Whether the Bible and the detector are still loading (`serve`).
+static LOADING: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> = std::sync::LazyLock::new(|| tokio::sync::watch::channel(false).0);
+/// The longest a request waits for them: after that it is answered as it can be.
+const LOADING_AT_MOST: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The window opens while the Bible loads (about 3 seconds): what the page asks for meanwhile waits here, so nothing it sends at
+/// the start is refused or lost. The page's own files and what it keeps (kept.rs) are answered at once, for the window to show.
+async fn once_loaded(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let socket = req.headers().contains_key(axum::http::header::UPGRADE);
+    if socket || (path.starts_with("/api/") && path != "/api/kept" && !is_static_asset(path)) {
+        let mut loading = LOADING.subscribe();
+        let _ = tokio::time::timeout(LOADING_AT_MOST, loading.wait_for(|on| !on)).await;
+    }
+    next.run(req).await
+}
+
 /// The one place that decides who may do what. Every request carries the page token (header or
 /// `?token=`), except `/health` and reading the UI's own files (the output page itself included);
 /// a link for OBS carries its output's view key (`?view=`) instead, which reads that output's
@@ -676,5 +697,31 @@ mod auth_tests {
         assert_eq!(super::percent_decode("a%20b"), "a b");
         assert_eq!(super::percent_decode("%é"), "%é");
         assert_eq!(super::percent_decode("50%"), "50%");
+    }
+}
+
+#[cfg(test)]
+mod loading_tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn requests_wait_while_the_bible_loads_and_the_window_can_still_open() {
+        let dir = util::test_util::temp_dir("loading");
+        let app = util::test_util::app(&dir, dir.clone());
+        let ask = |path: &'static str| {
+            let req = axum::http::Request::get(path).header("authorization", "Bearer page-token").header("host", "127.0.0.1:7777");
+            router(&app).oneshot(req.body(axum::body::Body::empty()).unwrap())
+        };
+        let soon = std::time::Duration::from_millis(100);
+        LOADING.send_replace(true);
+        let mut settings = std::pin::pin!(ask("/api/settings"));
+        assert!(tokio::time::timeout(soon, &mut settings).await.is_err(), "settings wait for the Bible");
+        for open in ["/health", "/api/kept"] {
+            assert_eq!(tokio::time::timeout(soon * 20, ask(open)).await.expect(open).unwrap().status(), StatusCode::OK, "{open} is answered at once");
+        }
+        LOADING.send_replace(false);
+        assert_eq!(tokio::time::timeout(soon * 20, settings).await.expect("answered once loaded").unwrap().status(), StatusCode::OK);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

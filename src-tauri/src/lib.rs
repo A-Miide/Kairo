@@ -1578,8 +1578,8 @@ pub fn run() {
                 let _ = &handle; // keep handle alive for use below
             }
 
-            // Poll /health until the server responds, then show the main
-            // window. Max wait: 20 seconds (40 × 500ms).
+            // Poll /health until the server responds, then load the main
+            // window. Max wait: 20 seconds.
             let handle2 = handle.clone();
             let health_url = {
                 let cfg = handle.state::<ServerConfig>();
@@ -1595,25 +1595,24 @@ pub fn run() {
                 // rebuilds it after any code change (about 90 s) — far past 20 s, and
                 // giving up then left a white window that never recovered. Dev waits
                 // up to 5 minutes; an installed app's server starts in seconds.
-                let max_attempts = if cfg!(debug_assertions) { 600 } else { 40 };
+                let max_attempts = if cfg!(debug_assertions) { 3000 } else { 200 };
                 let mut server_ready = false;
                 for attempt in 0..max_attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    // `/health` answers as soon as Express binds (~500ms), but the
-                    // detection worker (map load, anchor trie, fingerprints) needs a
-                    // couple more seconds. Wait for `workerBasicReady` to flip true
-                    // so the user never lands on a half-initialised app.
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    // The Bible takes a few seconds more to load. The page opens
+                    // meanwhile, under its loading screen: the server holds what it
+                    // asks for until then (kairo-server `once_loaded`).
                     if let Ok(resp) = client.get(&health_url).send() {
                         let body = resp.text().unwrap_or_default();
-                        if body.contains("\"workerBasicReady\":true") {
-                            println!("[KAIRO] Server ready after ~{}ms", attempt * 500);
+                        if body.contains("\"ok\":true") {
+                            println!("[KAIRO] Server ready after ~{}ms", attempt * 100);
                             server_ready = true;
                             break;
                         }
                     }
                 }
                 if !server_ready {
-                    eprintln!("[KAIRO] Server/worker not ready within {}s — showing main window anyway.", max_attempts / 2);
+                    eprintln!("[KAIRO] Server not ready within {}s — showing main window anyway.", max_attempts / 10);
                 }
 
                 // Navigate to the real server URL, but do NOT show the window

@@ -760,7 +760,9 @@ async function bootstrapStartup() {
     const mic = navigator.mediaDevices.getUserMedia({ audio: true })
       .then(s => s.getTracks().forEach(t => t.stop()))
       .catch(() => { /* denied or unavailable — app still works; user can grant later */ });
-    await Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))]);
+    // The window opens before the Bible has loaded, and the server answers this once it has (lib.rs once_loaded).
+    const loaded = fetch(`${SERVER}/api/settings`).catch(() => { /* the connection notice says it when the server is gone */ });
+    await Promise.all([loaded, Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))])]);
 
     const elapsed = Date.now() - startedAt;
     if (elapsed < MIN_DISPLAY_MS) await new Promise(r => setTimeout(r, MIN_DISPLAY_MS - elapsed));
