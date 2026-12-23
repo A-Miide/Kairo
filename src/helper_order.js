@@ -62,7 +62,8 @@
     const slides = () => { const S = window.KairoSermonSlides, outline = S.readNotes(notes); if (outline) J().style(ui, { colour: null }, outline, f.name.replace(/\.[^.]+$/, '')); else ui.say('I couldn’t find any text in that.'); };
     if (rough) ui.say('That was hard to read, so check the words.');
     if (wanted && orders.length) { found(ui, orders, asked.text); return true; }
-    // What is on it says what it is for: times down the page, an order of service.
+    // What is on it says what it is for: lines that start with a time are an order of service, and nothing needs asking.
+    if (orders.some((o) => o.clear && O.isOrder(o))) { ui.say(orders.length > 1 ? `This is ${orders.length} orders of service: ${orders.map((o) => o.name).join(', ')}.` : 'This is an order of service.'); found(ui, orders, (asked && asked.text) || ''); return true; }
     const make = () => (orders.length ? found(ui, orders, '') : ui.say('I couldn’t tell its parts apart.'));
     ui.say(!sure ? 'There are no times on it, so I’m not sure what it is. Which one?' : orders.length > 1 ? `This looks like ${orders.length} services: ${orders.map((o) => o.name).join(', ')}. Do you want to make an order of service for each?` : 'This looks like an order of service. Do you want to make one?');
     ui.card(ui.row(ui.button(sure && orders.length > 1 ? 'Make them' : sure ? 'Make it' : 'Order of service', make, sure ? 'primary' : ''), ui.button(sure ? 'No, it’s sermon notes' : 'Sermon notes', slides)));

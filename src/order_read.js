@@ -84,6 +84,15 @@
   const SONG_NOTE = /\s*[([]?\s*(?:key(?: of)?\s*:?\s*[A-G][b#♭♯]?m?|in [A-G][b#♭♯]?m?|\d{2,3}\s*bpm)\s*[)\]]?\s*/gi;
   const songOf = (t) => tidy(tidy(unmark(t)).replace(SONG_NOTE, ' ').replace(/\s*[-–—(]\s*[A-G][b#♭♯]?m?\)?$/, '').replace(/^["“'‘]|["”'’]$/g, '').replace(/^(?:hymn|song|ghs|sda|no)\s*(?:no\.?|number|#)?\s*\d*\s*[:\-–—]?\s*(?=\S)/i, ''));
 
+  // Body text rather than a heading: a sentence, or a long run of words.
+  const wordsIn = (t) => t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
+  const prose = (t) => wordsIn(t) > 9 || (wordsIn(t) > 4 && /[.!?]["”’)]?$/.test(t.trim()));
+  // The heading of a line, without the body text after it: "Opening prayer. Everyone stands and we pray for the city".
+  function heading(t) {
+    const m = /^(.{3,60}?\p{L}{3,})[.!]\s+(?=\p{Lu})(.+)$/u.exec(t);
+    return m && wordsIn(m[1]) <= 6 && !/\b(?:rev|pst|pastr|evang|bro|sis|prof|snr|asst|mrs|capt)$/i.test(m[1]) && wordsIn(m[2]) > 3 ? m[1] : t;
+  }
+
   // ── a table's headings ──
   const HEADS = [['no', /^(?:s\/?n|no\.?|#|nos?)$/i], ['len', /^(?:duration|length|mins?|minutes|time allotted|allotted time|allocated time|time \(?mins?\)?|how long)$/i], ['time', /^(?:time|times|start|starts|start time|clock|when|from)$/i], ['end', /^(?:end|ends|end time|finish|to)$/i],
     ['who', /^(?:by|who|led by|leader|person|persons?|responsible|person responsible|minister|ministers|officiating|officiating minister|anchor|anchored by|handler|handled by|name|names|facilitator|led|speaker|in charge|person in charge)$/i],
@@ -101,7 +110,7 @@
 
   // ── one row ──
   function readRow(row, heads) {
-    const got = { time: null, end: null, len: 0, who: [], texts: [], notes: [], raw: row.map((c) => c.text).join('  '), sure: Math.min(...row.map((c) => c.sure)), x: row[0].x };
+    const got = { time: null, end: null, lead: false, len: 0, who: [], texts: [], notes: [], raw: row.map((c) => c.text).join('  '), sure: Math.min(...row.map((c) => c.sure)), x: row[0].x };
     row.forEach((cell, i) => {
       const kind = heads ? under(heads, cell) : null;
       let t = cell.text.trim();
@@ -109,7 +118,7 @@
       if (!i && !heads) t = /^\d{1,2}[.)]\s+\S/.test(t) && !timeAt(t) ? unmark(t) : t.replace(/^[•●▪■◦‣*·>]\s*/, '');
       if (kind === 'len' && /^\d{1,3}$/.test(t)) { got.len = +t; return; }
       const time = kind !== 'len' && kind !== 'who' && !new RegExp(`^(?:${BOOK.source})`, 'i').test(t) ? timeAt(t) : null;
-      if (time && kind === 'end') { got.end = time.from; t = time.rest; } else if (time && !got.time) { got.time = time.from; got.end = time.to; t = time.rest; }
+      if (time && kind === 'end') { got.end = time.from; t = time.rest; } else if (time && !got.time) { got.time = time.from; got.end = time.to; got.lead = !got.texts.length; t = time.rest; }
       const long = kind === 'who' ? null : lengthIn(t);
       if (long && !got.len) { got.len = long.len; t = long.rest; }
       // "Welcome 9:00am": a time that ends the line, said as one.
@@ -126,6 +135,8 @@
   function readWords(got) {
     const verses = [], songs = [], who = [...got.who], names = [];
     let singing = got.texts.some((t) => SINGS.test(t));
+    // A table's cell holds a line for each " ; ": the first is the heading, and what follows is kept when it says something short.
+    const texts = singing ? got.texts.map(heading) : got.texts.flatMap((t) => t.split(/\s;\s/).map(heading).filter((x, i) => !i || !prose(x)));
     const song = (t) => { const s = songOf(t); if (s && /\p{L}{2}/u.test(s) && !songs.includes(s)) songs.push(s); };
     const listed = (t) => t.split(/\s*(?:[,;•]|\/|\s\+\s)\s*/).forEach((x) => { if (isWho(tidy(x))) who.push(tidy(x)); else song(x); });
     // `after`: the mark before it (':' or '-'), when it follows a part's name. A bare name counts as a person after a dash only.
@@ -143,7 +154,7 @@
       if (!first) { if (isWho(t) || (!singing && after !== ':' && /\s/.test(t) && NAMED.test(t) && !PARTS.test(t))) who.push(t); else if (singing) listed(t); else names.push(t); return; }
       if (isWho(t) && !PARTS.test(t)) who.push(t); else names.push(t);
     };
-    got.texts.forEach((t, i) => {
+    texts.forEach((t, i) => {
       // "Hymn – Amazing Grace", "Sermon: Walking by faith", "Welcome - Pastor John": the part, then what is said of it.
       const cut = /^(.{2,60}?)(?:\s*[:|]\s+|\s+[-–—]\s*|\s*[–—]\s+|:$)(.*)$/.exec(t);
       if (!cut || !cut[2]) { rest(t.replace(/:$/, ''), !names.length && !i); return; }
@@ -151,7 +162,7 @@
       singing = singing || SINGS.test(head);
       if (isWho(head) && !SINGS.test(head) && PARTS.test(tail)) { who.push(head); rest(tail, true); return; }
       rest(head, !names.length);
-      tail.split(/\s+[-–—|]\s+/).forEach((bit, n) => rest(bit, false, n ? '-' : after));
+      tail.split(/\s+[-–—|]\s+/).forEach((bit, n) => { if (singing || !prose(bit)) rest(bit, false, n ? '-' : after); else verses.push(...versesIn(bit)); });
     });
     got.notes.forEach((t) => rest(t, false));
     const name = tidy(names.shift() || '');
@@ -219,6 +230,7 @@
 
   // rows (rowsOf, rowsOfText, or a table's own) → { name, start: 'HH:MM' or '', parts, above, timed, score }, or null when nothing reads.
   // A part: { name, who, len (min), fixed, songs, verses, check ('' or why to look at it), raw, include }. `leftOut`: lines with no time.
+  // `clear`: lines start with times, so it is an order of service and nothing else.
   function read(rows) {
     let heads = null, started = false;
     const above = [], got = [];
@@ -229,8 +241,15 @@
       const r = readRow(row, heads);
       if (r.texts.length || r.who.length || r.notes.length || r.time) got.push(r);
     }
-    const says = (r) => !!(r.time || r.len), timedRows = got.filter(says).length;
-    const timed = timedRows >= 2 && timedRows >= 0.3 * got.length || (timedRows >= 2 && !!heads);
+    // Times at the start of lines are what tells an order of service from notes. Verse numbers ("3:16 For God…", "3:17 …") are no times,
+    // and neither is a time or a length said in the middle of body text.
+    const leads = got.filter((r) => r.lead), next = leads.filter((r, i) => i && !r.time.half && !leads[i - 1].time.half && r.time.at - leads[i - 1].time.at === 1).length;
+    const round = leads.some((r) => r.time.half || r.time.at % 5 === 0), falls = leads.some((r, i) => i && r.time.at < leads[i - 1].time.at);
+    const verse = leads.length === 1 ? !round : leads.length > 1 && (next >= (leads.length - 1) / 2 || (!round && falls));
+    if (verse) leads.forEach((r) => { r.time = r.end = null; });
+    const says = (r) => !!((r.lead && r.time) || ((r.time || r.len) && !prose(r.raw))), timedRows = got.filter(says).length;
+    const named = got.filter((r) => PARTS.test(r.raw) && !prose(r.raw)).length, clear = !verse && (leads.length >= 2 || (leads.length === 1 && named >= 2));
+    const timed = timedRows >= 2 && (clear || !!heads || timedRows >= 0.3 * got.length);
     const parts = [];
     let baseX = null;
     for (const r of got) {
@@ -248,8 +267,10 @@
       // A line of its own under a part: its songs, its scripture, who leads it, the rest of its name.
       const host = prev.aside ? parts.filter((p) => !p.aside).pop() : prev;
       const bare = tidy(unmark(r.texts.concat(r.notes).join(' ')));
+      const body = prose(bare);   // what is said under a heading is no part, song or name
       if (words.verses.length && host && words.name.split(' ').length <= 3) host.verses.push(...words.verses);
       else if (host && (isWho(bare) || (!bare && words.who))) host.who = [host.who, words.who || bare].filter(Boolean).join(', ');
+      else if (body) { if (host) host.verses.push(...words.verses); }
       else if (host && SINGS.test(host.name) && bare && bare.split(' ').length <= 9 && !PARTS.test(bare.replace(SINGS, ''))) { if (words.who) host.who = [host.who, words.who].filter(Boolean).join(', '); (words.songs.length ? words.songs : [songOf(words.name || bare)]).filter(Boolean).forEach((s) => host.songs.push(s)); }
       else if (host && host === prev && /^\p{Ll}/u.test(bare) && `${host.name} ${bare}`.length <= 60) host.name = `${host.name} ${bare}`;
       else parts.push({ ...words, name: words.name || bare, len: 0, raw: text, aside: true });
@@ -261,7 +282,7 @@
     // How sure it is that this is an order of service at all: times down the page first, the names of its parts next.
     const score = (timed ? 2 : 0) + (heads ? 1 : 0) + (above.concat(rows[0].map((c) => c.text)).some((l) => /\border of (?:service|worship|events)|run ?sheet|running order\b/i.test(l)) ? 2 : 0) + (known >= 3 && known >= parts.length * 0.4 ? 1 : 0);
     return {
-      name: titleOf(above), start: start || (said ? hhmm((() => { const t = timeAt(said[1]).from; return t.half === 'pm' && t.hour < 12 ? t.at + 720 : t.at; })()) : ''), timed, score, above,
+      name: titleOf(above), start: start || (said ? hhmm((() => { const t = timeAt(said[1]).from; return t.half === 'pm' && t.hour < 12 ? t.at + 720 : t.at; })()) : ''), timed, clear, score, above,
       leftOut: parts.filter((p) => p.aside).map((p) => p.name || p.raw),
       parts: parts.filter((p) => !p.aside).map((p) => ({ name: (p.name || p.who || (p.songs[0] ? 'Song' : p.verses.length ? 'Scripture reading' : p.raw)).slice(0, 60).trim(), who: p.name ? p.who.slice(0, 60) : '', len: p.len || 0, fixed: p.fixed || '',
         songs: [...new Set(p.songs)], verses: [...new Set(p.verses)], check: p.check || '', raw: p.raw, include: true })),
@@ -326,7 +347,7 @@
     list.forEach((o, i) => { if (!o.name && list.length > 1) o.name = `Service ${i + 1}`; while (seen.has(o.name) && o.name) o.name = `${o.name.replace(/ \d$/, '')} ${i + 1}`; seen.add(o.name); });
     return list;
   }
-  const isOrder = (order) => !!order && order.score >= 2 && order.parts.filter((p) => p.include).length >= 3;
+  const isOrder = (order) => !!order && (order.clear ? order.parts.length >= 2 : order.score >= 2 && order.parts.length >= 3);
 
   // A Word file's text in rows: each row of a table with its cells, each line outside one.
   function rowsOfWord(xml) {

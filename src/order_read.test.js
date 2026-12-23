@@ -108,3 +108,29 @@ test('on a page that read well, only a doubted word one letter out is mended', (
   const fix = (t, sure) => O.mended([[{ text: t, x: 0, right: 9, sure }]], false)[0][0].text;
   assert.equal(fix('9.00 Pening prayer', 0.92), '9.00 Opening prayer'); assert.equal(fix('Oradea', 0.99), 'Oradea'); assert.equal(fix('The Priest', 0.9), 'The Priest');
 });
+
+test('lines that start with times are an order of service, and the body text under them is no part', () => {
+  const o = of(`Sunday Celebration
+9:00 AM Opening Prayer
+Everyone stands as we pray for the city and for the nations of the world.
+We ask that all phones be put away for the next 10 minutes.
+9:10 AM Praise and Worship
+Please remain standing until the last song is finished at 9:45.
+9:50 AM Announcements. Sister Mary shares what is coming up this week and next.
+Offering envelopes are at the back of the hall for anyone who needs one.
+10:00 AM Sermon: Walking by Faith
+Hebrews 11:1 tells us what faith is and why it matters to us today.
+10:45 AM Closing Prayer - Everyone holds hands and prays for the person next to them today`);
+  assert.ok(o.clear && O.isOrder(o));
+  assert.deepStrictEqual(o.parts.map((p) => [p.name, p.len]), [['Opening Prayer', 10], ['Praise and Worship', 40], ['Announcements', 10], ['Sermon: Walking by Faith', 45], ['Closing Prayer', 0]]);
+  assert.deepStrictEqual([o.parts[3].verses, o.leftOut, o.parts[1].songs], [['Hebrews 11:1'], [], []]);
+  assert.ok(O.isOrder(of('9:00 Prayer\n9:30 Worship')), 'two are enough');
+  assert.ok(of('Sunday Service\n9:00 AM\nWelcome\nWorship\nSermon').clear, 'one, above the parts');
+});
+
+test('a time inside sermon notes, or verse numbers at the start of lines, is no order of service', () => {
+  for (const t of ['Walking in Love\nWe meet at 9:00 every week to learn about love.\nPoint 1: God loved first\nJohn 3:16\nPrayer\nPoint 2: Love gives',
+    'The love of God\n3:16 For God so loved the world\n3:17 For God sent not his Son\n3:18 He that believeth\nPrayer', 'Grace\n5:12 Sin entered the world\n3:23 All have sinned\nPrayer\nWorship']) {
+    assert.ok(!O.readAll(O.rowsOfText(t)).some((o) => o.clear || O.isOrder(o)), t);
+  }
+});
