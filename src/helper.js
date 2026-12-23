@@ -218,5 +218,5 @@
   const matches = document.getElementById('queue-list');
   if (matches) new MutationObserver((list) => { if (isListening && !panel.hidden && list.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && n.matches('.cand-card, .locked-verse-card')))) show(false); }).observe(matches, { childList: true });
 
-  window.KairoHelper = { open: () => show(true), close: () => show(false) };
+  window.KairoHelper = { talk: (fn) => { show(true); fn(ui); }, open: () => show(true), close: () => show(false) };
 })();

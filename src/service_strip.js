@@ -216,13 +216,22 @@
     const cur = fromSegments();
     return PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
   }
+  function nameInput(host, value, done) {
+    host.innerHTML = `<input type="text" class="oos-mname" maxlength="40" aria-label="Name" value="${escapeHtml(value)}">`;
+    const inp = host.querySelector('input');
+    inp.focus(); inp.select();
+    const finish = (ok) => { const v = inp.value.trim(); done(ok && v ? v : null); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
+    inp.addEventListener('blur', () => finish(true), { once: true });
+  }
   // `fresh`: new ones to look over, [{ name, start, segments }] (the helper, from a sheet it read; a row's `check` says why to look at
   // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
   function openEditor({ fresh = null, saved = null } = {}) {
     if ($('svp-editor')) return;
     let list = savedOrders();
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
-    if (fresh) { const added = fresh.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; }
+    const adopt = (orders) => { const added = orders.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; };
+    if (fresh) adopt(fresh);
     const active = () => list.find((x) => x.id === activeId);
 
     // With lighting set up, each segment can call a look as it starts.
@@ -243,7 +252,7 @@
       <div class="oos-startbar" id="oos-startbar"></div>
       <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Who</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
       <div class="svp-rows" id="svp-rows"></div>
-      <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button></div>
+      <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button><span class="oos-fill" id="oos-fill"></span></div>
       <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
         <span><b>Start each part on its time</b><span class="oos-auto-hint">Off: parts move on only when you press Next part.</span></span></div>
       <div class="oos-foot"><span id="oos-end"></span>
@@ -375,6 +384,9 @@
       pr.start = startInput().value || '';
     };
 
+    window.KairoOrderFill?.mount($('oos-fill'), { rows: rowsEl, rowEl, preview, start: (t) => { startInput().value = t; }, then: (fn) => { saved = fn; },
+      adopt: (orders, fn) => { keep(); adopt(orders.map(window.KairoHelperOrder.asPreset)); saved = fn; loadPreset(); } });
+
     // ── picking, adding, renaming, duplicating and deleting saved orders of service ──
     function drawMenu() {
       const m = $('oos-menu');
@@ -384,14 +396,6 @@
           <div class="oos-msub" data-sub="${escapeHtml(x.id)}" hidden><button type="button" data-mact="rename">Rename</button><button type="button" data-mact="duplicate">Duplicate</button>
           <button type="button" data-mact="delete" class="oos-danger"${list.length < 2 ? ' disabled title="Keep at least one order of service"' : ''}>Delete</button></div>`).join('')
         + '<div class="oos-msep"></div><button type="button" class="oos-mnew" data-mact="new">+ New order of service</button>';
-    }
-    function nameInput(host, value, done) {
-      host.innerHTML = `<input type="text" class="oos-mname" maxlength="40" aria-label="Name" value="${escapeHtml(value)}">`;
-      const inp = host.querySelector('input');
-      inp.focus(); inp.select();
-      const finish = (ok) => { const v = inp.value.trim(); done(ok && v ? v : null); };
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
-      inp.addEventListener('blur', () => finish(true), { once: true });
     }
     $('oos-menu').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -554,7 +558,7 @@
         close();
         await svc()?.loadSegments();
         svc()?.refreshTimerGrid?.();
-        if (saved) saved(rows.map(({ id, name, include }) => ({ id, name, include })));
+        if (saved) saved(rows.map(({ id, name, who, include }) => ({ id, name, who, include })));
         return true;
       } catch (err) {
         kairoLogFailure('service-save-failed')(err);

@@ -8398,7 +8398,12 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .cf-part .setting-hint { margin: 0; }
 .cf-part-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--space-2); }
 .cf-part-row .setting-label { margin: 0; }
-.oos-addrow { padding: 10px 0 0; }
+.oos-addrow { display: flex; align-items: center; gap: var(--space-2); padding: 10px 0 0; }
+.oos-fill { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; }
+.oos-attach { display: inline-flex; align-items: center; gap: 6px; }
+.oos-type { flex: 1; min-width: 0; }
+.oos-fill-says { margin: 6px 0 0; }
+.oos-fill-says[hidden] { display: none; }
 .oos-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px -22px 0; padding: 12px 22px; border-top: 1px solid var(--border-md); }
 .oos-foot #oos-end { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .oos-auto { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0 0; color: var(--text-2); }

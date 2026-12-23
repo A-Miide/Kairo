@@ -32,7 +32,7 @@
  "src/service_segment_cards.js:openSegmentTimePopover": 181,
  "src/service_sidebar.js:renderSidebar": 167,
  "src/service_stack.js:slideCard": 173,
- "src/service_strip.js:openEditor": 346,
+ "src/service_strip.js:openEditor": 342,
  "src/show_studio.js:photoEditor": 261,
  "src/theme_studio_canvas.js:tsDragMove": 188,
  "src/theme_studio_fields.js:renderProps": 158,

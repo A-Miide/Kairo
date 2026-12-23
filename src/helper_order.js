@@ -67,9 +67,27 @@
     return true;
   }
   function job(ui, asked) {
+    if (asked.orders && asked.orders[0].add) { addTo(ui, asked.text || asked.said, asked.orders[0]); return; }
     if (asked.orders) { found(ui, asked.orders, asked.text); return; }
-    ui.say('Attach a photo, scan, Word or PDF file of it, or paste the text here. I’ll read the times and parts, and you check them before anything is saved.');
+    ui.say('Attach a photo, scan, Word or PDF file of it, or type it here, such as “prayer 10 min, worship 55 min”. You check the parts before anything is saved.');
     ui.card(ui.row(ui.button('Choose a file', () => ui.chooseFile(asked), 'primary'), ui.button('Type it myself', () => { ui.leave(); window.KairoServiceStrip.openEditor(); })));
+  }
+
+  // "Add testimony 5 min after worship": into the order of service there is, and saved.
+  async function addTo(ui, text, order) {
+    const S = window.KairoServiceStrip, names = order.parts.map((p) => p.name).join(', ');
+    ui.leave();
+    S.openEditor();
+    const put = window.KairoOrderFill.put(text), save = document.getElementById('svp-save');
+    if (!put || !save) { window.KairoHelper.open(); ui.say('I couldn’t add that. Try it in the order of service window.'); return; }
+    // With no such part to put it beside, they place it themselves.
+    if (order.place && !put.at) return;
+    save.click();
+    for (let i = 0; i < 40 && document.getElementById('svp-editor'); i += 1) await new Promise((r) => setTimeout(r, 100));
+    if (document.getElementById('svp-editor')) return;   // it says there what stopped it
+    window.KairoHelper.open();
+    ui.say(`${names} ${order.parts.length > 1 ? 'are' : 'is'} in the order of service${put.at ? `, ${order.place.side} ${put.at}` : ', at the end'}.`);
+    ui.card(ui.row(ui.button('Open the order of service', () => { ui.leave(); S.openEditor(); })));
   }
 
   // ── what was read ──
@@ -99,6 +117,7 @@
       return !!n;
     });
   }
+  const asPreset = (o) => ({ name: o.name || 'New order of service', start: o.start, segments: o.parts.map(({ name, who, len, fixed, include, check }) => ({ name, who, len, fixed, include, check })) });
   function check(ui, orders, text) {
     ui.say(orders.length > 1 ? 'Look over the parts, then press Save. Switch between them by the name at the top.' : 'Look over the parts, then press Save. Nothing changes until you do.');
     if (segmentList.length) ui.say('The one in use now stays saved, in the list at the top.');
@@ -106,7 +125,7 @@
       if (window.KairoServiceStrip.running()) { ui.say('The service has started. Wait until it ends.'); return; }
       ui.leave();
       window.KairoServiceStrip.openEditor({
-        fresh: orders.map((o) => ({ name: o.name || 'New order of service', start: o.start, segments: o.parts.map(({ name, who, len, fixed, include, check: why }) => ({ name, who, len, fixed, include, check: why })) })),
+        fresh: orders.map(asPreset),
         saved: (rows) => { window.KairoHelper.open(); follow(ui, orders, rows, text); },
       });
     };
@@ -195,5 +214,8 @@
     ui.end();
   }
 
-  window.KairoHelperOrder = { file, job };
+  // From the Order of service window: a file's services, and what follows once they are saved.
+  const ordersIn = async (f) => O.readAll(await rowsIn(f));
+  const after = (orders, rows) => window.KairoHelper.talk((ui) => follow(ui, orders, rows, ''));
+  window.KairoHelperOrder = { file, job, ordersIn, after, asPreset };
 })();

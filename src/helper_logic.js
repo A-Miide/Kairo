@@ -64,6 +64,8 @@
     const raw = String(text || '').trim(), t = plain(raw);
     if (!t) return { job: 'none' };
     const sheet = /\b(?:order of (?:service|worship|events)|run ?sheet|running order|service (?:plan|order)|programme sheet)\b/i;
+    const said = ASKS_WHERE.test(raw) || !root.KairoOrderSpoken ? null : root.KairoOrderSpoken.order(raw);   // "prayer 10 min, worship 55 min"
+    if (said) return { job: 'order', orders: [said], said: raw, text: '' };
     if (/\n\s*\S.*\n/.test(raw)) { const O = root.KairoOrderRead, read = O ? O.readAll(O.rowsOfText(raw)) : []; if (read.some((o) => O.isOrder(o))) return { job: 'order', orders: read, text: '' }; }
     if (raw.length >= NOTES_FROM || /\n\s*\S.*\n/.test(raw)) return { job: 'slides', notes: raw, colour: null };
     if (ASKS_WHERE.test(raw)) return { job: 'guide' };

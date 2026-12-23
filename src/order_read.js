@@ -355,7 +355,8 @@
     return out.map((c) => c || rest || (loose.length ? loose[n++ % loose.length] : null));
   }
 
-  const api = { rowsOf, rowsOfText, rowsOfWord, mended, read, readAll, isOrder, coloursFor };
+  const churchy = (t) => String(t).toLowerCase().split(/[^\p{L}]+/u).some((w) => w.length > 3 && !/^(?:first|second|order|activity|faith)$/.test(w) && CHURCH.includes(w));
+  const api = { churchy, versesIn, rowsOf, rowsOfText, rowsOfWord, mended, read, readAll, isOrder, coloursFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoOrderRead = api;
 })(typeof window !== 'undefined' ? window : globalThis);
