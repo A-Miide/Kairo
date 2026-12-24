@@ -392,7 +392,7 @@ jobs:
           releaseBody: |
             ## KAIRO ${{ github.ref_name }}
 
-            Slides that follow the sermon, better song recognition, moving backgrounds and PDF import, plus many fixes.
+            An assistant that does what you ask in plain words, slides that follow the sermon, better song recognition, moving backgrounds and PDF import, plus many fixes.
 
             ### Install
             - **macOS**: download the `.dmg`, drag KAIRO to Applications, and open it.
