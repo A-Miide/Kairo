@@ -575,7 +575,7 @@ impl Engine {
     }
 
     /// A citation that could be more than one book's: never sent, every reading is offered for the operator to pick.
-    fn offer_readings(&mut self, verses: Vec<VerseId>, now: u64) {
+    fn offer_readings(&mut self, verses: Vec<VerseId>, hold: Hold, now: u64) {
         let words_end = self.t.words.end();
         self.screen.cited_heard.retain(|_, (at, _)| now.saturating_sub(*at) < CITED_HEARD_MS);
         for v in &verses {
@@ -594,7 +594,7 @@ impl Engine {
             Some(u) if now.saturating_sub(u.at) < BARE_CITATION_MS && verses.iter().all(|v| u.verses.contains(v)) => {}
             _ => self.cites.unsure_book = Some(UnsureBook { verses: verses.clone(), at: now, words_from: words_end }),
         }
-        self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(Hold::AmbiguousCitation), now);
+        self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Suggestions).held(hold), now);
     }
 
     /// "I am not reading Romans five eight today": named to say it won't be read, so it is only offered.
@@ -609,7 +609,7 @@ impl Engine {
             let verses = self.citation_verses(&r.c);
             self.note(|_| format!("{} {}: said not to be read", r.c.book.name(), r.c.chapter));
             if is_final && !verses.is_empty() {
-                self.offer_readings(verses, now);
+                self.offer_readings(verses, Hold::SaidNotToBeRead, now);
             }
         }
         kept
@@ -799,8 +799,8 @@ impl Engine {
                 continue;
             }
 
-            // A citation at the end of a growing interim may be half-heard.
-            if !is_final && !unresolved && i + 1 == count && interim_looks_incomplete(text, self.cfg.lang) {
+            // A citation at the end of a growing interim may be half-heard (each reading of an unsure book is that citation).
+            if !is_final && (unresolved || i + 1 == count) && interim_looks_incomplete(text, self.cfg.lang) {
                 if ends_on_growable_number(text, self.cfg.lang) {
                     continue;
                 }
@@ -831,7 +831,7 @@ impl Engine {
                     return true;
                 }
             } else {
-                self.offer_readings(verses, now);
+                self.offer_readings(verses, Hold::AmbiguousCitation, now);
                 continue;
             }
 
@@ -1131,7 +1131,14 @@ impl Engine {
             self.cites.unsure_book = None;
             return;
         };
-        let quote = tokens(&self.t.words.text(u.words_from..self.t.words.end())).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
+        let since = self.t.words.text(u.words_from..self.t.words.end());
+        // "Timothy three sixteen" | "second Timothy": the book said in full settles it.
+        let named = book_mentions(&since, self.k.books, self.cfg.lang);
+        if let [v] = u.verses.iter().copied().filter(|&v| named.contains(&self.r(v).book)).collect::<Vec<_>>()[..] {
+            self.send_settled_book(v, now);
+            return;
+        }
+        let quote = tokens(&since).into_iter().take(BARE_FIT_WORDS).collect::<Vec<_>>().join(" ");
         if quote.split_whitespace().count() < BARE_FIT_ALONE_MIN_WORDS {
             return;
         }
@@ -1142,14 +1149,18 @@ impl Engine {
             .map(|i| words[i].iter().filter(|w| heard.contains(*w) && words.iter().enumerate().all(|(j, o)| j == i || !o.contains(*w))).count())
             .collect();
         let Some(i) = (0..own_heard.len()).find(|&i| own_heard[i] >= 2 && own_heard.iter().enumerate().all(|(j, &n)| j == i || n == 0)) else { return };
-        let v = u.verses[i];
+        self.send_settled_book(u.verses[i], now);
+    }
+
+    /// The one book of an unsure citation (try_unsure_book): its verse goes up.
+    fn send_settled_book(&mut self, v: VerseId, now: u64) {
         self.cites.unsure_book = None;
         // Already up by the quote itself.
         if self.screen.up_verse() == Some(v) {
             return;
         }
         let r = self.r(v);
-        self.note(|_| format!("the words after the citation quote {} {}:{}, its book unsure", r.book.name(), r.chapter, r.verse));
+        self.note(|_| format!("the words after the citation settle {} {}:{}, its book unsure", r.book.name(), r.chapter, r.verse));
         self.set_soft_range(v, now);
         self.note_cited(r.book, Some(r.chapter), Some(r.verse), true, now);
         self.reading.update(r.book, Some(r.chapter as u32), now);

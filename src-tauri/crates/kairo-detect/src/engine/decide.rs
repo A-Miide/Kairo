@@ -448,7 +448,7 @@ impl Engine {
                 agreed |= seen.iter().any(|(_, m)| *m != method);
                 seen.push((now, method));
             }
-            if !agreed && self.cfg.hidden_offers.contains(&method) {
+            if !agreed && self.hidden_alone(&c) {
                 self.note(|e| format!("{} offer of {} hidden: that kind is right too seldom alone", method.wire(), e.label(top)));
                 self.show(c.verses.clone(), method, score, Target::Drop, c.corrected_from);
                 return Target::Drop;
@@ -572,6 +572,14 @@ impl Engine {
             }
         }
         target
+    }
+
+    /// Its kind of match is wrong too often to offer alone (Config::hidden_offers). Never a verse called whose book
+    /// could be several ("Timothy 3:16"): nothing goes up for it, so hidden, the operator never knew it was called
+    /// (24 Dec 2026).
+    fn hidden_alone(&self, c: &Candidate) -> bool {
+        let called = c.method == Method::Direct && c.hold == Some(Hold::AmbiguousCitation);
+        !called && self.cfg.hidden_offers.contains(&c.method)
     }
 
     /// A quote of another chapter than `r`'s was held for a second opinion just now.

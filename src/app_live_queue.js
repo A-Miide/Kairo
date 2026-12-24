@@ -194,7 +194,15 @@ function showInSuggestions(verses, method) {
   const displayMin = method === 'paraphrase' ? PARAPHRASE_DISPLAY_MIN : SUGGESTION_DISPLAY_MIN;
   for (const v of verses) {
     if (v.similarity != null && v.similarity < displayMin) continue;
-    if (queueList.querySelector(`[data-ref="${CSS.escape(v.reference)}"]`)) continue;
+    // Heard again while its card is here: the card is new again, at the top. It holds still while the pointer is on it,
+    // so a click lands on the verse it was meant for.
+    const here = queueList.querySelector(`[data-ref="${CSS.escape(v.reference)}"]:not(.is-leaving)`);
+    if (here) {
+      here.dataset.at = String(now);
+      here.classList.remove('is-stale');
+      if (!here.matches(':hover') && !here.contains(document.activeElement)) frag.appendChild(here);
+      continue;
+    }
     // Already live in the Live Queue (showInViewer's own dedup, lines above,
     // only removes an EXISTING candidate card when something NEW goes live —
     // it can't help the reverse: a re-detection of a verse that's already
