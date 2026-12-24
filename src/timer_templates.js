@@ -22,7 +22,8 @@
     return scenes.map((sc, i) => {
       // A slide that holds the final minute takes the template's slide made for it.
       const last = sc.finale && end && end.finale && i === scenes.length - 1;
-      const src = (last ? end : sources[Math.min(i, sources.length - 1)]) || { layers: [] };
+      // A slide the template has under the same name takes that one, wherever it stands; any other goes by its place.
+      const src = (last ? end : sources.find(x => x.name && x.name === sc.name) || sources[Math.min(i, sources.length - 1)]) || { layers: [] };
       const oldText = (sc.layers || []).filter(l => l.type === 'text');
       const used = new Set();
       const layers = copy(src.layers || []).map(l => {

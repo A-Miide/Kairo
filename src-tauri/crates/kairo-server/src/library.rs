@@ -333,9 +333,15 @@ const BUILT_IN_TEMPLATES: [(&str, &str, &str); 4] = [
     ("builtin-lines", "Lines", "lines"),
 ];
 
-/// What a Preservice timer starts with.
+/// The template's slides about what is on this week. Their events are examples for the church to change.
+const EXAMPLE_EVENTS: [&str; 4] = ["shapes-this-week", "shapes-daily-prayer", "shapes-midweek", "shapes-fellowship"];
+
+/// What a Preservice timer starts with: Shapes without its example events, so no made-up time reaches a screen by itself.
 fn preservice_design() -> Map<String, Value> {
     let mut m = design("shapes");
+    if let Some(slides) = m["scenes"].as_array_mut() {
+        slides.retain(|s| !EXAMPLE_EVENTS.iter().any(|id| s["id"] == *id));
+    }
     m.insert("templateId".into(), json!("builtin-shapes"));
     m.insert("loopSeeded".into(), json!(true));
     m
@@ -744,7 +750,7 @@ mod template_tests {
             Segments::open(&dir, Arc::new(Triggers::open(&dir, hub)))
         };
         let timers = open().list();
-        assert_eq!(timers[0]["scenes"], design("shapes")["scenes"]);
+        assert_eq!(scene_names(&timers[0]), ["Welcome", "Settle", "First time here?", "Prayer", "Worship", "Nearly time", "Countdown to start"]);
         assert_eq!(timers[0]["templateId"], "builtin-shapes");
         assert_eq!(timers[1]["scenes"], edited["scenes"]);
         // A first install starts on it too.

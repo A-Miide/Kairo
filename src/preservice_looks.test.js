@@ -79,3 +79,13 @@ test('typed words move from Shapes to Lines and back', () => {
   assert.ok(lines[2].layers.some(l => l.src === 'backgrounds/pre-lines-visit.jpg'));
   assert.equal(back[2].layers.find(l => l.name === 'Title').customText, 'Karibu');
 });
+
+test('with slides taken out, each one left still takes the other look of the same name', () => {
+  const some = shapesScenes().filter(s => !/week|prayer$|Midweek|Fellowship/.test(s.name));
+  const out = restyleScenes(some, linesScenes());
+  assert.deepEqual(out.map(s => s.name), some.map(s => s.name));
+  for (const s of out) {
+    const lines = linesScenes().find(x => x.name === s.name);
+    assert.deepEqual(s.layers.map(l => [l.id, l.src, l.pos]), lines.layers.map(l => [l.id, l.src, l.pos]), s.name);
+  }
+});
