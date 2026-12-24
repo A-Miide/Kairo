@@ -305,8 +305,8 @@ fn is_preservice(name: &str) -> bool {
     n == "preservice" || n == "pre-service"
 }
 
-/// The pre-service announcement loop (scenes and pace).
-fn preservice_loop(key: &str) -> Map<String, Value> {
+/// A design from the announcement pack (scenes and pace).
+fn design(key: &str) -> Map<String, Value> {
     let pack: Value = serde_json::from_str(PACK).expect("bundled announcement pack");
     let mut m = Map::new();
     m.insert("scenes".into(), pack[key].clone());
@@ -323,17 +323,23 @@ pub struct Segments {
 
 /// Saved looks for a timer: the slides (scenes), their pace, and the design under them. Anything edited can be saved as
 /// another and applied to any timer.
-/// (id, name, key in the announcement pack) of the ones Kairo ships: a welcome with invitations (the built-in
-/// "Preservice"), Reach (a raised hand in blue light, with the big words behind it), Highlands (a lake and a mountain
-/// path in blue, one serif and one sans), Shapes and Lines (the way into a service in eleven slides, the time set in
-/// the picture).
-const BUILT_IN_TEMPLATES: [(&str, &str, &str); 5] = [
-    ("builtin-welcome-to-church", "Welcome and invite", "preservice"),
+/// (id, name, key in the announcement pack) of the ones Kairo ships: Reach (a raised hand in blue light, with the big
+/// words behind it), Highlands (a lake and a mountain path in blue, one serif and one sans), Shapes and Lines (the way into
+/// a service in eleven slides, the time set in the picture).
+const BUILT_IN_TEMPLATES: [(&str, &str, &str); 4] = [
     ("builtin-reach", "Reach", "reach"),
     ("builtin-highlands", "Highlands", "highlands"),
     ("builtin-shapes", "Shapes", "shapes"),
     ("builtin-lines", "Lines", "lines"),
 ];
+
+/// What a Preservice timer starts with.
+fn preservice_design() -> Map<String, Value> {
+    let mut m = design("shapes");
+    m.insert("templateId".into(), json!("builtin-shapes"));
+    m.insert("loopSeeded".into(), json!(true));
+    m
+}
 
 /// The names of a timer's slides, in order: two designs with the same ones are the same design.
 fn scene_names(v: &Value) -> Vec<String> {
@@ -354,7 +360,7 @@ impl TimerStyles {
         items.retain(|s| s["builtIn"] != true || BUILT_IN_TEMPLATES.iter().any(|(id, _, _)| s["id"] == *id));
         let mut changed = items.len() != before;
         for (id, name, key) in BUILT_IN_TEMPLATES {
-            let mut style = Value::Object(preservice_loop(key));
+            let mut style = Value::Object(design(key));
             style["id"] = json!(id);
             style["name"] = json!(name);
             style["builtIn"] = json!(true);
@@ -434,13 +440,16 @@ impl Segments {
                     changed = true;
                 }
             }
+            // The design every Preservice timer came with until 4.9.2, "Welcome and invite". One still exactly as it came
+            // takes today's; one the church changed in any way is theirs.
+            let retired = design("welcome-retired");
             for s in items.iter_mut() {
                 let empty = s["scenes"].as_array().is_none_or(|a| a.is_empty()) && s["themeId"].is_null();
-                if is_preservice(s["name"].as_str().unwrap_or("")) && s["loopSeeded"] != true && empty {
-                    for (k, v) in preservice_loop("preservice") {
+                let as_it_came = s["scenes"] == retired["scenes"] && s["scenePace"] == retired["scenePace"];
+                if as_it_came || (is_preservice(s["name"].as_str().unwrap_or("")) && s["loopSeeded"] != true && empty) {
+                    for (k, v) in preservice_design() {
                         s[k.as_str()] = v;
                     }
-                    s["loopSeeded"] = json!(true);
                     changed = true;
                 }
             }
@@ -469,8 +478,7 @@ impl Segments {
             for name in DEFAULT_SEGMENTS {
                 let mut opts = Map::new();
                 if is_preservice(name) {
-                    opts = preservice_loop("preservice");
-                    opts.insert("loopSeeded".into(), json!(true));
+                    opts = preservice_design();
                 }
                 self.add(name, &Value::Object(opts));
             }
@@ -494,6 +502,9 @@ impl Segments {
             "themeId": or("themeId", Value::Null), "slideStyles": or("slideStyles", json!({})),
             "scenes": or("scenes", json!([])), "scenePace": or("scenePace", Value::Null),
         });
+        if opts["templateId"].is_string() {
+            seg["templateId"] = opts["templateId"].clone();
+        }
         for flag in ["loopSeeded", "preservice2Seeded"] {
             if opts[flag] == true {
                 seg[flag] = json!(true);
@@ -695,13 +706,13 @@ mod template_tests {
         // An install from before: an old copy of a built-in, one Kairo no longer ships, and one the church saved itself.
         let old = json!([
             {"id": "builtin-welcome", "name": "Starting soon", "builtIn": true, "scenes": []},
-            {"id": "builtin-gone", "name": "Gone", "builtIn": true, "scenes": []},
+            {"id": "builtin-welcome-to-church", "name": "Welcome and invite", "builtIn": true, "scenes": []},
             {"id": "mine", "name": "Mine", "scenes": [{"name": "A"}]}
         ]);
         std::fs::write(dir.join("segments").join("timer_styles.json"), old.to_string()).unwrap();
         let styles = TimerStyles::open(&dir).list();
         let names: Vec<&str> = styles.iter().map(|s| s["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Mine", "Welcome and invite", "Reach", "Highlands", "Shapes", "Lines"]);
+        assert_eq!(names, ["Mine", "Reach", "Highlands", "Shapes", "Lines"]);
         for s in styles.iter().filter(|s| s["builtIn"] == true) {
             let scenes = s["scenes"].as_array().unwrap();
             assert!(scenes.len() >= 3, "{} has {} slides", s["name"], scenes.len());
@@ -711,6 +722,35 @@ mod template_tests {
                 assert!(has("timer") || (has("timer-m") && has("timer-s")), "{} / {} has no countdown", s["name"], sc["name"]);
             }
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_preservice_timer_as_it_came_takes_the_new_design_and_an_edited_one_stays() {
+        let dir = std::env::temp_dir().join(format!("kairo-preservice-{}", new_id()));
+        std::fs::create_dir_all(dir.join("segments")).unwrap();
+        let old = |id: &str| {
+            let mut s = Value::Object(design("welcome-retired"));
+            for (k, v) in [("id", json!(id)), ("name", json!("Preservice")), ("loopSeeded", json!(true)), ("status", json!("pending"))] {
+                s[k] = v;
+            }
+            s
+        };
+        let mut edited = old("edited");
+        edited["scenes"][0]["layers"][6]["customText"] = json!("Welcome home");
+        std::fs::write(dir.join("segments").join("segments.json"), json!([old("came"), edited.clone()]).to_string()).unwrap();
+        let open = || {
+            let hub = Arc::new(Hub::new());
+            Segments::open(&dir, Arc::new(Triggers::open(&dir, hub)))
+        };
+        let timers = open().list();
+        assert_eq!(timers[0]["scenes"], design("shapes")["scenes"]);
+        assert_eq!(timers[0]["templateId"], "builtin-shapes");
+        assert_eq!(timers[1]["scenes"], edited["scenes"]);
+        // A first install starts on it too.
+        std::fs::remove_file(dir.join("segments").join("segments.json")).unwrap();
+        let first = &open().list()[0];
+        assert_eq!((&first["name"], &first["templateId"]), (&json!("Preservice"), &json!("builtin-shapes")));
         std::fs::remove_dir_all(&dir).ok();
     }
 }
