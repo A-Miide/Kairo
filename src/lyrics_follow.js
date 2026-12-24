@@ -333,6 +333,10 @@
     openSame: 0.25,      // openings this alike (a share of their letters differing) are the same opening
     openLines: 1,        // lines a section may have left when it counts as sung out (the last one is often lost)
     openConf: 0.35,      // below this the place counts as lost
+    backWords: 3,        // words in a row that take the song back to an earlier line, when only that line has them...
+    backShared: 4,       // ...and when others have them too
+    backLetters: 6,      // letters those words need between them
+    backSame: 0.15,      // lines this alike (a share of their letters differing) are the same line
     pastLines: 2,        // the lines sung last...
     pastMargin: 0.1,     // ...that fit the words as well as one ahead, to within this
     skipWords: 4,        // words heard before a line of the section is passed over
@@ -685,6 +689,33 @@
     return true;
   };
 
+  // The words just heard, whole and in a row, are an earlier line's and not the current one's: the leader has gone back. Asks for
+  // less than _recover's letters do, so a short line counts. Only backwards: the same rule forwards ran ahead (24 Dec 2026).
+  LyricsFollower.prototype._goBack = function (heard, now) {
+    const cfg = this.cfg, at = this.nextLine - 1;
+    const run = (toks) => {
+      let words = 0, letters = 0;
+      for (let end = toks.length; end > words; end--) {
+        let k = 0, c = 0;
+        while (k < end && k < heard.length && keyMatch(heard[heard.length - 1 - k], toks[end - 1 - k])) { c += toks[end - 1 - k].length; k++; }
+        if (k > words) { words = k; letters = c; }
+      }
+      return { words, letters };
+    };
+    if (at < 0) return;
+    const runs = this.model.texts.map((t) => Object.assign(run(t.toks), { t }));
+    const best = runs.reduce((a, b) => (b.words > a.words || (b.words === a.words && b.letters > a.letters) ? b : a));
+    if (best.words < cfg.backWords || best.letters < cfg.backLetters || !tellsPlace(best.t)) return;
+    if (runs[this.lines[at].t.tid].words >= best.words) return;
+    const same = runs.filter((r) => r.words === best.words);
+    if (best.words < cfg.backShared && same.some((r) => !alike(r.t.s, best.t.s, cfg.backSame))) return;
+    // The nearest line with these words, and one ahead before one as far behind.
+    const far = (i) => (i >= at ? i - at : (at - i) * 1.5);
+    const occ = same.flatMap((r) => r.t.occ).reduce((a, i) => (far(i) < far(a) ? i : a));
+    if (occ >= at || (this.lines[occ].blockIdx !== this.blockIdx && !this._dwellOk(now))) return;
+    this._jumpTo(occ, this.lines[occ].s.length, now, 'words');
+  };
+
   // text: the transcript segment (full text of the current window is fine —
   // we only look at its tail). meta.isFinal marks a finished segment (one is
   // enough to confirm a repeat jump).
@@ -758,6 +789,8 @@
       const recWins = fresh >= 3 ? this._windows(heard.slice(-fresh)) : [];
       if (recWins.length && !this._opening(recWins, fwd, isFinal, now)) this._recover(recWins, fwd, now);
     }
+    const fresh = Math.min(heard.length, this._clock - this._movedAt);
+    if (fresh > 0 && this.nextLine === moved0 && this.blockIdx === block0) this._goBack(heard.slice(-fresh), now);
     if (this.nextLine !== moved0 || this.blockIdx !== block0 || (fwd && this.pos !== prevPos)) this._movedAt = this._clock;
     this._emit(now);
   };

@@ -95,3 +95,26 @@ test('words that fit another line of the song better are no reason to go on to a
   assert.equal(f._betterElsewhere(wins, of(1)), true, 'the tag is like it, the chorus is it');
   assert.equal(f._betterElsewhere(wins, of(0)), false);
 });
+
+const HYMN = { label: 'Verse 1', lines: ['Rock of Ages, cleft for me', 'Let me hide myself in Thee', 'Let the water and the blood', 'From Thy wounded side which flowed', 'Be of sin the double cure', 'Save from wrath and make me pure'] };
+const throughHymn = (s) => { for (const l of ['rock of ages cleft for me', 'let me hide myself in thee', 'let the water and the blood', 'from thy wounded side which flowed']) s.hear(l); };
+test('a line in the middle of the section, sung again: three words of it that no other line has', () => {
+  const s = sing([HYMN, V2], 0);
+  throughHymn(s);
+  s.hear('yes lord hide myself in');
+  assert.deepEqual(s.moves.map((m) => m.slice(0, 2)), [['back', 'Verse 1']]);
+  assert.match(s.moves[0][2], /hidmyself/);
+});
+test('two words of an earlier line are not enough to go back', () => {
+  const s = sing([HYMN, V2], 0);
+  throughHymn(s);
+  s.hear('oh the blood');
+  s.hear('hide myself');
+  assert.deepEqual(s.moves, []);
+});
+test('three words that several earlier lines have say nothing about which', () => {
+  const s = sing([{ label: 'Verse 1', lines: ['We lift Your name above the storm', 'We lift Your name across the land', 'Every river knows Your voice', 'Mountains tremble at Your word'] }, V2], 0);
+  for (const l of ['we lift your name above the storm', 'we lift your name across the land', 'every river knows your voice', 'mountains tremble at your word']) s.hear(l);
+  s.hear('lift your name');
+  assert.deepEqual(s.moves, []);
+});
