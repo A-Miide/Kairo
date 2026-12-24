@@ -67,7 +67,11 @@
       window.KairoService?.quickImportFile?.(main, to.destination || destination, ew.filter(f => f !== main), to);
       return;
     }
+    // Kairo decks go straight in. Every other file has questions to answer, so they come one at a time.
+    const decks = list.filter(f => extOf(f.name) === 'kairo');
+    if (decks.length > 1 && decks.length === list.length) { decks.reduce((before, f) => before.then(() => route(f, kind, to)), Promise.resolve()); return; }
     route(list[0], kind, to);
+    if (list.length > 1) window.kairoProblem?.(`Only “${list[0].name}” is being imported. Import the other ${list.length === 2 ? 'file' : `${list.length - 1} files`} after it.`, 'import-one');
   }
 
   // `kind` is the row the operator picked; a .json is only a theme when it
@@ -76,7 +80,7 @@
     const ext = extOf(file.name);
     const isTheme = THEME_EXTS.includes(ext) || (ext === 'json' && kind === 'theme');
     if (isTheme) { close(); importTheme(file); return; }
-    if (ext === 'kairo') { close(); window.KairoService?.importKairoDeck?.(file, playlists.find(p => p.id === to.playlistId) || service); return; }
+    if (ext === 'kairo') { close(); return window.KairoService?.importKairoDeck?.(file, playlists.find(p => p.id === to.playlistId) || service); }
     if (CONTENT_EXTS.includes(ext) || ext === 'json') {
       close();
       window.KairoService?.quickImportFile?.(file, to.destination || destination, [], to);

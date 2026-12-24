@@ -23,12 +23,12 @@
     const video = document.createElement('video');
     video.muted = true; video.playsInline = true;
     const canvas = document.createElement('canvas');
-    let release = null;
+    let release = null, closed = false;
     const close = () => { release?.(); release = null; video.srcObject = null; };
     async function open() {
       const source = videoSourceList().find((x) => x.id === id);
       const device = source && await window.KairoVideoHub.resolve(source);
-      if (!device) return;
+      if (!device || closed) return;   // stopped while the camera was being found
       release = window.KairoVideoHub.lease(device, 'mid', (stream) => { video.srcObject = stream; video.play().catch(kairoLogFailure('camera-follow-play')); }, close);
     }
     async function take() {
@@ -41,7 +41,7 @@
       canvas.getContext('2d').drawImage(video, 0, 0, w, h);
       return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
     }
-    return { take, close };
+    return { take, close: () => { closed = true; close(); } };
   }
   function startPump(id) {
     const from = pictures(id);

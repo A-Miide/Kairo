@@ -235,6 +235,10 @@ mod tests {
         assert_eq!((c["name"].as_str(), c["port"].as_u64(), c["switcherInput"].is_null(), c["shots"][0]["name"].as_str()), (Some("Pulpit cam"), Some(80), true, Some("Pulpit")));
         // The same after a restart.
         let again = crate::util::test_util::app(&dir, dir.join("ui"));
+        again.video_control.shown.store(false, std::sync::atomic::Ordering::SeqCst);
+        crate::video_control::load(&again).await;
+        assert!(again.video_control.control.setup().cameras.is_empty(), "nothing connects while the controls are switched off");
+        again.video_control.shown.store(true, std::sync::atomic::Ordering::SeqCst);
         crate::video_control::load(&again).await;
         assert_eq!(serde_json::to_value(again.video_control.control.setup()).unwrap(), r["config"]);
         let _ = std::fs::remove_dir_all(dir);

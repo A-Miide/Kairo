@@ -12,6 +12,12 @@ test('one good list is not enough, the same song again is, and a longer run make
   assert.deepEqual(play([list, list]), ['Way Maker', false]);
   assert.deepEqual(play(Array(20).fill([s('Way Maker', 12)])), ['Way Maker', true]);
 });
+test('a song whose title was just sung is the answer at once, if nothing else is near', () => {
+  const titled = { ...s('This Kind God', 9), titled: true };
+  assert.deepEqual(play([[titled, s('Come On Glorify', 4)]]), ['This Kind God', false]);
+  assert.deepEqual(play([[titled, s('Come On Glorify', 8)]]), [null, false]);
+  assert.deepEqual(play([[{ ...titled, score: 5 }]]), [null, false]);
+});
 test('songs that cannot be told apart give no answer, however long they go on', () => {
   assert.deepEqual(play(Array(20).fill([s('Way Maker', 9), s('Always', 7)])), [null, false]);
 });
@@ -30,6 +36,13 @@ test('the answer goes when nothing more is heard of it', () => {
 test('recordings of one song count as one, by the one that fits best', () => {
   const list = [s('Is He Worthy/ Agnus Dei / Worthy Is the Lamb', 8), s('Is He Worthy?', 9), s('Scroll', 4)];
   assert.deepEqual(play([list, list]), ['Is He Worthy?', false]);
+});
+test('a title with and without "The" is one song, not two that hold each other back', () => {
+  const list = [s('Little Drummer Boy', 8.5), s('The Little Drummer Boy', 7.8)];
+  assert.deepEqual(play([list, list]), ['Little Drummer Boy', false]);
+  assert.equal(sameSong('A Mighty Fortress', 'Mighty Fortress'), true);
+  assert.equal(sameSong('The', 'Then'), false);
+  assert.equal(sameSong('Ọlọ́run Àgbàyé', 'Olorun Agbaye'), true);
 });
 test('titles that only look alike are different songs', () => {
   assert.equal(sameSong('Monarch of the Universe', 'Monarch Of The Univers'), true);

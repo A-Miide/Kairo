@@ -173,7 +173,7 @@ fn engine(app: &Shared, stop: &AtomicBool) -> Result<crate::offline::Worker, Str
         return Err("The guide was stopped.".into());
     }
     let w = crate::offline::spawn_worker(&dir, &None, coreml.as_deref())?;
-    crate::offline::wait_ready(w, stop, crate::offline::START_WAIT)
+    crate::offline::wait_ready(w, || stop.load(Ordering::SeqCst), crate::offline::START_WAIT)
 }
 
 /// One frame of 16 kHz audio to the engine (offline.rs's protocol: u32 length, 16-bit PCM).

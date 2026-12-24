@@ -86,11 +86,13 @@ impl Planned {
             return None;
         }
         self.had = if done { 0 } else { self.had + new.len() };
-        keep_last(&mut self.long_words, &new, SUGGEST_LONG_WORDS);
         if !singing {
+            // Talk before a song is not words the song should hold (`Songs::suggest`).
+            self.long_words.clear();
             keep_last(&mut self.last_words, &new, SUGGEST_WORDS[2]);
             return Some(Vec::new());
         }
+        keep_last(&mut self.long_words, &new, SUGGEST_LONG_WORDS);
         for part in new.chunks(SUGGEST_PART) {
             keep_last(&mut self.last_words, part, SUGGEST_WORDS[2]);
             if self.last_words.len() >= SUGGEST_MIN_WORDS {
@@ -99,6 +101,11 @@ impl Planned {
             }
         }
         Some(self.ranked(now, pack))
+    }
+
+    /// What was just heard was talk, though music was playing: not words the song sung next should hold.
+    pub fn forget_talk(&mut self) {
+        self.long_words.clear();
     }
 
     fn ranked(&mut self, now: u64, pack: Option<&Pack>) -> Vec<SongOffer> {
@@ -121,7 +128,7 @@ impl Planned {
             .map(|(si, score)| {
                 let s = &self.songs[si];
                 let line = self.likely.line_now(Source::Pack, si).map_or(String::new(), |li| self.lines[li].text.clone());
-                SongOffer { source: Source::Library, id: s.id.clone(), title: s.title.clone(), author: s.author.clone(), line, lines: 0, score, versions: Vec::new() }
+                SongOffer { source: Source::Library, id: s.id.clone(), title: s.title.clone(), author: s.author.clone(), line, lines: 0, score, versions: Vec::new(), titled: false }
             })
             .collect()
     }

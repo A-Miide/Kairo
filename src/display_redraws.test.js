@@ -27,6 +27,23 @@ test('a redraw that cuts a fade short leaves the words in view', () => {
   assert.equal(box.drawn, 1);
 });
 
+test('words sent while a slide is fading out are drawn, not put in a layer nobody can see', () => {
+  const timers = [], drawn = [];
+  const layer = { style: {}, innerHTML: '', offsetHeight: 0, querySelector: () => ({}), querySelectorAll: () => [] }, L = { isBible: false, s: {} };
+  const box = { renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L, slideCtx: null, stage: {}, lastContentLook: null, currentVersion: '', shownVersion: '',
+    window: {}, countdownText: '', DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, currentVerseText: 'A', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
+    bound: f => f, picturesShown: () => new Map(), keepPictures() {}, syncTransparent() {}, hasVideoZone: () => false, applyVideoZone() {}, fitVerse() {}, lookCoversScreen: () => false, lookHasPpText: () => false, updateTextContent() {}, setRangeActive() {},
+    buildLayerDOM: (look, text) => { drawn.push(text); return { frag: {}, isTransparent: false }; }, mountCanvas() {}, setTimeout: f => timers.push(f) };
+  vm.createContext(box);
+  vm.runInContext(fn('renderStage') + fn('showVerse'), box);
+  const own = { v: { size: 9 } };
+  box.showVerse('B', '', false, '', own);   // a slide of another look: the layer fades out
+  box.showVerse('C', '', false, '', own);   // the next, before B was drawn
+  timers.splice(0).forEach(f => f());
+  assert.deepEqual(drawn, ['C']);
+  assert.equal(layer.style.opacity, '1');
+});
+
 const KairoLookLayer = require('./look_layer.js');
 const T1 = () => ({ id: 't1', layers: [{ id: 'v', type: 'text' }] }), T1_REORDERED = () => ({ layers: [{ type: 'text', id: 'v' }], id: 't1' }), T2 = () => ({ id: 't2', layers: [] });
 

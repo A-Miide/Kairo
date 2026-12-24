@@ -193,14 +193,6 @@ impl Source {
         Source { width, height, views: (v.clone(), v), planes: Planes::Bgra(t) }
     }
 
-    /// Overrides the YUV reading of an NV12 source.
-    pub fn set_yuv(&mut self, m: Matrix, full: bool) {
-        if let Planes::Nv12 { matrix, full_range, .. } = &mut self.planes {
-            *matrix = m;
-            *full_range = full;
-        }
-    }
-
     /// One NV12 frame, tightly packed: `width × height` bytes of Y, then the interleaved UV.
     pub fn upload_nv12(&self, gpu: &Gpu, frame: &[u8]) -> Result<(), String> {
         let Planes::Nv12 { y, uv, .. } = &self.planes else { return Err("not an NV12 source".into()) };

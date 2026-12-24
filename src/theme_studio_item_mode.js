@@ -33,7 +33,6 @@ function renderItemSlidesList() {
   el.innerHTML = '';
   const { item, slideIndex, baseLook } = tsItemCtx;
   const slides = window.KairoService.slidesFor(item);
-  const isScenes = item.type === 'timer' && item.scenes && item.scenes.length;
   slides.forEach((s, i) => {
     const row = document.createElement('div');
     row.className = 'ts-item-slide-row'

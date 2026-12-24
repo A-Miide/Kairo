@@ -159,6 +159,25 @@ test('the operator’s own colours go on every slide, and a look brings its own 
   assert.ok(!JSON.stringify(item.blocks[2].layers).includes('#102030'));
 });
 
+test('a deck made again keeps each edited page, added slides and what was taken out', () => {
+  const long = Array.from({ length: 9 }, (_, i) => `Sentence number ${i} says one more thing about grace today.`).join(' ');
+  const o = { header: [{ text: 'Grace', refs: [] }], items: [{ kind: 'point', text: long, refs: [], n: 1 }, { kind: 'point', text: 'Second point here', refs: [], n: 2 }], other: [] };
+  const item = S.newDeck(o, {}), words = () => item.blocks.map(b => b.text);
+  const first = item.blocks.findIndex(b => /1 of 3/.test(b.gen.label)), was = words();
+  item.blocks[first] = S.withText(item.blocks[first], `${item.blocks[first].text} EDITED`);
+  item.blocks[first].gen.edited = true;
+  item.blocks.splice(first + 1, 0, { label: 'Mine', text: 'my own slide' });
+  for (const how of [{}, { restyleEdited: true }]) {
+    item.blocks = S.regenerate(item, how);
+    assert.equal(item.blocks.length, was.length + 1);
+    assert.match(item.blocks[first].text, /EDITED/);
+    assert.equal(item.blocks[first + 1].text, 'my own slide');
+    assert.deepEqual(words().slice(first + 2), was.slice(first + 1), 'the point\'s other pages keep their words');
+  }
+  item.blocks.pop();
+  for (let i = 0; i < 2; i++) { item.blocks = S.regenerate(item); assert.equal(item.blocks.length, was.length, 'a slide taken out stays out'); }
+});
+
 test('three layouts, the lower third leaving the top of the slide clear', () => {
   const o = S.readText(PASTED);
   for (const l of S.LAYOUTS) assert.ok(S.newDeck(o, { layout: l.id }).blocks.length > 0, l.id);

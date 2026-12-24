@@ -31,6 +31,7 @@ test('a saved address names its background the same way the server list does', (
   assert.equal(copies.builtInName('/api/media/folders/kairo/file/Starfield.jpg'), null, 'a picture is not a download');
   assert.equal(copies.builtInName('/api/media/folders/abc/file/Arches.mp4'), null, 'another folder is not one of ours');
   assert.equal(copies.builtInName(null), null);
+  assert.equal(copies.builtInName('/api/media/folders/kairo/file/Rings.mp4'), 'Arches.mp4', 'one no longer in the list is the one that took its place');
 });
 
 test('a background waits for the server until the list says it is here', () => {

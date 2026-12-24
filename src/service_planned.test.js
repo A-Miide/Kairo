@@ -27,7 +27,7 @@ function load({ auto = false, live = null, following = false, locked = false } =
   const item = { id: 'i1', type: 'song', title: 'See How Far', author: 'Victoria Orenze', auto, blocks: [{ lines: ['See how far you’ve brought me'] }] };
   const other = { id: 'i2', type: 'song', title: 'Way Maker', blocks: [{ lines: ['Way maker'] }] }, service = { id: 'p', name: 'Sunday', items: [item, other, { id: 'd', type: 'slides', title: 'Notes' }] };
   const ctx = vm.createContext({
-    window: { KairoSongChoice: require('./song_choice.js') }, service, playlists: [service], SERVER: '', addedSong: '', sent: [], shown: [], up: [], ok: true,
+    window: { KairoSongChoice: require('./song_choice.js') }, service, playlists: [service], SERVER: '', justAdded: () => '', sent: [], shown: [], up: [], ok: true,
     fetchWithTimeout: (url, o) => { ctx.sent.push(JSON.parse(o.body).songs); return Promise.resolve(); }, debugLog() {},
     itemAnywhere: (id) => service.items.find((x) => x.id === id) || null, liveItemAnywhere: () => live, songLocked: () => locked, followingSong: () => following,
     slideIndexForLine: () => 0, showLikelySong() {},

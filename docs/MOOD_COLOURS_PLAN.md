@@ -85,7 +85,7 @@ exceptions; a screen a look does not name gets the default; stage screens are a 
 
 ## Backgrounds that come with Kairo
 
-The 26 looping 4K videos are optional downloads, not part of the app. The app carries a still picture of each (`backgrounds/stills/<Name>.jpg`)
+The 24 looping 4K videos are optional downloads, not part of the app. The app carries a still picture of each (`backgrounds/stills/<Name>.jpg`)
 and a list with each video's size and SHA-256 (`kairo-server/data/background_catalog.json`). A video is fetched once, the first time it is
 wanted, from the GitHub release `backgrounds-v1`, and kept in `backgrounds/` in the app data folder; that folder is looked in first, then
 the one beside `src` (a development checkout still has the files there). They are drawn in grey, light and dark only, so the three colours

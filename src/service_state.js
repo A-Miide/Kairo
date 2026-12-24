@@ -177,7 +177,7 @@ function duplicateSlide(item, index) {
   const bi = blockIndexForSlide(item, index, slide);
   if (bi == null || !item.blocks[bi]) return;
   const copy = JSON.parse(JSON.stringify(item.blocks[bi]));
-  item.blocks.splice(bi + 1, 0, copy);
+  keepingSlideDesigns(item, () => { item.blocks.splice(bi + 1, 0, copy); });
   refreshAfterSlideEdit(item);
 }
 
@@ -201,7 +201,7 @@ function copySlides(item, indices) {
 function pasteSlides(item, afterIndex) {
   if (!slideClipboard || item.type !== 'slides') return;
   const copy = JSON.parse(JSON.stringify(slideClipboard.blocks));
-  item.blocks.splice(afterIndex + 1, 0, ...copy);
+  keepingSlideDesigns(item, () => { item.blocks.splice(afterIndex + 1, 0, ...copy); });
   refreshAfterSlideEdit(item);
   if (typeof toast === 'function') {
     toast(`Pasted ${copy.length} slide${copy.length === 1 ? '' : 's'}`, 'success');

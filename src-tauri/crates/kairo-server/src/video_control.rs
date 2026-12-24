@@ -58,6 +58,10 @@ impl Default for VideoControl {
 
 /// Connects what the saved setup names. A saved setup that no longer validates is left out, not used.
 pub(crate) async fn load(app: &Shared) {
+    // With the camera controls switched off nothing connects, even where a setup was saved: there would be no way to stop it.
+    if !is_shown(app) {
+        return;
+    }
     let Some(v) = app.settings.get(SETTING).await else { return };
     match serde_json::from_value::<Setup>(v).map_err(|e| e.to_string()).and_then(|s| s.validate().map(|()| s)) {
         Ok(s) => app.video_control.control.configure(s),

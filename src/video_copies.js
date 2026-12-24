@@ -18,9 +18,11 @@
   // computer its still picture stands in (the poster), and the video takes over when it arrives.
   const BUILT_IN = '/api/media/folders/kairo/file/';
   const here = new Set();   // the names of those known to be on this computer
+  // No longer in the list; the server plays the second for the first (RETIRED in backgrounds.rs).
+  const RETIRED = { 'Rings.mp4': 'Arches.mp4', 'Sweep.mp4': 'Swell.mp4' };
   function builtInName(src) {
     if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
-    try { const name = decodeURIComponent(src.slice(BUILT_IN.length).split(/[?#]/)[0]); return /\.mp4$/i.test(name) ? name : null; } catch { return null; }
+    try { const name = decodeURIComponent(src.slice(BUILT_IN.length).split(/[?#]/)[0]); return /\.mp4$/i.test(name) ? RETIRED[name] || name : null; } catch { return null; }
   }
   // True for one of them that may not be here yet: it is not played by its own address until the server says so.
   const mayWait = (src) => { const n = builtInName(src); return !!n && !here.has(n); };
@@ -46,6 +48,16 @@
     const k = key(src, size);
     if (!asked.has(k)) asked.set(k, look(src, size).then(({ url, keep }) => { if (keep) ready.set(k, url); else asked.delete(k); return url; }));
     return asked.get(k);
+  };
+  // The copy would not play (damaged, or cleared away to save space): the server is asked for one again, and after a second
+  // failure the video itself plays.
+  const failures = new Map();
+  api.failed = (src, size) => {
+    const k = key(src, size), copy = ready.get(k);
+    if (!copy || copy === src) return;
+    failures.set(k, (failures.get(k) || 0) + 1);
+    if (failures.get(k) > 1) ready.set(k, src); else ready.delete(k);
+    asked.delete(k);
   };
   async function look(src, size) {
     for (let pause = 700, slow = false; ; pause = Math.min(slow ? 10000 : 5000, pause * 1.4)) {

@@ -1494,19 +1494,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .svc-playlist-row { display: flex; align-items: center; gap: 2px; }
 .svc-playlist-row .svc-popover-item { flex: 1; }
 .svc-playlist-row.active .svc-popover-item { color: var(--selected-text); font-weight: 600; background: var(--selected-dim); }
-.svc-playlist-row-del {
-  flex: none;
-  width: 20px; height: 20px;
-  display: flex; align-items: center; justify-content: center;
-  background: transparent; border: none;
-  color: var(--text-3);
-  font-size: 13px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.svc-playlist-row-del:hover:not(:disabled) { color: var(--red); }
-.svc-playlist-row-del:disabled { opacity: 0.25; cursor: not-allowed; }
-.svc-playlist-row-edit:hover:not(:disabled) { color: var(--text); }
 /* The ⋯ on a playlist row: on hover and on the open playlist; it opens the same menu as right-click. */
 .svc-playlist-row-more {
   position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
@@ -7371,7 +7358,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .svc-online-row { margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--border-md); border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; }
 .svc-online-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .svc-online-title { font-size: 13px; font-weight: 700; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svc-online-text { font-size: 12px; font-style: italic; color: var(--text-2); }
+.svc-online-text { font-size: 12px; font-style: italic; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .svc-online-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .cand-globe { display: inline-flex; align-items: center; color: var(--brand); flex: none; }
 /* A song card has one button, and it is the primary one. */

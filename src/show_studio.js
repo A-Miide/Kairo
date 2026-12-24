@@ -152,9 +152,12 @@
     if (own && (own.media || own.empty)) return !!own.media;
     return Object.values(clipHeld[id] || clipState).some(Boolean);
   }
+  // One at a time, in order: a mood going down and the next going up are two of these, and the last must land last.
+  let clipsSent = Promise.resolve();
   function postClips() {
     paintPreviewEmpty();
-    fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clips: Object.assign({}, clipHeld, { '*': clipState }) }) })
+    const body = JSON.stringify({ clips: Object.assign({}, clipHeld, { '*': clipState }) });
+    clipsSent = clipsSent.then(() => fetch(`${SERVER}/api/look/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5000) }))
       .then(r => { if (!r.ok) throw new Error(String(r.status)); })
       .catch((err) => { kairoLogFailure('show-clips-failed')(err); window.kairoProblem?.('The clips did not reach the screens.', 'show-clips'); });
   }

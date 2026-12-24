@@ -11,11 +11,14 @@
   const SHOW = 14, LEAD = 2;  // the evidence an answer needs, and how far ahead of the next song it must be
   const KEEP = 0.4;           // an answer still in front stays until its evidence is under this share of SHOW
   const SURE = 45;            // enough to add the song with no one choosing it: 17 of the 35, never a wrong one
+  // A song whose whole title was just sung needs no second line: this good a fit, this far ahead of the next song of that update. With a
+  // lower bar more songs come up from one line, and more wrong ones: 4 and 5 against 2 on the 35 songs (23 Dec 2026).
+  const TITLED = 7, TITLED_LEAD = 1.5;
   const GONE = 0.5;
   const TYPO_LETTERS = 12;    // titles at least this long may differ by one letter ("Monarch of the Univers")
 
   const SI = () => (typeof require === 'function' && typeof module !== 'undefined' ? require('./song_identify.js') : root.KairoSongIdentify);
-  const names = (title) => String(title || '').split('/').map((p) => SI().normTitle(p).replace(/\s+/g, '')).filter(Boolean);
+  const names = (title) => String(title || '').split('/').map((p) => SI().normTitle(p.normalize('NFD').replace(/\p{M}/gu, '')).replace(/^(the|an?) (?=\S)/, '').replace(/\s+/g, '')).filter(Boolean);
 
   function oneLetterApart(a, b) {
     if (a === b) return true;
@@ -24,7 +27,8 @@
     while (i < a.length && a[i] === b[i]) i++;
     return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
   }
-  // One song under two titles: a medley that opens with it or holds it, or the same title mistyped.
+  // One song under two titles: a medley that opens with it or holds it, the same title mistyped, with other accents, or with and without "The" (as two
+  // songs, "Little Drummer Boy" and "The Little Drummer Boy" kept each other from being the answer, 23 Dec 2026).
   const sameSong = (a, b) => { const y = names(b); return names(a).some((x) => y.some((n) => oneLetterApart(x, n))); };
 
   function listener() {
@@ -34,8 +38,8 @@
       const fade = 0.5 ** (Math.max(0, now - last) / FADE_MS);
       last = now;
       for (const s of songs) s.evidence *= fade;
-      const counted = new Set();
-      for (const song of [...suggestions].sort((a, b) => b.score - a.score)) {
+      const counted = new Set(), likeliest = [...suggestions].sort((a, b) => b.score - a.score);
+      for (const song of likeliest) {
         let s = songs.find((x) => x.song.id === song.id) || songs.find((x) => sameSong(x.song.title, song.title));
         if (!s) songs.push(s = { evidence: 0, best: 0, song });
         if (song.score > s.best) { s.best = song.score; s.song = song; }   // of its recordings, the one that fitted best
@@ -43,9 +47,11 @@
         counted.add(s);
       }
       songs = songs.filter((s) => s.evidence > GONE).sort((a, b) => b.evidence - a.evidence);
-      const [first, next] = songs;
+      const [first, next] = songs, now1 = likeliest[0];
+      const rival = now1 && likeliest.find((s) => !sameSong(s.title, now1.title));
+      const titled = !!now1 && now1.titled && now1.score >= TITLED && (!rival || now1.score >= rival.score * TITLED_LEAD) && sameSong(first.song.title, now1.title);
       const ahead = !!first && (!next || first.evidence >= next.evidence * LEAD);
-      if (!(ahead && first.evidence >= SHOW) && !(first && first === answer && first.evidence >= SHOW * KEEP)) answer = null;
+      if (!titled && !(ahead && first.evidence >= SHOW) && !(first && first === answer && first.evidence >= SHOW * KEEP)) answer = null;
       else answer = first;
       return { song: answer && answer.song, sure: !!answer && ahead && answer.evidence >= SURE };
     }

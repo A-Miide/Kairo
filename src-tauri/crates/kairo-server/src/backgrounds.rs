@@ -32,6 +32,14 @@ const RETRY_AFTER: [u64; 7] = [60, 120, 300, 600, 1200, 1800, 1800];
 /// The launch scan waits, so the speech engine and the windows come first.
 const LAUNCH_DELAY: Duration = Duration::from_secs(20);
 
+/// Backgrounds of 4.9.2 that are no longer in the list, and the one each is now: a slide or a mood that was saved with one
+/// shows that instead of nothing.
+const RETIRED: [(&str, &str); 2] = [("Rings.mp4", "Arches.mp4"), ("Sweep.mp4", "Swell.mp4")];
+
+fn current(name: &str) -> &str {
+    RETIRED.iter().find(|(old, _)| *old == name).map_or(name, |(_, now)| now)
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub name: String,
@@ -81,28 +89,38 @@ impl Backgrounds {
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
-        self.catalog.iter().find(|e| e.name == name)
+        self.catalog.iter().find(|e| e.name == current(name))
     }
 
     fn address(&self, name: &str) -> String {
         format!("{}/{name}", self.base.as_deref().unwrap_or(RELEASE).trim_end_matches('/'))
     }
 
-    /// The video on this computer: the downloaded one, else the one in the app's own folder.
+    /// The video on this computer. One downloaded before it was redrawn still plays until the new one is here.
     pub fn file(&self, name: &str) -> Option<PathBuf> {
-        self.entry(name)?;
-        [&self.dir, &self.bundled].into_iter().map(|d| d.join(name)).find(|p| p.is_file())
+        self.latest(name).or_else(|| Some(self.dir.join(&self.entry(name)?.name)).filter(|p| p.is_file()))
+    }
+
+    /// The video as it is drawn now: the downloaded one, else the one in the app's own folder. A download of another size is
+    /// from before a redraw.
+    fn latest(&self, name: &str) -> Option<PathBuf> {
+        let entry = self.entry(name)?;
+        let downloaded = self.dir.join(&entry.name);
+        if std::fs::metadata(&downloaded).is_ok_and(|m| m.is_file() && m.len() == entry.bytes) {
+            return Some(downloaded);
+        }
+        Some(self.bundled.join(&entry.name)).filter(|p| p.is_file())
     }
 
     /// The bundled still picture of a video.
     pub fn still(&self, name: &str) -> Option<PathBuf> {
-        self.entry(name)?;
+        let name = &self.entry(name)?.name;
         let p = self.bundled.join("stills").join(Path::new(name).with_extension("jpg"));
         p.is_file().then_some(p)
     }
 
     pub fn missing(&self, name: &str) -> bool {
-        self.entry(name).is_some() && self.file(name).is_none()
+        self.entry(name).is_some() && self.latest(name).is_none()
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -111,6 +129,7 @@ impl Backgrounds {
 
     /// Asks for a video: nothing when it is here or already asked for. `urgent` (the operator picked it) goes first.
     pub fn request(self: &Arc<Self>, name: &str, urgent: bool) -> bool {
+        let name = current(name);
         if !self.missing(name) {
             return false;
         }
@@ -200,7 +219,7 @@ impl Backgrounds {
     }
 
     async fn fetch(&self, e: &Entry) -> Result<(), String> {
-        if self.file(&e.name).is_some() {
+        if self.latest(&e.name).is_some() {
             return Ok(());
         }
         let url = self.address(&e.name);
@@ -258,14 +277,13 @@ impl Backgrounds {
         let entries = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
         let mut files = entries(app_data);
         files.extend(files.clone().iter().filter(|p| p.is_dir()).flat_map(|d| entries(d)));
-        files.retain(|p| p.extension().is_some_and(|x| x == "json") && std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() < (64 << 20)));
-        let mut unseen: Vec<(&str, String)> = self.names().map(|n| (n, format!("{BUILT_IN_ADDRESS}{n}"))).collect();
+        files.retain(|p| p.extension().is_some_and(|x| x == "json") && std::fs::metadata(p).is_ok_and(|m| m.is_file()));
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let addresses: Vec<(&str, String)> = self.names().chain(RETIRED.iter().map(|(old, _)| *old)).map(|n| (current(n), format!("{BUILT_IN_ADDRESS}{n}"))).collect();
         for p in files {
-            let Ok(bytes) = std::fs::read(&p) else { continue };
-            let text = String::from_utf8_lossy(&bytes);
-            unseen.retain(|(_, address)| !text.contains(address));
+            let _ = in_pieces(&p, |text| seen.extend(addresses.iter().filter(|(_, address)| text.contains(address.as_str())).map(|(n, _)| *n)));
         }
-        self.names().filter(|n| !unseen.iter().any(|(u, _)| u == n)).map(String::from).collect()
+        self.names().filter(|n| seen.contains(n)).map(String::from).collect()
     }
 
     /// After an update the videos are no longer inside the app: fetches, quietly and in the background, the ones saved
@@ -297,6 +315,21 @@ impl Backgrounds {
             tokio::time::sleep(*pause).await;
         }
     }
+}
+
+/// A file's text a few MB at a time (playlists with their pictures inside reach hundreds of MB). Each piece starts with the
+/// end of the one before, so an address across two pieces is whole in one of them.
+fn in_pieces(path: &Path, mut each: impl FnMut(&str)) -> std::io::Result<()> {
+    use std::io::Read;
+    const PIECE: u64 = if cfg!(test) { 64 } else { 4 << 20 };
+    const OVERLAP: usize = if cfg!(test) { 48 } else { 1024 };
+    let mut file = std::fs::File::open(path)?;
+    let mut piece = Vec::new();
+    while file.by_ref().take(PIECE).read_to_end(&mut piece)? > 0 {
+        each(&String::from_utf8_lossy(&piece));
+        piece.drain(..piece.len().saturating_sub(OVERLAP));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -351,7 +384,7 @@ mod tests {
     #[test]
     fn every_video_in_the_list_has_a_size_and_a_checksum() {
         let list = bundled_catalog();
-        assert_eq!(list.len(), 26);
+        assert_eq!(list.len(), 24);
         for e in list {
             assert!(e.sha256.len() == 64 && e.bytes > 1_000_000, "{}", e.name);
         }
@@ -379,9 +412,34 @@ mod tests {
         std::fs::write(d.join("app/backgrounds/Rays.mp4"), b"in the app").unwrap();
         assert_eq!(b.file("Rays.mp4"), Some(d.join("app/backgrounds/Rays.mp4")));
         std::fs::create_dir_all(d.join("data/backgrounds")).unwrap();
-        std::fs::write(d.join("data/backgrounds/Rays.mp4"), b"downloaded").unwrap();
+        std::fs::write(d.join("data/backgrounds/Rays.mp4"), b"VIDEO").unwrap();
         assert_eq!(b.file("Rays.mp4"), Some(d.join("data/backgrounds/Rays.mp4")));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_download_from_before_a_redraw_is_fetched_again() {
+        let d = temp_dir("bg-redrawn");
+        let b = make(&d, vec![entry("Silk.mp4", b"the new silk")], None);
+        let dir = d.join("data").join("backgrounds");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Silk.mp4"), b"old silk").unwrap();
+        assert!(b.missing("Silk.mp4"));
+        assert!(b.file("Silk.mp4").is_some(), "with no internet the old one still plays");
+        std::fs::write(dir.join("Silk.mp4"), b"the new silk").unwrap();
+        assert!(!b.missing("Silk.mp4"));
+    }
+
+    #[test]
+    fn an_address_across_two_pieces_of_a_big_file_is_found() {
+        let d = temp_dir("bg-pieces");
+        for before in 0..200 {
+            let p = d.join("playlists.json");
+            std::fs::write(&p, format!("{}{BUILT_IN_ADDRESS}Silk.mp4{}", "é".repeat(before), "x".repeat(90))).unwrap();
+            let mut found = false;
+            in_pieces(&p, |t| found |= t.contains(&format!("{BUILT_IN_ADDRESS}Silk.mp4"))).unwrap();
+            assert!(found, "{before} characters before it");
+        }
     }
 
     #[test]
@@ -457,6 +515,24 @@ mod tests {
         assert!(b.file("Rays.mp4").is_none());
         assert!(!d.join("data/backgrounds/Rays.mp4.part").exists());
         assert!(b.list()[0]["error"].is_string());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_retired_background_shows_the_one_that_took_its_place() {
+        let d = temp_dir("bg-retired");
+        let b = make(&d, vec![entry("Arches.mp4", b"arches"), entry("Swell.mp4", b"swell")], None);
+        assert!(b.missing("Rings.mp4") && b.entry("Rings.mp4").is_some());
+        let data = d.join("data");
+        std::fs::create_dir_all(data.join("backgrounds")).unwrap();
+        std::fs::write(data.join("settings.json"), r#"{"src":"/api/media/folders/kairo/file/Rings.mp4"}"#).unwrap();
+        assert_eq!(b.used_in(&data), ["Arches.mp4"]);
+        std::fs::write(data.join("backgrounds/Arches.mp4"), b"arches").unwrap();
+        assert!(b.file("Rings.mp4").unwrap().ends_with("Arches.mp4"));
+        assert!(!b.list().iter().any(|v| v["name"] == "Rings.mp4"));
+        for (old, now) in RETIRED {
+            assert!(bundled_catalog().iter().any(|e| e.name == now) && !bundled_catalog().iter().any(|e| e.name == old));
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -569,9 +569,9 @@ function initService() {
   document.getElementById('import-confirm')?.addEventListener('click', confirmImport);
 
   // Add / import confirmation dialog
-  document.getElementById('close-add-confirm')?.addEventListener('click', closeAddConfirm);
-  document.getElementById('ac-cancel')?.addEventListener('click', closeAddConfirm);
-  document.querySelector('#add-confirm-modal .modal-overlay')?.addEventListener('click', closeAddConfirm);
+  document.getElementById('close-add-confirm')?.addEventListener('click', cancelAddConfirm);
+  document.getElementById('ac-cancel')?.addEventListener('click', cancelAddConfirm);
+  document.querySelector('#add-confirm-modal .modal-overlay')?.addEventListener('click', cancelAddConfirm);
   document.getElementById('ac-confirm')?.addEventListener('click', confirmAddConfirm);
   document.getElementById('ac-ref')?.addEventListener('input', onAddScriptureInput);
   document.getElementById('ac-ref')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onAddScriptureEnter(); } });

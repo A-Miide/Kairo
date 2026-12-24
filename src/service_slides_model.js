@@ -227,20 +227,25 @@ function slidesFor(item) {
   }
 }
 
-// A song's per-slide themes and designs are kept by the slide's place in the list, so a change that adds, takes out or
-// cuts slides moves them along with their slides. A slide cut in two leaves its look on both halves.
+// The live slide, and a song's per-slide themes and designs, are kept by the slide's place in the list, so a change that adds,
+// takes out, cuts or moves slides goes through here: they move along with their slides. A slide cut in two leaves its look on both
+// halves, and stays live as the first. The live slide taken out leaves the mark at its place, on the one that follows it.
 let movingDesigns = false;
+const sameSlide = (a, b) => a.text === b.text && a.image === b.image && a.label === b.label && a.layers?.length === b.layers?.length;
 function keepingSlideDesigns(item, change) {
   const kept = ['slideThemes', 'slideStyles'].filter(k => item.type === 'song' && Object.keys(item[k] || {}).length);
-  if (movingDesigns || !kept.length) return change();
-  const was = slidesFor(item).map(s => s.text);
+  const live = liveSlideOf(item);
+  if (movingDesigns || (!kept.length && live < 0)) return change();
+  // A deck's slides are its blocks, as they were before the change; a song's are cut from them afresh each time.
+  const slides = () => (item.type === 'slides' ? item.blocks.map(b => ({ ...b })) : slidesFor(item).map(s => ({ text: s.text })));
+  const was = slides(), block = item.type === 'slides' ? item.blocks[live] : null;
   let answer;
   movingDesigns = true;
   try { answer = change(); } finally { movingDesigns = false; }
-  const now = slidesFor(item).map(s => s.text), least = Math.min(was.length, now.length);
+  const now = slides(), least = Math.min(was.length, now.length);
   let top = 0, end = 0;
-  while (top < least && was[top] === now[top]) top++;
-  while (end < least - top && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+  while (top < least && sameSlide(was[top], now[top])) top++;
+  while (end < least - top && sameSlide(was[was.length - 1 - end], now[now.length - 1 - end])) end++;
   const from = (i) => {
     if (i < top) return i;
     if (i >= now.length - end) return i - now.length + was.length;
@@ -250,6 +255,13 @@ function keepingSlideDesigns(item, change) {
     const old = item[k];
     item[k] = {};
     now.forEach((_, i) => { const d = old[from(i)]; if (d) item[k][i] = typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : d; });
+  }
+  if (live >= 0 && was[live]) {
+    const same = block ? item.blocks.indexOf(block) : -1, changed = now.length - end - top;
+    // Joined to the slide before, its words are on that one.
+    const joined = live >= top && live < was.length - end && changed > 0 ? top + Math.min(live - top, changed - 1) : -1;
+    const at = same >= 0 ? same : now.findIndex((_, i) => from(i) === live);
+    moveLiveTo(item, at >= 0 ? at : joined);
   }
   return answer;
 }

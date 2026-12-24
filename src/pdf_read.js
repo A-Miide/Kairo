@@ -44,7 +44,8 @@
 
   // Page numbers, and the heading or footer every page repeats, are the paper's: left out (a heading is kept once).
   function withoutFurniture(pages) {
-    const shape = (l) => l.text.replace(/\d+/g, '#').toLowerCase();
+    // Repeated word for word, or with a page number at its end ("Grace – page 3"). "Point 1", "Point 2" and "Romans 4:16" are headings.
+    const shape = (l) => l.text.replace(/\bpage\s*\d+(\s*(?:of|\/)\s*\d+)?\s*$/i, 'page #').toLowerCase();
     const edge = (p, l) => (l.y > 0.91 * p.height ? 'top' : l.y < 0.09 * p.height ? 'bottom' : '');
     const seen = new Map();
     pages.forEach((p, i) => p.lines.forEach((l) => { if (edge(p, l)) { const k = shape(l); if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(i); } }));

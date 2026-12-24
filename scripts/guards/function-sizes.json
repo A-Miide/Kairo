@@ -36,7 +36,7 @@
  "src/show_studio.js:photoEditor": 261,
  "src/theme_studio_canvas.js:tsDragMove": 188,
  "src/theme_studio_fields.js:renderProps": 158,
- "src/theme_studio_item_mode.js:renderItemSlidesList": 219,
+ "src/theme_studio_item_mode.js:renderItemSlidesList": 218,
  "src/theme_studio_layers.js:renderLayersList": 184,
  "src/theme_studio_looks_data.js:loadLooks": 288,
  "src/theme_studio_props_media.js:gradientEditorRows": 189,
@@ -45,6 +45,6 @@
  "src/theme_studio_stage.js:paintLayer": 449,
  "src/theme_studio_stage.js:renderStage": 567,
  "src/video_director.js:build": 195,
- "src/video_input_grid.js:create": 296,
+ "src/video_input_grid.js:create": 295,
  "src/video_looks.js:create": 438
 }

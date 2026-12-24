@@ -62,7 +62,7 @@
     try { d = JSON.parse(text); } catch { throw new Error('This file isn’t a Kairo deck.'); }
     if (!d || d.kairoDeck !== true || !d.item || typeof d.item !== 'object') throw new Error('This file isn’t a Kairo deck.');
     if (Number(d.formatVersion) > FORMAT_VERSION) throw new Error('This deck was made by a newer Kairo. Update Kairo to open it.');
-    if (!['slides', 'song', 'scripture', 'image'].includes(d.item.type) || !Array.isArray(d.item.blocks)) throw new Error('This Kairo deck has no slides in it.');
+    if (!['slides', 'song', 'scripture', 'image'].includes(d.item.type) || (['slides', 'song'].includes(d.item.type) && !Array.isArray(d.item.blocks))) throw new Error('This Kairo deck has no slides in it.');
     const media = Array.isArray(d.media) ? d.media.filter(m => m && typeof m.dataBase64 === 'string') : [];
     return { item: d.item, media };
   }

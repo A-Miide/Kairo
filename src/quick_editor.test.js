@@ -6,11 +6,12 @@ const vm = require('vm');
 
 // The quick editor's changes to the slides themselves (split, add, undo), without a page: the field is its words.
 const ctx = vm.createContext({ window: {}, console, setTimeout: () => 0, document: { addEventListener() {}, getElementById: () => null }, localStorage: { getItem: () => null, setItem() {} },
-  DEFAULT_LINES_PER_SLIDE: 2, saveService() {}, renderSidebar() {}, refreshAfterSlideEdit() {}, holdLiveSlideEdit() {} });
+  DEFAULT_LINES_PER_SLIDE: 2, saveService() {}, renderSidebar() {}, renderFullEdit() {}, refreshAfterSlideEdit() {}, holdLiveSlideEdit() {},
+  live: -1, liveSlideOf: () => ctx.live, moveLiveTo: (item, i) => { if (i >= 0) ctx.live = i; } });
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
 ctx.KairoKeyedList = require('./keyed_list.js');
 for (const f of ['pp_boxes.js', 'service_slides_model.js']) vm.runInContext(read(f), ctx);
-vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, keepingSlideDesigns, splitSlideInto, setLinesPerSlide });`, ctx);
+vm.runInContext(`${read('service_flow_view.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, reorderFlowSlide, keepingSlideDesigns, splitSlideInto, setLinesPerSlide });`, ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const words = (item) => plain(ctx.slidesFor(item).map((s) => s.text));
 const field = (text) => ({ innerText: text, dataset: { startWords: text } });
@@ -118,4 +119,20 @@ test('a song splits, joins and undoes like a deck, whatever Lines per slide was'
   assert.deepEqual(words(item), ['one two\nthree', 'four\nfive', 'six']);
   assert.ok(ctx.joinSlideWithPrevious(item, 1, ctx.slidesFor(item)[1], 'four\nfive'));
   assert.deepEqual(words(item), ['one two\nthree\nfour\nfive', 'six']);
+});
+
+test('the slide on screen stays the live one when slides are added, taken out, moved, split or joined', () => {
+  const deck = () => ({ id: 'd', type: 'slides', blocks: ['', '', 'a b', 'c', 'c', 'd'].map((text, i) => (text ? { label: text, text } : { label: '', text, image: `p${i}` })) });
+  const after = (live, change, item = deck()) => { ctx.live = live; change(item); const at = ctx.live; ctx.live = -1; return at; };
+  assert.equal(after(5, (it) => ctx.keepingSlideDesigns(it, () => { it.blocks.splice(1, 1); })), 4, 'a slide before it is deleted');
+  assert.equal(after(1, (it) => ctx.keepingSlideDesigns(it, () => { it.blocks.splice(0, 0, { text: 'new' }); })), 2, 'one is added before it');
+  assert.equal(after(1, (it) => ctx.keepingSlideDesigns(it, () => { it.blocks.push({ text: 'new' }); })), 1);
+  assert.equal(after(3, (it) => ctx.keepingSlideDesigns(it, () => { it.blocks.splice(0, 1); })), 2, 'of two with the same words, the right one');
+  assert.equal(after(3, (it) => split(it, 2, 'a')), 4, 'one before it is split');
+  assert.equal(after(2, (it) => split(it, 2, 'a')), 2, 'split itself, its first half');
+  assert.equal(after(5, (it) => ctx.reshape(it, 5, () => (ctx.joinSlideWithPrevious(it, 5, ctx.slidesFor(it)[5]) ? [4, 0] : null))), 4, 'joined to the one before');
+  assert.equal(after(5, (it) => { split(it, 2, 'a'); ctx.undoReshape(it); }), 5, 'and back');
+  assert.equal(after(5, (it) => ctx.reorderFlowSlide(it, 0, 5, true)), 4, 'another is dragged past it');
+  assert.equal(after(0, (it) => ctx.reorderFlowSlide(it, 0, 5, true)), 5, 'it is dragged itself');
+  assert.equal(after(2, (it) => split(it, 0, 'one two'), { ...song(), linesPerSlide: 1 }), 3, 'a song too');
 });

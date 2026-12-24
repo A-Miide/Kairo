@@ -24,7 +24,6 @@
   const LONG_TEXT_WORDS = 24;          // past this a slide is a passage, not a headline
   const LONG_FLOOR_PX = 38;            // the smallest a passage goes (still readable on a 1080p screen)
   const MIN_HEADLINE_PX = 60;          // readable from the back row on a 1080p slide
-  const POINT_WORDS = 12;              // a point line aims for this many words or fewer
 
   // ── the looks: colour sets made by hand ─────────────────────────────────────────────────────────
   // Each is one colour world: a deep background and a second tone of the same hue for gradients,
@@ -1764,6 +1763,8 @@
         pages.forEach((t, k) => make({ kind: 'story', label: ref && pages.length > 1 ? `${ref} · ${k + 1} of ${pages.length}` : ref, lines: [t], refs: [] }, { notes: p.text }));
       }
     }
+    const pages = {};
+    for (const b of blocks) b.gen.page = pages[b.gen.part] = (pages[b.gen.part] || 0) + 1;
     const notes = parts.filter(p => p.kind === 'note' && !on(p)).map(p => p.text);
     if (notes.length && blocks.length) blocks[blocks.length - 1].presenterNote = notes.join('\n');
     return blocks;
@@ -1779,18 +1780,33 @@
     const own = colors && Object.keys(colors).length ? { ...colors } : undefined;
     const ph = photo && photo.src ? { src: photo.src, w: photo.w, h: photo.h, cutout: !!photo.cutout } : undefined;
     const blocks = build(outline, { kit: k, style: st, layout: lay, colors: own, footer, include: new Set(include), photo: ph });
-    return { sermon: { outline, include, kit: k, style: st, layout: lay, colors: own, ...(ph ? { photo: ph } : {}), footer: blocks[0] ? blocks[0].gen.footer : (footer || '') }, blocks };
+    return { sermon: { outline, include, made: named(blocks).map(x => x.name), kit: k, style: st, layout: lay, colors: own, ...(ph ? { photo: ph } : {}), footer: blocks[0] ? blocks[0].gen.footer : (footer || '') }, blocks };
   }
-  // The deck made again from its choices. A slide changed by hand is kept as it is, unless
-  // `restyleEdited`: then it takes the new look and layout too, keeping its own words.
+  // Each slide with its name in the deck: the part it is of, and which of that part's slides. '' for one of the operator's own: added
+  // by hand, or a copy or half of another.
+  function named(blocks) {
+    const seen = new Set(), count = {};
+    return blocks.map((b) => {
+      if (!b.gen || b.gen.part == null) return { b, name: '' };
+      const page = b.gen.page ?? (count[b.gen.part] = (count[b.gen.part] || 0) + 1), name = `${b.gen.part}/${page}`;
+      if (seen.has(name)) return { b, name: '' };
+      seen.add(name);
+      return { b, name };
+    });
+  }
+  // The deck made again from its choices. A slide changed by hand is kept as it is, unless `restyleEdited`: then it takes the new
+  // look and layout too, keeping its own words. The operator's own slides stay after the slide they followed, and one they took
+  // out stays out (`sermon.made`: the slides made last time).
   function regenerate(item, { restyleEdited = false } = {}) {
     const d = item.sermon;
-    const fresh = build(d.outline, { kit: d.kit, style: d.style, layout: d.layout, colors: d.colors, footer: d.footer, include: new Set(d.include), kinds: d.kinds, photo: d.photo });
-    const kept = new Map((item.blocks || []).filter(b => b.gen && b.gen.edited).map(b => [b.gen.part, b]));
+    const fresh = named(build(d.outline, { kit: d.kit, style: d.style, layout: d.layout, colors: d.colors, footer: d.footer, include: new Set(d.include), kinds: d.kinds, photo: d.photo }));
+    const old = named(item.blocks || []), here = new Map(old.filter(o => o.name).map(o => [o.name, o.b]));
+    const gone = new Set((d.made || []).filter(name => !here.has(name)));
+    d.made = fresh.map(f => f.name);
     const kit = withColors(kitById(d.kit), d.colors);
-    return fresh.map(b => {
-      const k = kept.get(b.gen.part);
-      if (k && !restyleEdited) return k;
+    const out = fresh.filter(f => !gone.has(f.name)).map(({ b, name }) => {
+      const k = here.get(name)?.gen.edited ? here.get(name) : null;
+      if (k && !restyleEdited) return { b: k, name };
       if (k) {
         const gen = { ...b.gen, label: k.gen.label, lines: k.gen.lines, refs: k.gen.refs, tooLong: false };
         b = makeBlock(gen, kit, d.style, d.footer, { notes: k.notes ?? b.notes, presenterNote: k.presenterNote ?? b.presenterNote, photo: d.photo });
@@ -1802,8 +1818,15 @@
         const l = b.layers.find(x => x.id === id);
         if (l) for (const [k, v] of Object.entries(props)) { if (v === null) delete l[k]; else l[k] = JSON.parse(JSON.stringify(v)); }
       }
-      return b;
+      return { b, name };
     });
+    let after = -1;
+    for (const o of old) {
+      const at = o.name ? out.findIndex(x => x.name === o.name) : -1;
+      if (at >= 0) after = at;
+      else if (!o.name) out.splice(++after, 0, o);
+    }
+    return out.map(x => x.b);
   }
 
   // What a change to a part carries to the same part on other slides. A part is shared when the same

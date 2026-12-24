@@ -46,10 +46,6 @@ impl MeaningService {
         MeaningService { embedder, index, reranker, kjv, modern, cache: Mutex::new(HashMap::new()) }
     }
 
-    pub fn has_reranker(&self) -> bool {
-        self.reranker.is_some()
-    }
-
     fn queries(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, SemanticError> {
         let mut cache = self.cache.lock().unwrap();
         let mut missing: Vec<&str> = texts.iter().copied().filter(|t| !cache.contains_key(*t)).collect();

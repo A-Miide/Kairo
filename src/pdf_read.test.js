@@ -25,6 +25,11 @@ test('page numbers and repeated headings are left out, a repeated heading kept o
   assert.deepEqual(texts(one(1), one(2)), ['Winter Conference', 'Words of page 1.', 'Words of page 2.']);
 });
 
+test('headings at the top of a page that differ only in their number are kept', () => {
+  assert.deepEqual(texts(page([['Point 1', { y: 760 }], ['Abide.', { y: 500 }]]), page([['Point 2', { y: 760 }], ['Grow.', { y: 500 }]])), ['Point 1', 'Abide.', 'Point 2', 'Grow.']);
+  assert.deepEqual(texts(...[1, 2].map(n => page([[`Grace – page ${n}`, { y: 760 }], [`Words ${n}.`, { y: 500 }]]))), ['Grace – page 1', 'Words 1.', 'Words 2.']);
+});
+
 test('symbol-font bullets and joined letters read as they look', () => {
   const lines = R.linesOf(page([['\uF0B7', { x: 72, y: 700 }], ['Bring the ﬁrst fruits', { x: 90, y: 700 }], ['o', { x: 72, y: 680 }], ['Believe', { x: 90, y: 680 }]]));
   assert.deepEqual(lines.map(l => l.text), ['• Bring the first fruits', '• Believe']);
