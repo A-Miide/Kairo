@@ -1643,6 +1643,7 @@
             }
         }
         if (lastLiveMedia && !prev.media && next.media) drawStep('restore-media', () => handleMessage(lastLiveMedia));
+        if (lastTimerSlide && !prev.timer && next.timer) drawStep('restore-timer', () => handleMessage({ ...lastTimerSlide, resend: true }));
         // Where picture slides go with Media, the slide up now is drawn again with or without its picture.
         const slideUp = slideCtx.s.lastLiveSlide;
         if (slideUp && !!prev.media !== !!next.media && next.slide && (outputKeying !== 'none' || ownBackdrop())) drawStep('restore-slide', () => handleMessage(slideUp.msg));
@@ -1981,7 +1982,7 @@
         const was = s.el, v = was.cloneNode(false);
         v.muted = true; v.style.opacity = '0';
         const still = () => clipSlots[row] === s && s.el === was;
-        v.addEventListener('error', () => v.remove());
+        v.addEventListener('error', () => { if (s.el !== v || !s.failed(v)) v.remove(); });
         v.addEventListener('loadedmetadata', () => { v.playbackRate = was.playbackRate; v.currentTime = Math.min(was.currentTime, v.duration || 0); }, { once: true });
         v.addEventListener('seeked', () => {
             v.play().catch(() => {});
@@ -2053,10 +2054,19 @@
                 if (c.kind === 'file') { el.muted = true; el.playsInline = true; el.autoplay = true; }
                 // A clip that will not load is dropped, not left as a black box over the words, and tried again: a screen
                 // unplugged and back can end the video that was playing on it (church PC, 20 Dec 2026).
-                el.addEventListener('error', () => { if (clipSlots[row] && clipSlots[row].el === el) { dropClip(row); if (row === 'background') setShared(false); outLog('clip-failed', { row, src: String(c.src).split('/').pop() }); tryAgain(row, key, () => { if (!clipSlots[row]) applyClips({ [row]: lastClips[row] }); }); } });
+                const failed = (which) => {
+                    if (!clipSlots[row] || clipSlots[row].el !== which) return false;
+                    dropClip(row);
+                    if (row === 'background') setShared(false);
+                    outLog('clip-failed', { row, src: String(c.src).split('/').pop() });
+                    window.KairoVideoCopies.failed(c.src, MONITOR ? 'preview' : clipSide());
+                    tryAgain(row, key, () => { if (!clipSlots[row]) applyClips({ [row]: lastClips[row] }); });
+                    return true;
+                };
+                el.addEventListener('error', () => failed(el));
                 el.addEventListener('playing', () => { delete tries[row]; }, { once: true });
                 host.appendChild(el);
-                clipSlots[row] = { key, el };
+                clipSlots[row] = { key, el, failed };
                 if (c.kind !== 'file') el.src = authedMediaUrl(c.src);
                 else if (MONITOR) window.KairoVideoCopies.preview(el, c.src);
                 else {
@@ -2176,6 +2186,7 @@
             }
             const kept = picturesShown(slideLayer);
             slideLayer.innerHTML = '';
+            L.s.drawDue = false;
             L.s.transparent = false; syncTransparent();
             // The Bible layer with no words is empty, whatever the look: it must not paint a theme over the slide beneath.
             if (L.isBible && !verseText && !verseRef) { fitVerse(); return; }
@@ -2234,6 +2245,7 @@
             const outMs = currentSlideIsBible ? Math.min(speedMs, QUICK_OUT_MS) : speedMs;
             slideLayer.style.transition = `opacity ${outMs}ms ease, transform ${outMs}ms ease`;
             slideLayer.style.opacity    = '0';
+            L.s.drawDue = true;   // the layer is empty to the room until this is drawn: words put in place meanwhile would stay unseen
             slideLayer.style.transform  = animType === 'slide-up' ? `translateY(${outY})` : 'none';
 
             setTimeout(bound(() => {
@@ -2834,7 +2846,7 @@
         const myGen = ++renderGen;
 
         // Nothing on the slide layer to swap words into (the first slide) — do a full render with fade.
-        if (wasEmpty || inBand || !slideLayer.querySelector('[data-binding]')) {
+        if (wasEmpty || inBand || L.s.drawDue || !slideLayer.querySelector('[data-binding]')) {
             renderStage(text, ref, true, translatedText, currentStyleByLayerId, timerText);
         } else if (lookHasPpText()) {
             // An imported ProPresenter text box (pp_render.js) is its own
@@ -3254,6 +3266,7 @@
                 timerBadgeEl?.classList.add('hidden');
                 clockBadgeEl?.classList.add('hidden');
                 if (timerLayer) timerLayer.innerHTML = ''; // clear the full-screen countdown too
+                lastTimerSlide = lastTimerLayerArgs = null;
                 // A scene's backdrop lives on the shared media layer (see
                 // renderTimerScene) — this is the actual "Clear Timer" button's
                 // path (clearOutputLayer('timer') → clear-layer, not
@@ -3283,7 +3296,7 @@
         // independent timer layer (or clear it). The slide layer is left
         // exactly as it was.
         if (msg.type === 'timer-slide') {
-            if (!outputLayers.timer) return;
+            if (!outputLayers.timer) { lastTimerSlide = msg.clear ? null : msg; return; }   // shown when Timer is switched back on
             if (!msg.clear && layoutBlocksTimer()) return;   // this layout has no place for a countdown
             if (!msg.clear && sentAgain(msg, lastTimerSlide) && timerLayer.childElementCount) return;
             lastTimerSlide = msg.clear ? null : msg;
@@ -3291,6 +3304,7 @@
             // activeLook, so the slide layer's own theme is unaffected.
             if (msg.clear) {
                 timerLayer.innerHTML = '';
+                lastTimerLayerArgs = null;
                 timerScenes = null;
                 activeSceneIndex = -1;
                 activeSceneSlot = -1;

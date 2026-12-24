@@ -181,7 +181,10 @@ async fn prepare_video(State(app): State<Shared>, b: Option<Json<Value>>) -> Res
         let name = crate::percent_decode(name);
         if b.missing(&name) {
             b.request(&name, true);
-            return Json(json!({ "state": "downloading" })).into_response();
+            // The one from before a redraw plays meanwhile.
+            if b.file(&name).is_none() {
+                return Json(json!({ "state": "downloading" })).into_response();
+            }
         }
     }
     let found = if copy.is_some() { played_path(&app, &url) } else { media_path(&app, &url) };

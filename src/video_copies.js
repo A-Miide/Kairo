@@ -49,6 +49,16 @@
     if (!asked.has(k)) asked.set(k, look(src, size).then(({ url, keep }) => { if (keep) ready.set(k, url); else asked.delete(k); return url; }));
     return asked.get(k);
   };
+  // The copy would not play (damaged, or cleared away to save space): the server is asked for one again, and after a second
+  // failure the video itself plays.
+  const failures = new Map();
+  api.failed = (src, size) => {
+    const k = key(src, size), copy = ready.get(k);
+    if (!copy || copy === src) return;
+    failures.set(k, (failures.get(k) || 0) + 1);
+    if (failures.get(k) > 1) ready.set(k, src); else ready.delete(k);
+    asked.delete(k);
+  };
   async function look(src, size) {
     for (let pause = 700, slow = false; ; pause = Math.min(slow ? 10000 : 5000, pause * 1.4)) {
       let r;

@@ -185,7 +185,10 @@ async fn download(client: &reqwest::Client, url: &str, dest: &Path, total: u64, 
     } else if status == 416 && start > 0 {
         return Ok(());
     } else {
-        let _ = tokio::fs::remove_file(dest).await;
+        // A busy or failing server says nothing about the part already here: the next try goes on from it.
+        if status != 429 && status < 500 {
+            let _ = tokio::fs::remove_file(dest).await;
+        }
         return Err(format!("HTTP {status}"));
     };
     let total = if total > 0 { total } else { received + resp.content_length().unwrap_or(0) };
@@ -538,5 +541,26 @@ mod tests {
         let e = download(&client, &url, &f, 0, &|_, _| {}).await.unwrap_err();
         assert!(e.contains("stalled"), "{e}");
         held.abort();
+    }
+
+    #[tokio::test]
+    async fn a_busy_server_leaves_the_part_already_here_and_a_refusal_does_not() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let f = std::env::temp_dir().join(format!("kairo-busy-{}", crate::util::random_hex(4)));
+        for (status, kept) in [("503 Service Unavailable", true), ("429 Too Many Requests", true), ("404 Not Found", false)] {
+            std::fs::write(&f, "part").unwrap();
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/x", l.local_addr().unwrap());
+            let served = tokio::spawn(async move {
+                let (mut s, _) = l.accept().await.unwrap();
+                let _ = s.read(&mut [0u8; 2048]).await;
+                s.write_all(format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await.unwrap();
+            });
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            assert!(download(&client, &url, &f, 0, &|_, _| {}).await.is_err());
+            served.await.unwrap();
+            assert_eq!(f.exists(), kept, "{status}");
+        }
+        let _ = std::fs::remove_file(&f);
     }
 }

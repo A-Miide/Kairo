@@ -289,6 +289,7 @@ pub fn prepare_at_launch(app: Shared, other: Option<std::path::PathBuf>) {
         let started = std::thread::Builder::new().name("coreml-prepare".into()).spawn(move || {
             let _held = PREPARING.lock();
             WARMING_UP.store(false, Ordering::SeqCst);
+            crate::coreml_encoder::clear_unfinished();
             let started = Instant::now();
             let result = prepare_engine_now(exe, &dir, LAB_COREML_WAIT);
             let engine = if crate::lab::is_lab() { "lab-coreml" } else { "ultra-coreml" };
@@ -377,7 +378,6 @@ fn set_engine_state(app: &Shared, state: &'static str, waiting: bool) {
 }
 
 
-/// Waits for a started engine's model to load: the engine, or why it didn't.
 /// Stop pressed while a start was still loading its model (routes.rs stop_listening): the load is given up within a moment
 /// instead of Stop waiting for it (a Lab test model takes about 40 s). Cleared by the next start.
 static START_CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -395,7 +395,9 @@ pub fn start_cancelled() -> bool {
     START_CANCELLED.load(Ordering::SeqCst)
 }
 
-pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool, wait: Duration) -> Result<Worker, String> {
+/// Waits for a started engine's model to load: the engine, or why it didn't. `stopping` is the caller's own way out; Stop
+/// listening is the listening engine's (its caller passes [`start_cancelled`]), not the guide track's.
+pub(crate) fn wait_ready((mut child, from): Worker, stopping: impl Fn() -> bool, wait: Duration) -> Result<Worker, String> {
     let deadline = Instant::now() + wait;
     loop {
         match from.recv_timeout(Duration::from_millis(100)) {
@@ -406,7 +408,7 @@ pub(crate) fn wait_ready((mut child, from): Worker, stopping: &AtomicBool, wait:
                 let _ = child.wait();
                 return Err("the offline model could not be loaded".to_string());
             }
-            _ if stopping.load(Ordering::SeqCst) || start_cancelled() || Instant::now() > deadline => {
+            _ if stopping() || Instant::now() > deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("the engine didn't start in time".to_string());
@@ -430,6 +432,7 @@ pub fn prepare_coreml(app: &Shared, dir: &std::path::Path) -> Result<(), String>
     // Before anything loads it (Start waits for this lock): an install, or the first launch after an
     // update, keeps part of the encoder int8 (coreml_encoder) once the engine has checked, on this
     // Mac, that it computes what the published one does; Core ML then compiles it once.
+    crate::coreml_encoder::clear_unfinished();
     if let Some(exe) = coreml_worker(app) {
         crate::coreml_encoder::rewrite_installed(dir, |a, b| crate::coreml_encoder::compare_with_engine(&exe, a, b));
     }
@@ -1577,7 +1580,7 @@ fn supervise(
     loop {
         // Start (or restart) the engine and wait for its model to load. The
         // audio queue isn't read meanwhile: it holds what's said.
-        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, &stopping, if crate::lab::coreml(&dir) { LAB_COREML_WAIT } else { START_WAIT }));
+        let ready = spawn_worker(&dir, &language, coreml.as_deref()).and_then(|w| wait_ready(w, || stopping.load(Ordering::SeqCst) || start_cancelled(), if crate::lab::coreml(&dir) { LAB_COREML_WAIT } else { START_WAIT }));
         let (mut child, from) = match ready {
             Ok(w) => w,
             Err(e) => {

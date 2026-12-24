@@ -96,10 +96,20 @@ impl Backgrounds {
         format!("{}/{name}", self.base.as_deref().unwrap_or(RELEASE).trim_end_matches('/'))
     }
 
-    /// The video on this computer: the downloaded one, else the one in the app's own folder.
+    /// The video on this computer. One downloaded before it was redrawn still plays until the new one is here.
     pub fn file(&self, name: &str) -> Option<PathBuf> {
-        let name = &self.entry(name)?.name;
-        [&self.dir, &self.bundled].into_iter().map(|d| d.join(name)).find(|p| p.is_file())
+        self.latest(name).or_else(|| Some(self.dir.join(&self.entry(name)?.name)).filter(|p| p.is_file()))
+    }
+
+    /// The video as it is drawn now: the downloaded one, else the one in the app's own folder. A download of another size is
+    /// from before a redraw.
+    fn latest(&self, name: &str) -> Option<PathBuf> {
+        let entry = self.entry(name)?;
+        let downloaded = self.dir.join(&entry.name);
+        if std::fs::metadata(&downloaded).is_ok_and(|m| m.is_file() && m.len() == entry.bytes) {
+            return Some(downloaded);
+        }
+        Some(self.bundled.join(&entry.name)).filter(|p| p.is_file())
     }
 
     /// The bundled still picture of a video.
@@ -110,7 +120,7 @@ impl Backgrounds {
     }
 
     pub fn missing(&self, name: &str) -> bool {
-        self.entry(name).is_some() && self.file(name).is_none()
+        self.entry(name).is_some() && self.latest(name).is_none()
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -209,7 +219,7 @@ impl Backgrounds {
     }
 
     async fn fetch(&self, e: &Entry) -> Result<(), String> {
-        if self.file(&e.name).is_some() {
+        if self.latest(&e.name).is_some() {
             return Ok(());
         }
         let url = self.address(&e.name);
@@ -267,13 +277,11 @@ impl Backgrounds {
         let entries = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
         let mut files = entries(app_data);
         files.extend(files.clone().iter().filter(|p| p.is_dir()).flat_map(|d| entries(d)));
-        files.retain(|p| p.extension().is_some_and(|x| x == "json") && std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() < (64 << 20)));
-        let mut seen = std::collections::HashSet::new();
+        files.retain(|p| p.extension().is_some_and(|x| x == "json") && std::fs::metadata(p).is_ok_and(|m| m.is_file()));
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         let addresses: Vec<(&str, String)> = self.names().chain(RETIRED.iter().map(|(old, _)| *old)).map(|n| (current(n), format!("{BUILT_IN_ADDRESS}{n}"))).collect();
         for p in files {
-            let Ok(bytes) = std::fs::read(&p) else { continue };
-            let text = String::from_utf8_lossy(&bytes);
-            seen.extend(addresses.iter().filter(|(_, address)| text.contains(address.as_str())).map(|(n, _)| *n));
+            let _ = in_pieces(&p, |text| seen.extend(addresses.iter().filter(|(_, address)| text.contains(address.as_str())).map(|(n, _)| *n)));
         }
         self.names().filter(|n| seen.contains(n)).map(String::from).collect()
     }
@@ -307,6 +315,21 @@ impl Backgrounds {
             tokio::time::sleep(*pause).await;
         }
     }
+}
+
+/// A file's text a few MB at a time (playlists with their pictures inside reach hundreds of MB). Each piece starts with the
+/// end of the one before, so an address across two pieces is whole in one of them.
+fn in_pieces(path: &Path, mut each: impl FnMut(&str)) -> std::io::Result<()> {
+    use std::io::Read;
+    const PIECE: u64 = if cfg!(test) { 64 } else { 4 << 20 };
+    const OVERLAP: usize = if cfg!(test) { 48 } else { 1024 };
+    let mut file = std::fs::File::open(path)?;
+    let mut piece = Vec::new();
+    while file.by_ref().take(PIECE).read_to_end(&mut piece)? > 0 {
+        each(&String::from_utf8_lossy(&piece));
+        piece.drain(..piece.len().saturating_sub(OVERLAP));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -389,9 +412,34 @@ mod tests {
         std::fs::write(d.join("app/backgrounds/Rays.mp4"), b"in the app").unwrap();
         assert_eq!(b.file("Rays.mp4"), Some(d.join("app/backgrounds/Rays.mp4")));
         std::fs::create_dir_all(d.join("data/backgrounds")).unwrap();
-        std::fs::write(d.join("data/backgrounds/Rays.mp4"), b"downloaded").unwrap();
+        std::fs::write(d.join("data/backgrounds/Rays.mp4"), b"VIDEO").unwrap();
         assert_eq!(b.file("Rays.mp4"), Some(d.join("data/backgrounds/Rays.mp4")));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_download_from_before_a_redraw_is_fetched_again() {
+        let d = temp_dir("bg-redrawn");
+        let b = make(&d, vec![entry("Silk.mp4", b"the new silk")], None);
+        let dir = d.join("data").join("backgrounds");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Silk.mp4"), b"old silk").unwrap();
+        assert!(b.missing("Silk.mp4"));
+        assert!(b.file("Silk.mp4").is_some(), "with no internet the old one still plays");
+        std::fs::write(dir.join("Silk.mp4"), b"the new silk").unwrap();
+        assert!(!b.missing("Silk.mp4"));
+    }
+
+    #[test]
+    fn an_address_across_two_pieces_of_a_big_file_is_found() {
+        let d = temp_dir("bg-pieces");
+        for before in 0..200 {
+            let p = d.join("playlists.json");
+            std::fs::write(&p, format!("{}{BUILT_IN_ADDRESS}Silk.mp4{}", "é".repeat(before), "x".repeat(90))).unwrap();
+            let mut found = false;
+            in_pieces(&p, |t| found |= t.contains(&format!("{BUILT_IN_ADDRESS}Silk.mp4"))).unwrap();
+            assert!(found, "{before} characters before it");
+        }
     }
 
     #[test]
