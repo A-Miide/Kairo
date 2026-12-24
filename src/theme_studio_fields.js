@@ -226,6 +226,12 @@ function layerKind(layer) {
 function prop(label, content, { cols } = {}) {
   return fieldRow([labeledField(label, content)], { cols });
 }
+// The same line for a control that has a box of its own (a number, a colour, a tick).
+function propField(label, field) {
+  const line = labeledField(label, []);
+  line.lastChild.replaceWith(field);
+  return fieldRow([line]);
+}
 function labeledField(label, content, { bare = false } = {}) {
   const line = document.createElement('div');
   line.className = 'ts-line' + (bare ? ' ts-line-bare' : '');

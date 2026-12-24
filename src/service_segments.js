@@ -283,7 +283,7 @@ function timerSendBody(seg, opts = {}) {
     pace: scenes ? (seg.scenePace || null) : null,
     style: seg.slideStyles?.[0] || {},
     label: seg.name || 'Timer',
-    timerText: opts.timerText || '0:00',
+    timerText: opts.timerText || timerStartText(seg),   // what it shows until its first tick
     resend: !!opts.resend,
   };
 }

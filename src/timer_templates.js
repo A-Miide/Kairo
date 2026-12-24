@@ -10,9 +10,19 @@
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const ownPicture = (l) => l.type === 'image' && l.src && !/^backgrounds\//.test(l.src) && !String(l.id || '').startsWith('ss-');
 
+  // Slides still as a template made them: the same slides, in order, with its own words. Nothing of the church's is in them,
+  // so another template can take their place whole.
+  const words = (s) => (s.layers || []).filter(l => l.type === 'text' && l.binding === 'custom').map(l => l.customText || '');
+  const said = (scenes) => JSON.stringify((scenes || []).map(s => [s.name || '', ...words(s)]));
+  const untouched = (scenes, templates) => !(scenes || []).some(s => (s.layers || []).some(ownPicture))
+    && (templates || []).some(t => said(t.scenes) === said(scenes));
+
   function restyleScenes(scenes, sources) {
+    const end = sources[sources.length - 1];
     return scenes.map((sc, i) => {
-      const src = sources[Math.min(i, sources.length - 1)] || { layers: [] };
+      // A slide that holds the final minute takes the template's slide made for it.
+      const last = sc.finale && end && end.finale && i === scenes.length - 1;
+      const src = (last ? end : sources[Math.min(i, sources.length - 1)]) || { layers: [] };
       const oldText = (sc.layers || []).filter(l => l.type === 'text');
       const used = new Set();
       const layers = copy(src.layers || []).map(l => {
@@ -30,7 +40,7 @@
     });
   }
 
-  const api = { restyleScenes };
+  const api = { restyleScenes, untouched };
   root.KairoTimerTemplates = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

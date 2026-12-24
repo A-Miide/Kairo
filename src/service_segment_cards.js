@@ -311,7 +311,7 @@ function buildSegmentCard(seg) {
   if (designed) {
     preview.classList.add('is-designed');
     // A slide with its own countdown (not a turned or cropped ghost one) shows it, so the card matches the slide.
-    const own = (theme?.layers || []).some(l => l.binding === 'timer' && l.visible !== false && !l.decor && !l.rotation);
+    const own = (theme?.layers || []).some(l => /^timer(-[ms])?$/.test(l.binding || '') && l.visible !== false && !l.decor && !l.rotation);
     if (own) preview.classList.add('has-own-timer');
     if (theme) paintCardWhenSized(bg, () => paintLookLayers(bg, theme, seg.slideStyles?.[0] || {}, { timerText: own ? timerStartText(seg) : '' }));
   }

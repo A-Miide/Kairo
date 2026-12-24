@@ -438,6 +438,7 @@
     <script src="color_utils.js"></script>
     <script src="test_patterns.js"></script>
     <script src="mood_colors.js"></script>
+    <script src="slide_colors.js"></script>
     <script src="screens_logic.js"></script>
     <script src="screen_areas.js"></script>
     <script src="layer_geometry.js"></script>
@@ -897,7 +898,7 @@
         if (videoOn && outputMode === 'theme' && !hasVideoZone(look) && !frameMode) skipBackground = true;
         // A layout that styles the words itself (a lower third) draws them its own way, band and all, also on a screen with
         // a background or a text area of its own.
-        const dictated = opts.frame === 'band', ownBack = !!opts.slide && !dictated && showsSlideBack(), picture = pictureUp() && !dictated && !ownBack;
+        const dictated = opts.frame === 'band', ownBack = (!!opts.slide && !dictated && showsSlideBack()) || !!look.keepsBack, picture = pictureUp() && !dictated && !ownBack;
         if (picture) skipBackground = true;
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
@@ -1145,10 +1146,9 @@
                 else if (layer.binding === 'reference') content = withVersion(verseRef, layer);
                 else if (layer.binding === 'timer') content = timerText || '';
                 // Individual hour/minute/second parts (see timeParts,
-                // handleActionBadge) — no live remainingMs at initial-paint
-                // time, only once the first per-second tick lands right
-                // after, so this is just a zeroed placeholder either way.
-                else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = '00';
+                // handleActionBadge): the time as it is now, so a slide
+                // coming up never shows zeros until the next tick.
+                else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = timerPartText(layer.binding, timerText, look.layers);
                 else if (hasTimerTemplate) content = layer.customText.replace('{timer}', timerText || '0:00');
                 else if (isMonitorBinding(layer.binding)) content = monitorBindingText(layer.binding, layer);
                 else content = layer.customText || '';
@@ -1182,6 +1182,7 @@
                     z-index: 10;
                 `;
                 Object.assign(div.style, t.color);
+                evenDigits(div, fs);
 
                 // Line breaks typed into a custom text layer are meant — the
                 // operator's preview (.svc-canvas-text) always kept them.
@@ -1954,7 +1955,7 @@
     function setShared(on) {
         const had = pictureUp();
         sharedPicture = on;
-        if (pictureUp() !== had) repaintWords();
+        if (pictureUp() !== had) { repaintWords(); repaintSceneForMood(); }
     }
     // A video at about the size it is shown (video_copies.js): the lighter copy when there is one. The answer takes a moment;
     // if the copy still has to be made, the video itself plays and `later` is told when it is ready.
@@ -2103,6 +2104,7 @@
         colourWords();
     }
     function colourWords() {
+        repaintSceneForMood();
         if (cameraCovers()) { if (wordsOver) { wordsOver = null; repaintWords(); } return; }   // the words are over the camera, not the background
         const c = canvasPart && canvasPart.media ? canvasPart.media : lastClips.background;
         const over = Object.values(clipSlots).some(s => s.tint) ? 'white' : clipSlots.background ? window.KairoMoodColors.overOf(c, null, colourWords) : null;
@@ -2332,7 +2334,7 @@
         if (!look) return;
         const { frag, isTransparent } = buildLayerDOM(look, '', '', '', styleByLayerId || {}, timerText || '', false, { builds: !!opts.builds });
         if (isTransparent) timerLayer.classList.add('transparent');
-        mountCanvas(timerLayer, look, frag);
+        mountCanvas(timerLayer, look, frag).querySelectorAll('[data-binding="timer"]').forEach(fitTime);
         if (leaving) timerLayer.appendChild(leaving);
     }
     function liftForCrossfade(layerEl, kind) {
@@ -2366,6 +2368,18 @@
     let timerScenePace = null;
     let activeSceneSlot = -1;    // which showing: a scene coming round again is a new one
 
+    // The colours of the mood whose background is up here, or null.
+    let sceneTint = null;
+    function moodTint() {
+        if (!pictureUp()) return null;
+        const up = canvasPart && canvasPart.media ? canvasPart.media : lastClips.background;
+        return window.KairoMoodColors.cleanTint(up && up.tint);
+    }
+    // The mood changed: slides in three colours ease over to its colours, or back to their own.
+    function repaintSceneForMood() {
+        if (!timerLayer.childElementCount || !timerScenes || activeSceneIndex < 0 || !window.KairoSlideColors.tintOfScenes(timerScenes)) return;
+        if (String(sceneTint) !== String(moodTint())) renderTimerScene(activeSceneIndex, { builds: false, transition: 'fade' });
+    }
     function renderTimerScene(index, opts = {}) {
         const scene = timerScenes && timerScenes[index];
         if (!scene) return;
@@ -2376,10 +2390,14 @@
         // The timer layer sits above the media layer, so while the operator's own media is up the scene's backdrop is left
         // off and the media shows through, under the countdown's words.
         const operatorMediaUp = !!(lastLiveMedia && outputLayers.media);
-        const layers = (scene.layers || [])
+        // Slides drawn in three colours take a mood's while its background is up in them, and keep their own pictures: the
+        // time is set in them.
+        const SC = window.KairoSlideColors, keepsBack = !!SC.tintOfScenes([scene]);
+        sceneTint = moodTint();
+        const layers = SC.recolour(scene.layers || [], sceneTint)
             .filter(l => !(operatorMediaUp && l.id === 'bg' && l.type === 'image' && l.src))
             .map(l => (l.id === 'bg' && l.type === 'image' && l.src && !l.fit) ? { ...l, fit: 'cover' } : l);
-        renderTimerLayer({ layers, canvasSize: scene.canvasSize }, {}, countdownText, { builds: opts.builds !== false, transition: opts.transition });
+        renderTimerLayer({ layers, canvasSize: scene.canvasSize, keepsBack }, {}, countdownText, { builds: opts.builds !== false, transition: opts.transition });
     }
 
     // The operator's media came up or went away: a running scene draws or drops its own backdrop to match.
@@ -3751,7 +3769,7 @@
         const h = Math.floor(totalSec / 3600);
         const m = Math.floor((totalSec % 3600) / 60);
         const s = totalSec % 60;
-        return { h: String(h).padStart(2, '0'), m: String(m).padStart(2, '0'), s: String(s).padStart(2, '0') };
+        return { all: String(Math.floor(totalSec / 60)).padStart(2, '0'), h: String(h).padStart(2, '0'), m: String(m).padStart(2, '0'), s: String(s).padStart(2, '0') };
     }
     // Shared by every timer-bound element (the combined 'timer' string AND
     // each individual 'timer-h'/'timer-m'/'timer-s' part) — one place for
@@ -3811,6 +3829,7 @@
             // instead of ever changing as the countdown ran down.
             stage.querySelectorAll('[data-binding="timer"]').forEach(el => {
                 el.textContent = formatted;
+                fitTime(el);
                 applyTimerStateStyle(el, overtime, warning, cleared);
             });
             // Individual hour/minute/second parts — same state styling,
@@ -3822,7 +3841,9 @@
             if (!cleared) {
                 const parts = timeParts(Math.abs(remainingMs));
                 stage.querySelectorAll('[data-binding="timer-h"]').forEach(el => { el.textContent = parts.h; applyTimerStateStyle(el, overtime, warning, cleared); });
-                stage.querySelectorAll('[data-binding="timer-m"]').forEach(el => { el.textContent = parts.m; applyTimerStateStyle(el, overtime, warning, cleared); });
+                // Minutes with no hours beside them count on past 59, or an hour would go missing.
+                const minutes = stage.querySelector('[data-binding="timer-h"]') ? parts.m : parts.all;
+                stage.querySelectorAll('[data-binding="timer-m"]').forEach(el => { el.textContent = minutes; applyTimerStateStyle(el, overtime, warning, cleared); });
                 stage.querySelectorAll('[data-binding="timer-s"]').forEach(el => { el.textContent = parts.s; applyTimerStateStyle(el, overtime, warning, cleared); });
             } else {
                 stage.querySelectorAll('[data-binding="timer-h"],[data-binding="timer-m"],[data-binding="timer-s"]').forEach(el => {

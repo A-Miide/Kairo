@@ -8,6 +8,8 @@ let tsListedSlide = null;
 // The slide being edited, redrawn in the side list as it is edited (not once the edit is saved): painted from the
 // canvas's own look, which already holds every change. Coalesced to one repaint a frame.
 let tsThumbFrame = 0;
+// The time a timer's small slides show: what it would start from, else a sample.
+const timerSampleFor = (item) => (item.type === 'timer' ? configuredTimerText(item) || PREVIEW_TIMER_SAMPLE : '');
 function refreshItemSlideThumb() {
   if (tsThumbFrame) return;
   tsThumbFrame = requestAnimationFrame(() => {
@@ -18,7 +20,7 @@ function refreshItemSlideThumb() {
     const { item, slideIndex } = tsItemCtx;
     const s = window.KairoService.slidesFor(item)[slideIndex];
     if (!thumb || !s || s.image) return;
-    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
+    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '', timerText: timerSampleFor(item) }, { hideReference: true });
     const label = document.createElement('span');
     label.className = 'ts-item-slide-label';
     label.textContent = String(slideIndex + 1) + '.';
@@ -183,6 +185,7 @@ function renderItemSlidesList() {
       const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
       window.KairoService.paintLookLayers(thumb, look, style, {
         song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '',
+        timerText: timerSampleFor(item),
       }, { hideReference: true });
     }
     const label = document.createElement('span');

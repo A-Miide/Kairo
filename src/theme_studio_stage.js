@@ -34,9 +34,7 @@ function layerTextContent(layer) {
       if (layer.binding === 'verse') return s.text || '(empty slide)';
       if (layer.binding === 'reference') return s.reference || '';
       if (layer.binding === 'timer') return s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE;
-      if (layer.binding === 'timer-h') return '00';
-      if (layer.binding === 'timer-m') return '12';
-      if (layer.binding === 'timer-s') return '34';
+      if (/^timer-[hms]$/.test(layer.binding || '')) return timerPartText(layer.binding, s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE, activeLook?.layers);
       if (layer.binding === 'verse_translated') {
         return TS_TRANSLATE_SAMPLES[tsItemCtx.item.translateTo] || '[No translation language set for this item]';
       }
@@ -469,6 +467,7 @@ function renderStage() {
         ${layer.binding === 'custom' ? 'white-space: pre-line;' : ''}
         padding: ${layout === 'fullscreen' ? '8%' : '3% 5%'};
       `;
+      evenDigits(div, layer.font);
 
       // Shadow
       if (layer.shadow.enabled) {

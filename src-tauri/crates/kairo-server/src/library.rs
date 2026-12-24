@@ -324,12 +324,15 @@ pub struct Segments {
 /// Saved looks for a timer: the slides (scenes), their pace, and the design under them. Anything edited can be saved as
 /// another and applied to any timer.
 /// (id, name, key in the announcement pack) of the ones Kairo ships: a welcome with invitations (the built-in
-/// "Preservice"), Reach (a raised hand in blue light, with the big words behind it) and Highlands (a lake and a mountain
-/// path in blue, one serif and one sans).
-const BUILT_IN_TEMPLATES: [(&str, &str, &str); 3] = [
+/// "Preservice"), Reach (a raised hand in blue light, with the big words behind it), Highlands (a lake and a mountain
+/// path in blue, one serif and one sans), Shapes and Lines (the way into a service in eleven slides, the time set in
+/// the picture).
+const BUILT_IN_TEMPLATES: [(&str, &str, &str); 5] = [
     ("builtin-welcome-to-church", "Welcome and invite", "preservice"),
     ("builtin-reach", "Reach", "reach"),
     ("builtin-highlands", "Highlands", "highlands"),
+    ("builtin-shapes", "Shapes", "shapes"),
+    ("builtin-lines", "Lines", "lines"),
 ];
 
 /// The names of a timer's slides, in order: two designs with the same ones are the same design.
@@ -698,12 +701,14 @@ mod template_tests {
         std::fs::write(dir.join("segments").join("timer_styles.json"), old.to_string()).unwrap();
         let styles = TimerStyles::open(&dir).list();
         let names: Vec<&str> = styles.iter().map(|s| s["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Mine", "Welcome and invite", "Reach", "Highlands"]);
+        assert_eq!(names, ["Mine", "Welcome and invite", "Reach", "Highlands", "Shapes", "Lines"]);
         for s in styles.iter().filter(|s| s["builtIn"] == true) {
             let scenes = s["scenes"].as_array().unwrap();
             assert!(scenes.len() >= 3, "{} has {} slides", s["name"], scenes.len());
             for sc in scenes {
-                assert!(sc["layers"].as_array().unwrap().iter().any(|l| l["binding"] == "timer"), "{} / {} has no countdown", s["name"], sc["name"]);
+                // The time, whole or as its minutes and seconds.
+                let has = |b: &str| sc["layers"].as_array().unwrap().iter().any(|l| l["binding"] == b);
+                assert!(has("timer") || (has("timer-m") && has("timer-s")), "{} / {} has no countdown", s["name"], sc["name"]);
             }
         }
         std::fs::remove_dir_all(&dir).ok();

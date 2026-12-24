@@ -6058,6 +6058,8 @@ button.ts-props-section-label:focus-visible { outline: 2px solid var(--brand); o
 .ts-line:has(textarea) { align-items: start; }
 .ts-line:has(textarea) > .ts-line-label { padding-top: 9px; }
 .ts-labeled-field { cursor: default; }
+.ts-field-row.ts-name-save { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.ts-name-save > .ts-field-btn { padding: 0 14px; }
 .ts-labeled-field > .ts-select,
 .ts-labeled-field > input[type="text"],
 .ts-labeled-field > input[type="number"] {

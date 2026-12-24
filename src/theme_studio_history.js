@@ -195,6 +195,7 @@ const itemHistory = createHistory({
     activeLook = buildSyntheticLook(item, tsItemCtx.slideIndex);
     activeLayer = null; multiSelectedLayerIds.clear();
     renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();
+    if (item.type === 'timer') renderItemTimerControls();   // its slides' colours
     window.KairoService?.holdLiveSlideEdit?.(item.id, tsItemCtx.slideIndex);
     window.KairoService?.refreshThumbnails?.();
   },

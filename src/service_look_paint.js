@@ -194,7 +194,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     const isReference = layer.binding === 'reference';
     const isTimer = layer.binding === 'timer';
     // Individual hour/minute/second parts (see display.html's timeParts)
-    // — a static "00" placeholder here same as isTimer's own content
+    // — the piece of the preview's own time, same as isTimer's content
     // pick below; this preview mirror never ticks live either way.
     const isTimerPart = layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s';
     // Thumbnails (the accordion's slide-preview grid) skip the reference/
@@ -243,6 +243,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     d.style.letterSpacing = (t.font.letterSpacing * scale).toFixed(2) + 'px';
     d.style.textTransform = t.font.transform;
     d.style.textAlign = t.align;
+    evenDigits(d, t.font);
     Object.assign(d.style, t.color, { textShadow: t.shadowCss(scale) });
     if (t.states) {
       // Timer state colours (see display.html buildLayerDOM) — onTimerAction
@@ -267,7 +268,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
         : isTranslated ? (content.translatedText || '')
         : isReference ? (content.versionText && content.referenceText && layer.showVersion !== false ? `${content.referenceText} (${content.versionText})` : (content.referenceText || ''))
         : isTimer ? (content.timerText || '')
-        : isTimerPart ? '00'
+        : isTimerPart ? timerPartText(layer.binding, content.timerText, look.layers)
         : hasTimerTemplate ? layer.customText.replace('{timer}', content.timerText || '0:00')
         : (window.KAIRO_MONITOR_SAMPLES || {})[layer.binding] || (layer.customText || '');
       // "*word*" in the accent colour — not while the text is being typed
@@ -320,6 +321,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
   // following its verse is placed (again next frame, for a host only now
   // being attached or sized).
   const fitAndStack = () => {
+    host.querySelectorAll('[data-binding="timer"]').forEach(fitTime);
     host.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]').forEach(el => {
       if (el.isContentEditable || el.dataset.noShrink) return;
       if (el.dataset.songLines) {
