@@ -31,7 +31,6 @@
     // patched in place; a rebuild closes and reopens every thumbnail, which showed as a blink.
     let built = null;
     let tileEls = [];
-    let tileCtl = [];
     let curSt = { programId: null, mixed: false, hasOutputs: false, previewId: null };
     // No input tile runs a live picture (owner, 2026-10-17): the Preview and Program frames show what is
     // on air, so a tile is a still of its last picture, or a camera silhouette until it has one. A still is

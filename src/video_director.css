@@ -291,9 +291,6 @@ body.video-director .vd-section-sends .cs-theme-btn:hover { color: var(--text); 
 .vd-md-row { display: flex; align-items: center; gap: 6px; }
 .vd-md-row .vd-chips { flex: 0 1 auto; }
 .vd-md-row .vd-size { margin-left: auto; width: 90px; accent-color: var(--brand); }
-.vd-icon-btn { width: 24px; height: 22px; border: 1px solid var(--border-md); border-radius: 11px; background: transparent; color: var(--text-2); cursor: pointer; flex: 0 0 auto; }
-.vd-icon-btn[hidden] { display: none; }
-.vd-icon-btn:hover { color: var(--text); border-color: var(--selected-border); }
 .vd-media-body #media-bin .media-bin-header { padding: 0 0 4px; min-height: 0; display: none; }
 .vd-media-body { padding-top: 0; }
 .vd-kind-tiles .vd-slide, .vd-kind-tiles .media-card { width: var(--vd-tile, 120px); flex: 0 0 var(--vd-tile, 120px); }
@@ -849,7 +846,6 @@ body.video-director .vd-section-sends .rs-candidates { flex: 0 1 220px; min-heig
 .vd-layer:not(:disabled):hover { background: var(--btn-hover, rgba(255,255,255,0.08)); border-color: var(--btn-line-hover, rgba(255,255,255,0.16)); }
 .vd-layer:disabled { pointer-events: auto; }
 
-.vd-icon-btn { padding: 0 8px; min-width: 30px; display: inline-flex; align-items: center; justify-content: center; }
 
 .vd-layout-toggle.is-on { color: var(--accent); border-color: var(--accent); }
 

@@ -1243,7 +1243,6 @@ const MONITOR_COMPONENTS = [
 ];
 // Sample words for the Monitor-only bindings, in Theme Studio and thumbnails.
 const MONITOR_SAMPLES = Object.fromEntries(MONITOR_COMPONENTS.filter(c => c.sample).map(c => [c.binding, c.sample]));
-window.KAIRO_MONITOR_COMPONENTS = MONITOR_COMPONENTS;
 window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }

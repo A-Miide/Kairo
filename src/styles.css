@@ -1494,19 +1494,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 .svc-playlist-row { display: flex; align-items: center; gap: 2px; }
 .svc-playlist-row .svc-popover-item { flex: 1; }
 .svc-playlist-row.active .svc-popover-item { color: var(--selected-text); font-weight: 600; background: var(--selected-dim); }
-.svc-playlist-row-del {
-  flex: none;
-  width: 20px; height: 20px;
-  display: flex; align-items: center; justify-content: center;
-  background: transparent; border: none;
-  color: var(--text-3);
-  font-size: 13px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.svc-playlist-row-del:hover:not(:disabled) { color: var(--red); }
-.svc-playlist-row-del:disabled { opacity: 0.25; cursor: not-allowed; }
-.svc-playlist-row-edit:hover:not(:disabled) { color: var(--text); }
 /* The ⋯ on a playlist row: on hover and on the open playlist; it opens the same menu as right-click. */
 .svc-playlist-row-more {
   position: absolute; right: 4px; top: 50%; transform: translateY(-50%);

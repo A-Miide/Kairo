@@ -495,7 +495,6 @@
   // A Slides, Songs or Media sheet covers Preview and the Director keys are off there, so a staged
   // click would look like it did nothing. While a sheet is open its clicks, Space and arrows send
   // straight to the screen, as on the normal screen; Undo can still take it back afterwards.
-  const sheetOpen = () => document.body.classList.contains('vd-sheet');
   function stageContent(key, build, make) {
     if (!D.active) return false;
     const now = Date.now();
@@ -563,7 +562,7 @@
     return stageContent(`media:${item.url}`, build, (b) => ({ verse: { reference: item.name || 'Media' }, media: { item, fit, src: b.src, kind: b.kind || item.kind } }));
   }
   // The slide staged now, as "itemId:index" (what the next Next/Previous steps from).
-  // None while a sheet is open: its Next/Previous step from the live slide (they send, see sheetOpen).
+  // None while a sheet is open: its Next/Previous step from the live slide (they send).
   const stagedSlideKey = () => (D.staged && D.staged.slide ? `${D.staged.slide.item.id}:${D.staged.slide.index}` : null);
   // Orange outline on the tile of whatever is staged.
   function markStaged() {
