@@ -55,6 +55,8 @@
     ],
     "resources": {
       "../src": "src",
+      "../docs/THIRD_PARTY.md": "licenses/THIRD_PARTY.md",
+      "crates/kairo-video-control/LICENSE-APACHE": "licenses/LICENSE-APACHE",
       "../backgrounds": "backgrounds",
       "../databases/bibles/kjv.json": "databases/bibles/kjv.json",
       "../databases/bibles/model": "databases/bibles/model",

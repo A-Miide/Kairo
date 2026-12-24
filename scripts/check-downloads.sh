@@ -23,6 +23,17 @@ urls=$(
 )
 
 missing=0
+# The backgrounds keep their names when one is redrawn, so each published file must also be the one the list describes.
+if ! gh api repos/A-Miide/Kairo/releases/tags/backgrounds-v1 --jq '.assets[] | "\(.name) \(.size) \(.digest)"' | python3 -c '
+import json, sys
+have = {n: (int(s), d) for n, s, d in (l.split() for l in sys.stdin)}
+want = json.load(open("src-tauri/crates/kairo-server/data/background_catalog.json"))
+want = want if isinstance(want, list) else next(v for v in want.values() if isinstance(v, list))
+wrong = [e["name"] for e in want if have.get(e["name"]) != (e["bytes"], "sha256:" + e["sha256"])]
+print("DIFFERENT backgrounds: " + ", ".join(wrong) if wrong else f"ok       all {len(want)} backgrounds are the ones in the list")
+sys.exit(bool(wrong))'; then
+  missing=1
+fi
 while read -r url; do
   [ -n "$url" ] || continue
   code=$(curl -sIL -o /dev/null -w '%{http_code}' --retry 2 --max-time 30 "$url" || echo 000)

@@ -84,7 +84,7 @@ Detection evaluations (sermon replay, scenarios, the meaning benchmark) live in 
 
    How it gets in: the app's server still needs its token on every request. The script starts the app with `KAIRO_SERVER_PORT` and `KAIRO_SERVER_TOKEN` (43 random characters it makes for this run, never printed or saved; the app ignores a token under 32 characters) and reads back what the windows report they show (`GET /api/state-reports`, token required). Only something that can already start the app can set them. `--url http://127.0.0.1:<port>` runs the same checks against a dev server.
 2. Bump the version in `package.json`, `package-lock.json` (2 places), `src-tauri/Cargo.toml` (2 places), `src-tauri/Cargo.lock` (the `kairo*` crates) and `src-tauri/tauri.conf.json`.
-3. Tag from `main` and push the tag (`git tag v4.x.y && git push origin v4.x.y`). The **Build KAIRO** workflow tests, builds every platform and makes a **draft** release with the signed updater packages and `latest.json`.
+3. Write this release's few words in `releaseBody` (`.github/workflows/build.yml`): people see them when Kairo offers the update. Then tag from `main` and push the tag (`git tag v4.x.y && git push origin v4.x.y`). The **Build KAIRO** workflow tests, builds every platform and makes a **draft** release with the signed updater packages and `latest.json`.
 4. Check the draft, then publish it **as the latest release** (`gh release edit v4.x.y --draft=false --latest`). The in-app updater and the landing page both read the release GitHub marks *Latest*; if another release (a model or data upload) holds that mark, nobody gets the update.
 
 Model and data releases (`offline-model-*`, `bundle-data-*`, `bible-packs`) should be made as pre-releases so they never take the *Latest* mark.
