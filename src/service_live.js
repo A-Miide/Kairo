@@ -127,6 +127,19 @@ function retimeLive(item) {
   armAdvance(item, Number(liveSlideKey.slice(item.id.length + 1)));
 }
 
+// Which of the item's slides is live, or -1.
+const liveSlideOf = (item) => (liveSlideKey?.startsWith(item.id + ':') ? Number(liveSlideKey.slice(item.id.length + 1)) : -1);
+// The slide on screen now stands at another place in its item: it stays the live one. An edit held for it moves with it, or Save
+// would send the slide that now stands at the old place; its clock starts again.
+function moveLiveTo(item, now) {
+  const was = liveSlideOf(item);
+  if (was < 0 || now < 0 || now === was) return;
+  const timed = advance?.key === liveSlideKey;
+  liveSlideKey = `${item.id}:${now}`;
+  window.KairoLiveEdit?.rekey('slide', `${item.id}:${was}`, `${item.id}:${now}`, slideEditPush(item.id, now));
+  if (timed) armAdvance(item, now);
+}
+
 // direct: skip Video director mode's staging (an explicit send, or a quick cut).
 // A slide goes on the slide layer and nothing else: a verse up on the Bible layer stays, with the slide beneath it
 // (owner, 26 Nov 2026: every output element owns its layer, the slide follower included).

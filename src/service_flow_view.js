@@ -121,7 +121,7 @@ function undoReshape(item) {
   if (!last || last.id !== item.id || last.after !== KairoKeyedList.text(shapeOf(item))) return false;
   shapeSteps.pop();
   const [blocks, slideThemes, slideStyles] = last.before;
-  item.blocks = blocks;
+  keepingSlideDesigns(item, () => { item.blocks = blocks; });
   if (item.type === 'song') Object.assign(item, { slideThemes: slideThemes || undefined, slideStyles: slideStyles || undefined });
   refreshAfterSlideEdit(item);
   editSlide(last.i, Infinity);
@@ -705,10 +705,12 @@ function reorderFlowSlide(item, fromIndex, toIndex, after) {
   if (fromIndex == null || fromIndex === toIndex) return;
   const blocks = item.blocks;
   const targetBlock = blocks[toIndex];
-  const [moved] = blocks.splice(fromIndex, 1);
-  let to = blocks.indexOf(targetBlock);
-  if (to < 0) to = blocks.length - 1;
-  blocks.splice(after ? to + 1 : to, 0, moved);
+  keepingSlideDesigns(item, () => {
+    const [moved] = blocks.splice(fromIndex, 1);
+    let to = blocks.indexOf(targetBlock);
+    if (to < 0) to = blocks.length - 1;
+    blocks.splice(after ? to + 1 : to, 0, moved);
+  });
   saveService(); renderFullEdit(); renderSidebar();
 }
 

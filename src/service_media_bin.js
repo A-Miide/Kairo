@@ -611,6 +611,8 @@ function focusInStack(id) {
 
 function openFullEdit(id, slideIndex = 0) {
   keepTypedWords();
+  // The Text view keeps its field while it is open; opened again it starts from the slides as they are now.
+  document.querySelector('#svc-flow .svc-text-wrap')?.remove();
   activeItemId = id;
   showCenterView('fullscreen');
   renderFullEdit();

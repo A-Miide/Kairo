@@ -358,6 +358,11 @@ function closeAddConfirm() {
   document.getElementById('add-confirm-modal')?.classList.add('hidden');
   acDraft = null;
 }
+// Not added after all, and neither are the other pictures or presentations picked with it.
+function cancelAddConfirm() {
+  pendingExtraImages = []; pendingExtraBlockItems = [];
+  closeAddConfirm();
+}
 
 // ── Scripture in the add dialog ───────────────────────────────────────────
 // The reference box takes what the Bible tab's search takes (a reference, a range, or words from the verse),
@@ -500,6 +505,11 @@ function setAcStructureMode(mode) {
     : 'Lines per slide.';
 }
 
+// A change to a saved song: the dialog, and the words in it, stay until they are saved.
+function saveSongChange(id, record) {
+  updateLibrarySong(id, record).then((saved) => { if (saved) { closeAddConfirm(); renderHymnList(hymnListQuery); } }).catch(kairoLogFailure('song-save-failed'));
+}
+
 function confirmAddConfirm() {
   if (!acDraft) return;
   if (acDraft.scripture && !acVerses.length) { document.getElementById('ac-ref')?.focus(); return; }
@@ -593,11 +603,11 @@ function confirmAddConfirm() {
     // "Custom lines" re-flows every song of the import, not just the first.
     const reflow = isImportBlocks && item.linesPerSlide > 0;
     // Chosen before the step opened (the cloud folder's Import): the song goes into a playlist too.
-    if (alsoPlaylist && !libraryId) commitItem(playlistForChoice(alsoPlaylist), item);
+    if (alsoPlaylist) commitItem(playlistForChoice(alsoPlaylist), item);
+    if (libraryId) return saveSongChange(libraryId, record);
     closeAddConfirm();
     (async () => {
-      if (libraryId) await updateLibrarySong(libraryId, record);
-      else if (!inLibraryAlready(record)) await addLibrarySong(record);
+      if (!inLibraryAlready(record)) await addLibrarySong(record);
       // A multi-item playlist import's remaining presentations ride along
       // into the library too, same as the playlist-destination case below.
       for (const extra of extras) {
@@ -859,17 +869,7 @@ function dropSlot(el, selector, x, y) {
 // Moves slide `from` of a deck to slot `to` (a position before the move), keeping what is live on it.
 function moveDeckSlide(item, from, to) {
   if (from === to || from + 1 === to || !item.blocks[from]) return;
-  const liveIndex = liveSlideKey && liveSlideKey.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : -1;
-  const order = item.blocks.map((_, k) => k);
-  const [moved] = item.blocks.splice(from, 1); order.splice(from, 1);
-  const at = to > from ? to - 1 : to;
-  item.blocks.splice(at, 0, moved); order.splice(at, 0, from);
-  if (liveIndex >= 0) {
-    const now = order.indexOf(liveIndex);
-    liveSlideKey = `${item.id}:${now}`;
-    // An edit held for the live slide moves with it, or Save would send the slide that now stands at the old place.
-    window.KairoLiveEdit.rekey('slide', `${item.id}:${liveIndex}`, `${item.id}:${now}`, slideEditPush(item.id, now));
-  }
+  keepingSlideDesigns(item, () => { const [moved] = item.blocks.splice(from, 1); item.blocks.splice(to > from ? to - 1 : to, 0, moved); });
   if (selectedSlideIndices.size) clearSlideSelection();
   saveService(); renderStack();
   if (activeItemId === item.id) renderFullEdit();
@@ -916,7 +916,8 @@ function wireMediaBinDropTarget(el, item) {
         const src = await picture.read();
         if (!src) throw new Error(`unreadable picture: ${picture.name}`);   // readImage answers null: no blank slide
         const index = Math.max(0, Math.min(at, item.blocks.length));
-        item.blocks.splice(index, 0, await pictureSlide(item, index, src, picture.name));
+        const slide = await pictureSlide(item, index, src, picture.name);
+        keepingSlideDesigns(item, () => { item.blocks.splice(index, 0, slide); });
         at = index + 1;
         added = true;
       } catch (err) {

@@ -114,7 +114,7 @@
         }
         restyleEdited = restyleAnswers.get(item);
       }
-      item.blocks = api.regenerate(item, { restyleEdited });
+      keepingSlideDesigns(item, () => { item.blocks = api.regenerate(item, { restyleEdited }); });
       const at = keepPart ? item.blocks.findIndex(b => b.gen?.part === keepPart) : -1;
       onChange(at >= 0 ? at : Math.min(ctx.slideIndex, item.blocks.length - 1));
     };

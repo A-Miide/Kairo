@@ -463,7 +463,7 @@ function openAddContentPopover(anchor) {
         // not a blank verse typed from scratch each time.
         if (kind === 'sermon') openSermonSlidesDialog();
         else if (kind === 'song') showSongsLibrary();
-        else if (kind === 'image') document.getElementById('svc-image-file')?.click();
+        else if (kind === 'image') { replaceImageTarget = null; document.getElementById('svc-image-file')?.click(); }   // a Replace that was cancelled is over
         else if (MAKERS[kind]) openAddConfirm(MAKERS[kind](), { showDelimiter: false });
       });
       return b;
