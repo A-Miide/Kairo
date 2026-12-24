@@ -39,7 +39,7 @@
       ],
       "dialog": false,
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   },

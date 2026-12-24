@@ -132,6 +132,8 @@ spout2-rs = "0.1"
 # wry itself uses, at its version.
 webview2-com = "0.38"
 windows-core = "0.61"
+# The pinned taskbar icon, put right after an update (windows_pin.rs).
+windows = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
 
 # No `panic = "abort"`: WebKit reports a stopped request by raising an
 # Objective-C exception, which wry catches with objc2::exception::catch —
