@@ -66,6 +66,8 @@ pub struct Candidate {
     pub hold: Option<Hold>,
     /// A cited range moving on to its next verse: it goes up as the preacher named it.
     pub reading_on: bool,
+    /// The operator's own press: it goes up, and the rules that judge speech don't apply.
+    pub pressed: bool,
     /// The full-index cross-check picked another verse.
     pub verbatim_disagreed: bool,
     /// Already chosen over its near-duplicate twin.
@@ -91,6 +93,7 @@ impl Candidate {
             evidence: Evidence { similarity: Some(score), ..Default::default() },
             hold: None,
             reading_on: false,
+            pressed: false,
             verbatim_disagreed: false,
             twin_resolved: false,
             returning: false,
@@ -119,6 +122,12 @@ impl Candidate {
     /// The next verse of a range the preacher cited.
     pub fn reading_on(mut self) -> Candidate {
         self.reading_on = true;
+        self
+    }
+
+    /// Put up by the operator, not heard.
+    pub fn pressed(mut self) -> Candidate {
+        self.pressed = true;
         self
     }
 }
@@ -309,6 +318,10 @@ impl Engine {
             }
             Event::OperatorSent(v) => self.mark_shown(v, now),
             Event::OperatorCited(verses) => self.operator_cited(verses, now),
+            Event::OperatorStep(verse) => {
+                self.operator_cited(vec![verse], now);
+                self.mark_shown(verse, now);   // up with Auto-send off too
+            }
             Event::Restored { up, taken_down } => self.restored(up, taken_down, now),
             Event::Singing(on) => {
                 if self.screen.singing && !on {
@@ -822,7 +835,7 @@ impl Engine {
         self.note_cited(r.book, Some(r.chapter), Some(r.verse), true, now);
         self.reading.update(r.book, Some(r.chapter as u32), now);
         self.screen.last_citation_at = now;
-        self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Screen), now);
+        self.decide(Candidate::new(verses, Method::Direct, 1.0, Target::Screen).pressed(), now);
     }
 
     /// Back: the screen shows `up` again; `taken_down` mustn't come straight back.

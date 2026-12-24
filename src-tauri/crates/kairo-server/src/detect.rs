@@ -58,8 +58,28 @@ enum Route {
     OperatorStep,
 }
 
+/// The operator's Next or Back behind an engine output.
+#[derive(Clone, Copy, PartialEq)]
+enum Press {
+    None,
+    /// Next in a cited range: the engine says which verse it moved to.
+    RangeNext,
+    /// Next or Back anywhere else, to this verse.
+    Step(VerseId),
+}
+
+impl Press {
+    fn of(e: &Event) -> Press {
+        match e {
+            Event::RangeNext => Press::RangeNext,
+            Event::OperatorStep(v) => Press::Step(*v),
+            _ => Press::None,
+        }
+    }
+}
+
 /// A detected verse goes on screen only with Auto-send on. An explicit one (the operator's
-/// range Next) is never held back by Auto-send: dropping it into Possible Matches would be a
+/// Next or Back) is never held back by Auto-send: dropping it into Possible Matches would be a
 /// missed send.
 fn route(screen: bool, explicit: bool, p: &Presentation) -> Route {
     if !screen {
@@ -558,8 +578,8 @@ struct Taking<'a> {
 /// One input into the engine at `now`. The meaning requests it makes are sent, and owed.
 fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_detect::engine::TimerId)>, t: &mut Taking) {
     {
-        // The operator's Next (button, remote, OSC): the verse it puts up is an explicit send.
-        let operator_step = matches!(e, Event::RangeNext);
+        // The operator's Next or Back (button, remote, OSC): the verse it puts up is an explicit send.
+        let press = Press::of(&e);
         if matches!(e, Event::Reset) {
             *t.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ServiceLog::default();
             wakes.clear();
@@ -577,7 +597,7 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let out = engine.handle(e, now);
             let p = t.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-            apply(t.bible, t.hub, t.range, out.clone(), &p, t.log, operator_step);
+            apply(t.bible, t.hub, t.range, out.clone(), &p, t.log, press);
             out
         }));
         let out = match step {
@@ -689,10 +709,10 @@ fn answer(m: &MeaningService, r: &Request) -> Answer {
 }
 
 /// Decisions → what the UI and outputs are told.
-/// `operator_step`: these effects come from the operator's range Next. The verse the range
+/// `press`: these effects come from the operator's Next or Back. The verse it
 /// moved to is then an explicit send; anything else in the same output is gated as usual.
-fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Presentation, log: &Log, operator_step: bool) {
-    let mut stepped: Option<VerseId> = None;
+fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Presentation, log: &Log, press: Press) {
+    let mut stepped = if let Press::Step(v) = press { Some(v) } else { None };
     for e in out.effects {
         match e {
             Effect::Show { verses, method, score, target, corrected_from } => {
@@ -784,7 +804,7 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                 hub.broadcast(json!({ "type": "range-verses", "verses": all, "activeRef": bible.reference(current) }));
             }
             Effect::RangeMoved { current, .. } => {
-                if operator_step {
+                if press == Press::RangeNext {
                     stepped = Some(current);
                 }
                 range.current = range.all.iter().position(|v| *v == current).unwrap_or(range.current);
@@ -893,6 +913,13 @@ mod tests {
         assert_eq!(route(true, false, &p(false, true)), Route::Staged);
         assert_eq!(route(true, false, &p(true, true)), Route::Screen);
         assert_eq!(route(false, false, &p(true, false)), Route::Suggestions);
+    }
+
+    #[test]
+    fn next_and_back_are_the_operators_own_press_and_a_look_up_is_not() {
+        assert!(Press::of(&Event::RangeNext) == Press::RangeNext);
+        assert!(Press::of(&Event::OperatorStep(VerseId(12827))) == Press::Step(VerseId(12827)));
+        assert!(Press::of(&Event::OperatorCited(vec![VerseId(12827)])) == Press::None);
     }
 
     #[test]

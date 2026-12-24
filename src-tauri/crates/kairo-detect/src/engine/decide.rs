@@ -90,6 +90,9 @@ impl Engine {
             Continue(m) => m,
             Break(done) => return done,
         };
+        if c.pressed {
+            return self.put_out(c, Target::Screen, 1.0, now);
+        }
         let score = if m.continuity { c.score.max(m.score.total) } else { m.score.total };
         let judge = self.cfg.judge.clone();
         let seen = (judge != Judge::Rules && judges(c.method)).then(|| (c.verses[0], c.method, self.screen.up_verse() == Some(c.verses[0]), self.evidence_for(&c, &m, now)));
@@ -475,8 +478,9 @@ impl Engine {
         }
 
         // 11. A citation can't resurrect what was corrected away, or drag the
-        // screen back over a verse already read past (a re-parse of old text).
-        if target == Target::Screen && c.method == Method::Direct {
+        // screen back over a verse already read past (a re-parse of old text). The operator can:
+        // Next, then Back, put the verse in Possible Matches (24 Dec 2026).
+        if target == Target::Screen && c.method == Method::Direct && !c.pressed {
             let corrected_back = self.screen.corrected_away.is_some_and(|ca| {
                 ca.verse == top && now.saturating_sub(ca.at) < CORRECTED_AWAY_WINDOW_MS && self.screen.up_verse() == Some(ca.replaced_by)
             });
@@ -495,7 +499,7 @@ impl Engine {
             target = Target::Suggestions;
         }
 
-        // 12a. Don't flood the screen with the same verse.
+        // 12a. Don't flood the screen with the same verse. A verse the operator steps back to isn't up.
         if target == Target::Screen {
             let spoken = matches!(c.method, Method::Direct | Method::Continuation);
             let window = if spoken { DIRECT_DEDUP_MS } else { DETECT_DEDUP_MS };
@@ -509,7 +513,8 @@ impl Engine {
                 && c.verses.len() > 1
                 && self.screen.last_detected.map(|(v, _, _)| v) == Some(top)
                 && self.range.all != c.verses;
-            if !same_book_continuation && !overrides_weaker && !wider_range && !c.returning {
+            let stepped_to = c.pressed && self.screen.up_verse() != Some(top);
+            if !same_book_continuation && !overrides_weaker && !wider_range && !c.returning && !stepped_to {
                 if self.screen.last_detected.is_some_and(|(v, t, _)| v == top && now.saturating_sub(t) < window) {
                     return Target::Drop;
                 }
@@ -540,7 +545,7 @@ impl Engine {
         // 13. Out, the one way a verse leaves the engine.
         self.show(c.verses.clone(), c.method, score, target, c.corrected_from);
         if target == Target::Screen && self.cfg.auto_send {
-            let fresh_send = self.screen.last_sent.is_none_or(|(v, t)| v != top || now.saturating_sub(t) >= SEND_DEDUP_MS);
+            let fresh_send = c.pressed || self.screen.last_sent.is_none_or(|(v, t)| v != top || now.saturating_sub(t) >= SEND_DEDUP_MS);
             if fresh_send {
                 self.screen.last_sent = Some((top, now));
                 self.screen.last_sent_book = Some((r.book, now));
