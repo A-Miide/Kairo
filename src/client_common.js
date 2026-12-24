@@ -51,25 +51,34 @@ function kairoIsOwnServer(input) {
 }
 window.kairoIsOwnServer = kairoIsOwnServer;
 
-// app.js wraps fetch to add the token to every request; this sits under that
-// wrapper and takes the token back off any request that isn't to Kairo's own
-// server (a Google Fonts sheet, an API the operator configured).
+// Every request to Kairo's own server carries the token, in every window, and one made before the token has loaded waits for
+// it: an output that asked for the lighter copy of a video without it was refused, and played the 4K file itself all service.
+// Any other request goes without it (a Google Fonts sheet, an API the operator configured).
 {
   const rawFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    if (AUTH_TOKEN && !kairoIsOwnServer(input)) {
-      const bearer = `Bearer ${AUTH_TOKEN}`;
-      if (init && init.headers) {
-        const headers = new Headers(init.headers);
-        if (headers.get('Authorization') === bearer) { headers.delete('Authorization'); init = { ...init, headers }; }
-      }
-      if (typeof Request !== 'undefined' && input instanceof Request && input.headers.get('Authorization') === bearer) {
-        const headers = new Headers(input.headers);
-        headers.delete('Authorization');
-        input = new Request(input, { headers });
-      }
+  // A live copy of an output inside Kairo's window takes the window's token as it is.
+  const borrow = () => {
+    if (AUTH_TOKEN || window.parent === window) return;
+    try { AUTH_TOKEN = window.parent.kairoAuthToken?.() || ''; } catch { /* another site's page around this one: nothing to borrow */ }
+  };
+  window.fetch = async (input, init) => {
+    const own = kairoIsOwnServer(input);
+    if (own && !AUTH_TOKEN && !KAIRO_VIEW) {
+      borrow();
+      if (!AUTH_TOKEN) await Promise.race([window.kairoAuthReady, new Promise(r => setTimeout(r, 5000))]);
     }
-    return rawFetch(input, init);
+    if (!AUTH_TOKEN) return rawFetch(input, init);
+    const bearer = `Bearer ${AUTH_TOKEN}`;
+    const given = (init && init.headers) || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : null);
+    const headers = new Headers(given || {});
+    if (own) {
+      if (headers.has('Authorization')) return rawFetch(input, init);
+      headers.set('Authorization', bearer);
+    } else {
+      if (headers.get('Authorization') !== bearer) return rawFetch(input, init);
+      headers.delete('Authorization');
+    }
+    return rawFetch(input, { ...init, headers });
   };
 }
 
@@ -179,7 +188,7 @@ window.kairoSmall = function (url, width) {
 setTimeout(_kairoLogFlush, 8000);
 
 // Settles once loadAuthToken has its answer (a token, or none after its retries):
-// a request made before then waits for it (app.js _authFetch) instead of going out
+// a request made before then waits for it (window.fetch above) instead of going out
 // without the token and being refused. The Media Bin's first load at startup was
 // refused this way (HTTP 401, owner's screenshot 2026-10-17).
 let _kairoAuthDone;
