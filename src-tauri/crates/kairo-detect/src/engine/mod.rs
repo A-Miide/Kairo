@@ -7,6 +7,7 @@
 //!     ├─ citations.rs  "Romans 8:28", "Matthew chapter six", "chapter 7 verse 22" (no book)
 //!     ├─ back_to.rs    "go back to Romans 10": the verse called there earlier
 //!     ├─ triggers.rs   "verse 14", "next verse", "go back to verse 3", corrections
+//!     ├─ steps.rs      "the next three verses", "go to the next chapter"
 //!     ├─ paths.rs      word-for-word quotes, stream alignment, fingerprints
 //!     ├─ meaning.rs    a verse in the preacher's own words (meaning model)
 //!     ├─ named.rs      "the prodigal son", "the Lord's Prayer"
@@ -62,6 +63,7 @@ mod read_in;
 pub mod scoring;
 pub mod second_reading;
 pub mod state;
+mod steps;
 mod triggers;
 mod twins;
 pub mod types;

@@ -179,6 +179,12 @@ fn ends_on_called_verse(text: &str) -> bool {
     (1..=2).contains(&numbers) && w.len().checked_sub(numbers + 1).is_some_and(|i| w[i] == "verse")
 }
 
+/// "…verse three" | "One": the start of what is said next, not verse 31.
+fn begins_next_sentence(prev: &str, text: &str) -> bool {
+    let w = tokens(prev);
+    tokens(text) == ["one"] && matches!(&w[..], [.., verse, n] if verse == "verse" && spoken_to_number(n).is_some_and(|n| (1..=9).contains(&n)))
+}
+
 /// "…twenty four": a tens word then a unit, a number that is complete — it can't grow into
 /// another as "four" can into "fourteen".
 pub(crate) fn ends_on_tens_and_unit(text: &str) -> bool {
@@ -485,6 +491,14 @@ impl Engine {
             re(r"(?i)\b(chapter|verse)\s+what[?!.,]*\s+(\d|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b|thirteen\b|fourteen\b|fifteen\b|sixteen\b|seventeen\b|eighteen\b|nineteen\b|twenty\b|thirty\b|forty\b|fifty\b|sixty\b|seventy\b|eighty\b|ninety\b|hundred\b)")
         });
         let text = ASKED_THEN_NUMBER.replace_all(&text, "$1 $2");
+        // …nor is one counting what is said next, straight after the citation: "verse three. One thing I want you to
+        // see" is verse 3, not 31, and "verse two. Three things" isn't verses 2 and 3.
+        static COUNTS_NEXT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            let n = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)";
+            let noun = r"thing|point|reason|way|key|step|question|word|lesson|truth|principle|kind|type|part|fact|story";
+            re(&format!(r"(?i)\b({n}[\s.,;:!?]+)(?:(?:one|1)\s+({noun}|man|woman|person|more|other|another)|(?:[2-9]|two|three|four|five|six|seven|eight|nine)\s+((?:{noun})s|stories|men|women|people|children|others))\b"))
+        });
+        let text = COUNTS_NEXT.replace_all(&text, "${1}many $2$3");
         // A number counting something isn't a verse: "Luke three. Eighteen years" (Oyedepo on the
         // silent years, dev build 2026-10-21) is Luke 3, not Luke 3:18.
         // Only the number just before the unit: "Matthew eighteen twenty two, seventy times seven"
@@ -642,7 +656,7 @@ impl Engine {
             if let Some((prev, at)) = prev_words.clone() {
                 let goes_on = opens_on_citation(text) && ends_mid_citation(&prev) || cut_in_book_name(&prev, text);
                 let split = !refs.is_empty() && goes_on;
-                if (refs.is_empty() || split) && self.t.segment_started.saturating_sub(at) < PREV_FINAL_JOIN_WINDOW_MS {
+                if (refs.is_empty() || split) && !begins_next_sentence(&prev, text) && self.t.segment_started.saturating_sub(at) < PREV_FINAL_JOIN_WINDOW_MS {
                     // Only citations the join creates or extends.
                     let prev_keys: HashSet<String> = self.parse(&self.prev_settled_words(), now).iter().map(cite_key).collect();
                     let joined = join_cut(&prev, text);

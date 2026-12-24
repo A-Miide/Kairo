@@ -153,6 +153,10 @@ pub struct Held {
 #[derive(Clone, Debug, Default)]
 pub struct Throttles {
     pub next_verse_at: u64,
+    /// Where the last step ("the next three verses") was said, in words.
+    pub step_said_at: Option<u64>,
+    /// When "the next chapter" was last gone to.
+    pub chapter_step_at: Option<u64>,
     pub bare_number_at: u64,
     pub verse_jump_at: u64,
     pub verse_end_at: u64,
@@ -701,7 +705,7 @@ impl Engine {
             self.t.interim = text.clone();
             self.t.words.interim(&text, now);
             self.stream_new_words(&text, false, false, now);
-            self.next_verse_trigger(&text, now);
+            self.next_verse_trigger(&text, false, now);
             let fresh = self.note_range_speech(&text, false, false);
             self.advance_range_on_last_words(now);
             self.advance_range_on_next_opening(&fresh, now);
@@ -744,7 +748,7 @@ impl Engine {
         if seg.speech_final && !seg.continues_live {
             self.back_to_text(now);
         }
-        self.next_verse_trigger(&text, now);
+        self.next_verse_trigger(&text, true, now);
         self.mark_verse_end(&text, now);
         self.note_topic_words(&text, now);
 

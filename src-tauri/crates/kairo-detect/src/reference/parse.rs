@@ -78,6 +78,17 @@ pub struct Parser<'a> {
     pub lang: Lang,
 }
 
+/// The "one" at `at` begins what is said next: "verse two. One of the blessings", "John three one. One man". Not a
+/// verse's second digit, which ends the citation or is followed by how the verse is read out ("verse two one says").
+fn one_begins_next(w: &[&str], at: usize) -> bool {
+    const AFTER_A_VERSE: &[&str] = &[
+        "to", "through", "and", "verse", "verses", "chapter", "says", "said", "say", "reads", "read", "tells", "talks", "it", "he", "she", "we", "they", "you", "i",
+        "the", "for", "where", "when", "which", "that", "is", "in", "from", "now", "let", "let's",
+    ];
+    let after = get(w, at + 1);
+    get(w, at) == "one" && !after.is_empty() && !AFTER_A_VERSE.contains(&after) && num(w, at + 1, None).is_none()
+}
+
 impl Parser<'_> {
     /// Normalized, titles resolved, "chapter 7 of Luke" put book-first.
     pub fn prepare(&self, text: &str) -> String {
@@ -332,7 +343,7 @@ impl Parser<'_> {
                 if let (Some(d1), Some(d2)) = (word_digit(get(w, idx)), word_digit(get(w, idx + 1))) {
                     let pair = d1 * 10 + d2;
                     let fits = self.shape.verses(book, chapter).is_none_or(|n| pair <= i64::from(n));
-                    if d1 >= 1 && d2 != d1 + 1 && fits {
+                    if d1 >= 1 && d2 != d1 + 1 && fits && !one_begins_next(w, idx + 1) {
                         v = Some(Num { value: pair, consumed: 2 });
                     }
                 }

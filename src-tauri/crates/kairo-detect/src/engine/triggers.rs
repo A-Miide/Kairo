@@ -9,6 +9,7 @@ use kairo_bible::{VerseId, VerseRef};
 use super::citations::{n16, ends_on_growable_number, ends_on_tens_and_unit, interim_looks_incomplete, opens_with_number, tokens, DIRECT_PARTIAL_SCORE, PREV_FINAL_JOIN_WINDOW_MS};
 use super::core::{Candidate, ChapterPending, Engine};
 use super::evidence::{meaningful_words, stem_lite};
+use super::steps::back_to_verse;
 use super::types::{Hold, Method, Target};
 use crate::re::re;
 use crate::reference::i18n::localize;
@@ -16,8 +17,8 @@ use crate::reference::numbers::{consume_number, is_ambiguous_number_word, stops_
 use crate::reference::partial::BARE_NUMBER_FILLER;
 use crate::reference::{Active, Citation, Partial, Verses};
 
-const NEXT_VERSE_COOLDOWN_MS: u64 = 4_000;
-const NEXT_VERSE_MAX_GAP_MS: u64 = 180_000;
+pub(crate) const NEXT_VERSE_COOLDOWN_MS: u64 = 4_000;
+pub(crate) const NEXT_VERSE_MAX_GAP_MS: u64 = 180_000;
 const BARE_NUMBER_COOLDOWN_MS: u64 = 2_000;
 const BARE_NUMBER_TAIL_WORDS: usize = 4;
 const BARE_NUMBER_MAX_GAP_MS: u64 = 15_000;
@@ -37,7 +38,7 @@ const COUNTING: &[&str] = &[
     "have", "has", "had", "got", "are", "were", "about", "over", "than", "only", "just", "all", "those", "these", "the", "my", "our",
     "your", "his", "her", "their", "every", "some", "nearly", "almost", "around",
 ];
-const COUNTED: &[&str] = &["day", "year", "people", "men", "women", "thousand", "million", "billion", "o'clock", "percent", "times", "a", "of"];
+const COUNTED: &[&str] = &["day", "year", "people", "men", "women", "thousand", "million", "billion", "o'clock", "percent", "times", "a", "of", "thing", "point", "reason", "man", "woman", "person", "more"];
 /// Words ending in "s" that aren't a plural being counted.
 const NOT_PLURAL: &[&str] = &["says", "is", "was", "this", "us", "yes", "thus", "has", "does", "goes", "jesus", "his", "its", "lets", "let's", "as"];
 
@@ -68,13 +69,6 @@ static VERSE_OR_CHAPTER_NEXT: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i
 /// verse 1 and then we go to verse 6" (owner, 2026-10-31). What follows it is a verse call of its own.
 static NEXT_STEP: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)\b(then|next|after that|later|(?:we|let us|let's|i want us to)?\s*(?:go|move|jump|skip|come|turn|look)\s+(?:down |on |over |back )?to)\b[\s,.;:!-]*(?:(?:we|let us|let's)\s+(?:go|move|jump|skip|come|turn|look)\s+(?:down |on |over |back )?to\s+)?"));
 
-/// "Skip down two verses": the way and how many, closing what was said.
-static STEP_VERSES: LazyLock<regex::Regex> = LazyLock::new(|| {
-    re(r"\b(?:skip|go|move|jump|come|drop|step)\s+(down|forward|ahead|on|back|up)\s+(?:by\s+|another\s+)?([a-z0-9]+)\s+(?:more\s+)?verses?[\s.,!?]*$")
-});
-/// "Go back ten verses" at most: further than that the verse is called by its number.
-const STEP_VERSES_MAX: i64 = 10;
-
 fn filler(w: &str) -> bool {
     BARE_NUMBER_FILLER.contains(&w)
 }
@@ -89,38 +83,14 @@ const CITED_RANGE_END_MS: u64 = 6_000;
 const LED_NUMBER_REACH: i64 = 5;
 
 impl Engine {
-    fn verse_in_chapter(&self, of: VerseId, verse: i64) -> Option<VerseId> {
+    pub(crate) fn verse_in_chapter(&self, of: VerseId, verse: i64) -> Option<VerseId> {
         let r = self.r(of);
         u16::try_from(verse).ok().filter(|v| *v >= 1).and_then(|v| self.k.id(VerseRef::new(r.book, r.chapter, v)))
     }
 
-    /// "Skip down two verses", "go back three verses": that many from the verse up.
-    fn verses_away(&mut self, text: &str, now: u64) -> bool {
-        let lower = localize(text, self.cfg.lang).to_lowercase();
-        let Some(said) = STEP_VERSES.captures(&lower) else { return false };
-        let words: Vec<&str> = said[2].split_whitespace().collect();
-        // "Let's move on, second verse" is a place, not a count.
-        if words.iter().any(|w| is_ambiguous_number_word(w)) {
-            return false;
-        }
-        let Some(n) = consume_number(&words, 0, None).filter(|n| n.consumed == words.len() && (1..=STEP_VERSES_MAX).contains(&n.value)) else { return false };
-        let Some((up, at)) = self.screen.up else { return false };
-        if now.saturating_sub(at) > NEXT_VERSE_MAX_GAP_MS || now.saturating_sub(self.throttle.next_verse_at) < NEXT_VERSE_COOLDOWN_MS {
-            return false;
-        }
-        let back = matches!(&said[1], "back" | "up");
-        let Some(v) = self.verse_in_chapter(up, i64::from(self.r(up).verse) + if back { -n.value } else { n.value }) else { return false };
-        self.throttle.next_verse_at = now;
-        if !self.jump_range_to(v, now) {
-            self.clear_range(now);
-        }
-        self.decide(Candidate::new(vec![v], Method::Continuation, 1.0, Target::Screen), now);
-        true
-    }
-
     /// "next verse" / "previous verse" in the last 8 words, and the other calls made from where the service is.
-    pub(crate) fn next_verse_trigger(&mut self, text: &str, now: u64) {
-        if self.verses_away(text, now) {
+    pub(crate) fn next_verse_trigger(&mut self, text: &str, is_final: bool, now: u64) {
+        if self.step_called(text, is_final, now) {
             return;
         }
         let tail: Vec<&str> = text.split_whitespace().collect();
@@ -174,6 +144,10 @@ impl Engine {
         let Some(num) = (0..tail.len()).find_map(|s| consume_number(&tail, s, None).filter(|n| s + n.consumed == tail.len())) else { return false };
         if num.consumed == 1 && is_ambiguous_number_word(tail[tail.len() - 1]) {
             return false; // "…waiting for" is not verse 4
+        }
+        // "The next three verses", "go back two verses": how many, not which.
+        if words.iter().rposition(|w| w == "verses").is_some_and(|i| i > 0 && consume_number(&[words[i - 1].as_str()], 0, None).is_some()) {
+            return false;
         }
         // The number closes what was said, after a pause word or a lead-in ("…okay twenty five now",
         // "…goes to twenty three"): the recogniser writes no commas, so the clause is the whole
@@ -303,7 +277,7 @@ impl Engine {
         if self.called_partial(&p, v, text, now) {
             return;
         }
-        let candidate = Candidate::new(vec![v], self.partial_method(&p), DIRECT_PARTIAL_SCORE, Target::Screen);
+        let candidate = Candidate::new(vec![v], self.call_method(&p, text), DIRECT_PARTIAL_SCORE, Target::Screen);
         let sent = self.decide(if self.partial_may_send(&p, &[v], text) { candidate } else { candidate.held(Hold::StrayVerseNumber) }, now);
         // The range follows only a call that went up: one only offered mustn't make the verse look
         // up already, so its reading can't send it (Joel 2:11, "…before his army. Verse eleven").
@@ -676,15 +650,15 @@ impl Engine {
         // The context has lapsed, so the preacher may have moved to a passage
         // never named: only an identifying word of the verse in what was just
         // said puts it up; otherwise it is offered. Not in the sermon's announced passage: that is
-        // where the preacher is (MacArthur's "go back to verse thirteen" in Mark 4).
-        if !self.in_announced_passage(r.book, r.chapter) && !self.own_word_heard(&verses, text) {
+        // where the preacher is (MacArthur's "go back to verse thirteen" in Mark 4), nor when going back is said.
+        if !self.in_announced_passage(r.book, r.chapter) && !back_to_verse(text) && !self.own_word_heard(&verses, text) {
             self.decide(Candidate::new(verses, partial_method(&p), DIRECT_PARTIAL_SCORE, Target::Suggestions).held(Hold::VerseNumberAfterLapse), now);
             return true;
         }
         if verses.len() > 1 {
             self.set_range(verses.clone(), now);
         }
-        let sent = self.decide(Candidate::new(verses.clone(), partial_method(&p), DIRECT_PARTIAL_SCORE, Target::Screen), now);
+        let sent = self.decide(Candidate::new(verses.clone(), self.call_method(&p, text), DIRECT_PARTIAL_SCORE, Target::Screen), now);
         self.partial_confirms_context(sent, verses[0], &p, now);
         true
     }
@@ -728,7 +702,7 @@ impl Engine {
         if !one {
             self.set_range(verses.clone(), now);
         }
-        let candidate = Candidate::new(verses.clone(), self.partial_method(&p), DIRECT_PARTIAL_SCORE, Target::Screen);
+        let candidate = Candidate::new(verses.clone(), self.call_method(&p, text), DIRECT_PARTIAL_SCORE, Target::Screen);
         let sent = self.decide(if self.partial_may_send(&p, &verses, text) { candidate } else { candidate.held(Hold::StrayVerseNumber) }, now);
         // A demoted stray number mustn't destroy the range, nor move it: "he says in verse three" of another chapter, only
         // offered, took a passage read minutes before back to its third verse, and it read on by itself (Stanley, 22 Dec 2026).
@@ -769,6 +743,10 @@ impl Engine {
             return p;
         }
         let joined = format!("{} {text}", before.join(" "));
+        // "Let's go to the next chapter" | "verse five": the chapter was already moved to.
+        if self.throttle.chapter_step_at.is_some_and(|at| now.saturating_sub(at) < super::citations::PREV_FINAL_JOIN_WINDOW_MS) {
+            return p;
+        }
         match self.k.partials(self.cfg.lang).resolve(&joined, self.verse_call_context(now), true) {
             Some(q) if q.chapter_given && q.citation.book == p.citation.book && q.citation.verses == p.citation.verses => q,
             _ => p,
@@ -831,6 +809,11 @@ fn partial_method(p: &Partial) -> Method {
 }
 
 impl Engine {
+    /// "Go back to verse two" says to go there; a verse number on its own may lean on a chapter left behind.
+    fn call_method(&self, p: &Partial, text: &str) -> Method {
+        if !p.chapter_given && back_to_verse(text) { Method::Continuation } else { self.partial_method(p) }
+    }
+
     /// A verse called out for the chapter named and waiting for it ("go to Ezekiel twelve", then "go
     /// from verse twenty one") is a citation said in two parts, not a guess from context.
     fn partial_method(&self, p: &Partial) -> Method {
