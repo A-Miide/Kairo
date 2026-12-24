@@ -543,12 +543,6 @@
           "markdownDescription": "Enables the output_video command without any pre-configured scope."
         },
         {
-          "description": "Enables the pin_output_window command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-pin-output-window",
-          "markdownDescription": "Enables the pin_output_window command without any pre-configured scope."
-        },
-        {
           "description": "Enables the record_reveal command without any pre-configured scope.",
           "type": "string",
           "const": "allow-record-reveal",
@@ -571,6 +565,12 @@
           "type": "string",
           "const": "allow-record-stop",
           "markdownDescription": "Enables the record_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the show_output_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-show-output-window",
+          "markdownDescription": "Enables the show_output_window command without any pre-configured scope."
         },
         {
           "description": "Enables the signal_main_ready command without any pre-configured scope.",
@@ -813,12 +813,6 @@
           "markdownDescription": "Denies the output_video command without any pre-configured scope."
         },
         {
-          "description": "Denies the pin_output_window command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-pin-output-window",
-          "markdownDescription": "Denies the pin_output_window command without any pre-configured scope."
-        },
-        {
           "description": "Denies the record_reveal command without any pre-configured scope.",
           "type": "string",
           "const": "deny-record-reveal",
@@ -841,6 +835,12 @@
           "type": "string",
           "const": "deny-record-stop",
           "markdownDescription": "Denies the record_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the show_output_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-show-output-window",
+          "markdownDescription": "Denies the show_output_window command without any pre-configured scope."
         },
         {
           "description": "Denies the signal_main_ready command without any pre-configured scope.",

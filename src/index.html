@@ -2724,6 +2724,9 @@
                         // Not in the taskbar: its own icon-thumbnail made Windows show two Kairo windows, and hovering that
                         // thumbnail (Aero Peek) hid every other window, the output on the external screen included.
                         skipTaskbar:  true,
+                        // The keyboard stays with the operator (Rust show_output_window, which shows it), except when
+                        // the output covers Kairo itself: its Esc has to work.
+                        focus:        /[?&]here=1/.test(url),
                         // Same fix as the main window's own splash->show
                         // sequence (see signal_main_ready in app.js): a
                         // newly-created window is visible immediately by

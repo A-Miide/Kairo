@@ -49,7 +49,7 @@
     setTimeout(() => {
         const w = window.__TAURI__?.window?.getCurrentWindow?.();
         // The window can be closed before it shows: nothing to do then.
-        w?.show().catch(() => {});
+        if (w) window.__TAURI__.core.invoke('show_output_window', { label: w.label, fullscreen: false, coversOperator: false }).catch(() => {});
     }, 50);
   </script>
 </body>

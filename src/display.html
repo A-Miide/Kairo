@@ -4234,8 +4234,7 @@
         if (MONITOR) return;   // a monitor copy lives inside the operator window
         const w = window.__TAURI__?.window?.getCurrentWindow?.();
         if (!w) return;
-        w.show().catch((err) => outLog('output-show-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
-        // Fullscreen is requested HERE, after show() — not at window
+        // Fullscreen is asked for HERE, with the showing — not at window
         // creation (index.html's own WebviewWindow options deliberately
         // pass fullscreen:false now) — see index.html's own comment for
         // why: requesting it at creation made macOS's native fullscreen-
@@ -4244,13 +4243,9 @@
         // frame from the window's default backing store, before this
         // page had painted anything dark at all. Doing it now means real
         // dark content already exists to fade FROM.
-        // On a Mac the window is pinned instead (Rust pin_output_window): native fullscreen would give it a Space
-        // of its own that Mission Control moves and shows. It fills its screen, so it needs no fullscreen.
-        if (params.get('fs') === '1') {
-            const invoke = window.__TAURI__?.core?.invoke;
-            const pinned = invoke ? invoke('pin_output_window', { label: w.label }).catch(() => false) : Promise.resolve(false);
-            pinned.then((done) => { if (!done) w.setFullscreen(true).catch((err) => outLog('output-fullscreen-failed', { msg: String((err && err.message) || err).slice(0, 200) })); });
-        }
+        // The app does it (Rust show_output_window), so the keyboard stays with the operator.
+        window.__TAURI__.core.invoke('show_output_window', { label: w.label, fullscreen: params.get('fs') === '1', coversOperator: params.get('here') === '1' })
+            .catch((err) => outLog('output-show-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
     }, 50);
 
     </script>

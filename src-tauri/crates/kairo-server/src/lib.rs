@@ -15,6 +15,7 @@ macro_rules! kairo_download {
 
 pub mod accuracy;
 pub mod audio_stats;
+pub mod awake;
 pub mod bible;
 pub mod capability;
 pub mod config;
@@ -125,7 +126,7 @@ pub struct App {
     pub(crate) capture: std::sync::Mutex<Option<native_audio::Capture>>,
     /// The Settings meter's capture while not listening (levels only).
     pub(crate) capture_preview: std::sync::Mutex<Option<native_audio::Capture>>,
-    pub(crate) keep_awake: std::sync::Mutex<Option<KeepAwake>>,
+    pub(crate) keep_awake: std::sync::Mutex<Option<awake::KeepAwake>>,
     pub(crate) songs: library::Songs,
     pub(crate) triggers: Arc<library::Triggers>,
     pub(crate) segments: library::Segments,
@@ -142,30 +143,6 @@ pub struct App {
     pub(crate) log: detect::Log,
     /// Linked PCs: one director, workers that prepare for it (link/mod.rs).
     pub link: link::Link,
-}
-
-/// Keeps the Mac awake while listening (a service mustn't sleep mid-sermon).
-pub(crate) struct KeepAwake(Option<std::process::Child>);
-
-impl KeepAwake {
-    pub(crate) fn hold() -> KeepAwake {
-        #[cfg(target_os = "macos")]
-        {
-            let pid = std::process::id().to_string();
-            return KeepAwake(std::process::Command::new("caffeinate").args(["-di", "-w", &pid]).spawn().ok());
-        }
-        #[allow(unreachable_code)]
-        KeepAwake(None)
-    }
-}
-
-impl Drop for KeepAwake {
-    fn drop(&mut self) {
-        if let Some(c) = self.0.as_mut() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
 }
 
 pub type Shared = Arc<App>;

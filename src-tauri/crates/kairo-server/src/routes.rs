@@ -222,7 +222,7 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
     match crate::offline::start(app.clone()).await {
         Ok(session) => {
             *listening = Some(session);
-            *crate::util::lock(&app.keep_awake) = Some(crate::KeepAwake::hold());
+            *crate::util::lock(&app.keep_awake) = Some(crate::awake::KeepAwake::hold());
             // The page asked for the input to be captured here (native_audio.rs): open it. If it
             // can't be, the answer says so and the page captures it itself, as before.
             let mut native = Value::Null;

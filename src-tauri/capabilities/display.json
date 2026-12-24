@@ -11,7 +11,7 @@
     "core:window:allow-show",
     "core:window:allow-set-fullscreen",
     "allow-get-server-token",
-    "allow-pin-output-window",
+    "allow-show-output-window",
     "allow-output-capture",
     "allow-output-video",
     "allow-output-camera",

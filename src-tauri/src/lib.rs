@@ -639,45 +639,93 @@ fn signal_main_ready(app: AppHandle) {
     }
 }
 
+/// Held while a projector window is open.
+#[derive(Default)]
+struct ScreensAwake(Mutex<Option<kairo_server::awake::KeepAwake>>);
+
+/// A window on a screen (`kairo-<output>`), not one that is only captured from.
+fn is_screen_window(label: &str) -> bool {
+    label.starts_with("kairo-") && !label.starts_with("kairo-cap-")
+}
+
+/// `closed` was the last projector window: the screens may sleep again.
+fn let_screens_sleep(closed: &tauri::Window) {
+    let app = closed.app_handle();
+    if is_screen_window(closed.label()) && !app.webview_windows().keys().any(|l| l != closed.label() && is_screen_window(l)) {
+        if let Ok(mut awake) = app.state::<ScreensAwake>().0.lock() { awake.take(); }
+    }
+}
+
+/// Whether the operator's window has the keyboard. Asked of Windows itself there: the focus is in the page's own
+/// window inside it, so the window doesn't count as focused.
+fn has_keyboard(win: &tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes nothing, and the handle it returns is only compared.
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        win.hwnd().is_ok_and(|h| h == front)
+    }
+    #[cfg(not(windows))]
+    win.is_focused().unwrap_or(false)
+}
+
+/// Shows an output window, filling its screen when asked. Showing a window and making it fullscreen each take the
+/// keyboard, on every system, whatever the window was created with: the operator would go on typing into a window with
+/// nothing to type in. So it goes straight back to the operator's window if it was there. Not when the output covers
+/// that window (`covers_operator`): its Esc must work.
+#[tauri::command]
+fn show_output_window(app: AppHandle, label: String, fullscreen: bool, covers_operator: bool) -> Result<(), String> {
+    if !label.starts_with("kairo-") {
+        return Err(format!("{label} is not an output window"));
+    }
+    let win = app.get_webview_window(&label).ok_or_else(|| format!("no window named {label}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app_for_thread = app.clone();
+    app.run_on_main_thread(move || {
+        let app = app_for_thread;
+        let operator = app.get_webview_window("main").filter(|w| !covers_operator && has_keyboard(w));
+        let shown = win.show().and_then(|()| if fullscreen && !pin_output_window(&win) { win.set_fullscreen(true) } else { Ok(()) });
+        if let Some(w) = operator {
+            let _ = w.set_focus();
+        }
+        if is_screen_window(&label) {
+            if let Ok(mut awake) = app.state::<ScreensAwake>().0.lock() {
+                awake.get_or_insert_with(kairo_server::awake::KeepAwake::hold);
+            }
+        }
+        let _ = tx.send(shown.map_err(|e| e.to_string()));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
 /// macOS: an output window is kept out of Mission Control, Exposé and Space switching. It goes on every
 /// Space, stays put when Mission Control opens ("stationary"), is left out of ⌘-Tab, and sits above the
 /// menu bar and Dock at the screen-saver level, filling its screen without native fullscreen (which gives
-/// a window a Space of its own, the one Mission Control rearranges). Returns whether it was applied: the
-/// page falls back to native fullscreen when not (any other system).
-#[tauri::command]
-fn pin_output_window(app: AppHandle, label: String) -> Result<bool, String> {
+/// a window a Space of its own, the one Mission Control rearranges). Returns whether it was applied: native
+/// fullscreen is used when not (any other system). On the main thread, which AppKit requires.
+fn pin_output_window(win: &tauri::WebviewWindow) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let win = app.get_webview_window(&label).ok_or_else(|| format!("no window named {label}"))?;
-        // Only the output windows: never the operator's own.
-        if !label.starts_with("kairo-") {
-            return Ok(false);
+        use objc2::runtime::AnyObject;
+        use objc2::msg_send;
+        // NSWindowCollectionBehavior: canJoinAllSpaces 1<<0, stationary 1<<4, ignoresCycle 1<<6, fullScreenAuxiliary 1<<8.
+        const BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+        // CGShieldingWindowLevel-like: above the menu bar, the Dock and Mission Control's own chrome.
+        const LEVEL: isize = 1000;
+        let Ok(ptr) = win.ns_window() else { return false };
+        // SAFETY: `ptr` is this window's NSWindow, used on the main thread.
+        unsafe {
+            let w = &*(ptr as *mut AnyObject);
+            let _: () = msg_send![w, setCollectionBehavior: BEHAVIOR];
+            let _: () = msg_send![w, setLevel: LEVEL];
         }
-        let ptr = win.ns_window().map_err(|e| e.to_string())? as usize;
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            use objc2::runtime::AnyObject;
-            use objc2::msg_send;
-            // NSWindowCollectionBehavior: canJoinAllSpaces 1<<0, stationary 1<<4, ignoresCycle 1<<6, fullScreenAuxiliary 1<<8.
-            const BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
-            // CGShieldingWindowLevel-like: above the menu bar, the Dock and Mission Control's own chrome.
-            const LEVEL: isize = 1000;
-            // SAFETY: `ptr` is this window's NSWindow, used on the main thread, which AppKit requires.
-            unsafe {
-                let w = &*(ptr as *mut AnyObject);
-                let _: () = msg_send![w, setCollectionBehavior: BEHAVIOR];
-                let _: () = msg_send![w, setLevel: LEVEL];
-            }
-            let _ = tx.send(());
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())?;
-        Ok(true)
+        true
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, label);
-        Ok(false)
+        let _ = win;
+        false
     }
 }
 
@@ -1443,6 +1491,7 @@ pub fn run() {
         .manage(NdiState::default())
         .manage(CaptureState::default())
         .manage(stream::Engines::default())
+        .manage(ScreensAwake::default())
         .manage(VideoBgState::default())
         .manage(Arc::new(camera::Hub::default()))
         .on_page_load(|webview, _| {
@@ -1471,13 +1520,12 @@ pub fn run() {
             // The main window gone: every output window goes with it. Their × and Esc work through the main
             // window, so left behind they would be stuck on a screen with no way to close them.
             if let tauri::WindowEvent::Destroyed = event {
+                let_screens_sleep(window);
                 if window.label() == "main" {
                     for (label, w) in window.app_handle().webview_windows() {
                         if label != "main" { let _ = w.destroy(); }
                     }
                 }
-            }
-            if let tauri::WindowEvent::Destroyed = event {
                 if let Some(id) = window.label().strip_prefix("kairo-cap-") {
                     let app = window.app_handle();
                     // A video or camera still starting for it is dropped when it arrives.
@@ -1509,7 +1557,7 @@ pub fn run() {
             get_server_config,
             list_monitors,
             signal_main_ready,
-            pin_output_window,
+            show_output_window,
             fonts::list_system_fonts,
             install_update,
             check_updates,
