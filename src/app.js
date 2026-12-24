@@ -16,35 +16,11 @@ const WS_URL = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.h
 // launch" feature on every launch.
 const PRIMARY_DISPLAY = 'display-1';
 
-// Auth token shared between Tauri and the Node sidecar. Fetched once at boot
-// via Tauri IPC, then injected into every fetch (Authorization header) and
-// WebSocket URL (?token=…). In a non-Tauri context (e.g. opening index.html
-// in a stock browser during dev) the IPC call fails and we run unauthenticated
-// — the server also treats auth as optional when its env var is absent.
-
-// Wrap fetch so every call automatically carries the token. All existing
-// `fetch(${SERVER}/api/...)` call sites work unchanged.
-const _origFetch = window.fetch.bind(window);
-const _authFetch = async (input, init = {}) => {
-  // A request to Kairo's own server made before the token has loaded waits for it.
-  if (!AUTH_TOKEN && window.kairoAuthReady) {
-    const url = typeof input === 'string' ? input : (input && input.url) || '';
-    if (!/^[a-z]+:/i.test(url) || url.startsWith(location.origin)) {
-      await Promise.race([window.kairoAuthReady, new Promise(r => setTimeout(r, 5000))]);
-    }
-  }
-  if (!AUTH_TOKEN) return _origFetch(input, init);
-  // The token goes only to Kairo's own server, never to another site an imported file points at.
-  const target = typeof input === 'string' ? input : (input && input.url) || '';
-  if (window.kairoIsOwnServer && !window.kairoIsOwnServer(target)) return _origFetch(input, init);
-  const headers = new Headers(init.headers || (typeof input !== 'string' && input?.headers) || {});
-  if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${AUTH_TOKEN}`);
-  return _origFetch(input, { ...init, headers });
-};
+// Every fetch already carries the server's token (client_common.js).
 // An action the server refuses or never answers is reported (problems.js), so a send that
 // failed can't look like it worked.
-window.__kairoRawFetch = _authFetch;
-window.fetch = window.kairoWatchFetch ? window.kairoWatchFetch(_authFetch) : _authFetch;
+window.__kairoRawFetch = window.fetch;
+if (window.kairoWatchFetch) window.fetch = window.kairoWatchFetch(window.fetch);
 
 
 // A web link (target="_blank") opens in the computer's browser: inside the app's window it

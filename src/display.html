@@ -3977,9 +3977,7 @@
         const covering = () => { if (params.get('here') === '1') return true; try { return JSON.parse(localStorage.getItem('kairo-outputs-covering-app') || '[]').includes(OUTPUT_KEY); } catch { return false; } };
         const closeOutput = () => {
             try { localStorage.setItem('kairo-close-output', JSON.stringify({ id: OUTPUT_KEY, at: Date.now() })); } catch {}
-            const headers = { 'Content-Type': 'application/json' };
-            if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
-            fetch(`${location.origin}/api/output/leave`, { method: 'POST', headers, body: JSON.stringify({ output: OUTPUT_KEY }) }).catch((err) => outLog('output-leave-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
+            fetch(`${location.origin}/api/output/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output: OUTPUT_KEY }) }).catch((err) => outLog('output-leave-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
         };
         const btn = document.createElement('button');
         btn.type = 'button';
