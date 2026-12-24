@@ -1,6 +1,8 @@
 'use strict';
 // The highlight that slides between tabs: one pill behind a row (or column) of tabs, drawn over whichever is lit. The tabs keep
-// their own `active` / `on` class; this only follows it. A tab row without it fills its lit tab itself (motion.css: `.glides`).
+// their own `active` / `on` class; this only follows it. A tab row without it
+// fills its lit tab itself (motion.css: `.glides`). Only the pill's transform moves: the system runs that apart from the page's own
+// work, so it stays smooth while the new tab is still being drawn. A clip-path stops until the page is free.
 (() => {
   // A click slides it; a keyboard shortcut, the first drawing and a resize put it straight there.
   let clickedAt = -Infinity;
@@ -18,32 +20,38 @@
     pill.setAttribute('aria-hidden', 'true');
     group.prepend(pill);
     group.classList.add('glides');
-    let last = '';
+    let last = null, sliding = null;
     // Layout sizes, not the drawn ones: a tab is a little smaller while it is pressed.
     const boxOf = (tab) => {
       let x = 0, y = 0;
       for (let e = tab; e && e !== group; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
       return { x, y, w: tab.offsetWidth, h: tab.offsetHeight };
     };
+    const same = (a, b) => !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+    // Where the pill is seen now, part way through a slide included, so a second click carries on from there.
+    const seen = () => {
+      if (sliding?.playState !== 'running') return last;
+      const g = group.getBoundingClientRect(), p = pill.getBoundingClientRect();
+      return { x: p.left - g.left - group.clientLeft + group.scrollLeft, y: p.top - g.top - group.clientTop + group.scrollTop, w: p.width, h: p.height };
+    };
     const place = () => {
       const tab = lit();
-      if (!tab) { pill.style.opacity = '0'; last = ''; return; }
+      if (!tab) { pill.style.opacity = '0'; last = null; return; }
       const b = boxOf(tab);
-      if (!b.w) return;
-      const boxes = all.map(boxOf);
-      const w = Math.max(...boxes.map(o => o.x + o.w)), h = Math.max(...boxes.map(o => o.y + o.h));
-      const round = getComputedStyle(tab).borderTopLeftRadius;
-      const want = `inset(${b.y}px ${w - b.x - b.w}px ${h - b.y - b.h}px ${b.x}px round ${round})`;
-      if (want === last) return;
-      const from = last || (key && lastOf.get(key)) || '';
-      pill.style.width = `${w}px`;
-      pill.style.height = `${h}px`;
-      pill.style.opacity = '1';
-      if (!last && from && clicked()) { pill.classList.remove('is-sliding'); pill.style.clipPath = from; void pill.offsetWidth; }
-      pill.classList.toggle('is-sliding', !!from && clicked());
-      pill.style.clipPath = want;
-      last = want;
-      if (key) lastOf.set(key, want);
+      if (!b.w || same(last, b)) return;
+      const from = seen() || (key && lastOf.get(key));
+      sliding?.cancel();
+      sliding = null;
+      Object.assign(pill.style, { width: `${b.w}px`, height: `${b.h}px`, opacity: '1', transform: `translate(${b.x}px, ${b.y}px)`,
+        borderRadius: getComputedStyle(tab).borderTopLeftRadius });
+      if (from && clicked() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        sliding = pill.animate([
+          { transform: `translate(${from.x}px, ${from.y}px) scale(${from.w / b.w}, ${from.h / b.h})` },
+          { transform: `translate(${b.x}px, ${b.y}px) scale(1, 1)` },
+        ], { duration: 260, easing: 'cubic-bezier(0.65, 0, 0.18, 1)' });
+      }
+      last = b;
+      if (key) lastOf.set(key, b);
     };
     const classes = new MutationObserver(place);
     const sizes = new ResizeObserver(place);

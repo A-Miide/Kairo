@@ -24,10 +24,9 @@ html.kairo-app button svg { transition: transform 220ms var(--ease-out), rotate 
   html.kairo-app :is(.media-card, .svc-slide):hover { translate: 0 -2px; }
 }
 
-/* ── The highlight that slides between tabs (tab_glide.js), clipped to the lit tab so its corners never stretch. ── */
+/* ── The highlight that slides between tabs (tab_glide.js, which also moves it). ── */
 .glides { position: relative; }
-.glide-pill { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0; background: var(--brand); }
-.glide-pill.is-sliding { transition: clip-path 280ms var(--ease-move); }
+.glide-pill { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0; background: var(--brand); transform-origin: 0 0; will-change: transform; }
 .glides > :not(.glide-pill) { position: relative; }
 .tb-group.glides .tb-room-btn { position: relative; }
 .tb-group.glides > .tb-studio-btn.active, .tb-group.glides .tb-room-btn.active,
@@ -62,7 +61,6 @@ html .output-toggle-track::after { transition: transform 260ms var(--ease-spring
 
 /* Less motion, when the computer is set to it: colours and fades stay, movement goes. */
 @media (prefers-reduced-motion: reduce) {
-  .glide-pill.is-sliding { transition: none; }
   html.kairo-app :is(button, [role="button"], .svc-item, .ts-theme-item, .media-card, .svc-slide, .hymn-more) { scale: none !important; translate: none !important; }
   html.kairo-app button > svg { scale: none !important; rotate: none !important; }
   .svc-popover:not(.hidden), .kui-pop, .cs-select-dropdown.open, .tb-room-menu:not([hidden]), .svc-submenu, .modal .modal-content, .me-box, .mw-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > *,
