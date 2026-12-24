@@ -40,6 +40,7 @@
   // Not about a design: moods, timers, the playlist, the stream and the rest have their own jobs and buttons.
   const ELSEWHERE = /\b(?:moods?|sermon|notes|playlists?|timers?|countdown|clock|streams?|streaming|lights?ing|lighting|lights|volume|microphone|audio|sound|camera|library|alert)\b/;
 
+  const GOES_ON = /^(?:\d+(?:\.\d+)?(?:%|px|pt)?|percent|pixels|points|a|an|the|and|please|now|even|still|just|bit|little|slightly|touch|tad|much|lot|way|far|more|less|make|set|change|put|it|them|to|at|by|is|size|sized|big|bigger|large|larger|small|smaller|tiny|huge|increase|reduce|decrease|enlarge|shrink|grow|double|twice|half|halve|too|no|actually|instead|try|again|that|as)$/;
   // How far "bigger" goes: an exact number, a percentage, or how the person put it.
   function amount(t, up) {
     const pc = /(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(t);
@@ -63,7 +64,8 @@
   function understand(text, given = {}) {
     const { fonts = [], last = null } = given;
     const t = String(text || '').toLowerCase().replace(/[’\x27]/g, '').replace(/[“”\x22?!,;]/g, ' ').replace(/\.(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!t || t.length > 160 || ELSEWHERE.test(t)) return null;
+    // "Show the second half of the verse" is about what is up, not how it looks.
+    if (!t || t.length > 160 || ELSEWHERE.test(t) || /^(?:please )?(?:show|display|play|open|go|send|read)\b/.test(t)) return null;
     const what = whatOf(t, fonts, last);
     if (!what || (/^(?:please )?(?:add|put)\b/.test(t) && ['size', 'color', 'font'].includes(what.what))) return null;
     const part = (PARTS.find(([, re]) => re.test(t)) || [])[0] || null, where = (PLACES.find(([, re]) => re.test(t)) || [])[0] || null;
@@ -88,7 +90,8 @@
     }
     const font = fonts.slice().sort((a, b) => b.length - a.length).find((f) => new RegExp(`(^| )${f.toLowerCase().replace(/[^a-z0-9 ]/g, '.')}( |$)`).test(t));
     if (font && (about || /\b(?:use|in|to|try|change|set|make)\b/.test(t) || last)) return { what: 'font', to: font };
-    const size = about || last ? sizeAsked(t, !!last) : null;
+    // Straight after an edit, "to 60" or "a bit bigger" goes on with it; "set the frame rate to 60" is about something else.
+    const size = about || (last && t.split(' ').every((w) => GOES_ON.test(w))) ? sizeAsked(t, !!last) : null;
     if (size) return size;
     if (/\bfonts?\b/.test(t) && !cols.length && !/\bcolou?rs?\b/.test(t)) return { what: 'font', to: null };
     if (cols.length && (about || (/\bcolou?rs?\b/.test(t) && !last))) return cols.length > 1 ? { what: 'gradient', on: 'text', colours: cols } : { what: 'color', color: cols[0] };

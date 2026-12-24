@@ -8,7 +8,7 @@
   const WORDS = new RegExp(`\\b(${Object.keys(COUNT).sort((a, b) => b.length - a.length).map((w) => w.replace(' ', '[ -]')).join('|')})(?=[ -]*(?:min(?:ute)?s?|hours?|hrs?)\\b)`, 'gi');
   const MIN = '(?:minutes?|mins?|m)', HOUR = '(?:hours?|hrs?|h)';
   // Every length becomes "«25»", so that commas and "and" inside one don't part it.
-  const marked = (s) => s.replace(WORDS, (w) => COUNT[w.toLowerCase().replace('-', ' ')])
+  const marked = (s) => s.replace(/\s+\/\s+|(?<=\p{L}|\d)\/(?=\p{L})/gu, ', ').replace(WORDS, (w) => COUNT[w.toLowerCase().replace('-', ' ')])
     .replace(/\b(?:an?|one|1)?\s*hour and a half\b/gi, '«90»').replace(/\b(\d) and a half hours?\b/gi, (_, h) => `«${h * 60 + 30}»`).replace(/\bhalf (?:an )?hour\b/gi, '«30»')
     .replace(new RegExp(`(?<![\\d:.])(\\d{1,2}|an?)[ -]*${HOUR}\\b\\.?(?:\\s*(?:and\\s*)?(\\d{1,2})(?:[ -]*${MIN}\\b\\.?)?)?`, 'gi'), (_, h, m) => `«${(+h || 1) * 60 + +(m || 0)}»`)
     .replace(new RegExp(`(?<![\\d:.])(\\d{1,3})[ -]*${MIN}\\b\\.?`, 'gi'), '«$1»');

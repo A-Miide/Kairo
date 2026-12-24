@@ -35,7 +35,8 @@
   function screensIn(text, screens) {
     const t = plain(text);
     if (EVERY.test(t)) return screens.map((s) => s.id);
-    return named(t, screens);
+    const hits = named(t, screens), main = !hits.length && /\bmain (?:screen|output|display)\b/.test(t) && screens.find((s) => s.type === 'display');
+    return main ? [main.id] : hits;
   }
   function named(t, screens) {
     const byName = screens.filter((s) => plain(s.name) && ` ${t} `.includes(` ${plain(s.name)} `));
@@ -99,22 +100,34 @@
       .replace(/^["“']|["”']$/g, '').trim();
   }
 
-  const VERSE = /(^|\s)(?:[1-3]\s?)?\p{L}{2,}\.?\s+\d{1,3}(?:\s*(?::|\s|verse|vs)\s*\d{1,3})?(?:\s*[-–]\s*\d{1,3})?\s*$/iu;
+  // A Bible reference, by itself: a real book, then a chapter. "Lights to 50" and "camera 2" are not.
+  const REFERENCE = /^((?:(?:[1-3]|first|second|third|i{1,3})\s?)?\p{L}[\p{L} .]*?)\s+(?:chapter\s+)?\d{1,3}(?:\s*(?::|\s|,?\s*verses?|,?\s*vs?\.?)\s*\d{1,3})?(?:\s*(?:[-–]|to|through)\s*\d{1,3})?\s*$/iu;
+  const books = () => (typeof require === 'function' ? require('./book_complete.js').bookMatches : bookMatches);
+  function isVerse(text) {
+    const m = REFERENCE.exec(String(text || '').trim());
+    return !!m && books()(m[1].replace(/^song of songs$/i, 'song of solomon').replace(/^revelations$/i, 'revelation')).length > 0;
+  }
   const ASKS_WHERE = /^\s*(?:where|how|what|which|why|when|show me how|teach|explain)\b/i;
   const NOTES_FROM = 220;   // pasted text this long, or on several lines, is sermon notes, not a request
 
+  // "9:00 prayer, 9:10 worship" on one line is the same list as one part to a line.
+  function clockLines(raw) {
+    const parts = raw.includes('\n') ? [] : raw.split(/\s*[,;/]\s*(?=\d{1,2}[:.]\d{2}\b)/);
+    return parts.length > 1 && parts.every((p) => /^\d{1,2}[:.]\d{2}\s*(?:[ap]\.?m\.?)?\W+\p{L}/iu.test(p)) ? parts.join('\n') : raw;
+  }
+
   // { job, ... }: 'mood' { screens, colour, name, dim }, 'slides' { notes }, 'display', 'add' { query, verse }, 'guide' (walk there).
   function understand(text, screens = []) {
-    const raw = String(text || '').trim(), t = plain(raw);
+    const raw = clockLines(String(text || '').trim()), t = plain(raw);
     if (!t) return { job: 'none' };
     const sheet = /\b(?:order of (?:service|worship|events)|run ?sheet|running order|service (?:plan|order)|programme sheet)\b/i;
     const said = ASKS_WHERE.test(raw) || !root.KairoOrderSpoken ? null : root.KairoOrderSpoken.order(raw);   // "prayer 10 min, worship 55 min"
     if (said) return { job: 'order', orders: [said], said: raw, text: '' };
-    if (/\n\s*\S.*\n/.test(raw)) { const O = root.KairoOrderRead, read = O ? O.readAll(O.rowsOfText(raw)) : []; if (read.some((o) => O.isOrder(o))) return { job: 'order', orders: read, text: '' }; }
+    if (/\n\s*\S.*\n/.test(raw) || (raw.includes('\n') && !String(text).trim().includes('\n'))) { const O = root.KairoOrderRead, read = O ? O.readAll(O.rowsOfText(raw)) : []; if (read.some((o) => O.isOrder(o))) return { job: 'order', orders: read, text: '' }; }
     if (raw.length >= NOTES_FROM || /\n\s*\S.*\n/.test(raw)) return { job: 'slides', notes: raw, colour: null };
     if (ASKS_WHERE.test(raw)) return { job: 'guide' };
     // Moods for the parts of a service, or of every one: "build moods for every order of service", "backgrounds and lights for each part".
-    if (/\b(?:moods|(?:mood|backgrounds?)\b.*\b(?:every|each|all)\b.*\b(?:orders?|services?|parts?))\b/.test(t) && /\b(?:make|create|build|assign|generate|give|add|set ?up|put|do|need|want)\b/.test(t) && !/\b(?:delete|remove|copy|duplicate|rename|off)\b/.test(t)) {
+    if (/\b(?:moods|(?:mood|backgrounds?)\b.*\b(?:every|each|all)\b.*\b(?:orders?|services?|parts?))\b/.test(t) && (/\b(?:make|create|build|assign|generate|give|add|set ?up|put|do|need|want)\b/.test(t) || /^moods? (?:for|on|in)\b/.test(t)) && !/\b(?:delete|remove|copy|duplicate|rename|off)\b/.test(t)) {
       return { job: 'moods', every: /\b(?:every|each|all|both)(?: (?:of )?(?:the|my|our))?(?: (?!parts?\b)\w+)?\s+(?:orders?|services?)\b/.test(t), text: raw, screens: /\b(?:all|every|each|both)\b/.test(t) ? named(t, screens) : screensIn(t, screens), dim: /\b(?:dim|dimmed|low)\b/.test(t) };
     }
     // "Set up this order of service, blue for worship": what is said about colours goes with it.
@@ -123,11 +136,12 @@
     const colour = colourIn(t), asked = { screens: screensIn(t, screens), colour: colour && colour.id, name: nameIn(raw), dim: /\b(dim|dimmed|low|darker|down)\b/.test(t) && /\blights?\b/.test(t) };
     if (mood && !/\b(delete|remove|copy|duplicate|rename)\b/.test(t)) return { job: 'mood', ...asked };
     if (/\b(sermon|message|notes|document|doc|word file|pdf|outline)\b/.test(t) && (/\bslides?|deck|presentation\b/.test(t) || makes)) return { job: 'slides', notes: '', colour: asked.colour };
-    if (/\b(make|create|build|turn)\b.*\bslides?\b/.test(t) && !/\bbackground|picture|colou?r|font\b/.test(t)) return { job: 'slides', notes: '', colour: asked.colour };
-    if (/\b(connect|plug|set ?up|use|turn on|switch on|send to|add)\b/.test(t) && /\b(projector|tv|second screen|external (screen|display)|hdmi)\b/.test(t)) return { job: 'display' };
+    if (/\b(?:make|create|build|generate)\b.*\bslides?\b|\bturn\b.*\binto\b.*\bslides?\b/.test(t) && !/\b(?:backgrounds?|pictures?|colou?rs?|font|thumbnails?|bigger|smaller|larger|size|bold|lines?)\b/.test(t)) return { job: 'slides', notes: '', colour: asked.colour };
+    // The screen itself is what is connected: not "add a countdown to the projector".
+    if (/\b(?:connect|plug(?: in)?|set ?up|use|turn on|switch on|send to|add)(?: (?:to|a|an|the|my|our|another|new|second|extra|big))* (?:projector|tv|second screen|(?:external )?(?:screen|display)|hdmi)\b/.test(t) && /\b(?:projector|tv|second screen|external (?:screen|display)|hdmi)\b/.test(t)) return { job: 'display' };
     if (colour && makes && /\b(background|screens?|lights?|room|look)\b/.test(t) && !/\b(slide|theme|text|words|font|verse|bible)\b/.test(t)) return { job: 'mood', ...asked };
     const thing = thingIn(raw);
-    if (VERSE.test(thing) && !/\b(slide|slides|version|minutes?)\b/i.test(thing)) return { job: 'add', query: thing, verse: true };
+    if (isVerse(thing) && !/\b(slide|slides|version|minutes?)\b/i.test(thing)) return { job: 'add', query: thing, verse: true };
     if (/\b(song|hymn)\b/.test(t) && /\b(add|put|insert|include|find)\b/.test(t) && thing && !/^(?:song|hymn)s?$/i.test(thing) && !/\blibrary|import|slide\b/.test(t)) return { job: 'add', query: thing, verse: false };
     if (/^(?:please\s+)?(?:add|put)\b/i.test(raw) && /\b(playlist|service|sunday|set ?list)\b/.test(t) && thing) return { job: 'add', query: thing, verse: false };
     return { job: 'guide' };
@@ -157,8 +171,8 @@
     if (m) return { deed: 'playlist', name: bare(m[1]) };
     m = /^rename\s+(.+?)\s+(?:to|as)\s+(.+)$/i.exec(t);
     if (m) return { deed: 'rename', name: bare(m[1]), to: bare(m[2]) };
-    m = /^(?:make|create|add|set|start|put|run)\s+(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)[\s-]*(min(?:ute)?s?|hours?|hrs?)\s+(?:timer|countdown)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t)
-      || /^(?:make|create|add|set|start|put|run)\s+(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(?:timer|countdown)\s+(?:for|of)\s+(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)\s*(min(?:ute)?s?|hours?|hrs?)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t);
+    m = /^(?:(?:make|create|add|set|start|put|run)\s+)?(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)[\s-]*(min(?:ute)?s?|hours?|hrs?)\s+(?:timer|countdown)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t)
+      || /^(?:(?:make|create|add|set|start|put|run)\s+)?(?:me\s+)?(?:up\s+)?(?:an?\s+)?(?:new\s+)?(?:timer|countdown)\s+(?:(?:for|of|from)\s+)?(\d{1,3}|five|ten|fifteen|twenty|thirty|one|two|three|half an|an)\s*(min(?:ute)?s?|hours?|hrs?)(?:\s+(?:called|named|for)\s+(.+))?$/i.exec(t);
     if (m) {
       const w = m[1].toLowerCase(), n = /^\d/.test(w) ? +w : NUMBERS[w.split(' ')[0]], hour = /^h/i.test(m[2]);
       return { deed: 'countdown', minutes: w === 'an' || w === 'half an' ? n : n * (hour ? 60 : 1), name: bare(m[3]), start: /^(?:start|run)/i.test(t) };
@@ -166,8 +180,8 @@
     m = /^(start|run|stop|end)\s+(.+?)\s+(?:timer|countdown)$/i.exec(t);
     if (m) return { deed: 'timer', name: bare(m[2]), run: /^(?:start|run)/i.test(m[1]) };
     if (/^(?:go to |move (?:on )?to |start )?(?:the )?next part(?: of the service)?$/i.test(t)) return { deed: 'part' };
-    m = /^(?:add|give (?:it|them|us|this part))\s+(\d{1,2}|five|ten|fifteen)\s+(?:more\s+)?min(?:ute)?s?(?:\s+more)?(?:\s+to\s+(?:this|the|the current) part)?$/i.exec(t);
-    if (m) return { deed: 'extend', minutes: +m[1] || NUMBERS[m[1].toLowerCase()] };
+    m = /^(?:add|give (?:it|them|us|this part))\s+(\d{1,2}|five|ten|fifteen)\s+(?:more\s+)?min(?:ute)?s?(?:\s+more)?(?:\s+to\s+(?:(?:this|the current)\s+part|(?:the\s+)?(?!timer|countdown|playlist)([\p{L}’' ]{3,30})))?$/iu.exec(t);
+    if (m) return { deed: 'extend', minutes: +m[1] || NUMBERS[m[1].toLowerCase()], ...(m[2] && !/^part$/i.test(m[2]) && { name: bare(m[2]) }) };
     m = /^(start|begin|end|finish|stop)\s+(?:the\s+)?(?:order of )?service$/i.exec(t);
     if (m) return { deed: 'service', run: /^(?:start|begin)/i.test(m[1]) };
     if (/^(?:take (?:down|off)|remove|clear|hide|stop)\s+(?:the\s+)?(?:alert|message)(?:\s+down)?$/i.test(t) || /^take (?:the )?(?:alert|message) (?:down|off)$/i.test(t)) return { deed: 'alert', text: '', to: null };
@@ -180,7 +194,7 @@
     return null;
   }
 
-  const api = { COLOURS, understand, familyOf, colourIn, screensIn, picksIn, thingIn, nameIn, themeIn, deedIn, plainText: plain };
+  const api = { COLOURS, understand, familyOf, colourIn, screensIn, picksIn, thingIn, nameIn, themeIn, deedIn, isVerse, asksWhere: (t) => ASKS_WHERE.test(t), plainText: plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoHelperLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

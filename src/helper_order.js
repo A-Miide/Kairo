@@ -117,7 +117,7 @@
     ui.card(ui.row(...[10, 15, 30].map((m) => ui.button(`${m} min`, () => add(m))), ui.button('No', () => check(ui, orders, text))));
     ui.expect((t) => {
       if (/^\s*(?:no|nope|skip|don.?t)\b/i.test(t)) { check(ui, orders, text); return true; }
-      const n = parseInt((/\d{1,3}/.exec(t) || [])[0], 10) || (/^\s*(?:yes|yeah|sure|ok)/i.test(t) ? 15 : 0);
+      const n = +(/^\W*(?:yes|yeah|sure|ok|okay)?\W*(?:make it |about |add )?(\d{1,2})\s*(?:m|mins?|minutes?)?\W*(?:please)?\W*$/i.exec(t) || [])[1] || (/^\W*(?:yes|yeah|sure|ok|okay)(?: please)?\W*$/i.test(t) ? 15 : 0);
       if (n) add(n);
       return !!n;
     });

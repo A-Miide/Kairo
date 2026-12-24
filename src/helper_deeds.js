@@ -35,7 +35,7 @@
     if (!undo && !more.length) return;
     const card = ui.card(ui.row(...more, ...(undo ? [ui.button('Undo', async () => { await undo(); card.replaceChildren(el('p', 'kh-note', 'Undone.')); })] : [])));
   }
-  const sure = (ui, question, yes, go) => { ui.say(question); ui.card(ui.row(ui.button(yes, go, 'primary'), ui.button('No', () => ui.say('Left as it is.')))); ui.expect((t) => { const ok = /^\s*(?:yes|yeah|sure|ok|do it)\b/i.test(t); if (ok) go(); return ok; }); };
+  const sure = (ui, question, yes, go) => { ui.say(question); ui.card(ui.row(ui.button(yes, go, 'primary'), ui.button('No', () => ui.say('Left as it is.')))); ui.expect((t) => { const ok = /^\W*(?:yes|yeah|yep|sure|ok|okay|do it|go ahead|please do)(?:[\s,]+(?:please|do it|go ahead|thanks|delete it|take it out|start it|stop it))*\W*$/i.test(t); if (ok) go(); return ok; }); };
 
   async function call(x, name) {
     if (x.kind === 'playlist') { renamePlaylist(x.id, name); renderPlaylistsBlock(); return; }
@@ -45,10 +45,10 @@
   function drop(ui, x) {
     if (x.kind === 'playlist') { sure(ui, `Delete the playlist “${x.name}” and everything in it?`, 'Yes, delete it', () => { deletePlaylist(x.id); renderPlaylistsBlock(); did(ui, `“${x.name}” is deleted.`); }); return; }
     if (x.kind === 'part') { sure(ui, `Delete the countdown “${x.name}”?`, 'Yes, delete it', async () => { await api('DELETE', `/${x.id}`); await redraw(); did(ui, `“${x.name}” is deleted.`); }); return; }
-    const into = service, at = into.items.findIndex((i) => i.id === x.id), item = into.items[at];
+    const into = service;
     sure(ui, `Take “${x.name}” out of ${into.name}?`, 'Yes, take it out', () => {
       removeItems([x.id]);
-      did(ui, `“${x.name}” is out of ${into.name}.`, () => { into.items.splice(at, 0, item); saveService(); renderSidebar(); renderStack(); });
+      did(ui, `“${x.name}” is out of ${into.name}.`, () => undoSlideDelete());
     });
   }
   const DO = {
@@ -70,7 +70,10 @@
         did(ui, `Copied “${x.name}”. The copy is right under it.`, () => removeItems([c.id]));
       });
     },
-    delete: (ui, d) => one(ui, d.name, ['item', 'playlist', 'part'], (x) => drop(ui, x)),
+    delete(ui, d) {
+      if (/^(?:all|every)\b.*\b(?:songs?|decks?|slides|playlists?|countdowns?|timers?)$/i.test(d.name)) { ui.say('I take things away one at a time, so nothing goes by mistake. Which one?'); return true; }
+      return one(ui, d.name, ['item', 'playlist', 'part'], (x) => drop(ui, x));
+    },
     countdown(ui, d) {
       (async () => {
         const { segment } = await api('POST', '', { name: d.name || `${d.minutes} minutes` });
@@ -97,8 +100,10 @@
     extend(ui, d) {
       if (!window.KairoServiceStrip.running()) { ui.say('No part is running, so there is nothing to add time to.'); return true; }
       const live = segmentList.find((s) => s.status === 'live');
+      if (!live) { ui.say('No part is running, so there is nothing to add time to.'); return true; }
+      if (d.name && plain(d.name) !== plain(live.name) && !/^(?:service|current|part)$/i.test(d.name)) { ui.say(`${live.name} is the part running now. Time can only be added to that one.`); ui.card(ui.row(ui.button(`Add ${d.minutes} minutes to ${live.name}`, () => DO.extend(ui, { minutes: d.minutes })))); return true; }
       const add = (min) => api('POST', `/${live.id}/extend`, { seconds: min * 60 }).then(redraw);
-      add(d.minutes).then(() => did(ui, `${live.name} has ${d.minutes} more minutes.`, () => add(-d.minutes)));
+      add(d.minutes).then(() => did(ui, `${live.name} has ${d.minutes} more minutes.`, () => add(-d.minutes))).catch((err) => { kairoLogFailure('helper-extend')(err); ui.say('The time couldn’t be added. Try again.'); });
       return true;
     },
     service(ui, d) {
@@ -127,5 +132,5 @@
     return true;
   }
 
-  window.KairoHelperDeeds = { take };
+  window.KairoHelperDeeds = { take, sure };
 })();

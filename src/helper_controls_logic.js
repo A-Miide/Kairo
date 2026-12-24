@@ -14,6 +14,9 @@
 
   // "turn on auto-send", "set the frame rate to 60", "frame rate 60", "press play test sound".
   function wants(text) {
+    return { ...asks(text), said: String(text || '') };
+  }
+  function asks(text) {
     const t = String(text || '').trim().replace(/[.!]+$/, '');
     let m = /^(?:please |can you |could you )*(?:turn|switch)\s+(on|off)\s+(.+)$/i.exec(t) || null;
     if (m) return { does: m[1].toLowerCase(), about: m[2] };
@@ -21,6 +24,8 @@
     if (m) return { does: m[2].toLowerCase(), about: m[1] };
     m = /^(?:please |can you |could you )*(enable|activate|allow|disable|deactivate)\s+(.+)$/i.exec(t);
     if (m) return { does: /^(dis|de)/i.test(m[1]) ? 'off' : 'on', about: m[2] };
+    m = /^(?:please |can you |could you )*(?:hide|stop showing|don['’]?t show|do not show)\s+(?:the )?(.+)$/i.exec(t);
+    if (m) return { does: 'off', about: `show ${m[1]}` };
     m = /^(?:please |can you |could you )*(?:set|change|switch|make|put|turn)\s+(.+?)\s+(?:to|at|=)\s+(.+)$/i.exec(t) || /^(.+?)\s*=\s*(.+)$/.exec(t);
     if (m) return { does: 'set', about: m[1], value: m[2] };
     m = /^(?:please |can you |could you )*(?:press|click|run|open|do)\s+(.+)$/i.exec(t);
@@ -37,10 +42,16 @@
     const exact = hits.find((o) => plain(o.text) === plain(value));
     return exact || hits.sort((a, b) => a.text.length - b.text.length)[0] || null;
   }
+  // A button that takes something off the screens, or stops it, is only for a request that says so: "show the slide layer" is not
+  // "Clear slide". One that starts something is not for a request to stop it.
+  const AWAY = /^(?:clear|take|stop|end|close|hide|remove|delete|mute|blank)\b/, SAYS_AWAY = /\b(?:clear|take|remove|delete|stop|end|hide|blank|black|close|mute|off|down|wipe|empty|rid|kill|cut)\b/;
+  const STARTS = /^(?:start|begin|go live|record)\b/, SAYS_STOP = /\b(?:stop|end|pause|finish)\b/;
+  const saysAway = (text) => SAYS_AWAY.test(plain(text));
+  const against = (c, said) => c.kind === 'button' && said != null && ((AWAY.test(plain(c.name)) && !saysAway(said)) || (STARTS.test(plain(c.name)) && SAYS_STOP.test(plain(said))));
   // How well a control answers: every word that counts has to be in its name, its group or its page, one at least in its name.
   function rate(c, asked) {
     const q = words(asked.about), name = words(c.name), around = words(`${c.group || ''} ${c.page || ''}`);
-    if (!q.length || !FITS[asked.does].includes(c.kind)) return { score: 0, all: false };
+    if (!q.length || !FITS[asked.does].includes(c.kind) || against(c, asked.said)) return { score: 0, all: false };
     let score = 0, hit = 0, named = 0;
     for (const w of q) {
       const got = like(w, name) ? 3 : akin(w, name) ? 2 : like(w, around) ? 1.2 : akin(w, around) ? 0.8 : 0;
@@ -59,12 +70,12 @@
     return { control: first.control, all: first.all, sure: first.all && (!second || !second.all || first.score - second.score >= 0.4), others: list.slice(0, limit).filter((x) => x.score >= first.score * 0.6).map((x) => x.control) };
   }
   // Asked about before they are pressed: they take something away, or go out to other people.
-  const RISKY = /\b(delete|remove|reset|forget|disconnect|replace|erase|restore|clear all|sign out|unlink|uninstall|update restart|restart|go live|start stream(?:ing)?|record|start service|end service|send report)\b/i;
+  const RISKY = /\b(download|install|delete|remove|reset|forget|disconnect|replace|erase|restore|clear all|clear transcript|clear history|sign out|unlink|uninstall|update restart|restart|go live|start stream(?:ing)?|record|start service|end service|send report)\b/i;
   const risky = (c) => c.kind === 'button' && RISKY.test(plain(c.name));
   // Typed by the person alone, never through the helper.
   const secret = (c) => c.secret || (c.kind === 'text' && /\b(password|passcode|stream key|api key|token|secret|pairing code)\b/i.test(c.name));
 
-  const api = { wants, find, rate, optionFor, risky, secret, plain };
+  const api = { saysAway, wants, find, rate, optionFor, risky, secret, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoHelperControlsLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

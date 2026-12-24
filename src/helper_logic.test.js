@@ -103,3 +103,16 @@ test('an answer can be a number, a few of them, or part of a name', () => {
   assert.equal(p('2', ['10 min', '15 min', '30 min', 'No']), null, 'two minutes, not the second choice');
   assert.deepEqual(ask('blue mood on balcony and external').screens, ['d2', 'd1']);
 });
+
+test('a number after a word is a verse only when the word is a book', () => {
+  for (const t of ['John 3:16', 'psalm 23', '1 Corinthians 13:4-7', 'first john 4', 'Song of Solomon 2', 'romans chapter 8 verse 28', 'revelations 3:20']) assert.ok(H.isVerse(t), t);
+  for (const t of ['lights to 50', 'camera 2', 'prayer 10', 'dim the lights to 50', 'brightness to 40', 'slide 5']) assert.ok(!H.isVerse(t), t);
+});
+test('only the screen itself is connected, and a list with clock times on one line is an order of service', () => {
+  for (const t of ['add a countdown to the projector', 'use NIV on the projector', 'add a picture to the projector']) assert.notEqual(ask(t).job, 'display', t);
+});
+test('a countdown said short, and time added to the service', () => {
+  assert.deepEqual(H.deedIn('5 minute countdown'), { deed: 'countdown', minutes: 5, name: '', start: false });
+  assert.deepEqual(H.deedIn('countdown 5 minutes'), { deed: 'countdown', minutes: 5, name: '', start: false });
+  assert.deepEqual(H.deedIn('add 5 minutes to the sermon'), { deed: 'extend', minutes: 5, name: 'sermon' });
+});

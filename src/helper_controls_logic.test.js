@@ -2,7 +2,10 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { wants, find, optionFor, risky, secret } = require('./helper_controls_logic.js');
+const L = require('./helper_controls_logic.js');
+const { wants, find, optionFor, risky, secret } = L;
+// What was read, without the words it was read from.
+const read = (t) => { const { said, ...rest } = wants(t); assert.equal(said, t); return rest; };
 
 const C = [
   { name: 'Auto-send', page: 'Bible', group: 'On screen', kind: 'switch' }, { name: 'Show confidence', page: 'Bible', group: 'On screen', kind: 'switch' },
@@ -15,9 +18,9 @@ const C = [
 const pick = (text) => { const h = find(C, wants(text)); return h && { name: h.control.name, group: h.control.group, sure: h.sure }; };
 
 test('a request is read as on, off, a value or a press', () => {
-  assert.deepEqual(wants('turn off auto-send'), { does: 'off', about: 'auto-send' });
-  assert.deepEqual(wants('Turn auto-send on.'), { does: 'on', about: 'auto-send' });
-  assert.deepEqual(wants('please set the frame rate to 60'), { does: 'set', about: 'the frame rate', value: '60' });
+  assert.deepEqual(read('turn off auto-send'), { does: 'off', about: 'auto-send' });
+  assert.deepEqual(read('Turn auto-send on.'), { does: 'on', about: 'auto-send' });
+  assert.deepEqual(read('please set the frame rate to 60'), { does: 'set', about: 'the frame rate', value: '60' });
   assert.equal(wants('disable show confidence').does, 'off');
   assert.equal(wants('press check for updates').does, 'press');
 });
@@ -43,4 +46,12 @@ test('what takes something away is asked about, and secrets are never typed for 
   assert.ok(risky(C[8]) && !risky(C[7]));
   for (const name of ['Delete playlist', 'Reset access', 'Go live', 'Start streaming', 'Disconnect']) assert.ok(risky({ name, kind: 'button' }), name);
   assert.ok(secret({ name: 'Stream key', kind: 'text' }) && secret({ name: 'Anything', kind: 'text', secret: true }) && !secret(C[6]));
+});
+
+test('a button that takes something off is only for a request that says so', () => {
+  const list = [{ name: 'Clear slide', kind: 'button' }, { name: 'Clear Bible', kind: 'button' }, { name: 'Take off timer', kind: 'button' }, { name: 'Start stream', kind: 'button' }];
+  for (const t of ['show the slide', 'the bible layer', 'show the timer on the screens', 'stop the stream']) assert.equal(L.find(list, { ...L.wants(t), does: 'any' }), null, t);
+  assert.equal(L.find(list, L.wants('clear the slide')).control.name, 'Clear slide');
+  assert.equal(L.find(list, L.wants('take off the timer')).control.name, 'Take off timer');
+  assert.equal(L.find(list, L.wants('start the stream')).control.name, 'Start stream');
 });

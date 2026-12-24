@@ -169,29 +169,22 @@ function finalHtml(text, lyrics) {
 // frozen. Full text is still captured in sessionTranscriptParts for export.
 const TRANSCRIPT_LOG_MAX_SPANS = 400;
 
-// Interim transcript updates can arrive several times a second during
-// continuous speech; forcing a scrollHeight reflow on every single one adds
-// up. Coalesce into at most one scroll per rendered frame.
+// The latest words stay in view until the operator scrolls up to read, and again once they are back at the end
+// (transcript_follow.js). Whatever adds to the log is noticed here, so nothing that writes to it has to scroll it: at most once a
+// frame, as interim words come several times a second and measuring the log lays it out again.
+const transcriptFollow = window.KairoTranscriptFollow.follow(transcriptContent);
 let _transcriptScrollScheduled = false;
-// "Stick to bottom" threshold — an operator scrolling up mid-service to
-// review something they might have missed used to get yanked straight back
-// to the bottom by the very next interim update (several times a second
-// during continuous speech), making manual review impossible. Only force-
-// scroll when they were already at/near the bottom (i.e. actually
-// following along), same pattern any chat/log UI needs.
-const TRANSCRIPT_SCROLL_STICK_PX = 40;
-function isTranscriptAtBottom() {
-  if (!transcriptContent) return true;
-  return transcriptContent.scrollHeight - transcriptContent.scrollTop - transcriptContent.clientHeight <= TRANSCRIPT_SCROLL_STICK_PX;
-}
 function scheduleTranscriptScroll() {
   if (_transcriptScrollScheduled) return;
   _transcriptScrollScheduled = true;
   requestAnimationFrame(() => {
     _transcriptScrollScheduled = false;
-    if (transcriptContent) transcriptContent.scrollTop = transcriptContent.scrollHeight;
+    if (transcriptFollow.grew()) transcriptContent.scrollTop = transcriptContent.scrollHeight;
   });
 }
+transcriptContent.addEventListener('scroll', () => transcriptFollow.scrolled(), { passive: true });
+new MutationObserver(scheduleTranscriptScroll).observe(transcriptContent, { childList: true, characterData: true, subtree: true });
+new ResizeObserver(scheduleTranscriptScroll).observe(transcriptContent);
 
 // Singing heard in the room (the server's singing check): the transcript says "(music)" once
 // for each stretch, so the operator knows why no verses are being detected.
@@ -200,12 +193,10 @@ function handleSinging(msg) {
   window.KairoSinging = { active: !!msg.active, at: Date.now() };
   if (!msg.active) return;
   if (!transcriptDiv) showEmptyTranscript(false);
-  const wasAtBottom = isTranscriptAtBottom();
   const mark = document.createElement('span');
   mark.className = 'transcript-final transcript-interp';
   mark.textContent = '(music) ';
   if (interimSpan) transcriptDiv.insertBefore(mark, interimSpan); else transcriptDiv.appendChild(mark);
-  if (wasAtBottom) scheduleTranscriptScroll();
 }
 
 // The opening of a long stretch still being said, settled by detection (server "transcript-settled",
@@ -215,7 +206,6 @@ const plainWord = (w) => String(w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function handleTranscriptSettled(msg) {
   if (!msg.text || !transcriptDiv) return;
   if (window.KairoService?.asLyrics?.(msg.text)) return;   // a song's words show as one piece, live and final (handleTranscript)
-  const wasAtBottom = isTranscriptAtBottom();
   const span = document.createElement('span');
   span.className = 'transcript-final';
   span.innerHTML = highlightScriptureRefs(msg.text) + ' ';
@@ -226,7 +216,6 @@ function handleTranscriptSettled(msg) {
     const live = interimSpan.textContent.split(/\s+/).filter(Boolean);
     interimSpan.innerHTML = highlightScriptureRefs(live.slice(msg.text.split(/\s+/).filter(Boolean).length).join(' '));
   }
-  if (wasAtBottom) scheduleTranscriptScroll();
 }
 
 function handleTranscript(msg) {
@@ -243,11 +232,6 @@ function handleTranscript(msg) {
     return;
   }
   if (!transcriptDiv) showEmptyTranscript(false);
-  // Checked BEFORE any DOM mutation below — appending content grows
-  // scrollHeight regardless of where the operator's scrolled to, so this
-  // has to reflect whether they were following along prior to this
-  // update, not be skewed by how much new content just arrived.
-  const wasAtBottom = isTranscriptAtBottom();
   // Words detection already settled show locked (handleTranscriptSettled): the live text and the
   // final show only what follows them. A final worded otherwise replaces them.
   const settledWords = settled.words.length;
@@ -274,7 +258,7 @@ function handleTranscript(msg) {
     // same raw pixel value into a now-shorter log, which could land past
     // the remaining content: scrolled deep into what read as an empty
     // panel until they scrolled back down.
-    if (wasAtBottom) {
+    if (transcriptFollow.on) {
       const finals = transcriptDiv.querySelectorAll('.transcript-final');
       if (finals.length > TRANSCRIPT_LOG_MAX_SPANS) {
         for (let i = 0; i < finals.length - TRANSCRIPT_LOG_MAX_SPANS; i++) finals[i].remove();
@@ -284,11 +268,8 @@ function handleTranscript(msg) {
     sessionTranscriptParts.push({ time: new Date().toLocaleTimeString(), at: Date.now(), text: msg.text });
     wordCount += msg.text.split(/\s+/).length;
     if (wordCountEl) wordCountEl.textContent = wordCount.toLocaleString();
-    // Auto-scroll — only if the operator was already following along.
-    if (wasAtBottom) scheduleTranscriptScroll();
   } else {
     if (interimSpan) { interimSpan.innerHTML = finalHtml(shown, lyrics) || '♪'; interimSpan.style.opacity = '0.5'; }
-    if (wasAtBottom) scheduleTranscriptScroll();
   }
   // Lyric follower (service.js) — every transcript segment, final or interim,
   // feeds the aligner; it only looks at the tail so interim churn is fine.

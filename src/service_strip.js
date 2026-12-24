@@ -631,7 +631,7 @@
       .map((x) => ({ id: x.id, name: x.name, inUse: x.id === activePreset, parts: (x.segments || []).map((r, at) => ({ at, name: r.name, who: r.who || '', include: r.include, mood: r.mood || null })) })),
     // Moods for parts of a service that isn't in use: { place in it: mood id }.
     async keepMoods(id, moods) {
-      const next = presets.map((x) => (x.id === id ? { ...x, segments: x.segments.map((r, i) => (moods[i] ? { ...r, mood: moods[i] } : r)) } : x));
+      const next = presets.map((x) => (x.id === id ? { ...x, segments: x.segments.map((r, i) => (i in moods ? { ...r, mood: moods[i] || undefined } : r)) } : x));
       const r = await fetch(`${SERVER}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ servicePresets: next }) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       presets = next;

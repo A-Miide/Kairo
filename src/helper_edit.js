@@ -285,12 +285,20 @@
   }
 
   const read = (text, go) => L.understand(text, { fonts: fonts(), last: go && last ? last.edit : null });
+  // "Yellow and bold", "bigger and red": two changes to the same words. Null when it is one, or either still needs asking about.
+  function twoIn(text) {
+    const parts = text.split(/\s+and\s+/i), whole = (e) => e && ['size', 'color', 'font', 'bold', 'italic', 'case', 'align', 'shadow', 'outline'].includes(e.what) && (e.to || e.by || e.color || e.on != null);
+    if (parts.length !== 2) return null;
+    const first = L.understand(parts[0], { fonts: fonts() }), second = first && L.understand(parts[1], { fonts: fonts(), last: first });
+    return whole(first) && whole(second) && first.what !== second.what && !second.where ? [first, second] : null;
+  }
   // Takes a request that is an edit; false when it is something else.
   function take(ui, text) {
     if (/^\s*undo( (that|it|this))?\W*$/i.test(text) && undo.length) { back(ui); return true; }
     const edit = read(text, true);
     if (!edit) return false;
-    where(ui, edit, (place) => finish(ui, place, edit));
+    const [first, second] = twoIn(text) || [edit];
+    where(ui, first, (place) => { finish(ui, place, first); if (second) finish(ui, place, second); });
     return true;
   }
   window.KairoHelperEdit = { take, reads: (text) => !!read(text, false), forget: () => { last = null; } };

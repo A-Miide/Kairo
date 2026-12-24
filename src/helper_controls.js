@@ -136,12 +136,14 @@
   function readValue(c, t) {
     if (c.kind === 'switch') return /^\W*(on|yes|turn (it )?on)\W*$/i.test(t) ? true : /^\W*(off|no|turn (it )?off)\W*$/i.test(t) ? false : undefined;
     if (c.kind === 'list') return (L.optionFor(c.options, t) || {}).value;
-    if (c.kind === 'number') { const n = /^\D{0,12}(-?\d+(?:\.\d+)?)\s*(%|px|seconds?|s|fps|db)?\W*$/i.exec(t); if (!n) return undefined; return String(/%/.test(n[2] || '') && Number(c.el.max) === 1 ? Number(n[1]) / 100 : Number(n[1])); }
+    if (c.kind === 'number') { const n = /^\W*(?:(?:set|make|change|put|turn)\s+)?(?:it\s+)?(?:to|at|about|around|up to|down to)?\s*(-?\d+(?:\.\d+)?)\s*(%|px|seconds?|s|fps|db)?\W*$/i.exec(t); if (!n) return undefined; return String(/%/.test(n[2] || '') && Number(c.el.max) === 1 ? Number(n[1]) / 100 : Number(n[1])); }
     return undefined;
   }
   function carryOut(ui, c, asked) {
     if (c.off) { ui.say(`${fullName(c)} can’t be used right now.`); ui.card(ui.row(show(ui, c))); return; }
     if (L.secret(c)) { card(ui, c); return; }
+    // "Hide the media bin": a button that shows and hides it, pressed unless it is that way already.
+    if (c.kind === 'button' && (asked.does === 'on' || asked.does === 'off')) { const is = c.el.getAttribute('aria-pressed') || c.el.getAttribute('aria-expanded'); if (is && (is === 'true') === (asked.does === 'on')) ui.say(`${c.name} is already ${asked.does}.`); else press(ui, c); return; }
     if (asked.does === 'on' || asked.does === 'off') { apply(ui, c, asked.does === 'on'); return; }
     if (asked.does === 'set') { const v = c.kind === 'text' ? asked.value : readValue(c, asked.value); if (v !== undefined) { apply(ui, c, v); return; } ui.say(`${fullName(c)}: which one?`); card(ui, c); return; }
     if (c.kind === 'button') { press(ui, c); return; }
@@ -157,7 +159,7 @@
     const asked = L.wants(text);
     if (sure && asked.does === 'any') return false;
     const list = all();
-    const hit = L.find(list, asked) || (sure ? null : L.find(list, { does: 'any', about: asked.about }));
+    const hit = L.find(list, asked) || (sure ? null : L.find(list, { ...asked, does: 'any' }));
     if (!hit || (sure && !hit.sure && !(asked.does !== 'press' && hit.all))) return false;
     if (hit.sure || hit.others.length === 1) { carryOut(ui, hit.control, asked); return true; }
     ui.say('Which one?');
@@ -174,7 +176,7 @@
     await window.KairoTours.open({ app: cover[0], quiet: true });
     const own = all().filter((c) => c.near && c.el.closest('.ls-overlay, #looks-modal')), asked = L.wants(text.replace(PLACE, ''));
     // "Turn on blackout": a button that is pressed, not a switch.
-    const press = { does: 'press', about: asked.about }, first = L.find(own, asked), [hit, how] = first && first.sure ? [first, asked] : [asked.does === 'on' ? L.find(own, press) : first, press];
+    const press = { ...asked, does: 'press' }, first = L.find(own, asked), [hit, how] = first && first.sure ? [first, asked] : [asked.does === 'on' ? L.find(own, press) : first, press];
     if (!hit || !hit.sure) { cover[2](); return false; }
     carryOut(ui, { ...hit.control, cover }, how);
     if (hit.control.kind === 'button') return true;
@@ -183,5 +185,12 @@
     return true;
   }
   const reads = (text) => { const hit = L.find(all(), L.wants(text)); return !!hit && hit.sure; };
-  window.KairoHelperControls = { elsewhere, take, reads, all };
+  // The list with this id, set to the choice a word names: "French". False when it has no such choice.
+  function setList(ui, id, word) {
+    const c = all().find((x) => x.el.id === id), o = c && L.optionFor(c.options, word);
+    if (!o) return false;
+    apply(ui, c, o.value);
+    return true;
+  }
+  window.KairoHelperControls = { elsewhere, take, reads, all, setList };
 })();

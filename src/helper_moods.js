@@ -25,7 +25,7 @@
   }
   // A mood for each part given a colour. `work`: [{ service, parts: [{ ...part, colour }] }]. Returns what was made, by service.
   async function build(work, screens, asked = {}) {
-    const made = [], seen = {}, was = [];
+    const made = [], seen = {}, was = [], before = [], on = C().serviceMoods();
     let lights = '';
     for (const { service, parts } of work) {
       const kept = {};
@@ -42,13 +42,18 @@
         made.push({ id, service });
         if (!service.inUse) kept[p.at] = id;
       }
-      if (Object.keys(kept).length) await S().keepMoods(service.id, kept);
+      if (Object.keys(kept).length) {
+        before.push([service.id, Object.fromEntries(parts.filter((p) => p.at in kept).map((p) => [p.at, p.mood || null]))]);
+        await S().keepMoods(service.id, kept);
+      }
     }
     // Off until they are looked over: a part that starts changes nothing on the screens before then.
-    if (made.some((m) => m.service.inUse) && C().serviceMoods()) C().setServiceMoods(false);
+    if (made.some((m) => m.service.inUse) && on) C().setServiceMoods(false);
     const undo = async () => {
       made.forEach((m) => C().deleteMood(m.id));
+      for (const [id, moods] of before) await S().keepMoods(id, moods);
       for (const [part, mood] of was) { const seg = C().segments().find((x) => x.id === part); if (seg && C().mood(mood)) await C().setPartMood(seg, mood); }
+      if (on && !C().serviceMoods()) C().setServiceMoods(true);
     };
     return { made, lights, undo };
   }

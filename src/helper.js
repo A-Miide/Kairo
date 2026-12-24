@@ -108,15 +108,20 @@
     if (typedTicks(text)) return;
     const wasAsked = answer, follow = next, pressed = typedButton(text);
     answer = null;
+    if (UNDO.test(text) && undoLast()) return;
+    if (GUIDES.test(text)) { guides(); return; }
     if (pressed) { pressed.click(); return; }
     // A whole new request is that, whatever was being asked: "make a new playlist" is no answer to "Make it?".
-    const fresh = text.trim().split(/\s+/).length > 3 && !!window.KairoHelperLogic.deedIn(text);
+    const live = window.KairoHelperLive.reads(text) || window.KairoHelperSlides.reads(text), fresh = live || isRequest(text);
     if (!fresh && wasAsked && wasAsked(text)) return;
+    if ((wasAsked || (open && open.isConnected)) && NEVER_MIND.test(text)) { next = null; ui.say('Left as it is.'); return; }
     if (!fresh && typedPlace(text, wasAsked)) return;
     if (!fresh && follow && follow(text)) return;
-    next = null;
+    next = null; fileFor = undefined;
+    if (live && (window.KairoHelperSlides.take(ui, text) || window.KairoHelperLive.take(ui, text))) { window.KairoHelperEdit.forget(); return; }
     if (window.KairoHelperDeeds.take(ui, text) || window.KairoHelperTheme.take(ui, text) || window.KairoHelperEdit.take(ui, text)) return;
     const asked = window.KairoHelperLogic.understand(text, window.KairoHelperJobs.screens());
+    if (window.KairoHelperLive.addSongs(ui, text)) return;
     if (!HOW.test(text) && !['mood', 'display'].includes(asked.job) && window.KairoHelperControls.take(ui, text, true)) return;
     const wants = asked.job === 'guide' && !HOW.test(text) && !/\?\s*$/.test(text);
     if (wants && (window.KairoHelperControls.take(ui, text) || carry(text))) return;
@@ -135,11 +140,29 @@
     if (job) Promise.resolve(job(ui, asked)).catch((err) => { kairoLogFailure('helper-job')(err); ui.say('That didn’t work. Try it again.'); });
     else walk(text);
   }
+  const GUIDES = /^(?:show me |open |see )?(?:the |all the )?(?:step[- ]by[- ]step )?guides$/i;
+  // "Undo": the last thing done here that can still be undone.
+  const UNDO = /^\W*(?:undo(?: (?:it|that|this|the last (?:one|thing)))?|put it back|go back to how it was)\W*$/i;
+  function undoLast() {
+    const b = [...log.querySelectorAll('.kh-card button')].reverse().find((x) => /^(?:Undo|Go back|Turn it off|Turn them off)$/.test(x.textContent) && !x.disabled);
+    if (b) b.click();
+    return !!b;
+  }
+  const NEVER_MIND = /^\W*(?:never ?mind|cancel(?: (?:it|that))?|no|nope|no thanks?|no thank you|leave it|forget it|don['’]?t|stop|nothing)\W*$/i;
+  // Said in full ("add John 3:16", "make the lyrics red"), so it is not the answer to what was asked; "make it blue" is.
+  function isRequest(text) {
+    const words = text.trim().replace(/^(?:please|can you|could you)\s+/i, '').split(/\s+/), H = window.KairoHelperLogic;
+    if (words.length > 3 && H.deedIn(text)) return true;
+    if (words.length < 3 || !/^(?:add|make|change|create|build|delete|remove|rename|import)$/i.test(words[0]) || /^(?:it|them|that|this|those|a|one)$/i.test(words[1]) && words.length < 4) return false;
+    if (/^(?:it|them|that|those)$/i.test(words[1])) return false;
+    return window.KairoHelperEdit.reads(text) || !['guide', 'none'].includes(H.understand(text, window.KairoHelperJobs.screens()).job);
+  }
   const HOW = /^\s*(?:how (?:do|can|would) (?:i|we|you)|how to|show me how to|where (?:do|can) i)\s+/i;
+  const same = (title, text) => { const f = (x) => plain(x.replace(/^how to /i, '')).replace(/\b(?:my|our|some)\b/g, '').replace(/\s+/g, ' ').trim(); return f(title) === f(text); };
   // A how-to that can be pressed through, when one answers the request well ahead of the rest.
   function howTo(text) {
     const [first, second] = window.KairoGuide.find(text);
-    return first && window.KairoHelperSteps.can(first.steps) && (!second || first.score - second.score >= 1 || first.title.toLowerCase() === `how to ${text.trim().toLowerCase()}`) ? first : null;
+    return first && window.KairoHelperSteps.can(first.steps) && window.KairoHelperSteps.wanted(first.title, text) && (!second || first.score - second.score >= 1 || same(first.title, text)) ? first : null;
   }
   function carry(text) { const t = howTo(text); if (t) window.KairoHelperSteps.start(ui, t.title, t.steps); return !!t; }
   // Not a job: the places that answer it, each walked to, and the job itself when a question is about one ("how do I make a mood").
@@ -149,6 +172,9 @@
     const guide = howTo(wanted);
     const does = !edit && !jobs.run[asked.job] && guide ? [button('Do it for me', () => carry(wanted), 'primary')] : !edit && window.KairoHelperControls.reads(wanted) ? [button('Do it for me', () => window.KairoHelperControls.take(ui, wanted), 'primary')] : edit ? [button('Do it for me', () => window.KairoHelperEdit.take(ui, wanted), 'primary')] : jobs.run[asked.job] ? [button('Do it for me', () => jobs.run[asked.job](ui, asked), 'primary')] : [];
     const places = (window.KairoGuide.results(text) || []).slice(0, 4).map((r) => button(does.length ? `Show me: ${r.title.replace(/^How to /, '')}` : r.title.replace(/^How to (.)/, (_, c) => c.toUpperCase()), () => { if (!HOW.test(text) && carry(r.title)) return; show(false); r.run(); }));
+    // One how-to that holds every word asked for: gone to, not offered beside others.
+    const [top, second] = window.KairoGuide.find(wanted);
+    if (!does.length && top && !HOW.test(text) && window.KairoHelperSteps.wanted(top.title, text) && (!second || top.score - second.score >= 0.8 || same(top.title, text))) { show(false); window.KairoTours.walk(window.KairoGuide.tour(top.title, top.steps)); return; }
     if (!does.length && !places.length) {
       kairoLog('helper-missed', { text: text.slice(0, 200) });   // what to teach it next
       ui.say('I haven’t been taught that yet. Try one of these.');
@@ -170,7 +196,7 @@
   function take(f, asked) { mine(f.name); window.KairoHelperJobs.file(ui, f, asked); }
 
   // ── The panel and the logo ──
-  function restart() { answer = next = open = null; window.KairoHelperEdit.forget(); log.replaceChildren(); starters(); }
+  function restart() { answer = next = open = null; fileFor = undefined; window.KairoHelperEdit.forget(); log.replaceChildren(); starters(); }
   function show(on) {
     if (on === !panel.hidden) return;
     panel.hidden = !on;

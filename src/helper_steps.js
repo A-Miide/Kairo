@@ -3,6 +3,8 @@
 (function () {
   'use strict';
   const STOPS = /\b(delete|remove|reset|forget|erase|go live|start stream(?:ing)?|record)\b/i;
+  // "Take the verse off the screen" is pressed only for someone who asked to take something off.
+  const wanted = (title, text) => !/^How to (?:clear|take|stop|remove|delete)\b/i.test(title) || window.KairoHelperControlsLogic.saysAway(text);
   const DECK = '#svc-items-list > *';
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function find(step) { for (let i = 0; i < 14; i++) { const e = step.sel(); if (e) return e; await wait(80); } return null; }
@@ -31,5 +33,5 @@
   // The first thing it does is one it can press, so there is something to do for someone.
   const can = (steps) => { const [, sel, text] = steps[0]; return sel === DECK || (typeof sel === 'string' && (/^(Press|Choose)\b/.test(text) || pressable(document.querySelector(sel) || document.body))) || (Array.isArray(sel) && /^(Press|Choose)\b/.test(text)); };
   function start(ui, title, steps) { if (steps[0][1] === DECK) whichDeck(ui, (row) => run(ui, title, steps, row)); else run(ui, title, steps); }
-  window.KairoHelperSteps = { can, start };
+  window.KairoHelperSteps = { can, start, wanted };
 })();
