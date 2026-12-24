@@ -103,6 +103,11 @@ impl Planned {
         Some(self.ranked(now, pack))
     }
 
+    /// What was just heard was talk, though music was playing: not words the song sung next should hold.
+    pub fn forget_talk(&mut self) {
+        self.long_words.clear();
+    }
+
     fn ranked(&mut self, now: u64, pack: Option<&Pack>) -> Vec<SongOffer> {
         let heard = weighed(&self.long_words, &self.weights, pack);
         let all: f64 = heard.iter().map(|h| h.1).sum();

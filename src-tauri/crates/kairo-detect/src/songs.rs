@@ -305,9 +305,10 @@ pub struct Version {
     pub author: String,
 }
 
-/// A title as one song's name, whatever its spacing and punctuation: "Waymaker" and "Way Maker" are one song.
+/// A title as one song's name, whatever its spacing, punctuation and accents: "Waymaker" and "Way Maker" are one song, and so are
+/// "Olúwa O Tóbi" and "Oluwa O Tobi".
 pub fn song_key(title: &str) -> String {
-    norm_title(title).replace(' ', "")
+    norm_title(&title.nfd().filter(|c| !is_mark(*c)).collect::<String>()).replace(' ', "")
 }
 
 struct Evidence {
@@ -378,13 +379,11 @@ impl<I: Index> Scorer<I> {
         }
         let cfg = self.cfg.clone();
         let mut ranked: Vec<Ranked> = Vec::new();
-        let sis: Vec<usize> = self.evidence.keys().copied().collect();
-        for si in sis {
-            let by_line = self.evidence.get_mut(&si).unwrap();
+        self.evidence.retain(|_, by_line| {
             by_line.retain(|_, e| now.saturating_sub(e.at) <= cfg.memory_ms);
-            if by_line.is_empty() {
-                continue;
-            }
+            !by_line.is_empty()
+        });
+        for (&si, by_line) in &self.evidence {
             let mut live: Vec<(usize, f64, u32)> = by_line.iter().map(|(li, e)| (*li, e.score, e.seen)).collect();
             // best first; ties by line index so the result does not depend on hash order
             live.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
@@ -1624,13 +1623,21 @@ fn sung_anywhere<I: Index>(s: &Scorer<I>) -> Option<(usize, f64)> {
 }
 
 impl Songs {
-    /// The church's songs, replacing the last set. What was heard is kept only if the set is the same size (a refresh).
+    /// The church's songs, replacing the last set. What was heard is forgotten: it is kept by each song's place in the set, and a
+    /// song deleted while it was sung left a place with no song in it.
     pub fn set_library(&mut self, songs: Vec<SongEntry>) {
+        self.forget_likely();
         self.held = songs.iter().map(|s| song_key(&s.title)).collect();
         self.library = if songs.is_empty() { None } else { Some(Scorer::new(Arc::new(Library::build(songs)), Config::default())) };
     }
 
+    fn forget_likely(&mut self) {
+        self.likely = Likely::default();
+        self.anywhere_run = None;
+    }
+
     pub fn set_pack(&mut self, pack: PackHandle) {
+        self.forget_likely();
         // A pack with no songs is no pack.
         self.pack = if pack.0.song_count() == 0 { None } else { Some(Scorer::new(pack.0, Config::default())) };
         self.planned.weigh(self.pack.as_ref().map(|p| &*p.index));
@@ -1648,7 +1655,11 @@ impl Songs {
     /// The planned songs that what is being sung could be (planned.rs), from every update, finished (`done`) or not; after `hear`
     /// for a finished one.
     pub fn hear_planned(&mut self, text: &str, done: bool, now: u64, singing: bool) -> Option<Vec<SongOffer>> {
-        self.planned.hear(text, done, now, singing, self.pack.as_ref().map(|p| &*p.index))
+        let heard = self.planned.hear(text, done, now, singing, self.pack.as_ref().map(|p| &*p.index));
+        if done && self.talk {
+            self.planned.forget_talk();
+        }
+        heard
     }
 
     /// The same songs and pack with nothing heard and nothing offered yet (a new service, or an engine started again).
@@ -1759,12 +1770,13 @@ impl Songs {
             for (_, si, score) in ranked.iter_mut().filter(|r| r.0 == Source::Pack) {
                 *score *= p.index.holds_heard(*si, &heard);
             }
-            ranked.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
         }
+        ranked.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
         for &(source, si, score) in ranked.iter().take_while(|s| s.2 >= SUGGEST_BAR).take(SUGGEST_LOOK) {
             let Some((id, title, author)) = self.named(source, si) else { continue };
-            // A medley's words are its songs' words: the one being sung is the song to put up, not a recording of three.
-            let (id, title, author) = (songs.len() < SUGGEST_KEEP).then(|| self.song_of_medley(title, &ranked)).flatten().unwrap_or((id, title, author));
+            // A medley's words are its songs' words: the one being sung is the song to put up, not a recording of three. (The church's
+            // own medley stays the church's: the song put in its place would be the pack's.)
+            let (id, title, author) = (source == Source::Pack && songs.len() < SUGGEST_KEEP).then(|| self.song_of_medley(title, &ranked)).flatten().unwrap_or((id, title, author));
             let key = upload_key(title, author);
             if source == Source::Pack && (self.held.contains(&song_key(title)) || self.held.contains(&key)) {
                 continue;
@@ -1773,6 +1785,7 @@ impl Songs {
             if let Some(s) = songs.iter_mut().find(|s| upload_key(&s.title, &s.author) == key) {
                 if s.source == source && title.chars().count() < s.title.chars().count() && score >= s.score * SUGGEST_PLAINER {
                     (s.id, s.title, s.author) = (id.into(), title.into(), author.into());
+                    s.titled = title_heard(title, &self.long_words) > 0;
                 }
                 continue;
             }
@@ -1782,6 +1795,7 @@ impl Songs {
                 if known > of[i].2 && score >= songs[i].score * SUGGEST_PLAINER && title_heard(&songs[i].title, &self.long_words) == 0 {
                     of[i].2 = known;
                     (songs[i].id, songs[i].title, songs[i].author) = (id.into(), title.into(), author.into());
+                    songs[i].titled = title_heard(title, &self.long_words) > 0;
                 }
                 continue;
             }
@@ -2034,6 +2048,18 @@ mod tests {
         assert_eq!(s.suggest(heard, 1000, true).first().map(|x| x.title.clone()).as_deref(), Some("Lanterns"));
         let stuttered = format!("lanterns {}burning over quiet water", "you ".repeat(40));
         assert_eq!(s.fresh().suggest(&stuttered, 1000, true).first().map(|x| x.title.clone()).as_deref(), Some("Lanterns"));
+    }
+
+    #[test]
+    fn a_library_song_deleted_while_it_is_sung_is_no_trouble() {
+        let song = |id: &str, title: &str, line: &str| SongEntry { id: id.into(), title: title.into(), author: String::new(), lang: None, lines: vec![line.into()] };
+        let (first, last) = (song("o", "Mountains", "mountains answer when the thunder rises"), song("w", "Lanterns", "lanterns burning over quiet water carry all the children"));
+        let mut s = Songs::default();
+        s.set_library(vec![first.clone(), last]);
+        assert!(!s.suggest("lanterns burning over quiet water carry all the children", 1000, true).is_empty());
+        s.set_library(vec![first]);
+        assert!(s.suggest("lanterns burning over quiet water carry all the children", 2000, true).is_empty());
+        assert_eq!(s.suggest("mountains answer when the thunder rises", 3000, true).first().map(|x| x.title.clone()).as_deref(), Some("Mountains"));
     }
 
     #[test]

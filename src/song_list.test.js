@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const src = fs.readFileSync(path.join(__dirname, 'service_follower.js'), 'utf8');
 const load = () => {
   const ctx = vm.createContext({ window: { KairoSongIdentify: require('./song_identify.js'), KairoSongChoice: require('./song_choice.js') } });
-  vm.runInContext(`${src.slice(src.indexOf('const SONG_KNOWN_MS'), src.indexOf('let likelySong'))}\nthis.added = (t, at) => { addedSong = t; knownHeardAt = at; };`, ctx);
+  vm.runInContext(`${src.slice(src.indexOf('const SONG_KNOWN_MS'), src.indexOf('let likelySong'))}\nthis.added = (t, at) => { addedSong = t; addedAt = knownHeardAt = at; };`, ctx);
   return { ...ctx, offer: (title, o) => ctx.songToOffer({ song: title && { title }, sure: !!(o && o.sure) }, { live: '', following: false, offered: '', now: 100000, ...o })?.title || null };
 };
 
@@ -30,6 +30,7 @@ test('a song added from its card is known, though another song is still live', (
   s.added('Goodness of God', 100000);
   assert.equal(s.offer('Holy Forever', { live: 'Way Maker', now: 104000 }), null);
   assert.equal(s.offer('Goodness of God', { live: 'Way Maker', now: 120000 }), null);
+  assert.equal(s.offer('Goodness of God', { live: 'Way Maker', now: 3700000 }), 'Goodness of God', 'sung again an hour later');
 });
 test('beside a song on its own offer card, only another it can only be is offered', () => {
   assert.equal(load().offer('Way Maker', { offered: 'Waymaker', sure: true }), null);

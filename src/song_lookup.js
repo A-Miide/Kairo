@@ -134,12 +134,12 @@
     // who sings them, so a song with few English worship words is found too; with no pack, the words say it.
     const worshipOf = (results, keep) => inPack(candidates(results, 40, keep, { versions: true }), (c) => worshipWords(c.lyrics) >= DEFAULTS.minWorshipWords);
     const found = (await worshipOf(await fetchJson(lrclibUrl(query)))).slice(0, n);
-    const typed = String(query).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length >= 2);
+    const typed = words(String(query).replace(/['’]/g, ' ')).filter((w) => w.length >= 2);
     if (found.length || typed.length < 2) return found;
     const rare = [...new Set(typed.filter((w) => !COMMON.has(w)))].sort((x, y) => y.length - x.length).slice(0, 3);
     const holdsAll = (r) => {
-      const words = `${r.trackName || ''} ${r.plainLyrics || ''}`.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/);
-      return typed.every((t) => words.some((w) => w.startsWith(t)));
+      const has = words(`${r.trackName || ''} ${r.plainLyrics || ''}`.replace(/['’]/g, ' '));
+      return typed.every((t) => has.some((w) => w.startsWith(t)));
     };
     const seen = new Set();
     const out = [];

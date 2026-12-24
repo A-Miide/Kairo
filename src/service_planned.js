@@ -27,7 +27,7 @@ function syncPlannedSongs(force) {
 // being followed, only when that one is planned too: the two were then compared with each other.
 function plannedToOffer(live) {
   const known = (title) => !!title && window.KairoSongChoice.sameSong(title, plannedSong.title);
-  if (!plannedSong || known(live?.type === 'song' && live.title) || known(addedSong)) return null;
+  if (!plannedSong || known(live?.type === 'song' && live.title) || known(justAdded(Date.now()))) return null;
   if (songLocked(Date.now()) && !service.items.some((it) => it.id === live?.id)) return null;
   return plannedSong;
 }

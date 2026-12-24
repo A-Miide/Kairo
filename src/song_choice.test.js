@@ -42,6 +42,7 @@ test('a title with and without "The" is one song, not two that hold each other b
   assert.deepEqual(play([list, list]), ['Little Drummer Boy', false]);
   assert.equal(sameSong('A Mighty Fortress', 'Mighty Fortress'), true);
   assert.equal(sameSong('The', 'Then'), false);
+  assert.equal(sameSong('Ọlọ́run Àgbàyé', 'Olorun Agbaye'), true);
 });
 test('titles that only look alike are different songs', () => {
   assert.equal(sameSong('Monarch of the Universe', 'Monarch Of The Univers'), true);

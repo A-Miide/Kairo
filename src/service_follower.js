@@ -638,10 +638,12 @@ function syncSongsToEngine(force) {
 const SONG_KNOWN_MS = 10000;
 const SONG_OFFERED_MS = 45000;   // a song on its own card this recently is the one put to the operator
 const songsHeard = window.KairoSongChoice.listener();
-let addedSong = '', knownHeardAt = 0;
+const SONG_ADDED_MS = 600000;    // sung again later in the service, a song added from its card is put up like any other
+let addedSong = '', addedAt = 0, knownHeardAt = 0;
+const justAdded = (now) => (now - addedAt < SONG_ADDED_MS ? addedSong : '');
 function songToOffer({ song, sure }, { live, following, offered, now }) {
   const { sameSong } = window.KairoSongChoice;
-  const isKnown = !!song && [live, addedSong].some((k) => k && sameSong(k, song.title));
+  const isKnown = !!song && [live, justAdded(now)].some((k) => k && sameSong(k, song.title));
   if ((live && following) || isKnown) knownHeardAt = now;
   if (!song || now - knownHeardAt < SONG_KNOWN_MS) return null;
   // One song at a time: only another it can only be takes the place of a song offered on its own card.
@@ -686,7 +688,7 @@ function offerSong(s, sure, pool) {
     : () => addPackSong(s.id, s.title, s.author || '');
   const song = {
     id: s.id, title: s.title, artist: s.author || '', online: !held && !own, open: !!held, words: held ? held.item : own,
-    add: async () => { const item = await add(); addedSong = s.title; knownHeardAt = Date.now(); return item; },
+    add: async () => { const item = await add(); addedSong = s.title; addedAt = knownHeardAt = Date.now(); return item; },
   };
   showLikelySong(song);
   if (sure) addSureSong(song);

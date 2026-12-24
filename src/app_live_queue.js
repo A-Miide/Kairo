@@ -341,7 +341,7 @@ window.KairoSongAdded = (title) => {
   queueList?.querySelectorAll('.cand-song').forEach((card) => { if (window.KairoSongChoice.sameSong(card.dataset.title, title)) dropSuggestionCard(card); });
 };
 
-// A song heard that the library holds (service_follower.js feedSongIdentifier, song_identify.js). Offered like a verse: a tap adds
+// A song heard that the library holds (service_follower.js, song_identify.js). Offered like a verse: a tap adds
 // it to the playlist, or adds it and puts it up; nothing is sent by itself.
 window.KairoSongOffer = function (o) {
   if (!queueList || !o) return;
