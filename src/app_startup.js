@@ -735,6 +735,19 @@ registerActionHandler('assistant-send-item', (msg) => {
 // native window (since removed entirely, see src-tauri/src/lib.rs) was a
 // small 440x300 fixed-size window, not this large full-page treatment — they
 // were never really the same screen. This overlay is the app's one splash now.
+// The slow part of the first visit to a tab, done behind the splash. The first text box to take the cursor starts the
+// system's spelling service, and the page stands still until that answers: 0.4 to 0.9 s on the first press of Songs.
+// Slides draws its whole running order the first time, and Songs its whole list.
+function warmUp() {
+  const box = document.createElement('input');
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = 'position:fixed;top:0;left:0;width:1px;opacity:0;pointer-events:none';
+  document.body.append(box);
+  box.focus();
+  setTimeout(() => box.remove(), 200);
+  setTimeout(() => { window.renderStack?.(); window.renderHymnList?.(''); }, 400);
+}
+
 async function bootstrapStartup() {
   const overlay = document.getElementById('bootstrap-overlay');
   const startedAt = Date.now();
@@ -763,6 +776,7 @@ async function bootstrapStartup() {
     // The window opens before the Bible has loaded, and the server answers this once it has (lib.rs once_loaded).
     const loaded = fetch(`${SERVER}/api/settings`).catch(() => { /* the connection notice says it when the server is gone */ });
     await Promise.all([loaded, Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))])]);
+    warmUp();
 
     const elapsed = Date.now() - startedAt;
     if (elapsed < MIN_DISPLAY_MS) await new Promise(r => setTimeout(r, MIN_DISPLAY_MS - elapsed));

@@ -11,7 +11,8 @@
   const lastOf = new Map();   // a row that is drawn again on every change (Room's) carries on from where its last copy was
 
   // group: the tabs' box. tabs: their selector. lit: finds the lit one. key: a name, for a row that is redrawn.
-  function attach(group, { tabs, lit, key }) {
+  // early: the tabs that light on a plain press. The pill sets off when they are pressed, not once their page has loaded.
+  function attach(group, { tabs, lit, key, early }) {
     if (!group || group.classList.contains('glides')) return;
     const all = [...group.querySelectorAll(tabs)];
     if (!all.length) return;
@@ -34,8 +35,9 @@
       const g = group.getBoundingClientRect(), p = pill.getBoundingClientRect();
       return { x: p.left - g.left - group.clientLeft + group.scrollLeft, y: p.top - g.top - group.clientTop + group.scrollTop, w: p.width, h: p.height };
     };
+    let pressed = null;
     const place = () => {
-      const tab = lit();
+      const tab = pressed || lit();
       if (!tab) { pill.style.opacity = '0'; last = null; return; }
       const b = boxOf(tab);
       if (!b.w || same(last, b)) return;
@@ -56,6 +58,18 @@
     const classes = new MutationObserver(place);
     const sizes = new ResizeObserver(place);
     all.forEach(t => { classes.observe(t, { attributes: true, attributeFilter: ['class'] }); sizes.observe(t); });
+    if (early) {
+      group.addEventListener('pointerdown', (e) => {
+        const tab = e.target.closest(early);
+        if (e.button !== 0 || !tab || tab.disabled) return;
+        pressed = tab;
+        place();
+        // Let go: what is lit counts again. A press let go elsewhere takes the pill back.
+        const done = () => { removeEventListener('pointerup', done); removeEventListener('pointercancel', done); setTimeout(() => { pressed = null; place(); }); };
+        addEventListener('pointerup', done);
+        addEventListener('pointercancel', done);
+      });
+    }
     place();
   }
   window.KairoGlide = { attach };
@@ -64,6 +78,7 @@
   const dock = document.querySelector('.top-bar-center .tb-group');
   attach(dock, {
     tabs: ':scope > .tb-studio-btn, .tb-room-btn',
+    early: '.tb-group > .tb-studio-btn',
     lit: () => dock.querySelector('#looks-btn.active') || dock.querySelector('.tb-room-btn.active') || dock.querySelector(':scope > .tb-studio-btn.active'),
   });
   document.querySelectorAll('.toggle-group').forEach(g => attach(g, { tabs: ':scope > .toggle-btn', lit: () => g.querySelector(':scope > .toggle-btn.active') }));
