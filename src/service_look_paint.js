@@ -243,8 +243,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     d.style.letterSpacing = (t.font.letterSpacing * scale).toFixed(2) + 'px';
     d.style.textTransform = t.font.transform;
     d.style.textAlign = t.align;
-    evenDigits(d, t.font);
-    Object.assign(d.style, t.color, { textShadow: t.shadowCss(scale) });
+    Object.assign(d.style, t.color, { textShadow: t.shadowCss(scale), fontVariantNumeric: evenDigits(t.font) });
     if (t.states) {
       // Timer state colours (see display.html buildLayerDOM) — onTimerAction
       // recolours the element as the countdown enters warning / overtime.
@@ -317,9 +316,8 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     const anim = animOf(layer);
     for (let i = before; i < host.childNodes.length; i++) window.KairoMotion.animateLayer(host.childNodes[i], anim, { builds: !!opts.builds, unit });
   });
-  // Long verses shrink to their box as on the output; then a reference
-  // following its verse is placed (again next frame, for a host only now
-  // being attached or sized).
+  // Long verses and times shrink to their box as on the output; then a reference following its
+  // verse is placed (again next frame, for a host only now being attached or sized).
   const fitAndStack = () => {
     host.querySelectorAll('[data-binding="timer"]').forEach(fitTime);
     host.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]').forEach(el => {

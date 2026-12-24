@@ -458,7 +458,7 @@ function renderStage() {
         ${colorCss}
         font-family: ${textFontFamilyCss(layer.font)};
         font-size: ${(layer.font.size * pxScale).toFixed(1)}px;
-        font-weight: ${layer.font.weight};
+        font-weight: ${layer.font.weight}; font-variant-numeric: ${evenDigits(layer.font)};
         font-style: ${layer.font.italic ? 'italic' : 'normal'};
         line-height: ${layer.font.lineHeight};
         letter-spacing: ${(layer.font.letterSpacing * pxScale).toFixed(2)}px;
@@ -467,7 +467,6 @@ function renderStage() {
         ${layer.binding === 'custom' ? 'white-space: pre-line;' : ''}
         padding: ${layout === 'fullscreen' ? '8%' : '3% 5%'};
       `;
-      evenDigits(div, layer.font);
 
       // Shadow
       if (layer.shadow.enabled) {

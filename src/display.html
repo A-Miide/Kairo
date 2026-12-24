@@ -1182,7 +1182,7 @@
                     z-index: 10;
                 `;
                 Object.assign(div.style, t.color);
-                evenDigits(div, fs);
+                div.style.fontVariantNumeric = evenDigits(fs);
 
                 // Line breaks typed into a custom text layer are meant — the
                 // operator's preview (.svc-canvas-text) always kept them.

@@ -184,8 +184,7 @@ function renderItemSlidesList() {
       const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
       const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
       window.KairoService.paintLookLayers(thumb, look, style, {
-        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '',
-        timerText: timerSampleFor(item),
+        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '', timerText: timerSampleFor(item),
       }, { hideReference: true });
     }
     const label = document.createElement('span');

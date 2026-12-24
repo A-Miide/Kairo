@@ -547,7 +547,7 @@ function textFontFamilyCss(font) {
   return [alias && `"${alias}"`, f.family && `'${String(f.family).replace(/'/g, '')}'`, "'Manrope'", 'system-ui', 'sans-serif'].filter(Boolean).join(', ');
 }
 // A countdown with even digits (font.evenDigits) keeps still as it ticks: every digit is as wide as the others.
-function evenDigits(el, font) { if (font && font.evenDigits) el.style.fontVariantNumeric = 'tabular-nums'; }
+function evenDigits(font) { return font && font.evenDigits ? 'tabular-nums' : ''; }
 // Such a countdown stays on one line in its box: over an hour ("1:05:00") it is drawn smaller. Measured only when the time gains or
 // loses a digit.
 function fitTime(el) {
