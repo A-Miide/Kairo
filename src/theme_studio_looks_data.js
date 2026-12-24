@@ -17,6 +17,14 @@ const FONTS = [
   { label: 'Bebas Neue',         value: 'Bebas Neue',         google: true  },
   { label: 'Anton',              value: 'Anton',              google: true  },
   { label: 'Archivo Black',      value: 'Archivo Black',      google: true  },
+  { label: 'Source Serif 4',     value: 'Source Serif 4',     google: true  },
+  { label: 'Bricolage Grotesque', value: 'Bricolage Grotesque', google: true },
+  { label: 'Barlow Semi Condensed', value: 'Barlow Semi Condensed', google: true },
+  { label: 'Plus Jakarta Sans',  value: 'Plus Jakarta Sans',  google: true  },
+  { label: 'Lexend',             value: 'Lexend',             google: true  },
+  { label: 'Big Shoulders',      value: 'Big Shoulders',      google: true  },
+  { label: 'Archivo Extra Condensed', value: 'Archivo Extra Condensed', google: true },
+  { label: 'Fraunces Chunky',    value: 'Fraunces Chunky',    google: true  },
   { label: 'System UI',          value: 'system-ui',          google: false },
 ];
 
@@ -28,6 +36,8 @@ const FONT_WEIGHT_RANGES = {
   'Space Grotesk': [300, 700], 'Cormorant Garamond': [300, 700], 'Playfair Display': [400, 900], 'EB Garamond': [400, 800],
   'Poppins': [400, 900], 'Anton': [400, 400], 'Bebas Neue': [400, 400], 'Archivo Black': [400, 400],
   'DM Serif Display': [400, 400], 'Yellowtail': [400, 400], 'Open Sans': [300, 800], 'Cinzel': [400, 900],
+  'Source Serif 4': [200, 900], 'Bricolage Grotesque': [200, 800], 'Barlow Semi Condensed': [400, 800], 'Plus Jakarta Sans': [200, 800],
+  'Lexend': [100, 900], 'Big Shoulders': [100, 900], 'Archivo Extra Condensed': [100, 900], 'Fraunces Chunky': [900, 900],
 };
 const FONT_WEIGHTS = [
   { label: 'Thin',        value: 100 },
@@ -1176,6 +1186,54 @@ DEFAULT_LOOKS.push(
       warmText('title', 'Title', 'custom', { x: 100, y: 240, w: 680, h: 600 }, 'Bebas Neue', 140, 400, WARM.sand, { text: 'FIRST TIME WITH US?', lineHeight: 0.95, spacing: 2 }),
       warmText('body', 'Slide words', 'verse', { x: 980, y: 300, w: 840, h: 480 }, 'Montserrat', 46, 600, WARM.brown, { lineHeight: 1.35 }),
       warmText('ref', 'Reference', 'reference', { x: 980, y: 800, w: 840, h: 50 }, 'Montserrat', 28, 700, WARM.rust, { transform: 'uppercase', spacing: 4 }),
+    ] },
+);
+
+// Numbered, a theme for points pasted from notes, and for scripture: the number, the heading and the words each have a place of
+// their own (numbered_slide.js). Four layouts, to mix through one deck (owner, 24 Dec 2026). `noNumber` and `noHeading` say how
+// far a layer moves into the room of a part the slide hasn't got; `beside` keeps it that far clear of the number.
+const NUMBERED_GROUP = { groupId: 'grp-numbered', groupName: 'Numbered' };
+// The slide generator's Ember (sermon_slides.js), its second tone the wall and a lighter step of it where the light falls.
+const NUMBERED_EMBER = { dark: '#160A08', middle: '#6B2313', light: '#A5431F', number: '#F4A85F', words: '#FBF1E6' };
+const NUMBERED_STONE = { dark: '#0e0b0c', middle: '#473e3b', light: '#7f7065', number: '#b8b29b' };
+const NUMBERED_TEAL = { dark: '#005f61', middle: '#72a4a2', light: '#e3e8e2' };
+const numberedPicture = (name, src, c) => ({ id: 'picture', type: 'image', name, visible: true, src: `backgrounds/${src}.jpg`, fit: 'cover', opacity: 100, radius: 0, tint: [c.dark, c.middle, c.light], pos: { x: 0, y: 0, w: 1920, h: 1080 } });
+function numberedText(id, name, binding, pos, family, size, weight, color, opts = {}) {
+  const { spacing = 0, lineHeight = 1.16, transform = 'none', align = 'left', valign = 'top', ...own } = opts;
+  return { id, type: 'text', name, visible: true, binding, customText: '', pos, font: { family, size, weight, italic: false, lineHeight, letterSpacing: spacing, transform },
+    color, opacity: 100, align, valign, shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE }, ...own };
+}
+DEFAULT_LOOKS.push(
+  { id: 'numbered-olive', name: 'Numbered — Olive', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Olive shadows', 'num-olive', NUMBERED_EMBER),
+      numberedText('number', 'Number', 'number', { x: 84, y: 250, w: 560, h: 580 }, 'Source Serif 4', 580, 900, NUMBERED_EMBER.number, { spacing: -23, numeral: { style: 'column', stop: true } }),
+      numberedText('heading', 'Heading', 'heading', { x: 714, y: 55, w: 1122, h: 121 }, 'Source Serif 4', 104, 800, NUMBERED_EMBER.words, { spacing: -1.6, transform: 'uppercase', align: 'center', noNumber: { dx: -630, dw: 630 } }),
+      numberedText('words', 'Words', 'verse', { x: 714, y: 222, w: 1122, h: 774 }, 'Source Serif 4', 210, 600, NUMBERED_EMBER.words, { spacing: -3.15, lineHeight: 1.12, align: 'center', valign: 'middle', fitLines: 5, noNumber: { dx: -630, dw: 630 }, noHeading: { dy: -138, dh: 138 } }),
+    ] },
+  { id: 'numbered-tall', name: 'Numbered — Tall', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Ribbed glass', 'num-ribs', NUMBERED_STONE),
+      numberedText('number', 'Number', 'number', { x: 1120, y: 0, w: 800, h: 1080 }, 'Fraunces Chunky', 900, 900, NUMBERED_STONE.number, { colorFill: 'gradient', color2: '#8a8370', angle: 126, numeral: { style: 'stacked' } }),
+      numberedText('heading', 'Heading', 'heading', { x: 96, y: 75, w: 1728, h: 97 }, 'Bricolage Grotesque', 84, 600, '#ffffff', { spacing: -1.3, beside: 64 }),
+      numberedText('words', 'Words', 'verse', { x: 96, y: 247, w: 1728, h: 737 }, 'Bricolage Grotesque', 210, 600, '#ffffff', { spacing: 2.1, lineHeight: 1.13, valign: 'middle', fitLines: 6, beside: 64, noHeading: { dy: -151, dh: 151 } }),
+    ] },
+  { id: 'numbered-cut', name: 'Numbered — Cut out', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Dark wall', 'num-wall', NUMBERED_STONE),
+      numberedText('number', 'Number', 'number', { x: 1010, y: 0, w: 910, h: 1080 }, 'Big Shoulders', 900, 900, NUMBERED_STONE.number, { numeral: { style: 'cut', shadow: 75, texture: true } }),
+      numberedText('heading', 'Heading', 'heading', { x: 96, y: 73, w: 1728, h: 97 }, 'Barlow Semi Condensed', 84, 600, '#ffffff', { spacing: -1.3, beside: 60 }),
+      numberedText('words', 'Words', 'verse', { x: 96, y: 225, w: 1728, h: 759 }, 'Barlow Semi Condensed', 210, 600, '#ffffff', { spacing: -2.1, lineHeight: 1.12, valign: 'bottom', fitLines: 6, beside: 60, noHeading: { dy: -129, dh: 129 } }),
+    ] },
+  { id: 'numbered-card', name: 'Numbered — Card', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Palm shadows', 'num-palm', NUMBERED_TEAL),
+      numberedText('number', 'Number', 'number', { x: 64, y: 230, w: 488, h: 620 }, 'Archivo Extra Condensed', 620, 900, '#040404', { spacing: 7, numeral: { style: 'column' } }),
+      { id: 'card', type: 'background', name: 'Card', visible: true, fill: 'gradient', color: '#005f61', color2: '#040404', opacity: 100, angle: 180, radius: 56, gradientStops: [{ pos: 0, color: '#005f61' }, { pos: 88, color: '#040404' }],
+        drop: { enabled: true, color: '#00141a', opacity: 45, x: 0, y: 36, blur: 80 }, pos: { x: 616, y: 64, w: 1240, h: 952 }, noNumber: { dx: -552, dw: 552 } },
+      numberedText('heading', 'Heading', 'heading', { x: 696, y: 117, w: 1080, h: 123 }, 'Lexend', 106, 400, '#ffffff', { spacing: -1.6, noNumber: { dx: -552, dw: 552 } }),
+      { id: 'line', type: 'background', name: 'Line', visible: true, showWith: 'heading', fill: 'solid', color: '#8fc2c0', color2: '#8fc2c0', opacity: 100, angle: 0, radius: 0, pos: { x: 696, y: 288, w: 1080, h: 4 }, noNumber: { dx: -552, dw: 552 } },
+      numberedText('words', 'Words', 'verse', { x: 696, y: 342, w: 1080, h: 594 }, 'Plus Jakarta Sans', 193, 800, '#ffffff', { spacing: -3.9, fitLines: 5, noNumber: { dx: -552, dw: 552 }, noHeading: { dy: -198, dh: 198 } }),
     ] },
 );
 

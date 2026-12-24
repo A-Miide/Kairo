@@ -443,6 +443,7 @@
     <script src="screen_areas.js"></script>
     <script src="layer_geometry.js"></script>
     <script src="look_layer.js"></script>
+    <script src="numbered_slide.js"></script>
     <script src="song_translations.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
@@ -900,6 +901,10 @@
         // a background or a text area of its own.
         const dictated = opts.frame === 'band', ownBack = (!!opts.slide && !dictated && showsSlideBack()) || !!look.keepsBack, picture = pictureUp() && !dictated && !ownBack;
         if (picture) skipBackground = true;
+        // A theme with a number and a heading of its own takes them out of the words (numbered_slide.js). Where this screen
+        // shows no pictures, the number is plain digits.
+        const numbered = KairoNumbered.prepare(look, { verse: verseText, reference: verseRef, song: currentIsSong }, styleByLayerId, { plain: picture || outputMode === 'text' || (!!opts.slide && ownBackdrop()) });
+        if (numbered) { look = numbered.look; verseText = numbered.verse; styleByLayerId = numbered.style; }
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
             const seen = window.KairoScreens.withoutBuried(look, styleByLayerId, DESIGN_W, DESIGN_H);
@@ -957,6 +962,15 @@
             }
 
             const placePicture = (el) => Object.assign(el.style, d.box, { opacity: d.opacity, transform: d.rotate }, d.picture.radius ? { borderRadius: d.picture.radius + 'px' } : null);
+            // A number drawn by numbered_slide.js, as sharp as this screen.
+            if (layer.draw) {
+                const art = layer.draw(Math.min(2, Math.max(0.5, window.innerHeight * (window.devicePixelRatio || 1) / DESIGN_H)));
+                art.className = 'display-layer number-art';
+                art.style.cssText = 'position:absolute;z-index:1;';
+                placePicture(art);
+                frag.appendChild(art);
+                return;
+            }
             // Image layer — always free-positioned, drawn in layer order.
             // Video is added the same way (Theme Studio's file picker/native
             // dialog doesn't hard-block it, and drag-and-drop never
@@ -2217,6 +2231,8 @@
             syncTransparent();
             mountCanvas(slideLayer, look, frag);
             fitVerse();
+            // Drawn before its fonts were here, the words were measured in others.
+            if (KairoNumbered.used(look) && !KairoNumbered.ready(look)) KairoNumbered.whenReady(look).then(bound(() => { if (myGen === renderGen) doRender(); }));
         });
 
         // outputAnimation/outputAnimationSpeed ('fade'/'slide-up'/'cut' + a
@@ -2788,6 +2804,7 @@
     // ── Apply a new look (re-render with existing text) ────────────────────
     function applyLook(look, animate = true) {
         activeLook = look;
+        if (KairoNumbered.used(look) && !KairoNumbered.ready(look)) KairoNumbered.whenReady(look);
         // A picture slide has no words to draw in the look: it stays the picture, whatever theme, background or video changed.
         if (currentImageSlide) { renderImageStage(currentImageSlide.src, false, currentImageSlide.fit); return; }
         renderStage(currentVerseText, currentVerseRef, animate, currentTranslatedText, currentStyleByLayerId, currentTimerText);
@@ -2875,6 +2892,8 @@
             // words on screen. Rebuild instead (renderStage keeps the
             // transition).
             renderStage(text, ref, true, translatedText, currentStyleByLayerId, timerText);
+        } else if (KairoNumbered.used(activeLook)) {
+            swapNumbered(text, ref, translatedText, timerText, myGen);
         } else if (styleChanged) {
             // Text unchanged but the layout override changed — the in-place
             // path below only ever swaps textContent, so a style-only change
@@ -2938,6 +2957,24 @@
         if (isRangeActive) {
             setTimeout(bound(() => setRangeActive(true)), 320);
         }
+    }
+
+    // A theme with a number of its own is laid out again for each slide: its number, heading and words fade, and what is behind
+    // them stays.
+    function swapNumbered(text, ref, translatedText, timerText, myGen) {
+        const speedMs = outputAnimation === 'cut' ? 0 : Math.round(300 * outputAnimationSpeed), outMs = currentSlideIsBible ? Math.min(speedMs, QUICK_OUT_MS) : speedMs;
+        const said = () => slideLayer.querySelectorAll('[data-binding], .number-art');
+        const draw = () => renderStage(text, ref, false, translatedText, currentStyleByLayerId, timerText);
+        if (!speedMs) { draw(); return; }
+        said().forEach(el => { el.style.transition = `opacity ${outMs}ms ease`; el.style.opacity = '0'; });
+        setTimeout(bound(() => {
+            if (myGen !== renderGen) return;
+            draw();
+            const fresh = [...said()].map(el => [el, el.style.opacity]);
+            fresh.forEach(([el]) => { el.style.transition = 'none'; el.style.opacity = '0'; });
+            stage.offsetHeight;   // laid out unseen first, so the fade in plays
+            fresh.forEach(([el, was]) => { el.style.transition = `opacity ${speedMs}ms ease`; el.style.opacity = was; });
+        }), outMs + 10);
     }
 
     // Genuinely empty — not renderStage('', '', true), which still paints

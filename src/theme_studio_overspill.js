@@ -30,12 +30,12 @@ function overspillGauge({ item, layer, stage, el }, measure) {
     });
   } finally { probe.remove(); }
 }
-const overspillPieces = (box, words) => overspillGauge(box, (fits) => (fits(words) ? [words] : window.KairoSlideFit.splitToFit(words, fits, box.item.type === 'song')));
+const overspillPieces = (box, words) => KairoNumbered.split(activeLook, words, {}, box.item.type === 'song') || overspillGauge(box, (fits) => (fits(words) ? [words] : window.KairoSlideFit.splitToFit(words, fits, box.item.type === 'song')));
 
 // Called after the canvas is drawn, and as its words are typed.
 function checkOverspill() {
   const host = document.querySelector('.ts-tool-float')?.parentElement, box = overspillBox();
-  const words = box && (box.el.isContentEditable ? box.el.innerText : window.KairoService.slidesFor(box.item)[box.slideIndex]?.text || '').trim();
+  const words = box && (box.el.isContentEditable && !KairoNumbered.used(activeLook) ? box.el.innerText : window.KairoService.slidesFor(box.item)[box.slideIndex]?.text || '').trim();
   const over = !!words && overspillPieces(box, words).length > 1;
   let bar = host?.querySelector('.ts-overspill');
   if (!over) { bar?.remove(); return; }

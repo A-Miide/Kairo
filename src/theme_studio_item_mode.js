@@ -181,7 +181,7 @@ function renderItemSlidesList() {
       // directly, no separate item.scenes array to index into the way Timer
       // needs) is checked first; Timer's own item.scenes lookup is the
       // fallback for its differently-shaped isScene slides.
-      const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
+      const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : i === slideIndex ? baseLook : slideLook(item, s, i);
       const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
       window.KairoService.paintLookLayers(thumb, look, style, {
         song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '', timerText: timerSampleFor(item),

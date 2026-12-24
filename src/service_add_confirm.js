@@ -191,7 +191,7 @@ function openAddConfirm(item, opts = {}) {
       if (!pick) {
         pick = buildThemeDropdown({
           value: () => themeSel.value,
-          onPick: (id) => { themeSel.value = id; },
+          onPick: (id) => { themeSel.value = id; if (wholePoints(id)) setAcStructureMode('paragraph'); },
           defaultLabel: 'Output default',
         });
         themeSel.after(pick);
@@ -204,7 +204,7 @@ function openAddConfirm(item, opts = {}) {
   if (delimGroup) delimGroup.style.display = (acDraft.showDelimiter && !isSceneImport) ? '' : 'none';
   const delimInput = document.getElementById('ac-delim-input');
   if (delimInput) delimInput.value = DEFAULT_LINES_PER_SLIDE;
-  setAcStructureMode(opts.defaultKeepAsIs ? 'paragraph' : 'lines');
+  setAcStructureMode(opts.defaultKeepAsIs || wholePoints(themeSel?.value) ? 'paragraph' : 'lines');
 
   // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
   acDraft.editWords = !!opts.newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
@@ -494,6 +494,11 @@ function commitScripture() {
   if (!item) return;
   commitItem(target, item);
   saveService(); renderStack(); renderSidebar();
+}
+
+// A theme with a number and a heading for each slide wants a whole point on a slide, not its lines cut two by two.
+function wholePoints(themeId) {
+  return KairoNumbered.used(looks.find(l => l.id === themeId) || (!themeId && primaryOutputLook()));
 }
 
 // Toggles the add-confirm modal's "Slide structure" pair (Paragraph vs

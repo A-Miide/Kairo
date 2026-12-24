@@ -251,15 +251,17 @@ function slideForExport(item, s, i, opts) {
       { kind: 'image', x: 0, y: 0, w: DESIGN_W, h: DESIGN_H, src: s.image, fit: item.fit === 'fill' ? 'fill' : (item.fit || 'contain') },
     ], notes: [], fonts: [] };
   }
-  const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
-  const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
+  const { look, style, content } = KairoNumbered.slideOf({
+    look: s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i),
+    style: s.isScene ? {} : (item.slideStyles?.[i] || {}),
+    content: { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) },
+  });
   let layers = [...(look?.layers || []), ...(style.__customLayers || [])];
   if (style.__layerOrder) layers = applyLayerOrder(layers, style.__layerOrder);
   if (style.bgMedia?.src) {
     layers = [{ id: '__bg-media', type: 'image', visible: true, src: style.bgMedia.src, fit: 'cover', opacity: 100, pos: { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H } },
       ...layers.filter(l => l.type !== 'background')];
   }
-  const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
   return R.itemsFromLayers(layers, style, content, opts || {});
 }
 // One slide as a picture: painted off screen at 1920 × 1080 exactly as the thumbnail and the output paint it.

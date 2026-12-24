@@ -50,11 +50,13 @@ function addThemeText(c) {
   tsSelectNewLayer(layer);
 }
 // A few real words under each name, so a tile shows what it adds.
-const TS_ADD_SAMPLES = { verse: 'For God so loved the world…', reference: 'John 3:16', verse_translated: 'Porque de tal manera amó Dios…', timer: '12:34' };
+const TS_ADD_SAMPLES = { verse: 'For God so loved the world…', reference: 'John 3:16', verse_translated: 'Porque de tal manera amó Dios…', timer: '12:34', number: '1', heading: 'Grace comes first' };
 const TS_THEME_CONTENT = [
   { binding: 'verse', name: 'Verse', label: 'The verse or lyrics', size: 72, w: 1500, h: 420 },
   { binding: 'reference', name: 'Reference', label: 'Its reference', size: 36, w: 900, h: 60 },
   { binding: 'verse_translated', name: 'Translation', label: 'The verse, translated', size: 56, w: 1500, h: 240 },
+  { binding: 'number', name: 'Number', label: 'The slide’s number, or the verse number', size: 400, w: 480, h: 480 },
+  { binding: 'heading', name: 'Heading', label: 'The slide’s heading, or the book and chapter', size: 84, w: 1500, h: 100 },
   { binding: 'timer', name: 'Countdown', label: 'The countdown', size: 120, w: 700, h: 160, align: 'center' },
 ];
 

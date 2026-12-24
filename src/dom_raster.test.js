@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeLru } = require('./dom_raster.js');
+const { makeLru, rampOf } = require('./dom_raster.js');
 
 test('the picture cache keeps only its newest entries, a read counting as use', () => {
   const c = makeLru(3);
@@ -16,4 +16,12 @@ test('the picture cache keeps only its newest entries, a read counting as use', 
   assert.equal(c.get('c'), 'C2');
   c.delete('a');
   assert.equal(c.size, 2);
+});
+
+test('a filter\'s brightness table is read as the filter reads it: even steps joined by straight lines', () => {
+  const r = rampOf('0 1 0.5');
+  assert.equal(r.length, 256);
+  assert.deepEqual([r[0], r[255]], [0, 128]);
+  assert.ok(r[127] >= 253 && r[64] > 126 && r[64] < 131);
+  assert.ok(r[191] > 188 && r[191] < 194);
 });

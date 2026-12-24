@@ -71,22 +71,50 @@
 
   const URL_PROPS = new Set(['background-image', 'mask-image', '-webkit-mask-image', 'border-image-source', 'list-style-image', 'content']);
 
+  // The page's own filter (slide_colors.js) that a layer's picture is coloured with, or null.
+  const pageFilter = (value) => { const m = /url\(["']?#([\w-]+)["']?\)/.exec(value || ''); return m ? document.getElementById(m[1]) : null; };
+  // A filter's brightness table as 256 steps, evenly spaced and joined by straight lines as the filter joins them.
+  function rampOf(values) {
+    const v = String(values).trim().split(/\s+/).map(Number), last = v.length - 1;
+    return Uint8ClampedArray.from({ length: 256 }, (_, i) => {
+      const at = i / 255 * last, k = Math.min(Math.floor(at), last - 1);
+      return (v[k] + (v[k + 1] - v[k]) * (at - k)) * 255;
+    });
+  }
+  // A picture (as data) coloured by that filter: the filter stays behind on the page, so its colours go into the picture.
+  async function coloured(data, filter) {
+    const ramps = ['R', 'G', 'B'].map(c => rampOf(filter.querySelector(`feFunc${c}`).getAttribute('tableValues')));
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const g = cv.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height), px = d.data;
+    for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) px[i + k] = ramps[k][px[i + k]];
+    g.putImageData(d, 0, 0);
+    return cv.toDataURL('image/png');
+  }
+
   // A deep copy of `el` with each element's computed style written onto it.
   async function styledCopy(el, families) {
     const copy = el.cloneNode(false);
     if (el.nodeType !== 1) return copy;
-    const cs = getComputedStyle(el);
+    const cs = getComputedStyle(el), filter = pageFilter(cs.filter);
     let css = '';
     for (let i = 0; i < cs.length; i++) {
       const p = cs[i];
       let v = cs.getPropertyValue(p);
       if (URL_PROPS.has(p) && /url\(/.test(v)) v = await inlineUrls(v, document.baseURI);
+      if (filter && p === 'filter') v = v.replace(/url\([^)]*\)/, '').trim() || 'none';
+      if (filter && p === 'background-image') { const m = /url\("(data:[^"]+)"\)/.exec(v); if (m) v = v.replace(m[1], await coloured(m[1], filter)); }
       css += `${p}:${v};`;
     }
     copy.setAttribute('style', css);
     cs.fontFamily.split(',').forEach(f => families.add(f.trim()));
     if (el.tagName === 'IMG') {
-      try { copy.setAttribute('src', await toDataUrl(new URL(el.currentSrc || el.src, document.baseURI).href)); } catch { /* left empty */ }
+      try { const data = await toDataUrl(new URL(el.currentSrc || el.src, document.baseURI).href); copy.setAttribute('src', filter ? await coloured(data, filter) : data); } catch { /* left empty */ }
     } else if (el.tagName === 'CANVAS') {
       const img = document.createElement('img');
       img.setAttribute('src', el.toDataURL('image/png'));
@@ -133,7 +161,7 @@
     return { bytes: new Uint8Array(await blob.arrayBuffer()), w: canvas.width, h: canvas.height, ext: 'jpeg' };
   }
 
-  const API = { elementToPicture, toDataUrl, makeLru };
+  const API = { elementToPicture, toDataUrl, makeLru, rampOf };
   if (root) root.KairoDomRaster = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 

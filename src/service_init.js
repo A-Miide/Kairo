@@ -186,7 +186,7 @@ const CLIP_ICON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" s
 function clipCheck(host) {
   // Not laid out yet (a collapsed section, a card still sizing): nothing to measure.
   if (!host.isConnected || !host.clientWidth) return;
-  const over = [...host.querySelectorAll('.svc-canvas-text:not([data-decor])')].some(t =>
+  const over = !!host.dataset.over || !!host.querySelector('[data-over]') || [...host.querySelectorAll('.svc-canvas-text:not([data-decor])')].some(t =>
     t.style.height && t.clientHeight > 0 && (t.scrollHeight > t.clientHeight * 1.08 + 2 || t.scrollWidth > t.clientWidth * 1.08 + 2));
   let tag = host.querySelector(':scope > .clip-tag');
   if (over && !tag) {

@@ -571,12 +571,12 @@ function handleServerMessage(msg) {
         const under = slideBeneathVerse || slideLayerMsg;
         slideBeneathVerse = null;
         if (under) handleDetection(under);
-        else { clearPreviewScreen(); screenVerseRef = ''; screenSlide = null; renderVerseBar(); }
+        else { clearPreviewScreen(); screenVerseRef = ''; liveVerse = null; screenSlide = null; renderVerseBar(); }
       } else if (msg.layer === 'slide' || msg.layer === 'all') {
         if (msg.layer === 'all') bibleLayerUp = false;
         slideBeneathVerse = null;
         slideLayerMsg = null;
-        if (msg.layer === 'all' || !bibleLayerUp) { clearPreviewScreen(); screenVerseRef = ''; screenSlide = null; renderVerseBar(); }
+        if (msg.layer === 'all' || !bibleLayerUp) { clearPreviewScreen(); screenVerseRef = ''; liveVerse = null; screenSlide = null; renderVerseBar(); }
         // Cleared from anywhere (the output, a remote, Back): nothing is live for the slide follower to follow.
         window.KairoService?.clearLive?.();
       }

@@ -163,7 +163,7 @@
     draw();
   }
   const textOfLayer = (l, now) => {
-    const t = l.type === 'pp' ? ((l.text && l.text.paragraphs) || []).map(p => (p.runs || []).map(x => x.t || '').join('')).join(' ') : l.binding === 'verse' ? now.verseText : l.binding === 'reference' ? now.referenceText : l.customText;
+    const t = l.type === 'pp' ? ((l.text && l.text.paragraphs) || []).map(p => (p.runs || []).map(x => x.t || '').join('')).join(' ') : l.binding === 'verse' ? now.verseText : l.binding === 'reference' ? now.referenceText : l.binding === 'number' || l.binding === 'heading' ? KairoNumbered.partsOf(now.verseText, now.referenceText)[l.binding] : l.customText;
     return String(t || '').replace(/\s+/g, ' ').trim();
   };
   const isPicture = (l) => l.type === 'image' || l.type === 'image-cycle' || l.type === 'video' || (l.type === 'pp' && !!(l.fill && l.fill.enable && l.fill.media));

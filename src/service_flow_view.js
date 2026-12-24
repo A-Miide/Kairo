@@ -493,7 +493,11 @@ function flowActions(item, slide, i, content, canSplit, openSlideMenu) {
 
 // The words as the slides they need, each full at the size that was set: one when they fit, or when their box can't be measured.
 function wordsAsSlides(item, i, slide, words) {
-  const style = (item.slideStyles || {})[i] || {}, own = (slideLook(item, slide, i)?.layers || []).find(l => l.type === 'text' && l.binding === 'verse' && l.visible !== false);
+  const style = (item.slideStyles || {})[i] || {}, look = slideLook(item, slide, i);
+  // A numbered theme measures its words alone, and each slide keeps the number and heading.
+  const numbered = KairoNumbered.split(look, words, style, item.type === 'song');
+  if (numbered) return numbered;
+  const own = (look?.layers || []).find(l => l.type === 'text' && l.binding === 'verse' && l.visible !== false);
   const layer = own && { ...own, ...style[own.id], font: { ...own.font, ...style[own.id]?.font } };
   if (!layer?.pos?.h || !layer.font.size || layer.scroll?.enabled) return [words];
   return window.KairoSlideFit.splitToFit(words, (t) => window.KairoSlideFit.heightOf(t, layer.font, layer.font.size, layer.pos.w, wordWidth).h <= layer.pos.h * 1.02, item.type === 'song');

@@ -1,6 +1,6 @@
 // KAIRO — slides that take three colours, the same three a mood has (mood_colors.js): main, second and light.
 //
-// Kairo's own grey pictures (backgrounds/pre-*) are drawn in them, and a text layer can take one: `takes` names which, and
+// Kairo's own grey pictures (backgrounds/pre-* and num-*) are drawn in them, and a text layer can take one: `takes` names which, and
 // `tint` on every such layer says the three it wears now. Everything stays an ordinary layer: a layer given a colour of its
 // own keeps it (it no longer wears what `takes` asks for), and a picture of the church's own shows as it is.
 // While a mood's background is up in the mood's colours, the output draws these slides in them (display.html).
@@ -20,7 +20,7 @@
   };
   const colourOf = (takes, tint) => (TAKES[takes] ? TAKES[takes](tint) : null);
 
-  const OWN = /^backgrounds\/pre-[\w-]+\.(jpg|webp)$/;
+  const OWN = /^backgrounds\/(pre|num)-[\w-]+\.(jpg|webp)$/;
   const wears = (layer) => (layer && layer.type === 'image' && OWN.test(layer.src || '') ? MC.cleanTint(layer.tint) : null);
 
   // The layers in three other colours; the ones that wear none are left as they are.

@@ -21,11 +21,19 @@ without internet. `fonts.css` declares them; `index.html`, `display.html` and `m
 | DM Serif Display | 400 | slide creator (Forest Mint) |
 | Yellowtail | 400 | slide creator script accent |
 | Poppins | 400–900 (one file each) | slide creator (Plum Peach, Lavender) |
+| Source Serif 4 | 200–900 | Numbered 1: its largest optical size only (`opsz` 60), so a small preview wraps as the screen does |
+| Bricolage Grotesque | 200–800 | Numbered 2 words: its largest optical size only (`opsz` 96), as above |
+| Fraunces Chunky | 900 | Numbered 2 number: Fraunces at its smallest optical size (`opsz` 9), under its own name |
+| Barlow Semi Condensed | 400, 600, 800 (one file each) | Numbered 3 words |
+| Big Shoulders | 100–900 | Numbered 3 number |
+| Plus Jakarta Sans | 200–800 | Numbered 4 words |
+| Lexend | 100–900 | Numbered 4 heading |
+| Archivo Extra Condensed | 100–900 | Numbered 4 number: Archivo at its narrowest width (`wdth` 62), under its own name |
 
 Subsets: latin and latin-ext (Western European languages, Yoruba and similar). Other scripts fall back to the system font.
 Italics are not bundled; an italic is drawn by the browser from the upright face.
 
-Source: Google Fonts, fetched 2026-11-11. Every family is released under the SIL Open Font License 1.1
+Source: Google Fonts, fetched 2026-11-11, the Numbered fonts 2026-12-24. Every family is released under the SIL Open Font License 1.1
 (https://openfontlicense.org), which allows bundling and redistribution with software. Each family's own copyright
 notice is at https://fonts.google.com/ (search the family name).
 

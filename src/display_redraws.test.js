@@ -13,7 +13,7 @@ const fn = (name) => (page.match(new RegExp(`^ {4}function ${name}\\(.*\\}$`, 'm
 test('a redraw that cuts a fade short leaves the words in view', () => {
   const timers = [];
   const layer = { style: {}, innerHTML: '', offsetHeight: 0 };
-  const box = { renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L: { isBible: false, s: {} }, slideCtx: null,
+  const box = { KairoNumbered: require('./numbered_slide.js'), renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L: { isBible: false, s: {} }, slideCtx: null,
     window: {}, countdownText: '', DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, drawn: 0,
     bound: f => f, picturesShown: () => new Map(), keepPictures() {}, syncTransparent() {}, hasVideoZone: () => false, applyVideoZone() {}, fitVerse() {}, lookCoversScreen: () => false,
     buildLayerDOM: () => ({ frag: {}, isTransparent: false }), mountCanvas: () => { box.drawn++; }, setTimeout: f => timers.push(f) };
@@ -30,7 +30,7 @@ test('a redraw that cuts a fade short leaves the words in view', () => {
 test('words sent while a slide is fading out are drawn, not put in a layer nobody can see', () => {
   const timers = [], drawn = [];
   const layer = { style: {}, innerHTML: '', offsetHeight: 0, querySelector: () => ({}), querySelectorAll: () => [] }, L = { isBible: false, s: {} };
-  const box = { renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L, slideCtx: null, stage: {}, lastContentLook: null, currentVersion: '', shownVersion: '',
+  const box = { KairoNumbered: require('./numbered_slide.js'), renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L, slideCtx: null, stage: {}, lastContentLook: null, currentVersion: '', shownVersion: '',
     window: {}, countdownText: '', DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, currentVerseText: 'A', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
     bound: f => f, picturesShown: () => new Map(), keepPictures() {}, syncTransparent() {}, hasVideoZone: () => false, applyVideoZone() {}, fitVerse() {}, lookCoversScreen: () => false, lookHasPpText: () => false, updateTextContent() {}, setRangeActive() {},
     buildLayerDOM: (look, text) => { drawn.push(text); return { frag: {}, isTransparent: false }; }, mountCanvas() {}, setTimeout: f => timers.push(f) };
@@ -48,7 +48,7 @@ const KairoLookLayer = require('./look_layer.js');
 const T1 = () => ({ id: 't1', layers: [{ id: 'v', type: 'text' }] }), T1_REORDERED = () => ({ layers: [{ type: 'text', id: 'v' }], id: 't1' }), T2 = () => ({ id: 't2', layers: [] });
 
 test('this output\'s theme sent again is not drawn again, whichever way it came', () => {
-  const box = { KairoLookLayer, assignedLook: T1(), drawn: 0, newTheme: () => { box.drawn++; } };
+  const box = { KairoNumbered: require('./numbered_slide.js'), KairoLookLayer, assignedLook: T1(), drawn: 0, newTheme: () => { box.drawn++; } };
   vm.createContext(box);
   vm.runInContext(fn('assignLook'), box);
   const up = box.assignedLook;
@@ -65,7 +65,7 @@ test('another screen\'s theme never shows on a screen with a theme of its own', 
 });
 
 test('the next slide of a deck in its own design changes only its words', () => {
-  const box = { KairoLookLayer, lastContentLook: null, activeLook: null, assigned: T2(), frameDictates: false, drawn: 0, frameBaseLook: () => box.assigned,
+  const box = { KairoNumbered: require('./numbered_slide.js'), KairoLookLayer, lastContentLook: null, activeLook: null, assigned: T2(), frameDictates: false, drawn: 0, frameBaseLook: () => box.assigned,
     applyLook: (look) => { box.activeLook = look; box.drawn++; } };
   vm.createContext(box);
   vm.runInContext(fn('applyContentLook'), box);
@@ -80,7 +80,7 @@ test('the next slide of a deck in its own design changes only its words', () => 
 
 test('several reasons to draw the words again in one change draw them once', () => {
   const timers = [];
-  const box = { drawn: 0, activeLook: {}, applyLook: () => { box.drawn++; }, eachLayer: f => f(), setTimeout: f => timers.push(f) };
+  const box = { KairoNumbered: require('./numbered_slide.js'), drawn: 0, activeLook: {}, applyLook: () => { box.drawn++; }, eachLayer: f => f(), setTimeout: f => timers.push(f) };
   vm.createContext(box);
   vm.runInContext(page.match(/^ {4}let repaintDue = [\s\S]*?^ {4}const repaintWords = .*$/m)[0].replace('const repaintWords', 'var repaintWords'), box);
   const run = () => timers.splice(0).forEach(f => f());
@@ -93,7 +93,7 @@ test('several reasons to draw the words again in one change draw them once', () 
 test('a screen whose connection dropped keeps its video playing and its countdown where it is', () => {
   const calls = [];
   const video = {}, mediaLayer = { up: null, querySelector: () => mediaLayer.up }, timerLayer = { innerHTML: '', childElementCount: 0 };
-  const box = { outputLayers: { media: true, timer: true }, mediaLayer, timerLayer, lastLiveMedia: null, timerScenes: null, layoutBlocksTimer: () => false, repaintSceneForMedia() {}, syncTimerOverSlide() {},
+  const box = { KairoNumbered: require('./numbered_slide.js'), outputLayers: { media: true, timer: true }, mediaLayer, timerLayer, lastLiveMedia: null, timerScenes: null, layoutBlocksTimer: () => false, repaintSceneForMedia() {}, syncTimerOverSlide() {},
     transitionMedia: (src) => { calls.push(['media', src]); mediaLayer.up = src ? video : null; }, applyMediaControl: (...a) => calls.push(a),
     renderTimerLayer: () => { calls.push(['timer']); timerLayer.childElementCount = 1; } };
   vm.createContext(box);
@@ -119,7 +119,7 @@ test('a screen whose connection dropped keeps its video playing and its countdow
 
 test('a screen\'s own style and a Monitor\'s design, sent again as the server passes them on, change nothing', () => {
   const calls = [];
-  const box = { KairoLookLayer, styleNow: null, areas: [], assignedLook: {}, activeLook: {}, monitorLook: null, window: {}, document: { getElementById: () => null, body: { classList: { toggle() {} } } },
+  const box = { KairoNumbered: require('./numbered_slide.js'), KairoLookLayer, styleNow: null, areas: [], assignedLook: {}, activeLook: {}, monitorLook: null, window: {}, document: { getElementById: () => null, body: { classList: { toggle() {} } } },
     drawAreas() {}, drawOverlays: () => calls.push('overlays'), eachLayer: f => f(), applyLook: () => calls.push('words'), syncBoardFeed() {}, renderMonitorLook: () => calls.push('monitor') };
   vm.createContext(box);
   vm.runInContext(fn('applyStyle') + '\n' + fn('setMonitorLook'), box);
@@ -138,7 +138,7 @@ test('a Monitor fits again only the texts that changed', () => {
   const fitted = [];
   const el = (binding, textContent) => ({ dataset: { binding }, textContent, classList: { toggle() {} } });
   const texts = [el('mon-clock', '10:00'), el('timer', '4:59'), el('verse', 'In the beginning')];
-  const box = { monitorLook: { layers: [] }, outputMode: 'confidence', boardPoll: null, monitorTimer: { text: '4:59' }, monitorLookEl: { querySelectorAll: () => texts },
+  const box = { KairoNumbered: require('./numbered_slide.js'), monitorLook: { layers: [] }, outputMode: 'confidence', boardPoll: null, monitorTimer: { text: '4:59' }, monitorLookEl: { querySelectorAll: () => texts },
     isMonitorBinding: b => b === 'mon-clock', monitorBindingText: () => '10:00', fitMonitorText: (e) => fitted.push(e.dataset.binding) };
   vm.createContext(box);
   vm.runInContext(fn('refreshMonitorLook'), box);
@@ -151,7 +151,7 @@ test('a Monitor fits again only the texts that changed', () => {
 });
 
 test('a layer cleared while this screen was away comes down when it connects again', () => {
-  const box = { catchingUp: false, lastLiveMedia: { src: 'a.mp4' }, bibleCtx: { s: { lastLiveSlide: {} } }, slideCtx: { s: { lastLiveSlide: {} } }, timerLayer: { childElementCount: 0 }, cleared: [], handleMessage: (m) => box.cleared.push(m.layer) };
+  const box = { KairoNumbered: require('./numbered_slide.js'), catchingUp: false, lastLiveMedia: { src: 'a.mp4' }, bibleCtx: { s: { lastLiveSlide: {} } }, slideCtx: { s: { lastLiveSlide: {} } }, timerLayer: { childElementCount: 0 }, cleared: [], handleMessage: (m) => box.cleared.push(m.layer) };
   vm.createContext(box);
   vm.runInContext(fn('dropCleared'), box);
   const now = { bible: false, slide: true, media: false, timer: false };

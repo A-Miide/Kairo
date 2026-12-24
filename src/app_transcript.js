@@ -285,6 +285,7 @@ function handleDetection(msg) {
   const { verses, method, target, topScore, correctedFrom, look } = msg;
   if (!verses?.length) return;
 
+  if (target === 'viewer') liveVerse = isBibleVerse(verses[0]) ? msg : bibleLayerUp ? liveVerse : null;
   // A slide sent while a verse is up goes in its own layer beneath it: what the operator sees stays the verse.
   if (target === 'viewer' && !msg.retranslated && !msg.restoredByBack) {
     if (isBibleVerse(verses[0])) bibleLayerUp = true;

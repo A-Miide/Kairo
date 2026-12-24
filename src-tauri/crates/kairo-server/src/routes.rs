@@ -826,6 +826,8 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
     // A verse goes on the Bible layer and a slide on the slide layer, each when it is broadcast below; neither touches the other.
     if let Some((bible, d)) = app.ready() {
         match verse["book"].as_str().and_then(|b| bible.find(b, verse["chapter"].as_u64().unwrap_or(0), verse["verse"].as_u64().unwrap_or(0))) {
+            // The next part of a long verse that is already up (app_range.js stepVersePart): not another send.
+            Some(_) if verse["slideStyle"]["__part"].is_u64() => {}
             Some(v) => {
                 d.send(Event::OperatorSent(v));
                 // A verse the slide follower put up is not the operator's choice: it teaches no book word.

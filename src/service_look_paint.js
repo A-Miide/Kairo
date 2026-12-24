@@ -14,6 +14,19 @@
 // What each layer is (shown or not, box, fill, fit, text style) comes from
 // src/look_layer.js, the same answer the output draws from.
 
+// A theme with a number and a heading of its own takes them out of the words, as on the output (numbered_slide.js); any other
+// theme as it is. Drawn again once its fonts are here.
+function asNumbered(frameHost, look, style, content, opts) {
+  const numbered = KairoNumbered.prepare(look, { verse: content?.verseText, reference: content?.referenceText, song: content?.song }, style);
+  delete frameHost.__numberedPaint;
+  delete frameHost.dataset.over;
+  if (!numbered) return { look, style, content };
+  const paint = frameHost.__numberedPaint = {};
+  if (!KairoNumbered.ready(look)) KairoNumbered.whenReady(look).then(() => { if (frameHost.__numberedPaint === paint && frameHost.isConnected) paintLookLayers(frameHost, look, style, content, opts); });
+  if (numbered.over) frameHost.dataset.over = '1';   // more words than the slide holds at a size to read (clipCheck)
+  return { look: numbered.look, style: numbered.style, content: { ...content, verseText: numbered.verse } };
+}
+
 function paintLookLayers(frameHost, look, style, content, opts = {}) {
   frameHost.classList.remove('is-alpha');
   frameHost.innerHTML = '';
@@ -31,7 +44,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
   }
   // Text, corners and shadows: pixels of a canvas 1080 high, as on the outputs.
   const scale = fitBox.h / DESIGN_H;
-
+  ({ look, style, content } = asNumbered(frameHost, look, style, content, opts));
   const layers = KairoLookLayer.slideLayers(look, style);
   // Theme cards and slide lists are small: they take a bundled picture's thumbnail.
   const slide = { look, style, hasVerse: KairoLookLayer.hasVerse(layers), verse: content?.verseText, small: scale * DESIGN_W <= 360 };
@@ -149,7 +162,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
         if (plays) v.play().catch(() => {});
         return;
       }
-      const d = document.createElement('div');
+      const d = layer.draw ? layer.draw(Math.min(1, scale * (window.devicePixelRatio || 1))) : document.createElement('div');
       d.style.cssText = 'position:absolute;background-position:center;background-repeat:no-repeat;';
       d.style.backgroundSize = desc.picture.size;
       placePicture(d);
@@ -359,7 +372,7 @@ function paintLookThumbnail(container, look) {
   const scale = THUMB_W / DESIGN_W;
   inner.style.cssText = `position:absolute;top:0;left:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform:scale(${scale});transform-origin:top left;`;
   container.appendChild(inner);
-  paintLookLayers(inner, look, {}, { verseText: 'Sample text', referenceText: 'Reference', translatedText: '' }, { still: true });
+  paintLookLayers(inner, look, {}, { verseText: KairoNumbered.used(look) ? KairoNumbered.SAMPLE : 'Sample text', referenceText: 'Reference', translatedText: '' }, { still: true });
   container.classList.toggle('is-transparent-thumb', inner.classList.contains('is-alpha'));
 }
 
@@ -373,8 +386,8 @@ function themeSectionsFor(item) {
   if (!item) return null;
   if (item.type === 'timer') return ['grp-timer'];
   if (item.type === 'song') return ['grp-lyrics'];
-  if (item.type === 'scripture') return ['grp-bible'];
-  if (item.type === 'slides') return ['grp-slides', 'grp-warm'];
+  if (item.type === 'scripture') return ['grp-bible', 'grp-numbered'];
+  if (item.type === 'slides') return ['grp-slides', 'grp-warm', 'grp-numbered'];
   return null;
 }
 function buildThemeTree(allLooks, buildRow, currentId, opts = {}) {

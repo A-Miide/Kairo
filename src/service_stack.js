@@ -454,7 +454,7 @@ function markSlideFit(card) {
   const { item, s, i } = card.__fit;
   let found = [];
   try {
-    found = window.KairoSlideFit.check({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, fitScreens(), wordWidth);
+    found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), fitScreens(), wordWidth);
   } catch (err) { console.warn('[Slides] Could not check the slide against the screens:', err && err.message); }
   card.querySelector('.svc-fit-mark')?.remove();
   if (!found.length) return;
@@ -478,7 +478,7 @@ function slidesTooSmallIn(words, size) {
       if (s.image || !String(shownText(s) || '').trim()) return;
       all++;
       try {
-        const found = window.KairoSlideFit.check({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, [screen], wordWidth);
+        const found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), [screen], wordWidth);
         if (found.some(x => x.screen && /too small to read/.test(x.why))) small++;
       } catch { /* not measurable: left out */ }
     });

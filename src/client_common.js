@@ -306,7 +306,8 @@ function sectionTypeClass(label) {
 
 // Faces kept in the app (fonts/fonts.css, loaded by each page): asked for by name, never fetched from the internet.
 const BUNDLED_FONTS = new Set(['Inter', 'Montserrat', 'Manrope', 'Raleway', 'Space Grotesk', 'Playfair Display', 'EB Garamond', 'Cormorant Garamond',
-  'Fraunces', 'Anton', 'Bebas Neue', 'Archivo Black', 'DM Serif Display', 'Yellowtail', 'Poppins']);
+  'Fraunces', 'Anton', 'Bebas Neue', 'Archivo Black', 'DM Serif Display', 'Yellowtail', 'Poppins',
+  'Source Serif 4', 'Bricolage Grotesque', 'Barlow Semi Condensed', 'Plus Jakarta Sans', 'Lexend', 'Big Shoulders', 'Archivo Extra Condensed', 'Fraunces Chunky']);
 const loadedFonts = new Set(['Manrope', 'system-ui']);
 // Google refuses the whole request when a weight is asked for that the family doesn't have, so a
 // family with fewer than nine weights names its own (checked 2026-11-06); others ask for all nine.
