@@ -802,7 +802,9 @@ test('a slide\'s text boxes go into a screen\'s text area as one block, in readi
   const out = S.styleLook(look, { box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }, 1920, 1080).layers;
   assert.deepEqual(out.map(l => [l.id, l.flow, l.font.size]), [['reference', 2, 75], ['prayer', 1, 96], ['title', 0, 135]]);
   out.forEach(l => assert.deepEqual(l.pos, { x: 480, y: 270, w: 960, h: 540 }));
-  assert.deepEqual(out[0].within, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  const { own, ...area } = out[0].within;
+  assert.deepEqual(area, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  assert.ok(own.w > 0 && own.h > 0, 'the box it was designed in goes along');
   const broken = { layers: [t('a', 0, 100, 50), Object.assign(t('b', 200, 500, 90), { customText: 'the Lord\'s doing; it is\nmarvellous in our eyes.\n\n1. Cheques\nAgency' })] };
   assert.equal(S.styleLook(broken, { place: 'middle' }, 1920, 1080).layers[1].customText, 'the Lord\'s doing; it is marvellous in our eyes.\n\n1. Cheques\nAgency');
 });
@@ -889,6 +891,42 @@ test('hiding a part of a slide in a text area moves and resizes nothing', () => 
   const plated = { layers: [{ id: 'plate', type: 'background', pos: { x: 100, y: 350, w: 1700, h: 300 } }, ...typedLook.layers] };
   const at = (hide) => S.styleLook(plated, { box, hide }, 1920, 1080, true).layers.find(l => l.id === 'b');
   assert.deepEqual([at(['shapes']).pos, at(['shapes']).font], [at([]).pos, at([]).font], 'nor does hiding the panel behind the words');
+});
+test('a verse with its number beside it keeps that arrangement in a text area, at any shape of area', () => {
+  const t = (id, text, p, size) => ({ id, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size }, align: 'center' });
+  const look = { layers: [
+    t('verse', 'If it had not been the Lord who was on our\nside, now may Israel say;', [512, 238, 1331, 768], 120), t('number', '1.', [74, 130, 438, 877], 400), t('ref', 'Psalm 124', [569, 65, 1197, 173], 80),
+  ] };
+  [{ x: 0.07, y: 0.18, w: 0.85, h: 0.64 }, { x: 0.07, y: 0.04, w: 0.86, h: 0.3 }].forEach((box) => {
+    const at = (hide) => Object.fromEntries(S.styleLook(look, { box, hide }, 1920, 1080, true).layers.map(l => [l.id, l]));
+    const { verse, number, ref } = at([]);
+    assert.ok(number.pos.x + number.pos.w <= verse.pos.x + 2 && ref.pos.y + ref.pos.h <= verse.pos.y + 2, 'number on the left, reference above');
+    [verse, number, ref].forEach(l => assert.ok(l.flow === undefined && l.pos.x >= 1920 * box.x - 1 && l.pos.y >= 1080 * box.y - 1 && l.pos.x + l.pos.w <= 1920 * (box.x + box.w) + 2 && l.pos.y + l.pos.h <= 1080 * (box.y + box.h) + 2, l.id));
+    assert.equal(verse.customText, 'If it had not been the Lord who was on our side, now may Israel say;');
+    const left = at(['title', 'small']);
+    assert.ok(Object.keys(left).length < 3);
+    assert.deepEqual([left.verse.pos, left.verse.font], [verse.pos, verse.font], 'hiding the others leaves it there');
+  });
+});
+test('every layer of a slide has its own eye, which goes for the same layer on the deck\'s other slides', () => {
+  const t = (name, id, text, p, size) => ({ id, name, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size } });
+  const slide = (n) => ({ layers: [
+    { id: 'pic' + n, name: 'Media', type: 'image', src: 'a.png', pos: { x: 0, y: 0, w: 1920, h: 1080 } }, { id: 'logo' + n, name: 'Logo', type: 'image', src: 'b.png', pos: { x: 50, y: 50, w: 100, h: 100 } },
+    t('verse', 'v' + n, 'If it had not been the Lord who was on our side', [512, 238, 1331, 768], 120), t('number', 'n' + n, `${n}.`, [74, 130, 438, 877], 400), t('reference', 'r' + n, 'Psalm 124', [569, 65, 1197, 173], 80),
+  ] });
+  const look = slide(1), keys = S.layerKeys(look.layers, S.layerRoles(look.layers, 1920, 1080), 1920, 1080);
+  assert.equal(new Set(keys.values()).size, 5);
+  assert.equal(keys.get(look.layers[0]), 'backdrop');
+  const off = [keys.get(look.layers[3])], ids = (l, words) => S.styleLook(l, words, 1920, 1080, true).layers.map(x => x.id);
+  assert.deepEqual(ids(look, { off }), ['pic1', 'logo1', 'v1', 'r1'], 'the number only');
+  assert.deepEqual(ids(slide(2), { off }), ['pic2', 'logo2', 'v2', 'r2']);
+  assert.deepEqual(ids(look, { off: ['backdrop'] }), ['logo1', 'v1', 'n1', 'r1']);
+  const out = S.styleLook(look, { hide: ['pictures', 'title', 'small'], show: [keys.get(look.layers[1]), keys.get(look.layers[4])] }, 1920, 1080, true).layers;
+  assert.deepEqual(out.map(l => [l.id, !!l.shownHere]), [['pic1', false], ['logo1', true], ['v1', false], ['r1', false]], 'its own eye counts over the kind');
+  assert.deepEqual(S.styleLook({ layers: [t('verse', 'v', 'x', [0, 0, 9, 9], 9)] }, { off: ['words:verse'] }, 1920, 1080).layers.length, 1, 'slides only');
+  assert.deepEqual(S.cleanWords({ off: ['a', 'a', 3, ''], show: [] }), { off: ['a'] });
+  const added = [{ id: 'x', name: 'Badge', type: 'background' }, { id: 'y', name: 'Note', type: 'text' }];
+  assert.deepEqual(S.styleAdded(added, { off: ['added:note'], show: ['added:badge'] }).map(l => [l.id, l.shownHere]), [['x', true]]);
 });
 test('a slide’s own background can be switched on over a screen’s background', () => {
   assert.deepEqual(S.cleanWords({ slideBack: true }), { slideBack: true });

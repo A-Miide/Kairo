@@ -908,8 +908,8 @@
         if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
         // The screen's own text style; the theme itself is not changed.
         if (wordsOver && !dictated && !ownBack && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
-        // On a background of its own, a slide's pictures all stay off: its words go on that background. Unless they are switched on here.
-        const dropPictures = !!opts.slide && ownBackdrop() && !ownBack;
+        // On a background of its own, a slide's pictures all stay off: its words go on that background, with the layers switched on here.
+        const dropPictures = !!opts.slide && ownBackdrop();
         const ownWords = styleNow && styleNow.words ? styleNow.words : null;
         const wordsStyle = ownWords && opts.frame && window.KairoScreens ? window.KairoScreens.wordsInFrame(ownWords, opts.frame === 'card') : ownWords;
         const styleWords = dropPictures ? Object.assign({}, wordsStyle, { hide: [...new Set([...((wordsStyle && wordsStyle.hide) || []), 'pictures'])] }) : wordsStyle;
@@ -926,7 +926,7 @@
         // A screen with its own video (Screens: Background, or its canvas) shows it behind the words, so the theme's
         // full-screen background is left out, and a slide's own picture behind its words; they would cover the video.
         if (picture) {
-            layers = layers.filter(l => l.type !== 'background' && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
+            layers = layers.filter(l => (l.type !== 'background' || l.shownHere) && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
             const off = layers.filter(l => ((styleByLayerId || {})[l.id] || {}).visible === false).map(l => l.id);
             // A slide whose words this screen hides is still no flyer: its picture stays off, as it does where pictures wait for Media.
             const dropAll = !!opts.slide && (!!String(verseText || '').trim() || fullPicturesOff());

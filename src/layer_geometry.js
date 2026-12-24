@@ -501,9 +501,19 @@ function flowTexts(root) {
   list.forEach((el) => { if (!el.dataset.designed) el.dataset.designed = parseFloat(el.style.fontSize) || 16; el.style.height = 'auto'; });
   const measure = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
   const room = area.h * stage.height, wide = area.w * stage.width + 1;
+  // Words too long for the box they were designed in are smaller on the slide than their size says: they start from what is seen.
+  const base = list.map((el) => {
+    const own = JSON.parse(el.dataset.within).own, width = el.style.width;
+    let px = Number(el.dataset.designed);
+    if (!own) return px;
+    el.style.width = (own.w * 100) + '%';
+    for (let i = 0; i < 50 && px > 4; i++, px *= 0.95) { el.style.fontSize = px.toFixed(2) + 'px'; if (measure(el).height <= own.h * stage.height) break; }
+    el.style.width = width;
+    return px;
+  });
   let k = 1, tall = [], gaps = [], sum = 0;
   for (let i = 0; i < 50; i++, k *= 0.95) {
-    const px = list.map(el => Number(el.dataset.designed) * k);
+    const px = base.map(b => b * k);
     list.forEach((el, n) => { el.style.fontSize = px[n].toFixed(2) + 'px'; });
     const drawn = list.map(measure);
     tall = drawn.map(r => r.height);

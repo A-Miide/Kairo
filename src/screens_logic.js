@@ -985,6 +985,26 @@
   // when the block is too tall (layer_geometry.js flowTexts lays it out from `flow`); the design's trimmings are left out.
   // When the main words sit on a card or a small picture, the boxes are moved and scaled with it instead, as designed.
   // Returns a Map of layer to moved layer (null: left out), or null when the slide is not one of these.
+  // Boxes side by side (a verse's number beside it, two columns) stay side by side in a text area: each goes to its own share of
+  // it, however wide or low the area is, its words sized for that share (layer_geometry.js clearTexts makes them fit). Returns
+  // the moved layers, or null when the boxes run down the slide.
+  function boxesBeside(own, area, place, W, H) {
+    const box = (l) => { const x = Math.max(0, l.pos.x), y = Math.max(0, l.pos.y); return { x, y, w: Math.min(W, l.pos.x + l.pos.w) - x, h: Math.min(H, l.pos.y + l.pos.h) - y }; };
+    const boxes = own.map(box), short = own.map(l => String(l.customText).length <= 40 && !String(l.customText).includes('\n'));
+    const apart = (a, b) => (a.x + a.w <= b.x + W * 0.02 || b.x + b.w <= a.x + W * 0.02) && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) >= Math.min(a.h, b.h) * 0.6;
+    if (boxes.some(b => b.w <= 0 || b.h <= 0) || !boxes.some((a, i) => boxes.some((b, k) => k > i && !(short[i] && short[k]) && apart(a, b)))) return null;
+    const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+    const kx = area.w / (Math.max(...boxes.map(b => b.x + b.w)) - x), ky = area.h / (Math.max(...boxes.map(b => b.y + b.h)) - y), k = Math.sqrt(kx * ky);
+    return own.map((l, i) => {
+      const n = Object.assign({}, l, { within: place, pos: { x: Math.round(area.x + (boxes[i].x - x) * kx), y: Math.round(area.y + (boxes[i].y - y) * ky), w: Math.round(boxes[i].w * kx), h: Math.round(boxes[i].h * ky) } });
+      n.font = Object.assign({}, l.font, l.font && l.font.size && { size: Math.round(l.font.size * k) }, l.font && l.font.letterSpacing && { letterSpacing: l.font.letterSpacing * k });
+      n.customText = joined(l.customText);
+      delete n.follows;
+      return n;
+    });
+  }
+  // A line broken mid-sentence was broken for the slide's width.
+  const joined = (text) => String(text).replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ');
   function groupInto(layers, area, W, H) {
     const there = layers.filter(l => l && l.visible !== false && l.pos);
     if (layers.some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse')) return null;
@@ -1007,10 +1027,12 @@
       });
       const out = new Map();
       own.concat(there.filter(l => l.type === 'background' && l.role !== 'backdrop' && !(l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95))).forEach(l => out.set(l, null));   // left out, shapes with them
+      const shown = own.filter(l => !faint(l)), beside = boxesBeside(shown, area, place, W, H);
+      if (beside) { shown.forEach((l, i) => out.set(l, beside[i])); return out; }
       rows.forEach((row, n) => {
         const l = row[0], text = row.sort((a, b) => a.pos.x - b.pos.x).map(x => x.customText).join('  ·  ');
-        const made = Object.assign({}, l, { pos: { x: Math.round(area.x), y: Math.round(area.y), w: Math.round(area.w), h: Math.round(area.h) }, within: place, flow: n,
-          customText: text.replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ') }, main.align && { align: main.align }, onPlate(l) && { color: main.color });   // a line broken mid-sentence was broken for the slide's width
+        const made = Object.assign({}, l, { pos: { x: Math.round(area.x), y: Math.round(area.y), w: Math.round(area.w), h: Math.round(area.h) }, within: row.length > 1 ? place : Object.assign({ own: { w: l.pos.w / W, h: l.pos.h / H } }, place), flow: n,
+          customText: joined(text) }, main.align && { align: main.align }, onPlate(l) && { color: main.color });
         // Small lines are sized for a slide read up close: in an area they are as big as a scripture's reference.
         if (made.font && sizeOf(l) < sizeOf(main) * 0.42) made.font = Object.assign({}, made.font, { size: Math.round(sizeOf(main) * 0.42) });
         delete made.follows;
@@ -1179,7 +1201,12 @@
     if (areas.length) out.areas = areas;
     const hide = HIDEABLE.filter(r => (Array.isArray(w.hide) ? w.hide : []).includes(r));
     if (hide.length) out.hide = hide;
-    if (w.slideBack === true) out.slideBack = true;   // a slide's own background and pictures show over the screen's background too
+    if (w.slideBack === true) out.slideBack = true;   // a slide's own background shows over the screen's
+    // Single layers of a slide switched off or on here, by layerKeys: one eye each (owner, 23 Dec 2026). They count over the kinds in `hide`.
+    ['off', 'show'].forEach((k) => {
+      const keys = [...new Set((Array.isArray(w[k]) ? w[k] : []).filter(x => typeof x === 'string' && x && x.length <= 80))].slice(-80);
+      if (keys.length) out[k] = keys;
+    });
     const parts = {};
     HIDEABLE.forEach((r) => {
       const p = obj(obj(w.parts)[r]), n = {};
@@ -1242,15 +1269,32 @@
     own.forEach((l) => { if (l !== main) out.set(l, !faint(l) && mid(l) < mid(main) && (sizeOf(l) >= sizeOf(main) * 0.55 || !sizeOf(l)) ? 'title' : 'small'); });
     return out;
   }
-  // A look without the parts a screen hides, and without the shapes that only sat behind them (a reference's pill).
-  function withoutHidden(look, hide, roles, W, H) {
-    if (!hide.length) return look;
+  // What a layer of a slide is called when its eye is set: what it is and its name, so the same layer on a deck's other slides (the
+  // verse's number, its reference) goes with it. 'backdrop': all that fills the slide behind its words. `added`: put on by hand.
+  function layerKeys(layers, roles, W, H, added = false) {
+    const out = new Map(), used = {};
+    (layers || []).filter(l => l && l.visible !== false && !TIMER_BINDINGS.test(l.binding || '')).forEach((l) => {
+      const role = roles.get(l), words = l.type === 'text' || (l.type === 'pp' && (typed(l) || l.binding === 'verse'));
+      if (!words && !role && !added) { if (l.type !== 'background') out.set(l, 'backdrop'); return; }
+      const what = added ? 'added' : words ? (role ? 'part' : 'words') : role;
+      const key = `${what}:${String(l.name || l.binding || l.type).replace(/[|\s]+/g, ' ').trim().toLowerCase().slice(0, 50)}`;
+      used[key] = (used[key] || 0) + 1;
+      out.set(l, used[key] > 1 ? `${key}#${used[key]}` : key);
+    });
+    return out;
+  }
+  // A look without the parts a screen hides, and without the shapes that only sat behind them (a reference's pill). `eyes`: single
+  // layers switched { off, show } by their `keys`; one shown over the screen's own background is marked `shownHere`.
+  function withoutHidden(look, hide, roles, W, H, eyes = {}) {
+    const off = eyes.off || [], show = eyes.show || [], keyOfLayer = (l) => (eyes.keys ? eyes.keys.get(l) : undefined);
+    if (!hide.length && !off.length && !show.length) return look;
     const said = (l) => !roles.has(l) && (l.type === 'text' || l.type === 'pp') && !TIMER_BINDINGS.test(l.binding || '') && (l.binding === 'verse' || typed(l));
-    const gone = (l) => hide.includes(roles.get(l)) || (hide.includes('words') && said(l)), holds = (p, l) => l.pos && l.pos.x + l.pos.w / 2 >= p.x && l.pos.x + l.pos.w / 2 <= p.x + p.w && l.pos.y + l.pos.h / 2 >= p.y && l.pos.y + l.pos.h / 2 <= p.y + p.h;
+    const gone = (l) => off.includes(keyOfLayer(l)) || (!show.includes(keyOfLayer(l)) && (hide.includes(roles.get(l)) || (hide.includes('words') && said(l)))), holds = (p, l) => l.pos && l.pos.x + l.pos.w / 2 >= p.x && l.pos.x + l.pos.w / 2 <= p.x + p.w && l.pos.y + l.pos.h / 2 >= p.y && l.pos.y + l.pos.h / 2 <= p.y + p.h;
     const words = look.layers.filter(l => l && l.type === 'text' && l.visible !== false);
     return Object.assign({}, look, { layers: look.layers.filter((l) => {
       if (!l) return false;
       if (gone(l)) return false;
+      if (show.includes(keyOfLayer(l))) return true;
       if (l.type !== 'background' || l.role === 'backdrop' || !l.pos || (l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95)) return true;
       const on = words.filter(t => holds(l.pos, t));
       return !on.length || !on.every(gone);
@@ -1261,9 +1305,11 @@
   const hiddenHere = (hide, wordless) => (wordless ? hide.filter(r => r !== 'pictures') : hide);
   // The layers added to one slide by hand, less the kinds its screen hides. `wordless`: the slide has no words.
   function styleAdded(added, raw, wordless = false) {
-    const hide = hiddenHere(obj(raw).hide || [], wordless);
+    const hide = hiddenHere(obj(raw).hide || [], wordless), off = obj(raw).off || [], show = obj(raw).show || [];
     const kind = (l) => (['image', 'image-cycle'].includes(l.type) ? 'pictures' : ['background', 'motion'].includes(l.type) ? 'shapes' : 'words');
-    return hide.length && Array.isArray(added) ? added.filter(l => l && !hide.includes(kind(l))) : added;
+    if (!Array.isArray(added) || !(hide.length || off.length || show.length)) return added;
+    const keys = layerKeys(added, new Map(), 0, 0, true);
+    return added.filter(l => l && !off.includes(keys.get(l)) && (show.includes(keys.get(l)) || !hide.includes(kind(l)))).map(l => (show.includes(keys.get(l)) ? Object.assign({}, l, { shownHere: true }) : l));
   }
   // A theme with a screen's words style laid on its text layers (a new object; the theme itself is never changed).
   // W, H: the design size the layers are placed in. `slide`: it is a slide or song, where Words, Images and Shapes can be hidden.
@@ -1274,9 +1320,10 @@
     // A countdown's design stays as it was made: its "Welcome" is no scripture, to be moved into the screen's text area.
     if (!slide && given.layers.some(l => shownIn(l) && /^timer/.test(l.binding || '')) && !given.layers.some(l => l && l.binding === 'verse')) return given;
     const hide = hiddenHere((w.hide || []).filter(r => slide || !SLIDE_ONLY.includes(r)), slide && wordless);
-    const roles = layerRoles(given.layers, W, H), look = withoutHidden(given, hide, roles, W, H);
+    const roles = layerRoles(given.layers, W, H), keys = slide ? layerKeys(given.layers, roles, W, H) : null, show = (slide && w.show) || [];
+    const look = withoutHidden(given, hide, roles, W, H, { keys, show, off: (slide && w.off) || [] });
     // Hiding a slide's words or shapes moves nothing (owner, 23 Dec 2026): what is left is placed with them still counted. Without its pictures, the words take their room.
-    const all = slide ? withoutHidden(given, hide.filter(r => r === 'pictures'), roles, W, H) : look, seen = new Set(look.layers);
+    const all = slide ? withoutHidden(given, hide.filter(r => r === 'pictures'), roles, W, H, { keys, show }) : look, seen = new Set(look.layers);
     const band = w.place ? PLACE_BAND[w.place] : null;
     const text = all.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
     const main = text.find(l => l.binding === 'verse') || text.find(l => l.binding !== 'reference' && l.binding !== 'verse_translated') || null;
@@ -1295,7 +1342,7 @@
     const ghost = (l) => !seen.has(l) && !!(group && group.get(l) && group.get(l).flow !== undefined);
     const layers = all.layers.filter(l => (seen.has(l) || ghost(l)) && !(group && group.get(l) === null)).map((was) => {
       const placed = (group && group.get(was)) || was, l = ghost(was) ? Object.assign({}, placed, { ghost: true }) : placed;
-      if (!text.includes(was)) return l;
+      if (!text.includes(was)) return show.length && show.includes(keys.get(was)) ? Object.assign({}, l, { shownHere: true }) : l;
       const n = Object.assign({}, l, { font: Object.assign({}, l.font || {}) });
       if (w.font) n.font.family = w.font;
       if (w.size && n.font.size) n.font.size = Math.round(n.font.size * w.size / 100);
@@ -1331,6 +1378,7 @@
         n.pos = l === ref && main
           ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
           : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
+        if (n.binding === 'custom') n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H };   // its words are made to fit there
         delete n.follows;
       } else if (band && (l === main || l === ref)) {
         const x = Math.round(W * 0.06), wd = Math.round(W * 0.88);
@@ -1339,6 +1387,7 @@
         n.pos = l === ref && main
           ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
           : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
+        if (n.binding === 'custom') n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H };   // its words are made to fit there
         delete n.follows;
       }
       return n;
@@ -1372,7 +1421,8 @@
     const hide = (cleanWords(raw) || {}).hide || [];
     const shown = withoutBuried(look, own, W, H).look.layers.concat(styleAdded(own.__customLayers || [], raw))
       .filter(l => shownIn(l, own)).map(l => (own[l.id] && own[l.id].pos ? Object.assign({}, l, { pos: own[l.id].pos }) : l));
-    const layers = withoutHidden({ layers: shown }, hide.filter(r => r !== 'words'), layerRoles(shown, W, H), W, H).layers;
+    const roles = layerRoles(shown, W, H), eyes = cleanWords(raw) || {};
+    const layers = withoutHidden({ layers: shown }, hide.filter(r => r !== 'words'), roles, W, H, { keys: layerKeys(shown, roles, W, H), off: eyes.off, show: eyes.show }).layers;
     const wordsOf = (l) => {
       if (l.binding === 'verse') return said.verse;
       if (l.binding === 'reference') return said.reference;
@@ -1511,7 +1561,7 @@
     return out;
   }
 
-  const api = { hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  const api = { hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, layerKeys, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);
