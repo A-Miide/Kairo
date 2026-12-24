@@ -619,7 +619,7 @@ async fn verse_step(State(app): State<Shared>, Json(body): Json<Value>) -> Json<
         present(&app, bible, &mut list);
         return Json(json!({ "ok": true, "inRange": true, "send": list.remove(0) }));
     }
-    d.send(Event::OperatorCited(vec![v]));
+    d.send(Event::OperatorStep(v));
     Json(json!({ "ok": true, "verse": bible.reference(v) }))
 }
 

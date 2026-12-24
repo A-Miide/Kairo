@@ -31,6 +31,8 @@ pub enum Event {
     /// The operator typed a citation (search): its verses go up as a spoken
     /// one's would, several as a range.
     OperatorCited(Vec<VerseId>),
+    /// The operator's Next or Back, to this verse.
+    OperatorStep(VerseId),
     /// The operator stepped the screen back: what's up again, and what came down.
     Restored { up: Option<VerseId>, taken_down: Option<VerseId> },
     /// Singing heard in the room (a sound classifier), or no longer.
