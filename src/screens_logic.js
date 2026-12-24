@@ -418,15 +418,47 @@
     return Object.fromEntries(Object.entries(obj(raw)).map(([id, v]) => [id, cleanScreenStyle(v)]).filter(([, v]) => v));
   }
   function withScreenStyle(settings, ids, change) {
-    const all = cleanScreenStyles(obj(settings).screenStyles);
-    ids.forEach(id => { const next = cleanScreenStyle(Object.assign({}, all[id], change)); if (next) all[id] = next; else delete all[id]; });
+    const all = cleanScreenStyles(obj(settings).screenStyles), over = hasBackground(settings, ids);
+    ids.forEach((id) => {
+      const was = (all[id] || {}).words, words = change.words && laidOut(cleanWords(change.words), was, over);
+      const next = cleanScreenStyle(Object.assign({}, all[id], change, change.words && { words }));
+      if (next) all[id] = next; else delete all[id];
+    });
     return all;
+  }
+  // Where a screen's words were put by hand (box, place, align) goes with what was behind them. Put there over a background, a
+  // mood's or the screen's own, it holds while there is one; without it the theme's layout is back (owner, 23 Dec 2026). Put there
+  // over the theme itself (`onTheme`), it always holds.
+  const LAYOUT = ['box', 'place', 'align'];
+  const hasLayout = (w) => LAYOUT.some(k => w && w[k] !== undefined);
+  function hasBackground(settings, ids) {
+    const s = obj(settings), setup = cleanSetup(s.screenSetup), canvases = cleanCanvases(s.screenCanvases);
+    return !!s.moodUp || ids.some((id) => { const sc = setup[id] || {}, c = mediaCanvas(canvases, sc); return !!(sc.media || (c && c.media)); });
+  }
+  function wordsHere(words, over) {
+    if (!words) return null;
+    const out = Object.assign({}, words);
+    if (!over && !out.onTheme) LAYOUT.forEach(k => { delete out[k]; });
+    delete out.onTheme;
+    return Object.keys(out).length ? out : null;
+  }
+  // Words being saved: marked with what they were put over. A place that isn't in use now is kept for when its background is back.
+  function laidOut(words, was, over) {
+    const w = Object.assign({}, words), away = hasLayout(was) && !was.onTheme && !over;
+    delete w.onTheme;
+    if (away && !hasLayout(w)) LAYOUT.forEach(k => { if (was[k] !== undefined) w[k] = was[k]; });
+    else if (hasLayout(w)) {
+      const same = was && LAYOUT.every(k => JSON.stringify(w[k]) === JSON.stringify(was[k]));
+      if (same ? was.onTheme : !over) w.onTheme = true;
+    }
+    return w;
   }
   // What an output draws over its theme: the screen's own style, { words, overlay, overlays } (`overlays`: the ones it may
   // show). `members`: the screens it shares a picture with. Null: nothing.
   function outputStyle(settings, id, members) {
     const ids = members || [id], mine = cleanScreenStyles(obj(settings).screenStyles);
-    const { words, overlay } = sharedStyle(mine, ids), first = ids.find(x => mine[x] && mine[x].overlays);
+    const { words: set, overlay } = sharedStyle(mine, ids), first = ids.find(x => mine[x] && mine[x].overlays);
+    const words = wordsHere(set, hasBackground(settings, ids));
     if (!words && !overlay && !first) return null;
     return Object.assign({ overlay, words }, first && { overlays: mine[first].overlays });
   }
@@ -1142,6 +1174,7 @@
     // The text box, as parts of the screen (0 to 1), so it fits a screen of any size.
     const b = cleanBox(w.box);
     if (b) { out.box = b; delete out.place; }
+    if (w.onTheme === true && hasLayout(out)) out.onTheme = true;
     const areas = cleanAreas(w.areas);
     if (areas.length) out.areas = areas;
     const hide = HIDEABLE.filter(r => (Array.isArray(w.hide) ? w.hide : []).includes(r));
@@ -1473,7 +1506,7 @@
     return out;
   }
 
-  const api = { wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  const api = { hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

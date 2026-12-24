@@ -512,6 +512,7 @@
     settings.moodUp = { id: c.id, before };
     settings.moodLast = c.id;
     saveSettingsPatch({ moodUp: settings.moodUp, moodLast: c.id });
+    applyOutputStyles();   // words put in place over a background are there again
     // A change held for the mood that was up belongs to a mood that is no longer on the screens.
     window.KairoLiveEdit.drop('mood', k => k === `mood:${c.id}`);
     // What could not happen is said where the operator is, however the mood was fired (the window, a segment, a MIDI note, OSC, a macro).
@@ -1207,7 +1208,8 @@
   function ownStyle(sc) {
     const mine = S().cleanScreenStyles(settings.screenStyles), a = across()[sc.id], ids = a ? a.members : [sc.id];
     const first = ids.find(id => mine[id] && mine[id].overlays);
-    return Object.assign(S().sharedStyle(mine, ids), { overlays: first ? mine[first].overlays : null });
+    const style = S().sharedStyle(mine, ids);
+    return Object.assign(style, { words: S().wordsHere(style.words, S().hasBackground(settings, ids)), overlays: first ? mine[first].overlays : null });
   }
   // The theme a screen draws its words with (set in Room), with the screen's own text style laid on.
   // `over`: what the background behind asks of the words (mood_colors.js overOf). `back`: the screen has a background of its own.

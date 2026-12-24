@@ -632,6 +632,22 @@ test('a screen’s own style is cleaned, changed one part at a time, and gone on
   assert.deepStrictEqual(S.withScreenStyle({ screenStyles: next }, ['b'], { overlays: null }), { a: next.a });
   assert.deepStrictEqual(S.cleanScreenStyle({ overlays: [] }), { overlays: [] }, 'none of them is a choice too');
 });
+test('words put in place over a background go back to the theme’s layout without it', () => {
+  const box = { x: 0.07, y: 0.18, w: 0.85, h: 0.64 }, setup = { a: { media: { kind: 'file', src: '/api/media/folders/kairo/file/Glass.mp4' } } };
+  const put = (st, words) => Object.assign({}, st, { screenStyles: S.withScreenStyle(st, ['a'], { words }) }), at = (st) => S.outputStyle(st, 'a');
+  const mood = put({ moodUp: { id: 'm' } }, { box, size: 90, hide: ['title'] });
+  assert.deepStrictEqual(at(mood).words, { box, size: 90, hide: ['title'] });
+  const off = Object.assign({}, mood, { moodUp: null });
+  assert.deepStrictEqual(at(off).words, { size: 90, hide: ['title'] }, 'the mood off: the theme’s place, the rest of the style stays');
+  assert.deepStrictEqual(at(Object.assign({}, off, { screenSetup: setup })).words.box, box, 'a background of its own counts too');
+  assert.deepStrictEqual(at({ screenStyles: { a: { words: { box } } } }), null, 'a place saved before this was known');
+  const resized = put(off, { size: 120 });
+  assert.deepStrictEqual([at(resized).words, at(Object.assign({}, resized, { moodUp: { id: 'm' } })).words.box], [{ size: 120 }, box], 'changed meanwhile, it is kept for the mood');
+  const onTheme = put({}, { box });
+  assert.deepStrictEqual(at(onTheme).words, { box }, 'put there over the theme itself: it stays');
+  assert.deepStrictEqual(at(put(onTheme, { box, size: 110 })).words, { box, size: 110 });
+  assert.strictEqual(put(off, null).screenStyles.a, undefined, 'the theme’s style: nothing is kept');
+});
 test('screens sharing one picture share one style', () => {
   const st = { screenSetup: {}, screenStyles: { r: { words: { size: 80 } } } };
   assert.deepStrictEqual(S.outputStyle(st, 'l', ['l', 'r']).words, { size: 80 });
