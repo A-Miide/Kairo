@@ -1179,6 +1179,7 @@
     if (areas.length) out.areas = areas;
     const hide = HIDEABLE.filter(r => (Array.isArray(w.hide) ? w.hide : []).includes(r));
     if (hide.length) out.hide = hide;
+    if (w.slideBack === true) out.slideBack = true;   // a slide's own background and pictures show over the screen's background too
     const parts = {};
     HIDEABLE.forEach((r) => {
       const p = obj(obj(w.parts)[r]), n = {};
@@ -1274,13 +1275,15 @@
     if (!slide && given.layers.some(l => shownIn(l) && /^timer/.test(l.binding || '')) && !given.layers.some(l => l && l.binding === 'verse')) return given;
     const hide = hiddenHere((w.hide || []).filter(r => slide || !SLIDE_ONLY.includes(r)), slide && wordless);
     const roles = layerRoles(given.layers, W, H), look = withoutHidden(given, hide, roles, W, H);
+    // Hiding a slide's words or shapes moves nothing (owner, 23 Dec 2026): what is left is placed with them still counted. Without its pictures, the words take their room.
+    const all = slide ? withoutHidden(given, hide.filter(r => r === 'pictures'), roles, W, H) : look, seen = new Set(look.layers);
     const band = w.place ? PLACE_BAND[w.place] : null;
-    const text = look.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
+    const text = all.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
     const main = text.find(l => l.binding === 'verse') || text.find(l => l.binding !== 'reference' && l.binding !== 'verse_translated') || null;
-    const ref = text.find(l => l.binding === 'reference') || null;
+    const ref = text.find(l => l.binding === 'reference' && seen.has(l)) || null;
     const refArea = (w.areas || []).find(a => a.shows === 'reference');   // the reference has a place of its own
     const area = w.box ? { x: W * w.box.x, y: H * w.box.y, w: W * w.box.w, h: H * w.box.h } : band ? { x: W * 0.06, y: H * band[0], w: W * 0.88, h: H * (band[1] - band[0]) } : null;
-    const group = area && groupInto(look.layers, area, W, H);
+    const group = area && groupInto(all.layers, area, W, H);
     // A slide's header over its words (a point's title) goes at the top of the screen's text area, the words under it,
     // so a long slide's words never run into a header left where the design had it (owner, 19 Dec 2026: six-layer test).
     const heads = area && !group && main && main.binding === 'verse'
@@ -1288,8 +1291,10 @@
     const partSize = (w.parts && w.parts.title && w.parts.title.size) || 100;
     const headRow = (l) => Math.round(((l.font && l.font.size) || 40) * (w.size || 100) / 100 * partSize / 100 * (((l.font && l.font.lineHeight) || 1.2) + 0.35));
     const headTall = Math.min(heads.reduce((t, l) => t + headRow(l), 0), area ? area.h * 0.35 : 0);
-    const layers = look.layers.filter(l => !(group && group.get(l) === null)).map((was) => {
-      const l = (group && group.get(was)) || was;
+    // In a block that is laid out as it is drawn, a hidden line keeps its room (`ghost`); any other place is worked out already.
+    const ghost = (l) => !seen.has(l) && !!(group && group.get(l) && group.get(l).flow !== undefined);
+    const layers = all.layers.filter(l => (seen.has(l) || ghost(l)) && !(group && group.get(l) === null)).map((was) => {
+      const placed = (group && group.get(was)) || was, l = ghost(was) ? Object.assign({}, placed, { ghost: true }) : placed;
       if (!text.includes(was)) return l;
       const n = Object.assign({}, l, { font: Object.assign({}, l.font || {}) });
       if (w.font) n.font.family = w.font;

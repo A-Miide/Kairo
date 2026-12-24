@@ -230,7 +230,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // not only once some overflow heuristic trips.
     d.style.overflow = 'hidden';
     if (layer.within) d.dataset.within = JSON.stringify(layer.within);
-    if (layer.flow !== undefined) d.dataset.flow = layer.flow;
+    if (layer.flow !== undefined) Object.assign(d.dataset, { flow: layer.flow }, layer.ghost && { ghost: '' });
     // Shrink to fit off: the words run past the box, as on the output.
     if (layer.shrink === false) { d.dataset.noShrink = '1'; d.style.overflow = 'visible'; }
 

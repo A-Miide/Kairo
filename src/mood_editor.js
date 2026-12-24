@@ -167,7 +167,7 @@
     const now = slideHere();
     if (!now) return [];
     const look = lookHere(sc, now) || {}, layers = look.layers || [], roles = S().layerRoles(layers, DW(), DH());
-    const drawn = backgroundOf(mood(), sc) ? new Set(frontOf(look, now, true).map(l => l.id)) : null;
+    const drawn = pictureBehind(mood(), sc, now) ? new Set(frontOf(look, now, true).map(l => l.id)) : null;
     const out = [];
     layers.forEach((l) => {
       if (!l || l.visible === false || (now.style[l.id] && now.style[l.id].visible === false) || (drawn && !drawn.has(l.id)) || /^timer/.test(l.binding || '')) return;
@@ -191,10 +191,16 @@
     const layer = (id, name, main) => ({ id, name, main, on: layers[id] !== false, set: (on) => setScreen(sc.id, { layers: Object.assign({}, layers, { [id]: on }) }) });
     const part = (id) => ({ id, name: PARTS[id], on: !hide.includes(id), set: (on) => words({ hide: on ? hide.filter(x => x !== id) : hide.concat(id) }) });
     // Words and Images are always there; the others when the slide has them, or when they are hidden. The slide's own text says which is which.
-    const now = slideLayers(sc), away = layers.slide === false;
+    const now = slideLayers(sc), away = layers.slide === false, behind = !!backgroundOf(mood(), sc);
     const slides = SLIDE_KINDS.map(([id, kind, name, icon]) => {
       const here = now.filter(x => kindOf(x) === id);
       if (!here.length && !hide.includes(kind) && !['words', 'pictures'].includes(kind)) return null;
+      // Over a background of the screen's own a slide's background and pictures are off until they are switched on here.
+      if (kind === 'pictures' && behind) {
+        const on = !!w.slideBack && !hide.includes(kind);
+        return { id, name: 'Slide background', kind: icon, says: '', on, shown: !away && on,
+          set: (to) => setScreen(sc.id, Object.assign({ words: Object.assign({}, w, { slideBack: to || undefined }, to && { hide: hide.filter(k => k !== kind) }) }, to && away && { layers: Object.assign({}, layers, { slide: true }) })) };
+      }
       return {
         id, name, kind: icon, says: icon === 'text' ? (here[0] || {}).name : here.length > 1 ? `${here.length} on this slide` : '', on: !hide.includes(kind), shown: !away && !hide.includes(kind),
         set: (on) => setScreen(sc.id, Object.assign({ words: Object.assign({}, w, { hide: on ? hide.filter(k => k !== kind) : hide.concat(kind) }) }, on && away && { layers: Object.assign({}, layers, { slide: true }) })),
@@ -295,7 +301,7 @@
   function lookHere(sc, now = liveNow()) {
     if (!now || (!now.image && !now.look)) return themeHere(sc);
     if (now.image) return { layers: [{ id: 'live-image', type: 'image', visible: true, src: now.image.src, fit: now.image.fit || 'contain', opacity: 100, pos: { x: 0, y: 0, w: DW(), h: DH() } }] };
-    const back = backgroundOf(mood(), sc), bare = back && !isVerse(now) ? S().withoutBuried(now.look, now.style, DW(), DH()).look : now.look;
+    const back = pictureBehind(mood(), sc, now), bare = back && !isVerse(now) ? S().withoutBuried(now.look, now.style, DW(), DH()).look : now.look;
     const look = back ? S().wordsCentred(bare, DW(), DH()) : bare;
     return S().wordsOver(look, overHere(sc), DW(), DH());
   }
@@ -398,11 +404,11 @@
     // overlay on that, the words on top.
     const styled = () => { const l = S().styleLook(lookHere(sc), row.words, DW(), DH(), mainRow() === 'slide'); return size.piece && l && !l.canvasSize ? Object.assign({}, l, { canvasSize: { w: size.w, h: size.h } }) : l; }, look = styled();
     const bg = part ? null : backgroundOf(c, sc);
-    if (!part && !bg) box.appendChild(backLayer(look));
-    else if (bg) box.appendChild(mediaLayer(bg));
+    if (bg) box.appendChild(mediaLayer(bg));
+    if (!part && (!bg || slideBackOn(sc))) box.appendChild(backLayer(look));
     const ov = S().overlayCss(row.overlay);
     if (ov) { const o = el('div', 'me-ov'); o.style.background = ov.background; o.style.opacity = String(ov.opacity); box.appendChild(o); }
-    const words = showsWords(row) ? wordsLayer(styled, !!bg) : null;
+    const words = showsWords(row) ? wordsLayer(styled, !!bg && !slideBackOn(sc)) : null;
     if (words) box.append(words, areasLayer(sc, row));
     const over = ed.ctx.overlayLayer(sc);
     if (over) box.appendChild(over);
@@ -454,9 +460,10 @@
       const row = screenRow(whole.id) || {};
       const shaped = () => { const look = S().styleLook(lookHere(whole), row.words, DW(), DH(), mainRow() === 'slide'); return look && !look.canvasSize ? Object.assign({}, look, { canvasSize: { w: cv.width, h: cv.height } }) : look; };
       if (!playing && !nothing) box.replaceChildren(backLayer(shaped()));
+      else if (slideBackOn(whole)) box.appendChild(backLayer(shaped()));
       const ov = S().overlayCss(row.overlay);
       if (ov) { const o = el('div', 'me-ov'); o.style.background = ov.background; o.style.opacity = String(ov.opacity); box.appendChild(o); }
-      words = showsWords(row) ? wordsLayer(shaped, !!playing) : null;
+      words = showsWords(row) ? wordsLayer(shaped, !!playing && !slideBackOn(whole)) : null;
       if (words) box.append(words, areasLayer(whole, row));
       const over = ed.ctx.overlayLayer(whole, cv);
       if (over) box.appendChild(over);
@@ -484,6 +491,9 @@
     if (tint) window.KairoMoodColors.preview(holder, holder.firstChild, tint, m.src);
     return holder;
   }
+  // The same, or null where the slide's own background covers it (its eye in Slides and songs).
+  const slideBackOn = (sc, now = liveNow()) => !!now && !isVerse(now) && !!wordsOf(sc).slideBack;
+  const pictureBehind = (c, sc, now) => (slideBackOn(sc, now) ? null : backgroundOf(c, sc));
   // What a screen shows behind its words: its own, else the main background.
   function backgroundOf(c, sc) {
     const row = screenRow(sc.id) || {};
@@ -764,8 +774,8 @@
     }
     const caps = window.KairoUI.toggle(w.upper !== undefined ? w.upper : base.transform === 'uppercase', 'Capitals', (on) => set('upper', on));
     const shadow = window.KairoUI.toggle(w.shadow !== undefined ? w.shadow : !!base.shadow, 'Shadow', (on) => set('shadow', on));
-    const reset = ed.ctx.button('Use the theme’s style', 'modal-btn secondary me-reset', () => setScreen(sc.id, { words: w.hide || w.areas ? { hide: w.hide, areas: w.areas } : null }), 'Back to the style this screen’s theme gives its text');
-    reset.disabled = !Object.keys(w).some(k => !['hide', 'areas'].includes(k));
+    const reset = ed.ctx.button('Use the theme’s style', 'modal-btn secondary me-reset', () => setScreen(sc.id, { words: w.hide || w.areas || w.slideBack ? { hide: w.hide, areas: w.areas, slideBack: w.slideBack } : null }), 'Back to the style this screen’s theme gives its text');
+    reset.disabled = !Object.keys(w).some(k => !['hide', 'areas', 'slideBack'].includes(k));
     box.appendChild(section('Text style', el('p', 'ts-props-hint ss-hint', 'Scripture, slides and songs share this.'), prop('Font', font), prop('Weight', weight), prop('Size', size), ...fillRows, prop('Capitals', caps), prop('Shadow', shadow), reset));
   }
   function defaultGradient(from) {

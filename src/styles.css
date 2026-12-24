@@ -5548,6 +5548,8 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
   background-size: 12px 12px;
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
+/* Over a screen's own background a see-through slide shows that, not the pattern. */
+.me-bg ~ .me-look.is-alpha { background: none; }
 
 /* ── Free-canvas selection ── */
 .ts-preview-stage .ts-el-selected {

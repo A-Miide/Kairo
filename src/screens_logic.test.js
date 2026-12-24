@@ -874,6 +874,28 @@ test('a screen hides a part on every slide, with the pill behind it, and restyle
   const boxed = S.styleLook(verse, { box: { x: 0, y: 0, w: 1, h: 0.5 }, hide: ['reference'] }, 1920, 1080).layers;
   assert.deepEqual(boxed.map(l => [l.id, l.pos.h]), [['v', 540]]);   // the verse has the whole box
 });
+test('hiding a part of a slide in a text area moves and resizes nothing', () => {
+  const box = { x: 0.07, y: 0.04, w: 0.85, h: 0.3 }, drawn = (look, hide) => S.styleLook(look, { box, hide }, 1920, 1080, true).layers.filter(l => !l.ghost);
+  const pp = (id, text, y, h, size) => ({ id, type: 'pp', binding: 'custom', pos: { x: 500, y, w: 1300, h }, slideSize: { w: 1920, h: 1080 }, text: { paragraphs: [{ runs: [{ t: text, size }] }] } });
+  const imported = { layers: [pp('verse', 'If it had not been the Lord who was on our side', 240, 760), pp('number', '1.', 130, 90), pp('title', 'Psalm 124', 60, 90)] };
+  const roles = S.layerRoles(imported.layers, 1920, 1080), kinds = [...new Set(imported.layers.map(l => roles.get(l)).filter(Boolean))];
+  assert.ok(kinds.length);
+  const whole = drawn(imported, []).find(l => l.id === 'verse'), alone = drawn(imported, kinds);
+  assert.deepEqual(alone.map(l => l.id), ['verse']);
+  assert.deepEqual([alone[0].pos, alone[0].slideSize], [whole.pos, whole.slideSize]);
+  const typedLook = { layers: [roleText('t', 'PRAYER 1', 50, 90), roleText('b', 'Father, thank you for the great things you have done', 400, 120)] };
+  const out = S.styleLook(typedLook, { box, hide: ['title'] }, 1920, 1080, true).layers;
+  assert.deepEqual(out.map(l => [l.id, l.flow, !!l.ghost]), [['t', 0, true], ['b', 1, false]], 'the hidden title keeps its room');
+  const plated = { layers: [{ id: 'plate', type: 'background', pos: { x: 100, y: 350, w: 1700, h: 300 } }, ...typedLook.layers] };
+  const at = (hide) => S.styleLook(plated, { box, hide }, 1920, 1080, true).layers.find(l => l.id === 'b');
+  assert.deepEqual([at(['shapes']).pos, at(['shapes']).font], [at([]).pos, at([]).font], 'nor does hiding the panel behind the words');
+});
+test('a slide’s own background can be switched on over a screen’s background', () => {
+  assert.deepEqual(S.cleanWords({ slideBack: true }), { slideBack: true });
+  assert.equal(S.cleanWords({ slideBack: 'yes' }), null);
+  const st = { moodUp: null, screenStyles: S.withScreenStyle({ moodUp: { id: 'm' } }, ['a'], { words: { slideBack: true } }) };
+  assert.deepEqual(S.outputStyle(st, 'a').words, { slideBack: true }, 'kept with the mood off, for when it is on again');
+});
 test('a hidden text area keeps its place and is not drawn', () => {
   const words = { areas: [{ shows: 'clock', off: true }, { shows: 'timer' }] };
   assert.deepEqual(S.cleanAreas(words.areas).map(a => [a.shows, !!a.off]), [['clock', true], ['timer', false]]);

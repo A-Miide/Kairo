@@ -897,7 +897,7 @@
         if (videoOn && outputMode === 'theme' && !hasVideoZone(look) && !frameMode) skipBackground = true;
         // A layout that styles the words itself (a lower third) draws them its own way, band and all, also on a screen with
         // a background or a text area of its own.
-        const dictated = opts.frame === 'band', picture = pictureUp() && !dictated;
+        const dictated = opts.frame === 'band', ownBack = !!opts.slide && !dictated && showsSlideBack(), picture = pictureUp() && !dictated && !ownBack;
         if (picture) skipBackground = true;
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
@@ -907,15 +907,15 @@
         }
         if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
         // The screen's own text style; the theme itself is not changed.
-        if (wordsOver && !dictated && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
-        // On a background of its own, a slide's pictures all stay off: its words go on that background.
-        const dropPictures = !!opts.slide && ownBackdrop();
+        if (wordsOver && !dictated && !ownBack && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
+        // On a background of its own, a slide's pictures all stay off: its words go on that background. Unless they are switched on here.
+        const dropPictures = !!opts.slide && ownBackdrop() && !ownBack;
         const ownWords = styleNow && styleNow.words ? styleNow.words : null;
         const wordsStyle = ownWords && opts.frame && window.KairoScreens ? window.KairoScreens.wordsInFrame(ownWords, opts.frame === 'card') : ownWords;
         const styleWords = dropPictures ? Object.assign({}, wordsStyle, { hide: [...new Set([...((wordsStyle && wordsStyle.hide) || []), 'pictures'])] }) : wordsStyle;
         if (styleWords && window.KairoScreens) {
             // A slide with no words (a flyer) is its picture: Images does not hide it, but where pictures wait for Media it does.
-            const wordless = !!opts.slide && !String(verseText || '').trim() && !fullPicturesOff();
+            const wordless = !!opts.slide && !String(verseText || '').trim() && (ownBack || !fullPicturesOff());
             look = window.KairoScreens.styleLook(look, styleWords, DESIGN_W, DESIGN_H, !!opts.slide, wordless);
             if (opts.slide && (styleByLayerId || {}).__customLayers) styleByLayerId = { ...styleByLayerId, __customLayers: window.KairoScreens.styleAdded(styleByLayerId.__customLayers, styleWords, wordless) };
         }
@@ -1224,7 +1224,7 @@
                 if (layer.shrink === false) div.dataset.noShrink = '1';
                 if (currentIsSong && layer.binding === 'verse' && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) div.dataset.songLines = '1';
                 if (layer.within) div.dataset.within = JSON.stringify(layer.within);
-                if (layer.flow !== undefined) div.dataset.flow = layer.flow;
+                if (layer.flow !== undefined) Object.assign(div.dataset, { flow: layer.flow }, layer.ghost && { ghost: '' });
                 if (t.pos) div.dataset.effPos = JSON.stringify(t.pos);
                 else delete div.dataset.effPos;
 
@@ -1595,6 +1595,8 @@
     // Keyed over a camera, or on a background of its own, pictures that fill the screen (media, a picture slide) follow
     // this screen's Media switch, off until switched on (screens_logic.js mediaWaits).
     const fullPicturesOff = () => (outputKeying !== 'none' || ownBackdrop()) && !outputLayers.media;
+    // Style this screen → Slide background: a slide's own background and pictures cover the screen's (its mood's).
+    const showsSlideBack = () => ownBackdrop() && !!(styleNow && styleNow.words && styleNow.words.slideBack);
     const ownThemeKeyed = () => outputKeying !== 'none' && !!assignedLook && outputMode !== 'confidence';
     function applyOutputKeying(k) {
         if (!KEYINGS.includes(k)) k = 'none';
@@ -2470,7 +2472,7 @@
         // A picture slide is its picture: a screen's Images switch, which hides pictures beside words, leaves it on.
         if (outputMode === 'text') { slideLayer.innerHTML = ''; return; }   // a picture has no words
         // Keyed over a camera, a picture filling the frame would hide it: it shows only with Media switched on here.
-        if (fullPicturesOff()) { slideLayer.innerHTML = ''; return; }
+        if (fullPicturesOff() && !showsSlideBack()) { slideLayer.innerHTML = ''; return; }
         const look = activeLook || FALLBACK_LOOK;
         const isTransparent = lookCanvasClear(look);   // the same canvas rule as every other slide (client_common.js)
 

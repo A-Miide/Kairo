@@ -497,6 +497,7 @@ function flowTexts(root) {
   const on = list[0].offsetParent || root, stage = on.getBoundingClientRect(), area = JSON.parse(list[0].dataset.within);
   if (stage.height < 20) return;
   const scale = stage.height / (on.offsetHeight || stage.height);   // an output draws the design scaled to its size: font sizes are the design's, heights measured the screen's
+  list.forEach((el) => { if (el.dataset.ghost !== undefined) el.style.visibility = 'hidden'; });   // hidden on this screen, its room kept
   list.forEach((el) => { if (!el.dataset.designed) el.dataset.designed = parseFloat(el.style.fontSize) || 16; el.style.height = 'auto'; });
   const measure = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
   const room = area.h * stage.height, wide = area.w * stage.width + 1;
