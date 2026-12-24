@@ -1224,7 +1224,7 @@
                 if (layer.shrink === false) div.dataset.noShrink = '1';
                 if (currentIsSong && layer.binding === 'verse' && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) div.dataset.songLines = '1';
                 if (layer.within) div.dataset.within = JSON.stringify(layer.within);
-                if (layer.flow !== undefined) Object.assign(div.dataset, { flow: layer.flow }, layer.ghost && { ghost: '' });
+                if (layer.flow !== undefined) div.dataset.flow = layer.flow;
                 if (t.pos) div.dataset.effPos = JSON.stringify(t.pos);
                 else delete div.dataset.effPos;
 

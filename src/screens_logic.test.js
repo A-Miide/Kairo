@@ -876,21 +876,15 @@ test('a screen hides a part on every slide, with the pill behind it, and restyle
   const boxed = S.styleLook(verse, { box: { x: 0, y: 0, w: 1, h: 0.5 }, hide: ['reference'] }, 1920, 1080).layers;
   assert.deepEqual(boxed.map(l => [l.id, l.pos.h]), [['v', 540]]);   // the verse has the whole box
 });
-test('hiding a part of a slide in a text area moves and resizes nothing', () => {
-  const box = { x: 0.07, y: 0.04, w: 0.85, h: 0.3 }, drawn = (look, hide) => S.styleLook(look, { box, hide }, 1920, 1080, true).layers.filter(l => !l.ghost);
-  const pp = (id, text, y, h, size) => ({ id, type: 'pp', binding: 'custom', pos: { x: 500, y, w: 1300, h }, slideSize: { w: 1920, h: 1080 }, text: { paragraphs: [{ runs: [{ t: text, size }] }] } });
-  const imported = { layers: [pp('verse', 'If it had not been the Lord who was on our side', 240, 760), pp('number', '1.', 130, 90), pp('title', 'Psalm 124', 60, 90)] };
-  const roles = S.layerRoles(imported.layers, 1920, 1080), kinds = [...new Set(imported.layers.map(l => roles.get(l)).filter(Boolean))];
-  assert.ok(kinds.length);
-  const whole = drawn(imported, []).find(l => l.id === 'verse'), alone = drawn(imported, kinds);
-  assert.deepEqual(alone.map(l => l.id), ['verse']);
-  assert.deepEqual([alone[0].pos, alone[0].slideSize], [whole.pos, whole.slideSize]);
-  const typedLook = { layers: [roleText('t', 'PRAYER 1', 50, 90), roleText('b', 'Father, thank you for the great things you have done', 400, 120)] };
-  const out = S.styleLook(typedLook, { box, hide: ['title'] }, 1920, 1080, true).layers;
-  assert.deepEqual(out.map(l => [l.id, l.flow, !!l.ghost]), [['t', 0, true], ['b', 1, false]], 'the hidden title keeps its room');
-  const plated = { layers: [{ id: 'plate', type: 'background', pos: { x: 100, y: 350, w: 1700, h: 300 } }, ...typedLook.layers] };
-  const at = (hide) => S.styleLook(plated, { box, hide }, 1920, 1080, true).layers.find(l => l.id === 'b');
-  assert.deepEqual([at(['shapes']).pos, at(['shapes']).font], [at([]).pos, at([]).font], 'nor does hiding the panel behind the words');
+test('a hidden layer gives its space to what is left of the slide', () => {
+  const box = { x: 0.07, y: 0.04, w: 0.86, h: 0.3 };
+  const t = (name, text, p, size) => ({ id: name, name, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size } });
+  const look = { layers: [t('verse', 'If it had not been the Lord who was on our side', [512, 238, 1331, 768], 120), t('number', '1.', [74, 130, 438, 877], 400), t('ref', 'Psalm 124', [569, 65, 1197, 173], 80)] };
+  const verse = (off) => S.styleLook(look, { box, off }, 1920, 1080, true).layers.find(l => l.id === 'verse');
+  assert.ok(verse([]).pos.w < 1920 * box.w * 0.8, 'beside its number');
+  assert.equal(verse(['part:number']).pos.w, Math.round(1920 * box.w), 'the whole width without it');
+  const alone = verse(['part:number', 'part:ref']);
+  assert.deepEqual([alone.pos.w, alone.pos.h, alone.flow], [Math.round(1920 * box.w), Math.round(1080 * box.h), undefined], 'the whole area on its own');
 });
 test('a verse with its number beside it keeps that arrangement in a text area, at any shape of area', () => {
   const t = (id, text, p, size) => ({ id, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size }, align: 'center' });
@@ -898,14 +892,10 @@ test('a verse with its number beside it keeps that arrangement in a text area, a
     t('verse', 'If it had not been the Lord who was on our\nside, now may Israel say;', [512, 238, 1331, 768], 120), t('number', '1.', [74, 130, 438, 877], 400), t('ref', 'Psalm 124', [569, 65, 1197, 173], 80),
   ] };
   [{ x: 0.07, y: 0.18, w: 0.85, h: 0.64 }, { x: 0.07, y: 0.04, w: 0.86, h: 0.3 }].forEach((box) => {
-    const at = (hide) => Object.fromEntries(S.styleLook(look, { box, hide }, 1920, 1080, true).layers.map(l => [l.id, l]));
-    const { verse, number, ref } = at([]);
+    const { verse, number, ref } = Object.fromEntries(S.styleLook(look, { box }, 1920, 1080, true).layers.map(l => [l.id, l]));
     assert.ok(number.pos.x + number.pos.w <= verse.pos.x + 2 && ref.pos.y + ref.pos.h <= verse.pos.y + 2, 'number on the left, reference above');
     [verse, number, ref].forEach(l => assert.ok(l.flow === undefined && l.pos.x >= 1920 * box.x - 1 && l.pos.y >= 1080 * box.y - 1 && l.pos.x + l.pos.w <= 1920 * (box.x + box.w) + 2 && l.pos.y + l.pos.h <= 1080 * (box.y + box.h) + 2, l.id));
     assert.equal(verse.customText, 'If it had not been the Lord who was on our side, now may Israel say;');
-    const left = at(['title', 'small']);
-    assert.ok(Object.keys(left).length < 3);
-    assert.deepEqual([left.verse.pos, left.verse.font], [verse.pos, verse.font], 'hiding the others leaves it there');
   });
 });
 test('every layer of a slide has its own eye, which goes for the same layer on the deck\'s other slides', () => {

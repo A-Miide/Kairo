@@ -1322,15 +1322,14 @@
     const hide = hiddenHere((w.hide || []).filter(r => slide || !SLIDE_ONLY.includes(r)), slide && wordless);
     const roles = layerRoles(given.layers, W, H), keys = slide ? layerKeys(given.layers, roles, W, H) : null, show = (slide && w.show) || [];
     const look = withoutHidden(given, hide, roles, W, H, { keys, show, off: (slide && w.off) || [] });
-    // Hiding a slide's words or shapes moves nothing (owner, 23 Dec 2026): what is left is placed with them still counted. Without its pictures, the words take their room.
-    const all = slide ? withoutHidden(given, hide.filter(r => r === 'pictures'), roles, W, H, { keys, show }) : look, seen = new Set(look.layers);
+    // What is left is placed on its own: a hidden layer's space goes to the others (owner, 23 Dec 2026).
     const band = w.place ? PLACE_BAND[w.place] : null;
-    const text = all.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
+    const text = look.layers.filter(l => l && l.type === 'text' && l.visible !== false && !TIMER_BINDINGS.test(l.binding || ''));
     const main = text.find(l => l.binding === 'verse') || text.find(l => l.binding !== 'reference' && l.binding !== 'verse_translated') || null;
-    const ref = text.find(l => l.binding === 'reference' && seen.has(l)) || null;
+    const ref = text.find(l => l.binding === 'reference') || null;
     const refArea = (w.areas || []).find(a => a.shows === 'reference');   // the reference has a place of its own
     const area = w.box ? { x: W * w.box.x, y: H * w.box.y, w: W * w.box.w, h: H * w.box.h } : band ? { x: W * 0.06, y: H * band[0], w: W * 0.88, h: H * (band[1] - band[0]) } : null;
-    const group = area && groupInto(all.layers, area, W, H);
+    const group = area && groupInto(look.layers, area, W, H);
     // A slide's header over its words (a point's title) goes at the top of the screen's text area, the words under it,
     // so a long slide's words never run into a header left where the design had it (owner, 19 Dec 2026: six-layer test).
     const heads = area && !group && main && main.binding === 'verse'
@@ -1338,10 +1337,8 @@
     const partSize = (w.parts && w.parts.title && w.parts.title.size) || 100;
     const headRow = (l) => Math.round(((l.font && l.font.size) || 40) * (w.size || 100) / 100 * partSize / 100 * (((l.font && l.font.lineHeight) || 1.2) + 0.35));
     const headTall = Math.min(heads.reduce((t, l) => t + headRow(l), 0), area ? area.h * 0.35 : 0);
-    // In a block that is laid out as it is drawn, a hidden line keeps its room (`ghost`); any other place is worked out already.
-    const ghost = (l) => !seen.has(l) && !!(group && group.get(l) && group.get(l).flow !== undefined);
-    const layers = all.layers.filter(l => (seen.has(l) || ghost(l)) && !(group && group.get(l) === null)).map((was) => {
-      const placed = (group && group.get(was)) || was, l = ghost(was) ? Object.assign({}, placed, { ghost: true }) : placed;
+    const layers = look.layers.filter(l => !(group && group.get(l) === null)).map((was) => {
+      const l = (group && group.get(was)) || was;
       if (!text.includes(was)) return show.length && show.includes(keys.get(was)) ? Object.assign({}, l, { shownHere: true }) : l;
       const n = Object.assign({}, l, { font: Object.assign({}, l.font || {}) });
       if (w.font) n.font.family = w.font;
@@ -1378,7 +1375,7 @@
         n.pos = l === ref && main
           ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
           : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
-        if (n.binding === 'custom') n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H };   // its words are made to fit there
+        if (n.binding === 'custom') { n.customText = joined(n.customText); n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H }; }   // its words are made to fit there
         delete n.follows;
       } else if (band && (l === main || l === ref)) {
         const x = Math.round(W * 0.06), wd = Math.round(W * 0.88);
@@ -1387,7 +1384,7 @@
         n.pos = l === ref && main
           ? { x, y: Math.round(top + tall * split), w: wd, h: Math.round(tall * (1 - split)) }
           : { x, y: Math.round(top), w: wd, h: Math.round(tall * split) };
-        if (n.binding === 'custom') n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H };   // its words are made to fit there
+        if (n.binding === 'custom') { n.customText = joined(n.customText); n.within = { x: x / W, y: top / H, w: wd / W, h: tall / H }; }   // its words are made to fit there
         delete n.follows;
       }
       return n;
