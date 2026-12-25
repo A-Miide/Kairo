@@ -447,7 +447,7 @@ function openInputSettings(sourceId, anchor) {
     field('Key', keyBtn);
     box.appendChild(keyNote);
 
-    if (window.KairoCameraControl) field('Movement', vBtn(KairoCameraControl.controls(sourceId) ? 'Change…' : 'Set up…', 'Pan, tilt, zoom and saved shots, for a PTZ camera', () => { close(); KairoCameraControl.setUp(sourceId, anchor); }, 'vd-mini'));
+    if (window.KairoCameraControl) field('Auto framing', vBtn(KairoCameraControl.controls(sourceId) ? 'Change…' : 'Set up…', 'A PTZ camera keeps a person in the picture', () => { close(); KairoCameraControl.setUp(sourceId, anchor); }, 'vd-mini'));
 
     const actions = vEl('div', 'vsrc-prop-actions');
     actions.appendChild(vBtn('Switch off', 'Hide this input in Director mode (it goes off air)', () => {

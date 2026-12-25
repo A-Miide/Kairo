@@ -1312,6 +1312,7 @@
       onPlaceholder: (source, el) => openDevicePicker(source.id, el),
       onSettings: (id, el) => openInputSettings(id, el),   // right-click
       onAdd: (el) => openAddInputPanel(el),
+      onDrawn: () => window.KairoCameraControl?.paint(),
       grid: settings.videoGridOn !== false,
       onGrid: (on) => { settings.videoGridOn = on; saveSettingsPatch({ videoGridOn: on }); },
       layout: 'column',

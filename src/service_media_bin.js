@@ -120,32 +120,35 @@ const isKairoBackground = (item) => item && item.binSource === 'kairo';
 
 // All bin + smart-folder media in one flat list, for every picker, the bin and the search.
 // The list's own `missed`: what could not be read just now ('bin', 'folders' or a folder's id), so it is not taken for empty.
-async function fetchAllMediaItemsForBin() {
+// `onPart`: told the list so far as each answer arrives, so one slow folder doesn't hold up the rest.
+async function fetchAllMediaItemsForBin(onPart) {
   // The bin's, then each folder's: in that order however the answers arrive.
-  let binItems = [], folderItems = [];
+  let binItems = [];
+  const folderItems = [];
+  const soFar = () => onPart?.([...binItems, ...folderItems.flat()]);
   const unreachable = [];
   const missed = new Set();
   // The bin itself failing to load looked like an empty bin (files "gone"): it is said.
   const binP = fetchWithTimeout(`${SERVER}/api/media/bin`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-    .then(bin => { binItems = (bin.items || []).map(it => ({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); })
+    .then(bin => { binItems = (bin.items || []).map(it => ({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); soFar(); })
     .catch((err) => { missed.add('bin'); window.kairoLog?.('media-bin-load-failed', { error: String(err && err.message || err) }); });
   // Smart folders are fetched in parallel, not one round-trip per folder
   // in sequence — the Media Bin's first paint used to wait on N serial
   // requests for N watched folders.
   const foldersP = fetchWithTimeout(`${SERVER}/api/media/folders`).then(kairoReply)
-    .then(foldersRes => Promise.all((foldersRes.folders || []).map(folder =>
+    .then(foldersRes => Promise.all((foldersRes.folders || []).map((folder, i) =>
       fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(kairoReply)
         .then(res => {
-          if (res.ok === false && res.unreachable) unreachable.push(folder.name);
-          return (res.items || []).map(it => ({ ...it, binSource: folder.id, binSourceName: folder.name }));
+          if (res.ok === false && res.unreachable) { unreachable.push(folder.name); missed.add(folder.id); }
+          folderItems[i] = (res.items || []).map(it => ({ ...it, binSource: folder.id, binSourceName: folder.name }));
+          soFar();
         })
-        .catch(() => { unreachable.push(folder.name); missed.add(folder.id); return []; })
+        .catch(() => { unreachable.push(folder.name); missed.add(folder.id); })
     )))
-    .then(lists => { folderItems = lists.flat(); })
     .catch(() => missed.add('folders'));   // problems.js retries and reports the folder listing (load-media)
   await Promise.all([binP, foldersP]);
   mediaBinUnreachable = unreachable;
-  return Object.assign([...binItems, ...folderItems], { missed });
+  return Object.assign([...binItems, ...folderItems.flat()], { missed });
 }
 
 // Said where a linked folder couldn't be opened.
@@ -392,6 +395,7 @@ let mediaBinItems = [];
 // Linked folders that couldn't be opened on the last load (a cloud folder whose app isn't
 // running, a drive unplugged), by name: said in the bin, not shown as empty.
 let mediaBinUnreachable = [];
+let mediaBinAwayShown = '';   // those of them the bin says now
 const readPref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const writePref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
@@ -418,6 +422,7 @@ function paintMediaBin() {
   const all = orderedBinItems(mediaBinItems);
   const shown = source === 'all' ? all.filter(it => !isKairoBackground(it)) : all.filter(it => it.binSource === source);   // Kairo's own stay in their folder
   strip.innerHTML = '';
+  mediaBinAwayShown = mediaBinUnreachable.join('\n');
   const away = source === 'all' ? mediaBinUnreachable : mediaBinUnreachable.filter(n => folderSel?.selectedOptions?.[0]?.textContent === n);
   if (!shown.length && !away.length) {
     strip.innerHTML = mediaBinItems.length
@@ -481,21 +486,34 @@ function moveBinItem(url, index) {
   });
 })();
 
-let mediaBinRetry = null;
+let mediaBinRetry = null, mediaBinWait = 5000;
+let mediaBinAsked = 0, mediaBinDone = 0;   // loads started, and the newest one on screen
 async function renderMediaBinStrip() {
   const strip = document.getElementById('media-bin-strip');
   if (!strip) return;
-  if (!mediaBinItems.length) strip.innerHTML = '<div class="svc-empty">Loading…</div>';
-  const before = JSON.stringify(mediaBinItems);
-  const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(), fetchKairoBackgrounds()]);
+  const load = ++mediaBinAsked;
+  let showPart;
+  if (!mediaBinItems.length) {
+    strip.innerHTML = '<div class="svc-empty">Loading…</div>';
+    showPart = (items) => { if (items.length && load > mediaBinDone) { mediaBinItems = items; paintMediaBin(); } };
+  }
+  const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(showPart), fetchKairoBackgrounds()]);
+  if (load < mediaBinDone) return;   // a later load answered first: this one is out of date
+  mediaBinDone = load;
   // A busy moment is not an empty bin: what could not be read stays as it was, and is asked for again (church PC, 20 Dec 2026).
   const missed = mine.missed;
   const kept = (it) => missed.has(it.binSource) || (missed.has('folders') && it.binSource !== 'bin' && it.binSource !== 'kairo');
+  const before = JSON.stringify(mediaBinItems);
   mediaBinItems = [...mine, ...mediaBinItems.filter(kept), ...(kairo.missed ? mediaBinItems.filter(isKairoBackground) : kairo)];
   clearTimeout(mediaBinRetry);
-  if (missed.size || kairo.missed) mediaBinRetry = setTimeout(refreshMediaBinIfVisible, 5000);
+  // A drive that stays away is asked for less and less often, up to once a minute.
+  if (missed.size || kairo.missed) {
+    mediaBinRetry = setTimeout(refreshMediaBinIfVisible, mediaBinWait);
+    mediaBinWait = Math.min(mediaBinWait * 2, 60_000);
+  } else mediaBinWait = 5000;
+  if (!mediaBinItems.length && (missed.has('bin') || missed.has('folders'))) return;   // still "Loading…": not known to be empty
   // The same files as on screen: no repaint, so the thumbnails don't blink.
-  if (before !== '[]' && before === JSON.stringify(mediaBinItems) && strip.childElementCount) return;
+  if (before !== '[]' && before === JSON.stringify(mediaBinItems) && mediaBinAwayShown === mediaBinUnreachable.join('\n') && strip.childElementCount) return;
   paintMediaBin();
 }
 

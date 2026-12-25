@@ -4,7 +4,7 @@
 'use strict';
 (function () {
   const F = window.KairoFollowLogic;
-  const S = { cameras: [], known: false, can: false, pumps: new Map(), seen: new Map(), box: null, catcher: null, outline: null, send: null };
+  const S = { cameras: [], known: false, pumps: new Map(), seen: new Map(), box: null, catcher: null, outline: null, send: null };
   const followOf = (id) => S.cameras.find((c) => c.id === id)?.following || null;
 
   // ── The pictures ──
@@ -108,25 +108,25 @@
   function paint(on, may) {
     if (!S.catcher) return;
     S.on = on;
-    S.catcher.hidden = !(S.can && on && may);
+    S.catcher.hidden = !(on && may);
     drawOutline();
   }
 
   // Under the cameras, above the shots.
   function section(on, may) {
     const follow = followOf(on);
-    if (!follow && !(S.can && may)) return null;
+    if (!follow && !may) return null;
     const box = vEl('div', 'cf-section');
     if (!follow) { box.append(vEl('p', 'cc-line', 'Click a person on Preview and the camera follows them.')); return box; }
     box.append(vEl('p', 'cc-line', F.words(follow)));
-    const row = vEl('div', 'cc-shots');
+    const row = vEl('div', 'cf-row');
     row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Framing');
     for (const [size, name] of F.SIZES) {
-      const b = vBtn(name, `Frame them: ${name.toLowerCase()}`, () => S.send(on, { action: 'follow-size', size }), `vd-mini cc-shot${follow.size === size ? ' is-on' : ''}`);
+      const b = vBtn(name, `Frame them: ${name.toLowerCase()}`, () => S.send(on, { action: 'follow-size', size }), `vd-mini cf-size${follow.size === size ? ' is-on' : ''}`);
       b.setAttribute('aria-pressed', String(follow.size === size));
       row.append(b);
     }
-    const act = vEl('div', 'cc-shots');
+    const act = vEl('div', 'cf-row');
     act.append(vBtn('Stop following', 'The camera stays where it is', () => S.send(on, { action: 'stop-following' }), 'vd-mini'));
     const keep = vBtn('This is the preacher', 'A part of the service set to follow the preacher finds this person, until Kairo closes', () => S.send(on, { action: 'remember-person' }), 'vd-mini');
     keep.disabled = follow.phase !== 'following';
@@ -141,9 +141,8 @@
 
   window.KairoCameraFollow = {
     mount, paint, section, onStatus,
-    available(yes) { S.can = yes; },
     // What the box shows depends on it (camera_control.js redraws only on a change).
-    state: (id) => [S.can, S.known, followOf(id)],
+    state: (id) => [S.known, followOf(id)],
     unmount() { S.box = S.catcher = S.outline = S.send = S.on = null; },
   };
 })();

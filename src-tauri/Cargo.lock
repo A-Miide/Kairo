@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "kairo"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-bible"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3061,7 +3061,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-compositor"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -3070,7 +3070,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-detect"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "fancy-regex",
  "kairo-bible",
@@ -3082,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-eval"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "kairo-bible",
  "kairo-detect",
@@ -3098,7 +3098,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-lighting"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-semantic"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "kairo-bible",
  "ndarray",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-server"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -3167,7 +3167,7 @@ dependencies = [
 
 [[package]]
 name = "kairo-video-control"
-version = "4.9.2"
+version = "4.9.3"
 dependencies = [
  "serde",
  "serde_json",

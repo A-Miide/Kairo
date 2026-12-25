@@ -42,6 +42,19 @@ test('a folder whose files are refused is missing, and the others still show', a
   assert.deepEqual(Array.from(items.missed), ['f1']);
 });
 
+// A cloud folder whose app stops for a moment took its pictures out of the Media Bin until the bin was opened again.
+test('a folder that can’t be opened is missing, not empty, and nothing waits for the slowest one', async () => {
+  const app = load('service_media_bin.js', {
+    'GET /api/media/bin': [200, { items: [{ url: 'a' }] }], 'GET /api/media/folders': [200, { folders: [{ id: 'f1', name: 'Drive' }, { id: 'f2', name: 'Two' }] }],
+    'GET /api/media/folders/f1/items': [200, { ok: false, unreachable: true, error: 'gone' }], 'GET /api/media/folders/f2/items': [200, { items: [{ url: 'b' }] }],
+  });
+  const parts = [];
+  const items = await app.fetchAllMediaItemsForBin((list) => parts.push(list.map((i) => i.url).join('')));
+  assert.deepEqual(Array.from(items, i => i.url), ['a', 'b']);
+  assert.deepEqual(Array.from(items.missed), ['f1']);
+  assert.equal(parts[0], 'a');
+});
+
 test('a refused list of triggers makes no second clock', async () => {
   const app = load('service_segment_cards.js', { 'GET /api/triggers': REFUSED });
   await assert.rejects(app.ensureClockTrigger());

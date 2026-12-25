@@ -5,7 +5,7 @@
 //! only when none is does it turn to the songs of the whole pack (songs.rs `suggest`).
 
 use crate::songs::{gram_hashes, gram_n, song_lines, title_heard, title_weight, tokenize_keys, without_stutter, Likely, Pack, SongEntry, SongOffer, Source, SUGGEST_LONG_WORDS, SUGGEST_MIN_WORDS, SUGGEST_PART, SUGGEST_WORDS};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 /// New words of an unfinished sentence that are worth looking at the songs again.
 const LIVE_WORDS: usize = 3;
@@ -21,7 +21,7 @@ const NO_PACK_RUN: f64 = 0.5;
 struct Line {
     song: usize,
     text: String,
-    runs: HashSet<u32>,
+    runs: BTreeSet<u32>,
     total: f64,
 }
 
@@ -32,7 +32,7 @@ pub(crate) struct Planned {
     /// How telling each letter-run of these songs is, by how rare it is in the whole pack: "Lord" says little, however few songs are planned.
     weights: HashMap<u32, f64>,
     /// Every letter-run of each song.
-    runs: Vec<HashSet<u32>>,
+    runs: Vec<BTreeSet<u32>>,
     likely: Likely,
     last_words: Vec<String>,
     long_words: Vec<String>,
@@ -58,7 +58,7 @@ impl Planned {
     /// The pack came, or changed: the same songs, weighed by it.
     pub fn weigh(&mut self, pack: Option<&Pack>) {
         self.weights = self.lines.iter().flat_map(|l| &l.runs).map(|&r| (r, pack.map_or(NO_PACK_RUN, |p| p.weight_of(r).unwrap_or(UNKNOWN_RUN)))).collect();
-        self.runs = vec![HashSet::new(); self.songs.len()];
+        self.runs = vec![BTreeSet::new(); self.songs.len()];
         for l in &mut self.lines {
             l.total = l.runs.iter().map(|r| self.weights[r]).sum();
             self.runs[l.song].extend(&l.runs);

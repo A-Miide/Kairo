@@ -3,18 +3,21 @@
 A PTZ camera can keep a person in the picture: click them on Preview, or let a part of the service start it. Built on
 `docs/VIDEO_CONTROL.md` and its safeguards.
 
-**Switched off.** No real camera has been tried yet. Developers start Kairo with `KAIRO_CAMERA_CONTROL=1`
-(`video_control.rs`, `switched_on`), which shows all the camera controls: moving, shots and following. Without it the
-pages load none of their files, the part menu has no entry for it, and `follow` is refused.
+On since 4.9.3, for Macs with Apple silicon. **No real camera has been tried yet.** Nothing shows until Director mode is on, and
+nothing connects until a camera is set up. Kairo started with `KAIRO_CAMERA_CONTROL=0` (`video_control.rs`, `switched_on`) has
+none of it: the pages load none of its files and `follow` is refused. The same goes for the pages on a computer that can't find
+people (Windows, Linux, Intel Macs).
 
 ## Using it
 
-1. Turn Director mode on and set the camera up under Inputs.
+1. Turn Director mode on and set the camera up under Inputs, in **Auto framing**.
 2. Click the camera, then a person on Preview. A white outline shows whom it follows.
-3. **Close**, **Waist up** or **Full length** sets the framing. Zooming by hand sets one of its own.
-4. **Stop following** leaves the camera where it is. So does moving it by hand, or going to a shot.
+3. **Close**, **Waist up** or **Full length** sets the framing.
+4. **Stop following** leaves the camera where it is.
 
-A live camera asks first ("… is live. Move it anyway"). One that already follows goes on when it goes live.
+Kairo has no buttons to move, zoom or save shots: the camera's own remote does that, and points it at the stage to begin with.
+Stop following first, or the two work against each other. A live camera asks first ("… is live. Move it anyway"). One that
+already follows goes on when it goes live.
 
 **From the order of service:** the part's … menu → **Follow the preacher…** picks a camera and a framing. It starts with
 the part, live or not, since the part said so beforehand, and ends when another part starts or this one stops. It follows
@@ -71,8 +74,8 @@ The finder is a program of its own, so its memory is gone when nobody is followe
 - It answers within 3 seconds, the first time within 20.
 
 **Mac:** `scripts/build-person-finder.sh` builds `src-tauri/person-finder/main.swift` (Apple's Vision, nothing to
-download). `--check` says whether it works. It isn't in the release build yet: that has to build it, sign it and put it in
-`bin/`, as it does `kairo-coreml-speech`.
+download). `--check` says whether it works. The release build
+makes it, signs it and puts it in `bin/` (`build.yml`, `person-finder`).
 
 **Windows has no finder yet**, so following is refused there with a message. It needs a program as above, with:
 

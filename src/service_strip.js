@@ -206,7 +206,7 @@
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
     .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '', who: x.who || '', mood: x.column || '' }));
 
-  // Only with the camera controls (camera_follow_part.js), and for a part that is saved.
+  // Only on a computer that can follow a person (camera_follow_part.js), and for a part that is saved.
   function followEntry(row) {
     const part = window.KairoFollowPart && segments.find((x) => x.id === row.dataset.id);
     return part ? [{ label: 'Follow the preacher…', onClick: () => window.KairoFollowPart.open(row.querySelector('.oos-dots'), part) }] : [];

@@ -317,10 +317,10 @@ impl Asked {
 static SONG_PACK: std::sync::RwLock<Option<Arc<kairo_detect::songs::Pack>>> = std::sync::RwLock::new(None);
 
 /// The version of the pack built into this copy of Kairo (the `worship-pack-N` release CI takes it from).
-pub const BUNDLED_PACK_VERSION: u32 = 1;
+pub const BUNDLED_PACK_VERSION: u32 = 2;
 /// Where the newest pack's manifest is published: `{ format, version, url, sha256, size }`.
 const PACK_MANIFEST: &str = "https://github.com/A-Miide/Kairo/releases/download/worship-pack/manifest.json";
-/// A pack larger than this is refused (today's is under 10 MB).
+/// A pack larger than this is refused (today's is 75 MB).
 const PACK_MAX_BYTES: u64 = 400 * 1024 * 1024;
 
 /// The worship pack the engine hears with, for the Songs search to find a song by a typed line of its words.

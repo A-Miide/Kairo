@@ -15,7 +15,7 @@
 //! a few minutes, a held song never offered from the pack) are here too; where an offer goes (a slide, the library, the
 //! playlist) is the page's business.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use regex::Regex;
@@ -648,7 +648,6 @@ struct PackHead {
     songs: Vec<PackSong>,
     lines: usize,
     grams: usize,
-    postings: usize,
     #[serde(rename = "listBytes")]
     list_bytes: usize,
 }
@@ -661,8 +660,7 @@ pub struct Pack {
     songs: Vec<PackSong>,
     hashes: Vec<u32>,
     weights: Vec<f32>,
-    offsets: Vec<u32>,
-    postings: Vec<u32>,
+    held_by: LineLists,
     line_song: Vec<u32>,
     line_total: Vec<f32>,
     line_words: Vec<u8>,
@@ -670,6 +668,56 @@ pub struct Pack {
     words_of: Vec<u16>,
     words_from: Vec<u32>,
     room: std::sync::Mutex<Room>,
+}
+
+/// The lines that hold each gram, in order. Each line is kept as the step from the one before, in as few bytes as that needs: the
+/// 43 million of a 71,000-song pack are 56 MB this way and 172 MB as numbers.
+#[derive(Default)]
+struct LineLists {
+    bytes: Vec<u8>,
+    /// Where each gram's lines end in `bytes`.
+    ends: Vec<u32>,
+}
+
+impl LineLists {
+    /// The next gram's lines, in order.
+    fn push(&mut self, lines: impl IntoIterator<Item = u32>) {
+        let mut before = 0;
+        for li in lines {
+            let mut step = li - before;
+            before = li;
+            while step > 127 {
+                self.bytes.push(step as u8 | 128);
+                step >>= 7;
+            }
+            self.bytes.push(step as u8);
+        }
+        self.ends.push(self.bytes.len() as u32);
+    }
+    fn of(&self, gram: usize) -> Lines<'_> {
+        let from = if gram == 0 { 0 } else { self.ends[gram - 1] };
+        Lines { bytes: self.bytes[from as usize..self.ends[gram] as usize].iter(), at: 0 }
+    }
+}
+
+struct Lines<'a> {
+    bytes: std::slice::Iter<'a, u8>,
+    at: u32,
+}
+
+impl Iterator for Lines<'_> {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        let mut b = *self.bytes.next()?;
+        let (mut step, mut shift) = (u32::from(b & 127), 7);
+        while b > 127 {
+            b = *self.bytes.next()?;
+            step |= u32::from(b & 127) << shift;
+            shift += 7;
+        }
+        self.at += step;
+        Some(self.at)
+    }
 }
 
 /// Room for one sum per line (or per song), kept between finals: adding up the pack's lists this way is several times faster
@@ -730,9 +778,10 @@ fn fnv1a(g: &str) -> u32 {
     h
 }
 
-pub(crate) fn gram_hashes(s: &str, n: usize, sample: u32) -> HashSet<u32> {
+/// In order, so that adding up their weights gives the same sum every time and equal songs keep their places.
+pub(crate) fn gram_hashes(s: &str, n: usize, sample: u32) -> BTreeSet<u32> {
     let c: Vec<char> = s.chars().collect();
-    let mut out = HashSet::new();
+    let mut out = BTreeSet::new();
     if c.is_empty() {
         return out;
     }
@@ -792,12 +841,12 @@ fn kept_gram(hash: u32) -> bool {
 }
 
 /// `Pack::words_of` and where each song's part of it begins.
-fn some_words(songs: usize, hashes: &[u32], offsets: &[u32], postings: &[u32], line_song: &[u32]) -> (Vec<u16>, Vec<u32>) {
+fn some_words(songs: usize, hashes: &[u32], held_by: &LineLists, line_song: &[u32]) -> (Vec<u16>, Vec<u32>) {
     let each = |f: &mut dyn FnMut(usize, u16)| {
-        for g in (0..offsets.len().saturating_sub(1).min(u16::MAX as usize)).filter(|g| kept_gram(hashes[*g])) {
+        for g in (0..hashes.len().min(u16::MAX as usize)).filter(|g| kept_gram(hashes[*g])) {
             // A song's lines stand together, so its repeats in a list do too.
             let mut last = u32::MAX;
-            for &li in &postings[offsets[g] as usize..offsets[g + 1] as usize] {
+            for li in held_by.of(g) {
                 let si = line_song[li as usize];
                 if si != last {
                     f(si as usize, g as u16);
@@ -822,7 +871,7 @@ fn some_words(songs: usize, hashes: &[u32], offsets: &[u32], postings: &[u32], l
 
 impl Pack {
     pub fn empty() -> Pack {
-        Pack { sample: 1, songs: vec![], hashes: vec![], weights: vec![], offsets: vec![0], postings: vec![], line_song: vec![], line_total: vec![], line_words: vec![], words_of: vec![], words_from: vec![], room: Default::default() }
+        Pack { sample: 1, songs: vec![], hashes: vec![], weights: vec![], held_by: LineLists::default(), line_song: vec![], line_total: vec![], line_words: vec![], words_of: vec![], words_from: vec![], room: Default::default() }
     }
 
     pub fn song_count(&self) -> usize {
@@ -883,12 +932,11 @@ impl Pack {
         let line_total: Vec<f32> = buf[take(&mut off, head.lines, 4)?].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
         let line_words: Vec<u8> = buf[take(&mut off, head.lines, 1)?].to_vec();
         let lists = buf.get(off..off + head.list_bytes).ok_or("worship pack is cut short")?;
-        let mut at = 0usize;
-        let mut next = || -> Result<u64, String> {
+        let next = |at: &mut usize| -> Result<u64, String> {
             let (mut v, mut m) = (0u64, 1u64);
             loop {
-                let b = *lists.get(at).ok_or("worship pack lists are cut short")?;
-                at += 1;
+                let b = *lists.get(*at).ok_or("worship pack lists are cut short")?;
+                *at += 1;
                 v += (b & 127) as u64 * m;
                 m = m.saturating_mul(128);
                 if b & 128 == 0 {
@@ -896,45 +944,41 @@ impl Pack {
                 }
             }
         };
-        let mut offsets = vec![0u32; head.grams + 1];
-        let mut postings: Vec<u32> = Vec::with_capacity(head.postings);
-        for i in 0..head.grams {
-            let n = next()? as usize;
-            let mut prev = 0u64;
-            for _ in 0..n {
-                prev += next()?;
-                postings.push(prev as u32);
+        // Whose line each one is comes after the lists in the file.
+        let mut at = 0usize;
+        for _ in 0..head.grams {
+            for _ in 0..next(&mut at)? {
+                next(&mut at)?;
             }
-            offsets[i + 1] = offsets[i] + n as u32;
         }
         let mut line_song = Vec::with_capacity(head.lines);
         let mut song = 0u64;
         for _ in 0..head.lines {
-            song += next()?;
+            song += next(&mut at)?;
             line_song.push(song as u32);
         }
-        if line_song.iter().any(|s| *s as usize >= head.songs.len().max(1) && !head.songs.is_empty()) || postings.iter().any(|l| *l as usize >= head.lines) {
+        if line_song.iter().any(|s| *s as usize >= head.songs.len()) {
             return Err("worship pack points outside itself".into());
         }
         // Songs by artists who are not worship artists are left out of the lists, so nothing heard or typed can find them.
         let left_out: Vec<bool> = head.songs.iter().map(|s| not_worship(&s.author)).collect();
-        if left_out.contains(&true) {
-            let (mut kept, mut from) = (0usize, 0usize);
-            for i in 0..head.grams {
-                let to = offsets[i + 1] as usize;
-                for p in from..to {
-                    if !left_out[line_song[postings[p] as usize] as usize] {
-                        postings[kept] = postings[p];
-                        kept += 1;
-                    }
+        let mut held_by = LineLists { bytes: Vec::with_capacity(head.list_bytes), ends: Vec::with_capacity(head.grams) };
+        let (mut at, mut lines) = (0usize, Vec::new());
+        for _ in 0..head.grams {
+            lines.clear();
+            let mut li = 0u64;
+            for _ in 0..next(&mut at)? {
+                li += next(&mut at)?;
+                let song = *line_song.get(li as usize).ok_or("worship pack points outside itself")?;
+                if !left_out[song as usize] {
+                    lines.push(li as u32);
                 }
-                from = to;
-                offsets[i + 1] = kept as u32;
             }
-            postings.truncate(kept);
+            held_by.push(lines.iter().copied());
         }
-        let (words_of, words_from) = some_words(head.songs.len(), &hashes, &offsets, &postings, &line_song);
-        Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, offsets, postings, line_song, line_total, line_words, words_of, words_from, room: Default::default() })
+        held_by.bytes.shrink_to_fit();
+        let (words_of, words_from) = some_words(head.songs.len(), &hashes, &held_by, &line_song);
+        Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, held_by, line_song, line_total, line_words, words_of, words_from, room: Default::default() })
     }
 
     /// How telling a letter-run is, by how rare it is.
@@ -1178,21 +1222,21 @@ impl Pack {
             return Vec::new();
         }
         let mut total = 0.0f64;
-        let mut lists: Vec<(&[u32], f64)> = Vec::new();
+        let mut lists: Vec<(usize, f64)> = Vec::new();
         for h in gram_hashes(&s, gram_n(&s), self.sample) {
             let Ok(at) = self.hashes.binary_search(&h) else {
                 total += 1.0;
                 continue;
             };
             total += self.weights[at] as f64;
-            lists.push((&self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize], self.weights[at] as f64));
+            lists.push((at, self.weights[at] as f64));
         }
         let mut lines: Vec<(usize, f64)> = {
             let mut room = self.room.lock().unwrap_or_else(|e| e.into_inner());
             room.ready(self.line_song.len());
-            for (list, wt) in &lists {
-                for &li in *list {
-                    room.add(li, *wt as f32);
+            for &(gram, wt) in &lists {
+                for li in self.held_by.of(gram) {
+                    room.add(li, wt as f32);
                 }
             }
             room.take().collect()
@@ -1203,11 +1247,33 @@ impl Pack {
         let mut pairs: Vec<(usize, f64)> = (0..lines.len()).map(|i| (lines[i].0, lines[i].1 + next(i))).filter(|p| p.1 >= PHRASE_COVER_LOOSE * total).collect();
         pairs.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
         pairs.truncate(PHRASE_LOOK);
+        let both: Vec<bool> = pairs.iter().map(|(li, _)| self.line_song.get(li + 1) == Some(&self.line_song[*li])).collect();
+        let mut wanted: Vec<u32> = pairs.iter().zip(&both).flat_map(|((li, _), both)| [Some(*li as u32), both.then_some(*li as u32 + 1)]).flatten().collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let mut sums = vec![0.0f64; pairs.len()];
+        for &(gram, wt) in &lists {
+            let mut has = vec![false; wanted.len()];
+            let mut k = 0;
+            for li in self.held_by.of(gram) {
+                while k < wanted.len() && wanted[k] < li {
+                    k += 1;
+                }
+                if k == wanted.len() {
+                    break;
+                }
+                has[k] |= wanted[k] == li;
+            }
+            let holds = |li: usize| wanted.binary_search(&(li as u32)).is_ok_and(|k| has[k]);
+            for (i, (li, _)) in pairs.iter().enumerate() {
+                if holds(*li) || (both[i] && holds(li + 1)) {
+                    sums[i] += wt;
+                }
+            }
+        }
         let mut held: HashMap<usize, f64> = HashMap::new();
-        for (li, _) in pairs {
+        for ((li, _), sum) in pairs.into_iter().zip(sums) {
             let song = self.line_song[li];
-            let both = self.line_song.get(li + 1) == Some(&song);
-            let sum: f64 = lists.iter().filter(|(list, _)| list.binary_search(&(li as u32)).is_ok() || (both && list.binary_search(&(li as u32 + 1)).is_ok())).map(|l| l.1).sum();
             let share = sum / total;
             if share >= PHRASE_COVER_LOOSE {
                 let best = held.entry(song as usize).or_insert(0.0);
@@ -1243,7 +1309,7 @@ impl Pack {
                 total += wt as f64;
                 // A song's lines stand together, so its repeats in a list do too: each song counts once.
                 let mut last = u32::MAX;
-                for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+                for li in self.held_by.of(at) {
                     let si = self.line_song[li as usize];
                     if si == last {
                         continue;
@@ -1279,7 +1345,7 @@ impl Index for Pack {
             let Ok(at) = self.hashes.binary_search(&h) else { continue };
             let wt = self.weights[at];
             w += wt as f64;
-            for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+            for li in self.held_by.of(at) {
                 room.add(li, wt);
             }
         }
@@ -1324,7 +1390,7 @@ impl Index for Pack {
             let Ok(at) = self.hashes.binary_search(&h) else { continue };
             let wt = self.weights[at];
             heard += wt as f64;
-            for &li in &self.postings[self.offsets[at] as usize..self.offsets[at + 1] as usize] {
+            for li in self.held_by.of(at) {
                 room.add(li, wt);
             }
         }
@@ -1999,6 +2065,16 @@ mod tests {
     }
 
     #[test]
+    fn the_lines_of_each_gram_come_back_as_they_were_put_in() {
+        let lists = [vec![0, 1, 127, 128, 16_511, 16_512, 2_023_731, u32::MAX], vec![], vec![5], vec![0]];
+        let mut kept = LineLists::default();
+        lists.iter().for_each(|l| kept.push(l.iter().copied()));
+        for (gram, lines) in lists.iter().enumerate() {
+            assert_eq!(kept.of(gram).collect::<Vec<_>>(), *lines);
+        }
+    }
+
+    #[test]
     fn recordings_of_one_song_are_one_and_the_song_holding_more_of_what_was_heard_weighs_more() {
         let lines = ["the river runs beside the garden wall", "every morning finds the shepherd singing", "lanterns burning over quiet water", "carry all the children safely over"];
         let other = ["mountains answer when the thunder rises", "seven trumpets sounding from the tower", "bread and honey on the pilgrim table", "gather every nation to the valley"];
@@ -2014,11 +2090,11 @@ mod tests {
                 line_song.push(si as u32);
             }
         }
-        let mut offsets = vec![0u32];
-        let postings: Vec<u32> = lists.values().flat_map(|l| { offsets.push(offsets[offsets.len() - 1] + l.len() as u32); l.clone() }).collect();
+        let mut held_by = LineLists::default();
+        lists.values().for_each(|l| held_by.push(l.iter().copied()));
         let hashes: Vec<u32> = lists.keys().copied().collect();
-        let (words_of, words_from) = some_words(3, &hashes, &offsets, &postings, &line_song);
-        let pack = Pack { hashes, weights: vec![1.0; lists.len()], offsets, postings, line_song, words_of, words_from, ..Pack::empty() };
+        let (words_of, words_from) = some_words(3, &hashes, &held_by, &line_song);
+        let pack = Pack { hashes, weights: vec![1.0; lists.len()], held_by, line_song, words_of, words_from, ..Pack::empty() };
         assert!(pack.same_words(0, 1) && pack.same_words(1, 0));
         assert!(!pack.same_words(0, 2));
         let heard = pack.some_grams(&tokenize_keys("lanterns burning over quiet water carry all the children", None));

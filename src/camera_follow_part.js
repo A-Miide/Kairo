@@ -1,5 +1,5 @@
 // KAIRO — order of service: a part that has a camera follow the preacher, from the part's menu (service_strip.js).
-// Kept on the part, as its mood is, and saved as it is chosen. Loaded only with the camera controls
+// Kept on the part, as its mood is, and saved as it is chosen. Loaded only where a camera can follow
 // (video_director_boot.js). What happens when the part starts is the server's (docs/CAMERA_FOLLOW.md).
 'use strict';
 (function () {
@@ -45,7 +45,7 @@
         row('Framing', select(SIZES, size, (v) => { size = v; save(); })),
         el('p', 'setting-hint', 'It starts with this part, live or not, and ends with it. It follows the person marked “This is the preacher” in Director mode, or whoever is nearest the middle. Director mode must be on.'),
       );
-    } else box.append(el('p', 'setting-hint', 'No camera to move yet. Set one up in Director mode, under Inputs.'));
+    } else box.append(el('p', 'setting-hint', 'No camera set up yet. Do that in Director mode, under Inputs.'));
     popover(anchor, box, { cls: 'cf-part-pop', label: 'Follow the preacher', width: 320 });
   }
 

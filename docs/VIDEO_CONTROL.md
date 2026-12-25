@@ -14,13 +14,14 @@ Code: `src-tauri/crates/kairo-video-control` (connections, protocols, safety rul
 | `visca-tcp`: PTZOptics and most budget cameras | VISCA over TCP | 5678 |
 | `canon`: CR-N and other Canon PTZ cameras | HTTP | 80 |
 
-The pages show none of it for now: `docs/CAMERA_FOLLOW.md` has the switch, and following a person.
+The only page for it is auto framing in Director mode, under Inputs (`docs/CAMERA_FOLLOW.md`, which has the switch too). Moving a
+camera by hand, its shots and the ATEM switcher have no page: they are here for whoever builds on the API.
 
 Nothing connects, and nothing is searched, until a device is set up or a search is asked for.
 
 ## Safeguards
 
-- **A move ends by itself.** A camera moves for one second after the last `move` or `zoom`. The page repeats the call
+- **A move ends by itself.** A camera moves for one second after the last `move` or `zoom`. A page repeats the call
   about every 300 ms while the stick is held. If the page closes, hangs or loses the server, the camera stops.
 - **Cut to live stops it.** A camera being moved by hand is stopped when it goes live, whoever made the cut (Kairo, the
   switcher's own panel, another program).

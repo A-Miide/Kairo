@@ -274,8 +274,17 @@ function buildImageThumb(item) {
   img.loading = 'lazy';
   img.decoding = 'async';
   // A picture that can't be read (a cloud drive's broken copy, a file that isn't really a picture) shows a broken-picture
-  // symbol in Kairo's own style, not the browser's "?" icon.
+  // symbol in Kairo's own style, not the browser's "?" icon. A busy moment is not a broken picture: it is asked for twice more
+  // first (the bin keeps its cards for the whole service, so one miss stayed on screen while the Media tab was fine).
+  const again = [2000, 8000];
+  img.dataset.again = '1';   // it will be asked for again if it fails
   img.addEventListener('error', () => {
+    if (again.length) {
+      const src = img.src, wait = again.shift();
+      img.removeAttribute('src');
+      setTimeout(() => { if (!again.length) delete img.dataset.again; img.src = src; }, wait);
+      return;
+    }
     const broken = document.createElement('span');
     broken.className = 'media-thumb-broken';
     broken.setAttribute('role', 'img');
@@ -283,7 +292,7 @@ function buildImageThumb(item) {
     broken.title = 'This picture can\u2019t be opened';
     broken.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9l3-3 4 4"/><path d="M3 18v1a2 2 0 0 0 2 2h7"/><circle cx="9" cy="8" r="1.5"/><path d="M15 15l6 6M21 15l-6 6"/></svg>';
     img.replaceWith(broken);
-  }, { once: true });
+  });
   // A card is small: it shows a small copy the server made once, never the original (a 4800×2700 PNG is 52 MB
   // once decoded). The picture sent to the output is still the original, by its own address.
   img.dataset.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;
@@ -309,7 +318,7 @@ function buildMediaCard(item, { isRecent } = {}) {
   if (isRecent) {
     // (A video card's poster failing only means the server couldn't cut a frame: the card then shows the video.)
     card.addEventListener('error', (e) => {
-      if (e.target?.classList?.contains('media-poster')) return;
+      if (e.target?.classList?.contains('media-poster') || e.target?.dataset?.again) return;
       let list = getRecents('media').filter(e => e.key !== item.url);
       try { localStorage.setItem(recentsStorageKey('media'), JSON.stringify(list)); } catch {}
       card.remove();

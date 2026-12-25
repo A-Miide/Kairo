@@ -19,6 +19,10 @@ const FIRST: Duration = Duration::from_secs(20);
 const EACH: Duration = Duration::from_secs(3);
 
 pub(crate) fn program(app: &Shared) -> Option<PathBuf> {
+    // The Mac's finder is built for Apple silicon.
+    if cfg!(all(target_os = "macos", not(target_arch = "aarch64"))) {
+        return None;
+    }
     crate::offline::find_program(app, "kairo-person-finder", "KAIRO_PERSON_FINDER")
 }
 

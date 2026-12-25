@@ -200,8 +200,25 @@ jobs:
           path: src-tauri/bin/kairo-notes-writer
           retention-days: 3
 
+  # ── The person finder on Apple Silicon ───────────────────────────────────
+  # For a camera that follows a person (src-tauri/person-finder, Apple's Vision; docs/CAMERA_FOLLOW.md), a small program
+  # beside ffmpeg in the app. A computer without it has no auto framing.
+  person-finder:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build the finder
+        run: FORCE=1 scripts/build-person-finder.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: person-finder
+          path: src-tauri/bin/kairo-person-finder
+          retention-days: 3
+
   build:
-    needs: [checks, downloads, bundle-data, ffmpeg, coreml-speech, notes-writer]
+    needs: [checks, downloads, bundle-data, ffmpeg, coreml-speech, notes-writer, person-finder]
     permissions:
       contents: write   # tauri-action creates the draft release on a tag
     strategy:
@@ -236,9 +253,9 @@ jobs:
       - name: Worship song pack
         shell: bash
         run: |
-          curl -fsSL --retry 5 -o src/worship-songs.pack "https://github.com/A-Miide/Kairo/releases/download/worship-pack-1/worship-songs.pack"
+          curl -fsSL --retry 5 -o src/worship-songs.pack "https://github.com/A-Miide/Kairo/releases/download/worship-pack-2/worship-songs.pack"
           sum=$( (sha256sum src/worship-songs.pack 2>/dev/null || shasum -a 256 src/worship-songs.pack) | cut -d' ' -f1)
-          test "$sum" = "1ea3e9b24580e14304dad48413186255ae83d04097b33d6fe6bffee2d8aae65c" || { echo "::error::worship pack checksum $sum"; exit 1; }
+          test "$sum" = "9c09bffb8ad1e7b4ac93da4133380bb0aa2d4594bbed5b74438281b8f9716d4d" || { echo "::error::worship pack checksum $sum"; exit 1; }
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -265,9 +282,15 @@ jobs:
           name: notes-writer
           path: src-tauri/bin
 
-      - name: Make the notes writer executable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.platform == 'macos-latest'
-        run: chmod +x src-tauri/bin/kairo-notes-writer
+        with:
+          name: person-finder
+          path: src-tauri/bin
+
+      - name: Make the notes writer and the person finder executable
+        if: matrix.platform == 'macos-latest'
+        run: chmod +x src-tauri/bin/kairo-notes-writer src-tauri/bin/kairo-person-finder
 
       # The Tauri CLI comes from npm (an exact version: see tauriScript below); the app itself has
       # no Node at runtime.
@@ -326,7 +349,7 @@ jobs:
 
       # Developer ID signing and notarization (docs/MAC_SIGNING.md). The Mac build is always signed
       # and notarized: without the secrets it fails here rather than shipping an ad-hoc app.
-      # This step puts the certificate in a keychain of its own and signs the three programs Kairo
+      # This step puts the certificate in a keychain of its own and signs the four programs Kairo
       # runs from Resources/bin (with the hardened runtime notarization requires); Tauri then signs
       # the app and Syphon.framework with the same identity and notarizes. The secrets go only to
       # the steps that use them, never to $GITHUB_ENV.
@@ -363,7 +386,8 @@ jobs:
           codesign --force --timestamp --options runtime --entitlements src-tauri/entitlements.plist --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/ffmpeg
           codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-coreml-speech
           codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-notes-writer
-          codesign --verify --strict --verbose=2 src-tauri/bin/ffmpeg src-tauri/bin/kairo-coreml-speech src-tauri/bin/kairo-notes-writer
+          codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" src-tauri/bin/kairo-person-finder
+          codesign --verify --strict --verbose=2 src-tauri/bin/ffmpeg src-tauri/bin/kairo-coreml-speech src-tauri/bin/kairo-notes-writer src-tauri/bin/kairo-person-finder
 
       # Windows is not code-signed: there is no Windows certificate, so SmartScreen warns on first
       # install (the release notes say how to get past it). The updater packages are still signed
@@ -392,7 +416,7 @@ jobs:
           releaseBody: |
             ## KAIRO ${{ github.ref_name }}
 
-            An assistant that does what you ask in plain words, slides that follow the sermon, better song recognition, moving backgrounds and PDF import, plus many fixes.
+            Generic optimizations to performance.
 
             ### Install
             - **macOS**: download the `.dmg`, drag KAIRO to Applications, and open it.

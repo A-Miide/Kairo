@@ -10,11 +10,12 @@
 'use strict';
 (function () {
   const FILES = ['video_sources.js', 'video_hub.js', 'sources_panel.js', 'video_input_grid.js', 'video_director_layout.js', 'video_dock.js', 'video_looks.js', 'video_director_logic.js', 'video_director.js'];
-  // Moving cameras and following a person: only where the server says it is switched on (docs/CAMERA_FOLLOW.md).
+  // Auto framing: only where the server says it is switched on and can find people (docs/CAMERA_FOLLOW.md).
   const CONTROL_FILES = ['camera_follow_logic.js', 'camera_follow.js', 'camera_control_logic.js', 'camera_control.js'];
-  const controlShown = fetch(`${SERVER}/api/video-control`).then((r) => (r.ok ? r.json() : {})).then((c) => c.shown === true)
-    .catch((err) => { kairoLogFailure('camera-control-read')(err); return false; });
-  controlShown.then((yes) => yes && loadScript('camera_follow_part.js')).catch(kairoLogFailure('camera-follow-part-load'));
+  const control = fetch(`${SERVER}/api/video-control`).then((r) => (r.ok ? r.json() : {}))
+    .catch((err) => { kairoLogFailure('camera-control-read')(err); return {}; });
+  const canFrame = control.then((c) => c.shown === true && c.canFollow === true);
+  canFrame.then((yes) => yes && loadScript('camera_follow_part.js')).catch(kairoLogFailure('camera-follow-part-load'));
   let loading = null;
   let armedTimer = null;
   let busy = false;
@@ -35,7 +36,7 @@
           document.head.appendChild(l);
         }
         // video_looks.js is loaded with the page (the Look picker under Outputs reads it); not twice.
-        for (const f of FILES) { if (f === 'video_looks.js' && window.KairoVideoLooks) continue; await loadScript(f); if (f === 'sources_panel.js' && await controlShown) for (const c of CONTROL_FILES) await loadScript(c); }
+        for (const f of FILES) { if (f === 'video_looks.js' && window.KairoVideoLooks) continue; await loadScript(f); if (f === 'sources_panel.js' && await canFrame) for (const c of CONTROL_FILES) await loadScript(c); }
       })().catch((err) => { loading = null; throw err; });
     }
     return loading;
@@ -367,7 +368,7 @@
     // Video on with the Director screen hidden last time: the normal screen, cameras as they were.
     if (isDirectorOn() && settings.directorView === false) {
       paint(true, false);
-      if (await controlShown) await ensureLoaded().catch(kairoLogFailure('director-load'));   // a part of the service may have a camera follow someone
+      if (await canFrame) await ensureLoaded().catch(kairoLogFailure('director-load'));   // a part of the service may have a camera follow someone
       return;
     }
     if (isDirectorOn()) { await enable(false); return; }

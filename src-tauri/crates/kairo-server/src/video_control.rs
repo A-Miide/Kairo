@@ -22,10 +22,10 @@ pub(crate) const SETTING: &str = "videoControl";
 const TELL_EVERY: Duration = Duration::from_millis(100);
 const SEARCH_FOR: Duration = Duration::from_secs(4);
 
-/// The one switch: with `KAIRO_CAMERA_CONTROL=1` the pages show the camera controls, and cameras can follow a person.
-/// Off for now, because no real camera has been tried (docs/CAMERA_FOLLOW.md).
+/// The one switch: the pages show the camera controls, and cameras can follow a person, unless Kairo was started with
+/// `KAIRO_CAMERA_CONTROL=0` (docs/CAMERA_FOLLOW.md).
 fn switched_on() -> bool {
-    std::env::var("KAIRO_CAMERA_CONTROL").as_deref() == Ok("1")
+    std::env::var("KAIRO_CAMERA_CONTROL").as_deref() != Ok("0")
 }
 
 pub(crate) struct VideoControl {

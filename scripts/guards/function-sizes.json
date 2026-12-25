@@ -40,10 +40,10 @@
  "src/theme_studio_layers.js:renderLayersList": 184,
  "src/theme_studio_looks_data.js:loadLooks": 288,
  "src/theme_studio_props_media.js:gradientEditorRows": 189,
- "src/theme_studio_props_text.js:renderTextProps": 174,
+ "src/theme_studio_props_text.js:renderTextProps": 165,
  "src/theme_studio_qr.js:qrRender": 175,
- "src/theme_studio_stage.js:paintLayer": 449,
- "src/theme_studio_stage.js:renderStage": 567,
+ "src/theme_studio_stage.js:paintLayer": 430,
+ "src/theme_studio_stage.js:renderStage": 553,
  "src/video_director.js:build": 195,
  "src/video_input_grid.js:create": 295,
  "src/video_looks.js:create": 438

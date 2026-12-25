@@ -53,6 +53,8 @@ Measured on 35 sung songs (a 23-song church service and 12 online videos, 17 Dec
 - With the pack in use since 30 Nov (75,994 songs): 19 of 23 and 9 of 12, the same medians.
 - Looking through the pack takes about 13 ms for each stretch of speech, sermon or song (110 ms before, the same results), and about
   23 ms while singing, with the suggestions. Peak memory for a whole service went from 379 to 320 MB, with the suggestions.
+- `worship-pack-2` (71,269 songs, 25 Dec 2026): the engine takes 453 MB with it and 294 MB with the 9,685 songs of 4.9.2, measured on
+  an 8 GB M1 after start, English only, no speech model. A typed search takes about 0.1 s.
 - Scoring by how many of the last words a song holds, in any order, was far worse: 13 to 19 of 23, at 34 s and later.
 
 ## Refreshing it
@@ -109,7 +111,7 @@ so keep only songs credited to the artists listed.
 The matcher compares songs on half of their grams, chosen by the gram itself, so a larger list doesn't change what is found of the songs
 already in it: 303 songs added on 25 Dec 2026 gave the same answers on all 35 test songs.
 
-The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-1` release (its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-2` with the workflow pointing at it.
+The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-2` release (71,269 songs, 75 MB, 25 Dec 2026; its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-3` with the workflow pointing at it and `BUNDLED_PACK_VERSION` (`kairo-server/src/detect.rs`) raised to match.
 A copy kept for comparison belongs outside `src/` and the repo: only `src/worship-songs.pack` is ignored by git.
 
 ## Measured (28 Nov 2026)

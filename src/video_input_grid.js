@@ -269,9 +269,8 @@
       leases = [];
       el.className = fill ? 'vg vg-fill' : 'vg ' + (gridOn ? 'vg-grid' : 'vg-list') + (opts.layout === 'column' ? ' vg-col' : '');
       if (fill) el.style.gridTemplateColumns = `repeat(${sources.length <= 1 ? 1 : sources.length === 2 ? 2 : Math.ceil(Math.sqrt(sources.length))}, minmax(0, 1fr))`;
-      el.replaceChildren();
       tileEls = sources.map((s, i) => tile(s, st, i));
-      tileEls.forEach(t => el.appendChild(t));
+      el.replaceChildren(...tileEls);
       if (!sources.length) {
         // One clear way in, instead of a blank area.
         const add = h('button', 'vg-add vg-add-first');
@@ -283,6 +282,7 @@
         el.appendChild(add);
       }
       old.forEach(release => release());
+      if (opts.onDrawn) opts.onDrawn();   // the tiles are new: what others put on them is gone
       segBtns.forEach(([k, b]) => { const on = (k === 'grid') === gridOn; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
     }
 
