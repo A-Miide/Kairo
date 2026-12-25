@@ -54,6 +54,8 @@ pub const DIRECT_PARTIAL_SCORE: f32 = 0.90;
 const LAST_CITED_CHOOSES_MS: u64 = 60_000;
 const ORDINAL_LOOKBACK_MS: u64 = 15_000;
 const RESTATED_HOLD_MS: u64 = 3_000;
+/// The same verses of the same book within this long are the same passage called again.
+const SAME_VERSES_AGAIN_MS: u64 = 20_000;
 const RESTATED_DECIDED_TTL_MS: u64 = 20_000;
 const RESTATED_REHEAR_MS: u64 = 5_000;
 /// Words that always continue a citation.
@@ -216,6 +218,13 @@ fn cut_in_book_name(prev: &str, text: &str) -> bool {
     let (a, b) = (tokens(prev), tokens(text));
     let (a, b) = (a[a.len().saturating_sub(3)..].join(" "), b[..b.len().min(3)].join(" "));
     books.apply_titles(&format!("{a} {b}")) != format!("{} {}", books.apply_titles(&a), books.apply_titles(&b))
+}
+
+/// The cut falls inside a range's "all the way to" ("Luke chapter two verse one all the" | "way to verse eleven").
+fn cut_in_range(prev: &str, text: &str) -> bool {
+    const WAY: [&str; 4] = ["all", "the", "way", "to"];
+    let (a, b) = (tokens(prev), tokens(text));
+    (1..WAY.len()).any(|k| a.len() > k && a[a.len() - k..] == WAY[..k] && is_number_word(&a[a.len() - k - 1]) && b.starts_with(&WAY[k..].iter().map(|w| w.to_string()).collect::<Vec<_>>()))
 }
 
 /// Two cuts of one citation as said: a word the recogniser wrote on both sides once ("in Mark chapter" | "chapter 9 and
@@ -654,7 +663,7 @@ impl Engine {
         let prev_words = self.prev_words();
         if is_final {
             if let Some((prev, at)) = prev_words.clone() {
-                let goes_on = opens_on_citation(text) && ends_mid_citation(&prev) || cut_in_book_name(&prev, text);
+                let goes_on = opens_on_citation(text) && ends_mid_citation(&prev) || cut_in_book_name(&prev, text) || cut_in_range(&prev, text);
                 let split = !refs.is_empty() && goes_on;
                 if (refs.is_empty() || split) && !begins_next_sentence(&prev, text) && self.t.segment_started.saturating_sub(at) < PREV_FINAL_JOIN_WINDOW_MS {
                     // Only citations the join creates or extends.
@@ -700,7 +709,7 @@ impl Engine {
             // Live text finishing the previous final's citation ("…John 6" |
             // "48-57 …") goes up now, before whatever is said after it.
             if let Some((prev, at)) = prev_words {
-                let goes_on = opens_on_citation(text) && ends_mid_citation(&prev) || cut_in_book_name(&prev, text);
+                let goes_on = opens_on_citation(text) && ends_mid_citation(&prev) || cut_in_book_name(&prev, text) || cut_in_range(&prev, text);
                 if goes_on && now.saturating_sub(at) < PREV_FINAL_JOIN_WINDOW_MS {
                     let prev_keys: HashSet<String> = self.parse(&self.prev_settled_words(), now).iter().map(cite_key).collect();
                     let fresh: Vec<Citation> = self.parse(&join_cut(&prev, text), now).into_iter().filter(|c| !prev_keys.contains(&cite_key(c)) && !self.chapter_waiting(c)).collect();
@@ -730,6 +739,10 @@ impl Engine {
         for (i, Cite { c, mut unresolved }) in self.without_refused(refs, joined_text.as_deref().unwrap_or(text), is_final, now) {
             let (book, chapter) = (c.book, c.chapter);
             let ch = n16(chapter);
+            if self.same_verses_called_again(&c, now) {
+                self.decide(Candidate::new(self.citation_verses(&c), Method::Direct, 1.0, Target::Suggestions).held(Hold::OtherReading), now);
+                continue;
+            }
             // Even a chapter alone is context for what's said next — unless it's mentioned in passing
             // while another chapter is being read ("…Romans eight, you can read it later", then "now
             // verse twenty six" during Genesis 29 is Genesis 29:26).
@@ -770,25 +783,9 @@ impl Engine {
 
             let mut verses = self.citation_verses(&c);
             let mut guessed = false;
-            if verses.is_empty() {
-                if let Verses::One(v) = c.verses {
-                    // A verse the chapter doesn't have: the chapter's verse that fits
-                    // what was said (not for one-chapter books — there the chapter
-                    // was never said, so the citation itself is unreliable).
-                    if self.k.shape.chapters(book) != 1 {
-                        if let Some(found) = self.pick_chapter_verse_by_idf(book, chapter, &self.t.last_words(RECENT_TEXT_WORDS)) {
-                            verses = vec![found];
-                            guessed = true;
-                        }
-                    }
-                    // Else a book that sounds like it has that verse: offered only.
-                    if verses.is_empty() {
-                        if let Some(id) = self.k.books.sound_alikes(book).into_iter().find_map(|b| self.k.id(VerseRef::new(b, ch, n16(v)))) {
-                            verses = vec![id];
-                            unresolved = true;
-                        }
-                    }
-                }
+            if let (true, Verses::One(v)) = (verses.is_empty(), &c.verses) {
+                (verses, guessed) = self.nearest_verse(book, chapter, *v);
+                unresolved |= !verses.is_empty() && !guessed;
             }
             if verses.is_empty() {
                 continue;
@@ -912,6 +909,37 @@ impl Engine {
             }
         }
         true
+    }
+
+    /// A verse the chapter doesn't have: the chapter's verse that fits what was said (`true`: guessed), or that verse in a
+    /// book that sounds like this one.
+    fn nearest_verse(&self, book: Book, chapter: u32, verse: u32) -> (Vec<VerseId>, bool) {
+        // Not for one-chapter books: there the chapter was never said, so the citation itself is unreliable.
+        if self.k.shape.chapters(book) != 1 {
+            if let Some(found) = self.pick_chapter_verse_by_idf(book, chapter, &self.t.last_words(RECENT_TEXT_WORDS)) {
+                return (vec![found], true);
+            }
+        }
+        let alike = self.k.books.sound_alikes(book).into_iter().find_map(|b| self.k.id(VerseRef::new(b, n16(chapter), n16(verse))));
+        (alike.into_iter().collect(), false)
+    }
+
+    /// The passage just put up, called again with its chapter heard another way ("Isaiah chapter fifty three from verse one
+    /// to four… Isaiah chapter three from verse one to four", 25 Dec 2026: Isaiah 3 went up, and "verse two" was then
+    /// Isaiah 34's). It is offered, and the words read next decide. A chapter the first was only the end of (3, then 53)
+    /// is the fuller hearing, and goes up.
+    fn same_verses_called_again(&self, c: &Citation, now: u64) -> bool {
+        let Verses::Span(from, to) = c.verses else { return false };
+        let (Some(&first), Some(&last)) = (self.range.all.first(), self.range.all.last()) else { return false };
+        let (a, b) = (self.r(first), self.r(last));
+        !self.range.soft
+            && self.range.current == Some(first)
+            && now.saturating_sub(self.range.moved_at) < SAME_VERSES_AGAIN_MS
+            && a.book == c.book
+            && (u32::from(a.verse), u32::from(b.verse)) == (from, to)
+            && a.chapter == b.chapter
+            && u32::from(a.chapter) != c.chapter
+            && !c.chapter.to_string().ends_with(&a.chapter.to_string())
     }
 
     /// The words heard just before this segment's, while speech ran on into it: where a

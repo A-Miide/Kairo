@@ -173,7 +173,8 @@ impl PartialResolver<'_> {
                 continue;
             };
             let start = n32(v.value);
-            if start < 1 || start > self.shape.max_verse() {
+            // "…all the" | "way to verse eleven" is where a range ends, not a verse called.
+            if w[..i].ends_with(&["way", "to"]) || start < 1 || start > self.shape.max_verse() {
                 i += 1;
                 continue;
             }
