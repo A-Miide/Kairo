@@ -724,6 +724,10 @@
                         <span>Clear</span>
                     </button>
                 </div>
+                <div class="rel-verses" id="related-verses" hidden>
+                    <button type="button" class="rel-toggle" aria-expanded="false" title="Verses on the same subject as the one on screen"></button>
+                    <div class="rel-list" hidden></div>
+                </div>
                 <div class="rs-candidates-body queue-body" id="queue-list">
                     <div class="display-empty">Contextual detections appear here</div>
                 </div>
@@ -2289,6 +2293,7 @@
                     <p class="setting-hint"><strong>PDF.js</strong> — reads the PDFs you import. By the Mozilla Foundation (Apache 2.0).</p>
                     <p class="setting-hint"><strong>Offline speech</strong> — run with <a href="https://github.com/k2-fsa/sherpa-onnx" target="_blank" rel="noopener">sherpa-onnx</a> (Apache 2.0), downloaded on first use. English: NVIDIA Nemotron Speech Streaming 0.6B, licensed by NVIDIA Corporation under the <a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/" target="_blank" rel="noopener">NVIDIA Open Model License</a>. Multi-language: NVIDIA Nemotron 3.5 ASR Streaming 0.6B, under the <a href="https://openmdw.ai/license/1-1/" target="_blank" rel="noopener">OpenMDW License 1.1</a>.</p>
                     <p class="setting-hint"><strong>Meaning and sound models</strong> — bge-small-en-v1.5 by BAAI (MIT) finds a verse put in other words, and ms-marco-MiniLM-L-6-v2 (Apache 2.0) rereads the shortlist, both as ONNX exports by Xenova. <a href="https://github.com/snakers4/silero-vad" target="_blank" rel="noopener">Silero VAD</a> (MIT) tells speech from silence. YAMNet, copyright 2022 Google LLC (Apache 2.0; its AudioSet labels CC BY 4.0), tells singing from preaching, quantised to 8 bits from the ONNX conversion by audiomagic. MobileSAM by Chaoning Zhang et al. (Apache 2.0), built on Segment Anything by Meta (Apache 2.0), finds a screen you click in a stage photo, as the ONNX export by Acly (MIT). PP-OCRv6 by PaddleOCR, copyright Baidu (Apache 2.0), reads the words in a photo of an order of service.</p>
+                    <p class="setting-hint"><strong>Related verses</strong> — from the cross references of <a href="https://www.openbible.info/labs/cross-references/" target="_blank" rel="noopener">openbible.info</a>, under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY</a>. Kairo keeps the three most helpful for each verse.</p>
                     <p class="setting-hint"><strong>Yoruba, Igbo and Hausa Bibles</strong> — © Biblica, Inc., under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, from <a href="https://ebible.org" target="_blank" rel="noopener">eBible.org</a>. Kairo converted them to its own verse format; the text is unchanged.</p>
                     <p class="setting-hint"><strong>Multi-Language theme Bibles</strong> — French: Martin (1744) and Spanish: Sagradas Escrituras (1569), public domain. Portuguese: Bíblia Livre, under <a href="https://creativecommons.org/licenses/by/3.0/br/" target="_blank" rel="noopener">CC BY 3.0 BR</a>. All from <a href="https://getbible.net" target="_blank" rel="noopener">getbible.net</a>, converted to Kairo's verse format.</p>
                 </div>
@@ -2982,6 +2987,7 @@
     <script src="monitor_logic.js"></script>
     <script src="app_preview.js"></script>
     <script src="app_live_queue.js"></script>
+    <script src="related_verses.js"></script>
     <script src="app_range.js"></script>
     <script src="app_audio_capture.js"></script>
     <script src="onboarding_logic.js"></script>

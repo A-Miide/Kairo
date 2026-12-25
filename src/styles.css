@@ -7960,6 +7960,16 @@ div.bi-field { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; 
 .lvc-child.on-screen .lvc-child-num { color: var(--brand); }
 .lvc-child-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Verses related to the one on screen: one line at the top of Possible Matches, opened by a click (related_verses.js). */
+.rel-verses { flex-shrink: 0; border-bottom: 1px solid var(--border); }
+.rel-verses[hidden], .rel-list[hidden] { display: none; }
+.rel-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 14px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.rel-toggle::before { content: ''; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; transition: transform var(--trans); }
+.rel-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.rel-toggle:hover, .rel-toggle[aria-expanded="true"] { color: var(--text); }
+.rel-list { padding: 0 8px 8px; }
+.rel-ref { flex: 0 0 auto; font-weight: 700; }
+
 /* The Previous / Next bar under the monitor, always there: at rest with nothing on screen (app.js renderVerseBar). */
 .range-nav-bar.is-idle .range-nav-label { color: var(--text-2); }
 .range-nav-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }

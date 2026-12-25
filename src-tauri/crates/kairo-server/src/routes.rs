@@ -547,7 +547,7 @@ async fn search_suggest(State(app): State<Shared>, Json(body): Json<Value>) -> J
 }
 
 /// The church's translation and language on verses the operator will see.
-fn present(app: &Shared, bible: &crate::bible::Bible, verses: &mut [Value]) {
+pub(crate) fn present(app: &Shared, bible: &crate::bible::Bible, verses: &mut [Value]) {
     let p = app.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     bible.apply_translation(verses, &p.translation);
     bible.apply_language(verses, &p.language);

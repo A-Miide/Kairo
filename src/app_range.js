@@ -19,6 +19,7 @@ let slideBeneathVerse = null;
 // The last slide sent and not cleared: Clear Bible shows it again whether it went up before the verse or under it.
 let slideLayerMsg = null;
 function renderVerseBar() {
+  KairoRelated.screen(screenVerseRef);
   if (!rangeNavBar) return;
   // Always there under the monitor (owner, 2026-10-30): with nothing on screen, the buttons rest.
   // What is on screen leads (owner, 2026-11-04): a slide, or a verse put up by hand in the middle

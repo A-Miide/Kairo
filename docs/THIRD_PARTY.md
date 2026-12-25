@@ -93,6 +93,13 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   with its word list cut from 250,000 to the 50,556 words Kairo's Bibles and sermons use
   (the transformer is untouched) — the sentence embedder, and the KJV verse index built from it.
 
+## Related verses (`kairo-server/src/related.bin`)
+
+- **Bible cross references** by [openbible.info](https://www.openbible.info/labs/cross-references/), licensed under a
+  [Creative Commons Attribution License](https://creativecommons.org/licenses/by/4.0/); mostly from the public-domain
+  *Treasury of Scripture Knowledge*. File dated 2026-12-21, reduced by `scripts/make-related-verses.py` to the three
+  references readers found most helpful for each verse. It has no Bible text.
+
 ## Speech engine chosen by the computer (switched off, `docs/ENGINE_BY_HARDWARE.md`)
 
 - **Parakeet Ultra**, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the Core ML build by

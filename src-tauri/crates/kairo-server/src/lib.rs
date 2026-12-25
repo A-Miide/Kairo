@@ -92,6 +92,7 @@ mod overlays;
 mod playlists;
 pub mod mcp;
 mod photo_select;
+mod related;
 mod text_reader;
 mod stream_check;
 mod ws;
@@ -335,7 +336,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(live_stats::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router()).merge(text_reader::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(live_stats::router()).merge(related::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router()).merge(text_reader::router())
         .layer(middleware::from_fn(once_loaded))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).

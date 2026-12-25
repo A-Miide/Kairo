@@ -301,6 +301,7 @@ function handleDetection(msg) {
     previewIsBible = isBibleVerse(v);
     noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     refreshVerseCardText(verses);
+    KairoRelated.reword();
     return;
   }
 
@@ -312,15 +313,14 @@ function handleDetection(msg) {
     noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     const card = currentDisplayCard?.querySelector(`[data-ref="${CSS.escape(v.reference || '')}"]`);
     if (card && card !== currentDisplayCard.firstChild) currentDisplayCard.insertBefore(card, currentDisplayCard.firstChild);
+    noteScreenVerse(v);
     return;
   }
 
   if (target === 'viewer' && (topScore == null || topScore >= CLIENT_VIEWER_MIN_SCORE)) {
     showInViewer(verses, method, topScore, correctedFrom);
     if (method !== 'service') noteTranscriptSend(sentReference(verses));
-    screenVerseRef = verses[0].book && verses[0].book !== 'Service' && verses[0].chapter > 0 ? verses[0].reference : '';
-    screenSlide = screenVerseRef ? null : { label: verses[0].label || verses[0].reference || '' };
-    renderVerseBar();
+    noteScreenVerse(verses[0]);
     chapterChildrenFollow(verses);
     // A real verse (not a playlist slide, sent as book "Service") is now the
     // top layer; the slide follower lines the live deck up with it.
@@ -395,6 +395,13 @@ function noteTranscriptSend(reference) {
   chip.textContent = `→ ${reference.replace(/(\d)-(\d)/, '$1\u2013$2')}`;
   chip.addEventListener('click', (e) => { e.stopPropagation(); sendReferenceToScreen(reference); });
   line.appendChild(chip);
+}
+
+// What is on screen now, for the bar under the monitor and the related verses.
+function noteScreenVerse(v) {
+  screenVerseRef = v.book && v.book !== 'Service' && v.chapter > 0 ? v.reference : '';
+  screenSlide = screenVerseRef ? null : { label: v.label || v.reference || '' };
+  renderVerseBar();
 }
 
 // Send a verse by reference: through its Live Queue card when it's there
