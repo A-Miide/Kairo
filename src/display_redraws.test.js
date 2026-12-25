@@ -163,3 +163,59 @@ test('a layer cleared while this screen was away comes down when it connects aga
   box.dropCleared(now);
   assert.equal(box.cleared.length, 2, 'once for each connection');
 });
+
+// The media layer: what is up stays under the next picture or video until that one covers it.
+function mediaPage(animation = 'fade') {
+  const timers = [], frames = [];
+  const layer = () => { const el = { id: 'media-layer', style: {}, kids: [], classes: [], up: true, offsetHeight: 0,
+    hasChildNodes: () => el.kids.length > 0, cloneNode: () => Object.assign(layer(), { style: { ...el.style } }), removeAttribute: () => { el.id = ''; }, classList: { add: c => el.classes.push(c) },
+    after() {}, remove: () => { el.up = false; } }; return el; };
+  const box = { MONITOR: false, CAPTURE: false, outputAnimationSpeed: 1, mediaPaint: null, mediaAnimation: () => animation, decodedPicture: async src => ({ src }), currentMediaVideo: () => null, setTimeout: f => timers.push(f) };
+  vm.createContext(box);
+  vm.runInContext(`var mediaGen = 0, mediaLayer; ${page.match(/^ {4}let mediaLeaving = [\s\S]*?mediaWaiting = false; .*$/m)[0].replace(/let /g, 'var ')}\n${fn('settleMedia')}\n${fn('nextMediaLayer')}\n${fn('transitionMedia')}`, box);
+  box.mediaLayer = layer();
+  box.renderMediaStage = (src) => { if (!src) box.settleMedia(); box.mediaLayer.kids = src ? [src] : []; };
+  box.firstFrame = () => new Promise(r => frames.push(r));
+  const tick = () => new Promise(r => setImmediate(r));
+  return { box, tick, frame: async () => { frames.splice(0).forEach(f => f()); await tick(); }, run: () => timers.splice(0).forEach(f => f()) };
+}
+
+test('one picture or video takes over from another without the mood showing between them', async () => {
+  for (const animation of ['fade', 'slide-up', 'cut']) {
+    const { box, tick, frame, run } = mediaPage(animation);
+    box.transitionMedia('/a.jpg', 'image'); await tick(); await frame(); run();
+    const a = box.mediaLayer;
+    assert.deepEqual([a.kids, a.style.opacity], [['/a.jpg'], '1']);
+    box.transitionMedia('/b.mp4', 'video'); await tick();
+    const b = box.mediaLayer;
+    assert.notEqual(a, b);
+    assert.deepEqual([a.up, a.style.opacity, b.style.opacity], [true, '1', '0'], animation);   // b has nothing to show yet
+    await frame();
+    assert.equal(b.style.opacity, '1');
+    if (animation !== 'cut') assert.deepEqual([a.up, a.style.opacity], [true, '1']);   // it is covered, not faded away
+    run();
+    assert.deepEqual([a.up, box.mediaLeaving.length], [false, 0]);
+  }
+});
+
+test('several sent in a row keep what is up until the last one is ready, and leave nothing behind', async () => {
+  const { box, tick, frame, run } = mediaPage();
+  box.transitionMedia('/a.jpg', 'image'); await tick(); await frame(); run();
+  const a = box.mediaLayer;
+  box.transitionMedia('/b.mp4', 'video'); await tick();
+  box.transitionMedia('/c.mp4', 'video'); await tick();   // b never had a frame
+  assert.deepEqual([a.up, a.style.opacity, box.mediaLayer.kids, box.mediaLeaving.length], [true, '1', ['/c.mp4'], 1]);
+  await frame(); run();
+  assert.deepEqual([a.up, box.mediaLayer.style.opacity, box.mediaLeaving.length], [false, '1', 0]);
+});
+
+test('a clear takes down the one coming in and the one under it', async () => {
+  const { box, tick, frame, run } = mediaPage();
+  box.transitionMedia('/a.jpg', 'image'); await tick(); await frame(); run();
+  const a = box.mediaLayer;
+  box.transitionMedia('/b.mp4', 'video'); await tick();
+  box.transitionMedia(null);
+  assert.equal(a.style.opacity, '0');
+  await frame(); run();
+  assert.deepEqual([a.up, box.mediaLayer.kids, box.mediaLeaving.length], [false, [], 0]);
+});

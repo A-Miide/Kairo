@@ -92,11 +92,11 @@
            timer layer on top of that. Each clears/updates without touching
            the others — a running stage timer never disturbs the scripture or
            lyrics on the slide layer, and Clear Timer removes only this one. */
-        #media-layer, #slide-layer, #bible-layer, #timer-layer {
+        #media-layer, .media-leaving, #slide-layer, #bible-layer, #timer-layer {
             position: absolute;
             inset: 0;
         }
-        #media-layer { z-index: 0; }
+        #media-layer, .media-leaving { z-index: 0; }   /* leaving: what the next picture or video comes in over (transitionMedia) */
         /* A layout's frame (Director mode): the screen around the slide or verse. */
         #screen-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
         #screen-layer:empty { display: none; }
@@ -109,7 +109,7 @@
         body.bible-covers :is(#slide-layer, #timer-layer) { opacity: 0 !important; }
         /* The same for a picture or video sent from Media: under a verse or slide whose design covers it on the other screens,
            a screen with its own background shows that background, not the media. */
-        body.words-cover-media #media-layer { opacity: 0 !important; }
+        body.words-cover-media :is(#media-layer, .media-leaving) { opacity: 0 !important; }
         /* Extra text areas (screen_areas.js). A countdown with an area of its own shows there only. */
         #area-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
         #area-layer:empty { display: none; }
@@ -119,7 +119,7 @@
         #overlay-layer { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
         #overlay-layer .kairo-overlay { position: absolute; height: auto; transform: translate(-50%, -50%); transition: opacity 300ms ease; }
         #timer-layer:empty { display: none; }
-        #media-layer video, #media-layer img, #media-layer canvas.media-tint {
+        :is(#media-layer, .media-leaving) :is(video, img, canvas.media-tint) {
             position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
         }
 
@@ -231,7 +231,7 @@
            background, shapes, pictures or media (buildLayerDOM drops the
            rest). 'confidence': a Monitor output — the whole screen is the
            confidence monitor below, for whoever is up front. */
-        body[data-mode="text"] #media-layer { display: none; }
+        body[data-mode="text"] :is(#media-layer, .media-leaving) { display: none; }
         /* An announcement for the congregation: one line scrolling right to left along the bottom, above everything,
            on a dark band, repeating until it is taken down. Moves by a CSS animation only (its length is set once per
            message in drawMessageBanner), so it costs nothing per frame; hidden stops it. */
@@ -622,7 +622,7 @@
         const v = top && top.msg.verses && top.msg.verses[0];
         if (v) noteConfidenceSlide(v, top.isBible, top.msg.next); else noteConfidenceSlide(null);
     }
-    const mediaLayer = document.getElementById('media-layer');
+    let mediaLayer = document.getElementById('media-layer');   // a new one for each picture or video that takes over from another (transitionMedia)
     const timerLayer = document.getElementById('timer-layer');
     const connStatus = document.getElementById('conn-status');
 
@@ -2570,41 +2570,72 @@
         const decoded = typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
         return Promise.race([decoded, new Promise(r => setTimeout(r, 1500))]).then(() => img);
     }
+    // Resolves when a video has a frame to show, or its still: at once for a picture, at most 4 s for a file that is slow to open.
+    function firstFrame(v) {
+        if (!v) return Promise.resolve();
+        return new Promise(done => {
+            const drawn = () => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(done); setTimeout(done, 200); };
+            if (v.readyState >= 2) drawn(); else v.addEventListener('loadeddata', drawn, { once: true });
+            v.addEventListener('error', done, { once: true });
+            if (v.poster) { const still = new Image(); still.onload = done; still.src = v.poster; }
+            setTimeout(done, 4000);
+        });
+    }
+    // What is up stays up, under the next one, until that one covers it: the mood's background, or black, never shows between
+    // two pictures or videos (church, 25 Dec 2026).
+    let mediaLeaving = [];       // the layers under the newest: { el, paint }
+    let mediaWaiting = false;    // the newest has nothing to show yet
+    function settleMedia() {
+        mediaLeaving.splice(0).forEach(({ el, paint }) => { if (paint) paint.stop(); el.remove(); });
+        mediaWaiting = false;
+        mediaLayer.style.transition = 'none'; mediaLayer.style.opacity = '1'; mediaLayer.style.transform = 'none';
+    }
+    function nextMediaLayer() {
+        if (!mediaWaiting && mediaLayer.hasChildNodes()) {
+            const was = mediaLayer;
+            mediaLayer = was.cloneNode(false);
+            was.removeAttribute('id');
+            was.classList.add('media-leaving');
+            was.after(mediaLayer);
+            mediaLeaving.push({ el: was, paint: mediaPaint });
+            mediaPaint = null;
+        }
+        mediaWaiting = true;
+        mediaLayer.style.transition = 'none'; mediaLayer.style.opacity = '0';
+    }
     function transitionMedia(src, kind, fit, motion, tint, loop = true) {
         const gen = ++mediaGen;
-        const animType = mediaAnimation();
+        const animType = MONITOR || CAPTURE ? 'cut' : mediaAnimation();
         const ms = Math.round(300 * outputAnimationSpeed);
-        const reset = () => { mediaLayer.style.transition = 'none'; mediaLayer.style.opacity = '1'; mediaLayer.style.transform = 'none'; };
-        // The picture loads while what it replaces fades out.
-        const picture = src && kind !== 'video' ? decodedPicture(src) : Promise.resolve(null);
-        const show = (then) => picture.then(img => {
-            if (gen !== mediaGen) return;   // a newer send or clear took over
-            renderMediaStage(src, kind, fit, motion, img, tint, loop);
-            then();
-        });
-        if (animType === 'cut' || MONITOR) { show(reset); return; }
         const ease = `opacity ${ms}ms ease, transform ${ms}ms ease`;
+        const newest = (f) => () => { if (gen === mediaGen) f(); };   // a newer send or clear took over
+        if (!src) {
+            if (animType === 'cut' || !mediaLayer.hasChildNodes()) { renderMediaStage(null); return; }
+            [mediaLayer, ...mediaLeaving.map(m => m.el)].forEach(el => {
+                el.style.transition = ease;
+                el.style.opacity = '0';
+                el.style.transform = animType === 'slide-up' ? 'translateY(-16px)' : 'none';
+            });
+            setTimeout(newest(() => renderMediaStage(null)), ms + 20);
+            return;
+        }
+        let picture = null;
         const comeIn = () => {
+            if (animType === 'cut') { settleMedia(); return; }
+            mediaWaiting = false;
             // Start just off (no transition yet), force a layout, then play in.
-            mediaLayer.style.transition = 'none';
-            mediaLayer.style.opacity = '0';
             mediaLayer.style.transform = animType === 'slide-up' ? 'translateY(16px)' : 'none';
             mediaLayer.offsetHeight;
             mediaLayer.style.transition = ease;
             mediaLayer.style.opacity = '1';
             mediaLayer.style.transform = 'none';
+            setTimeout(newest(settleMedia), ms + 20);
         };
-        if (mediaLayer.hasChildNodes()) {
-            mediaLayer.style.transition = ease;
-            mediaLayer.style.opacity = '0';
-            mediaLayer.style.transform = animType === 'slide-up' ? 'translateY(-16px)' : 'none';
-            setTimeout(() => {
-                if (gen !== mediaGen) return;   // a newer send or clear took over
-                show(() => { if (src) comeIn(); else reset(); });
-            }, ms + 20);
-        } else {
-            show(() => { if (src) comeIn(); else reset(); });
-        }
+        (kind !== 'video' ? decodedPicture(src).then(img => { picture = img; }) : Promise.resolve()).then(newest(() => {
+            nextMediaLayer();
+            renderMediaStage(src, kind, fit, motion, picture, tint, loop);
+            firstFrame(currentMediaVideo()).then(newest(comeIn));
+        }));
     }
 
     // `picture`: the <img> decodedPicture already loaded for `src`, if any.
@@ -2632,7 +2663,7 @@
         // screen must not play a video's sound alongside the main screen.
         // Kept, to put back if this output goes back to its theme.
         lastMediaArgs = src ? [src, kind, fit, motion, null, tint, loop] : null;
-        if (!src) delete tries.media;
+        if (!src) { delete tries.media; settleMedia(); }
         if (src && outputMode !== 'theme') { mediaLayer.innerHTML = ''; return; }
         mediaLayer.innerHTML = '';
         // The operator's transport bar (mute/play/seek/volume) only makes
@@ -2734,6 +2765,7 @@
         sendToServer({ type: 'media-status', kind: 'error', mediaKind: kind, error: why || '', output: OUTPUT_KEY });
     }
     function reportMediaStatus(v) {
+        if (!mediaLayer.contains(v)) return;   // it is on its way out
         sendToServer({ type: 'media-status', kind: 'video', currentTime: v.currentTime, duration: v.duration || 0, paused: v.paused, output: OUTPUT_KEY });
     }
 
@@ -3470,7 +3502,7 @@
         outputMode = mode;
         document.body.dataset.mode = mode;
         if (mode === 'theme' && lastMediaArgs) renderMediaStage(...lastMediaArgs);
-        else if (mode !== 'theme') { if (mediaPaint) { mediaPaint.stop(); mediaPaint = null; } mediaLayer.innerHTML = ''; }
+        else if (mode !== 'theme') { if (mediaPaint) { mediaPaint.stop(); mediaPaint = null; } mediaLayer.innerHTML = ''; settleMedia(); }
         if (mode === 'confidence') { startConfidenceClock(); renderConfidenceView(); } else stopConfidenceClock();
         if (mode === 'multiview') startMultiview(); else stopMultiview();
         // A layout frame shows on theme outputs only.
