@@ -31,6 +31,8 @@ const MINILM_REV: &str = "a09144355adeed5f58c8ed011d209bf8ee5a1fec";
 const SAM: &str = "Acly/MobileSAM";
 const SAM_REV: &str = "0d3b403339b4674a82493d5e97964dd78089ddc8";
 const FILES: &[File] = &[
+    File { repo: "PaddlePaddle/PP-OCRv6_small_det_onnx", revision: "28fe5895c24fd108c19eb3e8479f4ab385fbfc62", path: "inference.onnx", local: "reader/det.onnx", size: 9880512, sha256: "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e" },
+    File { repo: "PaddlePaddle/PP-OCRv6_small_rec_onnx", revision: "b8f84f0b80c529de40b4fbb3544b84fa7233a513", path: "inference.onnx", local: "reader/rec.onnx", size: 21159378, sha256: "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634" },
     File { repo: SAM, revision: SAM_REV, path: "mobile_sam_image_encoder.onnx", local: "sam/mobile_sam_image_encoder.onnx", size: 28157093, sha256: "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749" },
     File { repo: SAM, revision: SAM_REV, path: "sam_mask_decoder_multi.onnx", local: "sam/sam_mask_decoder_multi.onnx", size: 16496559, sha256: "8976b90a87ba50a6a72217a5ff994f7d25ce16f2229fcc1ed259e1294c622ffe" },
     File { repo: BGE, revision: BGE_REV, path: "config.json", local: "model/Xenova/bge-small-en-v1.5/config.json", size: 683, sha256: "fa73f90bf92c8cace1fbcb709626306f2bdbc9ea3e5b5f94b440df9b6aa56350" },

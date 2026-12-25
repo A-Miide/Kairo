@@ -98,3 +98,34 @@ test('a strong headHits match on the immediate next block advances even while co
   assert.equal(advances.length, 1, 'a confirmed head-word anchor should advance regardless of frozen confidence');
   assert.equal(advances[0].toBlockIdx, 1);
 });
+
+// A track app's cue (service_follower.js holdForCue): it lands before the band gets there.
+function cuedToRefrain(holdMs) {
+  const moves = [];
+  const f = new LyricsFollower(SONG, { onAdvance: (e) => moves.push(e.toBlockIdx) });
+  f.resync(1, 1000);
+  if (holdMs) f.hold(holdMs, 1000);
+  const sing = (line, at) => f.ingest(line, { isFinal: true, now: at });
+  return { f, moves, sing };
+}
+
+test('after a cue, the verse still being sung does not take the song back', () => {
+  const unheld = cuedToRefrain(0);
+  unheld.sing('Heir of salvation, purchase of God', 5000);
+  assert.deepEqual(unheld.moves, [0], 'a click alone lets the follower go back after its usual floor');
+
+  const held = cuedToRefrain(10000);
+  held.sing('Heir of salvation, purchase of God', 5000);
+  held.sing('Born of His Spirit, washed in His blood', 9000);
+  assert.deepEqual(held.moves, []);
+  assert.equal(held.f.blockIdx, 1);
+  held.sing('Blessed assurance, Jesus is mine', 12000);
+  assert.deepEqual(held.moves, [0], 'once the hold is over it follows again');
+});
+
+test('an operator click during a cue hold starts the usual floor again', () => {
+  const { f, moves, sing } = cuedToRefrain(10000);
+  f.resync(1, 2000);
+  sing('Heir of salvation, purchase of God', 6000);
+  assert.deepEqual(moves, [0]);
+});

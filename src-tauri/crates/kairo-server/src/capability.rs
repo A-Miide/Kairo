@@ -2,11 +2,11 @@
 //!
 //! The best speech model only helps if it keeps up with the preacher, and how fast it runs depends on the machine. On an
 //! Apple Silicon Mac it runs on the Neural Engine; on a PC with a real graphics card it can run there; on a computer
-//! with neither, the standard engine is the one that keeps up. Measured on an M1 (2026-11-27): Whisper large-v3-turbo
-//! takes ~0.9 s a pass on the Neural Engine and 7.5 to 16 s on the processor alone, against a 1.5 s budget.
+//! with neither, the standard engine is the one that keeps up. Measured on an M1 (2026-11-27): a large
+//! model took ~0.9 s a pass on the Neural Engine and 7.5 to 16 s on the processor alone, against a 1.5 s budget.
 //!
 //! This module only looks and decides. `tier` is a pure function of what was found, so the same rule is tested on any
-//! machine. It never changes which engine is running: that is `offline.rs`.
+//! machine. Which engine that means, and when it may be used, is `engine_choice.rs`.
 
 use serde::Serialize;
 
@@ -33,9 +33,9 @@ pub struct Capability {
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
-    /// Whisper large-v3-turbo on the Neural Engine (Apple Silicon).
+    /// A larger model on the Neural Engine (Apple Silicon).
     Neural,
-    /// Whisper large-v3-turbo on a graphics card with room for it.
+    /// A larger model on a graphics card with room for it.
     Gpu,
     /// The standard streaming engine, which keeps up on an ordinary processor.
     Standard,
@@ -45,8 +45,8 @@ impl Tier {
     /// A plain sentence for the person using the app.
     pub fn describe(self) -> &'static str {
         match self {
-            Tier::Neural => "Whisper turbo on this Mac's Neural Engine",
-            Tier::Gpu => "Whisper turbo on this computer's graphics card",
+            Tier::Neural => "a larger model on this Mac's Neural Engine",
+            Tier::Gpu => "a larger model on this computer's graphics card",
             Tier::Standard => "the standard engine, which keeps up on this computer",
         }
     }

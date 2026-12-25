@@ -63,7 +63,7 @@
   const field = (label, control$) => { const f = el('label', 'lc-field'); f.append(el('span', 'setting-label', label), control$); return f; };
   let outputs = null;   // the MIDI outputs found, or null before the first look
   async function readOutputs(redraw) {
-    try { outputs = (await (await fetch(`${SERVER}/api/midi/outputs`)).json()).outputs || []; }
+    try { outputs = (await fetch(`${SERVER}/api/midi/outputs`).then(kairoReply)).outputs || []; }
     catch (err) { outputs = []; kairoLogFailure('midi-outputs-failed')(err); }
     redraw();
   }

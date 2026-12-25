@@ -34,17 +34,17 @@
   };
   // A time of day as this computer writes it ("1:05 PM" or "13:05"), the same as the editor's clock.
   const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // Telling the operator about a problem must never break the save it is reporting.
   const problem = (msg, key) => { try { window.kairoProblem ? window.kairoProblem(msg, key) : console.warn(msg); } catch {} };
 
   async function loadSetting() {
     try {
-      const r = await fetch(`${SERVER}/api/settings`);
-      const s = await r.json();
+      const s = await fetch(`${SERVER}/api/settings`).then(kairoReply);   // refused: the times and Auto-Start stay as they were
       serviceStart = typeof s.serviceStart === 'string' ? s.serviceStart : '';
       runByClock = s.serviceRunByClock === true;
       presets = Array.isArray(s.servicePresets) ? s.servicePresets : [];
       activePreset = typeof s.servicePreset === 'string' ? s.servicePreset : '';
-    } catch {}
+    } catch (e) { kairoLogFailure('service-settings-load')(e); }
   }
 
   // Auto-Start (the operator switched it on): the service runs on its times (service_plan.js, dueParts). Each moment is used
@@ -83,9 +83,49 @@
   // The colour of a part's mood (set in the order of service editor or Room → Screens → Moods), if it has one.
   const moodColor = (seg) => window.KairoShow?.moodColor?.(seg) || null;
 
+  // Set on a PC linked to a director: what the director has live. The card then shows that instead of this PC's own service.
+  let linked = null;
+  function renderLinked(el) {
+    const c = window.KairoServiceCard.linkedState(linked);
+    el.hidden = false;
+    el.className = 'svp-card linked';
+    const html = `<div class="svp-head"><span class="ls-section-label">${escapeHtml(c.head)}</span></div>
+      <div class="svp-row1"><span class="svp-name${c.dim ? ' dim' : ''}">${escapeHtml(c.name)}</span></div>
+      <div class="svp-row2"><span class="svp-next">${escapeHtml(c.next)}</span></div>`;
+    paint(el, html);
+    renderHint(false);
+  }
+
+  // The card's own lines, then the mood switch. Each is written only when it changes: the countdown redraws every second, and a
+  // switch replaced under the pointer would lose the click.
+  function paint(el, html) {
+    if (!el.firstChild) el.append(document.createElement('div'), document.createElement('div'));
+    const [body, mood] = el.children;
+    body.className = 'svp-body';
+    if (body.dataset.html !== html) { body.dataset.html = html; body.innerHTML = html; }
+    const state = window.KairoShow?.moodState?.();
+    const m = state ? window.KairoMoodLogic.cardMood(state) : null;
+    el.classList.toggle('moods', !!m);
+    mood.className = 'svp-mood';
+    mood.hidden = !m;
+    const key = m ? JSON.stringify(m) : '';
+    if (mood.dataset.state === key) return;
+    mood.dataset.state = key;
+    mood.replaceChildren();
+    if (!m) return;
+    // The switch turns the mood on and off; its name opens Moods, to pick or change one.
+    const name = window.KairoUI.el('button', 'svp-mood-name', m.text);
+    name.type = 'button'; name.title = `${m.text}. Open Moods`;
+    name.addEventListener('click', () => window.KairoShow.openMoods({}));
+    const sw = window.KairoUI.toggle(m.checked, m.title, (on) => { window.KairoShow.setMoods(on); render(); });
+    sw.firstChild.setAttribute('aria-label', 'Mood');
+    mood.append(name, sw);
+  }
+
   function render() {
     const el = $('svp-strip');
     if (!el || !window.KairoServiceCard) return;
+    if (linked) { renderLinked(el); return; }
     const c = window.KairoServiceCard.cardState(segments, serviceStart, Date.now(), { liveRemainingSec: liveRemaining(), moodColor, clock });
     el.hidden = false;
     el.className = `svp-card ${c.kind}${c.over ? ' over' : ''}`;
@@ -107,7 +147,7 @@
       html = `${head()}
         <div class="svp-row1"><span class="svp-name">${escapeHtml(c.text)}</span><button type="button" class="svp-main" data-act="reset">${c.button}</button></div>`;
     }
-    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    paint(el, html);
     renderHint(c.kind === 'running');
   }
 
@@ -136,11 +176,11 @@
     else if (name === 'finish') {
       // The running part and every part still to come are done: the card reads "Service finished".
       await Promise.all(S.getSegments().filter((x) => x.status === 'live' || (x.status === 'pending' && x.included !== false))
-        .map((x) => fetch(`${SERVER}/api/segments/${x.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }).catch(() => {})));
+        .map((x) => fetch(`${SERVER}/api/segments/${x.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }).catch(kairoLogFailure('segment-stop'))));
       await S.loadSegments();
       return;
     } else if (name === 'reset') {
-      await Promise.all(segments.map((s) => fetch(`${SERVER}/api/segments/${s.id}/reset`, { method: 'POST' }).catch(() => {})));
+      await Promise.all(segments.map((s) => fetch(`${SERVER}/api/segments/${s.id}/reset`, { method: 'POST' }).catch(kairoLogFailure('segment-reset'))));
       await S.loadSegments();
       return;
     }
@@ -156,25 +196,85 @@
   // (Sunday service, Midweek, Special service…): picking another loads it, and Save stores it and applies it to the
   // Timer tab's segments, which keep their designs when a name matches. Start service begins it by hand.
   // Saved orders of service live in the settings file: servicePresets [{ id, name, start, segments: [{ name, len (min),
-  // include, fixed }] }], and servicePreset is the one in use.
+  // include, fixed, mood }] }], and servicePreset is the one in use. `mood`: the part's mood in that service; the one in use has them
+  // on the Timer tab's segments, which is where they are changed.
   const PRESET_DEFAULTS = ['Sunday service', 'Midweek', 'Special service'];
   const presetId = () => `oos-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const minutesOf = (seg) => { const l = SP.lengthSec(seg); return l == null ? 0 : Math.round(l / 6) / 10; };
   const hhmm = (v) => (v && /^\d{1,2}:\d{2}$/.test(v) ? String(v).padStart(5, '0') : '');
   // The segments the Timer tab holds, as an order of service.
   const fromSegments = () => [...segments].sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '' }));
+    .map((x) => ({ name: x.name, len: minutesOf(x), include: x.included !== false, fixed: x.fixedAt || '', light: x.light || '', who: x.who || '', mood: x.column || '' }));
 
-  function openEditor() {
+  // Only on a computer that can follow a person (camera_follow_part.js), and for a part that is saved.
+  function followEntry(row) {
+    const part = window.KairoFollowPart && segments.find((x) => x.id === row.dataset.id);
+    return part ? [{ label: 'Follow the preacher…', onClick: () => window.KairoFollowPart.open(row.querySelector('.oos-dots'), part) }] : [];
+  }
+  // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two start as copies of it.
+  function savedOrders() {
+    const now = (r) => segments.find((x) => x.name.trim().toLowerCase() === String(r.name).trim().toLowerCase());
+    if (Array.isArray(presets) && presets.length) return presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => (x.id === activePreset && now(r) ? { ...r, mood: now(r).column || '' } : { ...r })) }));
+    const cur = fromSegments();
+    return PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
+  }
+  function nameInput(host, value, done) {
+    host.innerHTML = `<input type="text" class="oos-mname" maxlength="40" aria-label="Name" value="${escapeHtml(value)}">`;
+    const inp = host.querySelector('input');
+    inp.focus(); inp.select();
+    const finish = (ok) => { const v = inp.value.trim(); done(ok && v ? v : null); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
+    inp.addEventListener('blur', () => finish(true), { once: true });
+  }
+  // The mood window opens over everything, so the editor steps aside, with what was typed in it, until it is closed.
+  function openRowMood(row, wrap, redraw) {
+    // The part's own as it is now; another service's part has a mood of its own, opened by itself.
+    const now = () => segments.find((x) => x.id === row.dataset.id), own = now() && (now().column || '') === row.dataset.mood;
+    const back = () => { wrap.style.display = ''; if (own && now()) row.dataset.mood = now().column || ''; redraw(); };
+    if (window.KairoShow?.openMoods?.(own ? { part: row.dataset.id } : { mood: row.dataset.mood }, back)) wrap.style.display = 'none';
+    else problem('Save the order of service first, then set its mood.', 'strip-mood');
+  }
+  // What was changed in the window and not saved yet: Save lights up for it, and closing the window asks first.
+  function unsavedIn(wrap, { state, save, close }) {
+    let was = null;
+    const changed = () => was !== null && state() !== was;
+    return {
+      from: (already) => { was = already ? '' : state(); unsavedIn.draw(wrap, already); },
+      mark: () => { if (was !== null) unsavedIn.draw(wrap, changed()); },
+      leave() {
+        if (!changed()) { close(); return; }
+        const { el, popover } = window.KairoUI;
+        const box = el('div', 'ts-update-prompt'), actions = el('div', 'ts-update-actions');
+        const no = el('button', 'modal-btn secondary set-btn', 'Don’t save'), yes = el('button', 'modal-btn primary set-btn', 'Save');
+        actions.append(no, yes);
+        box.append(el('div', 'ts-update-title', 'Save your changes?'), el('div', 'setting-hint', 'You changed this order of service and haven’t saved it.'), actions);
+        const pop = popover($('svp-close'), box, { label: 'Save your changes?', width: 280 });
+        no.addEventListener('click', () => { pop.close(); close(); });
+        yes.addEventListener('click', () => { pop.close(); save(); });
+        yes.focus();
+      },
+    };
+  }
+  unsavedIn.draw = (wrap, on) => { wrap.firstElementChild.classList.toggle('changed', on); $('svp-save').disabled = !on; };
+  const footHtml = () => `<div class="oos-foot">
+      <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
+        <label for="svp-clock"><b>Start each part on its time</b><span class="oos-auto-hint">Off: parts move on only when you press Next part.</span></label></div>
+      <div class="oos-end" id="oos-end"></div>
+      <button type="button" id="svp-save" class="modal-btn primary">Save</button></div></div>`;
+  // The end and how long it all is; no end until every part has a length (`open`: how many haven't).
+  function endHtml(total, open, end) {
+    if (!total) return '';
+    const length = `${Math.floor(total / 60) ? `${Math.floor(total / 60)} h ` : ''}${total % 60} min`;
+    return open ? `<b>${length} so far</b><span>${open} ${open > 1 ? 'parts have' : 'part has'} no length</span>` : `<b>Ends ${end()}</b><span>${length} in all</span>`;
+  }
+  // `fresh`: new ones to look over, [{ name, start, segments }] (the helper, from a sheet it read; a row's `check` says why to look at
+  // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
+  function openEditor({ fresh = null, saved = null } = {}) {
     if ($('svp-editor')) return;
-    // The saved orders of service; the first time, the one being edited becomes "Sunday service" and the other two
-    // start as copies of it.
-    let list = Array.isArray(presets) && presets.length ? presets.map((x) => ({ ...x, segments: (x.segments || []).map((r) => ({ ...r })) })) : [];
-    if (!list.length) {
-      const cur = fromSegments();
-      list = PRESET_DEFAULTS.map((name) => ({ id: presetId(), name, start: serviceStart, segments: cur.map((r) => ({ ...r })) }));
-    }
+    let list = savedOrders(), fromSheet = [];
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
+    const adopt = (orders) => { const added = orders.map((x) => ({ ...x, id: presetId() })); list.push(...added); activeId = added[0].id; fromSheet = added.map((x) => x.id); };
+    if (fresh) adopt(fresh);
     const active = () => list.find((x) => x.id === activeId);
 
     // With lighting set up, each segment can call a look as it starts.
@@ -191,15 +291,13 @@
           <div class="oos-pick"><button type="button" id="oos-pick" class="oos-pickbtn" aria-haspopup="listbox"><span id="oos-pickname"></span>${SVG('<polyline points="6 9 12 15 18 9"/>')}</button>
           <div class="oos-menu" id="oos-menu" hidden></div></div></div>
         <div class="oos-now"><span>Now</span><b id="svp-now"></b></div>
+        <button type="button" class="modal-close-btn oos-close" id="svp-close" title="Close">${SVG('<path d="M18 6 6 18M6 6l12 12"/>')}<span>Close</span></button>
       </div>
       <div class="oos-startbar" id="oos-startbar"></div>
-      <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
+      <div class="oos-cols"><span>In</span><span></span><span>Part</span><span>Who</span><span>Length (min)</span><span title="The mood the screens and lights take when the part starts">Mood</span>${looks ? '<span title="The lighting look called when the segment starts">Lights</span>' : ''}<span>Starts</span><span></span></div>
       <div class="svp-rows" id="svp-rows"></div>
-      <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button></div>
-      <div class="oos-auto"><label class="output-toggle"><input type="checkbox" id="svp-clock" aria-label="Start each part on its time" ${runByClock ? 'checked' : ''}><span class="output-toggle-track"></span></label>
-        <span><b>Start each part on its time</b><span class="oos-auto-hint">Off: parts move on only when you press Next part.</span></span></div>
-      <div class="oos-foot"><span id="oos-end"></span>
-        <span class="oos-footbtns"><button type="button" id="svp-cancel">Cancel</button><button type="button" id="svp-save">Save</button></span></div></div>`;
+      <div class="oos-addrow"><button type="button" id="svp-add" class="svp-addbtn">+ Add part</button><span class="oos-fill" id="oos-fill"></span></div>
+      ${footHtml()}</div>`;
     document.body.appendChild(wrap);
     const rowsEl = $('svp-rows');
 
@@ -213,15 +311,17 @@
       const seg = r.id ? segments.find((x) => x.id === r.id) : segByName(r.name);
       if (seg) d.dataset.id = seg.id;
       d.dataset.fixed = r.fixed || '';
+      d.dataset.mood = (r.mood !== undefined ? r.mood : seg && seg.column) || '';
       d.innerHTML = `<label class="bs-check-label oos-in"><input type="checkbox" class="svp-include" aria-label="In the service" ${r.include ? 'checked' : ''}></label>
         <span class="oos-grip" title="Drag to move" aria-hidden="true">${SVG('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>')}</span>
         <input type="text" class="oos-name" aria-label="Part name" maxlength="60" placeholder="Part name" value="${escapeHtml(r.name || '')}">
+        <input type="text" class="oos-name oos-who" aria-label="Who leads it" maxlength="60" placeholder="Add a name" value="${escapeHtml(r.who !== undefined ? r.who : (seg && seg.who) || '')}">
         <input type="number" min="1" step="1" class="svp-len" aria-label="Length in minutes" value="${r.len > 0 ? escapeHtml(String(r.len)) : ''}" placeholder="min">
         <button type="button" class="oos-mood" aria-label="Mood for this part"><i class="oos-swatch"></i><span class="oos-mood-name"></span></button>
         ${lookSelect(r.light !== undefined ? r.light : (seg && seg.light) || '')}
         <span class="svp-ewhen"></span>
         <span class="oos-more"><button type="button" class="oos-dots" aria-label="More for this part">${SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</button>
-          <input type="time" class="oos-pintime" aria-label="Pinned start time" hidden></span>`;
+          <input type="time" class="oos-pintime" aria-label="Pinned start time" hidden></span>${r.check ? `<span class="oos-check">${escapeHtml(r.check)}</span>` : ''}`;
       drawMood(d);
       return d;
     }
@@ -229,13 +329,13 @@
     function drawMood(d) {
       const b = d.querySelector('.oos-mood');
       const seg = d.dataset.id ? segments.find((x) => x.id === d.dataset.id) : null;
-      const mood = seg && window.KairoShow?.moodOf?.(seg);
+      const mood = window.KairoShow?.moodOf?.({ column: d.dataset.mood });
       const color = mood && mood.colors && mood.colors.main;
       b.querySelector('.oos-mood-name').textContent = mood ? mood.name : 'None';
       b.querySelector('.oos-swatch').style.background = color || 'transparent';
       b.classList.toggle('none', !mood);
-      b.disabled = !seg;
-      b.title = seg ? 'Set up the mood this part starts with' : 'Save the order of service first, then set its mood';
+      b.disabled = !seg && !mood;
+      b.title = seg || mood ? 'Set up the mood this part starts with' : 'Save the order of service first, then set its mood';
     }
     // A part's menu, on right-click and on its …: the same words as the Timer tab's cards.
     function rowMenu(row, x, y) {
@@ -247,21 +347,21 @@
       };
       const copy = () => {
         const r = read(row);
-        const d = rowEl({ name: r.name, len: r.len, include: r.include, fixed: r.fixed, light: r.light === null ? undefined : r.light });
+        const d = rowEl({ name: r.name, who: r.who, len: r.len, include: r.include, fixed: r.fixed, light: r.light === null ? undefined : r.light });
         row.after(d); preview();
       };
       svc().openContextMenu(x, y, [
         [
           { label: 'Rename', onClick: () => { const n = row.querySelector('.oos-name'); n.focus(); n.select(); } },
           { label: 'Duplicate', onClick: copy },
-          { label: row.dataset.fixed ? 'Unpin' : 'Pin to a time', onClick: pin },
+          { label: row.dataset.fixed ? 'Unpin' : 'Pin to a time', onClick: pin }, ...followEntry(row),
         ],
         [{ label: 'Delete', danger: true, onClick: () => { row.remove(); preview(); } }],
       ]);
     }
     const allRows = () => [...rowsEl.querySelectorAll('.oos-row')];
-    const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
-      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', light: d.querySelector('.svp-light')?.value ?? null });
+    const read = (d) => ({ el: d, id: d.dataset.id || null, name: d.querySelector('.oos-name').value.trim(), who: d.querySelector('.oos-who').value.trim(), len: Math.max(0, Math.round(Number(d.querySelector('.svp-len').value) || 0)),
+      include: d.querySelector('.svp-include').checked, fixed: d.dataset.fixed || '', mood: d.dataset.mood, light: d.querySelector('.svp-light')?.value ?? null });
     const startInput = () => $('oos-start');
 
     function loadPreset() {
@@ -314,35 +414,31 @@
         r.el.querySelector('.svp-ewhen').innerHTML = !show ? '—' : `${r.fixed ? SVG('<path d="M12 17v5M9 3h6l-1 7 4 3H6l4-3z"/>', 'aria-label="Pinned"') : ''}${clock(at(pr))}`;
       });
       const total = rows.filter((r) => r.include).reduce((a, r) => a + r.len, 0);
-      const length = `${Math.floor(total / 60) ? `${Math.floor(total / 60)} h ` : ''}${total % 60} min`;
-      const whole = rows.every((r) => !r.include || r.len);   // no end time until every segment has a length
-      $('oos-end').textContent = !rows.some((r) => r.include) || !total ? ''
-        : whole ? `Ends ${clock(running ? plan.projectedEndMs : plan.plannedEndMs)} · ${length}` : `${length} so far`;
+      const open = rows.filter((r) => r.include && !r.len).length;   // no end time until every segment has a length
+      $('oos-end').innerHTML = endHtml(total, open, () => clock(running ? plan.projectedEndMs : plan.plannedEndMs));
+      unsaved.mark();
     }
     // What is on screen goes back into the order of service being edited (before switching to another, or saving).
     const keep = () => {
       const pr = active();
-      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, len, include, fixed, light }) => ({ name, len, include, fixed, ...(light !== null ? { light } : {}) }));
+      pr.segments = allRows().map(read).filter((r) => r.name).map(({ name, who, len, include, fixed, light, mood }) => ({ name, who, len, include, fixed, mood, ...(light !== null ? { light } : {}) }));
       pr.start = startInput().value || '';
     };
+    const unsaved = unsavedIn(wrap, { state: () => { keep(); return JSON.stringify([list, activeId, $('svp-clock').checked], (k, v) => (k === 'mood' ? undefined : v)); }, save: () => save(), close: () => close() });
+
+    window.KairoOrderFill?.mount($('oos-fill'), { rows: rowsEl, rowEl, preview, start: (t) => { startInput().value = t; }, then: (fn) => { saved = fn; },
+      adopt: (orders, fn) => { keep(); adopt(orders.map(window.KairoHelperOrder.asPreset)); saved = fn; loadPreset(); } });
 
     // ── picking, adding, renaming, duplicating and deleting saved orders of service ──
     function drawMenu() {
       const m = $('oos-menu');
+      unsaved.mark();
       m.innerHTML = list.map((x) => `<div class="oos-mrow${x.id === activeId ? ' on' : ''}" data-pid="${escapeHtml(x.id)}">
           <button type="button" class="oos-mpick" role="option" aria-selected="${x.id === activeId}">${escapeHtml(x.name)}${x.id === activeId ? SVG('<polyline points="20 6 9 17 4 12"/>') : ''}</button>
           <button type="button" class="oos-dots" data-mact="more" aria-label="More for ${escapeHtml(x.name)}">${SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</button></div>
           <div class="oos-msub" data-sub="${escapeHtml(x.id)}" hidden><button type="button" data-mact="rename">Rename</button><button type="button" data-mact="duplicate">Duplicate</button>
           <button type="button" data-mact="delete" class="oos-danger"${list.length < 2 ? ' disabled title="Keep at least one order of service"' : ''}>Delete</button></div>`).join('')
         + '<div class="oos-msep"></div><button type="button" class="oos-mnew" data-mact="new">+ New order of service</button>';
-    }
-    function nameInput(host, value, done) {
-      host.innerHTML = `<input type="text" class="oos-mname" maxlength="40" aria-label="Name" value="${escapeHtml(value)}">`;
-      const inp = host.querySelector('input');
-      inp.focus(); inp.select();
-      const finish = (ok) => { const v = inp.value.trim(); done(ok && v ? v : null); };
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
-      inp.addEventListener('blur', () => finish(true), { once: true });
     }
     $('oos-menu').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -394,7 +490,7 @@
       const r = over.getBoundingClientRect();
       over.parentNode.insertBefore(dragging, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
     });
-    wrap.addEventListener('input', (e) => { wrap.querySelector('.oos-why')?.remove(); if (!e.target.closest('#oos-menu')) preview(); clockNote(); });
+    wrap.addEventListener('input', (e) => { wrap.querySelector('.oos-why')?.remove(); e.target.closest('.oos-row')?.querySelector('.oos-check')?.remove(); if (!e.target.closest('#oos-menu')) preview(); clockNote(); });
     wrap.addEventListener('contextmenu', (e) => {
       const row = e.target.closest('.oos-row');
       if (!row) return;
@@ -402,17 +498,14 @@
       rowMenu(row, e.clientX, e.clientY);
     });
     wrap.addEventListener('click', async (e) => {
-      if (e.target === wrap) { close(); return; }
+      if (e.target === wrap) { unsaved.leave(); return; }
       if (!e.target.closest('.oos-pick')) $('oos-menu').hidden = true;
       const b = e.target.closest('button');
       if (!b) return;
       const row = b.closest('.oos-row');
       if (b.classList.contains('oos-dots') && row) { const r = b.getBoundingClientRect(); rowMenu(row, r.left, r.bottom + 4); return; }
       if (b.classList.contains('oos-mood') && row) {
-        // The mood window opens over everything, so the editor steps aside, with what was typed in it, until it is closed.
-        const back = () => { wrap.style.display = ''; allRows().forEach(drawMood); };
-        if (window.KairoShow?.openMoods?.({ part: row.dataset.id }, back)) wrap.style.display = 'none';
-        else problem('Save the order of service first, then set its mood.', 'strip-mood');
+        openRowMood(row, wrap, () => allRows().forEach(drawMood));
         return;
       }
       if (b.id === 'svp-add') {
@@ -421,7 +514,7 @@
         d.querySelector('.oos-name').focus();
         preview();
       }
-      if (b.id === 'svp-cancel') close();
+      if (b.id === 'svp-close') unsaved.leave();
       if (b.id === 'svp-save') save();
       if (b.id === 'oos-start-service') {
         // Saving closes the window, so what would stop the start is said first, here.
@@ -433,13 +526,13 @@
       if (b.id === 'oos-end-service') {
         const live = segments.find((x) => x.status === 'live');
         if (live) {
-          try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch {}
+          try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch (e) { kairoLogFailure('segment-stop')(e); }
           await svc()?.loadSegments();
         }
-        close();
+        unsaved.leave();
       }
     });
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && wrap.style.display !== 'none') unsaved.leave(); };
     document.addEventListener('keydown', onKey);
     function close() { clearInterval(clockTimer); document.removeEventListener('keydown', onKey); wrap.remove(); }
     // The computer's own clock, live, and how long until the service starts.
@@ -456,6 +549,7 @@
     }
     const clockTimer = setInterval(clockNote, 1000);
     loadPreset();
+    unsaved.from(!!fresh);
     clockNote();
 
     // The first segment has no length, so the service can't start: said at the button, with that box ready to fill.
@@ -470,36 +564,51 @@
     }
 
     // Save: the orders of service and the one in use go to the settings file; the one in use is applied to the Timer
-    // tab's segments (gone ones deleted, new ones added, then put in order with their names, lengths, pins and ticks).
+    // tab's segments: new ones added, then all put in order with their names, lengths, pins and ticks, and only then the
+    // gone ones deleted. A save that stops half way loses nothing, and pressing Save again adds nothing twice.
     async function save() {
       keep();
       const rows = allRows().map(read);
       if (rows.some((r) => !r.name)) { problem('Give each part a name.', 'strip-segment-name'); return false; }
-      const json = { 'Content-Type': 'application/json' };
+      const send = async (method, path, body) => {
+        const res = await fetch(`${SERVER}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      };
+      const added = [];
       try {
         const byClock = $('svp-clock').checked;
         const start = startInput().value || '';
-        await fetch(`${SERVER}/api/settings`, { method: 'POST', headers: json, body: JSON.stringify({ serviceStart: start, serviceRunByClock: byClock, servicePresets: list, servicePreset: activeId }) });
+        await send('POST', '/api/settings', { serviceStart: start, serviceRunByClock: byClock, servicePresets: list, servicePreset: activeId });
+        const switched = activePreset !== activeId;   // the service picked brings its own moods
         serviceStart = start; runByClock = byClock; presets = list; activePreset = activeId;
         const keepIds = new Set(rows.map((r) => r.id).filter(Boolean));
-        for (const x of segments.filter((x) => !keepIds.has(x.id) && x.status !== 'live')) await fetch(`${SERVER}/api/segments/${x.id}`, { method: 'DELETE' });
+        const gone = segments.filter((x) => !keepIds.has(x.id) && x.status !== 'live');
         for (const r of rows.filter((x) => !x.id)) {
-          const res = await fetch(`${SERVER}/api/segments`, { method: 'POST', headers: json, body: JSON.stringify({ name: r.name }) });
-          const j = await res.json();
-          r.id = j.segment && j.segment.id;
+          const { segment } = await send('POST', '/api/segments', { name: r.name });
+          r.id = segment.id;
+          added.push(r.id);
         }
-        await fetch(`${SERVER}/api/segments/reorder`, { method: 'POST', headers: json, body: JSON.stringify({ orderedIds: rows.map((r) => r.id).filter(Boolean) }) });
-        for (const r of rows.filter((x) => x.id)) {
-          const body = { name: r.name, fixedAt: r.fixed || null, included: r.include };
+        for (const r of rows) {
+          const body = { name: r.name, fixedAt: r.fixed || null, included: r.include, who: r.who };
           if (r.light !== null) body.light = r.light || null;
+          if (switched || added.includes(r.id)) body.column = window.KairoShow?.moodOf?.({ column: r.mood }) ? r.mood : null;
           if (r.len > 0) body.params = { mode: 'duration', durationSec: r.len * 60 };
-          await fetch(`${SERVER}/api/segments/${r.id}`, { method: 'PUT', headers: json, body: JSON.stringify(body) });
+          await send('PUT', `/api/segments/${r.id}`, body);
         }
+        for (const x of gone) await send('DELETE', `/api/segments/${x.id}`);
+        await send('POST', '/api/segments/reorder', { orderedIds: rows.map((r) => r.id) });
         close();
         await svc()?.loadSegments();
         svc()?.refreshTimerGrid?.();
+        if (saved) saved(rows.map(({ id, name, who, include }) => ({ id, name, who, include })), fromSheet);
         return true;
-      } catch { problem('The order of service could not be saved. Check that Kairo is running, then try again.', 'strip-save'); return false; }
+      } catch (err) {
+        kairoLogFailure('service-save-failed')(err);
+        await Promise.all(added.map((id) => send('DELETE', `/api/segments/${id}`).catch(kairoLogFailure('service-save-undo'))));
+        problem('The order of service could not be saved. Check that Kairo is running, then try again.', 'strip-save');
+        return false;
+      }
     }
   }
 
@@ -512,8 +621,22 @@
       lastTick = { triggerId: msg.triggerId, remainingMs: p.remainingMs, at: Date.now(), off: p.offScreen === true };
       render();
     },
+    // The link to the director, or what it has live, changed (app.js 'link-live'; null: not a linked PC).
+    linkedLive(view) { linked = view || null; render(); },
     openEditor,
+    running: () => segments.some((x) => x.status === 'live'),
     run: act,
+    // The saved orders of service, for the helper: [{ id, name, inUse, parts: [{ at, name, who, include, mood }] }].
+    orders: () => (presets.length ? presets : segments.length ? [{ id: activePreset, name: 'your order of service', segments: [] }] : [])
+      .map((x) => ({ id: x.id, name: x.name, inUse: x.id === activePreset, parts: (x.segments || []).map((r, at) => ({ at, name: r.name, who: r.who || '', include: r.include, mood: r.mood || null })) })),
+    // Moods for parts of a service that isn't in use: { place in it: mood id }.
+    async keepMoods(id, moods) {
+      const next = presets.map((x) => (x.id === id ? { ...x, segments: x.segments.map((r, i) => (i in moods ? { ...r, mood: moods[i] || undefined } : r)) } : x));
+      const r = await fetch(`${SERVER}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ servicePresets: next }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      presets = next;
+    },
+    redraw: render,
     automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),
     setAutomatic,
   };
@@ -529,7 +652,8 @@
       return;
     }
     const card = $('svp-strip');
-    if (card && card.contains(e.target)) {
+    // The mood switch is its own control: it neither opens the editor nor acts on the press.
+    if (card && card.contains(e.target) && !e.target.closest('.svp-mood')) {
       e.preventDefault();
       act(e.target.closest('[data-act]')?.dataset.act || 'open');
     }
@@ -538,11 +662,14 @@
     if (e.target.closest && e.target.closest('#segment-plan-btn')) openEditor();
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest) { const b = e.target.closest('#svp-strip button'); if (b) { e.preventDefault(); act(b.dataset.act); } }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest) { const b = e.target.closest('#svp-strip button[data-act]'); if (b) { e.preventDefault(); act(b.dataset.act); } }
   });
 
   async function boot() {
+    // A mood put up or turned off anywhere (the Moods tab, a part, a macro) shows here at once.
+    onSettingsChange(() => render());
     await loadSetting();
+    fetch(`${SERVER}/api/link/status`).then(kairoReply).then((s) => window.KairoServiceStrip.linkedLive(s.directorLive)).catch(kairoLogFailure('link-status-load'));
     await svc()?.loadSegments();
     // Keeps overtime and the projected end moving between server ticks, and picks up changes made elsewhere.
     timer = setInterval(() => { clockTick(); if (segments.some((s) => s.status === 'live')) render(); }, 1000);

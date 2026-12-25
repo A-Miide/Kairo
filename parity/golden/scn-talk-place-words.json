@@ -1,0 +1,227 @@
+{
+ "source": "scn-talk-place-words",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "John chapter three verse sixteen",
+   "audioMs": 0
+  },
+  {
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "audioMs": 2900
+  },
+  {
+   "text": "my brother was in the last chapter of his life when he gave his heart to God",
+   "audioMs": 9000
+  },
+  {
+   "text": "the first three verses we read already tell you everything you need to know",
+   "audioMs": 16700
+  },
+  {
+   "text": "the last two verses we just read are about love",
+   "audioMs": 23200
+  },
+  {
+   "text": "I went back to John and told him what the doctor said",
+   "audioMs": 28100
+  },
+  {
+   "text": "we are going back to Mark, he was the one who drove the bus",
+   "audioMs": 33800
+  },
+  {
+   "text": "we all go back to our old ways after the text message comes",
+   "audioMs": 40300
+  },
+  {
+   "text": "he had to skip two meals and go back two years to find it",
+   "audioMs": 46400
+  },
+  {
+   "text": "the choir sang the second to last song",
+   "audioMs": 52900
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "John chapter three verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "John chapter three verse sixteen",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "my brother was in",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "my brother was in the last chapter of",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "my brother was in the last chapter of his life when he",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "my brother was in the last chapter of his life when he gave his heart to",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "my brother was in the last chapter of his life when he gave his heart to God",
+   "isFinal": true
+  },
+  {
+   "cue": 3,
+   "text": "the first three verses",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "the first three verses we read already tell",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "the first three verses we read already tell you everything you need",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "the first three verses we read already tell you everything you need to know",
+   "isFinal": true
+  },
+  {
+   "cue": 4,
+   "text": "the last two verses",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "the last two verses we just read are",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "the last two verses we just read are about love",
+   "isFinal": true
+  },
+  {
+   "cue": 5,
+   "text": "I went back to",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "I went back to John and told him",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "I went back to John and told him what the doctor said",
+   "isFinal": true
+  },
+  {
+   "cue": 6,
+   "text": "we are going back",
+   "isFinal": false
+  },
+  {
+   "cue": 6,
+   "text": "we are going back to Mark, he was",
+   "isFinal": false
+  },
+  {
+   "cue": 6,
+   "text": "we are going back to Mark, he was the one who drove",
+   "isFinal": false
+  },
+  {
+   "cue": 6,
+   "text": "we are going back to Mark, he was the one who drove the bus",
+   "isFinal": true
+  },
+  {
+   "cue": 7,
+   "text": "we all go back",
+   "isFinal": false
+  },
+  {
+   "cue": 7,
+   "text": "we all go back to our old ways",
+   "isFinal": false
+  },
+  {
+   "cue": 7,
+   "text": "we all go back to our old ways after the text message",
+   "isFinal": false
+  },
+  {
+   "cue": 7,
+   "text": "we all go back to our old ways after the text message comes",
+   "isFinal": true
+  },
+  {
+   "cue": 8,
+   "text": "he had to skip",
+   "isFinal": false
+  },
+  {
+   "cue": 8,
+   "text": "he had to skip two meals and go",
+   "isFinal": false
+  },
+  {
+   "cue": 8,
+   "text": "he had to skip two meals and go back two years to",
+   "isFinal": false
+  },
+  {
+   "cue": 8,
+   "text": "he had to skip two meals and go back two years to find it",
+   "isFinal": true
+  },
+  {
+   "cue": 9,
+   "text": "the choir sang the",
+   "isFinal": false
+  },
+  {
+   "cue": 9,
+   "text": "the choir sang the second to last song",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

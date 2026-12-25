@@ -6721,5 +6721,21 @@
    "verse": 27
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Mark",
+   "chapter": 6,
+   "verse": 12,
+   "startMs": 2886000,
+   "words": "and verse 12 and they went out and preached that men should"
+  },
+  {
+   "book": "Acts",
+   "chapter": 10,
+   "verse": 34,
+   "startMs": 3504000,
+   "words": "God is no respecter of persons"
+  }
+ ]
 }

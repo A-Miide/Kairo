@@ -109,7 +109,7 @@ function openGalleryShell(title) {
   header.querySelector('span').textContent = title;
   const closeBtn = document.createElement('button');
   closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Close</span>';
+  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
   closeBtn.addEventListener('click', closeGallery);
   header.appendChild(closeBtn);
   panel.appendChild(header);
@@ -325,6 +325,8 @@ const NAME_BINDINGS = [
   [/^(verse|verses|scripture|scripture text|bible|bible text|bible verse|lyrics|words)$/i, 'verse'],
   [/^(reference|ref|scripture reference|verse reference|bible reference)$/i, 'reference'],
   [/^(translation|translated|translated verse|verse translated|second language)$/i, 'verse_translated'],
+  [/^(number|slide number|verse number)$/i, 'number'],
+  [/^(heading|slide heading)$/i, 'heading'],
   [/^(countdown|timer)$/i, 'timer'],
 ];
 function bindingForName(name) {
@@ -354,6 +356,42 @@ function nameBindingPrompt(layer, onPick) {
   return row;
 }
 
+// A Number layer's look, and how many lines the words of a numbered theme may take (numbered_slide.js).
+function numberedRows(layer) {
+  if (tsMode === 'item') return [];
+  if (layer.binding === 'verse' && layer.fitLines) return [prop('Most lines', makeSelect([3, 4, 5, 6, 7].map(n => ({ label: String(n), value: String(n) })), String(layer.fitLines), v => { layer.fitLines = Number(v); up(); }))];
+  if (layer.binding !== 'number') return [];
+  const style = layer.numeral?.style || 'column';
+  return [
+    prop('Style', makeSelect([{ label: 'Plain', value: 'column' }, { label: 'Tall, off the edge', value: 'stacked' }, { label: 'Cut out of a panel', value: 'cut' }], style,
+      v => { layer.numeral = { ...layer.numeral, style: v }; up(); renderProps(); })),
+    style === 'column' && toggleField('Full stop', !!layer.numeral?.stop, on => { layer.numeral = { ...layer.numeral, style, stop: on }; up(); }),
+  ];
+}
+
+// What a text layer can show.
+function textShows() {
+  return [
+    { label: 'The verse or lyrics', value: 'verse' },
+    { label: 'The reference', value: 'reference' },
+    { label: 'The slide’s number', value: 'number' },
+    { label: 'The slide’s heading', value: 'heading' },
+    { label: 'The countdown', value: 'timer' },
+    // Hour/Minute/Second — the individual zero-padded pieces (see
+    // display.html's timeParts) instead of one fixed "H:MM:SS" string,
+    // so the countdown can be laid out as separately positioned/sized/
+    // styled elements — e.g. the hour stacked directly above the
+    // minute — rather than only ever one text box with no layout
+    // control over its own pieces.
+    { label: 'Countdown hours', value: 'timer-h' },
+    { label: 'Countdown minutes', value: 'timer-m' },
+    { label: 'Countdown seconds', value: 'timer-s' },
+    { label: 'The verse, translated', value: 'verse_translated' },
+    // A Monitor theme's own things (see MONITOR_COMPONENTS).
+    ...(activeLook && activeLook.groupId === 'grp-monitor' ? MONITOR_COMPONENTS.filter(c => !c.base).map(c => ({ label: c.label, value: c.binding })) : []),
+    { label: 'Text you type', value: 'custom' },
+  ];
+}
 function renderTextProps(panel, layer) {
   const nameInp = document.createElement('input');
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
@@ -381,24 +419,7 @@ function renderTextProps(panel, layer) {
       applyNameBinding(layer);
       up(); renderLayersList(); renderProps();
     }),
-    prop('Shows', makeSelect([
-      { label: 'The verse or lyrics', value: 'verse' },
-      { label: 'The reference', value: 'reference' },
-      { label: 'The countdown', value: 'timer' },
-      // Hour/Minute/Second — the individual zero-padded pieces (see
-      // display.html's timeParts) instead of one fixed "H:MM:SS" string,
-      // so the countdown can be laid out as separately positioned/sized/
-      // styled elements — e.g. the hour stacked directly above the
-      // minute — rather than only ever one text box with no layout
-      // control over its own pieces.
-      { label: 'Countdown hours', value: 'timer-h' },
-      { label: 'Countdown minutes', value: 'timer-m' },
-      { label: 'Countdown seconds', value: 'timer-s' },
-      { label: 'The verse, translated', value: 'verse_translated' },
-      // A Monitor theme's own things (see MONITOR_COMPONENTS).
-      ...(activeLook && activeLook.groupId === 'grp-monitor' ? MONITOR_COMPONENTS.filter(c => !c.base).map(c => ({ label: c.label, value: c.binding })) : []),
-      { label: 'Text you type', value: 'custom' },
-    ], layer.binding, v => { layer.binding = v; delete layer.boundByName; up(); renderProps(); })),
+    prop('Shows', makeSelect(textShows(), layer.binding, v => { layer.binding = v; delete layer.boundByName; up(); renderProps(); })),
     customRow,
     // What a Monitor's clock and next-group parts need beyond the choice itself.
     layer.binding === 'mon-clock' && prop('Time format', makeSelect([
@@ -415,6 +436,7 @@ function renderTextProps(panel, layer) {
     // The language a translated verse shows in — the theme's, set on the
     // layer that shows it (a playlist item or the Bible tab can still pick
     // another). A whole-theme setting, so not in a slide's own editor.
+    ...numberedRows(layer),
     tsMode !== 'item' && layer.binding === 'verse_translated' && prop('Language', makeSelect([
       { label: 'None', value: '' }, { label: 'French', value: 'fr' }, { label: 'Spanish', value: 'es' }, { label: 'Portuguese', value: 'pt' },
     ], activeLook.translateTo || '', v => { activeLook.translateTo = v || null; renderPreview(); scheduleThemeAutosave(); })),
@@ -446,26 +468,33 @@ function renderTextProps(panel, layer) {
   shrunkNote.dataset.layerId = layer.id;
   requestAnimationFrame(tsShowShrunkSize);
   const italicTick = toggleField('Italic', layer.font.italic, v => { layer.font.italic = v; up(); });
-  panel.appendChild(section('props', 'Character',
-    fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
-    fieldRow([
-      makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family),
-      numField('Size', layer.font.size, { min: 8, max: 300, unit: 'px', onChange: v => {
-        layer.font.size = v ?? layer.font.size;
-        if (tsMode === 'item' && shrinkRow) { layer.shrink = false; shrinkRow.querySelector('input').checked = false; }
-        up();
-      } }),
-    ]),
-    fieldRow([
-      numField('Line', layer.font.lineHeight, { min: 0.5, max: 4, step: 0.05, title: 'Line spacing', onChange: v => { layer.font.lineHeight = parseFloat((v ?? 1.2).toFixed(2)); up(); } }),
-      numField('Letter', layer.font.letterSpacing, { min: -5, max: 30, step: 0.5, unit: 'px', title: 'Letter spacing', onChange: v => { layer.font.letterSpacing = parseFloat((v ?? 0).toFixed(1)); up(); } }),
-    ]),
-    fieldRow([caseSel, italicTick])));
-  panel.appendChild(section('props', 'Paragraph',
-    fieldRow([makeAlignBtns(layer.align, v => { layer.align = v; up(); })], { cols: 2 }),
-    ...(shrinks ? [shrinkRow, shrunkNote] : []),
-    // How the verse reveals — the theme's, so not in a slide's own editor.
-    ...(tsMode !== 'item' && layer.binding === 'verse' ? revealRows() : [])));
+  // A number fills its box, whatever size is set.
+  if (layer.binding === 'number') {
+    panel.appendChild(section('props', 'Character',
+      fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
+      fieldRow([makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family)])));
+  } else {
+    panel.appendChild(section('props', 'Character',
+      fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
+      fieldRow([
+        makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family),
+        numField('Size', layer.font.size, { min: 8, max: 300, unit: 'px', onChange: v => {
+          layer.font.size = v ?? layer.font.size;
+          if (tsMode === 'item' && shrinkRow) { layer.shrink = false; shrinkRow.querySelector('input').checked = false; }
+          up();
+        } }),
+      ]),
+      fieldRow([
+        numField('Line', layer.font.lineHeight, { min: 0.5, max: 4, step: 0.05, title: 'Line spacing', onChange: v => { layer.font.lineHeight = parseFloat((v ?? 1.2).toFixed(2)); up(); } }),
+        numField('Letter', layer.font.letterSpacing, { min: -5, max: 30, step: 0.5, unit: 'px', title: 'Letter spacing', onChange: v => { layer.font.letterSpacing = parseFloat((v ?? 0).toFixed(1)); up(); } }),
+      ]),
+      fieldRow([caseSel, italicTick])));
+    panel.appendChild(section('props', 'Paragraph',
+      fieldRow([makeAlignBtns(layer.align, v => { layer.align = v; up(); })], { cols: 2 }),
+      ...(shrinks ? [shrinkRow, shrunkNote] : []),
+      // How the verse reveals — the theme's, so not in a slide's own editor.
+      ...(tsMode !== 'item' && layer.binding === 'verse' ? revealRows() : [])));
+  }
 
   // Colour: solid (plain, with the highlight option below) or a gradient —
   // the same points editor a shape/the canvas's Fill uses (gradientStops/

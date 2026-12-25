@@ -1,0 +1,68 @@
+/* Motion for the whole operator window (owner, 23 Dec 2026: "motion in every interaction, super smooth"). Loaded last.
+   Only transform, opacity, clip-path and colour move, so nothing is laid out again; everything ends within 0.3 s, answers at once
+   and can be interrupted. Pressing uses `scale`, not `transform`, so a control that is placed with a transform stays put.
+   The church's screens (display.html) don't load this file. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.65, 0, 0.18, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+/* ── Hover and press: every button, wherever it is drawn. Quick going down, softer coming back. ── */
+html.kairo-app :is(button, [role="button"], .hymn-more, .svc-item, .ts-theme-item, .media-card, .svc-slide) {
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease,
+    transform 220ms var(--ease-out), translate 220ms var(--ease-out), scale 260ms var(--ease-spring);
+}
+html.kairo-app button:active:not(:disabled) { scale: 0.95; transition-duration: 80ms; }
+/* Wide rows and cards move less: the same 5% would be a jump. */
+html.kairo-app :is(.hymn-row, .svc-item, .ts-theme-item, .settings-nav-item, .svc-popover-item, .imp-row, .svp-main, .media-card, .svc-slide):active:not(:has(button:active)) { scale: 0.985; transition-duration: 80ms; }
+html.kairo-app button svg { transition: transform 220ms var(--ease-out), rotate 260ms var(--ease-out), scale 260ms var(--ease-spring); }
+@media (hover: hover) and (pointer: fine) {
+  .top-bar :is(.tb-studio-btn, .tb-room-btn):hover > svg:first-child,
+  html.kairo-app :is(.ls-icon-btn, .svc-card-icon-btn, .modal-close-btn, .ts-icon-btn, .ts-tool-btn, .vd-hbtn, .settings-nav-item, .svc-item-del):hover:not(:disabled) > svg:first-child { scale: 1.14; }
+  .top-bar #settings-btn:hover > svg:first-child { scale: 1; rotate: 60deg; }
+  html.kairo-app :is(.media-card, .svc-slide):hover { translate: 0 -2px; }
+}
+
+/* ── The highlight that slides between tabs (tab_glide.js, which also moves it). ── */
+.glides { position: relative; }
+.glide-pill { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0; background: var(--brand); transform-origin: 0 0; will-change: transform; }
+.glides > :not(.glide-pill) { position: relative; }
+.tb-group.glides .tb-room-btn { position: relative; }
+.tb-group.glides > .tb-studio-btn.active, .tb-group.glides .tb-room-btn.active,
+.toggle-group.glides > .toggle-btn.active, .settings-nav.glides .settings-nav-item.active,
+.ss-tabs.glides > .ss-tab.on { background: transparent; border-color: transparent; box-shadow: none; }
+.toggle-group > .glide-pill { background: var(--selected-solid); }
+.toggle-group.ob-seg > .glide-pill { background: rgba(255, 255, 255, 0.13); }
+.settings-nav > .glide-pill { background: var(--brand-dim); }
+
+/* ── Switches: the knob glides, and stretches a little under the finger. ── */
+html .output-toggle-track { transition: background-color 200ms ease, border-color 200ms ease; }
+html .output-toggle-track::after { transition: transform 260ms var(--ease-spring), background-color 160ms ease, scale 160ms var(--ease-out); }
+.output-toggle:active .output-toggle-track::after { scale: 1.22 1; }
+
+/* ── Menus and pop-ups grow out of what opened them; windows settle in and fade out. ── */
+@keyframes m-pop { from { opacity: 0; transform: translateY(-5px) scale(0.96); } }
+@keyframes m-side { from { opacity: 0; transform: translateX(-6px); } }
+.svc-popover:not(.hidden), .kui-pop, .cs-select-dropdown.open, .tb-room-menu:not([hidden]) { transform-origin: 20px 0; animation: m-pop 190ms var(--ease-out); }
+.kui-pop { transform-origin: calc(100% - 20px) 0; }
+.svc-submenu { animation: m-side 160ms var(--ease-out); }
+.tb-room-btn[aria-expanded="true"] .tb-room-caret { transform: rotate(180deg); }
+@keyframes m-fade { from { opacity: 0; } }
+@keyframes m-window { from { opacity: 0; transform: translateY(12px) scale(0.965); } }
+:is(.modal-overlay, .me-shade, .mw-shade, .rp-back, .svp-editor-back, .vd-sheet-backdrop, .vd-cam-modal) { animation: m-fade 200ms ease-out; }
+.modal .modal-content, .me-box, .mw-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > * { animation: m-window 260ms var(--ease-out); }
+.modal { transition: opacity 130ms ease-out, display 130ms allow-discrete; }
+.modal.hidden { opacity: 0; pointer-events: none; }
+
+/* ── Changing tab: the new page rises into place. ── */
+@keyframes m-page { from { opacity: 0; transform: translateY(8px); } }
+.center-stage > :is(.cs-lookup, .cs-live-queue-main):not(.hidden), .settings-pane.active, #looks-modal:not(.hidden) { animation: m-page 240ms var(--ease-out); }
+
+/* Less motion, when the computer is set to it: colours and fades stay, movement goes. */
+@media (prefers-reduced-motion: reduce) {
+  html.kairo-app :is(button, [role="button"], .svc-item, .ts-theme-item, .media-card, .svc-slide, .hymn-more) { scale: none !important; translate: none !important; }
+  html.kairo-app button > svg { scale: none !important; rotate: none !important; }
+  .svc-popover:not(.hidden), .kui-pop, .cs-select-dropdown.open, .tb-room-menu:not([hidden]), .svc-submenu, .modal .modal-content, .me-box, .mw-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > *,
+  .center-stage > :is(.cs-lookup, .cs-live-queue-main):not(.hidden), .settings-pane.active, #looks-modal:not(.hidden) { animation-name: m-fade; }
+}

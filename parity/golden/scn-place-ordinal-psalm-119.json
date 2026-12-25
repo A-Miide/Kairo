@@ -1,0 +1,31 @@
+{
+ "source": "scn-place-ordinal-psalm-119",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the eleventh verse of the one hundred and nineteenth Psalm",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the eleventh verse of",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the eleventh verse of the one hundred and",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the eleventh verse of the one hundred and nineteenth Psalm",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

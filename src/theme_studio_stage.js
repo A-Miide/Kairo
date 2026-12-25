@@ -23,7 +23,37 @@ function referenceSample(layer) {
   return PREVIEW_REF_SAMPLE.replace(/\(.*\)$/, `(${document.getElementById('translation-select')?.value || 'KJV'})`);
 }
 
+// The words a numbered theme is laid out for here: the slide's own while one is edited, else a sample point.
+function numberedContent() {
+  const slide = tsMode === 'item' && tsItemCtx ? (window.KairoService?.slidesFor?.(tsItemCtx.item) || [])[tsItemCtx.slideIndex] : null;
+  if (tsMode === 'item' && tsItemCtx) return { verse: slide?.text || '', reference: slide?.reference || '', song: tsItemCtx.item.type === 'song' };
+  return { verse: KairoNumbered.SAMPLE, reference: '' };
+}
+
+// The open theme or slide laid out by its number, heading and words, or null for any other theme.
+let tsNumbered = null;
+function numberedStage() {
+  // A box moved on this slide is the slide's own, and stays where it was put (display.html is given the same as its style).
+  const base = tsMode === 'item' && tsItemCtx ? tsItemCtx.baseLook?.layers || [] : [], own = {};
+  for (const l of base) {
+    const now = activeLook.layers.find(x => x.id === l.id);
+    if (now?.pos && l.pos && ['x', 'y', 'w', 'h'].some(k => now.pos[k] !== l.pos[k])) own[l.id] = { pos: now.pos };
+  }
+  return KairoNumbered.prepare(activeLook, numberedContent(), own);
+}
+// Where a slide's words or heading are really shown, which a drag starts from: with no number they take its room.
+function tsDrawnBox(layer) {
+  const shown = tsMode === 'item' && tsNumbered?.from.get(layer);
+  return (shown && shown[0]?.region) || {};
+}
+// The part of the slide's text a layer shows, for typing into it on the canvas: null where it isn't typed (a Bible verse's).
+function tsPartTyped(layer) {
+  if (tsMode !== 'item' || !tsItemCtx || tsItemCtx.item.type === 'scripture' || !KairoNumbered.used(activeLook)) return null;
+  return { verse: 'words', number: 'number', heading: 'heading' }[layer.binding] || null;
+}
+
 function layerTextContent(layer) {
+  if (layer.shownText !== undefined) return layer.shownText;
   // Item mode edits a REAL slide's layout — the canvas has to show that
   // slide's actual text, not Theme Studio's generic sample, or positioning/
   // auto-fit decisions made here wouldn't match what's really being edited.
@@ -34,9 +64,7 @@ function layerTextContent(layer) {
       if (layer.binding === 'verse') return s.text || '(empty slide)';
       if (layer.binding === 'reference') return s.reference || '';
       if (layer.binding === 'timer') return s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE;
-      if (layer.binding === 'timer-h') return '00';
-      if (layer.binding === 'timer-m') return '12';
-      if (layer.binding === 'timer-s') return '34';
+      if (/^timer-[hms]$/.test(layer.binding || '')) return timerPartText(layer.binding, s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE, activeLook?.layers);
       if (layer.binding === 'verse_translated') {
         return TS_TRANSLATE_SAMPLES[tsItemCtx.item.translateTo] || '[No translation language set for this item]';
       }
@@ -169,8 +197,8 @@ function tsMarkOverflowRows() {
   const bad = new Set();
   for (const layer of activeLook.layers || []) {
     // A layer marked decor (a ghost word, a quote mark) is cropped on purpose, so it never warns.
-    // (A rotated layer, like the big ghost countdown, is a design choice that runs past its box on purpose.)
-    if (layer.type !== 'text' || layer.visible === false || layer.decor || layer.rotation) continue;
+    // Nor a slide's number, which is sized to its box by its ink. (A rotated layer, like the big ghost countdown, is a design choice that runs past its box on purpose.)
+    if (layer.type !== 'text' || layer.visible === false || layer.decor || layer.binding === 'number' || layer.rotation) continue;
     const el = stage.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
     if (el && el.clientWidth && tsWithoutHandles(el, () => el.scrollWidth > el.clientWidth * 1.08 + 2 || el.scrollHeight > el.clientHeight * 1.08 + 2)) bad.add(layer.id);
   }
@@ -188,6 +216,40 @@ function tsMarkOverflowRows() {
   });
 }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => tsMarkOverflowRows()).catch(kairoLogFailure('ts-overflow-marks-failed'));
+// Video zone (Director mode screen themes): a window for the live picture.
+// Here it is a striped placeholder you can move and resize like any box.
+function tsPaintZone(stage, layer, made, pxScale) {
+  const p = layer.pos || { x: 0, y: 0, w: TS_DESIGN_W, h: TS_DESIGN_H };
+  const div = document.createElement('div');
+  div.className = 'ts-videozone' + (layer.type !== 'videozone' ? ' is-content' : '');
+  div.style.cssText = `
+    position:absolute;
+    left:${(p.x / TS_DESIGN_W * 100)}%;
+    top:${(p.y / TS_DESIGN_H * 100)}%;
+    width:${(p.w / TS_DESIGN_W * 100)}%;
+    height:${(p.h / TS_DESIGN_H * 100)}%;
+    border-radius:${((layer.radius || 0) * pxScale).toFixed(1)}px;
+    ${(() => { const v = n => (n * pxScale).toFixed(1) + 'px'; const sh = []; if (layer.frameWidth > 0) sh.push(`0 0 0 ${v(layer.frameWidth)} ${layer.frameColor || '#ffffff'}`); if (layer.shadow > 0) sh.push(`0 ${v(layer.shadow * 0.3)} ${v(layer.shadow)} rgba(0,0,0,${(layer.shadowOpacity ?? 60) / 100})`); return sh.length ? `box-shadow:${sh.join(',')};` : ''; })()}
+    ${layer.type !== 'videozone' && layer.cardOpacity > 0 ? `background:${hexOpacity(layer.cardColor || '#000000', layer.cardOpacity)};` : ''}
+  `;
+  div.textContent = ZONE_INFO[layer.type].canvas;
+  stage.appendChild(div);
+  tsDecorateLayerEl(div, made, true);
+}
+// A numbered theme's number that is a drawing.
+function tsPaintDrawn(stage, layer, made, pxScale) {
+  const p = layer.pos, div = document.createElement('div'), art = layer.draw(Math.min(1, pxScale * (window.devicePixelRatio || 1)));
+  // The drawing is as big as the slide; its handles are on the layer's own box.
+  div.style.cssText = `position:absolute;left:${made.pos.x / TS_DESIGN_W * 100}%;top:${made.pos.y / TS_DESIGN_H * 100}%;width:${made.pos.w / TS_DESIGN_W * 100}%;height:${made.pos.h / TS_DESIGN_H * 100}%;opacity:${(layer.opacity ?? 100) / 100};` +
+    // Its digits while they are typed.
+    `display:flex;align-items:center;justify-content:center;font:${made.font.weight} ${(made.pos.h * 0.5 * pxScale).toFixed(1)}px/1 ${textFontFamilyCss(made.font)};color:${made.color};`;
+  art.style.cssText = `position:absolute;pointer-events:none;left:${(p.x - made.pos.x) / made.pos.w * 100}%;top:${(p.y - made.pos.y) / made.pos.h * 100}%;width:${p.w / made.pos.w * 100}%;height:${p.h / made.pos.h * 100}%;`;
+  div.appendChild(art);
+  stage.appendChild(div);
+  tsDecorateLayerEl(div, made, true);
+  if (tsPartTyped(made)) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, made));
+}
+
 function renderStage() {
   const stage = document.getElementById('looks-preview-stage');
   if (!stage || !activeLook) return;
@@ -213,7 +275,8 @@ function renderStage() {
   const playing = tsPlayBuilds;
   tsPlayBuilds = false;
 
-  const paintLayer = (layer) => {
+  // `made`: the theme's own layer, which a click selects; `layer`: as this slide shows it (the same, but in a numbered theme).
+  const paintLayer = (layer, made = layer) => {
     if (!layer.visible) return;
 
     // An element imported from ProPresenter: drawn exactly by pp_render.js,
@@ -225,7 +288,7 @@ function renderStage() {
       hit.style.cssText = `position:absolute;left:${p.x / TS_DESIGN_W * 100}%;top:${p.y / TS_DESIGN_H * 100}%;width:${p.w / TS_DESIGN_W * 100}%;height:${p.h / TS_DESIGN_H * 100}%;` +
         (layer.rotation ? `transform:rotate(${layer.rotation}deg);` : '');
       stage.appendChild(hit);
-      tsDecorateLayerEl(hit, layer, true);
+      tsDecorateLayerEl(hit, made, true);
       return;
     }
 
@@ -236,7 +299,7 @@ function renderStage() {
 
       if (layer.fill === 'none') {
         // The canvas paints nothing (its colour is the Background shape), but stays the surface a click selects.
-        if (!layer.pos) { stage.appendChild(div); tsDecorateLayerEl(div, layer, false); }
+        if (!layer.pos) { stage.appendChild(div); tsDecorateLayerEl(div, made, false); }
         return;
       }
       if (layer.fill === 'transparent') {
@@ -244,7 +307,7 @@ function renderStage() {
         // Nothing to paint, but it's still the canvas's own surface: a click
         // selects the background and a drag across it draws a selection box,
         // the same as on a filled canvas.
-        if (!layer.pos) { stage.appendChild(div); tsDecorateLayerEl(div, layer, false); }
+        if (!layer.pos) { stage.appendChild(div); tsDecorateLayerEl(div, made, false); }
         return;
       }
       if (layer.fill === 'solid') {
@@ -305,10 +368,11 @@ function renderStage() {
       // only diff text layers, the real reason this was item-mode-only
       // before: dragging something that couldn't be saved would just look
       // like it worked and silently revert).
-      tsDecorateLayerEl(div, layer, !!layer.pos);
+      tsDecorateLayerEl(div, made, !!layer.pos);
       return;
     }
 
+    if (layer.draw) { tsPaintDrawn(stage, layer, made, pxScale); return; }
     if (layer.type === 'image') {
       const p = layer.pos || { x: 0, y: 0, w: TS_DESIGN_W, h: TS_DESIGN_H };
       const fit = layer.fit === 'fill' ? 'fill' : (layer.fit || 'contain');
@@ -350,11 +414,11 @@ function renderStage() {
       if (video) video.play().catch(() => {});   // a still frame in the editor is enough
       // Same as the background branch above — full drag/resize in item
       // mode too, now that it actually persists.
-      tsDecorateLayerEl(div, layer, true);
+      tsDecorateLayerEl(div, made, true);
       // A QR code opens the dialog that made it, the way text opens for editing (timed by hand,
       // like text's: see tsHandleLayerDblClick).
-      if (layer.qr) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, layer, () => openQrDialog(layer)));
-      else if (!layer.locked) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, layer, () => tsCrop.open(layer)));
+      if (layer.qr) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, made, () => openQrDialog(made)));
+      else if (!layer.locked) div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, made, () => tsCrop.open(made)));
       return;
     }
 
@@ -393,31 +457,11 @@ function renderStage() {
       // theme layer, same as any image/background, and those used to have
       // no drag wiring at all in item mode because there was nowhere for
       // the change to persist to (see writeItemSlideStyleFromSynthetic).
-      tsDecorateLayerEl(div, layer, true);
+      tsDecorateLayerEl(div, made, true);
       return;
     }
 
-    // Video zone (Director mode screen themes): a window for the live picture.
-    // Here it is a striped placeholder you can move and resize like any box.
-    if (isZoneType(layer.type)) {
-      const p = layer.pos || { x: 0, y: 0, w: TS_DESIGN_W, h: TS_DESIGN_H };
-      const div = document.createElement('div');
-      div.className = 'ts-videozone' + (layer.type !== 'videozone' ? ' is-content' : '');
-      div.style.cssText = `
-        position:absolute;
-        left:${(p.x / TS_DESIGN_W * 100)}%;
-        top:${(p.y / TS_DESIGN_H * 100)}%;
-        width:${(p.w / TS_DESIGN_W * 100)}%;
-        height:${(p.h / TS_DESIGN_H * 100)}%;
-        border-radius:${((layer.radius || 0) * pxScale).toFixed(1)}px;
-        ${(() => { const v = n => (n * pxScale).toFixed(1) + 'px'; const sh = []; if (layer.frameWidth > 0) sh.push(`0 0 0 ${v(layer.frameWidth)} ${layer.frameColor || '#ffffff'}`); if (layer.shadow > 0) sh.push(`0 ${v(layer.shadow * 0.3)} ${v(layer.shadow)} rgba(0,0,0,${(layer.shadowOpacity ?? 60) / 100})`); return sh.length ? `box-shadow:${sh.join(',')};` : ''; })()}
-        ${layer.type !== 'videozone' && layer.cardOpacity > 0 ? `background:${hexOpacity(layer.cardColor || '#000000', layer.cardOpacity)};` : ''}
-      `;
-      div.textContent = ZONE_INFO[layer.type].canvas;
-      stage.appendChild(div);
-      tsDecorateLayerEl(div, layer, true);
-      return;
-    }
+    if (isZoneType(layer.type)) { tsPaintZone(stage, layer, made, pxScale); return; }
 
     // Motion graphic (motion_graphics.js) — animated here too, and a timer
     // kind loops a sample countdown ('demo'), so its motion can be judged
@@ -443,7 +487,7 @@ function renderStage() {
         div.appendChild(window.KairoMotion.build(layer.graphic, { mode: busy ? 'still' : 'demo', box: { w: p.w, h: p.h }, delay }));
       }
       stage.appendChild(div);
-      tsDecorateLayerEl(div, layer, true);
+      tsDecorateLayerEl(div, made, true);
       return;
     }
 
@@ -460,7 +504,7 @@ function renderStage() {
         ${colorCss}
         font-family: ${textFontFamilyCss(layer.font)};
         font-size: ${(layer.font.size * pxScale).toFixed(1)}px;
-        font-weight: ${layer.font.weight};
+        font-weight: ${layer.font.weight}; font-variant-numeric: ${evenDigits(layer.font)};
         font-style: ${layer.font.italic ? 'italic' : 'normal'};
         line-height: ${layer.font.lineHeight};
         letter-spacing: ${(layer.font.letterSpacing * pxScale).toFixed(2)}px;
@@ -590,7 +634,7 @@ function renderStage() {
       // it widened the box to the whole screen for good.)
       if (layer.pos && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
         const stageRectNow = stage.getBoundingClientRect();
-        if (stageRectNow.width > 0) {
+        if (stageRectNow.width > 40) {   // squeezed to nothing by a narrow window, every word is too wide
           // Capped at the canvas's own width — growing wasn't meant to be
           // unbounded, just enough to stop a normal size bump from quietly
           // drifting past its box. An absurd font size (some hundreds of
@@ -626,7 +670,7 @@ function renderStage() {
         }
       }
 
-      tsDecorateLayerEl(div, layer, true);
+      tsDecorateLayerEl(div, made, true);
 
       // Double-click to type directly into the shape on the canvas —
       // matches every other design tool
@@ -638,8 +682,8 @@ function renderStage() {
       // commitSlideText), not a live scripture auto-detection with nothing
       // of the operator's own to edit. reference/timer/timer-h/m/s stay
       // computed-only either way.
-      const editableInPlace = layer.binding === 'custom'
-        || (layer.binding === 'verse' && tsMode === 'item' && tsItemCtx);
+      const editableInPlace = made.binding === 'custom'
+        || (made.binding === 'verse' && tsMode === 'item' && tsItemCtx) || !!tsPartTyped(made);
       if (editableInPlace) {
         // A SEPARATE mousedown listener, timed by hand (tsHandleLayerDblClick)
         // rather than a 'click'-based double-click helper — this element is
@@ -655,7 +699,7 @@ function renderStage() {
         // later, which destroyed the just-focused editable field before a
         // single keystroke could land (the "looks like it's calling a
         // transition" flash).
-        div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, layer));
+        div.addEventListener('mousedown', (e) => tsHandleLayerDblClick(e, div, made));
       }
 
       // Load font
@@ -665,18 +709,22 @@ function renderStage() {
   // Idle motion runs here too, so it can be judged while editing; build-ins
   // only when Play asked for them.
   const unit = ((stage.clientHeight || TS_DESIGN_H * pxScale) / 100).toFixed(2) + 'px';
+  const numbered = numberedStage();
+  tsNumbered = numbered;
+  if (numbered && !KairoNumbered.ready(activeLook)) KairoNumbered.whenReady(activeLook).then(() => { if (!tsDrag && !tsActiveEdit) renderPreview(); });
   activeLook.layers.forEach(layer => {
     const before = stage.childNodes.length;
-    paintLayer(layer);
+    if (numbered) (numbered.from.get(layer) || []).forEach(l => paintLayer(l.binding === 'verse' ? { ...l, shownText: numbered.verse } : l, layer));
+    else paintLayer(layer);
     for (let i = before; i < stage.childNodes.length; i++) applyBlendMode(stage.childNodes[i], layer);
     if (!window.KairoMotion) return;
     for (let i = before; i < stage.childNodes.length; i++) window.KairoMotion.animateLayer(stage.childNodes[i], layer, { builds: playing, unit });
   });
 
-  // Auto-fit the verse in the preview so long verses (e.g. Esther 8:9) shrink to
-  // fit — mirrors the live renderer's fitVerse() so the preview never lies about
-  // how a long verse will actually lay out on the output.
+  // Auto-fit the verse in the preview so long verses (e.g. Esther 8:9) shrink to fit, as the live
+  // renderer's fitVerse() does: the preview never lies about how a long verse lays out on the output.
   fitPreviewVerse(stage, layout);
+  checkOverspill();
 
   // Alignment guides — only while actively dragging/resizing, so the operator
   // can see exactly what a snap locked onto (a breakpoint or another layer's
@@ -826,7 +874,7 @@ function fitPreviewVerse(stage, layout) {
   const el = stage.querySelector('[data-binding="verse"]');
   if (!el) return;
   const drawn = (activeLook?.layers || []).find(l => l.id === el.dataset.layerId);
-  if (drawn?.shrink === false) { tsShowShrunkSize(); return; }
+  if (drawn?.shrink === false || tsNumbered) { tsShowShrunkSize(); return; }
   const stageH = stage.clientHeight || 0;
   if (stageH < 20) return;   // not laid out yet — skip
   const FRAC = {

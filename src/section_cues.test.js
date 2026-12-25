@@ -122,3 +122,43 @@ test('a section of one slide, and slides of uneven length', () => {
   assert.equal(target('', slides, labels, 0).index, 1);
   assert.equal(target('Outro', slides, labels, 2).index, 4);
 });
+
+// A track app's MIDI cue (`exact`): service_follower.js onSectionCall and midi.rs BAND.
+const exact = (call, labels, live, per = 1) => target(call, deck(labels.map((_, i) => i), per), labels, live, { exact: true });
+
+test('a MIDI cue reads labels however they were typed', () => {
+  assert.equal(exact('Chorus', ['Verse 1', 'CHORUS'], 0).index, 1);
+  assert.equal(exact('Chorus', ['Verse 1', 'Chorus 2'], 0).index, 1);
+  assert.equal(exact('Chorus', ['Verse 1', 'Refrain'], 0).index, 1);
+  assert.equal(exact('Pre-Chorus', ['Verse 1', 'pre chorus'], 0).index, 1);
+  assert.equal(exact('Verse 2', ['VERSE 1', 'Verse Two:'], 0).index, 1);
+  assert.equal(exact('Ending', ['Chorus', 'Outro'], 0).index, 1);
+});
+
+test('a repeated section: the next one after where the song is, else the first', () => {
+  const song = ['Verse 1', 'Chorus', 'Verse 2', 'Chorus 2', 'Bridge'];
+  assert.equal(exact('Chorus', song, -1).index, 1);
+  assert.equal(exact('Chorus', song, 1).index, 3);
+  assert.equal(exact('Chorus', song, 4).index, 1);
+  assert.equal(exact('Verse 1', song, 4).index, 0);
+});
+
+test('a MIDI cue for a section the song does not have goes nowhere', () => {
+  const song = ['Verse 1', 'Chorus', 'Verse 2'];
+  assert.deepEqual(exact('Bridge', song, 0), { why: 'no Bridge' });
+  assert.deepEqual(exact('Verse 3', song, 0), { why: 'no Verse 3' });
+  assert.deepEqual(exact('Pre-Chorus', song, 0), { why: 'no Pre-Chorus' });
+  // A spoken call keeps its old leniency.
+  assert.equal(target('Verse 3', deck([0, 1, 2], 1), song, 0).index, 2);
+});
+
+test('verses with no numbers are counted in the order they first play', () => {
+  // Blocks: a verse, a chorus, a second verse; played verse, chorus, verse 2, chorus, verse.
+  const slides = deck([0, 1, 2, 1, 0], 2);
+  const labels = ['Verse', 'Chorus', 'Verse'];
+  const at = (call, live = -1) => target(call, slides, labels, live, { exact: true });
+  assert.equal(at('Verse 1').index, 0);
+  assert.equal(at('Verse 2').index, 4);
+  assert.equal(at('Verse 1', 4).index, 8);
+  assert.deepEqual(at('Verse 3'), { why: 'no Verse 3' });
+});

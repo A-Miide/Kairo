@@ -2948,5 +2948,49 @@
    "addedBy": "draft, reviewed 26 Nov 2026 (sheet read through); owner to spot-check"
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Genesis",
+   "chapter": 2,
+   "verse": 16,
+   "startMs": 1056000,
+   "words": "every tree of the garden you may freely eat"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 2,
+   "verse": 16,
+   "startMs": 1140000,
+   "words": "Every tree of the garden you may freely eat"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 3,
+   "verse": 2,
+   "startMs": 1356000,
+   "words": "From the fruit of the trees of the garden we may eat"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 3,
+   "verse": 3,
+   "startMs": 1362000,
+   "words": "You shall not eat it or touch it"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 3,
+   "verse": 4,
+   "startMs": 1374000,
+   "words": "you surely will not die"
+  },
+  {
+   "book": "Romans",
+   "chapter": 13,
+   "verse": 7,
+   "startMs": 2640000,
+   "words": "give honor to whom honor is due"
+  }
+ ]
 }

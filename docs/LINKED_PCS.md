@@ -28,6 +28,9 @@ Code: `src-tauri/crates/kairo-server/src/link/`. UI: `src/link.js` (Settings, Li
 | Order of service | wired (segments) |
 | Lights | wired (scenes) |
 | Setlists | wired (playlists; the director reloads the page to see them) |
+| Moods | wired (the saved mood list, settings `clipGrid`; the page takes a change up at once) |
+
+**Moods** travel as the mood window keeps them: name, theme, lights look, sound, colours, and what each screen and canvas does. A copy never puts anything up and never touches a screen's setup: a mood that names screens a PC doesn't have is kept, and those lines do nothing there. Which mood each part uses travels with the order of service. Media files, themes and MIDI cues don't travel, so a mood that uses one the other PC lacks can't play it there. The mood that is up on the director can't be changed from a worker. A PC that has never saved its mood list sends none.
 
 Each item id must match `[A-Za-z0-9._-]{1,64}`. Content is at most 200 KB.
 
@@ -65,7 +68,7 @@ A segment is **reached** when it has started (status live) or passed (done). Nob
 
 ## Live status (read-only)
 
-Once a second the director sends workers a snapshot (segment, screen, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it.
+Once a second the director sends workers a snapshot (segment, screen and its words, message, lights) if that worker's status switch is on. Workers store it and show it. They never apply it. On the main screen it takes the place of the worker's own order of service card (`service_strip.js`), whose buttons a worker can't use: the part, what is up, and whether the link is up (or why not: paused, or the clocks differ). Switching it off or pausing takes the last picture down.
 
 ## Protocol
 
@@ -82,7 +85,7 @@ One central guard (`guard.rs`) wraps the whole link router:
 1. Private addresses only (RFC 1918, link-local, loopback, IPv6 unique-local and link-local, IPv4-mapped).
 2. A PC that is not a director answers 404.
 3. Only `/link/pair/start` and `/link/pair/finish` are unsigned.
-4. Everything else needs `x-kairo-peer`, `x-kairo-ts` (within 5 min), `x-kairo-nonce` and `x-kairo-sig` = HMAC-SHA256(secret, "kairo-link-v1\nMETHOD\nPATH\nts\nnonce"). Constant-time compare. Nonces are cached for 10 min. Every refusal gives the same "Not allowed."
+4. Everything else needs `x-kairo-peer`, `x-kairo-ts` (within 5 min), `x-kairo-nonce` and `x-kairo-sig` = HMAC-SHA256(secret, "kairo-link-v1\nMETHOD\nPATH\nts\nnonce"). Constant-time compare. Nonces are cached for 10 min. Every refusal gives the same "Not allowed.", with one exception: a PC that signed with the right secret but whose clock is more than 5 min off is told so (`x-kairo-why: clock`), and both PCs show it.
 5. After the guard, `admit(role, type)` decides which message types each side accepts.
 
 The main server stays on 127.0.0.1. Only the link listener is on the network.
@@ -184,6 +187,7 @@ Giving Lights to a PC is one step. No switch is turned on for it; it follows fro
 | It comes back | Old cues aren't played. The director shows what is up there now. |
 | It comes back with nothing up (Kairo restarted) | The look, brightness and colours the room had are put back. |
 | The director drops | The lights PC carries on by hand. |
+| The director's address changed | The lights PC looks for it on the network and tries every address it gives, then keeps the one that worked. |
 
 Take over while the other PC is still on but unreachable: both may send until the link is back, when the lights PC stops by itself. Switch its sending off if the lights flicker.
 

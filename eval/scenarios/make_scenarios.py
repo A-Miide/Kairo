@@ -422,6 +422,39 @@ S["call-go-to-verse-after-reading"] = [
     ("go to verse seventeen", [("citation", "John 3:17")]),
 ]
 
+# ── Called by where a verse stands, by steps, or by going back (owner, 22 Dec 2026) ───────
+ROM = ("let us open to Romans chapter eight verse one", [("citation", "Romans 8:1")])
+ROM_READ = ("there is therefore now no condemnation to them which are in Christ Jesus", [])
+JOHN = ("John chapter three verse sixteen", [("citation", "John 3:16")])
+JOHN_READ = ("for God so loved the world, that he gave his only begotten Son", [])
+MIDDLE = ("and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of every one of us in this room today", [])
+S["place-last-verse-of"] = [("let us read the last verse of Matthew chapter twenty eight", [("citation", "Matthew 28:20")])]
+S["place-last-verse-of-that-chapter"] = [ROM, ROM_READ, ("now go to the last verse of that chapter", [("citation", "Romans 8:39")])]
+S["place-last-chapter-of"] = [("turn to the last chapter of Revelation verse twenty", [("citation", "Revelation 22:20")])]
+S["place-second-to-last"] = [("the second to last verse of Jude", [("citation", "Jude 1:24")])]
+S["place-first-three-verses"] = [("the first three verses of Genesis chapter one", [("citation", "Genesis 1:1-3")])]
+S["place-ordinal-psalm-119"] = [("the eleventh verse of the one hundred and nineteenth Psalm", [("citation", "Psalms 119:11")])]
+S["place-ordinal-psalm-23"] = [("the fourth verse of the twenty third Psalm", [("citation", "Psalms 23:4")])]
+S["step-down-two"] = [ROM, ROM_READ, ("skip down two verses", [("citation", "Romans 8:3")])]
+S["back-to-book"] = [JOHN, JOHN_READ, MIDDLE, ROM, ROM_READ, ("let us go back to John", [("citation", "John 3:16")])]
+S["back-to-first-scripture"] = [JOHN, JOHN_READ, MIDDLE, ROM, ROM_READ, ("go back to our first scripture", [("citation", "John 3:16")])]
+S["back-to-our-text"] = [JOHN, JOHN_READ, MIDDLE, ROM, ROM_READ, ("now back to our text", [("citation", "John 3:16")])]
+S["not-reading"] = [JOHN, JOHN_READ, ("I am not reading Romans five eight today", [])]
+S["not-this-but-that"] = [("I'm not going to Romans five eight, I'm going to Romans six four", [("citation", "Romans 6:4")])]
+S["have-you-not-read"] = [("have you not read Matthew chapter nineteen verse four", [("citation", "Matthew 19:4")])]
+# …and the same words as talk: nothing goes up.
+S["talk-place-words"] = [
+    JOHN, JOHN_READ,
+    ("my brother was in the last chapter of his life when he gave his heart to God", []),
+    ("the first three verses we read already tell you everything you need to know", []),
+    ("the last two verses we just read are about love", []),
+    ("I went back to John and told him what the doctor said", []),
+    ("we are going back to Mark, he was the one who drove the bus", []),
+    ("we all go back to our old ways after the text message comes", []),
+    ("he had to skip two meals and go back two years to find it", []),
+    ("the choir sang the second to last song", []),
+]
+
 def answer(kind, ref, at):
     book, cv = ref.rsplit(" ", 1)
     c, v = cv.split(":")

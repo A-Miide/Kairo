@@ -14,7 +14,8 @@ use super::evidence::{explained_better_by, meaningful_words, stem_lite};
 use super::scoring::{SAME_BOOK_WINDOW_MS, STREAM_IDF_FULL_CONFIDENCE, VERBATIM_CERTAIN_IDF};
 use super::twins::TwinOutcome;
 use super::types::{Evidence, Hold, Method, Target};
-use crate::lexical::{fingerprint, read_share, said_to_the_listener, topic_library, verbatim, verbatim_in_order, Confidence, RecentCitation, Tier, VerbatimHit};
+use crate::lexical::text::norm;
+use crate::lexical::{fingerprint, read_share, said_to_the_listener, topic_library, verbatim, verbatim_in_order, Confidence, RecentCitation, StreamMatcher, Tier, VerbatimHit};
 use crate::reference::book_mentions;
 
 /// A verse's words matched in its order, weighing this much, are a strong match: sent when no other
@@ -131,8 +132,16 @@ impl StreamHit {
     }
 }
 
+/// A word of the live text the follower has heard, and how the follower stood just before it.
+pub(crate) struct FedWord {
+    word: String,
+    before: StreamMatcher,
+}
+
 #[derive(Default)]
 pub(crate) struct PathState {
+    /// The live text's words the follower has heard, oldest first.
+    pub(crate) fed: Vec<FedWord>,
     /// Verses the stream anchored on lately, for siblings and rivals.
     anchors: HashMap<VerseId, (StreamHit, u64)>,
     crosscheck_rejected: HashMap<VerseId, u64>,
@@ -293,7 +302,10 @@ impl Engine {
         // (Psalm 149:4 found again while 149:6 was read, live 2026-10-26).
         let certain = |h: &VerbatimHit| h.score >= VERBATIM_AUTOSEND_MIN || h.matched_idf.is_some_and(|m| m >= VERBATIM_CERTAIN_IDF);
         let (results, found_in) = {
-            let behind = |v: VerseId| self.behind_up(v);
+            // Nor the verse up once none of the newest words are its own: still in the window, it was found first and kept
+            // the next verse waiting (Mark 6:13 3 s, 21 Dec 2026).
+            let left = self.screen.up_verse().filter(|u| rescan && !self.shares_words_with(*u, latest));
+            let behind = |v: VerseId| self.behind_up(v) || left == Some(v);
             self.verbatim_batch(&texts, VERBATIM_MIN_WORDS, |v| rescan && behind(v))
         };
         // Nothing certain word for word, and the words have settled: what the search box would find, the
@@ -430,25 +442,30 @@ impl Engine {
         }
     }
 
-    /// Feeds only the words not yet fed; the offline engine's newest interim
-    /// word may still be growing.
+    /// Feeds the words not yet fed. Where the engine has since corrected a word it guessed, the
+    /// follower goes back to just before it and hears the corrected wording: "that the works of the
+    /// world" became "…of God might be displayed", and counting words alone left the follower with
+    /// the first guess (22 Dec 2026). So the newest word, which may still be growing ("bel…"), is fed
+    /// too: waiting for the next one cost every quote up to half a second (24 Dec 2026).
     pub(crate) fn stream_new_words(&mut self, text: &str, is_final: bool, continues_live: bool, now: u64) {
-        let mut words: Vec<&str> = text.split_whitespace().collect();
-        if !is_final && self.cfg.offline {
-            words.pop();
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let same = |fed: &FedWord, said: &str| norm(&fed.word) == norm(said);
+        let agreed = self.paths.fed.iter().zip(&words).take_while(|(fed, said)| same(fed, said)).count();
+        // A shorter guess takes nothing back from the follower; only a different word does. A sentence that ended without its last
+        // guessed word does too: "…arm of the Lord revealed", ended at "Lord", hears "revealed" again as the next one's first
+        // word (Isaiah 53:1, church PC, 22 Nov 2026).
+        let ended_short = is_final && !continues_live && words.len() < self.paths.fed.len();
+        if agreed < self.paths.fed.len().min(words.len()) || ended_short {
+            self.stream = self.paths.fed.swap_remove(agreed).before;
+            self.paths.fed.truncate(agreed);
         }
-        let fresh: Vec<String> = words.get(self.t.stream_watermark.min(words.len())..).unwrap_or(&[]).iter().map(|w| w.to_string()).collect();
-        self.t.stream_watermark = if !is_final {
-            // A shorter guess takes nothing back from the follower: counting down would feed it the
-            // same words again when the guess grows.
-            self.t.stream_watermark.max(words.len())
-        } else if continues_live {
-            self.t.stream_watermark.saturating_sub(words.len())
-        } else {
-            0
-        };
+        let fresh: Vec<String> = words.get(self.paths.fed.len()..).unwrap_or(&[]).iter().map(|w| w.to_string()).collect();
         if !fresh.is_empty() {
             self.process_stream(&fresh, now);
+        }
+        if is_final {
+            let settled = if continues_live { words.len().min(self.paths.fed.len()) } else { self.paths.fed.len() };
+            self.paths.fed.drain(..settled);
         }
     }
 
@@ -456,6 +473,7 @@ impl Engine {
         let mut confirmed: Vec<StreamHit> = Vec::new();
         let mut anchors: Vec<StreamHit> = Vec::new();
         for w in words {
+            self.paths.fed.push(FedWord { word: w.clone(), before: self.stream.clone() });
             let tick = self.stream.push(&self.k.lexicon, w, now);
             for a in tick.anchors {
                 let hit = StreamHit { verse: a.verse, confirmed: false, matched: ANCHOR_DEPTH, matched_idf: 0.0, via_backward: false, backward_gap: 0, weighty: 0, peak_idf: 0.0, distinct_peak_idf: 0.0, df: a.df, idf: a.idf, similarity: anchor_similarity(a.df) };
@@ -710,6 +728,11 @@ impl Engine {
             }
         }
         out
+    }
+
+    /// `v` just called by its number: "he says in verse six that whoever sows sparingly" (Furtick).
+    pub(crate) fn number_said(&self, v: VerseId, now: u64) -> bool {
+        self.verse_numbers_said(now).contains(&self.r(v).verse)
     }
 
     /// One of the two verses before `v` was just read word for word: "Again a message came to me

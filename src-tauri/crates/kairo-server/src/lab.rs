@@ -1,7 +1,8 @@
 //! Kairo Lab: a build for trying speech models side by side, never released. It exists only when `KAIRO_LAB_MODELS` names a
 //! folder; every folder inside that holds a sherpa-onnx streaming model (its `tokens.txt`) or, on Apple Silicon, a Core ML
-//! Nemotron 3.5 bundle (`encoder.mlmodelc` and language prompts in `metadata.json`, run by the Core ML engine) is offered in Settings → Audio, with
-//! the normal engines ("nemotron", and "whisper" where Whisper is on). The choice is kept in the settings file as
+//! Nemotron 3.5 bundle (`encoder.mlmodelc` and language prompts in `metadata.json`) or Parakeet Ultra (`JointDecisionv3.mlmodelc`),
+//! both run by the Core ML engine, is offered in Settings → Audio, with
+//! the normal engine ("nemotron"). The choice is kept in the settings file as
 //! `labSpeechModel` and used by the next Start (offline.rs).
 
 use crate::Shared;
@@ -20,19 +21,6 @@ pub fn is_lab() -> bool {
         || std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains("Kairo Lab.app/"))
 }
 
-/// Whisper is the model chosen in Lab (`labSpeechModel` "whisper"): read at launch (`load`) and on every choice.
-static WHISPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn whisper_chosen() -> bool {
-    is_lab() && WHISPER.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-/// Reads the Lab choice before anything is prepared at launch.
-pub async fn load(app: &Shared) {
-    let whisper = is_lab() && app.settings.str("labSpeechModel").await.as_deref() == Some("whisper");
-    WHISPER.store(whisper, std::sync::atomic::Ordering::SeqCst);
-}
-
 /// The folder of test models, when this is a Lab build: `KAIRO_LAB_MODELS`, else "kairo-lab-models" in Application Support.
 fn dir() -> Option<PathBuf> {
     if !is_lab() {
@@ -49,7 +37,7 @@ fn folders() -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().join("tokens.txt").is_file() || qwen3(&e.path()) || (crate::offline::coreml() && coreml(&e.path())))
+        .filter(|e| e.path().join("tokens.txt").is_file() || qwen3(&e.path()) || own_engine(&e.path()).is_some() || (crate::offline::coreml() && coreml(&e.path())))
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     out.sort();
@@ -59,7 +47,20 @@ fn folders() -> Vec<String> {
 /// A folder holds a Core ML Nemotron 3.5 bundle (FluidAudio's layout: one folder per chunk size; its metadata lists the
 /// language prompts, which the English model's doesn't).
 pub fn coreml(model: &std::path::Path) -> bool {
-    model.join("encoder.mlmodelc").is_dir() && std::fs::read_to_string(model.join("metadata.json")).is_ok_and(|m| m.contains("\"prompt_dictionary\""))
+    (model.join("encoder.mlmodelc").is_dir() && std::fs::read_to_string(model.join("metadata.json")).is_ok_and(|m| m.contains("\"prompt_dictionary\"")))
+        || ultra(model)
+}
+
+/// A folder holds Parakeet Ultra as Core ML (FluidInference/parakeet-ultra-coreml), heard a sentence at a time by the Core ML
+/// engine (coreml-speech ultra.swift).
+pub fn ultra(model: &std::path::Path) -> bool {
+    model.join("JointDecisionv3.mlmodelc").is_dir() && model.join("Encoder.mlmodelc").is_dir()
+}
+
+/// A folder brings its own engine program (`engine`, speaking the speech helpers' protocol, as scripts/lab/ultra_speech.py
+/// does for Parakeet Ultra): Kairo starts it with the folder and the service's language.
+pub fn own_engine(model: &std::path::Path) -> Option<PathBuf> {
+    Some(model.join("engine")).filter(|e| e.is_file())
 }
 
 /// A folder holds Qwen3-ASR as sherpa-onnx exports it (an offline model, run in short pieces by lab_qwen3.rs).
@@ -71,6 +72,15 @@ pub fn qwen3(model: &std::path::Path) -> bool {
 fn label(name: &str) -> String {
     if dir().is_some_and(|d| qwen3(&d.join(name))) {
         return "Qwen3-ASR 0.6B (ONNX, speech and songs)".into();
+    }
+    if let Some(label) = dir().and_then(|d| std::fs::read_to_string(d.join(name).join("label.txt")).ok()) {
+        return label.trim().to_string();
+    }
+    if dir().is_some_and(|d| crate::lab_ultra::is_ultra(&d.join(name))) {
+        return "Parakeet Ultra (ONNX, CPU)".into();
+    }
+    if dir().is_some_and(|d| ultra(&d.join(name))) {
+        return "Parakeet Ultra (Core ML, Neural Engine)".into();
     }
     let Some(d) = dir().map(|d| d.join(name)).filter(|d| coreml(d)) else { return name.to_string() };
     let meta: Value = std::fs::read(d.join("metadata.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -84,17 +94,15 @@ pub fn multilingual(model: &std::path::Path) -> bool {
     std::fs::read_to_string(model.join("tokens.txt")).is_ok_and(|t| t.contains("<en-US>"))
 }
 
-/// What the next Start listens with, in a Lab build: "nemotron", "whisper", or a test model's folder.
+/// What the next Start listens with, in a Lab build: "nemotron" or a test model's folder.
 pub enum Choice {
     Nemotron,
-    Whisper,
     Model(PathBuf, String),
 }
 
 pub async fn choice(app: &Shared) -> Option<Choice> {
     let d = dir()?;
     match app.settings.str("labSpeechModel").await.as_deref() {
-        Some("whisper") => Some(Choice::Whisper),
         Some("nemotron") | None | Some("") => Some(Choice::Nemotron),
         Some(name) if folders().iter().any(|f| f == name) => Some(Choice::Model(d.join(name), name.to_string())),
         Some(_) => Some(Choice::Nemotron),
@@ -106,9 +114,6 @@ async fn models(State(app): State<Shared>) -> Json<Value> {
         return Json(json!({ "enabled": false }));
     }
     let mut list = vec![json!({ "id": "nemotron", "label": "Nemotron (as released)" })];
-    if crate::offline::whisper_kind_here().is_some() {
-        list.push(json!({ "id": "whisper", "label": "Whisper turbo" }));
-    }
     list.extend(folders().into_iter().map(|f| json!({ "id": f, "label": label(&f) })));
     let chosen = app.settings.str("labSpeechModel").await.unwrap_or_else(|| "nemotron".into());
     Json(json!({ "enabled": true, "models": list, "chosen": chosen }))
@@ -116,28 +121,20 @@ async fn models(State(app): State<Shared>) -> Json<Value> {
 
 async fn choose(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
     let id = b["id"].as_str().unwrap_or("nemotron").to_string();
-    let known = id == "nemotron" || id == "whisper" || folders().contains(&id);
+    let known = id == "nemotron" || folders().contains(&id);
     if dir().is_none() || !known {
         return Json(json!({ "ok": false }));
     }
     let mut m = serde_json::Map::new();
     m.insert("labSpeechModel".into(), json!(id));
     app.settings.merge(m).await;
-    WHISPER.store(id == "whisper", std::sync::atomic::Ordering::SeqCst);
-    // Whisper is prepared only once chosen: the next Start uses it when it is ready, Nemotron until then.
-    if id == "whisper" {
-        let wdir = crate::offline::whisper_dir(&app);
-        if crate::offline::whisper_present(&wdir) {
-            crate::offline::prepare_whisper_in_background(&app, &wdir);
-        }
-    }
     // Chosen while listening offline: the engine is swapped now, the input left open (it feeds whichever engine is running).
     let mut listening = app.listening.lock().await;
-    let swapped = if let Some(crate::Listening::Offline(s)) = listening.take() {
+    let swapped = if let Some(s) = listening.take() {
         s.stop().await;
         match crate::offline::start(app.clone()).await {
             Ok(session) => {
-                *listening = Some(crate::Listening::Offline(session));
+                *listening = Some(session);
                 true
             }
             Err(e) => {

@@ -18,19 +18,10 @@ test('a shared setting has one home: a Settings page and a field that exists on 
 });
 
 test('the line shown elsewhere names the setting and its value', () => {
-  assert.strictEqual(L.homeLine('engine', 'Offline'), 'Engine: Offline');
+  assert.strictEqual(L.homeLine('speechModel', 'English only'), 'Speech model: English only');
   assert.strictEqual(L.homeLine('bibleVersion', ' KJV '), 'Bible version: KJV');
-  assert.strictEqual(L.homeLine('engine', ''), 'Engine');
+  assert.strictEqual(L.homeLine('speechModel', ''), 'Speech model');
   assert.strictEqual(L.homeLine('nothing', 'x'), '');
-});
-
-test('both spellings of the offline engine are one engine', () => {
-  assert.strictEqual(L.engineName('browser'), 'Offline');
-  assert.strictEqual(L.engineName('offline'), 'Offline');
-  assert.strictEqual(L.engineName('deepgram'), 'Deepgram');
-  assert.strictEqual(L.engineName(undefined), 'Deepgram');
-  assert.ok(L.sameEngine('browser', 'offline'));
-  assert.ok(!L.sameEngine('browser', 'deepgram'));
 });
 
 test('a save says Saved briefly, a failure says so and stays longer, and neither holds a value', () => {

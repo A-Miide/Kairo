@@ -194,7 +194,8 @@ function offerThemeUpdate(anchor) {
 
 rememberSavedThemes(); // the themes as loaded, before any edit this session
 
-function saveLooks() {
+// `heldId`: a theme changed from outside Theme Studio (helper_edit.js) while it is on a screen, held back the same way.
+function saveLooks(heldId = null) {
   looks.forEach(splitCanvasFill);
   keepDeckThemeVersions();
   refreshThemeUsage();
@@ -213,8 +214,9 @@ function saveLooks() {
   }
   // Keep every live output in step with the edit (by design: an output showing this theme follows it) - except a theme
   // being edited in Theme Studio while it is on a screen: that waits for Save. Screens draws again if open.
-  if (themeHeldBack()) {
-    const id = activeLook.id;
+  const held = heldId || (themeHeldBack() ? activeLook.id : null);
+  if (held) {
+    const id = held;
     window.KairoLiveEdit.edited(`theme:${id}`, true, () => { pushThemeToScreens(); resendLiveTheme(id); });
     return;
   }
@@ -350,7 +352,7 @@ function buildGroupHeader(groupId, groupName, groupLooks) {
     const del = document.createElement('button');
     del.className = 'ts-theme-del';
     del.title = 'Delete this whole theme (all its slides)';
-    del.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    del.innerHTML = window.KairoUI.icon('trash', 11);
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       deleteThemeGroup(groupId, groupName, groupLooks);

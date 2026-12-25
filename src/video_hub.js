@@ -50,7 +50,7 @@
     for (const l of entry.leases) {
       if (l.sent === entry.stream || PROFILES[l.profile].rank > PROFILES[entry.profile].rank) continue;
       l.sent = entry.stream;
-      try { l.onStream(entry.stream); } catch {}
+      try { l.onStream(entry.stream); } catch (e) { kairoLogFailure('video-hub-stream')(e); }
     }
   }
 
@@ -85,7 +85,7 @@
       const failed = [...entry.leases];
       entries.delete(id);
       stop(entry.stream);
-      for (const l of failed) { try { l.onError(err); } catch {} }
+      for (const l of failed) { try { l.onError(err); } catch (e) { kairoLogFailure('video-hub-error')(e); } }
     } finally {
       entry.busy = false;
     }

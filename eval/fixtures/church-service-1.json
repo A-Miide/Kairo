@@ -7081,5 +7081,35 @@
    "verse": 15
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Deuteronomy",
+   "chapter": 28,
+   "verse": 1,
+   "startMs": 1248000,
+   "words": "Deuteronomy chapter 28 from verse 1 to 12"
+  },
+  {
+   "book": "1 Kings",
+   "chapter": 8,
+   "verse": 24,
+   "startMs": 1937999,
+   "words": "in verse 24 it said who had kept with thy servant David"
+  },
+  {
+   "book": "Acts",
+   "chapter": 10,
+   "verse": 34,
+   "startMs": 3180000,
+   "words": "God who is no respecter of persons in every nation"
+  },
+  {
+   "book": "Psalms",
+   "chapter": 23,
+   "verse": 6,
+   "startMs": 3840000,
+   "words": "goodness and mercy shall follow us all the days of our lives"
+  }
+ ]
 }

@@ -60,8 +60,19 @@
     return idx.find(i => i > after) ?? idx[0];
   }
 
+  // Verses with the same number are the same words; other verses are not. With `exact` (a track
+  // app's cue) a verse the song doesn't have is nothing: the numbered one, or, when no verse is
+  // numbered, the nth verse block in the order they first play (`blocks` says which block each
+  // label is).
+  function verseAt(n, found, keys, blocks) {
+    if (found.some(i => keys[i].n != null)) return found.filter(i => keys[i].n === n);
+    const block = (i) => (blocks ? blocks[i] : i);
+    const nth = [...new Set(found.map(block))][n - 1];
+    return found.filter(i => block(i) === nth);
+  }
+
   // The index in `labels` (play order) of the section a call means, or -1.
-  function sectionFor(call, labels, after = -1) {
+  function sectionFor(call, labels, after = -1, { exact = false, blocks = null } = {}) {
     const want = key(call);
     if (!want.base) return -1;
     const keys = (labels || []).map(key);
@@ -69,6 +80,10 @@
     for (const base of [want.base, ...(ALTERNATIVES[want.base] || [])]) {
       const all = indexes(base);
       if (!all.length) continue;
+      if (exact && base === 'verse' && want.n != null) {
+        const verses = verseAt(want.n, all, keys, blocks);
+        return verses.length ? pick(verses, after) : -1;
+      }
       // The number asked for if there is one; any number of that name if not.
       const numbered = want.n == null ? [] : all.filter(i => keys[i].n === want.n);
       return pick(numbered.length ? numbered : all, after);
@@ -90,7 +105,7 @@
 
   // Where to go for a call: { index, section } (index is the section's first slide), or { why }.
   // An empty call is the section after the one on screen (the first if none is).
-  function target(call, slides, labels, live) {
+  function target(call, slides, labels, live, { exact = false } = {}) {
     const said = call == null ? '' : String(call).trim();
     const sections = sectionsOf(slides);
     const labelOf = (sec) => (labels && labels[sec.blockIndex]) || '';
@@ -100,7 +115,7 @@
       if (next >= sections.length) return { why: 'no next section' };
       return { index: sections[next].first, section: labelOf(sections[next]) || 'Next section' };
     }
-    const at = sectionFor(said, sections.map(labelOf), cur);
+    const at = sectionFor(said, sections.map(labelOf), cur, { exact, blocks: sections.map(sec => sec.blockIndex) });
     if (at < 0) return { why: `no ${said}` };
     return { index: sections[at].first, section: labelOf(sections[at]) || said };
   }

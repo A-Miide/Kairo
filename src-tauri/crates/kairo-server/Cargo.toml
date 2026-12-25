@@ -9,6 +9,7 @@ kairo-bible = { path = "../kairo-bible" }
 kairo-detect = { path = "../kairo-detect" }
 kairo-semantic = { path = "../kairo-semantic" }
 kairo-lighting = { path = "../kairo-lighting" }
+kairo-video-control = { path = "../kairo-video-control" }
 ort = "=2.0.0-rc.13"
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 serde.workspace = true
@@ -31,7 +32,7 @@ ring = "0.17"
 memmap2 = "0.9"
 flate2 = "1.1.10"
 # EasyWorship 6/7 song libraries and schedules are SQLite (easyworship.rs); SQLite is built in.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 regex = "1.13.1"
 sherpa-onnx = "=2.0.1"
 cpal = "0.15"
@@ -44,12 +45,14 @@ qrcode = { version = "0.14", default-features = false }
 # PCs on the same network are found with mDNS (_kairo._tcp).
 spake2 = "0.4"
 mdns-sd = "0.11"
+# This computer's own addresses, for looking for a switcher and cameras on its networks (video_control.rs).
+if-addrs = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_System_Threading"] }
+windows-sys = { version = "0.60", features = ["Win32_System_Power", "Win32_System_Threading"] }
 # The sound input opened raw, without Windows' own processing (wasapi_raw.rs). The version cpal uses.
 windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Foundation", "Win32_Devices_Properties", "Win32_Media_KernelStreaming", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Media_Multimedia", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Dxgi", "Win32_System_SystemInformation"] }
 

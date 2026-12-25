@@ -9,7 +9,7 @@
   'use strict';
   const S = () => window.KairoSermonSlides;
   const { el } = window.KairoUI;
-  const TAG = { title: 'Title', story: 'Introduction', section: 'Section', closing: 'Closing', note: 'Note', line: 'Line' };
+  const TAG = { title: 'Title', story: 'Text', section: 'Section', closing: 'Closing', note: 'Note', line: 'Line' };
 
   // The panel is drawn anew after every change, and the "This slide" section above the contents list
   // comes and goes with the slide selected: the list jumped under the pointer at every tick (owner,
@@ -114,7 +114,7 @@
         }
         restyleEdited = restyleAnswers.get(item);
       }
-      item.blocks = api.regenerate(item, { restyleEdited });
+      keepingSlideDesigns(item, () => { item.blocks = api.regenerate(item, { restyleEdited }); });
       const at = keepPart ? item.blocks.findIndex(b => b.gen?.part === keepPart) : -1;
       onChange(at >= 0 ? at : Math.min(ctx.slideIndex, item.blocks.length - 1));
     };
@@ -182,7 +182,8 @@
     for (const base of api.partsOf(deck.outline)) {
       // As the operator labelled it, with the points counted again.
       const p = deck.kinds && deck.kinds[base.id] ? { ...base, kind: deck.kinds[base.id] } : base;
-      if (p.kind === 'point') p.n = ++pointNo;
+      const named = !!p.part && !(deck.kinds && deck.kinds[base.id]);   // "Introduction", "Conclusion": not counted
+      if (p.kind === 'point' && !named) p.n = ++pointNo;
       const li = el('li', 'ssp-part' + (include.has(p.id) ? '' : ' is-off') + (block?.gen?.part === p.id ? ' is-current' : ''));
       li.dataset.part = p.id;
       const box = el('input');
@@ -191,7 +192,7 @@
       box.id = `ssp-part-${p.id}`;
       const lab = el('label');
       lab.htmlFor = box.id;
-      const tag = p.kind === 'point' ? `Point ${p.n}` : p.kind === 'verse' ? (api.normaliseRef(p.refs[0]) || p.refs[0] || 'Verse') : TAG[p.kind] || p.kind;
+      const tag = p.kind === 'point' ? (named ? p.part : `Point ${p.n}`) : p.kind === 'verse' ? (api.normaliseRef(p.refs[0]) || p.refs[0] || 'Verse') : (p.kind === 'story' && p.part) || TAG[p.kind] || p.kind;
       lab.append(el('span', 'ssp-part-tag', tag), el('span', 'ssp-part-text', p.text));
       box.addEventListener('change', () => {
         touched = p.id;

@@ -25,8 +25,12 @@ answers as the JavaScript one.
 
 - Every final heard is scored against the pack with the same matcher as the library.
 - While the singing check is on, a match is offered in Possible Matches (a globe card, one button: Add to library and
-  playlist). With the check off (it comes on late) only a very strong match is offered: eight different lines and a score of 2.
-  A pack of thousands of songs also finds look-alikes in preaching, which is why.
+  playlist). With the check off (it comes on late) only a very strong match is offered: eight different lines and a score of 2, because a pack of thousands of songs also finds look-alikes in preaching.
+  A pack song matched on fewer than four lines must also have been among the suggestions in the last 20 seconds
+  (`AGREED_MS`): on the 7 Nov recording that took offers outside songs from 45 to 13 on Ultra and 13 to 10 on Nemotron, and
+  wrong ones during songs from 27 to 11 and 22 to 14, for one right offer fewer on each (it stays in the suggestions).
+- The one song the page shows comes from the suggestions below (`src/song_choice.js`). `scripts/eval/song_answers.js` lists what it
+  would have shown for a recording.
 - Songs the church already holds (library or playlist) are not offered from the pack; the library's own path offers them.
 
 ### Likely songs, from about three sung words
@@ -49,6 +53,8 @@ Measured on 35 sung songs (a 23-song church service and 12 online videos, 17 Dec
 - With the pack in use since 30 Nov (75,994 songs): 19 of 23 and 9 of 12, the same medians.
 - Looking through the pack takes about 13 ms for each stretch of speech, sermon or song (110 ms before, the same results), and about
   23 ms while singing, with the suggestions. Peak memory for a whole service went from 379 to 320 MB, with the suggestions.
+- `worship-pack-2` (71,269 songs, 25 Dec 2026): the engine takes 453 MB with it and 294 MB with the 9,685 songs of 4.9.2, measured on
+  an 8 GB M1 after start, English only, no speech model. A typed search takes about 0.1 s.
 - Scoring by how many of the last words a song holds, in any order, was far worse: 13 to 19 of 23, at 34 s and later.
 
 ## Refreshing it
@@ -70,6 +76,9 @@ songs whose lyrics read as worship (several worship words in English, Spanish, P
 Swahili, Zulu, Xhosa, Sotho or Twi).
 
 - An artist line is `Name` or `Name|es` (es, pt, fr, yo for the words to search with).
+- `Name|af|all` keeps every song credited to that artist, whatever its words: afro-gospel songs often say few worship words
+  (`artists-afrogospel.txt`). Such an artist is also searched by each of their albums, since a search returns 20 songs at most.
+  Only for artists who sing nothing else.
 - **Hymns** are collected by title (`--titles`), as many artists record them. Each listed hymn becomes one song, under the
   listed title: of the recordings found, the words most artists agree on. `Title = Other title` is the same hymn under another
   name, and `Title ~ words from the hymn` keeps only recordings holding those words, for a title other songs share. Older hymn
@@ -79,7 +88,30 @@ Swahili, Zulu, Xhosa, Sotho or Twi).
 - Medleys and whole services are left out. The Hallelujah Challenge is left out altogether, one song or many, by its name in
   the title or artist (and, when collecting and in the online lookup, the album).
 
-The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-1` release (its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-2` with the workflow pointing at it.
+### Fixing a built pack (21 Dec 2026)
+
+`fix-pack.js <in.pack> <out.pack> <remove.json> [fuller.json]` changes a pack without rebuilding it. The 21 Dec audit (lists in
+`kairo-train/worship-2026-12-21/`, outside the repo) removed about 1,230 songs that are not gospel: artists judged by hand
+with their albums. Most were name collisions (an R&B "Chris Brown"), musicals and rap. It also pointed 1,521 songs, 113 of them
+hymns, at a fuller upload of the same song: the one kept had been a chorus or a short live take, so Add fetched part of the
+words. Matching is unchanged, and the song test set scores exactly as before.
+
+### Adding songs to a built pack (24 Dec 2026)
+
+```bash
+python3 <repo>/scripts/worship-pack/collect.py <repo>/scripts/worship-pack/artists-afrogospel.txt afro.jsonl
+PACK_OUT=afro.pack node <repo>/scripts/worship-pack/build-pack.js afro.jsonl
+node <repo>/scripts/worship-pack/add-pack.js worship-songs.pack afro.pack bigger.pack
+```
+
+`add-pack.js` merges two built packs, so the first one's lyrics aren't needed. A song already there (its id, or its title with
+most of the same words) isn't added twice. Read the artists before merging: a search for "Sound of Salem" also finds rock bands,
+so keep only songs credited to the artists listed.
+
+The matcher compares songs on half of their grams, chosen by the gram itself, so a larger list doesn't change what is found of the songs
+already in it: 303 songs added on 25 Dec 2026 gave the same answers on all 35 test songs.
+
+The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-2` release (71,269 songs, 75 MB, 25 Dec 2026; its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-3` with the workflow pointing at it and `BUNDLED_PACK_VERSION` (`kairo-server/src/detect.rs`) raised to match.
 A copy kept for comparison belongs outside `src/` and the repo: only `src/worship-songs.pack` is ignored by git.
 
 ## Measured (28 Nov 2026)
@@ -118,3 +150,36 @@ These used 300 to 400 passages and earlier, smaller packs, so compare the table 
 - The song lists are stored as differences in variable-length bytes (pack format 2): 3,211 songs are 3.2 MB, 1.0 KB per song (2.7 KB before), so 50,000 songs would be about 50 MB, less as a compressed download. The commonest grams dropped (`maxDfFrac`) shrank the file little and lost recall.
 - Look-alikes in preaching grow with the pack: on 2,500 songs, 36 moments in 31,444 sermon lines at four lines and a score of
   1.2, from songs with long, speech-like lyrics. Re-measure at each size.
+
+## Who is never suggested
+
+`kairo-detect/data/not_worship_artists.txt` lists artists whose songs are never suggested, whatever the words say: their songs are
+left out when the pack is read. A song found online must be in the pack, or have an artist the pack holds three songs of, or match
+one of its songs by title and artist (`Pack::holds`). A title alone is not enough: "Arise" by a pop group once came up that way.
+
+## Typed searches
+
+`Pack::search` answers the Songs tab's search box: a title, any part of one, or one with the artist or some of its words typed beside
+it (`by_title`), a whole line, a phrase inside a line or running into the next
+(`holds_phrase`: 78% of its letter-runs, or 58% when nothing holds that much, for a misspelt word), or words from here and there when they
+single out a few songs. Marks on letters don't matter. Songs that match equally come best known first. The server gives the page
+20 songs; it shows 8 and the rest on request.
+
+LRCLIB is asked as well, by title and artist only, as it can't be searched by lyrics: one search once typing stops, and the words
+of a song only when it is pointed at or added (`src/song_lookup.js`). It refuses quick requests, so a refusal is waited out, and
+words fetched once are kept on the computer.
+
+Measure with `tests/pack_search_check.rs` (`KAIRO_PACK`, `KAIRO_CASES`). 92 well-known songs, each typed eight ways (24 Dec 2026):
+
+| Typed | 9,685 songs, 6 listed | 70,966 songs, 6 listed | 70,966 songs, 20 listed |
+| --- | --- | --- | --- |
+| a whole line | 22 | 90 | 91 |
+| the first line | 23 | 91 | 91 |
+| four words in a row | 18 | 73 | 83 |
+| three words in a row | 14 | 44 | 59 |
+| words from the middle of a line | 19 | 77 | 86 |
+| across two lines | 23 | 74 | 80 |
+| a line with a word misspelt | 23 | 88 | 91 |
+| a line with a word wrong | 20 | 76 | 87 |
+
+What is still missed is mostly a phrase dozens of songs have.

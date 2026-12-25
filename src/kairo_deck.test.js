@@ -63,3 +63,8 @@ test('a file that is not a Kairo deck, or is from a newer Kairo, is refused with
   assert.throws(() => D.unpack(JSON.stringify({ kairoDeck: true, formatVersion: 99, item: { type: 'slides', blocks: [] } })), /newer Kairo/);
   assert.throws(() => D.unpack(JSON.stringify({ kairoDeck: true, formatVersion: 1, item: { type: 'other' } })), /no slides/);
 });
+
+test('a scripture or a picture, which have no slides of their own, opens again', () => {
+  for (const it of [{ type: 'scripture', title: 'John 3', ref: 'John 3:16' }, { type: 'image', title: 'Flyer', src: '' }]) assert.equal(D.unpack(D.pack(it, {}, new Date())).item.type, it.type);
+  assert.throws(() => D.unpack(D.pack({ type: 'slides', title: 'x' }, {}, new Date())));
+});

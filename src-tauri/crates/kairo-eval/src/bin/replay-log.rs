@@ -123,6 +123,7 @@ fn config(c: &Value, k: &Knowledge) -> Config {
         learned: Arc::new(Learned::new(book_words, ids("familiar"), ids("takenDown"))),
         hidden_offers: c["hiddenOffers"].as_array().map(|a| a.iter().filter_map(|m| Method::ALL.into_iter().find(|x| Some(x.wire()) == m.as_str())).collect()).unwrap_or_default(),
         audit_off: audit_off(),
+        ..Config::default()
     }
 }
 

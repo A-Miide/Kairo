@@ -40,11 +40,26 @@ pub(crate) fn advertise(app: &Shared, port: u16) {
     }
 }
 
-/// The address a PC advertised, if it gave a private one.
-pub(crate) fn pick_addr(addrs: impl IntoIterator<Item = IpAddr>, port: u16) -> Option<String> {
+/// The private addresses a PC advertised. It may give several (cable, Wi-Fi, a virtual network), and only
+/// trying them says which one is reachable from here.
+pub(crate) fn private_addrs(addrs: impl IntoIterator<Item = IpAddr>, port: u16) -> Vec<String> {
     let mut v: Vec<IpAddr> = addrs.into_iter().filter(|a| a.is_ipv4() && super::guard::is_private(*a)).collect();
     v.sort();
-    v.first().map(|ip| format!("{ip}:{port}"))
+    v.iter().map(|ip| format!("{ip}:{port}")).collect()
+}
+
+/// Where to try the director `id`: the address that worked last, then those it advertises now (its address changes
+/// when the router gives it another).
+pub(crate) fn addresses(link: &Link, id: &str, last: Option<String>) -> Vec<String> {
+    let mut v: Vec<String> = last.into_iter().collect();
+    if let Some(f) = lock(&link.inner.found).get(id) {
+        for a in &f.addrs {
+            if !v.contains(a) {
+                v.push(a.clone());
+            }
+        }
+    }
+    v
 }
 
 /// Starts looking for directors (once; it keeps listening).
@@ -69,8 +84,9 @@ pub(crate) fn browse(app: &Shared) {
                 ServiceEvent::ServiceResolved(info) => {
                     let Some(id) = info.get_property_val_str("id").map(str::to_string).filter(|i| *i != me) else { continue };
                     let name = super::store::clean_name(info.get_property_val_str("name").unwrap_or("Kairo PC"));
-                    let Some(addr) = pick_addr(info.get_addresses().iter().copied(), info.get_port()) else { continue };
-                    lock(&link.inner.found).insert(id.clone(), Found { full: info.get_fullname().to_string(), id, name, addr, seen: Instant::now() });
+                    let addrs = private_addrs(info.get_addresses().iter().copied(), info.get_port());
+                    let Some(addr) = addrs.first().cloned() else { continue };
+                    lock(&link.inner.found).insert(id.clone(), Found { full: info.get_fullname().to_string(), id, name, addr, addrs, seen: Instant::now() });
                 }
                 ServiceEvent::ServiceRemoved(_, full) => lock(&link.inner.found).retain(|_, f| f.full != full),
                 _ => {}
@@ -95,8 +111,8 @@ mod tests {
     #[test]
     fn only_private_ipv4_addresses_are_taken_from_an_advertisement() {
         let a = |s: &str| s.parse::<IpAddr>().unwrap();
-        assert_eq!(pick_addr([a("8.8.8.8"), a("192.168.1.20"), a("fe80::1")], 7788).as_deref(), Some("192.168.1.20:7788"));
-        assert_eq!(pick_addr([a("8.8.8.8"), a("1.1.1.1")], 7788), None);
-        assert_eq!(pick_addr([a("10.0.0.9"), a("192.168.1.2")], 1).as_deref(), Some("10.0.0.9:1"));
+        assert_eq!(private_addrs([a("8.8.8.8"), a("192.168.1.20"), a("fe80::1")], 7788), ["192.168.1.20:7788"]);
+        assert!(private_addrs([a("8.8.8.8"), a("1.1.1.1")], 7788).is_empty());
+        assert_eq!(private_addrs([a("192.168.1.2"), a("10.0.0.9")], 1), ["10.0.0.9:1", "192.168.1.2:1"]);
     }
 }

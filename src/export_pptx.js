@@ -168,6 +168,7 @@
       }
 
       if (layer.type === 'image') {
+        if (layer.draw) { items.push({ kind: 'image', ...(layer.pos || fullBox), src: layer.draw(1).toDataURL('image/png'), fit: 'fill', opacity: layer.opacity != null ? layer.opacity : 100 }); continue; }
         if (!layer.src) continue;
         if (mode && mode !== 'Normal') { note('Texture layers that blend (such as grain)'); continue; }
         if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(layer.src)) { note('Video backgrounds'); continue; }

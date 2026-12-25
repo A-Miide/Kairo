@@ -25,10 +25,15 @@ const ALIASES: &[(&str, &[&str])] = &[
     ("NASB", &["new american standard bible", "new american standard version", "new american standard", "nasb"]),
     ("NKJV", &["new king james version", "new king james bible", "new king james", "nkjv"]),
     ("MSG", &["message bible", "message translation", "message version", "msg"]),
+    ("AMP", &["amplified bible", "amplified version", "amplified translation", "the amplified"]),
+    ("TPT", &["passion translation", "passion bible", "passion version", "tpt"]),
+    ("CSB", &["christian standard bible", "csb"]),
+    ("GNT", &["good news bible", "good news translation", "good news version", "gnt"]),
+    ("TLB", &["living bible", "tlb"]),
 ];
 
 /// Recognised in speech but without a Bible file in the app.
-const UNBUNDLED: &[&str] = &["NLT", "NIV", "ESV", "NASB", "MSG", "NKJV"];
+const UNBUNDLED: &[&str] = &["NLT", "NIV", "ESV", "NASB", "MSG", "NKJV", "AMP", "TPT", "CSB", "GNT", "TLB"];
 
 fn code_of(alias: &str) -> Option<&'static str> {
     let a = alias.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -37,7 +42,8 @@ fn code_of(alias: &str) -> Option<&'static str> {
 
 /// Letters said or written one by one ("N I V", "N.I.V.", "e-s-v") become the code.
 static SPELLED: LazyLock<Vec<(String, Regex)>> = LazyLock::new(|| {
-    let mut codes: Vec<&str> = ALIASES.iter().map(|(c, _)| *c).collect();
+    // Not AMP: "the guitar amp" is a word.
+    let mut codes: Vec<&str> = ALIASES.iter().map(|(c, _)| *c).filter(|c| *c != "AMP").collect();
     codes.sort_by_key(|c| std::cmp::Reverse(c.len()));
     codes
         .into_iter()
@@ -150,6 +156,8 @@ mod tests {
         assert_eq!(cmd("John 3:16 in the NIV please"), Some("NIV"));
         assert_eq!(cmd("Go from verse twenty one, give me the NLT"), Some("NLT"));
         assert_eq!(cmd("give me the New Living Translation"), Some("NLT"));
+        assert_eq!(cmd("can we have that in the Amplified version"), Some("AMP"));
+        assert_eq!(cmd("put it in the Passion Translation"), Some("TPT"));
     }
 
     #[test]
@@ -168,5 +176,7 @@ mod tests {
         assert_eq!(cmd("Psalm 23 in the King James says the Lord is my shepherd"), None);
         assert_eq!(cmd("I preached it seven times, the message is the same"), None);
         assert_eq!(cmd("he will give me the message tonight"), None);
+        assert_eq!(cmd("can we have the guitar amp a bit louder"), None);
+        assert_eq!(cmd("we are a living Bible to the people around us"), None);
     }
 }

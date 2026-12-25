@@ -41,6 +41,7 @@ pub fn router() -> Router<Shared> {
         .route("/api/range/jump-to", post(range_jump))
         .route("/api/capability", get(capability_get))
         .route("/api/detect/songs", post(songs_set))
+        .route("/api/detect/planned-songs", post(planned_songs_set))
         .route("/api/detect/slides", post(slides_set))
         .route("/api/follow/deck", post(deck_set))
         .route("/api/follow/deck/at", post(deck_at))
@@ -135,41 +136,29 @@ async fn state_reports(State(app): State<Shared>) -> Json<Value> {
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
-/// The Deepgram key is shown only by its first characters.
-fn redacted(key: &str) -> String {
-    let k = key.trim();
-    if k.is_empty() { String::new() } else { format!("{}…", k.chars().take(8).collect::<String>()) }
-}
-
 async fn get_settings(State(app): State<Shared>) -> Json<Value> {
     let mut s = app.settings.snapshot().await;
-    let key = s.get("deepgramApiKey").and_then(Value::as_str).unwrap_or("").to_string();
-    s.insert("deepgramApiKey".into(), json!(redacted(&key)));
+    // The OBS password never goes back to the page: only whether one is saved.
+    let obs_saved = s.get("obsPassword").and_then(Value::as_str).is_some_and(|p| !p.is_empty());
+    s.insert("obsPassword".into(), json!(""));
+    s.insert("obsPasswordSaved".into(), json!(obs_saved));
     s.insert("appVersion".into(), json!(env!("CARGO_PKG_VERSION")));
     Json(Value::Object(s))
 }
 
-async fn post_settings(State(app): State<Shared>, Json(body): Json<Map<String, Value>>) -> Response {
+async fn post_settings(State(app): State<Shared>, Json(mut body): Json<Map<String, Value>>) -> Response {
+    // Checked and saved by its own route (routes_video_control.rs).
+    body.remove(crate::video_control::SETTING);
     // The operator choosing a translation ends a spoken one: nothing to put back later.
     if body.contains_key("translation") {
-        crate::spoken::clear();
+        crate::spoken::clear(passage_up(&app, u64::MAX));
+        body.insert(crate::settings::CHURCH_TRANSLATION.into(), json!(""));
     }
-    let mut incoming = body.clone();
-    let current_key = app.settings.str("deepgramApiKey").await.unwrap_or_default();
-    // The redacted key coming back unchanged isn't a new key.
-    if let Some(k) = incoming.get("deepgramApiKey").and_then(Value::as_str) {
-        let trimmed = k.trim().to_string();
-        if (!current_key.is_empty() && k == redacted(&current_key)) || trimmed.is_empty() {
-            incoming.remove("deepgramApiKey");
-        } else {
-            incoming.insert("deepgramApiKey".into(), json!(trimmed));
-        }
-    }
-    let animation_changed = incoming.contains_key("outputAnimation") || incoming.contains_key("outputAnimationSpeed");
+    let animation_changed = body.contains_key("outputAnimation") || body.contains_key("outputAnimationSpeed");
     let obs_changed = ["obsEnabled", "obsUrl", "obsPassword"].iter().any(|k| body.contains_key(*k));
     let wording_changed = body.contains_key("sttLanguage") || body.contains_key("translation");
     let language_changed = body.contains_key("sttLanguage");
-    let (s, save_error) = app.settings.merge(incoming).await;
+    let (s, save_error) = app.settings.merge(body).await;
     app.refresh_presentation().await;
     // Detection matches the Bible of the language spoken, and the church's own Bible in English (service_bible.rs).
     if wording_changed {
@@ -216,7 +205,6 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
         return Json(json!({ "error": "Already listening" }));
     }
     crate::offline::begin_start();
-    let engine = body["engine"].as_str().unwrap_or("deepgram").to_lowercase();
     let spoken = app.settings.str("sttLanguage").await.unwrap_or_else(|| "en-US".into());
     if let Some((bible, _)) = app.ready() {
         let bible = bible.clone();
@@ -227,23 +215,14 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
     crate::interpretation::with(|i| i.reset(&spoken));
     crate::music::reset();
     // Which recogniser this run used, so two runs of the same audio can be told apart in the log.
-    let offline = engine == "offline" || engine == "browser";
     crate::routes::write_debug_global("server:listening", json!({
-        "engine": if !offline { "deepgram" } else if crate::offline::coreml() { "coreml" } else { "onnx" },
+        "engine": if crate::offline::coreml() { "coreml" } else { "onnx" },
         "language": spoken,
     }));
-    let started = if offline {
-        crate::offline::start(app.clone()).await.map(crate::Listening::Offline)
-    } else {
-        if let Some((_, d)) = app.ready() {
-            d.configure(|c| c.offline = false);
-        }
-        crate::deepgram::start(app.clone()).await.map(crate::Listening::Deepgram)
-    };
-    match started {
+    match crate::offline::start(app.clone()).await {
         Ok(session) => {
             *listening = Some(session);
-            *crate::util::lock(&app.keep_awake) = Some(crate::KeepAwake::hold());
+            *crate::util::lock(&app.keep_awake) = Some(crate::awake::KeepAwake::hold());
             // The page asked for the input to be captured here (native_audio.rs): open it. If it
             // can't be, the answer says so and the page captures it itself, as before.
             let mut native = Value::Null;
@@ -255,9 +234,7 @@ async fn start_listening(State(app): State<Shared>, Json(body): Json<Value>) -> 
                 end_session(&app, &mut listening).await;
                 return Json(json!({ "cancelled": true }));
             }
-            let mut out = if engine == "offline" || engine == "browser" { json!({ "ok": true, "engine": "offline" }) } else { json!({ "ok": true }) };
-            out["native"] = native;
-            Json(out)
+            Json(json!({ "ok": true, "native": native }))
         }
         Err(e) => {
             if e["cancelled"] == true {
@@ -335,18 +312,14 @@ async fn audio_inputs() -> Json<Value> {
 }
 
 /// Stops the capture and the listening session, and lets the screen keep sleeping again.
-async fn end_session(app: &Shared, listening: &mut Option<crate::Listening>) {
+async fn end_session(app: &Shared, listening: &mut Option<crate::offline::Session>) {
     let capture = crate::util::lock(&app.capture).take();
     if let Some(c) = capture {
         let _ = tokio::task::spawn_blocking(move || c.stop()).await;
     }
-    match listening.take() {
-        Some(crate::Listening::Deepgram(s)) => s.stop().await,
-        Some(crate::Listening::Offline(s)) => {
-            s.stop().await;
-            crate::offline::stopped(app).await;
-        }
-        None => {}
+    if let Some(s) = listening.take() {
+        s.stop().await;
+        crate::offline::stopped(app).await;
     }
     crate::util::lock(&app.keep_awake).take();
 }
@@ -406,7 +379,7 @@ async fn lookup(State(app): State<Shared>, Json(body): Json<Value>) -> Response 
 /// POST /api/slides/scripture {texts: [..]} → {refs: [[{book, chapter, verse,
 /// verseEnd, raw}], ..]}: the scripture references written on each slide of a
 /// deck ("– Eph. 2:6-8", "Matt. 21:23-27/ Mak. 11:28-33"), for the slide
-/// follower (src/slide_follow.js) to line up with what is read and detected.
+/// follower and its verse buttons to line up with what is read and detected.
 async fn slides_scripture(State(app): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
     static WRITTEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?:\b[1-3]\s?)?\b[A-Za-z]{2,}\.?\s*\d{1,3}\s*:\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?").expect("reference pattern")
@@ -574,7 +547,7 @@ async fn search_suggest(State(app): State<Shared>, Json(body): Json<Value>) -> J
 }
 
 /// The church's translation and language on verses the operator will see.
-fn present(app: &Shared, bible: &crate::bible::Bible, verses: &mut [Value]) {
+pub(crate) fn present(app: &Shared, bible: &crate::bible::Bible, verses: &mut [Value]) {
     let p = app.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     bible.apply_translation(verses, &p.translation);
     bible.apply_language(verses, &p.language);
@@ -646,12 +619,13 @@ async fn verse_step(State(app): State<Shared>, Json(body): Json<Value>) -> Json<
         present(&app, bible, &mut list);
         return Json(json!({ "ok": true, "inRange": true, "send": list.remove(0) }));
     }
-    d.send(Event::OperatorCited(vec![v]));
+    d.send(Event::OperatorStep(v));
     Json(json!({ "ok": true, "verse": bible.reference(v) }))
 }
 
 // ── The church's songs, for the engine to hear which one is sung (kairo-detect songs.rs) ────────
 
+static PLANNED_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SONGS_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SLIDES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -672,14 +646,13 @@ async fn capability_get() -> Json<Value> {
     Json(json!({ "capability": c, "suited_to": tier, "suited_to_text": tier.describe() }))
 }
 
-async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
-    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+fn song_entries(b: &Value, most: usize) -> Vec<kairo_detect::songs::SongEntry> {
     let text = |v: &Value, n: usize| v.as_str().unwrap_or("").chars().take(n).collect::<String>();
-    let songs: Vec<kairo_detect::songs::SongEntry> = b["songs"]
+    b["songs"]
         .as_array()
         .into_iter()
         .flatten()
-        .take(20_000)
+        .take(most)
         .map(|s| kairo_detect::songs::SongEntry {
             id: text(&s["id"], 200),
             title: text(&s["title"], 300),
@@ -687,7 +660,24 @@ async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Valu
             lang: s["lang"].as_str().map(|l| l.chars().take(12).collect()),
             lines: s["lines"].as_array().into_iter().flatten().take(1000).map(|l| text(l, 600)).collect(),
         })
-        .collect();
+        .collect()
+}
+
+/// `{ songs }` as `songs_set` takes them: the songs of the open playlist, which are looked for first.
+async fn planned_songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let songs = song_entries(&b, 1000);
+    let n = songs.len();
+    if unchanged(&PLANNED_SENT, &songs) {
+        return Json(json!({ "ok": true, "songs": n, "unchanged": true }));
+    }
+    d.send(Event::SongsPlanned(songs));
+    Json(json!({ "ok": true, "songs": n }))
+}
+
+async fn songs_set(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Value> {
+    let Some((_, d)) = app.ready() else { return Json(json!({ "ok": false })) };
+    let songs = song_entries(&b, 20_000);
     let n = songs.len();
     // The page sends the set at every load, library change and start; the engine (and the log that records what it was given, which
     // a replay needs) takes it only when it differs from the last.
@@ -836,6 +826,8 @@ pub(crate) async fn send_service_slide(app: &Shared, mut verse: Value, look: Val
     // A verse goes on the Bible layer and a slide on the slide layer, each when it is broadcast below; neither touches the other.
     if let Some((bible, d)) = app.ready() {
         match verse["book"].as_str().and_then(|b| bible.find(b, verse["chapter"].as_u64().unwrap_or(0), verse["verse"].as_u64().unwrap_or(0))) {
+            // The next part of a long verse that is already up (app_range.js stepVersePart): not another send.
+            Some(_) if verse["slideStyle"]["__part"].is_u64() => {}
             Some(v) => {
                 d.send(Event::OperatorSent(v));
                 // A verse the slide follower put up is not the operator's choice: it teaches no book word.
@@ -1138,11 +1130,10 @@ fn debug_log_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<(std:
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
                     let _ = f.write_all(line.as_bytes());
                 }
-                // It keeps itself small: past 8 MB it becomes debug.log.1 (the one before goes) and a
-                // new one starts, so a whole service is always in the two files. Halving it in place
-                // lost the start of a long run, and rewrote 2 MB on every line once full.
+                // It keeps itself small: past 8 MB a new one starts and the older ones move up a number. Halving it
+                // in place lost the start of a long run, and rewrote 2 MB on every line once full.
                 if std::fs::metadata(&path).is_ok_and(|m| m.len() > DEBUG_LOG_MAX_BYTES) {
-                    let _ = std::fs::rename(&path, path.with_extension("log.1"));
+                    roll_debug_log(&path);
                 }
             }
         });
@@ -1152,6 +1143,23 @@ fn debug_log_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<(std:
 
 /// debug.log rolls over to debug.log.1 past this size.
 const DEBUG_LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// Older files kept beside it: 8 MB is about 80 minutes of a service (measured, 23 Dec 2026), so a Sunday of two
+/// services is still all there, 48 MB at most.
+const DEBUG_LOGS_KEPT: usize = 5;
+
+/// debug.log becomes debug.log.1, that one debug.log.2, and so on; the oldest goes.
+fn roll_debug_log(path: &std::path::Path) {
+    for n in (1..DEBUG_LOGS_KEPT).rev() {
+        let _ = std::fs::rename(path.with_extension(format!("log.{n}")), path.with_extension(format!("log.{}", n + 1)));
+    }
+    let _ = std::fs::rename(path, path.with_extension("log.1"));
+}
+
+/// Every log file there can be, oldest first.
+pub(crate) fn debug_log_files(app_data: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let now = app_data.join("debug.log");
+    (1..=DEBUG_LOGS_KEPT).rev().map(|n| now.with_extension(format!("log.{n}"))).chain([now.clone()]).collect()
+}
 
 pub(crate) fn set_debug_log_path(path: std::path::PathBuf) {
     let _ = DEBUG_LOG_PATH.set(path);
@@ -1224,23 +1232,40 @@ pub(crate) async fn drop_missing_translation(app: &Shared) {
     app.refresh_presentation().await;
 }
 
-pub(crate) async fn spoken_translation(app: &Shared, code: &'static str, heard: String) {
+/// `read`: not asked for, but the passage heard being read in it (kairo-detect read_in.rs).
+pub(crate) async fn spoken_translation(app: &Shared, code: &str, heard: String, read: Option<crate::spoken::Passage>) {
     let Some((bible, _)) = app.ready() else { return };
     let available = translation_available(app, bible, code);
     let current = app.settings.str("translation").await.unwrap_or_else(|| "KJV".into());
-    write_debug_global("server:translation-spoken", json!({ "code": code, "available": available, "from": current }));
+    write_debug_global("server:translation-spoken", json!({ "code": code, "available": available, "from": current, "read": read }));
     if !available || current.eq_ignore_ascii_case(code) {
         return;
     }
     // For this passage only: the verse on screen if it went up just now (the one cited with the
     // request), else the next one sent.
-    let now = crate::util::lock(&app.hub.live).screen_now.clone();
-    let passage = now.as_ref().filter(|n| crate::util::epoch_ms().saturating_sub(n["timestamp"].as_u64().unwrap_or(0)) < SPOKEN_FOR_SCREEN_MS).and_then(|n| {
-        let v = n["verses"].get(0)?;
-        Some((v["book"].as_str()?.to_string(), v["chapter"].as_u64()?))
-    });
-    crate::spoken::begin(current, code, passage);
+    match read {
+        Some(passage) => {
+            // Another passage went up with the words that ended the reading: it is in the church's own.
+            let up = crate::util::lock(&app.hub.live).bible.as_ref().and_then(passage_of);
+            if up.as_ref() != Some(&passage) || !crate::spoken::begin_read(current, code, passage) {
+                return;
+            }
+        }
+        None => crate::spoken::begin(current, code, passage_up(app, SPOKEN_FOR_SCREEN_MS)),
+    }
     set_translation(app, code, &heard).await;
+}
+
+/// The passage of the verse on screen, when it went up less than `within_ms` ago.
+fn passage_up(app: &Shared, within_ms: u64) -> Option<crate::spoken::Passage> {
+    let live = crate::util::lock(&app.hub.live);
+    let now = live.screen_now.as_ref().filter(|n| crate::util::epoch_ms().saturating_sub(n["timestamp"].as_u64().unwrap_or(0)) < within_ms)?;
+    passage_of(now)
+}
+
+fn passage_of(shown: &Value) -> Option<crate::spoken::Passage> {
+    let v = shown["verses"].get(0)?;
+    Some((v["book"].as_str()?.to_string(), v["chapter"].as_u64()?))
 }
 
 /// The translation changed by voice: the setting, the windows' selects ("translation-changed",
@@ -1249,6 +1274,7 @@ async fn set_translation(app: &Shared, code: &str, heard: &str) {
     let Some((bible, _)) = app.ready() else { return };
     let mut patch = Map::new();
     patch.insert("translation".into(), json!(code));
+    patch.insert(crate::settings::CHURCH_TRANSLATION.into(), json!(crate::spoken::church().filter(|c| c != code).unwrap_or_default()));
     let _ = app.settings.merge(patch).await;
     app.refresh_presentation().await;
     app.hub.broadcast(json!({ "type": "translation-changed", "translation": code, "heard": heard }));
@@ -1281,6 +1307,20 @@ mod tests {
         for asset in ["backgrounds/starfield.jpg", "backgrounds/thumbs/starfield.jpg", "fonts/a.woff2", "x.PNG"] {
             assert_eq!(super::cache_policy(asset), "max-age=3600", "{asset}");
         }
+    }
+
+    #[tokio::test]
+    async fn secrets_never_go_back_to_the_page() {
+        let dir = crate::util::test_util::temp_dir("settings-secrets");
+        let app = crate::util::test_util::app(&dir, dir.join("ui"));
+        let mut m = serde_json::Map::new();
+        m.insert("obsPassword".into(), serde_json::json!("hunter2-obs"));
+        app.settings.merge(m).await;
+        let axum::Json(s) = super::get_settings(axum::extract::State(app.clone())).await;
+        assert_eq!(s["obsPassword"], "");
+        assert_eq!(s["obsPasswordSaved"], true);
+        assert!(!s.to_string().contains("hunter2-obs"));
+        assert_eq!(app.settings.str("obsPassword").await.as_deref(), Some("hunter2-obs"), "still kept for connecting");
     }
 
     #[tokio::test]

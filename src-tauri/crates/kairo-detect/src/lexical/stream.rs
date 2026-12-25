@@ -100,12 +100,20 @@ struct Candidate {
     gram: u32,
 }
 
+/// When a verse was last found by its opening phrase, which phrase, and whether enough of it followed.
+#[derive(Clone, Copy, Debug)]
+struct Fired {
+    at: u64,
+    gram: u32,
+    confirmed: bool,
+}
+
 /// One service's streaming state.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct StreamMatcher {
     last_four: Vec<Option<WordId>>,
     candidates: Vec<Candidate>,
-    fired: HashMap<(VerseId, u8), u64>,
+    fired: HashMap<(VerseId, u8), Fired>,
     history: Vec<Option<WordId>>,
 }
 
@@ -171,6 +179,9 @@ impl StreamMatcher {
             let confirm_at = if extra { ALIGN_CONFIRM_AT + EXTRA_WORDING_CONFIRM_MORE } else { ALIGN_CONFIRM_AT };
             if aligned && (grown || !c.confirmed && c.matched >= confirm_at && c.matched_idf >= ANCHOR_CONFIRM_IDF && c.matched_idf - c.seed_idf >= ALIGN_EXTENSION_MIN_IDF) {
                 c.confirmed = true;
+                if let Some(f) = self.fired.get_mut(&(c.verse, c.slot)) {
+                    f.confirmed = true;
+                }
                 c.reported = c.matched;
                 let without_back = c.matched - c.back_matched >= ALIGN_CONFIRM_AT && c.matched_idf - c.back_idf >= ANCHOR_CONFIRM_IDF;
                 let weighty_words = c
@@ -219,12 +230,16 @@ impl StreamMatcher {
     }
 
     fn fire(&mut self, lex: &Lexicon, gram: u32, now_ms: u64, tick: &mut StreamTick) {
+        self.fired.retain(|_, f| now_ms.saturating_sub(f.at) < HIT_DEDUP_MS);
         for e in lex.anchor_entries(gram) {
             let key = (e.verse, e.slot);
-            if self.fired.get(&key).is_some_and(|t| now_ms.saturating_sub(*t) < HIT_DEDUP_MS) {
+            // A quote broken off and begun again is followed from its new start: "Jesus Christ is the same,
+            // amen, he is the same yesterday, today and forever" (church, Hebrews 13:8).
+            let begun_again = |f: &Fired| !f.confirmed && f.gram != gram && !self.candidates.iter().any(|c| (c.verse, c.slot) == key);
+            if self.fired.get(&key).is_some_and(|f| !begun_again(f)) {
                 continue;
             }
-            self.fired.insert(key, now_ms);
+            self.fired.insert(key, Fired { at: now_ms, gram, confirmed: false });
             let words = lex.slot_words(e.verse, e.slot);
             let pos = e.pos as usize;
             let idf = lex.idf_span(words, pos, ANCHOR_N);

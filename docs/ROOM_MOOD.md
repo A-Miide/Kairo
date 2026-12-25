@@ -27,6 +27,19 @@ backgrounds that were chosen on purpose, and no one asked for it.
 - **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens the mood window at that part
   (`KairoShow.openMoods`, which opens Screens behind it when it is not open and closes it again with the window); the editor steps
   aside and comes back with its edits. A row not saved yet has no part, so its Mood waits for Save.
+- **On and off** (Moods tab): one switch beside "Order of service" lets the parts put their moods up as they start, and each mood
+  made on its own has a switch. Only one can be on. Turning a mood on turns the others off, and turning it off gives every screen back
+  the picture and content it had. A part's mood goes up with its part. Off, a part still starts and moves the service on, but changes
+  no screen, light or MIDI cue. Both are kept after a restart (`settings.moodUp`, `settings.serviceMoods`).
+- **On and off on the card**: the card's bottom line names the mood that is up and has one switch. It is the same state as the
+  Moods tab (`moodUp`, `serviceMoods`): off is the order of service switch off, which also takes down a mood made on its own; on
+  is that switch on. With no part given a mood it is the switch of one mood: the last one up (`settings.moodLast`), or the newest.
+  Pressing the name opens Moods.
+- **The switch and the screens ticked**: with some screens ticked in a mood, its switch puts it on those and leaves the others as
+  they are, unless one is set differently in the mood (then a tick only says which one is being changed). What a mood gets first
+  goes up at once when it is on; after that, changes wait for Save.
+- **Several screens at once**: tick the box beside each screen's name in the mood's grid, or Tick all, then set them together.
+  The line above the room names the screens set differently and the ones left as they are.
 - **Room → Screens** has two tabs: Room (the screens) and Moods (the mood window). A part's background on each screen, its
   colours, lights and sound are the mood window's, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
   (Ctrl+Z / Ctrl+Y on Windows) still undo and redo what was changed in Screens.
@@ -62,6 +75,15 @@ a copy 96 pixels wide, so it costs the screens almost nothing. Not for videos (i
 see-through parts, or a wide screen that is not on a canvas; a tall screen gets it above and below. Cover fills and crops, Stretch
 fills out of shape, and Repeat on each screen (offered while there is a canvas) shows the whole picture or video on every screen of
 it. The Fit Mode picked for a file is kept after a restart (`kairo-media-fits`).
+
+## A camera over a mood's background
+
+A sent camera covers the background, and the background is there again when the camera comes off (it plays on underneath).
+
+- Behind a lower third the camera fills the screen; in a split it shows in its place, with the background round it.
+- A screen in panels shows the camera in the same pieces as the background.
+- The live stream leaves the background out where its camera is: FFmpeg puts the camera under the page (`updateStreamHole`).
+- NDI, Syphon and DeckLink carry no camera yet, so they keep the background.
 
 ## Mood pictures on NDI, Syphon and DeckLink (Mac)
 

@@ -518,6 +518,7 @@
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(now === k));
       seg.appendChild(b);
     });
+    window.KairoGlide?.attach(seg, { tabs: '.ss-tab', lit: () => seg.querySelector('.ss-tab.on'), key: label });
     return seg;
   }
   const tabSwitch = () => tabs('Cue buttons, cue list or triggers', [['buttons', 'Cue buttons'], ['list', 'Cue list'], ['triggers', 'Triggers']], cueTab, (k) => { cueTab = k; popAt = null; render(); });
@@ -1163,7 +1164,8 @@
   }
   // A full in-window view under the top bar, like Theme Studio: the dashboard is swapped out while it shows.
   // With no lights yet it opens the Add lights panel by itself.
-  function open() {
+  // quiet: only showing the workspace (the app tutor), so no scan and no Add lights window.
+  function open({ quiet = false } = {}) {
     if (overlay) return;
     addOpen = false; busy = false; sliding = false; holding = false;
     // Kairo controls the lights itself: with none here yet it opens the scan, unless another linked PC runs them, or the church
@@ -1171,7 +1173,7 @@
     const elsewhere = !!(L().status().remote || {}).runsOn;
     const outside = window.KairoLightsControl.external();
     choosing = false;
-    if (!outside && !cfg().fixtures.length && !elsewhere) window.KairoLightsSetup.rescan(), addStartedEmpty = !cfg().fixtures.length, addOpen = true;
+    if (!quiet && !outside && !cfg().fixtures.length && !elsewhere) window.KairoLightsSetup.rescan(), addStartedEmpty = !cfg().fixtures.length, addOpen = true;
     settingsModal?.classList.add('hidden');
     if (typeof looksModal !== 'undefined' && looksModal && !looksModal.classList.contains('hidden') && typeof closeThemeStudio === 'function') closeThemeStudio();
     overlay = el('div', 'ls-overlay');
@@ -1189,7 +1191,7 @@
     document.getElementById('lights-btn')?.classList.add('active');
     if (!lookId) sel = new Set(cfg().fixtures.map(f => f.id));
     render();
-    fetch(`${SERVER}/api/midi/inputs`).then(r => r.json()).then(d => { midiInputs = d.inputs || []; render(); }).catch(kairoLogFailure('midi-inputs-failed'));
+    fetch(`${SERVER}/api/midi/inputs`).then(kairoReply).then(d => { midiInputs = d.inputs || []; render(); }).catch(kairoLogFailure('midi-inputs-failed'));
   }
   function close$() {
     if (!overlay) return;

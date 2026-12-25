@@ -64,10 +64,12 @@ test('a background that comes with Kairo takes the mood\'s colours, or gives it 
   assert.equal(MC.ownColors('/api/media/bin/file/Halo.mp4'), null);
   assert.equal(MC.ownColors('/api/media/folders/kairo/file/Starfield.jpg'), null);
 });
-test('every background that comes with Kairo has colours of its own, and every set has its file', () => {
-  const dir = require('path').join(__dirname, '..', 'backgrounds');
-  const files = require('fs').readdirSync(dir).filter(n => n.endsWith('.mp4')).map(n => n.replace('.mp4', '')).sort();
-  assert.deepEqual(files, Object.keys(MC.WEARS).sort());
+test('every background that comes with Kairo has colours of its own, a still, and every set has its entry', () => {
+  const fs = require('fs'), path = require('path');
+  const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'crates', 'kairo-server', 'data', 'background_catalog.json'), 'utf8'));
+  const names = catalog.map(e => e.name.replace('.mp4', '')).sort();
+  assert.deepEqual(names, Object.keys(MC.WEARS).sort());
+  names.forEach(n => assert.ok(fs.existsSync(path.join(__dirname, '..', 'backgrounds', 'stills', `${n}.jpg`)), `${n} has no still`));
   Object.values(MC.WEARS).forEach(t => assert.ok(MC.cleanTint(t)));
 });
 test('a thumbnail is coloured as the screens are', () => {

@@ -1,0 +1,74 @@
+{
+ "source": "scn-place-last-verse-of-that-chapter",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "let us open to Romans chapter eight verse one",
+   "audioMs": 0
+  },
+  {
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus",
+   "audioMs": 4500
+  },
+  {
+   "text": "now go to the last verse of that chapter",
+   "audioMs": 10600
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "let us open to",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "let us open to Romans chapter eight verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "let us open to Romans chapter eight verse one",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "there is therefore now",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "there is therefore now no condemnation to them",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "there is therefore now no condemnation to them which are in Christ",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "now go to the",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "now go to the last verse of that",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "now go to the last verse of that chapter",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

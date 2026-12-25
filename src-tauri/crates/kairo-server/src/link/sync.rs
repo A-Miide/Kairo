@@ -314,10 +314,11 @@ pub(crate) fn on_policy(link: &Link, d: &Value) {
         }
         changed
     };
-    // No longer shown what is live: what was last said isn't true for long.
-    if d["status"] == false && !std::mem::take(&mut *lock(&link.inner.live)).is_null() {
+    // No longer shown what is live (switched off, or linking paused): what was last said isn't true for long.
+    if (d["status"] == false || d["paused"] == true) && !std::mem::take(&mut *lock(&link.inner.live)).is_null() {
         link.announce_lights();
     }
+    link.announce_live();
     if changed {
         lock(&link.inner.sent_state).clear();
         if !now.iter().any(|a| a == "lights") {
@@ -340,16 +341,23 @@ pub(crate) fn on_policy(link: &Link, d: &Value) {
 
 pub(crate) async fn live_snapshot(app: &Shared) -> Value {
     let segment = app.segments.list().into_iter().find(|s| s["status"] == "live").and_then(|s| s["name"].as_str().map(str::to_string));
-    let (screen, message) = {
+    let ((screen, words), message) = {
         let l = lock(&app.hub.live);
-        let screen = l.screen_now.as_ref().map(|m| {
-            let v = &m["verses"][0];
-            let r = v["reference"].as_str().unwrap_or("");
-            if r.is_empty() { v["text"].as_str().unwrap_or("").chars().take(60).collect::<String>() } else { r.to_string() }
-        });
-        (screen, l.monitor_message.clone())
+        (l.screen_now.as_ref().map(|m| on_screen(&m["verses"][0])).unzip(), l.monitor_message.clone())
     };
-    json!({ "segment": segment, "screen": screen, "message": message, "lights": super::live::lights_now(&app.link), "mood": crate::mood::kept() })
+    json!({ "segment": segment, "screen": screen, "words": words, "message": message, "lights": super::live::lights_now(&app.link), "mood": crate::mood::kept() })
+}
+
+/// What a verse, song line or slide says, as a linked PC is shown it: its reference and then its words, or just
+/// the words where it has no reference. One line, cut short.
+fn on_screen(v: &Value) -> (String, String) {
+    let words: String = v["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+    match v["reference"].as_str().unwrap_or("") {
+        // A picture with no words on it is still up.
+        "" if words.is_empty() => ("A slide".to_string(), words),
+        "" => (words, String::new()),
+        r => (r.to_string(), words),
+    }
 }
 
 /// The order of service as the PC that runs the lights is shown it: each part, the look it calls and how far it has got.
@@ -550,5 +558,19 @@ pub(crate) async fn tick_loop(app: Shared) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod on_screen_tests {
+    use super::*;
+
+    #[test]
+    fn what_is_up_is_said_as_text() {
+        let said = |r: &str, t: &str| on_screen(&json!({ "reference": r, "text": t }));
+        assert_eq!(said("John 3:16", "For God so\nloved"), ("John 3:16".into(), "For God so loved".into()));
+        assert_eq!(said("", "Amazing grace!\nHow sweet"), ("Amazing grace! How sweet".into(), String::new()));
+        assert_eq!(said("", ""), ("A slide".into(), String::new()));
+        assert_eq!(said("", &"é".repeat(500)).0.chars().count(), 160);
     }
 }

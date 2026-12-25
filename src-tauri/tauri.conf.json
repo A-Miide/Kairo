@@ -1,6 +1,6 @@
 {
   "productName": "Kairo",
-  "version": "4.9.2",
+  "version": "4.9.3",
   "identifier": "com.kairo.scripture",
   "build": {
     "beforeDevCommand": "npm run server",
@@ -39,7 +39,7 @@
       ],
       "dialog": false,
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   },
@@ -55,11 +55,14 @@
     ],
     "resources": {
       "../src": "src",
+      "../docs/THIRD_PARTY.md": "licenses/THIRD_PARTY.md",
+      "crates/kairo-video-control/LICENSE-APACHE": "licenses/LICENSE-APACHE",
       "../backgrounds": "backgrounds",
       "../databases/bibles/kjv.json": "databases/bibles/kjv.json",
       "../databases/bibles/model": "databases/bibles/model",
       "../databases/bibles/reranker_model": "databases/bibles/reranker_model",
       "../databases/bibles/sam": "databases/bibles/sam",
+      "../databases/bibles/reader": "databases/bibles/reader",
       "../databases/bibles/packs": "databases/bibles/packs",
       "../databases/bibles/translations": "databases/bibles/translations",
       "../databases/bibles/verse_index.bge-small.kvx": "databases/bibles/verse_index.bge-small.kvx",

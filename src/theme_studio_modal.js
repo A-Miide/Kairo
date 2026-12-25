@@ -191,7 +191,7 @@ function timerStyleSection(item) {
   const server = `${location.protocol}//${location.host}`;
   const json = { 'Content-Type': 'application/json' };
   let saved = [];
-  const refreshStyles = (select) => fetch(`${server}/api/timer-styles`).then(r => r.json()).then(d => {
+  const refreshStyles = (select) => fetch(`${server}/api/timer-styles`).then(kairoReply).then(d => {
     saved = d.styles || [];
     sel.length = 2;
     sel.querySelectorAll('optgroup').forEach(g => g.remove());
@@ -209,41 +209,45 @@ function timerStyleSection(item) {
     if (sel.value === '__plain') {
       // Back to the plain timer: no slides, no template, its time on black.
       try {
-        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes: [], scenePace: null, themeId: null, slideStyles: {}, templateId: null }) });
+        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes: [], scenePace: null, themeId: null, slideStyles: {}, templateId: null }) }).then(kairoReply);
         await window.KairoService.loadSegments();
         window.KairoService.refreshTimerGrid?.();
         window.KairoItemStyleEditor?.open?.(item.id, 0);
-      } catch (e) { console.warn('[Template] could not clear it:', e); }
+      } catch (e) { toast(`The template wasn’t cleared: ${e.message}`, 'error'); }
       return;
     }
     try {
-      const hasSlides = !!(item.scenes && item.scenes.length);
+      // Slides nobody has changed give way to the whole template; the church's own words and pictures are kept.
+      const hasSlides = !!(item.scenes && item.scenes.length) && !window.KairoTimerTemplates.untouched(item.scenes, saved);
       let sources;
       const st = saved.find(x => x.id === sel.value);
       sources = (st && st.scenes) || [];
+      // Slides in three colours hand them on to a template that takes them too.
+      const SC = window.KairoSlideColors, tint = SC.tintOfScenes(item.scenes), wearing = tint && SC.tintOfScenes(sources);
+      if (wearing) sources = SC.recolourScenes(sources, tint);
       if (!hasSlides && st) {
-        // A timer with no slides of its own takes the whole template.
-        await fetch(`${server}/api/segments/${item.id}/style`, { method: 'POST', headers: json, body: JSON.stringify({ styleId: sel.value }) });
-        sources = null;
+        // A timer with no slides of its own making takes the whole template.
+        await fetch(`${server}/api/segments/${item.id}/style`, { method: 'POST', headers: json, body: JSON.stringify({ styleId: sel.value }) }).then(kairoReply);
+        if (!wearing) sources = null;
       }
       if (sources) {
         const scenes = hasSlides ? window.KairoTimerTemplates.restyleScenes(item.scenes, sources) : sources;
-        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes, themeId: null, slideStyles: {}, templateId: sel.value }) });
+        await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ scenes, themeId: null, slideStyles: {}, templateId: sel.value }) }).then(kairoReply);
       }
       await window.KairoService.loadSegments();
       window.KairoService.refreshTimerGrid?.();
       window.KairoItemStyleEditor?.open?.(item.id, 0);   // the editor opens again on the segment as it is now
-    } catch (e) { console.warn('[Template] could not apply it:', e); }
+    } catch (e) { toast(`The template wasn’t applied: ${e.message}`, 'error'); }
   });
   const name = document.createElement('input');
-  name.type = 'text'; name.className = 'ts-prop-input'; name.placeholder = 'Name this template'; name.maxLength = 60;
+  name.type = 'text'; name.className = 'ts-prop-input'; name.placeholder = 'New template'; name.maxLength = 60;
   name.setAttribute('aria-label', 'Template name');
-  const save = fieldBtn('Save as template', async () => {
+  const save = fieldBtn('Save', async () => {
     const n = name.value.trim();
     if (!n) { name.focus(); return; }
     try {
       const res = await fetch(`${server}/api/timer-styles`, { method: 'POST', headers: json, body: JSON.stringify({ name: n, segmentId: item.id }) });
-      const made = (await res.json()).style;
+      const made = (await kairoReply(res)).style;
       name.value = '';
       if (made) {
         // This timer now uses the template it was saved as.
@@ -251,9 +255,14 @@ function timerStyleSection(item) {
         await fetch(`${server}/api/segments/${item.id}`, { method: 'PUT', headers: json, body: JSON.stringify({ templateId: made.id }) });
         refreshStyles(made.id);
       }
-    } catch (err) { kairoLogFailure('timer-template-save-failed')(err); }
+    } catch (err) { kairoLogFailure('timer-template-save-failed')(err); toast(`The template wasn’t saved: ${err.message}`, 'error'); }
   });
-  return section('item', 'Template', prop('Template', sel), fieldRow([name, save]));
+  const box = document.createElement('label');
+  box.className = 'ts-field ts-labeled-field';
+  box.appendChild(name);
+  const saving = fieldRow([box, save]);
+  saving.classList.add('ts-name-save');
+  return section('item', 'Template', prop('Template', sel), propField('Save as', saving));
 }
 
 function renderItemTimerControls() {
@@ -285,14 +294,14 @@ function renderItemTimerControls() {
   if (mode === 'duration') {
     // Saved when the number is done ('change'), not on each keystroke — a
     // live countdown would otherwise be re-timed to "1" on the way to "15".
-    const length = numField('Length', params.durationSec ? Math.round(params.durationSec / 60) : '', {
+    const length = numField('', params.durationSec ? Math.round(params.durationSec / 60) : '', {
       min: 1, max: 600, unit: 'min', placeholder: '10', title: 'Minutes', onChange: () => {},
     });
     length.querySelector('input').addEventListener('change', (e) => {
       const min = parseFloat(e.target.value);
       if (min > 0) { save({ mode: 'duration', durationSec: Math.round(min * 60) }); renderPreview(); }
     });
-    valueRow = fieldRow([length], { cols: 2 });
+    valueRow = propField('Length', length);
   } else {
     // Plain validated text, not <input type="time"> — WebKit's native time
     // control (Tauri's real webview on macOS) can show a complete-looking
@@ -318,25 +327,27 @@ function renderItemTimerControls() {
       const resolved = resolveFlexibleTime(timeInp.value);
       if (resolved) { save({ mode: 'endAt', endAtTime: resolved }); timeInp.value = clockTime(resolved); renderPreview(); }
     });
-    valueRow = prop('Ends at', timeInp, { cols: 2 });
+    valueRow = prop('Ends at', timeInp);
   }
 
   // Warning / overtime colours — the countdown recolours through these as it
   // runs down (last minute → warning, past zero → overtime). The base colour
   // is the timer text layer's own colour, edited on the canvas like any layer.
-  const timerLayer = (resolveItemBaseLook(item)?.layers || []).find(l => l.binding === 'timer');
-  const colors = fieldRow([
-    swatchField('Last minute', params.warnColor || timerLayer?.warnColor || '#e8a64a', (v) => save({ warnColor: v }), 'The countdown turns this colour for its final minute'),
-    swatchField('Overtime', params.overtimeColor || timerLayer?.overtimeColor || '#ed1c24', (v) => save({ overtimeColor: v }), 'The colour once it passes zero and counts up'),
-  ]);
+  const timerLayer = (item.scenes?.length ? item.scenes.flatMap(s => s.layers || []) : resolveItemBaseLook(item)?.layers || []).find(l => l.binding === 'timer');
+  const colors = [
+    propField('Last minute', colorField(params.warnColor || timerLayer?.warnColor || '#e8a64a', (v) => save({ warnColor: v }), 'The countdown turns this colour for its final minute')),
+    propField('Overtime', colorField(params.overtimeColor || timerLayer?.overtimeColor || '#ed1c24', (v) => save({ overtimeColor: v }), 'The colour once it passes zero and counts up')),
+  ];
   host.appendChild(timerStyleSection(item));
-  host.appendChild(section('item', 'Timer', prop('Counts down', modeSel), valueRow, colors));
+  host.appendChild(section('item', 'Timer', prop('Counts down', modeSel), valueRow));
 
   // Scenes (segment.scenes — a storyboard, see segments.js) are managed
   // as real SLIDES in the Slides panel to the left (renderItemSlidesList/
   // addTimerSlide) — one thumbnail per scene, click to edit its layers,
   // "+ Add Slide" to add another; how they share the countdown is here.
   if (item.scenes && item.scenes.length) renderScenePaceControls(host, item);
+  const slideColours = sceneColoursRow(item);
+  host.appendChild(section('item', 'Colours', ...(slideColours ? [slideColours] : []), ...colors));
 
   // Local echo so the field reflects the change immediately even before
   // the PUT round-trips — item.trigger is the same live segmentList
@@ -385,18 +396,40 @@ function renderScenePaceControls(host, item) {
     { label: 'Each slide\'s own time', value: 'fixed' },
   ], pace.mode, v => savePace({ mode: v }, true)))];
   if (pace.mode === 'countdown') {
-    rows.push(fieldRow([
-      numField('Longest', pace.maxSec, { min: 5, max: 120, unit: 's', title: 'The longest any slide stays up', onChange: v => { if (v) savePace({ maxSec: v }); } }),
-      toggleField('Finale', pace.finaleSec > 0, v => savePace({ finaleSec: v ? 60 : 0 }, true), 'The last slide holds the final minute'),
-    ]));
+    rows.push(
+      propField('Longest', numField('', pace.maxSec, { min: 5, max: 120, unit: 's', title: 'The longest any slide stays up', onChange: v => { if (v) savePace({ maxSec: v }); } })),
+      propField('Last slide', toggleField('Holds the final minute', pace.finaleSec > 0, v => savePace({ finaleSec: v ? 60 : 0 }, true), 'The last slide stays up for the final minute')),
+    );
   }
-  rows.push(fieldRow([makeSelect([
-    { label: 'Blur between slides', value: 'blur' }, { label: 'Fade between slides', value: 'fade' }, { label: 'Cut between slides', value: 'cut' },
-  ], pace.transition, v => savePace({ transition: v }, true))]));
+  rows.push(prop('Transition', makeSelect([
+    { label: 'Blur', value: 'blur' }, { label: 'Fade', value: 'fade' }, { label: 'Cut', value: 'cut' },
+  ], pace.transition, v => savePace({ transition: v }, true))));
   // The pace detail is a tooltip on the Pace row, not a paragraph in the panel.
   const paceRow = rows[0];
   if (paceRow && paceRow.setAttribute) paceRow.setAttribute('title', paceReadout());
   host.appendChild(section('item', 'Slides', ...rows));
+}
+
+// Slides drawn in three colours (slide_colors.js): one choice colours the picture, the time and the small accents of all of them.
+function sceneColoursRow(item) {
+  const SC = window.KairoSlideColors, tint = SC.tintOfScenes(item.scenes);
+  if (!tint) return null;
+  const wear = (next, redraw) => {
+    const id = activeLayer && activeLayer.id;
+    item.scenes = SC.recolourScenes(item.scenes, next);
+    activeLook.layers = SC.recolour(activeLook.layers, next);
+    activeLayer = activeLook.layers.find(l => l.id === id) || null;
+    scheduleItemStyleAutosave();
+    renderPreview(); renderItemSlidesList();
+    if (redraw) { renderLayersList(); renderProps(); renderItemTimerControls(); }
+  };
+  const MC = window.KairoMoodColors, F = window.KairoMoodColorsField, ctx = window.KairoShow.moodCtx();
+  const moods = ctx.columns().map(m => ({ name: m.name, colors: MC.clean(m.colors) })).filter(m => m.colors);
+  const now = () => MC.clean(Object.fromEntries(MC.KEYS.map((k, i) => [k, SC.tintOfScenes(item.scenes)[i]])));
+  const set = (colors, redraw) => wear(MC.KEYS.map(k => colors[k]), redraw);
+  const row = propField('Slides', F.field(ctx, { state: {}, colors: now, file: null, set: (c) => set(c, true), quiet: (c) => c && set(c, false), always: true, moods }));
+  row.title = 'For all of these slides. While a mood with its own colours is up, they show in those.';
+  return row;
 }
 
 document.getElementById('ts-item-theme-picker-btn')?.addEventListener('click', (e) => {
@@ -479,7 +512,7 @@ function buildSyntheticLook(item, slideIndex) {
   // A picture slide becomes picture layers the first time it is opened here (service_logic.js pictureSlideLayers).
   if (item.type === 'slides' && window.KairoServiceLogic?.pictureSlideLayers(item.blocks?.[slideIndex], item.fit, TS_DESIGN_W, TS_DESIGN_H)) window.KairoService?.saveService?.();
   if (item.type === 'slides' && item.blocks?.[slideIndex]?.layers) {
-    return { id: `scene:${item.id}:${slideIndex}`, layers: deepClone(item.blocks[slideIndex].layers), ...(item.blocks[slideIndex].canvasSize ? { canvasSize: { ...item.blocks[slideIndex].canvasSize } } : {}) };
+    return { id: `scene:${item.id}:${slideIndex}`, layers: deepClone(window.KairoService.themedSceneOf(item, item.blocks[slideIndex])), ...(item.blocks[slideIndex].canvasSize ? { canvasSize: { ...item.blocks[slideIndex].canvasSize } } : {}) };
   }
   const base = resolveItemBaseLook(item, slideIndex);
   const clone = deepClone(base) || { layers: [] };

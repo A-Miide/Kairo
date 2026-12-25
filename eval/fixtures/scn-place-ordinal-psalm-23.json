@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-place-ordinal-psalm-23",
+ "title": "Scenario: place-ordinal-psalm-23",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the fourth verse of the twenty third Psalm"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Psalms",
+   "chapter": 23,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 4
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

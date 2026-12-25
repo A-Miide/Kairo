@@ -30,6 +30,14 @@
     return (columns || []).filter(c => !used.has(c.id));
   }
 
+  // The name a new mood starts with: the first number no mood has.
+  function newName(columns) {
+    const taken = new Set((columns || []).map(c => c.name));
+    let n = 1;
+    while (taken.has(`Mood ${n}`)) n++;
+    return `Mood ${n}`;
+  }
+
   // The names of the other parts that call the same mood as `seg`.
   function sharedWith(segments, seg) {
     if (!seg || !seg.column) return [];
@@ -102,6 +110,16 @@
     if (row) { if (sc.one) canvases[sc.one.id] = row; else screens[sc.id] = row; }
     return { screens, canvases };
   }
+  // The same for several screens at once. `withParts` makes each one its own first, starting from what all screens have.
+  function forScreens(c, list, change) {
+    const { screens, canvases } = list.reduce((m, sc) => Object.assign({}, m, change(m, sc)), Object.assign({ screens: {}, canvases: {} }, c));
+    return { screens, canvases };
+  }
+  const setParts = (c, list, how, across) => forScreens(c, list, (m, sc) => setPart(m, sc, how, across));
+  const withParts = (c, list, change, across) => forScreens(c, list, (m, sc) => {
+    const own = partOf(m, sc, across) === 'own' ? m : Object.assign({}, m, setPart(m, sc, 'own', across));
+    return withPart(own, sc.id, change, across);
+  });
   // The mood's one background for every screen (the Show grid's background cell), as the editor reads and writes it.
   const everyMedia = (c) => T.cell(c, T.EVERY).media;
   const setEveryMedia = (c, media) => T.setCell(c, T.EVERY, { media });
@@ -174,7 +192,58 @@
     const c = MC.clean(colors);
     return c && Number.isFinite(lum) ? toHex(MC.inColors(Math.max(0, Math.min(1, lum)), MC.KEYS.map(k => rgb(c[k])))) : null;
   }
-  const api = { SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  // What a screen goes back to when a mood that gives it `said` is turned off: what it shows now (`now`), unless that is the mood's own
+  // picture, left behind by an earlier time it was up. `hand`: the picture chosen for the screen by hand, which is always its own.
+  function goesBackTo(now, said, hand) {
+    const left = now && said && typeof said === 'object' && now.src === said.src && !(hand && hand.src === now.src);
+    return left ? null : now || null;
+  }
+  // Whether a screen shows another picture than the mood gives it ('main': the background shared by every screen, so none of its own).
+  const otherPicture = (now, said) => said !== undefined && ((now || {}).src || null) !== ((said || {}).src || null);
+
+  // Which screens don't simply match: said over the room in the mood window, so it is seen without ticking.
+  function apartText(c, list, across) {
+    const named = (how) => list.filter(sc => partOf(c, sc, across) === how).map(sc => sc.name).join(', ');
+    const own = named('own'), left = named('leave');
+    return [own && `Set differently: ${own}.`, left && `Left as it is: ${left}.`].filter(Boolean).join(' ');
+  }
+
+  // The change that makes a mood switched on go to the screens ticked (`picked`), or null when it already does. The others are left
+  // as they are, unless a screen was set apart on purpose: then only a ticked screen that was left out is taken back in.
+  function forTicked(c, list, picked, across) {
+    if (!picked.length) return null;
+    const how = (sc) => partOf(c, sc, across), apart = list.some(sc => how(sc) === 'own');
+    const back = picked.filter(sc => how(sc) === 'leave'), out = apart ? [] : list.filter(sc => !picked.includes(sc) && how(sc) !== 'leave');
+    if (!back.length && !out.length) return null;
+    const next = Object.assign({}, c, setParts(c, back, 'every', across));
+    return setParts(next, out, 'leave', across);
+  }
+  // Whether a mood changes anything seen: a picture, what a screen shows, or the lights. One that doesn't has nothing on the
+  // screens to protect, so what is set first goes up at once (show_studio.js edit).
+  function putsUp(c) {
+    const rows = Object.values(c.screens || {}).concat(Object.values(c.canvases || {})).filter(r => r && !r.leave);
+    return everyMedia(c) !== undefined || rows.some(r => r.media !== undefined || r.plays !== undefined)
+      || [c.every].concat(rows).some(r => r && saysLayers(r.layers)) || !!(c.light || (c.lightsTake && c.colors));
+  }
+
+  // ── The mood switch on the order of service card ──
+  // `up`: the name of the mood on the screens, or null; `parts`: whether any part of the service has a mood; `ready`: with none, the
+  // mood the switch puts up; `on`: the Moods tab's order of service switch. Null: nothing to show.
+  function cardMood({ up, parts, ready, on }) {
+    if (up) return { text: `Mood: ${up}`, checked: true, title: 'Turn the mood off: every screen goes back to what it had before' };
+    if (parts) return on
+      ? { text: 'No mood up yet', checked: true, title: 'Turn moods off: parts start without changing the screens or lights' }
+      : { text: 'Moods off', checked: false, title: 'Turn moods on: each part of the service puts its mood up' };
+    return ready ? { text: `Mood: ${ready}`, checked: false, title: `Turn ${ready} on: it goes on its screens and lights now` } : null;
+  }
+
+  // Screens a saved change to the mood that is up newly leaves alone (`leave`, not yet holding their own clips in `held`), and
+  // ones it takes back.
+  function heldChange(held, leave) {
+    return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
+  }
+
+  const api = { newName, forTicked, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

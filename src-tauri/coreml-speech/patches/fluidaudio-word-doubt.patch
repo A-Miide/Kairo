@@ -1,0 +1,97 @@
+--- a/Sources/FluidAudio/ASR/Parakeet/AsrTypes.swift	2026-12-22 06:15:14
++++ b/Sources/FluidAudio/ASR/Parakeet/AsrTypes.swift	2026-12-22 06:15:14
+@@ -168,17 +168,25 @@
+     }
+ }
+ 
++public struct TokenAlternative: Codable, Sendable {
++    public let token: String
++    public let probability: Float
++}
++
+ public struct TokenTiming: Codable, Sendable {
+     public let token: String
+     public let tokenId: Int
+     public let startTime: TimeInterval
+     public let endTime: TimeInterval
+     public let confidence: Float
++    /// What else this piece might have been, likeliest first (Nemotron streaming only).
++    public let alternatives: [TokenAlternative]
+ 
+     public init(
+         token: String, tokenId: Int, startTime: TimeInterval, endTime: TimeInterval,
+-        confidence: Float
++        confidence: Float, alternatives: [TokenAlternative] = []
+     ) {
++        self.alternatives = alternatives
+         self.token = token
+         self.tokenId = tokenId
+         self.startTime = startTime
+--- a/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager+Pipeline.swift	2026-12-22 06:15:14
++++ b/Sources/FluidAudio/ASR/Parakeet/Streaming/Nemotron/StreamingNemotronAsrManager+Pipeline.swift	2026-12-22 06:15:14
+@@ -80,6 +80,7 @@
+                 tokenLen[0] = 1
+ 
+                 let predToken: Int
++                let stepLogits: MLMultiArray
+                 let stepH: MLMultiArray
+                 let stepC: MLMultiArray
+ 
+@@ -102,6 +103,7 @@
+                         throw ASRError.processingFailed("Fused decoder_joint failed")
+                     }
+                     predToken = findMaxIndex(logits)
++                    stepLogits = logits
+                     stepH = hOut
+                     stepC = cOut
+                 } else {
+@@ -136,6 +138,7 @@
+                         throw ASRError.processingFailed("Joint failed")
+                     }
+                     predToken = findMaxIndex(logits)
++                    stepLogits = logits
+                     stepH = hOut
+                     stepC = cOut
+                 }
+@@ -153,13 +156,15 @@
+                     // span is one encoder frame wide.
+                     let tokenStartTime =
+                         Double(absoluteFrameBase + t) * ASRConstants.secondsPerEncoderFrame
++                    let sure = howSure(stepLogits, chosen: predToken)
+                     accumulatedTokenTimings.append(
+                         TokenTiming(
+                             token: tokenizer?.rawToken(for: predToken) ?? "",
+                             tokenId: predToken,
+                             startTime: tokenStartTime,
+                             endTime: tokenStartTime + ASRConstants.secondsPerEncoderFrame,
+-                            confidence: 1.0
++                            confidence: sure.confidence,
++                            alternatives: sure.alternatives
+                         )
+                     )
+                     currentToken = Int32(predToken)
+@@ -396,5 +401,24 @@
+         vDSP_maxvi(ptr, 1, &maxVal, &maxIdx, vDSP_Length(count))
+ 
+         return Int(maxIdx)
++    }
++
++    /// How likely the piece chosen was among all pieces (silence left out), and the next likeliest ones.
++    internal func howSure(_ logits: MLMultiArray, chosen: Int) -> (confidence: Float, alternatives: [TokenAlternative]) {
++        let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: logits.count)
++        let top = ptr[chosen]
++        var total: Float = 0
++        var next: [(id: Int, p: Float)] = []
++        for i in 0..<logits.count where i != config.blankIdx {
++            let p = exp(ptr[i] - top)
++            total += p
++            guard i != chosen, p > 0.002, next.count < 3 || p > next[2].p else { continue }
++            next.insert((i, p), at: next.firstIndex { $0.p < p } ?? next.count)
++            if next.count > 3 { next.removeLast() }
++        }
++        let alternatives = next.map {
++            TokenAlternative(token: tokenizer?.rawToken(for: $0.id) ?? "", probability: $0.p / total)
++        }
++        return (1 / total, alternatives)
+     }
+ }

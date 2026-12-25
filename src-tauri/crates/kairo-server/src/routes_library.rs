@@ -38,6 +38,10 @@ pub fn router() -> Router<Shared> {
         .route("/api/media/bin/file/{name}", get(bin_file))
         .route("/api/media/folders", get(folders).post(add_folder))
         .route("/api/media/built-in", get(built_in))
+        .route("/api/backgrounds", get(backgrounds))
+        .route("/api/backgrounds/download-all", post(backgrounds_download_all))
+        .route("/api/backgrounds/stills/{name}", get(background_still))
+        .route("/api/backgrounds/{name}/download", post(background_download))
         .route("/api/media/folders/{id}", delete(remove_folder))
         .route("/api/media/folders/{id}/items", get(folder_items))
         .route("/api/media/folders/{id}/upload", post(folder_upload).layer(axum::extract::DefaultBodyLimit::max(crate::MAX_JSON_UPLOAD)))
@@ -171,6 +175,18 @@ async fn prepare_video(State(app): State<Shared>, b: Option<Json<Value>>) -> Res
         Value::String(s) if s == "preview" => Some(crate::video::Copy::Preview),
         v => v.as_u64().map(|px| crate::video::Copy::for_screen(px.min(16384) as u32)),
     };
+    // One of Kairo's backgrounds still being fetched: the page keeps asking and shows its picture meanwhile.
+    if let Some(name) = url.split(['?', '#']).next().and_then(|u| u.strip_prefix(crate::backgrounds::BUILT_IN_ADDRESS)) {
+        let b = &app.media.backgrounds;
+        let name = crate::percent_decode(name);
+        if b.missing(&name) {
+            b.request(&name, true);
+            // The one from before a redraw plays meanwhile.
+            if b.file(&name).is_none() {
+                return Json(json!({ "state": "downloading" })).into_response();
+            }
+        }
+    }
     let found = if copy.is_some() { played_path(&app, &url) } else { media_path(&app, &url) };
     let Some(path) = found else { return not_found("No such file") };
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
@@ -213,12 +229,16 @@ async fn songs(State(app): State<Shared>) -> Json<Value> {
 async fn add_song(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     Json(json!({ "ok": true, "song": app.songs.add(&body_or_empty(b)) }))
 }
+/// Songs a typed phrase brings. A few common words ("there is no place") are in more songs than one screen shows, and the one wanted
+/// is among them: on 92 songs, four words of a line list it 83 times in 20 and 76 in 6 (24 Dec 2026).
+const SONGS_FOUND: usize = 20;
+
 /// `{ text }`: worship songs whose lines a typed phrase resembles, from the worship pack (no network, no lyrics kept): the page
 /// fetches the words of the one chosen by its id. `{ results: [{ id, title, author, score }] }`.
 async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
     let text: String = b["text"].as_str().unwrap_or("").chars().take(300).collect();
     let results: Vec<Value> = crate::detect::song_pack()
-        .map(|p| p.search(&text, 3))
+        .map(|p| p.search(&text, SONGS_FOUND))
         .unwrap_or_default()
         .iter()
         .map(|m| json!({ "id": m.id, "title": m.title, "author": m.author, "score": m.score }))
@@ -226,11 +246,10 @@ async fn find_songs(Json(b): Json<Value>) -> Json<Value> {
     Json(json!({ "ok": true, "results": results }))
 }
 
-/// POST /api/songs/in-pack {songs: [{id, title}]}: which songs found online the worship pack holds (song_lookup.js offers only those).
+/// POST /api/songs/in-pack {songs: [{id, title, author}]}: which songs found online are worship by the worship pack (song_lookup.js offers only those).
 /// `pack: false` when there is none, and then nothing is left out.
 async fn songs_in_pack(Json(b): Json<Value>) -> Json<Value> {
-    // {songs: [{id, title}]}; each held when the pack has that recording or a song of that title.
-    let songs: Vec<(&str, &str)> = b["songs"].as_array().map(|a| a.iter().take(200).map(|x| (x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+    let songs: Vec<(&str, &str, &str)> = b["songs"].as_array().map(|a| a.iter().take(200).map(|x| (x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""), x["author"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
     match crate::detect::song_pack() {
         Some(p) if p.song_count() > 0 => Json(json!({ "ok": true, "pack": true, "held": p.holds(&songs) })),
         _ => Json(json!({ "ok": true, "pack": false })),
@@ -355,8 +374,9 @@ async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Opt
     let r = app.segments.start(&id, b.get("endAtTime"));
     // A segment with a lighting look calls it as it starts, whatever started it. A segment that names a moment in
     // the Show grid also tells the page to put that moment's layers up, and uses the moment's lights look unless
-    // the segment has its own.
-    if r.get("error").is_none() {
+    // the segment has its own. With the order of service's moods switched off (one of the operator's own moods may be up
+    // instead), a segment changes neither the screens nor the lights.
+    if r.get("error").is_none() && app.settings.get("serviceMoods").await != Some(Value::Bool(false)) {
         let seg = app.segments.get(&id);
         let text = |k: &str| seg.as_ref().and_then(|s| s[k].as_str()).filter(|v| !v.is_empty()).map(str::to_string);
         let mut look = text("light");
@@ -377,10 +397,16 @@ async fn start_segment(State(app): State<Shared>, Path(id): Path<String>, b: Opt
             }
         }
     }
+    if r.get("error").is_none() {
+        crate::video_control::part_started(&app, app.segments.get(&id).as_ref());
+    }
     answer(r, bad_request)
 }
 async fn stop_segment(State(app): State<Shared>, Path(id): Path<String>, b: Option<Json<Value>>) -> Response {
     let r = app.segments.stop(&id, body_or_empty(b)["markDone"] == true);
+    if app.segments.list().iter().all(|s| s["status"] != "live") {
+        crate::video_control::part_started(&app, None);
+    }
     answer(r, not_found)
 }
 async fn timer_styles(State(app): State<Shared>) -> Json<Value> {
@@ -557,7 +583,35 @@ async fn folders(State(app): State<Shared>) -> Json<Value> {
 }
 async fn built_in(State(app): State<Shared>) -> Json<Value> {
     let m = app.media.clone();
-    Json(json!({ "ok": true, "items": tokio::task::spawn_blocking(move || m.built_in()).await.unwrap_or_default() }))
+    Json(json!({ "ok": true, "items": tokio::task::spawn_blocking(move || m.built_in_all()).await.unwrap_or_default() }))
+}
+
+/// GET /api/backgrounds → `{ ok, items }`: every motion background, with `here`, `bytes`, and while one is being fetched
+/// `downloading` and `pct`; `error` after a failed try.
+async fn backgrounds(State(app): State<Shared>) -> Json<Value> {
+    Json(json!({ "ok": true, "items": app.media.backgrounds.list() }))
+}
+
+/// POST /api/backgrounds/{name}/download → `{ ok, started }`: first in line. Progress is in the list; a name not in it is a 404.
+async fn background_download(State(app): State<Shared>, Path(name): Path<String>) -> Response {
+    let b = &app.media.backgrounds;
+    if b.entry(&name).is_none() {
+        return not_found("No such background");
+    }
+    Json(json!({ "ok": true, "started": b.request(&name, true) })).into_response()
+}
+
+/// POST /api/backgrounds/download-all → `{ ok, started }`: how many were not here and are now asked for.
+async fn backgrounds_download_all(State(app): State<Shared>) -> Json<Value> {
+    Json(json!({ "ok": true, "started": app.media.backgrounds.request_all() }))
+}
+
+/// The picture of a background that comes with the app (`Rays.jpg` for `Rays.mp4`).
+async fn background_still(State(app): State<Shared>, Path(name): Path<String>, req: Request) -> Response {
+    match name.strip_suffix(".jpg").and_then(|stem| app.media.backgrounds.still(&format!("{stem}.mp4"))) {
+        Some(p) => send_unchanging_file(p, req).await,
+        None => not_found("No such file"),
+    }
 }
 async fn add_folder(State(app): State<Shared>, b: Option<Json<Value>>) -> Response {
     let b = body_or_empty(b);
@@ -597,6 +651,14 @@ async fn folder_upload(State(app): State<Shared>, Path(id): Path<String>, req: R
 }
 async fn folder_file(State(app): State<Shared>, Path((id, name)): Path<(String, String)>, req: Request) -> Response {
     let m = app.media.clone();
+    // A background not downloaded yet: its picture stands in wherever a picture of the video is asked for (a card, a preview's
+    // poster), and that asks for nothing to be downloaded.
+    if id == "kairo" && thumb_width(&req).is_some() && app.media.backgrounds.missing(&name) {
+        return match app.media.backgrounds.still(&name) {
+            Some(p) => send_file(p, req).await,
+            None => (StatusCode::ACCEPTED, Json(json!({ "ok": true, "downloading": true }))).into_response(),
+        };
+    }
     match tokio::task::spawn_blocking(move || m.folder_file(&id, &name)).await.ok().flatten() {
         Some(crate::media::FolderFile::Here(p)) => {
             match media_thumb(&app, p, thumb_width(&req)).await {
@@ -692,5 +754,46 @@ mod pp_asset_tests {
         assert_ne!(ca, cb);
         assert_eq!(image::open(&ca).unwrap().to_rgba8().get_pixel(0, 0).0[0], 255);
         assert_eq!(image::open(&cb).unwrap().to_rgba8().get_pixel(0, 0).0[2], 255);
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+    use axum::body::to_bytes;
+
+    #[tokio::test]
+    async fn a_background_still_downloading_answers_with_its_picture_and_a_state_the_page_waits_on() {
+        // Nothing listens at this address: the fetch the requests start fails quietly.
+        std::env::set_var("KAIRO_BACKGROUNDS_URL", "http://127.0.0.1:9");
+        let d = crate::util::test_util::temp_dir("bg-routes");
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::create_dir_all(d.join("backgrounds/stills")).unwrap();
+        std::fs::write(d.join("backgrounds/stills/Rays.jpg"), b"jpeg").unwrap();
+        let app = crate::util::test_util::app(&d.join("data"), d.join("src"));
+
+        let list = backgrounds(State(app.clone())).await.0;
+        let items = list["items"].as_array().unwrap();
+        assert!(!items.is_empty() && items.iter().all(|i| i["here"] == false));
+
+        let ask = |uri: &str| Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+        let name = || Path(("kairo".to_string(), "Rays.mp4".to_string()));
+        let res = folder_file(State(app.clone()), name(), ask("/x?poster=640")).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(to_bytes(res.into_body(), 1 << 16).await.unwrap().as_ref(), b"jpeg", "its picture stands in for the frame");
+        assert!(app.media.backgrounds.list().iter().all(|i| i["downloading"] == false), "a card showing its picture downloads nothing");
+
+        let body = Json(json!({ "url": "/api/media/folders/kairo/file/Rays.mp4", "for": "preview" }));
+        let res = prepare_video(State(app.clone()), Some(body)).await;
+        let said: Value = serde_json::from_slice(&to_bytes(res.into_body(), 1 << 16).await.unwrap()).unwrap();
+        assert_eq!(said["state"], "downloading");
+
+        let res = folder_file(State(app.clone()), name(), ask("/x")).await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED, "the video itself is not served until it is here");
+
+        assert_eq!(background_download(State(app.clone()), Path("../x.mp4".into())).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(background_still(State(app.clone()), Path("Rays.jpg".into()), ask("/x")).await.status(), StatusCode::OK);
+        assert_eq!(background_still(State(app), Path("Nope.jpg".into()), ask("/x")).await.status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

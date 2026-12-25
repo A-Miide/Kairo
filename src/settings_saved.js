@@ -39,7 +39,7 @@
       note.setAttribute('role', 'status');
       modal.querySelector('.modal-content').appendChild(note);
     }
-    const n = L.saveNote(ok, el.id === 'deepgram-key' ? 'the key' : '');
+    const n = L.saveNote(ok);
     note.textContent = n.text;
     note.classList.toggle('is-bad', n.kind === 'bad');
     note.hidden = false;

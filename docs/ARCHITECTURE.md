@@ -24,8 +24,7 @@ These decide most disagreements about detection behaviour.
    the preacher can misspeak a number while reading the right words (`server/detection_scoring.js`).
 4. **Fixes are general speech rules, never tuned to one sermon.** The eval fixtures are examples.
 5. **One calibrated behaviour.** No user-facing detection tuning knobs.
-6. **It works offline.** Deepgram is the most accurate engine, but the offline engine and every
-   detection layer run on the machine with no network.
+6. **It works offline.** The speech engine and every detection layer run on the machine with no network.
 
 ## The big picture
 
@@ -35,9 +34,9 @@ These decide most disagreements about detection behaviour.
 ┌──────────────────────────── Node server  (server/server.js) ────────────────────────────┐
 │                                                                                          │
 │  STT engine            transcript segments        detection              scoring         │
-│  ├ Deepgram (cloud)    interim + final      ──►   direct citation  ──►   one score per   │
-│  └ sherpa-onnx         (words arrive              verbatim quote         candidate;      │
-│    (offline, in-proc)   as they are said)         4-gram anchors         viewer, or      │
+│  └ sherpa-onnx         interim + final      ──►   direct citation  ──►   one score per   │
+│    (offline, in-proc)  (words arrive              verbatim quote         candidate;      │
+│                         as they are said)         4-gram anchors         viewer, or      │
 │                                                   fingerprints           Possible        │
 │                                                   semantic / paraphrase  Matches, or     │
 │                                  ▲ lookups                               dropped         │
@@ -122,10 +121,9 @@ Where things live at runtime: in a release build, `settings.json`, `server.log`,
 | `detection_scoring.js` | The scoring model (below). Pure functions, no I/O. |
 | `detection_constants.js` | Thresholds shared by the server, the worker and the scoring model. |
 | `translation_commands.js` | The grammar for spoken "switch to the NIV" commands. Pure; `server.js` applies a match. |
-| `chapter_resolver.js`, `citation_voting.js`, `citation_i18n.js` | A verse inside a chapter that was named without one; votes across extra Deepgram streams; citations in Spanish, Portuguese, French and German. |
+| `chapter_resolver.js`, `citation_voting.js`, `citation_i18n.js` | A verse inside a chapter that was named without one; citations in Spanish, Portuguese, French and German. |
 | `semantic_engine.js`, `reranker_engine.js`, `paraphrase.js`, `named_passages.js` | Meaning-based matching, the cross-encoder that re-ranks it, which stretches of speech to search, and "the Lord's Prayer"-style references. |
 | `sherpa_engine.js`, `sherpa_installer.js` | The offline speech engine and its model downloads. English runs on one model; every other spoken language runs on a multilingual one, chosen by the Spoken language setting (`speechModelFor`). |
-| `stt_ensemble.js` | Extra time-offset Deepgram streams that rescue citations the main stream mis-hears. |
 | `segments.js`, `triggers.js` | Service segments (Preservice, Worship, …) and the timer and clock actions they drive. |
 | `sermon_notes.js` | Extractive sermon notes from a session, always the preacher's own words. |
 | `media.js`, `songs.js`, `slide_import.js`, `theme_import.js`, `translate.js`, `mt_engine.js` | The media library, song library, slide and theme importers, and translation of non-scripture slide text. |
@@ -140,6 +138,8 @@ Where things live at runtime: in a release build, `settings.json`, `server.log`,
 | `app_integrations.js` | Settings → Integrations: the cloud folder's Received list (`docs/CLOUD_FOLDER.md`), the AI assistant (`docs/MCP.md`) and remote control over OSC. |
 | `service_*.js` | The service planner: playlists, slides, songs, timer segments, the Media Bin, in files by part from `service_state.js` to `service_api.js`, which builds `window.KairoService` for the other files and boots it. `service_logic.js` holds the rules node tests (`service.test.js`). |
 | `theme_studio_*.js` | Theme Studio, a layer-based design tool for themes and per-slide edits, in files by part: looks data and state, layers, stage and canvas, property panels, undo, item mode, tools, media, QR codes, import and export. `settings_panes.js` holds the Settings split view and the resizable splitters. |
+| `look_layer.js` | What a layer of a look is on a slide (shown or not, box, turn, fill, fit, text style), decided once. The output, the previews and imported elements each build their own elements from its answer; change a rule here, not in one of them. The Theme Studio canvas still has its own. |
+| `keyed_list.js` | Redraws a list by changing only what changed: each entry has an id and a text of everything it shows, and an element whose text is the same stays as it is. The playlist's sections and slides use it (`service_stack.js` `renderStack`); anything new a card shows must be in its key. |
 | `layer_geometry.js`, `motion_graphics.js`, `gradients.js`, `color_utils.js` | Shared by the editor and the renderer so a preview matches the output. |
 | `lyrics_follow.js`, `sermon_follow.js`, `hymns.js` | Speech-driven slide advance for songs and sermon slides, and the bundled hymn bank. |
 | `monitor.html`, `identify.html` | The Monitor popped out into its own window, and the "which screen is this" overlay. |
@@ -149,9 +149,8 @@ Where things live at runtime: in a release build, `settings.json`, `server.log`,
 1. **Audio.** The operator window captures the microphone (`audio_capture_worklet.js`,
    `audio_sender_worker.js`) and sends 16 kHz PCM frames over a binary WebSocket. `ingestAudio()` in
    `server.js` hands them to whichever engine is running.
-2. **Speech to text.** Deepgram (Nova-3, with the church's vocabulary as key terms) streams back
-   interim and final text. The offline engine (`sherpa_engine.js`) runs an NVIDIA streaming
-   transducer through sherpa-onnx in the same process and emits text the same way. Both feed one
+2. **Speech to text.** The engine (`sherpa_engine.js`) runs an NVIDIA streaming
+   transducer through sherpa-onnx in the same process and emits interim and final text, all through one
    function, `handleTranscriptSegment()`, so everything downstream is identical.
 3. **Detection.** Each segment goes through several layers, some on every interim update (they act
    while the sentence is still being spoken) and some on finals:
@@ -273,8 +272,7 @@ for f in src/*.test.js;    do node "$f" || echo "FAILED: $f"; done
   verses were still offered in Possible Matches. Recent runs: about 86% of the answer-key verses
   found, about 99% of screen sends correct. The answer keys have gaps, so check a "wrong send"
   against the transcript before believing it. Results go to `eval-results/` (git-ignored).
-- **`eval/ab_audio.js`** plays a real audio file through an engine in real time, for comparing
-  the offline engine with Deepgram on identical audio.
+- **`eval/ab_audio.js`** plays a real audio file through an engine in real time.
 
 ## Conventions and sharp edges
 

@@ -195,12 +195,12 @@ function tsBeginDrag(e, layer, mode, dir) {
   // that were still on a layout preset) so the whole group tracks the
   // cursor together regardless of where each one started from.
   const group = mode === 'move'
-    ? tsSelectedLayers().filter(l => l !== layer).map(l => ({ layer: l, start: { ...ensurePos(l) } }))
+    ? tsSelectedLayers().filter(l => l !== layer).map(l => ({ layer: l, start: { ...ensurePos(l), ...tsDrawnBox(l) } }))
     : [];
   tsDrag = {
     layer, mode, dir: dir || 'se', followY,
     startX: e.clientX, startY: e.clientY,
-    start: { ...pos, ...(followY != null ? { y: followY } : {}) },
+    start: { ...pos, ...tsDrawnBox(layer), ...(followY != null ? { y: followY } : {}) },
     stageRect: stage.getBoundingClientRect(),
     group,
     // A corner scales a text layer's type with its box (see tsDragMove).
@@ -780,9 +780,11 @@ function beginInlineTextEdit(div, layer, at = null) {
   // site above), not a customText string on the layer itself. Everything
   // else (single-line customText, revert-on-Escape) only applies to the
   // plain 'custom' case.
-  const isVerseSlide = layer.binding === 'verse' && tsMode === 'item' && !!tsItemCtx;
+  // In a numbered theme each part of the slide's text is typed in its own place.
+  const part = tsPartTyped(layer), isVerseSlide = !!part || (layer.binding === 'verse' && tsMode === 'item' && !!tsItemCtx);
+  const slideText = () => (window.KairoService?.slidesFor?.(tsItemCtx.item) || [])[tsItemCtx.slideIndex]?.text || '';
   const original = isVerseSlide
-    ? ((window.KairoService?.slidesFor?.(tsItemCtx.item) || [])[tsItemCtx.slideIndex]?.text || '')
+    ? (part ? KairoNumbered.partsOf(slideText(), '', { song: tsItemCtx.item.type === 'song' })[part] : slideText())
     : (layer.customText || '');
   div.contentEditable = 'true';
   div.spellcheck = false;
@@ -796,8 +798,9 @@ function beginInlineTextEdit(div, layer, at = null) {
     document.execCommand('insertText', false, text);
   };
   div.addEventListener('paste', onPaste);
+  div.addEventListener('input', checkOverspill);
   // An empty slide shows a placeholder, which is not words to type into.
-  if (isVerseSlide && !original) div.textContent = '';
+  if (isVerseSlide && (part || !original)) div.textContent = original;
   div.focus();
   // Caret at the end, not a select-all — highlighting the whole line on
   // entry looked wrong (a jagged per-wrapped-line block, not a clean box)
@@ -832,7 +835,7 @@ function beginInlineTextEdit(div, layer, at = null) {
       const slide = slides[tsItemCtx.slideIndex];
       if (slide) {
         settleItemEdits();
-        window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, div.innerText);
+        window.KairoService?.commitSlideText?.(tsItemCtx.item, tsItemCtx.slideIndex, slide, part ? KairoNumbered.withPart(slide.text || '', part, div.innerText) : div.innerText);
         recordItemChange();
       }
       window.KairoService?.refreshThumbnails?.();
@@ -886,7 +889,7 @@ function beginInlineTextEdit(div, layer, at = null) {
       // THIS slide, not a commit — there's no single-line assumption for
       // real lyric text. Escape commits and exits; there's no "revert" for
       // multi-line text here either, same as the Flow view.
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); div.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); }
       return;
     }
     // Shift+Enter is a new line in the box; Enter alone finishes.

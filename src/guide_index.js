@@ -22,7 +22,7 @@
     // Listening and verses
     ['start listening', 'mic begin hear sermon transcribe stop', [['main', '#listen-btn', 'Press Start Listening. Press it again to stop.']]],
     ['pick the microphone', 'mic input audio device interface mixer sound choose', [['audio', '.au-input-row', 'Choose the device that hears the preacher. The input is chosen only here.']]],
-    ['choose how Kairo hears', 'speech engine offline deepgram internet accuracy model', [['audio', '#speech-engine-toggle', 'Deepgram needs internet. Offline runs on this computer.']]],
+    ['choose how Kairo hears', 'speech engine offline internet accuracy model', [['audio', '#offline-models', 'Kairo listens on this computer. Download the model your language needs.']]],
     ['search for a verse', 'bible scripture reference find passage lookup type', [['bible', '#scripture-search-input', 'Type a reference or words from the verse, then pick it to put it on screen.']]],
     ['change the Bible version', 'translation kjv niv esv version', [['bible', '#translation-select', 'Pick the version here.']]],
     ['change the look of Bible verses', 'theme background colour font scripture style', [['bible', '#bible-theme-btn', 'Press Theme and pick one.']]],
@@ -37,7 +37,7 @@
     ['see another screen in the preview', 'monitor preview screens dropdown main watch', [['main', '#monitor-view-select', 'Main is the default. Pick another screen to watch it here, one at a time.']]],
     ['see all your screens and change them', 'monitor screens room reroute quick edit all', [['main', '#monitor-screens-btn', 'Press Screens beside the preview. Room → Screens shows every screen.']]],
     ['send an alert to the stage monitor or the audience', 'message alert announcement pastor team nursery notice preacher time car park', [['main', '#monitor-message-input', 'Type the message, then press Enter. With more than one screen taking alerts, tick where it goes, then press Send. F6 takes it down. Audience screens show a crawl on a dark band once Alerts is on for them in Outputs.']]],
-    ['see what needs attention', 'problems warnings errors red dot status', [['main', '.ls-bcast-pill', 'When the dot beside Transcript changes colour, click it: each problem is listed with a button to fix it.']]],
+    ['see what needs attention', 'problems warnings errors red dot status stats speed slow memory', [['main', '.ls-bcast-pill', 'Point at the status beside Transcript: it shows how listening is running, and any problem with a button to fix it.']]],
     // Playlists and decks
     ['make a new playlist', 'service order sunday create add folder', [['main', '#svc-add-menu-btn', 'Press New, then name the playlist.']]],
     ['switch playlists', 'change open service rename delete playlist', [['main', '#ls-playlists-list', 'Pick, rename or delete a playlist here.']]],
@@ -58,7 +58,7 @@
     ['remove a deck or song from the playlist', 'delete', deckMenu(/^Delete/, 'Choose Delete.')],
     ['find a slide', 'search words lyrics in decks', [['slides', '#svc-slide-search', 'Type words from the slide.']]],
     ['make the slide thumbnails bigger', 'size zoom smaller grid', [['slides', '#svc-view-chips', 'Point at the grid button, then drag the size slider.']]],
-    ['edit the words on a slide', 'change text type quick edit', slideMenu(/^Edit text/, 'Choose Edit text and type.')],
+    ['edit the words on a slide', 'change text type quick edit', slideMenu(/^Quick editor$/, 'Choose Quick editor and type.')],
     ['edit a slide', 'design layout editor open', slideMenu(/^Design$/, 'Choose Design to open the slide editor.')],
     ['duplicate or copy a slide', 'paste repeat', slideMenu(/^Duplicate/, 'Choose Duplicate, or Copy and then Paste.')],
     ['delete a slide', 'remove', slideMenu(/^Delete this slide/, 'Choose Delete this slide. ⌘Z or Ctrl+Z brings it back.')],
@@ -96,11 +96,13 @@
     ['set up screens', 'room led wall projector tv canvas join add screen', [['screens', '.ls-overlay .ls-col', 'Every screen in the room is listed here. Add one from here.']]],
     ['control the lights', 'lighting look scene dmx blackout', [['lights', '.ls-overlay .ls-col', 'Looks are here. Pick one and press GO.']]],
     ['undo a change to the lights', 'redo mistake back revert look', [['lights', '.ls-overlay .ls-col', 'Press ⌘Z (Ctrl+Z on Windows) to undo, ⇧⌘Z (Ctrl+Y) to redo.']]],
+    ['make a mood', 'new mood background colours look room atmosphere displays screens', [['screens', ['.ss-tabs button', /^Moods$/], 'Open Moods, then press New mood.']]],
+    ['find help and guides', 'learn app tour tutor walkthrough helper assistant logo show me around', [['main', '#kairo-helper', 'Press the Kairo logo and say what you want to do.']]],
     ['undo a change to the screens', 'redo mistake back revert mood canvas', [['screens', '.ls-overlay .ss-tabs', 'Press ⌘Z (Ctrl+Z on Windows) to undo, ⇧⌘Z (Ctrl+Y) to redo.']]],
     ['add lights', 'fixtures usb dmx art-net network find', [['lights', ['.ls-overlay button', /^Add lights/], 'Find lights on the network or a USB adapter, or add them by hand.']]],
     // Outputs and settings
     ['set up the projector or second screen', 'external display output hdmi tv monitor turn on', [['outputs', '.out-card', 'Open the screen you want.'], ['', '#outputs-detail .output-screen-select', 'Pick the physical screen, then switch Enable on.']]],
-    ['show one picture across several screens', 'canvas join wall led panels blend projectors span into one picture', [['screens', '.ls-overlay .ls-col', 'Pick two screens (drag a box or Shift-click), then press Join into one picture.']]],
+    ['show one picture across several screens', 'canvas join wall led panels blend projectors span into one picture', [['screens', '.ls-overlay .ls-col', 'Shift-click two or more screens, then press Join into one picture on the right. Monitors can’t be joined.']]],
     ['use a split LED wall as one screen', 'led wall pieces one screen kind stage setup', [['screens', '.ls-overlay .ss-tabs', 'Open Stage setup, pick the wall and press Use as one screen. Any other Kind does the same.']]],
     ['add another output', 'ndi syphon screen new', [['outputs', '#outputs-add-btn', 'Press Add a screen.']]],
     ['send to OBS', 'streaming browser source link output', [['outputs', '.out-card[data-type="obs"]', 'Open OBS, then copy its link.']]],
@@ -175,7 +177,7 @@
 
   // Tasks first, then the settings that match, each ready to walk to.
   function results(query) {
-    const tasks = find(query).map((r) => ({ title: r.title, sub: 'Show me', run: () => walk(r.title, r.steps) }));
+    const tasks = find(query).map((r) => ({ title: r.title, sub: 'Show me', steps: r.steps, run: () => walk(r.title, r.steps) }));
     const settings = (root.KairoSettingsSearch?.find?.(query) || []).map((e) => ({
       title: e.name,
       sub: 'Settings · ' + e.pageName + (e.section ? ' · ' + e.section : ''),
@@ -184,6 +186,7 @@
     return [...tasks, ...settings].slice(0, 8);
   }
   api.results = results;
+  api.tour = tour;
 
   // Help's own search box lists the same answers above the topics.
   function addToHelp() {

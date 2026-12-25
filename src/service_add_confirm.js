@@ -191,7 +191,7 @@ function openAddConfirm(item, opts = {}) {
       if (!pick) {
         pick = buildThemeDropdown({
           value: () => themeSel.value,
-          onPick: (id) => { themeSel.value = id; },
+          onPick: (id) => { themeSel.value = id; if (wholePoints(id)) setAcStructureMode('paragraph'); },
           defaultLabel: 'Output default',
         });
         themeSel.after(pick);
@@ -204,7 +204,7 @@ function openAddConfirm(item, opts = {}) {
   if (delimGroup) delimGroup.style.display = (acDraft.showDelimiter && !isSceneImport) ? '' : 'none';
   const delimInput = document.getElementById('ac-delim-input');
   if (delimInput) delimInput.value = DEFAULT_LINES_PER_SLIDE;
-  setAcStructureMode(opts.defaultKeepAsIs ? 'paragraph' : 'lines');
+  setAcStructureMode(opts.defaultKeepAsIs || wholePoints(themeSel?.value) ? 'paragraph' : 'lines');
 
   // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
   acDraft.editWords = !!opts.newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
@@ -245,7 +245,14 @@ function closeSermonSlidesDialog() {
 
 function setSermonSlidesHint(text) {
   document.getElementById('ss-hint').textContent = text
-    || 'Each numbered point becomes a slide, with its scriptures. Notes without points get one slide for each paragraph.';
+    || 'The title, introduction, points and conclusion each get their own slides, with their scriptures. Notes without points get one slide for each paragraph.';
+}
+
+// The outline in a Word or PDF file of notes, or null when it has no text.
+async function readSermonFile(file) {
+  const S = window.KairoSermonSlides, buf = await file.arrayBuffer();
+  if (/\.(?:doc|rtf)$/i.test(file.name) && !window.KairoDoc.isZip(buf)) return S.readNotes(window.KairoDoc.read(buf).text);
+  return /\.pdf$/i.test(file.name) ? S.readParagraphs((await window.KairoPdf.read(buf, { notes: true })).paras) : S.readDocx(buf);
 }
 
 async function chooseSermonNotesFile(file) {
@@ -253,12 +260,14 @@ async function chooseSermonNotesFile(file) {
   const title = file.name.replace(/\.[^.]+$/, '');
   const box = document.getElementById('ss-notes');
   try {
-    if (/\.docx$/i.test(file.name)) {
-      const outline = await S.readDocx(await file.arrayBuffer());
-      if (!outline) { setSermonSlidesHint('That Word file has no text Kairo can read.'); return; }
+    if (/\.(?:docx?|rtf|pdf)$/i.test(file.name)) {
+      if (/\.pdf$/i.test(file.name)) setSermonSlidesHint(`Reading ${file.name}…`);
+      const outline = await readSermonFile(file);
+      if (!outline) { setSermonSlidesHint('That file has no text Kairo can read.'); return; }
       ssFile = { outline, title };
       box.value = '';
-      setSermonSlidesHint(`${file.name}: ${outline.how.slides} ${outline.how.slides === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
+      const made = S.build(outline).length;
+      setSermonSlidesHint(`${file.name}: ${made} ${made === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
     } else {
       ssFile = { outline: null, title };
       box.value = await file.text();
@@ -269,14 +278,20 @@ async function chooseSermonNotesFile(file) {
   }
 }
 
+// An outline as a sermon deck in a style (`choice`: { kit, style, layout, colors }), ready for a playlist.
+function sermonDeckItem(outline, choice, fileTitle) {
+  const S = window.KairoSermonSlides;
+  const { sermon, blocks } = S.newDeck(outline, choice);
+  S.remember?.(sermon);
+  return { id: uid('slides'), type: 'slides', title: S.notesTitle(outline) || fileTitle || 'Sermon slides', blocks, sermon, themeId: null };
+}
+
 function makeSermonSlidesFromNotes() {
   const S = window.KairoSermonSlides;
   const box = document.getElementById('ss-notes');
   const outline = ssFile && ssFile.outline ? ssFile.outline : S.readNotes(box.value);
   if (!outline) { setSermonSlidesHint('Paste your notes first, or choose a file.'); box.focus(); return; }
-  const { sermon, blocks } = S.newDeck(outline, S.lastChoice());
-  S.remember?.(sermon);
-  const item = { id: uid('slides'), type: 'slides', title: S.notesTitle(outline) || (ssFile && ssFile.title) || 'Sermon slides', blocks, sermon, themeId: null };
+  const item = sermonDeckItem(outline, S.lastChoice(), ssFile && ssFile.title);
   closeSermonSlidesDialog();
   commitItem(service, item);
 }
@@ -353,6 +368,11 @@ function renderSermonLayouts(outline) {
 function closeAddConfirm() {
   document.getElementById('add-confirm-modal')?.classList.add('hidden');
   acDraft = null;
+}
+// Not added after all, and neither are the other pictures or presentations picked with it.
+function cancelAddConfirm() {
+  pendingExtraImages = []; pendingExtraBlockItems = [];
+  closeAddConfirm();
 }
 
 // ── Scripture in the add dialog ───────────────────────────────────────────
@@ -476,6 +496,11 @@ function commitScripture() {
   saveService(); renderStack(); renderSidebar();
 }
 
+// A theme with a number and a heading for each slide wants a whole point on a slide, not its lines cut two by two.
+function wholePoints(themeId) {
+  return KairoNumbered.used(looks.find(l => l.id === themeId) || (!themeId && primaryOutputLook()));
+}
+
 // Toggles the add-confirm modal's "Slide structure" pair (Paragraph vs
 // Custom lines) — Paragraph hides the numeric input entirely (it's the
 // n=0 case, "keep each imported block/stanza as one slide"); Custom lines
@@ -494,6 +519,11 @@ function setAcStructureMode(mode) {
   if (hint) hint.textContent = mode === 'paragraph'
     ? 'One slide for each verse or chorus.'
     : 'Lines per slide.';
+}
+
+// A change to a saved song: the dialog, and the words in it, stay until they are saved.
+function saveSongChange(id, record) {
+  updateLibrarySong(id, record).then((saved) => { if (saved) { closeAddConfirm(); renderHymnList(hymnListQuery); } }).catch(kairoLogFailure('song-save-failed'));
 }
 
 function confirmAddConfirm() {
@@ -589,11 +619,11 @@ function confirmAddConfirm() {
     // "Custom lines" re-flows every song of the import, not just the first.
     const reflow = isImportBlocks && item.linesPerSlide > 0;
     // Chosen before the step opened (the cloud folder's Import): the song goes into a playlist too.
-    if (alsoPlaylist && !libraryId) commitItem(playlistForChoice(alsoPlaylist), item);
+    if (alsoPlaylist) commitItem(playlistForChoice(alsoPlaylist), item);
+    if (libraryId) return saveSongChange(libraryId, record);
     closeAddConfirm();
     (async () => {
-      if (libraryId) await updateLibrarySong(libraryId, record);
-      else if (!inLibraryAlready(record)) await addLibrarySong(record);
+      if (!inLibraryAlready(record)) await addLibrarySong(record);
       // A multi-item playlist import's remaining presentations ride along
       // into the library too, same as the playlist-destination case below.
       for (const extra of extras) {
@@ -683,7 +713,7 @@ function playlistForChoice(choice = {}) {
 // presentation lands as the step would have made it with its own defaults (laid-out slides kept
 // as they are, text in slides of DEFAULT_LINES_PER_SLIDE lines), archived into Default too.
 function addImportResult(d, title, target) {
-  const keepAsIs = /^(pro|pptx$|easyworship$)/.test(d.format || '');
+  const keepAsIs = /^(pro|pptx$|pdf$|easyworship$)/.test(d.format || '');
   const parts = d.items && d.items.length ? d.items.map(x => ({ blocks: x.blocks || [], title: x.name || title, author: x.author, ccli: x.ccli, copyright: x.copyright })) : [{ blocks: d.blocks || [], title }];
   const made = parts.filter(x => x.blocks.length).map(x => {
     const item = keepAsIs || x.blocks.some(b => b.layers)
@@ -733,7 +763,7 @@ async function addImportToLibrary(d, title, category, target) {
     const record = { title: x.title || 'Imported song', author: x.author || '', year: null, themeId: null, category: category || null, blocks, ...(x.ccli ? { ccli: x.ccli } : {}), ...(x.copyright ? { copyright: x.copyright } : {}) };
     if (!inLibraryAlready(record) && !(await addLibrarySong(record))) throw new Error('The song couldn’t be saved.');
     if (target) {
-      const item = { id: uid('song'), type: 'song', title: record.title, linesPerSlide: DEFAULT_LINES_PER_SLIDE, blocks: blocks.map(b => ({ label: b.label, lines: [...b.lines] })) };
+      const item = { id: uid('song'), type: 'song', title: record.title, linesPerSlide: DEFAULT_LINES_PER_SLIDE, longAlone: true, blocks: blocks.map(b => ({ label: b.label, lines: [...b.lines] })) };
       if (x.author) item.author = x.author;
       if (x.ccli) item.ccli = x.ccli;
       if (x.copyright) item.copyright = x.copyright;
@@ -798,29 +828,6 @@ function readImageFromUrl(url) {
   }));
 }
 
-// Local mirror of app.js's own fetchAllMediaItems (Theme Studio's Library
-// picker) — same cross-file duplication convention used elsewhere in this
-// pair of files (see SECTION_CYCLE/sectionTypeClass) rather than reaching
-// into app.js's closure, which service.js's own IIFE has no access to.
-async function fetchAllMediaItemsForPicker() {
-  // A listing that fails is retried and reported by problems.js (load-media); the picker shows what did load.
-  const items = [];
-  try {
-    const bin = await fetch(`${SERVER}/api/media/bin`).then(r => r.json());
-    (bin.items || []).forEach(it => items.push(it));
-  } catch {}
-  try {
-    const foldersRes = await fetch(`${SERVER}/api/media/folders`).then(r => r.json());
-    for (const folder of (foldersRes.folders || [])) {
-      try {
-        const res = await fetch(`${SERVER}/api/media/folders/${folder.id}/items`).then(r => r.json());
-        (res.items || []).forEach(it => items.push(it));
-      } catch {}
-    }
-  } catch {}
-  return items;
-}
-
 // A picture as a new slide of a deck at `index` (service_logic.js newPictureSlide), measured first.
 function pictureSlide(item, index, src, name) {
   return new Promise((ok, no) => {
@@ -878,17 +885,7 @@ function dropSlot(el, selector, x, y) {
 // Moves slide `from` of a deck to slot `to` (a position before the move), keeping what is live on it.
 function moveDeckSlide(item, from, to) {
   if (from === to || from + 1 === to || !item.blocks[from]) return;
-  const liveIndex = liveSlideKey && liveSlideKey.startsWith(`${item.id}:`) ? Number(liveSlideKey.slice(item.id.length + 1)) : -1;
-  const order = item.blocks.map((_, k) => k);
-  const [moved] = item.blocks.splice(from, 1); order.splice(from, 1);
-  const at = to > from ? to - 1 : to;
-  item.blocks.splice(at, 0, moved); order.splice(at, 0, from);
-  if (liveIndex >= 0) {
-    const now = order.indexOf(liveIndex);
-    liveSlideKey = `${item.id}:${now}`;
-    // An edit held for the live slide moves with it, or Save would send the slide that now stands at the old place.
-    window.KairoLiveEdit.rekey('slide', `${item.id}:${liveIndex}`, `${item.id}:${now}`, slideEditPush(item.id, now));
-  }
+  keepingSlideDesigns(item, () => { const [moved] = item.blocks.splice(from, 1); item.blocks.splice(to > from ? to - 1 : to, 0, moved); });
   if (selectedSlideIndices.size) clearSlideSelection();
   saveService(); renderStack();
   if (activeItemId === item.id) renderFullEdit();
@@ -935,7 +932,8 @@ function wireMediaBinDropTarget(el, item) {
         const src = await picture.read();
         if (!src) throw new Error(`unreadable picture: ${picture.name}`);   // readImage answers null: no blank slide
         const index = Math.max(0, Math.min(at, item.blocks.length));
-        item.blocks.splice(index, 0, await pictureSlide(item, index, src, picture.name));
+        const slide = await pictureSlide(item, index, src, picture.name);
+        keepingSlideDesigns(item, () => { item.blocks.splice(index, 0, slide); });
         at = index + 1;
         added = true;
       } catch (err) {
@@ -958,7 +956,7 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
 // "Add from Media Library" for an actual SLIDE (not a Theme Studio decor
-// layer — see app.js's openMediaLibraryPicker/addMediaToCurrentSlide,
+// layer — see theme_studio_media.js's addMediaToCurrentSlide,
 // which pushes into activeLook.layers, a different thing entirely).
 // Appends a real new block to a 'slides' item, filename captured so the
 // slide follower (imageTriggerPhrase)
@@ -968,60 +966,17 @@ document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('F
 // Media content is visible alongside another view; this stays as the
 // reachable path from the Media tab itself, where dragging isn't
 // physically possible).
-let slideMediaPickerEl = null;
-function closeSlideMediaLibraryPicker() { slideMediaPickerEl?.remove(); slideMediaPickerEl = null; }
-async function openSlideMediaLibraryPicker(item) {
-  closeSlideMediaLibraryPicker();
-  const overlay = document.createElement('div');
-  overlay.className = 'ts-media-picker-overlay';
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSlideMediaLibraryPicker(); });
-  const panel = document.createElement('div');
-  panel.className = 'ts-media-picker-panel';
-  const header = document.createElement('div');
-  header.className = 'ts-media-picker-header';
-  header.innerHTML = '<span>Add from Media Library</span>';
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'modal-close-btn';
-  closeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Close</span>';
-  closeBtn.addEventListener('click', closeSlideMediaLibraryPicker);
-  header.appendChild(closeBtn);
-  panel.appendChild(header);
-  const grid = document.createElement('div');
-  grid.className = 'ts-media-picker-grid';
-  grid.innerHTML = '<div class="svc-empty">Loading…</div>';
-  panel.appendChild(grid);
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
-  slideMediaPickerEl = overlay;
-
-  const items = (await fetchAllMediaItemsForPicker()).filter(it => it.kind === 'image');
-  grid.innerHTML = '';
-  if (!items.length) {
-    grid.innerHTML = '<div class="svc-empty">No images in your Media Library yet.</div>';
-    return;
-  }
-  items.forEach(mi => {
-    const card = document.createElement('button');
-    card.className = 'media-card';
-    const img = document.createElement('img');
-    img.src = mi.url;
-    card.appendChild(img);
-    const label = document.createElement('div');
-    label.className = 'media-card-label';
-    label.textContent = mi.name;
-    card.appendChild(label);
-    card.addEventListener('click', async () => {
-      card.disabled = true;
-      try {
-        const src = await readImageFromUrl(mi.url);
-        item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
-        refreshAfterSlideEdit(item);
-        closeSlideMediaLibraryPicker();
-      } catch {
-        if (typeof toast === 'function') toast('Could not load that image', 'error');
-        card.disabled = false;
-      }
-    });
-    grid.appendChild(card);
+function openSlideMediaLibraryPicker(item) {
+  return openMediaImagePicker(async (mi, card, close) => {
+    card.disabled = true;
+    try {
+      const src = await readImageFromUrl(mi.url);
+      item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
+      refreshAfterSlideEdit(item);
+      close();
+    } catch {
+      if (typeof toast === 'function') toast('Could not load that image', 'error');
+      card.disabled = false;
+    }
   });
 }

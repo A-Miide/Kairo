@@ -1,0 +1,64 @@
+{
+ "source": "scn-not-reading",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "John chapter three verse sixteen",
+   "audioMs": 0
+  },
+  {
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "audioMs": 2900
+  },
+  {
+   "text": "I am not reading Romans five eight today",
+   "audioMs": 9000
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "John chapter three verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "John chapter three verse sixteen",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "I am not reading",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "I am not reading Romans five eight today",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

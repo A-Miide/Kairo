@@ -12,12 +12,13 @@
 // independent layers, so each gets its own top-level tab and its own
 // Clear control (see clearOutputLayer('timer') in app.js).
 let segmentList = [];
+let segmentsUnread = false;   // the last read failed (said once, not every 15 s)
 
 async function loadSegments() {
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/segments`);
-    const d = await r.json();
+    const d = await fetchWithTimeout(`${SERVER}/api/segments`).then(kairoReply);
     segmentList = d.segments || [];
+    segmentsUnread = false;
     // Every segment IS a timer item (see getTimerItem) — stamping this
     // here, not just lazily inside getTimerItem when Edit happens to be
     // opened, matters because loadSegments() itself runs again right
@@ -31,8 +32,9 @@ async function loadSegments() {
     try { window.KairoServiceStrip?.segmentsChanged?.(segmentList); window.KairoShow?.segmentsChanged?.(); } catch (err) { debugLog('render-failed', { where: 'service-strip', msg: String((err && err.message) || err).slice(0, 200) }); }
   } catch (err) {
     console.warn('[Timer] Could not load segments:', err);
-    if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
-    segmentList = [];
+    // The parts already here stay: this runs every 15 s, and one slow answer must not empty the order of service.
+    if (!segmentsUnread && typeof toast === 'function') toast('Could not reach Kairo server', 'error');
+    segmentsUnread = true;
   }
 }
 
@@ -281,7 +283,7 @@ function timerSendBody(seg, opts = {}) {
     pace: scenes ? (seg.scenePace || null) : null,
     style: seg.slideStyles?.[0] || {},
     label: seg.name || 'Timer',
-    timerText: opts.timerText || '0:00',
+    timerText: opts.timerText || timerStartText(seg),   // what it shows until its first tick
     resend: !!opts.resend,
   };
 }

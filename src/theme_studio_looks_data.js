@@ -17,6 +17,14 @@ const FONTS = [
   { label: 'Bebas Neue',         value: 'Bebas Neue',         google: true  },
   { label: 'Anton',              value: 'Anton',              google: true  },
   { label: 'Archivo Black',      value: 'Archivo Black',      google: true  },
+  { label: 'Source Serif 4',     value: 'Source Serif 4',     google: true  },
+  { label: 'Bricolage Grotesque', value: 'Bricolage Grotesque', google: true },
+  { label: 'Barlow Semi Condensed', value: 'Barlow Semi Condensed', google: true },
+  { label: 'Plus Jakarta Sans',  value: 'Plus Jakarta Sans',  google: true  },
+  { label: 'Lexend',             value: 'Lexend',             google: true  },
+  { label: 'Big Shoulders',      value: 'Big Shoulders',      google: true  },
+  { label: 'Archivo Extra Condensed', value: 'Archivo Extra Condensed', google: true },
+  { label: 'Fraunces Chunky',    value: 'Fraunces Chunky',    google: true  },
   { label: 'System UI',          value: 'system-ui',          google: false },
 ];
 
@@ -28,6 +36,8 @@ const FONT_WEIGHT_RANGES = {
   'Space Grotesk': [300, 700], 'Cormorant Garamond': [300, 700], 'Playfair Display': [400, 900], 'EB Garamond': [400, 800],
   'Poppins': [400, 900], 'Anton': [400, 400], 'Bebas Neue': [400, 400], 'Archivo Black': [400, 400],
   'DM Serif Display': [400, 400], 'Yellowtail': [400, 400], 'Open Sans': [300, 800], 'Cinzel': [400, 900],
+  'Source Serif 4': [200, 900], 'Bricolage Grotesque': [200, 800], 'Barlow Semi Condensed': [400, 800], 'Plus Jakarta Sans': [200, 800],
+  'Lexend': [100, 900], 'Big Shoulders': [100, 900], 'Archivo Extra Condensed': [100, 900], 'Fraunces Chunky': [900, 900],
 };
 const FONT_WEIGHTS = [
   { label: 'Thin',        value: 100 },
@@ -171,19 +181,21 @@ const DEFAULT_LOOKS = [
     // violet with a violet glow, dark enough under white verse text (the
     // default from 2026-10-01 until Full — Background on Crimson replaced
     // it). Same text layout as Full — Background.
-    id: 'full-gradient', name: 'Full — Gradient', layout: 'fullscreen', animation: 'fade',
+// Stacked blue edges on near-black, the words in the clear half (owner, 23 Dec 2026: the flat blue gradient needed a rework).
+    id: 'full-gradient', name: 'Full — Blue', layout: 'fullscreen', animation: 'fade',
     groupId: 'grp-bible', groupName: 'Bible',
     layers: [
-      gradientCanvas('blue-hour'),
+      { id: 'bg', type: 'background', name: 'Canvas', visible: true, fill: 'image', src: 'backgrounds/blue-edges.jpg',
+        color: '#050b30', color2: '#0f35d0', opacity: 100, angle: 0 },
       { id: 'verse', type: 'text', name: 'Verse', visible: true, binding: 'verse', customText: '',
-        pos: { x: 210, y: 190, w: 1500, h: 610 },
+        pos: { x: 130, y: 190, w: 900, h: 610 },
         font: { family: 'Manrope', size: 64, weight: 500, italic: false, lineHeight: 1.35, letterSpacing: 0, transform: 'none' },
-        color: '#ffffff', opacity: 100, align: 'center',
+        color: '#ffffff', opacity: 100, align: 'left',
         shadow: { ...TXT_SHADOW_SOFT }, outline: { ...NO_OUTLINE } },
       { id: 'ref', type: 'text', name: 'Reference', visible: true, binding: 'reference', customText: '',
-        pos: { x: 210, y: 820, w: 1500, h: 0 },
+        pos: { x: 130, y: 820, w: 900, h: 0 },
         font: { family: 'Manrope', size: 28, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 4, transform: 'uppercase' },
-        color: '#ffffff', opacity: 90, align: 'center',
+        color: '#a8dcff', opacity: 100, align: 'left',
         shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE } },
     ],
   },
@@ -1177,6 +1189,54 @@ DEFAULT_LOOKS.push(
     ] },
 );
 
+// Numbered, a theme for points pasted from notes, and for scripture: the number, the heading and the words each have a place of
+// their own (numbered_slide.js). Four layouts, to mix through one deck (owner, 24 Dec 2026). `noNumber` and `noHeading` say how
+// far a layer moves into the room of a part the slide hasn't got; `beside` keeps it that far clear of the number.
+const NUMBERED_GROUP = { groupId: 'grp-numbered', groupName: 'Numbered' };
+// The slide generator's Ember (sermon_slides.js), its second tone the wall and a lighter step of it where the light falls.
+const NUMBERED_EMBER = { dark: '#160A08', middle: '#6B2313', light: '#A5431F', number: '#F4A85F', words: '#FBF1E6' };
+const NUMBERED_STONE = { dark: '#0e0b0c', middle: '#473e3b', light: '#7f7065', number: '#b8b29b' };
+const NUMBERED_TEAL = { dark: '#005f61', middle: '#72a4a2', light: '#e3e8e2' };
+const numberedPicture = (name, src, c) => ({ id: 'picture', type: 'image', name, visible: true, src: `backgrounds/${src}.jpg`, fit: 'cover', opacity: 100, radius: 0, tint: [c.dark, c.middle, c.light], pos: { x: 0, y: 0, w: 1920, h: 1080 } });
+function numberedText(id, name, binding, pos, family, size, weight, color, opts = {}) {
+  const { spacing = 0, lineHeight = 1.16, transform = 'none', align = 'left', valign = 'top', ...own } = opts;
+  return { id, type: 'text', name, visible: true, binding, customText: '', pos, font: { family, size, weight, italic: false, lineHeight, letterSpacing: spacing, transform },
+    color, opacity: 100, align, valign, shadow: { ...TXT_SHADOW_NONE }, outline: { ...NO_OUTLINE }, ...own };
+}
+DEFAULT_LOOKS.push(
+  { id: 'numbered-olive', name: 'Numbered — Olive', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Olive shadows', 'num-olive', NUMBERED_EMBER),
+      numberedText('number', 'Number', 'number', { x: 84, y: 250, w: 560, h: 580 }, 'Source Serif 4', 580, 900, NUMBERED_EMBER.number, { spacing: -23, numeral: { style: 'column', stop: true } }),
+      numberedText('heading', 'Heading', 'heading', { x: 714, y: 55, w: 1122, h: 121 }, 'Source Serif 4', 104, 800, NUMBERED_EMBER.words, { spacing: -1.6, transform: 'uppercase', align: 'center', noNumber: { dx: -630, dw: 630 } }),
+      numberedText('words', 'Words', 'verse', { x: 714, y: 222, w: 1122, h: 774 }, 'Source Serif 4', 210, 600, NUMBERED_EMBER.words, { spacing: -3.15, lineHeight: 1.12, align: 'center', valign: 'middle', fitLines: 5, noNumber: { dx: -630, dw: 630 }, noHeading: { dy: -138, dh: 138 } }),
+    ] },
+  { id: 'numbered-tall', name: 'Numbered — Tall', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Ribbed glass', 'num-ribs', NUMBERED_STONE),
+      numberedText('number', 'Number', 'number', { x: 1120, y: 0, w: 800, h: 1080 }, 'Fraunces Chunky', 900, 900, NUMBERED_STONE.number, { colorFill: 'gradient', color2: '#8a8370', angle: 126, numeral: { style: 'stacked' } }),
+      numberedText('heading', 'Heading', 'heading', { x: 96, y: 75, w: 1728, h: 97 }, 'Bricolage Grotesque', 84, 600, '#ffffff', { spacing: -1.3, beside: 64 }),
+      numberedText('words', 'Words', 'verse', { x: 96, y: 247, w: 1728, h: 737 }, 'Bricolage Grotesque', 210, 600, '#ffffff', { spacing: 2.1, lineHeight: 1.13, valign: 'middle', fitLines: 6, beside: 64, noHeading: { dy: -151, dh: 151 } }),
+    ] },
+  { id: 'numbered-cut', name: 'Numbered — Cut out', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Dark wall', 'num-wall', NUMBERED_STONE),
+      numberedText('number', 'Number', 'number', { x: 1010, y: 0, w: 910, h: 1080 }, 'Big Shoulders', 900, 900, NUMBERED_STONE.number, { numeral: { style: 'cut', shadow: 75, texture: true } }),
+      numberedText('heading', 'Heading', 'heading', { x: 96, y: 73, w: 1728, h: 97 }, 'Barlow Semi Condensed', 84, 600, '#ffffff', { spacing: -1.3, beside: 60 }),
+      numberedText('words', 'Words', 'verse', { x: 96, y: 225, w: 1728, h: 759 }, 'Barlow Semi Condensed', 210, 600, '#ffffff', { spacing: -2.1, lineHeight: 1.12, valign: 'bottom', fitLines: 6, beside: 60, noHeading: { dy: -129, dh: 129 } }),
+    ] },
+  { id: 'numbered-card', name: 'Numbered — Card', layout: 'fullscreen', animation: 'fade', ...NUMBERED_GROUP,
+    layers: [
+      numberedPicture('Palm shadows', 'num-palm', NUMBERED_TEAL),
+      numberedText('number', 'Number', 'number', { x: 64, y: 230, w: 488, h: 620 }, 'Archivo Extra Condensed', 620, 900, '#040404', { spacing: 7, numeral: { style: 'column' } }),
+      { id: 'card', type: 'background', name: 'Card', visible: true, fill: 'gradient', color: '#005f61', color2: '#040404', opacity: 100, angle: 180, radius: 56, gradientStops: [{ pos: 0, color: '#005f61' }, { pos: 88, color: '#040404' }],
+        drop: { enabled: true, color: '#00141a', opacity: 45, x: 0, y: 36, blur: 80 }, pos: { x: 616, y: 64, w: 1240, h: 952 }, noNumber: { dx: -552, dw: 552 } },
+      numberedText('heading', 'Heading', 'heading', { x: 696, y: 117, w: 1080, h: 123 }, 'Lexend', 106, 400, '#ffffff', { spacing: -1.6, noNumber: { dx: -552, dw: 552 } }),
+      { id: 'line', type: 'background', name: 'Line', visible: true, showWith: 'heading', fill: 'solid', color: '#8fc2c0', color2: '#8fc2c0', opacity: 100, angle: 0, radius: 0, pos: { x: 696, y: 288, w: 1080, h: 4 }, noNumber: { dx: -552, dw: 552 } },
+      numberedText('words', 'Words', 'verse', { x: 696, y: 342, w: 1080, h: 594 }, 'Plus Jakarta Sans', 193, 800, '#ffffff', { spacing: -3.9, fitLines: 5, noNumber: { dx: -552, dw: 552 }, noHeading: { dy: -198, dh: 198 } }),
+    ] },
+);
+
 // Burst (owner, 2026-10-29: a conference title slide as reference): a pale panel holding the
 // verse and reference laid out as in Full — Background, and a right panel of accent rays on a
 // deep tone — one sunburst cut into three rings, each ring turned a little, so the rays step.
@@ -1241,7 +1301,6 @@ const MONITOR_COMPONENTS = [
 ];
 // Sample words for the Monitor-only bindings, in Theme Studio and thumbnails.
 const MONITOR_SAMPLES = Object.fromEntries(MONITOR_COMPONENTS.filter(c => c.sample).map(c => [c.binding, c.sample]));
-window.KAIRO_MONITOR_COMPONENTS = MONITOR_COMPONENTS;
 window.KAIRO_MONITOR_SAMPLES = MONITOR_SAMPLES;
 
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -1258,6 +1317,29 @@ function isRetiredTheme(look) {
   return look.name === shipped.name && words(look) === words(shipped) && !ownPicture;
 }
 window.isRetiredTheme = isRetiredTheme;
+
+// The blue gradient theme as it shipped before 23 Dec 2026: same name, colours and text style, nothing added.
+function isOldBlueGradient(look) {
+  if (look.id !== 'full-gradient' || look.name !== 'Full — Gradient') return false;
+  const layers = (look.layers || []).filter(ly => ly.id !== 'canvas');
+  const [bg, verse, ref] = ['bg', 'verse', 'ref'].map(id => layers.find(ly => ly.id === id));
+  const plain = (ly, size, weight) => ly?.color === '#ffffff' && ly.align === 'center' && ly.pos?.x === 210 && ly.pos?.w === 1500
+    && ly.font?.family === 'Manrope' && ly.font.size === size && ly.font.weight === weight;
+  return layers.length === 3 && bg?.fill === 'gradient' && bg.color === '#0b97df' && bg.color2 === '#5a34ec' && !bg.src
+    && plain(verse, 64, 500) && plain(ref, 28, 700);
+}
+
+// Once: a saved copy of it still as it shipped takes the new design, Full — Blue. A restyled one stays the church's own.
+function redrawBlueGradient(stored) {
+  const KEY = 'kairo-migrated-blue-edges';
+  if (localStorage.getItem(KEY)) return stored;
+  localStorage.setItem(KEY, '1');
+  const at = stored.findIndex(isOldBlueGradient);
+  if (at < 0) return stored;
+  stored[at] = deepClone(DEFAULT_LOOKS.find(d => d.id === 'full-gradient'));
+  localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
+  return stored;
+}
 
 // Load saved looks from localStorage and back-fill any NEW default-look IDs
 // the user doesn't have yet (so adding new built-in lower-third designs in
@@ -1320,7 +1402,7 @@ let looks = (function loadLooks() {
       });
       if (redrawn) localStorage.setItem(LOOKS_KEY, JSON.stringify(stored));
     }
-    const knownIds = new Set(stored.map(l => l.id));
+    const knownIds = new Set(redrawBlueGradient(stored).map(l => l.id));
     const missing  = DEFAULT_LOOKS.filter(d => !knownIds.has(d.id));
     // Built-in themes saved before category grouping (Lyrics/Bible/Slides)
     // was introduced won't carry a groupId/groupName of their own — the

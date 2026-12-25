@@ -80,10 +80,26 @@
     return out.map((x) => x.k);
   }
 
+  // Lyrics typed as one paragraph, given lines: a line far too long to be sung as one is broken at its sentences, else its commas,
+  // else between words (owner, 23 Dec 2026: a search result showed a whole song as its first line).
+  const LINE_MAX = 90, LINE_FULL = 60;   // letters: longer than this is no line; and how full a line made here may be
+  function withLines(lyrics) {
+    const pack = (parts) => parts.reduce((out, part) => {
+      const last = out[out.length - 1];
+      if (last !== undefined && last.length + part.length < LINE_FULL) out[out.length - 1] = `${last} ${part}`;
+      else out.push(part);
+      return out;
+    }, []);
+    const breaks = [/([.!?;][)"\u201d]?)\s+|\s+\/\s+/g, /([,:])\s+/g, /\s+()/g];
+    const split = (line, at) => (line.length <= LINE_MAX || at >= breaks.length ? [line]
+      : pack(line.replace(breaks[at], (_, end) => `${end || ''}\n`).split('\n').filter(Boolean).flatMap((part) => split(part, at + 1))));
+    return String(lyrics || '').split(/\r?\n/).flatMap((l) => split(l.trim(), 0)).join('\n');
+  }
+
   // Plain lyrics as song blocks: a blank line ends a stanza. The lyrics carry no section names, so they are given: a stanza sung
   // again (the same words, or nearly) is the Chorus, the others are Verse 1, 2, 3 in order, as a hymnal or ProPresenter names them.
   function lyricsToBlocks(lyrics) {
-    const blocks = String(lyrics || '').split(/\r?\n\s*\r?\n/)
+    const blocks = withLines(lyrics).split(/\r?\n\s*\r?\n/)
       .map((p) => p.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))
       .filter((lines) => lines.length)
       .map((lines) => ({ label: '', lines }));
@@ -111,25 +127,35 @@
   // A typed title searched on its own: worship songs only, best first. The lyrics source finds titles and artists, not words, so
   // words remembered from a song ("zion king kadosh") find nothing as a whole. Then its rarest words are searched one at a time
   // (at most three requests) and only songs whose words hold every typed word are kept: the song is found without its title
-  // (owner, 29 Nov 2026: "no point if I have to go on Google for the title").
-  async function searchTitle(fetchJson, query, max) {
+  // (owner, 29 Nov 2026: "no point if I have to go on Google for the title"). `titleOnly` leaves that out: one request.
+  async function searchTitle(fetchJson, query, max, { titleOnly = false } = {}) {
     const n = max || 6;
-    const worship = (r) => worshipWords(r.plainLyrics) >= DEFAULTS.minWorshipWords;
-    // More than wanted, as the pack may leave some out.
-    const found = (await inPack(candidates(await fetchJson(lrclibUrl(query)), n * 3, worship))).slice(0, n);
-    const typed = String(query).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length >= 2);
-    if (found.length || typed.length < 2) return found;
+    // Each artist's own version of a title is a song to choose from ("Omemma" is sung by five). The pack says which are worship by
+    // who sings them, so a song with few English worship words is found too; with no pack, the words say it.
+    // A song typed by its artist too ("anendlessocean gratitude") was asked for by name, so it is shown whether or not the pack knows
+    // the artist: the newest songs are by artists it does not have yet.
+    const asked = words(query), named = (c) => {
+      const by = words(c.author), title = words(c.title);
+      return asked.length >= 2 && asked.some((w) => by.includes(w) && !title.includes(w)) && asked.every((w) => by.includes(w) || title.includes(w));
+    };
+    const worshipOf = async (results, keep) => {
+      const all = candidates(results, 40, keep, { versions: true }), known = await inPack(all, (c) => worshipWords(c.lyrics) >= DEFAULTS.minWorshipWords);
+      return all.filter((c) => known.includes(c) || named(c));
+    };
+    const found = (await worshipOf(await fetchJson(lrclibUrl(query)))).slice(0, n);
+    const typed = words(String(query).replace(/['’]/g, ' ')).filter((w) => w.length >= 2);
+    if (found.length || titleOnly || typed.length < 2) return found;
     const rare = [...new Set(typed.filter((w) => !COMMON.has(w)))].sort((x, y) => y.length - x.length).slice(0, 3);
     const holdsAll = (r) => {
-      const words = `${r.trackName || ''} ${r.plainLyrics || ''}`.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/);
-      return typed.every((t) => words.some((w) => w.startsWith(t)));
+      const has = words(`${r.trackName || ''} ${r.plainLyrics || ''}`.replace(/['’]/g, ' '));
+      return typed.every((t) => has.some((w) => w.startsWith(t)));
     };
     const seen = new Set();
     const out = [];
     for (const w of rare) {
       let res;
       try { res = await fetchJson(lrclibUrl(w)); } catch { continue; }
-      for (const c of await inPack(candidates(res, 20, (r) => worship(r) && holdsAll(r)))) {
+      for (const c of await worshipOf(res, holdsAll)) {
         if (seen.has(c.id)) continue;
         seen.add(c.id);
         out.push(c);
@@ -141,51 +167,58 @@
 
   // Two lines to show someone which song this is: the first that say something (three words or more), not "(Holy)" or "Ooh".
   function previewLines(lyrics) {
-    const lines = String(lyrics || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const lines = withLines(lyrics).split('\n').filter(Boolean);
     const full = lines.filter((l) => l.split(/\s+/).length >= 3);
     return (full.length >= 2 ? full : lines).slice(0, 2).join(' / ');
   }
 
   function lrclibUrl(q) { return `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`; }
 
-  // The usable results of a search: vocal tracks with plain lyrics, one per title and artist.
-  function candidates(results, max, keep) {
-    const seen = new Set();
+  // The usable results of a search: vocal tracks with plain lyrics, one per title (`versions`: one per title and artist).
+  function candidates(results, max, keep, { versions = false } = {}) {
+    const seen = new Map();   // a title or set of words -> its place in `out`, or -1 when there was no room for it
     const out = [];
     for (const r of Array.isArray(results) ? results : []) {
       if (!r || r.instrumental || !r.plainLyrics || !r.trackName) continue;
       if (SI.looksLikeService(r.trackName, r.plainLyrics, `${r.artistName || ''} ${r.albumName || ''}`)) continue;   // a medley or a whole service is no one song
       if (keep && !keep(r)) continue;                       // before the one-per-song choice, so a secular copy can't take a worship song's place
-      // One per title and artist, and one per set of words: the same lyrics filed under three artists is one song.
-      // One result per song: the first of the database's order (the best known version), whatever artist or label it is filed under.
-      const key = `t:${SI.normTitle(r.trackName)}`;
-      const words = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
-      if (seen.has(key) || seen.has(`w:${words}`)) continue;
-      seen.add(key);
-      seen.add(`w:${words}`);
+      // One per title and one per set of words: the first of the database's order (the best known version), whatever artist or
+      // label it is filed under. The same lyrics filed under three artists is one song. Of its copies, the one with all the words:
+      // many stop after a verse and a chorus.
+      const key = `t:${SI.normTitle(r.trackName)}${versions ? `|${words(r.artistName).join(' ')}` : ''}`;
+      const text = String(r.plainLyrics).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 240);
+      const at = seen.get(key) ?? seen.get(`w:${text}`);
+      if (at !== undefined) {
+        const had = out[at];
+        if (had && SI.isFuller({ title: had.title, text: r.plainLyrics }, { title: had.title, text: had.lyrics })) out[at] = { ...had, id: `lrclib:${r.id}`, lyrics: String(r.plainLyrics) };
+        continue;
+      }
+      const place = out.length < max ? out.length : -1;
+      seen.set(key, place);
+      seen.set(`w:${text}`, place);
+      if (place < 0) continue;
       const o = SI.orientTitle(r.trackName, String(r.artistName || '').trim(), r.plainLyrics);
       out.push({ id: `lrclib:${r.id}`, title: SI.cleanTitle(o.title, o.artist), author: String(o.artist || '').trim(), lyrics: String(r.plainLyrics) });
-      if (out.length >= max) break;
     }
     return out;
   }
 
   // The worship pack as the last word on what is worship: a song found online is offered only when the pack holds it, once
-  // the app has wired `setPackCheck` ([{id, title}] -> the Set of ids the pack holds by id or title, or null with no pack). The pack is built from the
+  // the app has wired `setPackCheck` ([{id, title, author}] -> the Set of ids that are worship by the pack, or null with no pack). The pack is built from the
   // whole lyrics database with each artist judged by their catalogue, so a secular artist's song that names God a few times,
   // which passes the worship-word count, is left out (owner, 30 Nov 2026: a secular song came up online). No pack: as before.
   let packCheck = null;
   function setPackCheck(fn) { packCheck = typeof fn === 'function' ? fn : null; }
-  async function inPack(list) {
-    if (!packCheck || !list.length) return list;
+  // The songs of the list that are worship by the pack; with no pack to ask, those `otherwise` keeps.
+  async function inPack(list, otherwise = () => true) {
     let held = null;
-    try { held = await packCheck(list.map((c) => ({ id: c.id, title: c.title }))); } catch { held = null; }
-    return held ? list.filter((c) => held.has(c.id)) : list;
+    if (packCheck && list.length) try { held = await packCheck(list.map((c) => ({ id: c.id, title: c.title, author: c.author }))); } catch { /* as with no pack */ }
+    return list.filter(held ? (c) => held.has(c.id) : otherwise);
   }
 
   // Do the heard finals match this lyric? (The library's matcher over just this song, asking for several different lines.)
   function verified(candidate, heardLines, needLines) {
-    const song = { id: candidate.id, title: candidate.title, author: candidate.author, blocks: [{ label: '', lines: candidate.lyrics.split(/\r?\n/) }] };
+    const song = { id: candidate.id, title: candidate.title, author: candidate.author, blocks: [{ label: '', lines: withLines(candidate.lyrics).split('\n') }] };
     const id = new SI.SongIdentifier([song], { soloWords: 1e9 });
     let hit = false;
     heardLines.forEach((l, i) => { if (id.feed(l, 1000 + i * 3500).some((m) => m.lines >= (needLines || 3))) hit = true; });
@@ -253,14 +286,25 @@
   // Every request to the lyrics site goes through one of these. An answer is kept for the session, so searching the same song
   // again asks nothing. The site limits how often it is asked: when it says "too many requests" (429), nothing more is sent for
   // as long as it asks (its Retry-After), else a short pause, so a new song in worship is not held up for long; each call
-  // meanwhile fails at once with `busy` set, so the screen can say so instead of "couldn't reach".
+  // meanwhile fails at once with `busy` set, so the screen can say so instead of "couldn't reach". Someone waiting for a song's
+  // words asks with `wait`: the pause is sat out and the question asked again, a few times at most. A song's words, asked for by its
+  // id, are also kept on this computer (`store`: get and set), so they are asked for once.
+  const WAITS = 3;
   function lyricsFetcher(raw, opts) {
-    const o = Object.assign({ now: () => Date.now(), pauseMs: 20000, keep: 300 }, opts);
+    const o = Object.assign({ now: () => Date.now(), pauseMs: 20000, keep: 300, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), store: null }, opts);
     const kept = new Map();
     let pausedUntil = 0;
     const busy = () => Object.assign(new Error('the lyrics site is busy'), { busy: true });
-    return async function lyricsJson(url) {
+    const keep = (url, json) => {
+      if (kept.size >= o.keep) kept.delete(kept.keys().next().value);
+      kept.set(url, json);
+      return json;
+    };
+    async function ask(url) {
       if (kept.has(url)) return kept.get(url);
+      const store = /\/api\/get\//.test(url) ? o.store : null;
+      const had = await store?.get(url);
+      if (had) return keep(url, had);
       if (o.now() < pausedUntil) throw busy();
       const r = await raw(url);
       if (r.status === 429) {
@@ -270,14 +314,38 @@
       }
       if (!r.ok) throw new Error(`lyrics ${r.status}`);
       const json = await r.json();
-      if (kept.size >= o.keep) kept.delete(kept.keys().next().value);
-      kept.set(url, json);
-      return json;
+      store?.set(url, json);
+      return keep(url, json);
+    }
+    return async function lyricsJson(url, { wait = false } = {}) {
+      for (let left = wait ? WAITS : 0; ; left--) {
+        try { return await ask(url); } catch (err) {
+          if (!err.busy || left <= 0) throw err;
+          await o.sleep(Math.max(0, pausedUntil - o.now()) + 100);
+        }
+      }
     };
   }
-  const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url)) : null;
 
-  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
+  // The words of songs already asked for, on this computer. Storage that is off or full only means asking again.
+  const WORDS_STORE = 'kairo-song-words', WORDS_KEPT = 1000;
+  function wordsStore(caches) {
+    if (!caches) return null;
+    const quiet = () => undefined;
+    return {
+      get: async (url) => { const r = await caches.open(WORDS_STORE).then((c) => c.match(url)).catch(quiet); return r ? r.json().catch(quiet) : undefined; },
+      set: async (url, json) => {
+        try {
+          const c = await caches.open(WORDS_STORE), held = await c.keys();
+          if (held.length >= WORDS_KEPT) await c.delete(held[0]);
+          await c.put(url, new Response(JSON.stringify(json)));
+        } catch { /* off or full: asked again next time */ }
+      },
+    };
+  }
+  const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url), { store: wordsStore(root.caches) }) : null;
+
+  const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, withLines, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoSongLookup = API;
 })(typeof window !== 'undefined' ? window : null);

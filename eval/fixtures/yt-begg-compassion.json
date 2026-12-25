@@ -1932,5 +1932,28 @@
    "verse": 10
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Philippians",
+   "chapter": 2,
+   "verse": 12,
+   "startMs": 1050000,
+   "words": "work out your own salvation with fear and trembling"
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 13,
+   "verse": 4,
+   "startMs": 2700000,
+   "words": "Love is patient and kind"
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 13,
+   "verse": 6,
+   "startMs": 2712000,
+   "words": "does not rejoice at wrongdoing but rejoices with the truth"
+  }
+ ]
 }

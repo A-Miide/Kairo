@@ -3670,5 +3670,49 @@
    "verse": 1
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Joel",
+   "chapter": 2,
+   "verse": 28,
+   "startMs": 786000,
+   "words": "I will pour out my spirit among all flesh"
+  },
+  {
+   "book": "Joel",
+   "chapter": 2,
+   "verse": 28,
+   "startMs": 1164000,
+   "words": "your young men shall see vision"
+  },
+  {
+   "book": "John",
+   "chapter": 16,
+   "verse": 13,
+   "startMs": 1734000,
+   "words": "when the spirit of truth comes he will guide you"
+  },
+  {
+   "book": "1 Kings",
+   "chapter": 17,
+   "verse": 9,
+   "startMs": 1806000,
+   "words": "commanded a widow there to sustain you"
+  },
+  {
+   "book": "John",
+   "chapter": 16,
+   "verse": 13,
+   "startMs": 1908000,
+   "words": "when the spirit of truth is come"
+  },
+  {
+   "book": "Genesis",
+   "chapter": 1,
+   "verse": 2,
+   "startMs": 2652000,
+   "words": "the earth was without form and void"
+  }
+ ]
 }

@@ -80,6 +80,10 @@ checksum (`src-tauri/crates/kairo-eval/src/bin/bundle-data.rs`):
   — the cross-encoder that rereads the shortlist.
 - **MobileSAM** by Chaoning Zhang et al. (Apache 2.0), built on Segment Anything by Meta (Apache 2.0), as the ONNX
   export [`Acly/MobileSAM`](https://huggingface.co/Acly/MobileSAM) (MIT) — object selection in Screens → Photo setup.
+- **PP-OCRv6 small** by the PaddleOCR authors / Baidu (Apache 2.0), as their own ONNX files
+  [`PP-OCRv6_small_det_onnx`](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) and
+  [`PP-OCRv6_small_rec_onnx`](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx), unmodified — the words in a photo or
+  scan of an order of service (`kairo-server/src/text_reader.rs`, whose code is Kairo's own).
 
 Downloaded on demand for services in other languages (not bundled), from Kairo's
 `meaning-pack` release; it replaces the English meaning model for those services:
@@ -88,6 +92,21 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   [`Xenova/multilingual-e5-small`](https://huggingface.co/Xenova/multilingual-e5-small),
   with its word list cut from 250,000 to the 50,556 words Kairo's Bibles and sermons use
   (the transformer is untouched) — the sentence embedder, and the KJV verse index built from it.
+
+## Related verses (`kairo-server/src/related.bin`)
+
+- **Bible cross references** by [openbible.info](https://www.openbible.info/labs/cross-references/), licensed under a
+  [Creative Commons Attribution License](https://creativecommons.org/licenses/by/4.0/); mostly from the public-domain
+  *Treasury of Scripture Knowledge*. File dated 2026-12-21, reduced by `scripts/make-related-verses.py` to the three
+  references readers found most helpful for each verse. It has no Bible text.
+
+## Speech engine chosen by the computer (switched off, `docs/ENGINE_BY_HARDWARE.md`)
+
+- **Parakeet Ultra**, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the Core ML build by
+  FluidInference (<https://huggingface.co/FluidInference/parakeet-ultra-coreml>) of
+  [moondream/parakeet-ultra](https://huggingface.co/moondream/parakeet-ultra), which is trained further from NVIDIA's
+  `parakeet-tdt-0.6b-v3`. Downloaded unmodified, only when the choice is switched on. Before it is switched on for
+  everyone, the same credit goes in Settings → About.
 
 ## Sound models (`databases/vad`)
 
@@ -124,3 +143,27 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
   library's zip (Lights, Find, Add from the library); the server keeps what it reads in the app's data folder,
   on that computer only. If the library's maintainers later state a data licence that allows redistribution,
   a starter set could be bundled with the notice that licence asks for.
+
+## Video switcher and camera control (`kairo-video-control`)
+
+- **Churchfront Video**, Copyright 2026 Churchfront LLC, licensed under the Apache License, Version 2.0
+  (a copy is in `src-tauri/crates/kairo-video-control/LICENSE-APACHE`). `kairo-video-control` ports its switcher and camera code
+  (`Sources/CueATEM/ATEM.swift`, `Sources/CueATEM/PTZ.swift`, `Sources/CueVideo/DeviceFinder.swift`, parts of
+  `Sources/CueVideo/ShotDeck.swift`), its following of a person (`Sources/CueVideo/Tracker.swift`, `Identity.swift`, and
+  the sums of `StageScan.swift`) and its tests (`Tests/CueVideoTests/StageTests.swift` among them) from Swift to Rust.
+  `src-tauri/person-finder/main.swift` is taken from `Tracker.swift` and `Identity.swift`. **Changed**: each ported file says at its top
+  what differs. The recordings in `tests/original/` were made by running that code against pretend devices and people. None of
+  its name, logo, typeface or pictures is used; the licence doesn't grant the use of its trademark.
+- **socket2** (MIT or Apache 2.0): keeps the connection to a camera alive. **if-addrs** (MIT or BSD-3-Clause): lists
+  this computer's own addresses for the device search. Both unmodified.
+- ATEM is a trademark of Blackmagic Design. Canon and PTZOptics are trademarks of their owners. Kairo is not
+  affiliated with or endorsed by any of them.
+
+## PDF.js
+
+[PDF.js](https://mozilla.github.io/pdf.js/) (Apache License 2.0, Mozilla Foundation) reads PDFs in Kairo's own page
+(`src/pdf_read.js`). It is loaded only when a PDF is imported and nothing is sent anywhere.
+
+- **Version:** `pdfjs-dist` 6.5.438 from npm, the `legacy` build, unmodified, in `src/vendor/pdfjs/` with its licence.
+- `wasm/` holds its plain JavaScript decoders for scanned pages (JBIG2, JPEG 2000), with their licences.
+- Scripts inside a PDF never run: `isEvalSupported` is off and the scripting build is not shipped.

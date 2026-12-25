@@ -3452,5 +3452,56 @@
    "verse": 8
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "Ephesians",
+   "chapter": 5,
+   "verse": 18,
+   "startMs": 960000,
+   "words": "do not be drunken with wine wherein is excess"
+  },
+  {
+   "book": "Hebrews",
+   "chapter": 1,
+   "verse": 14,
+   "startMs": 1020000,
+   "words": "minister for those who are heirs of salvation"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 7,
+   "verse": 7,
+   "startMs": 1140000,
+   "words": "seek and you shall find"
+  },
+  {
+   "book": "Proverbs",
+   "chapter": 25,
+   "verse": 2,
+   "startMs": 1158000,
+   "words": "the glory of to conceal a thing"
+  },
+  {
+   "book": "Jeremiah",
+   "chapter": 29,
+   "verse": 13,
+   "startMs": 2148000,
+   "words": "you shall seek me and find me"
+  },
+  {
+   "book": "Matthew",
+   "chapter": 26,
+   "verse": 40,
+   "startMs": 2160000,
+   "words": "could you not watch with me one hour"
+  },
+  {
+   "book": "Ephesians",
+   "chapter": 5,
+   "verse": 14,
+   "startMs": 2796000,
+   "words": "awake thou that sleeps"
+  }
+ ]
 }

@@ -36,6 +36,4 @@ fn proper_names_come_from_capitalization() {
     // Renamed in the text itself: Abraham's chapters include those where he's still Abram.
     assert!(K.name_chapters("abraham").is_some_and(|c| c.contains(&ch("Genesis", 12)) && c.contains(&ch("Genesis", 22))));
     assert!(K.name_chapters("sarai").is_some_and(|c| c.contains(&ch("Genesis", 23))));
-    let top = K.frequent_names(10);
-    assert!(top.contains(&"david") && top.contains(&"moses"), "{top:?}");
 }

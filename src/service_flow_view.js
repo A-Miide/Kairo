@@ -11,7 +11,8 @@ function sceneBlockWithText(b) {
   if (!b || !Array.isArray(b.layers)) return b;
   // Converted to Kairo's own boxes (pp_boxes.js): the words go into the slide's main box.
   const own = window.KairoPPBoxes?.mainBox(b.layers);
-  if (own) return { ...b, layers: b.layers.map(l => (l === own ? { ...l, customText: String(b.text || '') } : l)) };
+  const worded = (layers) => layers.map(l => (l.id === own.id ? { ...l, customText: String(b.text || '') } : l));
+  if (own) return { ...b, layers: worded(b.layers), ...(b.themed ? { themed: { ...b.themed, layers: worded(b.themed.layers) } } : {}) };
   if (b.layers.some(l => l.type === 'pp' && l.binding === 'verse')) return b;
   const plain = (l) => (l.text && Array.isArray(l.text.paragraphs) ? l.text.paragraphs.map(p => (p.runs || []).map(r => r.t || '').join('')).join('\n') : '');
   const boxes = b.layers.filter(l => l.type === 'pp' && l.binding !== 'reference' && plain(l).trim());
@@ -24,8 +25,13 @@ function commitSlideText(item, index, slide, text) {
   if (item.type === 'song' && slide.blockIndex != null) {
     const b = item.blocks[slide.blockIndex];
     if (!b) return;
-    b.lines.splice(slide.lineStart, slide.lineEnd - slide.lineStart, ...lines);
-    shiftBreaks(b, slide.lineStart, lines.length - (slide.lineEnd - slide.lineStart));
+    keepSongSlides(item);
+    keepingSlideDesigns(item, () => {
+      b.lines.splice(slide.lineStart, slide.lineEnd - slide.lineStart, ...lines);
+      shiftBreaks(b, slide.lineStart, lines.length - (slide.lineEnd - slide.lineStart));
+      // A slide left empty stays in the list, as in a deck.
+      if (!lines.some(Boolean)) b.open = true; else if (b.lines.every(l => String(l).trim())) delete b.open;
+    });
   } else if (item.type === 'slides') {
     const b = item.blocks[index];
     if (b) {
@@ -59,14 +65,6 @@ function redrawFlowAfterEdit(item) {
   else redraw();
 }
 
-function caretCharOffset(el) {
-  const sel = window.getSelection();
-  if (!sel.rangeCount || !el.contains(sel.anchorNode)) return 0;
-  const range = sel.getRangeAt(0).cloneRange();
-  range.selectNodeContents(el);
-  range.setEnd(sel.anchorNode, sel.anchorOffset);
-  return range.toString().length;
-}
 function placeCaret(el, offset) {
   if (!el) return;
   el.focus({ preventScroll: true });
@@ -80,50 +78,140 @@ function placeCaret(el, offset) {
   sel.addRange(range);
 }
 
-// Where the caret sits, measured in lines from the start of the editable —
-// used to translate "split here" into an absolute line index in the block.
-function caretLineIndex(el) {
+// A field's words as typed. A line break can be a character or an element, by browser; innerText reads both, and adds
+// one of its own at the end.
+const fieldWords = (el) => el.innerText.replace(/\r/g, '').replace(/\n+$/, '');
+// The words before the caret, read the same way.
+function wordsBeforeCaret(el) {
   const sel = window.getSelection();
-  if (!sel.rangeCount) return 0;
+  if (!sel.rangeCount || !el.contains(sel.anchorNode)) return '';
   const range = sel.getRangeAt(0).cloneRange();
   range.selectNodeContents(el);
   range.setEnd(sel.anchorNode, sel.anchorOffset);
-  return range.toString().split('\n').length - 1;
+  const read = (node) => [...node.childNodes].reduce((out, n) => {
+    if (n.nodeType === Node.TEXT_NODE) return out + n.data;
+    if (n.nodeName === 'BR') return `${out}\n`;
+    return out + (out && /^(?:DIV|P)$/.test(n.nodeName) ? '\n' : '') + read(n);
+  }, '');
+  return read(range.cloneContents());
+}
+// The words cut in two at the caret, or null when there is nothing on one side of it.
+function cutAt(words, before) {
+  const parts = [words.slice(0, before.length).trim(), words.slice(before.length).trim()];
+  return parts[0] && parts[1] ? parts : null;
 }
 
-// Force a new slide to start at the caret's line. Only meaningful for songs
-// — a 'slides' item splits via splitFlowSlideAtCaret instead (each block
-// there already *is* one slide, no chunkable line array to split within).
-// Split into two — the caret-taking `...At` variant lets a right-click
-// context menu capture the caret position synchronously (while the
-// contenteditable's selection is still live) and act on it later from a
-// detached menu button click, after the field may have already blurred.
-function splitSlideAtCaret(item, slide, el) {
-  return splitSlideAtCaretAt(item, slide, el, caretLineIndex(el));
+// Splits, joins and added slides, to be undone with ⌘Z from the words the caret is left in. A step goes only while the
+// slides are still as it left them: words typed since are never lost to it.
+const shapeSteps = [];
+const shapeOf = (item) => (item.type === 'song' ? [item.blocks, item.slideThemes, item.slideStyles] : [item.blocks]);
+// `change` answers where the caret goes, [slide, place in its words], or null when nothing was changed.
+function reshape(item, i, change) {
+  keepSongSlides(item);
+  const before = KairoKeyedList.copy(shapeOf(item)), to = keepingSlideDesigns(item, change);
+  if (!to) return false;
+  shapeSteps.push({ id: item.id, i, before, after: KairoKeyedList.text(shapeOf(item)) });
+  if (shapeSteps.length > 20) shapeSteps.shift();
+  refreshAfterSlideEdit(item);
+  editSlide(...to);
+  return true;
 }
-function splitSlideAtCaretAt(item, slide, el, rel) {
-  if (item.type !== 'song' || slide.blockIndex == null) return;
-  const abs = slide.lineStart + rel;
-  // Commit whatever's been typed so far before touching the break array —
-  // otherwise an edit made in this same pass would be lost.
-  commitSlideText(item, null, slide, el.innerText);
-  const block = item.blocks[slide.blockIndex];
-  if (!block) return;
-  block.breaks = block.breaks || [];
-  if (abs > 0 && abs < block.lines.length && !block.breaks.includes(abs)) {
-    block.breaks.push(abs);
-    // Same gap as deleteFlowSlideOrSong's own fix — never called
-    // renderStack(), so a split made via the grid view's own caret-split
-    // path never showed up in the grid until some unrelated action
-    // happened to re-render it.
-    refreshAfterSlideEdit(item);
-    if (typeof toast === 'function') toast('Slide split', 'success');
+function undoReshape(item) {
+  const last = shapeSteps[shapeSteps.length - 1];
+  if (!last || last.id !== item.id || last.after !== KairoKeyedList.text(shapeOf(item))) return false;
+  shapeSteps.pop();
+  const [blocks, slideThemes, slideStyles] = last.before;
+  keepingSlideDesigns(item, () => { item.blocks = blocks; });
+  if (item.type === 'song') Object.assign(item, { slideThemes: slideThemes || undefined, slideStyles: slideStyles || undefined });
+  refreshAfterSlideEdit(item);
+  editSlide(last.i, Infinity);
+  return true;
+}
+
+// A new slide starts at the caret, in the middle of a line too. With nothing after the caret it is an empty slide to
+// type in. The words before the caret are taken by the caller while the field still has it: a click on a menu ends that.
+function splitSlide(item, i, slide, el, before) {
+  const words = fieldWords(el), cut = cutAt(words, before);
+  if (!cut) return before.trim() ? addSlideAfter(item, i, slide, el) : null;
+  return cutSlide(item, i, slide, cut) ? [i + 1, 0] : null;
+}
+// One slide made into several, each with its share of the words and the slide's own look.
+function cutSlide(item, i, slide, pieces) {
+  if (item.type === 'slides') {
+    const block = item.blocks[i];
+    if (!block) return false;
+    // One made in another program has its words in a box of its own.
+    const part = (own) => (block.layers ? sceneBlockWithText({ ...block, ...own }) : { ...block, ...own });
+    item.blocks.splice(i, 1, ...pieces.map((text, n) => part(n ? { text, label: `Slide ${i + n + 1}` } : { text })));
+    return true;
   }
+  if (slide.blockIndex == null) return false;
+  // What has been typed is kept first, with the lines cut where the slides are; then the slide breaks there.
+  commitSlideText(item, null, slide, pieces.join('\n'));
+  const block = item.blocks[slide.blockIndex], breaks = new Set(block.breaks || []);
+  let at = slide.lineStart;
+  for (const text of pieces.slice(0, -1)) { at += text.split('\n').length; if (at < block.lines.length) breaks.add(at); }
+  if (breaks.size) block.breaks = [...breaks];
+  return true;
+}
+// The same from the slide editor, which has its own undo (theme_studio_overspill.js).
+function splitSlideInto(item, i, slide, pieces) {
+  if (keepingSlideDesigns(item, () => cutSlide(item, i, slide, pieces))) refreshAfterSlideEdit(item);
+}
+// An empty slide after this one, to type in.
+function addSlideAfter(item, i, slide, el) {
+  const typed = el && fieldWords(el);
+  if (el && typed !== el.dataset.startWords) saveFlowWords(item, i, slide, typed);
+  if (item.type === 'slides') {
+    item.blocks.splice(i + 1, 0, { label: `Slide ${i + 2}`, text: '' });
+    return [i + 1, 0];
+  }
+  // For a song it is a part of its own; the part this slide is in goes on after it. `open` keeps it in the list while it has no words.
+  const part = slide?.blockIndex ?? item.blocks.length - 1, block = item.blocks[part];
+  const end = slide ? slide.lineStart + (el ? typed.split('\n').length : slide.lineEnd - slide.lineStart) : 0;
+  const added = [{ label: `Verse ${item.blocks.length + 1}`, lines: [''], open: true }];
+  if (slide && end < block.lines.length) {
+    const breaks = block.breaks || [];
+    added.push({ ...block, lines: block.lines.slice(end), breaks: breaks.filter(b => b > end).map(b => b - end) });
+    item.blocks[part] = { ...block, lines: block.lines.slice(0, end), breaks: breaks.filter(b => b < end) };
+  }
+  item.blocks.splice(part + 1, 0, ...added);
+  return [slidesFor(item).findIndex(s => s.blockIndex === part + 1), 0];
+}
+// The header's New slide: an empty one after the slide being typed in (or typed in last), else at the end.
+let lastSlideTyped = null;   // { id, i }
+function newSlideHere(item) {
+  const field = document.activeElement?.closest?.('#svc-flow .svc-flow-text'), slides = slidesFor(item);
+  const last = lastSlideTyped?.id === item.id && slides[lastSlideTyped.i] ? lastSlideTyped.i : slides.length - 1;
+  const i = field ? Number(field.closest('.svc-flow-row').dataset.slide) : last;
+  return reshape(item, i, () => addSlideAfter(item, i, slides[i], field));
+}
+// Words being typed are kept before what they are in goes away: leaving it isn't always told to the field.
+let typingIn = null;
+const keepTypedWords = () => { const field = typingIn; typingIn = null; field?.keepWords(); };
+window.addEventListener?.('pagehide', () => { keepTypedWords(); if (typeof tsCommitActiveEdit === 'function') tsCommitActiveEdit(null); }, true);
+// Puts the caret in a slide's words, scrolled into view inside the list only.
+function editSlide(i, at = 0) {
+  const host = document.getElementById('svc-flow'), row = host?.querySelector(`.svc-flow-row[data-slide="${i}"]`), text = row?.querySelector('.svc-flow-text');
+  if (!text) return;
+  placeCaret(text, Math.min(at, text.textContent.length));
+  const r = row.getBoundingClientRect(), v = host.getBoundingClientRect();
+  if (r.top < v.top) host.scrollTop -= v.top - r.top + 8;
+  else if (r.bottom > v.bottom) host.scrollTop += r.bottom - v.bottom + 8;
+}
+// Whether the caret is on the field's first (or last) line as it shows, wrapped lines counted.
+function caretOnEdge(el, last) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed) return false;
+  const caret = sel.getRangeAt(0).getClientRects()[0];
+  if (!caret) return last ? !fieldWords(el).slice(wordsBeforeCaret(el).length).includes('\n') : !wordsBeforeCaret(el).includes('\n');
+  const box = el.getBoundingClientRect(), line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+  return last ? caret.bottom > box.bottom - line : caret.top < box.top + line;
 }
 
 function shiftBreaks(block, from, delta) {
   block.breaks = (block.breaks || [])
-    .map(b => (b >= from ? b + delta : b))
+    .map(b => (b > from ? b + delta : b))
     .filter(b => b > 0 && b < block.lines.length);
 }
 
@@ -145,9 +233,11 @@ function renderFlowView(item) {
   // The slide being typed in stays that way through a redraw, caret and all.
   const typing = document.activeElement?.closest?.('#svc-flow .svc-flow-text');
   const typingAt = typing ? [...host.querySelectorAll('.svc-flow-text')].indexOf(typing) : -1;
-  const typingCaret = typing ? caretCharOffset(typing) : 0;
-  const typedWords = typing ? typing.innerText.replace(/\n$/, '') : '';
+  const typingCaret = typing ? wordsBeforeCaret(typing).length : 0;
+  const typedWords = typing ? fieldWords(typing) : '';
   const typedFrom = typing ? typing.dataset.startWords : '';
+  // The pictures already drawn are used again: a redraw after a send repaints only what changed.
+  const pictures = [...host.querySelectorAll('.svc-flow-pic .svc-slide-preview')];
   flowRedrawing = true;
   host.innerHTML = '';
   flowRedrawing = false;
@@ -159,12 +249,14 @@ function renderFlowView(item) {
   // Every slide in one box, a single line between each.
   const list = document.createElement('div');
   list.className = 'svc-flow-list';
-  slides.forEach((s, i) => list.appendChild(flowRow(item, s, i, slides.length)));
+  list.addEventListener('focusin', (e) => { const row = e.target.closest('.svc-flow-row'); if (row) lastSlideTyped = { id: item.id, i: Number(row.dataset.slide) }; });
+  slides.forEach((s, i) => list.appendChild(flowRow(item, s, i, slides.length, pictures[i])));
   host.appendChild(list);
+  paintNearView(host, [...list.querySelectorAll('.svc-slide-preview')].filter(p => p.__pendingPaint), paintSlidePreview);
   if (typingAt >= 0) {
     const field = host.querySelectorAll('.svc-flow-text')[typingAt];
     // Words typed but not yet saved come along, unless the redraw moved another slide into this place.
-    if (field && field.textContent === typedFrom && typedWords !== typedFrom) field.textContent = typedWords;
+    if (field && field.textContent === typedFrom && typedWords !== typedFrom) { field.textContent = typedWords; typingIn = field; }
     placeCaret(field, typingCaret);
   }
   host.scrollTop = outerScroll;
@@ -174,11 +266,7 @@ function renderFlowView(item) {
     add.className = 'svc-add-line';
     add.style.margin = '4px auto';
     add.textContent = '+ slide';
-    add.addEventListener('click', () => {
-      if (item.type === 'slides') item.blocks.push({ label: `Slide ${item.blocks.length + 1}`, text: '' });
-      else item.blocks.push({ label: `Verse ${item.blocks.length + 1}`, lines: [''] });
-      saveService(); renderFullEdit(); renderSidebar();
-    });
+    add.addEventListener('click', () => reshape(item, slides.length - 1, () => addSlideAfter(item, slides.length - 1, slides[slides.length - 1])));
     host.appendChild(add);
     // Image slides only make sense for a plain 'slides' deck (a song's
     // blocks are lyric text, chunked into slides by line count — an
@@ -196,11 +284,9 @@ function renderFlowView(item) {
   const hint = document.createElement('div');
   hint.className = 'svc-flow-hint';
   const KS = window.KairoShortcuts;
-  hint.textContent = KS.platformText(item.type === 'slides'
-    ? 'Drag the grip to reorder · Shift+Enter or ⌘Enter splits at the caret · Backspace at the start joins onto the slide before · Text edits it all at once'
-    : item.type === 'song'
-    ? 'Shift+Enter or ⌘Enter splits at the caret · Backspace at the start joins onto the slide before · Text edits it all at once'
-    : 'Click text to edit', KS.isMac());
+  hint.textContent = item.type === 'slides' || item.type === 'song'
+    ? KS.platformText('⌘Enter starts a new slide at the caret · Backspace at its start joins it to the one before', KS.isMac())
+    : 'Click the words to change them';
   host.appendChild(hint);
 }
 
@@ -243,7 +329,7 @@ function deleteFlowSlideOrSong(item, index, slide) {
 // any other slide's label unless it is only a number ("4", "Slide 4").
 function flowMeta(item, slide, block) {
   if (block && block.gen) {
-    const kinds = { title: 'Title', story: 'Introduction', section: 'Section', closing: 'Closing' };
+    const kinds = { title: 'Title', story: 'Text', section: 'Section', closing: 'Closing' };
     return { label: block.gen.label || kinds[block.gen.kind] || '' };
   }
   const l = String(slide.label || '');
@@ -342,7 +428,107 @@ function flowExtraFields(item, i, block) {
   return box;
 }
 
-function flowRow(item, slide, i, total) {
+// What a slide would show with `words` in place of its own, for its picture while they are typed.
+function slideWithWords(item, i, slide, words) {
+  const block = item.type === 'slides' ? item.blocks[i] : null;
+  const next = block?.gen ? window.KairoSermonSlides?.withText(block, composeDesigned(block.gen, words)) : block?.layers ? sceneBlockWithText({ ...block, text: words }) : null;
+  return next ? { ...slide, text: next.text, layers: next.layers } : { ...slide, text: words };
+}
+function saveFlowWords(item, i, slide, words) {
+  // Fresh, not the block the row was drawn with: the words may have been saved since.
+  const now = item.type === 'slides' ? item.blocks[i] : null;
+  commitSlideText(item, i, slide, now && now.gen ? composeDesigned(now.gen, words) : words);
+}
+// The slide as the screen gets it, beside its words. Pressing it sends the slide; pressing the words only edits them.
+function flowPicture(item, slide, i, drawn) {
+  const pic = document.createElement('button');
+  pic.type = 'button';
+  pic.className = 'svc-flow-pic';
+  pic.title = 'Send to the screens';
+  pic.setAttribute('aria-label', `Send slide ${i + 1}`);
+  pic.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;   // picking slides, not sending: the row's own click
+    sendSlide(item, i, { direct: true });
+  });
+  let preview = document.createElement('span');
+  if (slide.image) {
+    preview.style.backgroundImage = cssUrl(window.kairoSmall(slide.image, 480));
+    preview.style.backgroundSize = item.fit === 'fill' ? '100% 100%' : (item.fit || 'contain');
+  } else {
+    if (drawn?.__pendingPaint) preview = drawn;
+    preview.__pendingPaint = { item, s: slide, i };
+  }
+  preview.className = 'svc-slide-preview' + (slide.image ? ' is-image' : '');
+  pic.appendChild(preview);
+  return pic;
+}
+
+// At the end of a slide's row: look the verse up again (scripture), add a slide after this one, and the slide's menu.
+function flowActions(item, slide, i, content, canSplit, openSlideMenu) {
+  const actions = document.createElement('div');
+  actions.className = 'svc-flow-actions';
+  if (item.type === 'scripture') {
+    const lookup = document.createElement('button');
+    lookup.className = 'svc-flow-send';
+    lookup.title = 'Re-look-up this verse by its reference';
+    lookup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span>Look up</span>`;
+    lookup.addEventListener('click', (e) => { e.stopPropagation(); resolveScripture(item, lookup); });
+    actions.appendChild(lookup);
+  }
+  const more = document.createElement('button');
+  more.className = 'svc-flow-more';
+  more.title = 'Slide options';
+  more.setAttribute('aria-label', 'Slide options');
+  more.innerHTML = window.KairoUI.icon('more', 14);
+  let caretAtPress = null;
+  more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? wordsBeforeCaret(content) : null; });
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = more.getBoundingClientRect();
+    openSlideMenu(r.right, r.bottom + 2, caretAtPress);
+  });
+  actions.appendChild(more);
+  return actions;
+}
+
+// The words as the slides they need, each full at the size that was set: one when they fit, or when their box can't be measured.
+function wordsAsSlides(item, i, slide, words) {
+  const style = (item.slideStyles || {})[i] || {}, look = slideLook(item, slide, i);
+  // A numbered theme measures its words alone, and each slide keeps the number and heading.
+  const numbered = KairoNumbered.split(look, words, style, item.type === 'song');
+  if (numbered) return numbered;
+  const own = (look?.layers || []).find(l => l.type === 'text' && l.binding === 'verse' && l.visible !== false);
+  const layer = own && { ...own, ...style[own.id], font: { ...own.font, ...style[own.id]?.font } };
+  if (!layer?.pos?.h || !layer.font.size || layer.scroll?.enabled) return [words];
+  return window.KairoSlideFit.splitToFit(words, (t) => window.KairoSlideFit.heightOf(t, layer.font, layer.font.size, layer.pos.w, wordWidth).h <= layer.pos.h * 1.02, item.type === 'song');
+}
+// Under a slide's words, said in words: a new slide after it, and with too many words for it, where the rest goes.
+function flowNext(item, slide, i, text, canSplit) {
+  const box = KairoUI.el('span', 'svc-flow-next');
+  const button = (name, title, act) => {
+    const b = Object.assign(KairoUI.el('button', 'svc-flow-next-btn'), { type: 'button', title });
+    b.append(KairoUI.el('span', '', name));
+    b.addEventListener('click', (e) => { e.stopPropagation(); reshape(item, i, act); });
+    box.appendChild(b);
+    return b;
+  };
+  const words = () => fieldWords(text).trim();
+  if (canSplit) {
+    const rest = button('Move the rest to a new slide', 'Keeps what fits here. The other words go on slides of their own, in the same design', () => {
+      const pieces = wordsAsSlides(item, i, slide, words());
+      if (pieces.length < 2) return null;
+      if (fieldWords(text) !== text.dataset.startWords) saveFlowWords(item, i, slide, fieldWords(text));
+      return cutSlide(item, i, slidesFor(item)[i], pieces) ? [i + 1, 0] : null;
+    });
+    rest.classList.add('is-rest');
+    box.check = () => { rest.hidden = wordsAsSlides(item, i, slide, words()).length < 2; };
+    box.check();
+  }
+  button('New slide below', 'Adds an empty slide after this one', () => addSlideAfter(item, i, slide, text)).insertAdjacentHTML('afterbegin', window.KairoUI.icon('plus', 12));
+  return box;
+}
+
+function flowRow(item, slide, i, total, drawn) {
   const canReorder = item.type === 'slides';
   // Excludes image slides — a 'slides' item can now mix text and
   // pure-image blocks (ProPresenter imports), and there's no caret/text to
@@ -370,14 +556,11 @@ function flowRow(item, slide, i, total) {
       clearSlideSelection();
       document.querySelectorAll('.svc-flow-row.selected').forEach(r => r.classList.remove('selected'));
     }
-    // A click on the slide sends it, as a click on its card does. The buttons and fields in the row keep their own jobs.
-    if (e.target.closest('button, input, select, textarea, .svc-flow-under, .svc-flow-fields')) return;
-    sendSlide(item, i, { direct: true });
   });
 
   const grip = document.createElement('span');
   grip.className = 'svc-flow-grip' + (canReorder ? '' : ' is-disabled');
-  grip.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>`;
+  grip.innerHTML = window.KairoUI.icon('grip', 11);
   // draggable is switched on only for the duration of a press on the grip
   // itself (see the confirmed top-bar-disappearing bug fix on the sidebar
   // row/stack card above) rather than left permanently true and merely
@@ -389,14 +572,11 @@ function flowRow(item, slide, i, total) {
   num.className = 'svc-flow-num';
   num.textContent = i + 1;
 
+  const picture = flowPicture(item, slide, i, drawn);
   let content;
   if (slide.image) {
     content = document.createElement('div');
     content.className = 'svc-flow-image';
-    const img = document.createElement('img');
-    img.src = window.kairoSmall(slide.image, 1280);
-    img.style.objectFit = item.fit || 'contain';
-    content.appendChild(img);
     const replace = document.createElement('button');
     replace.className = 'modal-btn secondary';
     replace.textContent = 'Replace image…';
@@ -409,32 +589,57 @@ function flowRow(item, slide, i, total) {
   } else {
     const text = document.createElement('div');
     text.className = 'svc-flow-text';
-    text.contentEditable = 'true';
+    // Words only: a paste brings no fonts or colours along, and a line break is a character.
+    text.contentEditable = 'plaintext-only';
+    if (text.contentEditable !== 'plaintext-only') text.contentEditable = 'true';
+    text.setAttribute('role', 'textbox');
+    text.setAttribute('aria-multiline', 'true');
+    text.setAttribute('aria-label', `Words on slide ${i + 1}`);
+    if (item.type !== 'scripture') text.dataset.empty = 'Type this slide’s words';
     text.spellcheck = false;
     // A designed slide's label and scriptures are in its bar; here are its words.
     text.textContent = designed ? (block.gen.lines || []).join('\n') : (slide.text || '');
     text.addEventListener('mousedown', (e) => e.stopPropagation());
-    const wordsAtStart = text.textContent;
-    text.dataset.startWords = wordsAtStart;
-    text.addEventListener('blur', () => {
+    text.dataset.startWords = fieldWords(text) || text.textContent;
+    // The picture follows the typing, a moment behind so a fast typist is never held up.
+    let painting = 0;
+    const paintWords = () => {
+      row.querySelector('.svc-flow-next')?.check?.();
+      const preview = picture.firstChild;
+      if (!preview.isConnected) return;
+      preview.__pendingPaint = { item, s: slideWithWords(item, i, slide, fieldWords(text)), i };
+      paintSlidePreview(preview);
+    };
+    text.addEventListener('input', () => { typingIn = text; clearTimeout(painting); painting = setTimeout(paintWords, 120); });
+    text.addEventListener('blur', text.keepWords = () => {
+      clearTimeout(painting);
       // Taken out by a redraw, or left as it was: nothing to save.
-      if (flowRedrawing || text.innerText.replace(/\n$/, '') === wordsAtStart) return;
-      // Fresh, not the block this row was drawn with: the words may have been saved since.
-      const now = item.type === 'slides' ? item.blocks[i] : null;
-      commitSlideText(item, i, slide, now && now.gen ? composeDesigned(now.gen, text.innerText) : text.innerText);
+      if (flowRedrawing || !text.isConnected || fieldWords(text) === text.dataset.startWords) return;
+      saveFlowWords(item, i, slide, fieldWords(text));
+      text.dataset.startWords = fieldWords(text);
+      if (item.type !== 'song') paintWords();
     });
     text.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); text.blur(); return; }
-      // Shift+Enter or Cmd/Ctrl+Enter splits the slide at the caret.
-      if (e.key === 'Enter' && (e.shiftKey || e.metaKey || e.ctrlKey) && canSplit) {
+      // Up and Down go on to the slide above or below from the first or last line.
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && caretOnEdge(text, e.key === 'ArrowDown')) {
+        const to = i + (e.key === 'ArrowDown' ? 1 : -1);
+        if (to >= 0 && to < total) { e.preventDefault(); editSlide(to, e.key === 'ArrowUp' ? Infinity : 0); }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && fieldWords(text) === text.dataset.startWords && undoReshape(item)) { e.preventDefault(); return; }
+      // Shift+Enter or Cmd/Ctrl+Enter splits the slide at the caret. A designed slide isn't cut: a new one comes after it.
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (e.shiftKey && canSplit)) && (canSplit || designed)) {
         e.preventDefault();
-        if (item.type === 'slides') splitFlowSlideAtCaret(item, i, text);
-        else splitSlideAtCaret(item, slide, text);
+        reshape(item, i, () => (canSplit ? splitSlide(item, i, slide, text, wordsBeforeCaret(text)) : addSlideAfter(item, i, slide, text)));
         return;
       }
       // Backspace at the very start joins this slide onto the one before (Shift+Enter's undo).
       if (e.key === 'Backspace' && canSplit && i > 0 && caretAtStart(text)) {
-        if (joinSlideWithPrevious(item, i, slide, text.innerText)) e.preventDefault();
+        const above = document.querySelector(`.svc-flow-row[data-slide="${i - 1}"] .svc-flow-text`);
+        const seam = above ? fieldWords(above).length + 1 : 0;
+        // The caret stays where it was, between the two.
+        if (reshape(item, i, () => (joinSlideWithPrevious(item, i, slide, fieldWords(text)) ? [i - 1, seam] : null))) e.preventDefault();
       }
     });
     content = text;
@@ -445,42 +650,20 @@ function flowRow(item, slide, i, total) {
   // context-menu primitive: split (text slides), Fit Mode (image slides), Duplicate/Copy/Paste, Delete.
   // The caret position is taken when the menu is asked for, not later from a selection that a click
   // on a menu item (a detached popover) will have lost.
-  const openSlideMenu = (x, y, rel) => {
-    const sections = [];
-    if (canSplit && rel != null) {
-      sections.push([{ label: 'Split slide here', onClick: () =>
-        item.type === 'slides' ? splitFlowSlideAtCaretAt(item, i, content, rel) : splitSlideAtCaretAt(item, slide, content, rel) }]);
-    }
+  const openSlideMenu = (x, y, before) => {
+    const sections = [[{ label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) }]];
+    if (before && cutAt(fieldWords(content), before)) sections[0].push({ label: 'Split here', onClick: () => reshape(item, i, () => splitSlide(item, i, slide, content, before)) });
     if (slide.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     if (refsBox) sections.push([{ label: (item.blocks[i].gen.refs || []).length ? 'Edit scriptures' : 'Add scriptures', onClick: () => refsBox.edit() }]);
-    // Duplicate/Copy/Paste are omitted (not just disabled) when they don't apply: this slide
-    // can't be duplicated, or nothing's been copied yet, or this item type can't take a paste.
-    const editGroup = [];
-    if (canDuplicateSlide(item, slide)) {
-      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
-    }
-    const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
-    if (anySlidesDuplicable(item, selection)) {
-      editGroup.push({
-        label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy',
-        onClick: () => copySlides(item, selection),
-      });
-    }
-    if (slideClipboard && item.type === 'slides') {
-      editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
-    }
-    if (editGroup.length) sections.push(editGroup);
-    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
-    sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete,
-      onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
+    sections.push(...slideEditSections(item, slide, i, { canDelete }));
     openContextMenu(x, y, sections);
   };
   if (canSplit || slide.image || designed) {
     content.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      openSlideMenu(e.clientX, e.clientY, canSplit ? caretLineIndex(content) : null);
+      openSlideMenu(e.clientX, e.clientY, canSplit ? wordsBeforeCaret(content) : null);
     });
   }
 
@@ -496,80 +679,26 @@ function flowRow(item, slide, i, total) {
   main.appendChild(content);
   const under = document.createElement('div');
   under.className = 'svc-flow-under';
-  if (meta.label) {
-    const label = document.createElement('span');
-    label.className = 'svc-flow-label';
-    label.textContent = meta.label;
-    under.appendChild(label);
-  }
+  if (meta.label) under.appendChild(KairoUI.el('span', 'svc-flow-label', meta.label));
   // Scriptures go on a title, an introduction or a point; a section or closing line carries none.
   if (designed && !['section', 'closing'].includes(block.gen.kind)) {
     refsBox = flowRefs(item, i, slide, block);
     under.appendChild(refsBox);
   }
+  if (item.type === 'slides' || item.type === 'song') under.appendChild(flowNext(item, slide, i, slide.image ? null : content, canSplit));
   main.appendChild(under);
   const extra = flowExtraFields(item, i, block);
   if (extra) main.appendChild(extra);
 
-  const actions = document.createElement('div');
-  actions.className = 'svc-flow-actions';
-  if (item.type === 'scripture') {
-    const lookup = document.createElement('button');
-    lookup.className = 'svc-flow-send';
-    lookup.title = 'Re-look-up this verse by its reference';
-    lookup.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span>Look up</span>`;
-    lookup.addEventListener('click', (e) => { e.stopPropagation(); resolveScripture(item, lookup); });
-    actions.appendChild(lookup);
-  }
-  const more = document.createElement('button');
-  more.className = 'svc-flow-more';
-  more.title = 'Slide options';
-  more.setAttribute('aria-label', 'Slide options');
-  more.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>`;
-  let caretAtPress = null;
-  more.addEventListener('mousedown', () => { caretAtPress = canSplit && document.activeElement === content ? caretLineIndex(content) : null; });
-  more.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const r = more.getBoundingClientRect();
-    openSlideMenu(r.right, r.bottom + 2, caretAtPress);
-  });
-  actions.appendChild(more);
-  row.append(gutter, main, actions);
+  row.append(gutter, picture, main, flowActions(item, slide, i, content, canSplit, openSlideMenu));
 
   // Reorder by dragging the grip specifically — the row itself hosts an
   // editable text area, so a drag started from anywhere else would fight
   // with text selection. Only 'slides' items support this (see canReorder).
   if (canReorder) {
-    row.draggable = false;
-    row.addEventListener('mouseup', () => { row.draggable = false; });
-    row.addEventListener('dragstart', (e) => {
-      if (!grip.contains(e.target)) { e.preventDefault(); return; }
-      dragFlowIndex = i;
-      row.classList.add('svc-item-dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', String(i)); } catch {}
-    });
-    row.addEventListener('dragend', () => {
-      dragFlowIndex = null;
-      document.querySelectorAll('.svc-flow-row').forEach(r => {
-        r.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-        r.draggable = false;
-      });
-    });
-    row.addEventListener('dragover', (e) => {
-      if (dragFlowIndex == null || dragFlowIndex === i) return;
-      e.preventDefault();
-      const r = row.getBoundingClientRect();
-      const after = (e.clientY - r.top) > r.height / 2;
-      row.classList.toggle('svc-drop-after', after);
-      row.classList.toggle('svc-drop-before', !after);
-    });
-    row.addEventListener('dragleave', () => row.classList.remove('svc-drop-before', 'svc-drop-after'));
-    row.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const after = row.classList.contains('svc-drop-after');
-      row.classList.remove('svc-drop-before', 'svc-drop-after');
-      reorderFlowSlide(item, dragFlowIndex, i, after);
+    wireReorder(row, '.svc-flow-row', {
+      startsOn: (el) => el === row, id: i, getDragged: () => dragFlowIndex, setDragged: (v) => { dragFlowIndex = v; },
+      onDrop: (from, after) => reorderFlowSlide(item, from, i, after),
     });
   }
 
@@ -580,17 +709,15 @@ function reorderFlowSlide(item, fromIndex, toIndex, after) {
   if (fromIndex == null || fromIndex === toIndex) return;
   const blocks = item.blocks;
   const targetBlock = blocks[toIndex];
-  const [moved] = blocks.splice(fromIndex, 1);
-  let to = blocks.indexOf(targetBlock);
-  if (to < 0) to = blocks.length - 1;
-  blocks.splice(after ? to + 1 : to, 0, moved);
+  keepingSlideDesigns(item, () => {
+    const [moved] = blocks.splice(fromIndex, 1);
+    let to = blocks.indexOf(targetBlock);
+    if (to < 0) to = blocks.length - 1;
+    blocks.splice(after ? to + 1 : to, 0, moved);
+  });
   saveService(); renderFullEdit(); renderSidebar();
 }
 
-// Split a 'slides' block at the caret. Unlike splitSlideAtCaret (songs,
-// where one block chunks across several slides via linesPerSlide), each
-// block here already *is* one slide — so "splitting" means inserting a
-// whole new block right after, carrying everything past the caret.
 function caretAtStart(el) {
   const sel = window.getSelection();
   if (!sel.rangeCount || !sel.isCollapsed) return false;
@@ -614,7 +741,7 @@ function joinSlideWithPrevious(item, index, slide, typed) {
     commitSlideText(item, null, slide, typed);
     if (slide.lineStart > 0) {
       if (!(b.breaks || []).includes(slide.lineStart)) {
-        if (typeof toast === 'function') toast('These two are split by the Lines count: lower Lines, or use Text to join them', 'error');
+        if (typeof toast === 'function') toast('These two are split by Lines per slide: change it in Actions, or join them in Text', 'error');
         return true;
       }
       b.breaks = b.breaks.filter(x => x !== slide.lineStart);
@@ -628,26 +755,7 @@ function joinSlideWithPrevious(item, index, slide, typed) {
       item.blocks.splice(slide.blockIndex, 1);
     }
   } else return false;
-  refreshAfterSlideEdit(item);
-  if (typeof toast === 'function') toast('Slides joined', 'success');
   return true;
-}
-
-function splitFlowSlideAtCaret(item, index, el) {
-  return splitFlowSlideAtCaretAt(item, index, el, caretLineIndex(el));
-}
-function splitFlowSlideAtCaretAt(item, index, el, rel) {
-  const block = item.blocks[index];
-  if (!block) return;
-  const lines = el.innerText.replace(/\r/g, '').split('\n');
-  const before = lines.slice(0, rel).join('\n');
-  const after  = lines.slice(rel).join('\n');
-  if (!after.trim()) return; // nothing past the caret to break off
-  block.text = before;
-  item.blocks.splice(index + 1, 0, { label: `Slide ${index + 2}`, text: after });
-  // Same gap as deleteFlowSlideOrSong's own fix — never called renderStack().
-  refreshAfterSlideEdit(item);
-  if (typeof toast === 'function') toast('Slide split', 'success');
 }
 
 // hexA now lives in color_utils.js (as window.hexA, an alias for
@@ -659,11 +767,10 @@ async function resolveScripture(item, btn) {
   if (!ref) return;
   btn.disabled = true; btn.textContent = 'Looking up…';
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/search`, {
+    const d = await fetchWithTimeout(`${SERVER}/api/search`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: ref, limit: 1 }),
-    });
-    const d = await r.json();
+    }).then(kairoReply);
     const hit = d.result || (d.results || [])[0];
     if (hit) {
       item.text = hit.text || ''; item.title = hit.reference || ref;

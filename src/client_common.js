@@ -51,25 +51,34 @@ function kairoIsOwnServer(input) {
 }
 window.kairoIsOwnServer = kairoIsOwnServer;
 
-// app.js wraps fetch to add the token to every request; this sits under that
-// wrapper and takes the token back off any request that isn't to Kairo's own
-// server (a Google Fonts sheet, an API the operator configured).
+// Every request to Kairo's own server carries the token, in every window, and one made before the token has loaded waits for
+// it: an output that asked for the lighter copy of a video without it was refused, and played the 4K file itself all service.
+// Any other request goes without it (a Google Fonts sheet, an API the operator configured).
 {
   const rawFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    if (AUTH_TOKEN && !kairoIsOwnServer(input)) {
-      const bearer = `Bearer ${AUTH_TOKEN}`;
-      if (init && init.headers) {
-        const headers = new Headers(init.headers);
-        if (headers.get('Authorization') === bearer) { headers.delete('Authorization'); init = { ...init, headers }; }
-      }
-      if (typeof Request !== 'undefined' && input instanceof Request && input.headers.get('Authorization') === bearer) {
-        const headers = new Headers(input.headers);
-        headers.delete('Authorization');
-        input = new Request(input, { headers });
-      }
+  // A live copy of an output inside Kairo's window takes the window's token as it is.
+  const borrow = () => {
+    if (AUTH_TOKEN || window.parent === window) return;
+    try { AUTH_TOKEN = window.parent.kairoAuthToken?.() || ''; } catch { /* another site's page around this one: nothing to borrow */ }
+  };
+  window.fetch = async (input, init) => {
+    const own = kairoIsOwnServer(input);
+    if (own && !AUTH_TOKEN && !KAIRO_VIEW) {
+      borrow();
+      if (!AUTH_TOKEN) await Promise.race([window.kairoAuthReady, new Promise(r => setTimeout(r, 5000))]);
     }
-    return rawFetch(input, init);
+    if (!AUTH_TOKEN) return rawFetch(input, init);
+    const bearer = `Bearer ${AUTH_TOKEN}`;
+    const given = (init && init.headers) || (typeof Request !== 'undefined' && input instanceof Request ? input.headers : null);
+    const headers = new Headers(given || {});
+    if (own) {
+      if (headers.has('Authorization')) return rawFetch(input, init);
+      headers.set('Authorization', bearer);
+    } else {
+      if (headers.get('Authorization') !== bearer) return rawFetch(input, init);
+      headers.delete('Authorization');
+    }
+    return rawFetch(input, { ...init, headers });
   };
 }
 
@@ -111,6 +120,36 @@ function kairoErrorText(body, fallback = '') {
   return say(body.message) || (/\s/.test(say(body.error)) ? say(body.error) : '') || fallback;
 }
 window.kairoErrorText = kairoErrorText;
+// What a reply from Kairo's server holds, for `fetch(…).then(kairoReply)`: a refusal is thrown, with its own words, so it is
+// never taken for data. (An error body read as a list gave an empty order of service, song list or music list.)
+async function kairoReply(res) {
+  const body = await res.json().catch(() => null);
+  if (!res.ok || body === null) throw new Error(kairoErrorText(body, `Kairo’s server answered ${res.status}`));
+  return body;
+}
+window.kairoReply = kairoReply;
+// Each line of a reply that arrives as one JSON object per line (a download's progress). A line that isn't JSON is left out.
+async function kairoReadLines(res, onLine) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = '';
+  const give = (line) => {
+    if (!line.trim()) return;
+    let data;
+    try { data = JSON.parse(line); } catch { return; }   // cut short
+    onLine(data);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    rest += decoder.decode(value, { stream: true });
+    const lines = rest.split('\n');
+    rest = lines.pop();
+    lines.forEach(give);
+  }
+  give(rest);
+}
+window.kairoReadLines = kairoReadLines;
 // Copies text: through the app's clipboard where it has one (the web view's own needs a permission
 // it may not have), else the browser's, else the page's own copy command.
 async function kairoCopyText(text) {
@@ -149,7 +188,7 @@ window.kairoSmall = function (url, width) {
 setTimeout(_kairoLogFlush, 8000);
 
 // Settles once loadAuthToken has its answer (a token, or none after its retries):
-// a request made before then waits for it (app.js _authFetch) instead of going out
+// a request made before then waits for it (window.fetch above) instead of going out
 // without the token and being refused. The Media Bin's first load at startup was
 // refused this way (HTTP 401, owner's screenshot 2026-10-17).
 let _kairoAuthDone;
@@ -226,6 +265,23 @@ function escapeHtml(s) {
   }[c]));
 }
 
+// How long ago, in words: "just now", "5 min ago", "2 days ago".
+function kairoAgo(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  const d = Math.round(s / 86400);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+// A date and time to the minute, in this computer's own style: "Wed 23 Dec 2026, 5:40 am".
+function kairoDateTime(ms) {
+  if (!ms) return '';
+  return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 // CSS url() for a file path: double-quoted, with the characters that would end the string
 // escaped, so an apostrophe in a file name can't blank the picture.
 function cssUrl(src) {
@@ -250,7 +306,8 @@ function sectionTypeClass(label) {
 
 // Faces kept in the app (fonts/fonts.css, loaded by each page): asked for by name, never fetched from the internet.
 const BUNDLED_FONTS = new Set(['Inter', 'Montserrat', 'Manrope', 'Raleway', 'Space Grotesk', 'Playfair Display', 'EB Garamond', 'Cormorant Garamond',
-  'Fraunces', 'Anton', 'Bebas Neue', 'Archivo Black', 'DM Serif Display', 'Yellowtail', 'Poppins']);
+  'Fraunces', 'Anton', 'Bebas Neue', 'Archivo Black', 'DM Serif Display', 'Yellowtail', 'Poppins',
+  'Source Serif 4', 'Bricolage Grotesque', 'Barlow Semi Condensed', 'Plus Jakarta Sans', 'Lexend', 'Big Shoulders', 'Archivo Extra Condensed', 'Fraunces Chunky']);
 const loadedFonts = new Set(['Manrope', 'system-ui']);
 // Google refuses the whole request when a weight is asked for that the family doesn't have, so a
 // family with fewer than nine weights names its own (checked 2026-11-06); others ask for all nine.

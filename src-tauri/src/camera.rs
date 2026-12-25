@@ -8,7 +8,7 @@
 //! after its last holder lets go, so switching looks doesn't reopen it.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 use kairo_server::proc::Command;
 use std::process::{Child, Stdio};
@@ -185,7 +185,7 @@ fn open(ffmpeg: &Path, label: &str) -> Result<Running, String> {
     let (size_tx, size_rx) = std::sync::mpsc::sync_channel::<(u32, u32)>(1);
     thread::spawn(move || {
         let mut sent = false;
-        for line in BufReader::new(err).lines().map_while(Result::ok) {
+        for line in kairo_server::util::printed_lines(err) {
             if !sent {
                 if let Some(s) = stream_size(&line) {
                     let _ = size_tx.send(s);

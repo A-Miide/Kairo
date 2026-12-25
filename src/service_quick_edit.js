@@ -28,16 +28,19 @@ function textEditable(item) {
   return false;
 }
 const GROUP_LINE = /^\s*\[([^\]\n]{1,40})\]\s*$/;
-function itemToText(item) {
+function itemToText(item, everySlide = false) {
   const out = [];
   if (item.type === 'song') {
+    // `everySlide`: those cut by Lines per slide are set apart too.
+    const starts = (item.blocks || []).map(b => (everySlide ? [] : b.breaks || []));
+    if (everySlide) slidesFor(item).forEach(s => starts[s.blockIndex].push(s.lineStart));
     (item.blocks || []).forEach((b, bi) => {
       const lines = (b.lines || []).map(l => String(l ?? '').trim());
       if (!lines.some(Boolean) && !b.label) return;
       if (out.length) out.push('');
       const realLabel = b.label && b.label.trim().toLowerCase() !== String(item.title || '').trim().toLowerCase();
       if (realLabel || bi > 0) out.push(`[${(b.label || `Part ${bi + 1}`).trim()}]`);
-      const brk = new Set(b.breaks || []);
+      const brk = new Set(starts[bi]);
       lines.forEach((l, i) => { if (brk.has(i) && i > 0) out.push(''); if (l) out.push(l); });
     });
   } else {
@@ -128,7 +131,7 @@ function renderTextView(item) {
   ta.className = 'svc-text-editor';
   ta.dataset.item = item.id;
   ta.spellcheck = true;
-  ta.value = itemToText(item);
+  ta.value = itemToText(item, true);
   ta.setAttribute('aria-label', 'All the slides as text');
   let t = null, typed = false;
   const apply = () => {
@@ -137,13 +140,17 @@ function renderTextView(item) {
     const blocks = textToBlocks(item, ta.value);
     if (!blocks.length) return;   // never leave a section with no slides
     if (JSON.stringify(blocks) === JSON.stringify(item.blocks)) return;
-    item.blocks = blocks;
+    keepingSlideDesigns(item, () => { item.blocks = blocks; if (item.type === 'song') item.linesPerSlide = 0; });
     saveService(); renderSidebar();
     holdLiveSlideEdit(item.id);
     updateTextCount(host, item);
   };
   ta.addEventListener('input', () => { typed = true; clearTimeout(t); t = setTimeout(apply, 350); });
   ta.addEventListener('blur', () => { clearTimeout(t); apply(); });
+  // As in Slides: a new slide at the caret.
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); newSlideInText(ta, ta.selectionStart); }
+  });
   // Tab inserts nothing odd: it moves focus as everywhere else.
   wrap.appendChild(ta);
   const side = document.createElement('div');
@@ -152,11 +159,32 @@ function renderTextView(item) {
   host.appendChild(wrap);
   const hint = document.createElement('div');
   hint.className = 'svc-flow-hint';
-  hint.textContent = item.type === 'song'
-    ? 'A blank line starts a new slide · [Verse 2] or [Chorus] on its own line starts a part · long parts still split by Lines'
-    : 'A blank line starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide';
+  const KS = window.KairoShortcuts;
+  hint.textContent = KS.platformText(item.type === 'song'
+    ? 'A blank line (or ⌘Enter) starts a new slide · [Verse 2] or [Chorus] on its own line starts a part'
+    : 'A blank line (or ⌘Enter) starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide', KS.isMac());
   host.appendChild(hint);
   updateTextCount(host, item);
+}
+// A new slide in the text: a blank line at `at`, with the caret after it. Between two slides, it opens an empty one there.
+// Typed in as the keyboard would, so ⌘Z takes it back.
+function newSlideInText(ta, at) {
+  const gap = newSlideGap(ta.value, at);
+  ta.focus();
+  ta.setSelectionRange(gap.from, gap.to);
+  if (!document.execCommand('insertText', false, gap.text)) { ta.setRangeText(gap.text); ta.dispatchEvent(new Event('input')); }
+  ta.setSelectionRange(gap.caret, gap.caret);
+}
+function newSlideGap(value, at) {
+  const from = value.slice(0, at).trimEnd().length, rest = value.slice(at).trimStart(), to = value.length - rest.length;
+  const between = /\n/.test(value.slice(at, to)) || /\n\s*\n/.test(value.slice(from, at));
+  const lead = from ? '\n\n' : '';
+  return { from, to, text: lead + (rest && (between || !from) ? '\n\n' : ''), caret: from + lead.length };
+}
+// The end of the slide the caret is in, where the header's button adds the next.
+function slideEndIn(value, at) {
+  const next = value.slice(at).search(/\n[ \t]*\n/);
+  return next < 0 ? value.length : at + next;
 }
 // Beside the text: the slides it makes, as the screen will get them.
 function updateTextCount(host, item) {
@@ -178,6 +206,7 @@ function updateTextCount(host, item) {
   });
 }
 function setFlowMode(mode) {
+  keepTypedWords();
   flowMode = mode === 'text' ? 'text' : 'slides';
   try { localStorage.setItem('kairo-quick-edit-mode', flowMode); } catch {}
   const host = document.getElementById('svc-flow');
@@ -189,6 +218,26 @@ function renderFullEditHeader() {
   const item = activeItem();
   const titleEl = document.getElementById('svc-fs-title');
   if (titleEl) { titleEl.textContent = item?.title || ''; titleEl.title = item?.title || ''; }
+  // One slide at a time, or all the words as one page. Only where the second is possible.
+  const view = document.getElementById('svc-flow-view'), can = textEditable(item);
+  const add = document.getElementById('svc-new-slide'), KS = window.KairoShortcuts;
+  if (add) {
+    add.hidden = !(item?.type === 'song' || item?.type === 'slides');
+    add.title = KS.platformText('Start a new slide after this one (⌘Enter)', KS.isMac());
+    add.onmousedown = (e) => e.preventDefault();   // the caret stays in the words, which say where the slide goes
+    add.onclick = () => {
+      const ta = document.querySelector('#svc-flow .svc-text-editor');
+      if (ta) newSlideInText(ta, slideEndIn(ta.value, ta.selectionStart)); else newSlideHere(item);
+    };
+  }
+  if (!view) return;
+  view.hidden = !can;
+  view.querySelectorAll('.toggle-btn').forEach(b => {
+    const on = b.dataset.view === (can ? flowMode : 'slides');
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.onclick = () => setFlowMode(b.dataset.view);
+  });
 }
 
 // ── Export: each slide as export items ───────────────────────────────────────────────────────────────────────
@@ -202,15 +251,17 @@ function slideForExport(item, s, i, opts) {
       { kind: 'image', x: 0, y: 0, w: DESIGN_W, h: DESIGN_H, src: s.image, fit: item.fit === 'fill' ? 'fill' : (item.fit || 'contain') },
     ], notes: [], fonts: [] };
   }
-  const look = s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
-  const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
+  const { look, style, content } = KairoNumbered.slideOf({
+    look: s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i),
+    style: s.isScene ? {} : (item.slideStyles?.[i] || {}),
+    content: { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) },
+  });
   let layers = [...(look?.layers || []), ...(style.__customLayers || [])];
   if (style.__layerOrder) layers = applyLayerOrder(layers, style.__layerOrder);
   if (style.bgMedia?.src) {
     layers = [{ id: '__bg-media', type: 'image', visible: true, src: style.bgMedia.src, fit: 'cover', opacity: 100, pos: { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H } },
       ...layers.filter(l => l.type !== 'background')];
   }
-  const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
   return R.itemsFromLayers(layers, style, content, opts || {});
 }
 // One slide as a picture: painted off screen at 1920 × 1080 exactly as the thumbnail and the output paint it.
@@ -416,26 +467,17 @@ async function exportPlaylist(playlist, format) {
 
 const canExportPptx = (item) => !!item && ['slides', 'song', 'scripture', 'image'].includes(item.type);
 
-// The Actions menu in Quick edit's header: how to see the item (slides or text view), lines per slide, the
-// theme, and the design canvas, all for this item.
+// The Actions menu in Quick edit's header: the design canvas, lines per slide and the theme, all for this item.
 function openFullEditActions(anchor) {
   const item = activeItem();
   if (!item) return;
   const multi = item.type === 'song' || item.type === 'slides';
-  const can = textEditable(item);
-  const as = can && flowMode === 'text' ? 'text' : 'slides';
   const sections = [];
-  if (multi) {
-    sections.push([
-      { label: 'Slides view', selected: as === 'slides', onClick: () => setFlowMode('slides') },
-      { label: 'Text view', selected: as === 'text', disabled: !can, onClick: () => setFlowMode('text') },
-    ]);
-  }
   sections.push([
+    { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
     ...(multi ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchor, item) }] : []),
     ...(multi ? [{ label: timerLabel(item), beside: () => openTimerPopover(anchor, item) }] : []),
     { label: 'Theme', theme: true, beside: () => openThemePopover(anchor, item) },
-    { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
   ]);
   if (canExportPptx(item)) sections.push([{ label: 'Export…', onClick: () => openExportDialog(item) }]);
   const r = anchor.getBoundingClientRect();

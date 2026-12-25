@@ -1,0 +1,26 @@
+{
+ "source": "scn-place-second-to-last",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the second to last verse of Jude",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the second to last",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the second to last verse of Jude",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

@@ -225,3 +225,12 @@ test('a song line too wide for its box is made smaller to stay on one row, down 
   assert.equal(songLineSize(96, 3600, 1640, 44), 96);                       // under half the size: it wraps instead
   assert.equal(songLineSize(60, 2500, 1640, 44), 60);                       // under the readable size: it wraps instead
 });
+
+test('a countdown in pieces: hours, minutes and seconds of the time as it is written', () => {
+  const { timerPartText } = sandbox.window;
+  const withHours = [{ binding: 'timer-h' }, { binding: 'timer-m' }];
+  assert.deepEqual(['timer-h', 'timer-m', 'timer-s'].map(b => timerPartText(b, '1:05:09', withHours)), ['01', '05', '09']);
+  assert.equal(timerPartText('timer-m', '1:05:09', [{ binding: 'timer-m' }]), '65', 'no hours beside it: the minutes count on');
+  assert.deepEqual(['timer-m', 'timer-s'].map(b => timerPartText(b, '+0:07', [])), ['00', '07']);
+  assert.deepEqual(['timer-m', 'timer-s'].map(b => timerPartText(b, '', [])), ['00', '00']);
+});

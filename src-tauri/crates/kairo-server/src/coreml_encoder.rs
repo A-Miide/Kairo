@@ -229,6 +229,49 @@ fn forget_compiled() {
     }
 }
 
+/// Copies Core ML was still writing when its program was ended (Kairo closed or updated while a model was being prepared):
+/// about 570 MB each, never used again.
+pub fn clear_unfinished() {
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        if !cfg!(test) {
+            clear_unfinished_in(&Path::new(&home).join(COMPILED), UNFINISHED_AGE);
+        }
+    }
+}
+
+/// Longer than any load is waited for: a copy written to since may still be in use.
+#[cfg(target_os = "macos")]
+const UNFINISHED_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// `<system build>/<model>/<hash>.tmp.<process>_<n>.bundle`, only when that process is gone and nothing in it is newer than `age`.
+#[cfg(target_os = "macos")]
+fn clear_unfinished_in(compiled: &Path, age: std::time::Duration) {
+    let name = Regex::new(r"^[0-9A-Fa-f]+\.tmp\.(\d+)_\d+\.bundle$").unwrap();
+    let folders = |d: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
+    };
+    for copy in folders(compiled).iter().flat_map(|build| folders(build)).flat_map(|model| folders(&model)) {
+        let file_name = copy.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let Some(pid) = name.captures(&file_name).and_then(|c| c[1].parse::<i32>().ok()).filter(|pid| *pid > 0) else { continue };
+        let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        if gone && untouched_for(&copy, age) {
+            match std::fs::remove_dir_all(&copy) {
+                Ok(()) => eprintln!("[Offline] removed an unfinished model copy: {}", copy.display()),
+                Err(e) => eprintln!("[Offline] the unfinished model copy {} couldn't be removed: {e}", copy.display()),
+            }
+        }
+    }
+}
+
+/// Whether nothing in `dir` changed within `age`; anything that can't be read counts as changed.
+#[cfg(target_os = "macos")]
+fn untouched_for(dir: &Path, age: std::time::Duration) -> bool {
+    let old = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e >= age));
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    old(dir) && entries.into_iter().all(|e| e.is_ok_and(|e| old(&e.path()) && (!e.file_type().is_ok_and(|t| t.is_dir()) || untouched_for(&e.path(), age))))
+}
+
 /// The rewrite of the published `model.mil`: the weights in [`SHIPPED`].
 pub fn rewrite(text: &str) -> String {
     rewrite_with(text, &Regex::new(SHIPPED).unwrap())
@@ -413,6 +456,27 @@ mod tests {
         let (a, b) = (std::fs::metadata(from.join("weights/weight.bin")).unwrap(), std::fs::metadata(t.join("weights/weight.bin")).unwrap());
         assert_eq!((a.dev(), a.ino()), (b.dev(), b.ino()), "weights copied, not linked");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_copies_nobody_is_writing_are_cleared() {
+        let model = scratch("unfinished").join("26A1").join("AB12");
+        let _ = std::fs::remove_dir_all(&model);
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let gone = ended.id();
+        ended.wait().unwrap();
+        let names = [format!("AB12.tmp.{gone}_1.bundle"), format!("AB12.tmp.{}_1.bundle", std::process::id()), "AB12.bundle".into(), "AB12.tmp.x_1.bundle".into()];
+        for n in &names {
+            std::fs::create_dir_all(model.join(n)).unwrap();
+            std::fs::write(model.join(n).join("part"), "x").unwrap();
+        }
+        let here = || names.iter().map(|n| model.join(n).exists()).collect::<Vec<_>>();
+        let compiled = model.ancestors().nth(2).unwrap();
+        clear_unfinished_in(compiled, std::time::Duration::from_secs(3600));
+        assert_eq!(here(), [true; 4], "one written to a moment ago stays");
+        clear_unfinished_in(compiled, std::time::Duration::ZERO);
+        assert_eq!(here(), [false, true, true, true]);
     }
 
     #[test]

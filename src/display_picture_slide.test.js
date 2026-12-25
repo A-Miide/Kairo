@@ -11,7 +11,7 @@ const src = page.match(/^ {4}function applyLook\(look, animate = true\) \{[\s\S]
 
 function run(currentImageSlide) {
   const calls = [];
-  const box = { currentImageSlide, activeLook: null, currentVerseText: 'words', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
+  const box = { KairoNumbered: require('./numbered_slide.js'), currentImageSlide, activeLook: null, currentVerseText: 'words', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
     renderImageStage: (...a) => calls.push(['picture', ...a]), renderStage: (text) => calls.push(['words', text]) };
   vm.runInNewContext(`${src}\napplyLook({ id: 'new' });`, box);
   return { calls, look: box.activeLook.id };

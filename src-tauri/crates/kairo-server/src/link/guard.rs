@@ -26,6 +26,9 @@ pub(crate) const H_PEER: &str = "x-kairo-peer";
 pub(crate) const H_TS: &str = "x-kairo-ts";
 pub(crate) const H_NONCE: &str = "x-kairo-nonce";
 pub(crate) const H_SIG: &str = "x-kairo-sig";
+/// On a refusal: why, where the other PC may know (only its clock).
+pub(crate) const H_WHY: &str = "x-kairo-why";
+pub(crate) const WHY_CLOCK: &str = "clock";
 
 /// The pairing steps: they carry no signature (the two PCs have no secret yet) and prove the code instead.
 pub(crate) const OPEN_PATHS: [&str; 2] = ["/link/pair/start", "/link/pair/finish"];
@@ -93,7 +96,7 @@ pub(crate) struct Authed {
 }
 
 fn refuse(status: StatusCode, code: &str) -> Response {
-    // The same words whatever was wrong: no PC id, secret or clock is confirmed or denied.
+    // The same words whatever was wrong: no PC id or secret is confirmed or denied.
     crate::util::error(status, code, "Not allowed.")
 }
 
@@ -120,7 +123,7 @@ pub(crate) async fn guard(State(app): State<Shared>, ConnectInfo(remote): Connec
     };
     let (peer, nonce, sig) = (peer.to_string(), nonce.to_string(), sig.to_string());
     let now = crate::util::epoch_ms();
-    if now.abs_diff(ts) > MAX_SKEW_MS || nonce.len() < 16 || nonce.len() > 64 {
+    if nonce.len() < 16 || nonce.len() > 64 {
         return refuse(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     let Some(secret) = app.link.secret_of(&peer) else {
@@ -128,6 +131,13 @@ pub(crate) async fn guard(State(app): State<Shared>, ConnectInfo(remote): Connec
     };
     if !signature_ok(&secret, req.method().as_str(), &path, ts, &nonce, &sig) {
         return refuse(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    // Said only to a PC that signed with the right secret: a person can put a clock right, but not guess that it is wrong.
+    if now.abs_diff(ts) > MAX_SKEW_MS {
+        app.link.clock_differs(&peer);
+        let mut r = refuse(StatusCode::UNAUTHORIZED, "clock");
+        r.headers_mut().insert(H_WHY, axum::http::HeaderValue::from_static(WHY_CLOCK));
+        return r;
     }
     if !app.link.fresh_nonce(format!("{peer}|{nonce}"), now) {
         return refuse(StatusCode::UNAUTHORIZED, "unauthorized");

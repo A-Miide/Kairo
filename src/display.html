@@ -31,12 +31,16 @@
             z-index: 1;
             overflow: hidden;
         }
-        /* Live video input (display_video.js): the bottom layer, under media,
-           slide and timer, so scripture and slides draw over the picture. */
+        /* Live video input (display_video.js): over the background clips, under media,
+           slide and timer, so scripture and slides draw over the picture. The page order decides:
+           a camera that is on covers the background, which is there again when the camera comes off. */
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-        #panel-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
+        #panel-layer { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }   /* %, not vw: #kroot */
         body.has-panels #clip-layer { opacity: 0; }
+        body.has-panels #video-layer:not([data-zone="part"]) { opacity: 0 !important; }   /* drawn into the panels (drawPanels) */
+        /* The stream's camera is put under this page (src-tauri stream.rs): a background here would cover it. */
+        body.camera-below #clip-layer, body.camera-below #panel-layer { visibility: hidden; }
         body.has-panels.no-words #stage { visibility: hidden; }
         /* The screen's own shade over its video or picture, under the words (Style this screen). */
         #screen-shade { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
@@ -50,6 +54,8 @@
         /* Capture windows (NDI, Syphon, DeckLink, the stream) never show the 'No video' hint: the
            stream puts the camera there, and other outputs get the empty frame. */
         html.is-capture #video-layer[data-zone]::after { content: none; }
+        /* Nor does a background showing where a whole-screen camera would be. */
+        html.is-monitor #clip-layer:not(:empty) ~ #video-layer[data-zone="whole"]::after { content: none !important; }
         /* On a Monitor the video is a dimmed backdrop for the confidence text. */
         body[data-mode="confidence"] #video-layer video { filter: brightness(0.4); }
         body[data-mode="confidence"].has-video #confidence-view { background: transparent; }
@@ -361,11 +367,11 @@
 </style>
 </head>
 <body>
-    <div id="video-layer" aria-hidden="true"></div>
     <!-- Clips from the Show grid (Background and Motion rows): looping videos or pictures behind the words. -->
     <div id="clip-layer" aria-hidden="true"></div>
-    <!-- An LED processor's feed in panels: the clips drawn piece by piece where each panel sits in the feed. -->
+    <!-- An LED processor's feed in panels: the clips and the camera drawn piece by piece where each panel sits in the feed. -->
     <canvas id="panel-layer" aria-hidden="true" hidden></canvas>
+    <div id="video-layer" aria-hidden="true"></div>
     <canvas id="test-pattern" aria-hidden="true" hidden></canvas>
     <div id="screen-shade" aria-hidden="true" hidden></div>
     <div id="stage">
@@ -432,9 +438,12 @@
     <script src="color_utils.js"></script>
     <script src="test_patterns.js"></script>
     <script src="mood_colors.js"></script>
+    <script src="slide_colors.js"></script>
     <script src="screens_logic.js"></script>
     <script src="screen_areas.js"></script>
     <script src="layer_geometry.js"></script>
+    <script src="look_layer.js"></script>
+    <script src="numbered_slide.js"></script>
     <script src="song_translations.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
@@ -568,7 +577,7 @@
     // names below read and write that layer's own state. A callback that runs later keeps its layer with bound().
     const layerState = () => ({ currentVerseText: '', currentVerseRef: '', currentTranslatedText: '', currentVersion: '', shownVersion: '',
         currentStyleByLayerId: {}, currentTimerText: '', activeLook: null, pendingFade: false, renderGen: 0, currentImageSlide: null,
-        lastContentLook: null, lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
+        lastContentLook: null, framedLook: '', lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
     const slideCtx = { name: 'slide', isBible: false, el: document.getElementById('slide-layer'), s: layerState() };
     const bibleCtx = { name: 'bible', isBible: true, el: document.getElementById('bible-layer'), s: layerState() };
     const LAYERS = [slideCtx, bibleCtx];
@@ -644,34 +653,9 @@
     // slightly divergent copies of this same logic.
 
     // ── Free-canvas positioning ────────────────────────────────────────────
-    // A layer may carry `pos: {x, y, w, h}` in 1920×1080 design-space pixels
-    // (the Theme Studio canvas). When present it overrides the layout preset
-    // for that layer: the element is placed absolutely at the equivalent
-    // percentage of the real stage, so positions survive any output size.
-    // h = 0 means "auto height" (text grows downward from y).
-    // Shared with app.js/service.js — see design_space.js.
-    const DESIGN_W = window.KAIRO_DESIGN_W, DESIGN_H = window.KAIRO_DESIGN_H;
-    function applyPos(div, pos) {
-        // `inset` is shorthand for top/right/bottom/left — assigning it
-        // (even '') resets those longhands, which was silently wiping out
-        // the left/top just set two lines above. Clear right/bottom
-        // individually instead of touching the shorthand at all.
-        div.style.left  = (pos.x / DESIGN_W * 100) + '%';
-        div.style.top   = (pos.y / DESIGN_H * 100) + '%';
-        div.style.width = (pos.w / DESIGN_W * 100) + '%';
-        div.style.right = 'auto';
-        div.style.bottom = 'auto';
-        if (pos.h > 0) div.style.height = (pos.h / DESIGN_H * 100) + '%';
-    }
-
-    // isVideoLayerSrc, applyShapeGeometry, applyLayerOrder — see
-    // src/layer_geometry.js for the shared implementation (loaded via a
-    // <script> tag above, resolved here via normal global scope since this
-    // file's own script has no wrapping function). Was a byte-identical
-    // copy-paste across this file, app.js, and service.js. This file has no
-    // px-based pxScale like the editor canvas does — free-canvas geometry
-    // here is already expressed in vh off DESIGN_H — so applyShapeGeometry
-    // is called below with a vh-converting closure instead of a scale number.
+    // A layer's box is pixels of the 1920 × 1080 design (look_layer.js boxCss gives it as percentages), over the layout
+    // preset when it has one. Its corners are given to applyShapeGeometry in the design's own pixels.
+    const DESIGN_W = window.KAIRO_DESIGN_W, DESIGN_H = window.KAIRO_DESIGN_H; // design_space.js
     function shapeRadiusVh(r) { return r + 'px'; }   // inside the canvas box one design pixel is one px
 
     // ── Video zone: a theme that frames the live picture ───────────────────
@@ -697,11 +681,11 @@
         const props = ['inset', 'left', 'top', 'width', 'height', 'z-index', 'border-radius', 'box-shadow', 'opacity'];
         if (!z) { if (host.dataset.zone) { host.removeAttribute('data-zone'); host.removeAttribute('data-fit'); props.forEach(k => host.style.removeProperty(k)); } placeAcross(); return; }
         const p = z.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
-        host.dataset.zone = '1';
         // A zone over the whole screen (the Lower third) is the picture under everything: the theme's
         // layers after it (a band, the verse) draw on top, as their order says. A smaller zone sits
         // over the theme's background and frames, beside the words (the splits).
         const whole = zoneCoversScreen(z);
+        host.dataset.zone = whole ? 'whole' : 'part';
         const b = zoneScreenBox(p, look);
         const px = (n) => (n * b.k) + 'px';
         host.style.setProperty('inset', 'auto');
@@ -716,11 +700,12 @@
         // Fill the zone (crop) or fit inside it; its opacity; its frame and a drop shadow (Theme Studio).
         host.dataset.fit = z.fit === 'contain' ? 'contain' : 'cover';
         if ((z.opacity ?? 100) < 100) host.style.setProperty('opacity', String(Math.max(0, z.opacity) / 100)); else host.style.removeProperty('opacity');
-        const shadows = [];
-        if (z.frameWidth > 0) shadows.push(`0 0 0 ${px(z.frameWidth)} ${z.frameColor || '#ffffff'}`);
-        if (Number(z.shadow) > 0) shadows.push(`0 ${px(z.shadow * 0.3)} ${px(z.shadow)} rgba(0,0,0,${(z.shadowOpacity ?? 60) / 100})`);
-        if (shadows.length) host.style.setProperty('box-shadow', shadows.join(',')); else host.style.removeProperty('box-shadow');
+        const shadow = KairoLookLayer.zoneShadowCss(z, b.k);
+        if (shadow) host.style.setProperty('box-shadow', shadow); else host.style.removeProperty('box-shadow');
     }
+
+    // A camera is on and fills the screen: nothing of the background shows.
+    const cameraCovers = () => videoOn && document.getElementById('video-layer').dataset.zone !== 'part';
 
     // ── Stream capture: tell the engine the camera and its place, and cut its window ──
     let streamReportTimer = null, lastStreamReport = '';
@@ -729,7 +714,7 @@
         clearTimeout(streamReportTimer);
         streamReportTimer = setTimeout(() => {
             const program = (outputLayers.video && readJson('kairo-video-live', {})[OUTPUT_KEY]) || null;
-            const zone = program ? currentZone : null;
+            const zone = program && !zoneCoversScreen({ pos: currentZone }) ? currentZone : null;   // over the whole screen: no window to cut
             updateStreamHole(program ? zone : null, !!program);
             const msg = JSON.stringify({ output: OUTPUT_KEY, program, zone });
             if (msg === lastStreamReport) return;
@@ -741,10 +726,12 @@
     // Again every 2 s: the stream may have started after this window first said it (the
     // engine ignores a repeat that changes nothing).
     if (STREAM_CAP) setInterval(() => { lastStreamReport = ''; queueStreamReport(); }, 2000);
-    // The camera's window: everything on #stage is cut away there (overlays stay on top).
+    // The camera's window: the background, the shade and everything on #stage are cut away there (overlays stay on top).
     function updateStreamHole(zone, on) {
-        const st = document.getElementById('stage');
-        if (!st) return;
+        document.body.classList.toggle('camera-below', on && !zone);
+        ['clip-layer', 'panel-layer', 'screen-shade', 'stage'].forEach(id => cutHole(document.getElementById(id), zone, on));
+    }
+    function cutHole(st, zone, on) {
         if (!on || !zone) {
             ['-webkit-mask-image', '-webkit-mask-size', '-webkit-mask-position', '-webkit-mask-repeat', '-webkit-mask-composite', 'mask-composite']
                 .forEach(k => st.style.removeProperty(k));
@@ -849,23 +836,29 @@
         timerLayer.style.visibility = layoutBlocks('timer') ? 'hidden' : '';
     }
     const syncTimerOverSlide = layoutContentBox;
-    let requestedFrame = null, lastFrameKey = '';
+    let requestedFrame = null, lastFrame = null;
     function setFrame(look, force = false) {
         requestedFrame = look && Array.isArray(look.layers) ? look : null;
         // A Words-only or keyed output (a stage display, a feed keyed over video in a mixer)
         // never shows a frame: it carries the words only.
         const keyed = typeof outputKeying !== 'undefined' && outputKeying !== 'none';
         const want = outputMode === 'text' || keyed ? null : requestedFrame;
-        const key = want ? JSON.stringify(want) : '';
-        if (!force && key === lastFrameKey) return;   // the same frame again: nothing to do
-        lastFrameKey = key;
+        if (!force && KairoLookLayer.same(want, lastFrame)) return;   // the same frame again: nothing to do
+        lastFrame = want;
         frameLook = want;
         screenLayerEl.innerHTML = '';
+        const wasCard = frameMode;
         frameMode = false;
         const wasDictating = frameDictates;
         frameDictates = !!(frameLook && frameHasText(frameLook));
         // The look the slide or verse was using before the frame took over.
-        const backToContent = () => eachLayer(() => { const content = lastContentLook || assignedLook; if (wasDictating && content && activeLook !== content) applyLook(content, false); });
+        const backToContent = () => eachLayer(() => {
+            const content = lastContentLook || assignedLook;
+            if (wasDictating && content && activeLook !== content) applyLook(content, false);
+            // This screen's text area gives way in a content zone and comes back after it; over a full-screen camera the
+            // theme's background is off, and a content zone needs it (dark words on the zone's dark backdrop, 25 Dec 2026).
+            else if (wasCard !== frameMode && (videoOn || (styleNow && styleNow.words))) applyLook(activeLook || frameBaseLook(), false);
+        });
         if (!frameLook) {
             resetContentBox();
             LAYERS.forEach(c => { c.el.style.visibility = ''; });
@@ -906,53 +899,42 @@
         // Live video is showing under this output's words: the theme's own
         // background must not paint over it.
         if (videoOn && outputMode === 'theme' && !hasVideoZone(look) && !frameMode) skipBackground = true;
-        if (pictureUp()) skipBackground = true;
+        // A layout that styles the words itself (a lower third) draws them its own way, band and all, also on a screen with
+        // a background or a text area of its own.
+        const dictated = opts.frame === 'band', ownBack = (!!opts.slide && !dictated && showsSlideBack()) || !!look.keepsBack, picture = pictureUp() && !dictated && !ownBack;
+        if (picture) skipBackground = true;
+        // A theme with a number and a heading of its own takes them out of the words (numbered_slide.js). Where this screen
+        // shows no pictures, the number is plain digits.
+        const numbered = KairoNumbered.prepare(look, { verse: verseText, reference: verseRef, song: currentIsSong }, styleByLayerId, { plain: picture || outputMode === 'text' || (!!opts.slide && ownBackdrop()) });
+        if (numbered) { look = numbered.look; verseText = numbered.verse; styleByLayerId = numbered.style; }
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
             const seen = window.KairoScreens.withoutBuried(look, styleByLayerId, DESIGN_W, DESIGN_H);
             look = seen.look;
             if (!seen.words) verseText = verseRef = translatedText = '';
         }
+        if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
         // The screen's own text style; the theme itself is not changed.
-        if (wordsOver && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
-        // On a background of its own, a slide's pictures all stay off: its words go on that background.
+        if (wordsOver && !dictated && !ownBack && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
+        // On a background of its own, a slide's pictures all stay off: its words go on that background, with the layers switched on here.
         const dropPictures = !!opts.slide && ownBackdrop();
-        const wordsStyle = styleNow && styleNow.words ? styleNow.words : null;
+        const ownWords = styleNow && styleNow.words ? styleNow.words : null;
+        const wordsStyle = ownWords && opts.frame && window.KairoScreens ? window.KairoScreens.wordsInFrame(ownWords, opts.frame === 'card') : ownWords;
         const styleWords = dropPictures ? Object.assign({}, wordsStyle, { hide: [...new Set([...((wordsStyle && wordsStyle.hide) || []), 'pictures'])] }) : wordsStyle;
         if (styleWords && window.KairoScreens) {
             // A slide with no words (a flyer) is its picture: Images does not hide it, but where pictures wait for Media it does.
-            const wordless = !!opts.slide && !String(verseText || '').trim() && !fullPicturesOff();
+            const wordless = !!opts.slide && !String(verseText || '').trim() && (ownBack || !fullPicturesOff());
             look = window.KairoScreens.styleLook(look, styleWords, DESIGN_W, DESIGN_H, !!opts.slide, wordless);
             if (opts.slide && (styleByLayerId || {}).__customLayers) styleByLayerId = { ...styleByLayerId, __customLayers: window.KairoScreens.styleAdded(styleByLayerId.__customLayers, styleWords, wordless) };
         }
         const frag    = document.createDocumentFragment();
-        const layout  = look.layout || 'fullscreen';
         let   isTransparent = false;
 
-        // Item/slide-specific layers (Full-scale edit's per-slide custom
-        // layers) ride along inside styleByLayerId rather than a parallel
-        // field — appended last so they paint on top, same as every other
-        // "new layer" convention.
-        let layers = [...(look.layers || []), ...((styleByLayerId || {}).__customLayers || [])];
-        if ((styleByLayerId || {}).__layerOrder) layers = applyLayerOrder(layers, styleByLayerId.__layerOrder);
-        // Media Bin "set as background" (see app.js's applyBgMediaOverride /
-        // service.js's paintLookLayers) — same field, same synthetic full-
-        // canvas layer shape, so the real output agrees with the editor
-        // canvas and the operator preview instead of showing the theme's
-        // own flat fill underneath.
-        if ((styleByLayerId || {}).bgMedia?.src) {
-            const bgMedia = styleByLayerId.bgMedia;
-            layers = [
-                { id: '__bg-media', type: 'image', name: 'Background (Media Bin)', visible: true,
-                  src: bgMedia.src, fit: 'cover', opacity: 100, radius: 0,
-                  pos: { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H } },
-                ...layers.filter(l => l.type !== 'background'),
-            ];
-        }
+        let layers = KairoLookLayer.slideLayers(look, styleByLayerId);
         // A screen with its own video (Screens: Background, or its canvas) shows it behind the words, so the theme's
         // full-screen background is left out, and a slide's own picture behind its words; they would cover the video.
-        if (pictureUp()) {
-            layers = layers.filter(l => l.type !== 'background' && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
+        if (picture) {
+            layers = layers.filter(l => (l.type !== 'background' || l.shownHere) && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
             const off = layers.filter(l => ((styleByLayerId || {})[l.id] || {}).visible === false).map(l => l.id);
             // A slide whose words this screen hides is still no flyer: its picture stays off, as it does where pictures wait for Media.
             const dropAll = !!opts.slide && (!!String(verseText || '').trim() || fullPicturesOff());
@@ -962,33 +944,35 @@
         // no background, shapes, pictures, video or motion graphics. Behind
         // them: black, or this output's key (Keying).
         if (outputMode === 'text') layers = layers.filter(l => l.type === 'text' || (l.type === 'pp' && (l.binding === 'verse' || l.binding === 'reference')));
-        // Only themes that actually pair a reference/translation caption with
-        // a verse layer get the "no caption without a verse line" guard below
-        // — a theme deliberately built with ONLY a reference/citation layer
-        // (no verse layer at all) has nothing else to show, so its reference
-        // must still paint even when verseText is empty. Same rule
-        // paintLookLayers (service.js) applies for every preview.
         const zoneLayer = layers.find(l => l.type === 'videozone' && l.visible !== false) || null;
-        const hasVerseLayer = layers.some(l => (l.type === 'text' || l.type === 'pp') && l.binding === 'verse' && l.visible !== false);
+        const slide = { look, style: styleByLayerId, hasVerse: KairoLookLayer.hasVerse(layers), verse: verseText, words: !!(verseText || verseRef) };
         const animOf = (layer) => animOverride(layer, (styleByLayerId || {})[layer.id]);
         const paintLayer = (layer) => {
-            if (!layer.visible) return;
-            // A layer only for when there are words (the Lower third's band): nothing on screen, no band.
-            if (layer.showWith === 'words' && !verseText && !verseRef) return;
-            // The slide's own rotation / accent colour / photo look, if any
-            // (see layer_geometry.js's withLayerOverride).
-            layer = withLayerOverride(layer, (styleByLayerId || {})[layer.id]);
+            // Whether it shows, its box, fill, fit and text style: the same answer the previews draw from.
+            const d = KairoLookLayer.describe(layer, slide);
+            if (!d) return;
+            layer = d.layer;
 
             // A video zone is a window for the live picture (placed by applyVideoZone), not drawn here.
             if (layer.type === 'videozone') return;
 
             // An element imported from ProPresenter, drawn exactly (pp_render.js).
             if (layer.type === 'pp') {
-                if (layer.binding === 'reference' && hasVerseLayer && !verseText) return;
+                if (d.waiting) return;
                 frag.appendChild(window.KairoPP.render(layer, { verseText, referenceText: withVersion(verseRef, layer), translatedText, timerText }, { motion: 'live', textOnly: outputMode === 'text' }));
                 return;
             }
 
+            const placePicture = (el) => Object.assign(el.style, d.box, { opacity: d.opacity, transform: d.rotate }, d.picture.radius ? { borderRadius: d.picture.radius + 'px' } : null);
+            // A number drawn by numbered_slide.js, as sharp as this screen.
+            if (layer.draw) {
+                const art = layer.draw(Math.min(2, Math.max(0.5, window.innerHeight * (window.devicePixelRatio || 1) / DESIGN_H)));
+                art.className = 'display-layer number-art';
+                art.style.cssText = 'position:absolute;z-index:1;';
+                placePicture(art);
+                frag.appendChild(art);
+                return;
+            }
             // Image layer — always free-positioned, drawn in layer order.
             // Video is added the same way (Theme Studio's file picker/native
             // dialog doesn't hard-block it, and drag-and-drop never
@@ -999,22 +983,14 @@
             // real <video> for those instead of a background-image div.
             if (layer.type === 'image') {
                 if (!layer.src) return;
-                const p = layer.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
-                const fit = layer.fit === 'fill' ? 'fill' : (layer.fit || 'contain');
-                if (isVideoLayerSrc(layer.src)) {
+                const { fit, size } = d.picture;
+                if (d.picture.video) {
                     const v = document.createElement('video');
                     v.className = 'display-layer';
                     v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
                     v.style.cssText = 'position:absolute;z-index:1;';
-                    // object-fit accepts the literal 'fill' keyword natively —
-                    // unlike background-size (used for the <img> branch
-                    // above), no translation to 100%/100% needed.
                     v.style.objectFit = fit;
-                    v.style.opacity = (layer.opacity ?? 100) / 100;
-                    if (layer.radius) v.style.borderRadius = layer.radius + 'px';
-                    applyPos(v, p);
-                    v.style.height = (p.h / DESIGN_H * 100) + '%';
-                    if (layer.rotation) v.style.transform = `rotate(${layer.rotation}deg)`;
+                    placePicture(v);
                     applyImageLook(v, layer);
                     playSized(v, layer.src);
                     frag.appendChild(croppedBox(v, layer, fit));
@@ -1032,19 +1008,15 @@
                 // bleeds past this layer's box into whatever's next to it.
                 // Every other still image keeps the single-div shape it
                 // always had — only opts into the split when motion is on.
-                if (layer.motion === 'kenburns') {
+                if (d.picture.kenBurns) {
                     const wrap = document.createElement('div');
                     wrap.className = 'display-layer';
                     wrap.style.cssText = 'position:absolute;z-index:1;overflow:hidden;';
-                    wrap.style.opacity = (layer.opacity ?? 100) / 100;
-                    if (layer.radius) wrap.style.borderRadius = layer.radius + 'px';
-                    applyPos(wrap, p);
-                    wrap.style.height = (p.h / DESIGN_H * 100) + '%';
-                    if (layer.rotation) wrap.style.transform = `rotate(${layer.rotation}deg)`;
+                    placePicture(wrap);
                     const art = document.createElement('div');
                     art.style.cssText = 'position:absolute;inset:0;background-repeat:no-repeat;background-position:center;';
                     art.style.backgroundImage = cssUrl(layer.src);
-                    art.style.backgroundSize  = fit === 'fill' ? '100% 100%' : fit;
+                    art.style.backgroundSize  = size;
                     art.style.animation = 'kairo-kenburns 18s ease-in-out infinite alternate';
                     wrap.appendChild(croppedBox(art, layer, fit));
                     applyImageLook(wrap, layer);
@@ -1055,12 +1027,8 @@
                 div.className = 'display-layer';
                 div.style.cssText = 'position:absolute;z-index:1;background-repeat:no-repeat;background-position:center;';
                 div.style.backgroundImage = cssUrl(layer.src);
-                div.style.backgroundSize  = fit === 'fill' ? '100% 100%' : fit;
-                div.style.opacity         = (layer.opacity ?? 100) / 100;
-                if (layer.radius) div.style.borderRadius = layer.radius + 'px';
-                applyPos(div, p);
-                div.style.height = (p.h / DESIGN_H * 100) + '%';
-                if (layer.rotation) div.style.transform = `rotate(${layer.rotation}deg)`;
+                div.style.backgroundSize  = size;
+                placePicture(div);
                 applyImageLook(div, layer);
                 frag.appendChild(croppedBox(div, layer, fit));
                 return;
@@ -1088,8 +1056,7 @@
                 // handleActionBadge's tick decides to show it, the worst
                 // possible time for a stutter on the live output.
                 sources.forEach(src => { const pre = new Image(); pre.src = src; });
-                const p = layer.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
-                const fit = layer.fit === 'fill' ? 'fill' : (layer.fit || 'cover');
+                const { fit, size } = d.picture;
                 // Outer wrapper: position/size/opacity/rotation/radius, and
                 // overflow:hidden — clips BOTH the 'slide' transition (a
                 // second frame animates across this box) and 'kenburns'
@@ -1106,19 +1073,15 @@
                 if (layer.intervalSec > 0) div.dataset.cycleInterval = String(layer.intervalSec);
                 div.dataset.cycleTransition = (layer.transition === 'slide' || layer.transition === 'crossfade') ? layer.transition : 'cut';
                 div.dataset.cycleFit = fit;
-                div.dataset.cycleMotion = layer.motion === 'kenburns' ? 'kenburns' : 'none';
+                div.dataset.cycleMotion = d.picture.kenBurns ? 'kenburns' : 'none';
                 div.style.cssText = 'position:absolute;z-index:1;overflow:hidden;';
-                div.style.opacity = (layer.opacity ?? 100) / 100;
-                if (layer.radius) div.style.borderRadius = layer.radius + 'px';
-                applyPos(div, p);
-                div.style.height = (p.h / DESIGN_H * 100) + '%';
-                if (layer.rotation) div.style.transform = `rotate(${layer.rotation}deg)`;
+                placePicture(div);
 
                 const art = document.createElement('div');
                 art.className = 'cycle-art';
                 art.style.cssText = 'position:absolute;inset:0;background-repeat:no-repeat;background-position:center;';
                 art.style.backgroundImage = cssUrl(sources[0]);
-                art.style.backgroundSize  = fit === 'fill' ? '100% 100%' : fit;
+                art.style.backgroundSize  = size;
                 div.appendChild(art);
                 startCycleMotion(div, art);
                 applyImageLook(div, layer);
@@ -1131,18 +1094,13 @@
             // KairoMotion.tick in handleActionBadge; a hand-drawn line starts
             // drawing once its layer's build delay is up.
             if (layer.type === 'motion') {
-                const ov = (styleByLayerId || {})[layer.id] || {};
-                if (ov.visible === false || !window.KairoMotion) return;
-                const p = ov.pos || layer.pos || { x: 0, y: 0, w: DESIGN_W, h: DESIGN_H };
+                if (!window.KairoMotion) return;
                 const div = document.createElement('div');
                 div.className = 'display-layer';
                 div.style.cssText = 'position:absolute;z-index:1;';
-                div.style.opacity = (ov.opacity ?? layer.opacity ?? 100) / 100;
-                applyPos(div, p);
-                div.style.height = (p.h / DESIGN_H * 100) + '%';
-                if (layer.rotation) div.style.transform = `rotate(${layer.rotation}deg)`;
+                Object.assign(div.style, d.box, { opacity: d.opacity, transform: d.rotate });
                 const delay = opts.builds ? window.KairoMotion.normalizeBuild(animOf(layer).build).delay : 0;
-                div.appendChild(window.KairoMotion.build(ov.graphic || layer.graphic, { mode: 'live', box: { w: p.w, h: p.h }, delay }));
+                div.appendChild(window.KairoMotion.build(d.graphic, { mode: 'live', box: { w: d.pos.w, h: d.pos.h }, delay }));
                 frag.appendChild(div);
                 return;
             }
@@ -1152,89 +1110,35 @@
                 // slide — its theme's background must never paint over the
                 // scripture/lyrics underneath.
                 if (skipBackground) return;
-                const bgOv = (styleByLayerId || {})[layer.id] || {};
-                if (bgOv.visible === false) return;
-                layer = withFillOverride(layer, bgOv);
-                // A clear canvas (its eye is off) paints no full-screen background.
-                if (layer.pos && isFullScreenFill(layer) && lookCanvasClear(look, styleByLayerId)) return;
                 // A keyed output shows its key colour where the canvas would be (the Background shape stands for it).
                 if ((!layer.pos || layer.role === 'backdrop') && outputKeying !== 'none') return;
-                if (layer.fill === 'none') return;   // the canvas paints nothing: its colour is the Background shape
                 // The Split themes' dimmed "camera half": on a keyed output (Transparent, Chroma, Luma)
                 // or a capture (NDI, Syphon, DeckLink fill and key) it would turn the key green murky or
                 // darken the camera in the mixer, so there that half is left clear (2026-10-18).
                 if (layer.id === 'shade' && /^split-(left|right)$/.test(look.layout || '') && (outputKeying !== 'none' || CAPTURE)) return;
-                // Only a full-canvas background keys the output transparent —
-                // a positioned shape with a transparent fill is just invisible.
-                if (layer.fill === 'transparent') {
-                    if (!layer.pos) isTransparent = true;
-                    return;
-                }
+                if (!layer.pos && d.fill.clear) isTransparent = true;
+                if (d.fill.background === null) return;
 
                 const div = document.createElement('div');
                 div.className = 'display-layer';
                 div.style.cssText = 'position:absolute;inset:0;z-index:0;';
                 if (layer.binding === 'svc-progress') div.dataset.binding = layer.binding;   // a Monitor's progress bar: filled by refreshMonitorLook
 
-                if (layer.fill === 'solid') {
-                    div.style.background = hexOpacity(layer.color, layer.opacity);
-                } else if (layer.fill === 'gradient') {
-                    div.style.background = gradientCss(layer, c => hexOpacity(c, layer.opacity));
-                } else if (layer.fill === 'blur') {
-                    div.style.background = hexOpacity(layer.color, layer.opacity);
+                div.style.background = d.fill.background;
+                if (d.fill.blurred) {
                     div.style.backdropFilter    = 'blur(24px)';
                     div.style.webkitBackdropFilter = 'blur(24px)';
-                } else if (layer.fill === 'image') {
-                    div.style.background = imageFillCss(layer);
-                    if ((layer.opacity ?? 100) < 100) div.style.opacity = String((layer.opacity ?? 100) / 100);
                 }
-
-                // Layout-specific background coverage. Each layout puts the
-                // background in a different shape/position so the rendered
-                // text overlay sits on top correctly.
-                if (layout === 'lower-third') {
-                    div.style.inset  = 'auto 0 0 0';
-                    div.style.height = '40%';
-                } else if (layout === 'ticker') {
-                    div.style.inset  = 'auto 0 0 0';
-                    div.style.height = '18%';
-                } else if (layout === 'lower-third-card') {
-                    // Bottom-left card with margin — leaves the right side clean
-                    div.style.inset  = 'auto auto 6% 4%';
-                    div.style.width  = '64%';
-                    div.style.height = '32%';
-                    div.style.borderRadius = '12px';
-                    div.style.overflow = 'hidden';
-                } else if (layout === 'corner-card') {
-                    // Compact upper-right card — for quick quote pop-ins
-                    div.style.inset  = '6% 4% auto auto';
-                    div.style.width  = '38%';
-                    div.style.height = '24%';
-                    div.style.borderRadius = '10px';
-                    div.style.overflow = 'hidden';
-                } else if (layout === 'side-rail') {
-                    // Full-height left rail
-                    div.style.inset  = '0 auto 0 0';
-                    div.style.width  = '32%';
-                } else if (layout === 'split-left') {
-                    // Full-height left half — verse panel, right half left clean
-                    div.style.inset  = '0 auto 0 0';
-                    div.style.width  = '50%';
-                } else if (layout === 'split-right') {
-                    // Full-height right half — verse panel, left half left clean
-                    div.style.inset  = '0 0 0 auto';
-                    div.style.width  = '50%';
-                }
+                if (d.fill.opacity < 1) div.style.opacity = String(d.fill.opacity);
+                Object.assign(div.style, d.fill.place);
 
                 // Free-canvas override (shapes / repositioned backgrounds).
                 // Positioned shapes sit above the base background but below
                 // text, interleaving with images by layer order.
                 if (layer.pos) {
-                    applyPos(div, layer.pos);
-                    div.style.height  = (layer.pos.h / DESIGN_H * 100) + '%';
-                    div.style.zIndex  = '1';
+                    Object.assign(div.style, d.box, { zIndex: '1' });
                     applyShapeGeometry(div, layer, shapeRadiusVh);
-                    if (layer.rotation) div.style.transform = `rotate(${layer.rotation}deg)`;
+                    div.style.transform = d.rotate;
                 }
 
                 frag.appendChild(div);
@@ -1242,11 +1146,7 @@
             }
 
             if (layer.type === 'text') {
-                // Per-slide override for this specific layer (by its stable
-                // theme-defined id) — see buildLayerDOM's own comment.
-                const ov = (styleByLayerId || {})[layer.id] || {};
-                if (ov.visible === false) return;
-
+                const t = d.text;
                 // Pick content for this layer
                 let content = '';
                 // A Custom layer whose text contains the literal "{timer}"
@@ -1262,10 +1162,9 @@
                 else if (layer.binding === 'reference') content = withVersion(verseRef, layer);
                 else if (layer.binding === 'timer') content = timerText || '';
                 // Individual hour/minute/second parts (see timeParts,
-                // handleActionBadge) — no live remainingMs at initial-paint
-                // time, only once the first per-second tick lands right
-                // after, so this is just a zeroed placeholder either way.
-                else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = '00';
+                // handleActionBadge): the time as it is now, so a slide
+                // coming up never shows zeros until the next tick.
+                else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = timerPartText(layer.binding, timerText, look.layers);
                 else if (hasTimerTemplate) content = layer.customText.replace('{timer}', timerText || '0:00');
                 else if (isMonitorBinding(layer.binding)) content = monitorBindingText(layer.binding, layer);
                 else content = layer.customText || '';
@@ -1279,46 +1178,14 @@
                 if (hasTimerTemplate) div.dataset.timerTemplate = layer.customText;
                 div.dataset.layerId = layer.id || '';
 
-                // Field-by-field merges — a partial override (just font.size,
-                // say) must not blow away the rest of the theme's settings.
-                const fs = { ...layer.font, ...(ov.font || {}) };
-                const shadow = ov.shadow ? { ...layer.shadow, ...ov.shadow } : layer.shadow;
-                const outline = ov.outline ? { ...layer.outline, ...ov.outline } : layer.outline;
-                const color = ov.color || layer.color;
-                const opacity = ov.opacity ?? layer.opacity;
-                const align = ov.align || layer.align;
-                // Outline is folded into this SAME text-shadow (as a ring of
-                // sharp offset shadows via outlineShadows — see
-                // layer_geometry.js) rather than -webkit-text-stroke, which
-                // this WebKit build corrupts on bold/large text — see that
-                // helper's own comment.
-                const shadowParts = [];
-                if (outline && outline.enabled) shadowParts.push(...outlineShadows(outline.width, outline.color));
-                if (shadow.enabled) shadowParts.push(`${shadow.x}px ${shadow.y}px ${shadow.blur}px ${hexOpacity(shadow.color, shadow.opacity)}`);
-                const shadowStr = shadowParts.length ? shadowParts.join(', ') : 'none';
-
-                // A reference/translation caption with no verse line to
-                // caption reads as orphaned floating text (e.g. just a song
-                // title on an otherwise empty canvas) rather than theme-
-                // controlled output — withhold it, same rule paintLookLayers
-                // (service.js) applies for every preview. The div still gets
-                // created (data-binding intact) so showVerse's in-place
-                // update path below can reveal/re-hide it as verseText
-                // changes, without a full rebuild every slide.
-                const isCaptionOfVerse = hasVerseLayer && (layer.binding === 'reference' || layer.binding === 'verse_translated');
-                // A per-item override (ov.color) is this slide's own solid
-                // colour — it wins over the theme's gradient, same as it
-                // already wins over the theme's plain colour.
-                const colorCss = (layer.colorFill === 'gradient' && !ov.color)
-                    ? `background: ${gradientCss(layer, c => hexOpacity(c, opacity))}; -webkit-background-clip: text; background-clip: text; color: transparent;`
-                    : `color: ${hexOpacity(color, opacity)};`;
-
+                const fs = t.font;
+                // A caption with no verse to caption (d.waiting) still gets its element, hidden: showVerse's in-place
+                // update shows it again when a verse comes, without a full rebuild every slide.
                 div.style.cssText = `
                     position: absolute;
-                    display: ${isCaptionOfVerse && !String(verseText || '').trim() ? 'none' : 'flex'};
+                    display: ${d.waiting ? 'none' : 'flex'};
                     flex-direction: column;
-                    justify-content: ${textVAlignCss(layer, ov)};
-                    ${colorCss}
+                    justify-content: ${t.justify};
                     font-family: ${textFontFamilyCss(fs)};
                     font-size: ${fs.size}px;
                     font-weight: ${fs.weight};
@@ -1326,10 +1193,12 @@
                     line-height: ${fs.lineHeight};
                     letter-spacing: ${fs.letterSpacing}px;
                     text-transform: ${fs.transform};
-                    text-align: ${align};
-                    text-shadow: ${shadowStr};
+                    text-align: ${t.align};
+                    text-shadow: ${t.shadowCss()};
                     z-index: 10;
                 `;
+                Object.assign(div.style, t.color);
+                div.style.fontVariantNumeric = evenDigits(fs);
 
                 // Line breaks typed into a custom text layer are meant — the
                 // operator's preview (.svc-canvas-text) always kept them.
@@ -1339,156 +1208,18 @@
                 // 'action' tick (handleActionBadge) can recolour it as the
                 // countdown enters warning / overtime — the theme owns all
                 // three colours; these are just the classic defaults.
-                if (layer.binding === 'timer' || layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') {
-                    div.dataset.baseColor     = hexOpacity(color, opacity);
-                    // At the layer's own opacity, so a countdown faded back
-                    // behind the copy stays faded as it turns amber/red.
-                    div.dataset.warnColor     = hexOpacity(ov.warnColor     || layer.warnColor     || '#ff9130', opacity);
-                    div.dataset.overtimeColor = hexOpacity(ov.overtimeColor || layer.overtimeColor || '#ed1c24', opacity);
+                if (t.states) {
+                    div.dataset.baseColor     = t.states.base;
+                    div.dataset.warnColor     = t.states.warn;
+                    div.dataset.overtimeColor = t.states.overtime;
                 }
 
-                // Positioning by layout
-                if (layout === 'fullscreen') {
-                    div.style.left  = '0';
-                    div.style.right = '0';
-                    div.style.padding = '0 8%';
-                    if (layer.binding === 'verse') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-65%)';
-                        div.style.maxWidth  = '100%';
-                    } else if (layer.binding === 'reference') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(40%)';
-                    } else if (layer.binding === 'timer') {
-                        div.style.left = 'auto'; div.style.right = '4%'; div.style.top = '5%';
-                    } else {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-50%)';
-                    }
-                } else if (layout === 'lower-third') {
-                    div.style.left    = '0';
-                    div.style.right   = '0';
-                    div.style.padding = '0 6%';
-                    if (layer.binding === 'verse') {
-                        div.style.bottom = '14%';
-                    } else if (layer.binding === 'reference') {
-                        div.style.bottom = '5%';
-                    } else if (layer.binding === 'timer') {
-                        div.style.left = 'auto'; div.style.right = '4%'; div.style.bottom = 'auto'; div.style.top = '5%';
-                    } else {
-                        div.style.bottom = '10%';
-                    }
-                } else if (layout === 'ticker') {
-                    div.style.left    = '0';
-                    div.style.right   = '0';
-                    div.style.bottom  = '3%';
-                    div.style.padding = '0 3%';
-                    div.style.whiteSpace    = 'nowrap';
-                    div.style.overflow      = 'hidden';
-                    div.style.textOverflow  = 'ellipsis';
-                } else if (layout === 'scroll-fill') {
-                    // Large scrolling text filling the whole screen — same
-                    // marquee mechanism as the ticker above, just a full-height
-                    // band instead of a thin strip at the bottom.
-                    div.style.left    = '0';
-                    div.style.right   = '0';
-                    div.style.top     = '0';
-                    div.style.bottom  = '0';
-                    // Must NOT unconditionally force 'flex' here — that stomps
-                    // the "no caption without a verse line" display:none the
-                    // cssText block above just set for a reference/translated
-                    // layer with no verse text, undoing that guard for any
-                    // theme using this layout.
-                    if (div.style.display !== 'none') div.style.display = 'flex';
-                    div.style.alignItems = 'center';
-                    div.style.whiteSpace = 'nowrap';
-                    div.style.overflow   = 'hidden';
-                    div.style.padding    = '0';
-                } else if (layout === 'lower-third-card') {
-                    // Text positioned inside the bottom-left card (matches bg insets)
-                    div.style.left    = '4%';
-                    div.style.width   = '64%';
-                    div.style.padding = '0 3%';
-                    if (layer.binding === 'verse') {
-                        div.style.bottom = '14%';
-                    } else if (layer.binding === 'reference') {
-                        div.style.bottom = '32%';
-                    } else {
-                        div.style.bottom = '20%';
-                    }
-                } else if (layout === 'corner-card') {
-                    // Text inside the upper-right compact card
-                    div.style.right   = '4%';
-                    div.style.width   = '38%';
-                    div.style.padding = '0 3%';
-                    if (layer.binding === 'reference') {
-                        div.style.top = '8%';
-                    } else if (layer.binding === 'verse') {
-                        div.style.top = '15%';
-                    } else {
-                        div.style.top = '11%';
-                    }
-                } else if (layout === 'side-rail') {
-                    // Text centered vertically inside the left rail
-                    div.style.left    = '0';
-                    div.style.width   = '32%';
-                    div.style.padding = '0 3%';
-                    if (layer.binding === 'verse') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-40%)';
-                    } else if (layer.binding === 'reference') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(60%)';
-                    } else {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-50%)';
-                    }
-                } else if (layout === 'multi-language') {
-                    // Both languages share one frame, so — unlike plain
-                    // split-left/right — which half a layer belongs to comes
-                    // from its binding/id, not the layout as a whole.
-                    // 'verse'/'ref' -> left; 'verse_translated'/'ref-translated' -> right.
-                    const isRight = layer.binding === 'verse_translated' || layer.id === 'ref-translated';
-                    div.style.width   = '50%';
-                    div.style.padding = '0 4%';
-                    if (isRight) div.style.right = '0'; else div.style.left = '0';
-                    if (layer.binding === 'verse' || layer.binding === 'verse_translated') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-58%)';
-                    } else {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(120%)';
-                    }
-                } else if (layout === 'split-left' || layout === 'split-right') {
-                    // Text centered vertically inside the active half. Split-left
-                    // pins the text column to the left edge; split-right to the right.
-                    div.style.width   = '50%';
-                    div.style.padding = '0 4%';
-                    if (layout === 'split-left') div.style.left = '0'; else div.style.right = '0';
-                    if (layer.binding === 'verse') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-58%)';
-                    } else if (layer.binding === 'reference') {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(120%)';
-                    } else if (layer.binding === 'timer') {
-                        div.style.top = '5%';
-                    } else {
-                        div.style.top       = '50%';
-                        div.style.transform = 'translateY(-50%)';
-                    }
-                }
-
-                // Free-canvas override: explicit box wins over every layout rule.
-                // A per-slide override box (ov.pos) wins over the theme's own —
-                // it can also introduce free-canvas positioning for a layer that
-                // otherwise only ever used a layout preset.
-                const effectivePos = ov.pos || layer.pos;
-                if (effectivePos) {
-                    applyPos(div, effectivePos);
+                // Where the layout puts it, then its own box (the slide's, else the theme's) over that.
+                Object.assign(div.style, t.place, t.box);
+                if (t.box) {
                     // Turned about its own centre (a countdown running up the
                     // edge of the screen, say).
-                    div.style.transform = layer.rotation ? `rotate(${layer.rotation}deg)` : 'none';
+                    div.style.transform = d.rotate || 'none';
                     div.style.padding   = '0';
                     // Entrance (layer.entrance, renderTextProps' Effects
                     // tab) — only safe for a free-positioned layer, since a
@@ -1511,7 +1242,7 @@
                 if (currentIsSong && layer.binding === 'verse' && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) div.dataset.songLines = '1';
                 if (layer.within) div.dataset.within = JSON.stringify(layer.within);
                 if (layer.flow !== undefined) div.dataset.flow = layer.flow;
-                if (effectivePos) div.dataset.effPos = JSON.stringify(effectivePos);
+                if (t.pos) div.dataset.effPos = JSON.stringify(t.pos);
                 else delete div.dataset.effPos;
 
                 // Marquee scroll (news-ticker / large-scroll layers) — same
@@ -1593,9 +1324,10 @@
         clearTexts(slideLayer);
     }
 
-    function fitTextLayer(binding) {
-        const el = slideLayer.querySelector(`[data-binding="${binding}"]`);
-        if (!el || el.dataset.noShrink) return;
+    // A theme can show the same words more than once (a coloured copy behind them, as in Lyrics: Printed): each is fitted.
+    const fitTextLayer = (binding) => slideLayer.querySelectorAll(`[data-binding="${binding}"]`).forEach(fitText);
+    function fitText(el) {
+        if (el.dataset.noShrink) return;
         const layout = (activeLook || FALLBACK_LOOK).layout || 'fullscreen';
         const stageH = el.closest('.canvas-box')?.offsetHeight || stage.clientHeight || window.innerHeight || 0;
 
@@ -1717,18 +1449,6 @@
         } catch { return null; }
     }
 
-    // A theme change reaches this window twice: the storage event and the look-update broadcast
-    // (belt and suspenders). The second, identical delivery within a moment is not repainted.
-    let lastLookSig = '', lastLookAt = 0;
-    function lookIsRepeat(look) {
-        let sig = '';
-        try { sig = JSON.stringify(look); } catch { return false; }
-        const now = Date.now();
-        const repeat = sig === lastLookSig && now - lastLookAt < 500;
-        lastLookSig = sig; lastLookAt = now;
-        return repeat;
-    }
-
     // Pick this output's theme out of a broadcast payload.
     function pickLook(payload) {
         if (payload && payload.themes && payload.themes[OUTPUT_KEY]) return payload.themes[OUTPUT_KEY];
@@ -1808,7 +1528,7 @@
         if (STREAM_CAP) {
             // The stream's camera comes from FFmpeg; here only whether it is on decides the page.
             const on = !!(outputLayers.video && readJson('kairo-video-live', {})[OUTPUT_KEY]);
-            if (on !== videoOn) { videoOn = on; if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false))); }
+            if (on !== videoOn) { videoOn = on; colourWords(); if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false))); }
             queueStreamReport();
             return;
         }
@@ -1842,6 +1562,7 @@
             onActive: (on) => {
                 videoOn = on;
                 document.body.classList.toggle('has-video', on);
+                colourWords();
                 // The words repaint with or without their theme background.
                 if (outputMode === 'theme') drawStep('look', () => eachLayer(() => applyLook(activeLook, false)));
             },
@@ -1891,6 +1612,8 @@
     // Keyed over a camera, or on a background of its own, pictures that fill the screen (media, a picture slide) follow
     // this screen's Media switch, off until switched on (screens_logic.js mediaWaits).
     const fullPicturesOff = () => (outputKeying !== 'none' || ownBackdrop()) && !outputLayers.media;
+    // Style this screen → Slide background: a slide's own background and pictures cover the screen's (its mood's).
+    const showsSlideBack = () => ownBackdrop() && !!(styleNow && styleNow.words && styleNow.words.slideBack);
     const ownThemeKeyed = () => outputKeying !== 'none' && !!assignedLook && outputMode !== 'confidence';
     function applyOutputKeying(k) {
         if (!KEYINGS.includes(k)) k = 'none';
@@ -1939,6 +1662,7 @@
             }
         }
         if (lastLiveMedia && !prev.media && next.media) drawStep('restore-media', () => handleMessage(lastLiveMedia));
+        if (lastTimerSlide && !prev.timer && next.timer) drawStep('restore-timer', () => handleMessage({ ...lastTimerSlide, resend: true }));
         // Where picture slides go with Media, the slide up now is drawn again with or without its picture.
         const slideUp = slideCtx.s.lastLiveSlide;
         if (slideUp && !!prev.media !== !!next.media && next.slide && (outputKeying !== 'none' || ownBackdrop())) drawStep('restore-slide', () => handleMessage(slideUp.msg));
@@ -2017,7 +1741,8 @@
     var sharedPicture = false;   // the background every screen follows is up here
     // A picture or video is behind the words, this screen's own or the shared one: the theme's background is left out.
     function pictureUp() { return !!(canvasPart && canvasPart.media) || (sharedPicture && !(canvasPart && canvasPart.empty)); }
-    const repaintWords = () => setTimeout(() => eachLayer(() => applyLook(activeLook, false)), 0);
+    let repaintDue = 0;   // one change asks for this from several places: the words are drawn again once
+    const repaintWords = () => { if (!repaintDue) repaintDue = setTimeout(() => { repaintDue = 0; eachLayer(() => applyLook(activeLook, false)); }, 0); };
     // What the words, theme and overlays are laid out on: this screen, or the whole canvas when they go across it. Every
     // screen on a canvas lays out the same canvas, so the halves of a line meet; each moves it so its own part is in view.
     function drawArea() {
@@ -2100,7 +1825,7 @@
     }
     // A canvas with media of its own plays it in place of the cue's background on every screen on it.
     function applyCanvasPart(v) {
-        const had = pictureUp(), was = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '', wasAcross = JSON.stringify([canvasPart && canvasPart.across, canvasPart && canvasPart.part]);
+        const had = pictureUp(), was = canvasPart && canvasPart.media ? JSON.stringify(canvasPart.media) : '', before = canvasPart;
         const S = window.KairoScreens;
         canvasPart = v && typeof v === 'object' && v.part ? { part: v.part, empty: v.empty === true, media: S ? S.cleanMedia(v.media) : null,
             panels: Array.isArray(v.panels) && v.panels.length > 0, across: S && v.across && v.across.w > 0 && v.across.h > 0 ? { w: v.across.w, h: v.across.h } : null } : null;
@@ -2112,7 +1837,8 @@
         if (now !== was || pictureUp() !== had) repaintWords();   // the theme's background comes or goes with the picture
         placeAcross();
         placeClips();
-        if (JSON.stringify([canvasPart && canvasPart.across, canvasPart && canvasPart.part]) !== wasAcross) setTimeout(() => { drawOverlays(); window.dispatchEvent(new Event('resize')); }, 0);   // everything is laid out on its new area
+        const laidOut = (c) => [c && c.across, c && c.part];
+        if (!KairoLookLayer.same(laidOut(canvasPart), laidOut(before))) setTimeout(() => { drawOverlays(); window.dispatchEvent(new Event('resize')); }, 0);   // everything is laid out on its new area
     }
     // Panels (screens_logic.js panelPlan): one feed to an LED processor that sends its parts to pieces standing apart.
     // The clips play hidden and are drawn into each panel's place in the feed, each panel showing its piece of the
@@ -2123,15 +1849,15 @@
     let panelKey = '';
     function applyPanels(v) {
         const next = v && v.panels.every(p => frac(p.out) && frac(p.part)) ? v : null;
-        const key = next ? JSON.stringify([next.panels, next.aspect, next.words]) : '';
-        if (key === panelKey) return;   // nothing changed: the words are not fitted again
-        panelKey = key;
+        const plan = (v) => v && [v.panels, v.aspect, v.words];
+        if (KairoLookLayer.same(plan(next), plan(panelPlan))) return;   // nothing changed: the words are not fitted again
+        panelKey = next ? JSON.stringify(plan(next)) : '';
         panelPlan = next;
         document.body.classList.toggle('has-panels', !!panelPlan);
         document.body.classList.toggle('no-words', !!panelPlan && !frac(panelPlan.words));
         const st = document.getElementById('stage');
-        const w = panelPlan && frac(panelPlan.words) ? panelPlan.words : null;
-        Object.assign(st.style, w ? { position: 'fixed', left: `${w.x * 100}vw`, top: `${w.y * 100}vh`, width: `${w.w * 100}vw`, height: `${w.h * 100}vh` } : { position: '', left: '', top: '', width: '', height: '' });
+        const w = panelPlan && frac(panelPlan.words) ? panelPlan.words : null;   // %, not vw: #kroot
+        Object.assign(st.style, w ? { position: 'fixed', left: `${w.x * 100}%`, top: `${w.y * 100}%`, width: `${w.w * 100}%`, height: `${w.h * 100}%` } : { position: '', left: '', top: '', width: '', height: '' });
         window.dispatchEvent(new Event('resize'));   // the words fit their new box
         const cv = document.getElementById('panel-layer');
         cv.hidden = !panelPlan;
@@ -2149,22 +1875,24 @@
         const W = Math.round(window.innerWidth * k), H = Math.round(window.innerHeight * k);
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
         const g = cv.getContext('2d');
-        // A clip that is seeking or still loading has no frame: keep the last one drawn rather than flash black.
         const rows = ['background', 'motion'].filter(row => clipSlots[row]);
+        // A clip that is seeking or still loading has no frame: keep the last one drawn rather than flash black.
         const ready = (m) => (m.videoWidth || m.naturalWidth) && !(m.tagName === 'VIDEO' && (m.readyState < 2 || m.seeking));
-        if (rows.length && !rows.every(row => ready(clipSlots[row].el))) { panelFrame = requestAnimationFrame(drawPanels); return; }
+        // A camera filling the screen goes over the clips, in the same pieces; one fading in or out at its own strength.
+        const layer = document.getElementById('video-layer');
+        const cameras = layer.dataset.zone === 'part' ? [] : [...layer.querySelectorAll('video')].filter(v => v.srcObject && v.readyState >= 2)
+            .map(v => ({ v, seen: Number(getComputedStyle(v).opacity) * Number(layer.style.opacity || 1) })).filter(c => c.seen > 0);
+        if (!cameras.some(c => c.seen >= 1) && !rows.every(row => ready(clipSlots[row].el))) { panelFrame = requestAnimationFrame(drawPanels); return; }
         // Drawn again only when a picture has moved on: a 25 frames-a-second clip is not drawn 60 times.
-        const sig = [W, H, panelKey, ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; })].join();
+        const sig = [W, H, panelKey, ...cameras.map(c => `${c.seen}|${c.v.currentTime}`), ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; })].join();
         if (sig === panelDrawn) { panelFrame = requestAnimationFrame(drawPanels); return; }
         panelDrawn = sig;
         if (window.KairoMoodColors.onDraw) window.KairoMoodColors.onDraw();
         g.clearRect(0, 0, W, H);
-        rows.forEach(row => {
-            const s = clipSlots[row];
-            if (!s) return;
-            const m = s.paint ? s.paint.canvas : s.el, vw = m.videoWidth || m.naturalWidth || m.width, vh = m.videoHeight || m.naturalHeight || m.height;
+        const draw = (m, opacity) => {
+            const vw = m.videoWidth || m.naturalWidth || m.width, vh = m.videoHeight || m.naturalHeight || m.height;
             if (!vw || !vh || (m.tagName === 'VIDEO' && m.readyState < 2)) return;
-            g.globalAlpha = Number(s.opacity || 1);
+            g.globalAlpha = opacity;
             const aspect = Number(panelPlan.aspect) > 0 ? Number(panelPlan.aspect) : vw / vh;
             // The area the panels cover, filled by the clip (cropped, not stretched).
             let cw = vw, ch = vw / aspect;
@@ -2174,7 +1902,9 @@
                 const sp = p.part, o = p.out;
                 g.drawImage(m, cx + sp.x * cw, cy + sp.y * ch, sp.w * cw, sp.h * ch, o.x * W, o.y * H, o.w * W, o.h * H);
             });
-        });
+        };
+        rows.forEach(row => { const s = clipSlots[row]; if (s) draw(s.paint ? s.paint.canvas : s.el, Number(s.opacity || 1)); });
+        cameras.forEach(c => draw(c.v, c.seen));
         g.globalAlpha = 1;
         panelFrame = requestAnimationFrame(drawPanels);
     }
@@ -2204,9 +1934,9 @@
     if (document.fonts) document.fonts.addEventListener('loadingdone', drawAreas);
     function applyStyle(v, redraw) {
         const next = v && typeof v === 'object' ? v : null;
-        if (JSON.stringify(next) === JSON.stringify(styleNow)) return;
-        const said = (m, key) => JSON.stringify((m && m[key]) || null);
-        const wordsChanged = said(next, 'words') !== said(styleNow, 'words'), picksChanged = said(next, 'overlays') !== said(styleNow, 'overlays');
+        if (KairoLookLayer.same(next, styleNow)) return;
+        const changed = (key) => !KairoLookLayer.same((next && next[key]) || null, (styleNow && styleNow[key]) || null);
+        const wordsChanged = changed('words'), picksChanged = changed('overlays');
         styleNow = next;
         const box = document.getElementById('screen-shade');
         const css = next && window.KairoScreens ? window.KairoScreens.overlayCss(next.overlay) : null;
@@ -2235,11 +1965,13 @@
         const want = S.phaseAt(Number(el.dataset.at), Date.now(), el.duration, el.playbackRate);
         if (want !== null && Math.abs(el.currentTime - want) > 0.08) el.currentTime = want;
     }
-    setInterval(() => Object.values(clipSlots).forEach(s => { if (s.el.tagName === 'VIDEO') holdInStep(s.el); }), 5000);
+    // Backgrounds never pause by themselves, but a browser stops one whose screen went dark: it is set going again.
+    const keepClipPlaying = (s) => { if (!s.app && s.el.paused && s.el.readyState >= 2 && !(s.el.ended && !s.el.loop)) s.el.play().catch(() => {}); };   // refused: tried again in 5 s
+    setInterval(() => Object.values(clipSlots).forEach(s => { if (s.el.tagName === 'VIDEO') { holdInStep(s.el); keepClipPlaying(s); } }), 5000);
     function setShared(on) {
         const had = pictureUp();
         sharedPicture = on;
-        if (pictureUp() !== had) repaintWords();
+        if (pictureUp() !== had) { repaintWords(); repaintSceneForMood(); }
     }
     // A video at about the size it is shown (video_copies.js): the lighter copy when there is one. The answer takes a moment;
     // if the copy still has to be made, the video itself plays and `later` is told when it is ready.
@@ -2248,7 +1980,9 @@
         if (now) { v.src = authedMediaUrl(now); return; }
         let started = false;
         const start = (url) => { started = true; if (v.isConnected) v.src = authedMediaUrl(url); };
-        const timer = setTimeout(() => start(src), 250);
+        // One of Kairo's own backgrounds that is still coming down plays when it is here; its still shows until then.
+        if (C.mayWait(src) && !v.poster) { const still = C.still(src); if (still) v.poster = still; }
+        const timer = setTimeout(() => { if (!C.mayWait(src)) start(src); }, 250);
         C.find(src, size).then(url => {
             if (!started) { clearTimeout(timer); start(url); } else if (later && url !== src) later(url);
         });
@@ -2267,7 +2001,7 @@
         const was = s.el, v = was.cloneNode(false);
         v.muted = true; v.style.opacity = '0';
         const still = () => clipSlots[row] === s && s.el === was;
-        v.addEventListener('error', () => v.remove());
+        v.addEventListener('error', () => { if (s.el !== v || !s.failed(v)) v.remove(); });
         v.addEventListener('loadedmetadata', () => { v.playbackRate = was.playbackRate; v.currentTime = Math.min(was.currentTime, v.duration || 0); }, { once: true });
         v.addEventListener('seeked', () => {
             v.play().catch(() => {});
@@ -2308,6 +2042,15 @@
         s.el.style.opacity = s.paint ? '0' : s.opacity;
         if (s.paint) { s.paint.canvas.style.opacity = s.opacity; s.paint.canvas.style.mixBlendMode = s.el.style.mixBlendMode; }
     }
+    const RETRY_MS = [1000, 3000, 10000, 30000];
+    const tries = {};   // 'background', 'motion' or 'media' -> { key, n, timer }
+    // Asked for again after a moment, then less and less often, for as long as `again` finds it is still the one wanted.
+    function tryAgain(what, key, again) {
+        const t = tries[what] && tries[what].key === key ? tries[what] : (tries[what] = { key, n: 0 });
+        clearTimeout(t.timer);
+        t.timer = setTimeout(() => { if (tries[what] === t) again(); }, RETRY_MS[Math.min(t.n++, RETRY_MS.length - 1)]);
+        return t.n;
+    }
     // A Monitor takes no part in moods, so it plays none of their pictures (its own design would cover them).
     function applyClips(state) {
         if (!state || typeof state !== 'object') return;
@@ -2320,7 +2063,7 @@
             const ok = outputMode !== 'confidence' && outputKeying === 'none' && c &&   // a keyed output shows its key colour behind the words
                 (c.kind === 'file' || c.kind === 'picture') && typeof c.src === 'string' && /^\/api\/media\//.test(c.src);
             if (row === 'background') setShared(!!ok && c === state[row]);
-            if (!ok) { dropClip(row); return; }
+            if (!ok) { dropClip(row); delete tries[row]; return; }
             const key = c.kind + '|' + c.src;
             let el = slot && slot.key === key ? slot.el : null;
             if (!el) {
@@ -2328,10 +2071,21 @@
                 el = document.createElement(c.kind === 'file' ? 'video' : 'img');
                 el.style.zIndex = String(z);
                 if (c.kind === 'file') { el.muted = true; el.playsInline = true; el.autoplay = true; }
-                // A clip that will not load is dropped, not left as a black box over the words.
-                el.addEventListener('error', () => { if (clipSlots[row] && clipSlots[row].el === el) { dropClip(row); if (row === 'background') setShared(false); console.warn('[Display] A clip did not load:', c.src); } });
+                // A clip that will not load is dropped, not left as a black box over the words, and tried again: a screen
+                // unplugged and back can end the video that was playing on it (church PC, 20 Dec 2026).
+                const failed = (which) => {
+                    if (!clipSlots[row] || clipSlots[row].el !== which) return false;
+                    dropClip(row);
+                    if (row === 'background') setShared(false);
+                    outLog('clip-failed', { row, src: String(c.src).split('/').pop() });
+                    window.KairoVideoCopies.failed(c.src, MONITOR ? 'preview' : clipSide());
+                    tryAgain(row, key, () => { if (!clipSlots[row]) applyClips({ [row]: lastClips[row] }); });
+                    return true;
+                };
+                el.addEventListener('error', () => failed(el));
+                el.addEventListener('playing', () => { delete tries[row]; }, { once: true });
                 host.appendChild(el);
-                clipSlots[row] = { key, el };
+                clipSlots[row] = { key, el, failed };
                 if (c.kind !== 'file') el.src = authedMediaUrl(c.src);
                 else if (MONITOR) window.KairoVideoCopies.preview(el, c.src);
                 else {
@@ -2366,6 +2120,8 @@
         colourWords();
     }
     function colourWords() {
+        repaintSceneForMood();
+        if (cameraCovers()) { if (wordsOver) { wordsOver = null; repaintWords(); } return; }   // the words are over the camera, not the background
         const c = canvasPart && canvasPart.media ? canvasPart.media : lastClips.background;
         const over = Object.values(clipSlots).some(s => s.tint) ? 'white' : clipSlots.background ? window.KairoMoodColors.overOf(c, null, colourWords) : null;
         if (over !== wordsOver) { wordsOver = over; repaintWords(); }
@@ -2382,14 +2138,25 @@
     // (a playlist item's own theme) are temporary and revert to this.
     let assignedLook = null;
 
-    // This output's theme was sent again or changed: a slide or verse showing in a design of its own keeps it.
-    function newTheme(animate) {
+    // This output's theme as the app last sent it. A change reaches this window twice (the storage event and the look-update
+    // broadcast), and saving any theme sends every output its own again: one that is already up is not drawn again.
+    function assignLook(look) {
+        if (KairoLookLayer.same(look, assignedLook)) return;
+        assignedLook = look;
+        newTheme();
+    }
+    // This output's theme changed: a slide or verse showing in a design of its own keeps it. Restyled in place, no
+    // transition: the words on screen are the same, and a fade on every theme edit made the live screen flicker while
+    // the theme was being changed mid-service (church PC, 25 Nov 2026).
+    function newTheme() {
         eachLayer(() => {
             const own = lastContentLook && !(frameLook && frameDictates) && slideLayer.childElementCount && (currentVerseText || currentVerseRef || slideLayer.textContent.trim());
-            if (!own) applyLook(frameBaseLook(), animate); else if (activeLook !== lastContentLook) applyLook(lastContentLook, false);
+            if (!own) applyLook(frameBaseLook(), false); else if (activeLook !== lastContentLook) applyLook(lastContentLook, false);
         });
     }
     function applyContentLook(look) {
+        // The next slide of a deck in the design already up: only its words change.
+        if (look && KairoLookLayer.same(look, lastContentLook)) look = lastContentLook;
         lastContentLook = look || null;
         // A layout that styles the text itself dictates it; otherwise the slide or verse keeps its own theme.
         const base = frameBaseLook();
@@ -2428,11 +2195,18 @@
     const QUICK_OUT_MS = 90;   // how long what scripture replaces takes to fade out
     function renderStage(verseText, verseRef, animate = true, translatedText = '', styleByLayerId = {}, timerText = '') {
         const myGen = ++renderGen;
-        const look = activeLook || FALLBACK_LOOK;
+        let look = activeLook || FALLBACK_LOOK;
 
         const doRender = bound(() => {
+            const frame = frameMode ? 'card' : frameLook && frameDictates && look === frameLook ? 'band' : '';
+            if (frame === 'band' && !L.isBible && window.KairoScreens) {
+                const made = window.KairoScreens.slideInFrame(frameLook, lastContentLook, styleByLayerId, { verse: verseText, reference: verseRef, translated: translatedText }, styleNow && styleNow.words, DESIGN_W, DESIGN_H);
+                L.s.framedLook = JSON.stringify(lastContentLook);
+                look = made.look; verseText = made.verse; verseRef = made.reference; styleByLayerId = {};
+            }
             const kept = picturesShown(slideLayer);
             slideLayer.innerHTML = '';
+            L.s.drawDue = false;
             L.s.transparent = false; syncTransparent();
             // The Bible layer with no words is empty, whatever the look: it must not paint a theme over the slide beneath.
             if (L.isBible && !verseText && !verseRef) { fitVerse(); return; }
@@ -2451,7 +2225,7 @@
             // two are blank.
             if (!verseText && !verseRef && !timerText && !hasVideoZone(look)) { if (!frameMode) applyVideoZone(null); fitVerse(); return; }
 
-            const { frag, isTransparent } = buildLayerDOM(look, verseText, verseRef, translatedText, styleByLayerId, timerText || countdownText, false, { builds: animate, zone: true, slide: L === slideCtx });
+            const { frag, isTransparent } = buildLayerDOM(look, verseText, verseRef, translatedText, styleByLayerId, timerText || countdownText, false, { builds: animate, zone: true, slide: L === slideCtx, frame });
             keepPictures(kept, frag);
             L.s.covers = lookCoversScreen(look, styleByLayerId) || !!styleByLayerId?.bgMedia?.src
                 || !!(window.KairoScreens && window.KairoScreens.fullPicture(look, styleByLayerId, DESIGN_W, DESIGN_H));
@@ -2459,6 +2233,8 @@
             syncTransparent();
             mountCanvas(slideLayer, look, frag);
             fitVerse();
+            // Drawn before its fonts were here, the words were measured in others.
+            if (KairoNumbered.used(look) && !KairoNumbered.ready(look)) KairoNumbered.whenReady(look).then(bound(() => { if (myGen === renderGen) doRender(); }));
         });
 
         // outputAnimation/outputAnimationSpeed ('fade'/'slide-up'/'cut' + a
@@ -2491,6 +2267,7 @@
             const outMs = currentSlideIsBible ? Math.min(speedMs, QUICK_OUT_MS) : speedMs;
             slideLayer.style.transition = `opacity ${outMs}ms ease, transform ${outMs}ms ease`;
             slideLayer.style.opacity    = '0';
+            L.s.drawDue = true;   // the layer is empty to the room until this is drawn: words put in place meanwhile would stay unseen
             slideLayer.style.transform  = animType === 'slide-up' ? `translateY(${outY})` : 'none';
 
             setTimeout(bound(() => {
@@ -2513,6 +2290,9 @@
             }), outMs + 20);
         } else {
             doRender();
+            // It may have cut short a fade above, at its darkest: that one no longer brings the words back.
+            slideLayer.style.opacity = '1';
+            slideLayer.style.transform = 'none';
         }
     }
 
@@ -2572,7 +2352,7 @@
         if (!look) return;
         const { frag, isTransparent } = buildLayerDOM(look, '', '', '', styleByLayerId || {}, timerText || '', false, { builds: !!opts.builds });
         if (isTransparent) timerLayer.classList.add('transparent');
-        mountCanvas(timerLayer, look, frag);
+        mountCanvas(timerLayer, look, frag).querySelectorAll('[data-binding="timer"]').forEach(fitTime);
         if (leaving) timerLayer.appendChild(leaving);
     }
     function liftForCrossfade(layerEl, kind) {
@@ -2606,6 +2386,18 @@
     let timerScenePace = null;
     let activeSceneSlot = -1;    // which showing: a scene coming round again is a new one
 
+    // The colours of the mood whose background is up here, or null.
+    let sceneTint = null;
+    function moodTint() {
+        if (!pictureUp()) return null;
+        const up = canvasPart && canvasPart.media ? canvasPart.media : lastClips.background;
+        return window.KairoMoodColors.cleanTint(up && up.tint);
+    }
+    // The mood changed: slides in three colours ease over to its colours, or back to their own.
+    function repaintSceneForMood() {
+        if (!timerLayer.childElementCount || !timerScenes || activeSceneIndex < 0 || !window.KairoSlideColors.tintOfScenes(timerScenes)) return;
+        if (String(sceneTint) !== String(moodTint())) renderTimerScene(activeSceneIndex, { builds: false, transition: 'fade' });
+    }
     function renderTimerScene(index, opts = {}) {
         const scene = timerScenes && timerScenes[index];
         if (!scene) return;
@@ -2616,10 +2408,14 @@
         // The timer layer sits above the media layer, so while the operator's own media is up the scene's backdrop is left
         // off and the media shows through, under the countdown's words.
         const operatorMediaUp = !!(lastLiveMedia && outputLayers.media);
-        const layers = (scene.layers || [])
+        // Slides drawn in three colours take a mood's while its background is up in them, and keep their own pictures: the
+        // time is set in them.
+        const SC = window.KairoSlideColors, keepsBack = !!SC.tintOfScenes([scene]);
+        sceneTint = moodTint();
+        const layers = SC.recolour(scene.layers || [], sceneTint)
             .filter(l => !(operatorMediaUp && l.id === 'bg' && l.type === 'image' && l.src))
             .map(l => (l.id === 'bg' && l.type === 'image' && l.src && !l.fit) ? { ...l, fit: 'cover' } : l);
-        renderTimerLayer({ layers, canvasSize: scene.canvasSize }, {}, countdownText, { builds: opts.builds !== false, transition: opts.transition });
+        renderTimerLayer({ layers, canvasSize: scene.canvasSize, keepsBack }, {}, countdownText, { builds: opts.builds !== false, transition: opts.transition });
     }
 
     // The operator's media came up or went away: a running scene draws or drops its own backdrop to match.
@@ -2712,7 +2508,7 @@
         // A picture slide is its picture: a screen's Images switch, which hides pictures beside words, leaves it on.
         if (outputMode === 'text') { slideLayer.innerHTML = ''; return; }   // a picture has no words
         // Keyed over a camera, a picture filling the frame would hide it: it shows only with Media switched on here.
-        if (fullPicturesOff()) { slideLayer.innerHTML = ''; return; }
+        if (fullPicturesOff() && !showsSlideBack()) { slideLayer.innerHTML = ''; return; }
         const look = activeLook || FALLBACK_LOOK;
         const isTransparent = lookCanvasClear(look);   // the same canvas rule as every other slide (client_common.js)
 
@@ -2825,6 +2621,7 @@
         // screen must not play a video's sound alongside the main screen.
         // Kept, to put back if this output goes back to its theme.
         lastMediaArgs = src ? [src, kind, fit, motion, null, tint, loop] : null;
+        if (!src) delete tries.media;
         if (src && outputMode !== 'theme') { mediaLayer.innerHTML = ''; return; }
         mediaLayer.innerHTML = '';
         // The operator's transport bar (mute/play/seek/volume) only makes
@@ -2884,12 +2681,24 @@
             v.addEventListener('play', () => reportMediaStatus(v));
             v.addEventListener('pause', () => reportMediaStatus(v));
             v.addEventListener('loadedmetadata', () => reportMediaStatus(v));
-            // A file that won't load or decode shows black here: the operator is told.
-            v.addEventListener('error', () => reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : ''));
+            // A file that won't load or decode shows black here: the operator is told once, and it is tried again for as long as it
+            // is the one up (its screen unplugged and back ends it too).
+            v.addEventListener('playing', () => { delete tries.media; }, { once: true });
+            v.addEventListener('error', () => {
+                const n = tryAgain('media', src, () => { if (v.isConnected && lastMediaArgs && lastMediaArgs[0] === src) renderMediaStage(...lastMediaArgs); });
+                if (n === 1) reportMediaError('video', v.error ? (['', 'stopped', 'a network error', 'it couldn’t be decoded', 'this format isn’t supported'][v.error.code] || v.error.message) : '');
+            });
             if (repeat) v.dataset.repeat = '1';
             mediaLayer.appendChild(v);
             placeMedia();
             tintMedia(v, tint);
+            // Still coming down: the still in the colours stands in, then the video takes over from it.
+            if (mediaPaint && v.poster && v.readyState < 2) {
+                const paint = mediaPaint, img = new Image();
+                img.src = v.poster;
+                paint.use(img);
+                v.addEventListener('loadeddata', () => paint.use(v), { once: true });
+            }
             // Belt-and-suspenders explicit play() alongside the declarative
             // `autoplay` attribute, called after the element is actually in
             // the document — caught, not awaited, so a rejection (e.g. the
@@ -2997,6 +2806,7 @@
     // ── Apply a new look (re-render with existing text) ────────────────────
     function applyLook(look, animate = true) {
         activeLook = look;
+        if (KairoNumbered.used(look) && !KairoNumbered.ready(look)) KairoNumbered.whenReady(look);
         // A picture slide has no words to draw in the look: it stays the picture, whatever theme, background or video changed.
         if (currentImageSlide) { renderImageStage(currentImageSlide.src, false, currentImageSlide.fit); return; }
         renderStage(currentVerseText, currentVerseRef, animate, currentTranslatedText, currentStyleByLayerId, currentTimerText);
@@ -3051,7 +2861,10 @@
         // pick up the new override, not take the text-only in-place path
         // below (which never touches position/font).
         const styleChanged = JSON.stringify(styleByLayerId || {}) !== JSON.stringify(currentStyleByLayerId || {});
-        const changed  = text !== currentVerseText || ref !== currentVerseRef || translatedText !== currentTranslatedText || styleChanged || timerText !== currentTimerText || currentVersion !== shownVersion;
+        // In a lower third a slide's words come from all its boxes, so it is drawn whole each time.
+        const inBand = !!frameLook && frameDictates && !currentSlideIsBible;
+        const changed  = text !== currentVerseText || ref !== currentVerseRef || translatedText !== currentTranslatedText || styleChanged || timerText !== currentTimerText || currentVersion !== shownVersion
+            || (inBand && L.s.framedLook !== JSON.stringify(lastContentLook));
         const prevText = currentVerseText, prevRef = currentVerseRef, prevTranslated = currentTranslatedText;
         shownVersion = currentVersion;
         currentVerseText = text;
@@ -3072,7 +2885,7 @@
         const myGen = ++renderGen;
 
         // Nothing on the slide layer to swap words into (the first slide) — do a full render with fade.
-        if (wasEmpty || !slideLayer.querySelector('[data-binding]')) {
+        if (wasEmpty || inBand || L.s.drawDue || !slideLayer.querySelector('[data-binding]')) {
             renderStage(text, ref, true, translatedText, currentStyleByLayerId, timerText);
         } else if (lookHasPpText()) {
             // An imported ProPresenter text box (pp_render.js) is its own
@@ -3081,6 +2894,8 @@
             // words on screen. Rebuild instead (renderStage keeps the
             // transition).
             renderStage(text, ref, true, translatedText, currentStyleByLayerId, timerText);
+        } else if (KairoNumbered.used(activeLook)) {
+            swapNumbered(text, ref, translatedText, timerText, myGen);
         } else if (styleChanged) {
             // Text unchanged but the layout override changed — the in-place
             // path below only ever swaps textContent, so a style-only change
@@ -3146,6 +2961,24 @@
         }
     }
 
+    // A theme with a number of its own is laid out again for each slide: its number, heading and words fade, and what is behind
+    // them stays.
+    function swapNumbered(text, ref, translatedText, timerText, myGen) {
+        const speedMs = outputAnimation === 'cut' ? 0 : Math.round(300 * outputAnimationSpeed), outMs = currentSlideIsBible ? Math.min(speedMs, QUICK_OUT_MS) : speedMs;
+        const said = () => slideLayer.querySelectorAll('[data-binding], .number-art');
+        const draw = () => renderStage(text, ref, false, translatedText, currentStyleByLayerId, timerText);
+        if (!speedMs) { draw(); return; }
+        said().forEach(el => { el.style.transition = `opacity ${outMs}ms ease`; el.style.opacity = '0'; });
+        setTimeout(bound(() => {
+            if (myGen !== renderGen) return;
+            draw();
+            const fresh = [...said()].map(el => [el, el.style.opacity]);
+            fresh.forEach(([el]) => { el.style.transition = 'none'; el.style.opacity = '0'; });
+            stage.offsetHeight;   // laid out unseen first, so the fade in plays
+            fresh.forEach(([el, was]) => { el.style.transition = `opacity ${speedMs}ms ease`; el.style.opacity = was; });
+        }), outMs + 10);
+    }
+
     // Genuinely empty — not renderStage('', '', true), which still paints
     // the theme's own background layer (opaque, by default) with just the
     // text missing. That's fine on its own, but it sits at a higher
@@ -3179,13 +3012,13 @@
         if (e.key === 'kairo-output-themes' && e.newValue) {
             drawStep('storage-theme', () => {
                 const map = JSON.parse(e.newValue);
-                if (map && map[OUTPUT_KEY]) { assignedLook = map[OUTPUT_KEY]; if (!lookIsRepeat(assignedLook)) newTheme(true); }
+                if (map && map[OUTPUT_KEY]) assignLook(map[OUTPUT_KEY]);
             });
         }
         if (e.key === 'kairo-active-look' && e.newValue) {
             drawStep('storage-look', () => {
-                assignedLook = JSON.parse(e.newValue);
-                if (!lookIsRepeat(assignedLook)) newTheme(true);
+                // The first screen's theme, for a window with none of its own (loadActiveLook).
+                if (!(readJson('kairo-output-themes', null) || {})[OUTPUT_KEY]) assignLook(JSON.parse(e.newValue));
             });
         }
         if (e.key === 'kairo-output-layers' && e.newValue) {
@@ -3238,7 +3071,7 @@
 
     // Re-fit when the output window resizes (projector attach, fullscreen toggle).
     window.addEventListener('resize', () => drawStep('fit', () => { eachLayer(fitVerse); fitConfidenceText(); }));
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => drawStep('fit', () => eachLayer(fitVerse)));   // the words take their real size once the font is in
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => drawStep('fit', () => { eachLayer(fitVerse); fitMonitorLook(); }));   // the words take their real size once the font is in
 
     // ── F key → fullscreen ─────────────────────────────────────────────────
     document.addEventListener('keydown', (e) => {
@@ -3276,6 +3109,8 @@
 
         ws.onopen = () => {
             clearTimeout(reconnectTimer);
+            catchingUp = wasConnected;
+            wasConnected = true;
             reconnectAttempts = 0;
             setConnStatus('connected', '');
             setTimeout(() => connStatus.classList.remove('visible'), 1500);
@@ -3351,7 +3186,21 @@
     setInterval(reportState, 5000);
 
     // ── Message handler ────────────────────────────────────────────────────
+    // A window whose connection dropped is told again what is on screen, by the same messages (their time is the same). What
+    // is still up here stays as it is: a video goes on playing instead of starting over, a countdown keeps its slide and time.
+    const sentAgain = (msg, up) => !!up && msg !== up && !!msg.timestamp && msg.timestamp === up.timestamp;
+    let lastTimerSlide = null;
+    // Connected again: the first layer-state says what is up now. A layer cleared while this window was away comes down; the
+    // server sends what is on, never what went off.
+    let wasConnected = false, catchingUp = false;
+    function dropCleared(on) {
+        if (!catchingUp || !on) return;
+        catchingUp = false;
+        const up = { bible: bibleCtx.s.lastLiveSlide, slide: slideCtx.s.lastLiveSlide, media: lastLiveMedia, timer: timerLayer.childElementCount > 0 };
+        for (const layer of Object.keys(up)) if (up[layer] && on[layer] === false) handleMessage({ type: 'clear-layer', layer });
+    }
     function handleMessage(msg) {
+        if (msg.type === 'layer-state') return dropCleared(msg.on);
         // Output Looks: this output's own Bible/Slide/Media/Timer visibility
         // (see applyOutputLayers/pickLayers above) — a disabled layer simply
         // never renders new content; toggling it back on picks up the next
@@ -3372,6 +3221,7 @@
             const isBible = !!(verse && verse.book && verse.chapter && verse.verse);
             // Each goes to its own layer: a verse never touches the slide beneath it, nor a slide the verse above it.
             return withLayer(isBible ? bibleCtx : slideCtx, () => {
+                if (verse && verse.image && currentImageSlide && slideLayer.querySelector('img') && lastLiveSlide && sentAgain(msg, lastLiveSlide.msg)) return;
                 if (verse) lastLiveSlide = { msg, isBible };
                 if (isBible ? !outputLayers.bible : !outputLayers.slide) return;
                 // The Monitor view follows what the congregation sees: a verse, or a slide while no verse covers it.
@@ -3380,7 +3230,8 @@
                     // Only scripture has a version; a song or slide leaves the layer empty.
                     currentVersion = isBible ? String(verse.translation || '') : '';
                     drawStep('layout', layoutContentBox);
-                    if (!verse.image) currentImageSlide = null;
+                    // Words after a picture slide: the layer still holds the picture, so all of it is drawn.
+                    if (!verse.image && currentImageSlide) { currentImageSlide = null; lastContentLook = null; }
                     currentIsSong = verse.songSlide === true;
                     // Keyed over a camera with a theme of its own (a lower third): every slide's and verse's words go in that
                     // theme, not in the slide's own design, whose pictures would fill the frame. A slide that is only a picture
@@ -3474,6 +3325,7 @@
                 timerBadgeEl?.classList.add('hidden');
                 clockBadgeEl?.classList.add('hidden');
                 if (timerLayer) timerLayer.innerHTML = ''; // clear the full-screen countdown too
+                lastTimerSlide = lastTimerLayerArgs = null;
                 // A scene's backdrop lives on the shared media layer (see
                 // renderTimerScene) — this is the actual "Clear Timer" button's
                 // path (clearOutputLayer('timer') → clear-layer, not
@@ -3487,6 +3339,11 @@
         }
 
         if (msg.type === 'media' && msg.target === 'viewer') {
+            const el = sentAgain(msg, lastLiveMedia) && outputLayers.media && mediaLayer.querySelector('video, img');
+            if (el && !el.error && !(el.complete && !el.naturalWidth)) {
+                if (msg.loop !== lastLiveMedia.loop) applyMediaControl('loop', msg.loop);   // Repeat was changed while this window was away
+                return;
+            }
             lastLiveMedia = msg.src ? msg : null;
             repaintSceneForMedia();
             if (!outputLayers.media) return;
@@ -3498,12 +3355,15 @@
         // independent timer layer (or clear it). The slide layer is left
         // exactly as it was.
         if (msg.type === 'timer-slide') {
-            if (!outputLayers.timer) return;
+            if (!outputLayers.timer) { lastTimerSlide = msg.clear ? null : msg; return; }   // shown when Timer is switched back on
             if (!msg.clear && layoutBlocksTimer()) return;   // this layout has no place for a countdown
+            if (!msg.clear && sentAgain(msg, lastTimerSlide) && timerLayer.childElementCount) return;
+            lastTimerSlide = msg.clear ? null : msg;
             // Uses the look carried in the message directly — never touches
             // activeLook, so the slide layer's own theme is unaffected.
             if (msg.clear) {
                 timerLayer.innerHTML = '';
+                lastTimerLayerArgs = null;
                 timerScenes = null;
                 activeSceneIndex = -1;
                 activeSceneSlot = -1;
@@ -3558,9 +3418,7 @@
         if (msg.type === 'look-update') {
             if (msg.modes && typeof msg.modes === 'object') drawStep('mode', () => applyOutputMode(msg.modes[OUTPUT_KEY]));
             const mine = pickLook(msg);
-            // Restyled in place, no transition: the words on screen are the same, and a fade on every theme edit made
-            // the live screen flicker while the theme was being changed mid-service (church PC, 25 Nov 2026).
-            if (mine) { assignedLook = mine; if (!lookIsRepeat(mine)) drawStep('look', () => newTheme(false)); }
+            if (mine) drawStep('look', () => assignLook(mine));
             const myLayers = pickLayers(msg);
             if (myLayers) drawStep('layers', () => applyOutputLayers(myLayers));
             if (msg.frames && typeof msg.frames === 'object' && !PREVIEW) drawStep('frame', () => setFrame(msg.frames[OUTPUT_KEY] || null));
@@ -3596,7 +3454,7 @@
         outputMode = mode;
         document.body.dataset.mode = mode;
         if (mode === 'theme' && lastMediaArgs) renderMediaStage(...lastMediaArgs);
-        else if (mode !== 'theme') mediaLayer.innerHTML = '';
+        else if (mode !== 'theme') { if (mediaPaint) { mediaPaint.stop(); mediaPaint = null; } mediaLayer.innerHTML = ''; }
         if (mode === 'confidence') { startConfidenceClock(); renderConfidenceView(); } else stopConfidenceClock();
         if (mode === 'multiview') startMultiview(); else stopMultiview();
         // A layout frame shows on theme outputs only.
@@ -3688,7 +3546,9 @@
         return '';
     }
     function setMonitorLook(look) {
-        monitorLook = look && Array.isArray(look.layers) ? look : null;
+        look = look && Array.isArray(look.layers) ? look : null;
+        if (KairoLookLayer.same(look, monitorLook)) return;
+        monitorLook = look;
         syncBoardFeed(!!monitorLook && monitorLook.layers.some(l => typeof l.binding === 'string' && l.binding.startsWith('svc-')));
         document.body.classList.toggle('has-monitor-look', !!monitorLook);
         renderMonitorLook();
@@ -3701,11 +3561,14 @@
         monitorLookEl.innerHTML = '';
         mountCanvas(monitorLookEl, monitorLook, frag);
         refreshMonitorLook();
+        fitMonitorLook();
     }
     // The parts that change by themselves (the time, the countdown, the message) without a redraw.
     function refreshMonitorLook() {
         if (!monitorLook || outputMode !== 'confidence') return;
         const svc = boardPoll ? serviceView() : null;
+        // Only a text that changed is written and fitted again: this runs every second, for hours.
+        const put = (el, t) => { if (el.textContent !== t) { el.textContent = t; fitMonitorText(el); } };
         monitorLookEl.querySelectorAll('[data-binding]').forEach(el => {
             const b = el.dataset.binding;
             if (b === 'svc-progress') {
@@ -3715,31 +3578,28 @@
                 if (svc && svc.over) el.style.background = '#ed1c24';
             }
             else if (b && b.startsWith('svc-')) {
-                const t = svc ? svc.text[b] || '' : '';
-                if (el.textContent !== t) el.textContent = t;
+                put(el, svc ? svc.text[b] || '' : '');
                 if (b === 'svc-time' || b === 'svc-next-in') el.classList.toggle('is-overtime', !!(svc && svc.over));
             }
-            else if (isMonitorBinding(b)) { const t = monitorBindingText(b, monitorLook.layers.find(l => l.id === el.dataset.layerId)); if (el.textContent !== t) el.textContent = t; }
-            else if (b === 'timer') { el.textContent = monitorTimer.text; el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
+            else if (isMonitorBinding(b)) put(el, monitorBindingText(b, monitorLook.layers.find(l => l.id === el.dataset.layerId)));
+            else if (b === 'timer') { put(el, monitorTimer.text); el.classList.toggle('is-warning', monitorTimer.warning); el.classList.toggle('is-overtime', monitorTimer.overtime); }
         });
-        fitMonitorLook();
     }
     // Each text as large as its box allows (from its designed size), like the verse on a screen.
-    function fitMonitorLook() {
+    function fitMonitorLook() { monitorLookEl.querySelectorAll('[data-eff-pos]').forEach(fitMonitorText); }
+    function fitMonitorText(el) {
+        if (!el.dataset.effPos || !monitorLookEl.clientHeight) return;
         const H = monitorLookEl.querySelector('.canvas-box')?.offsetHeight || DESIGN_H;
-        if (!monitorLookEl.clientHeight) return;
-        monitorLookEl.querySelectorAll('[data-eff-pos]').forEach(el => {
-            let p; try { p = JSON.parse(el.dataset.effPos); } catch { return; }
-            if (!p || !(p.h > 0)) return;
-            const maxH = H * (p.h / DESIGN_H);
-            let size = parseFloat(el.dataset.baseSize) || 48;
-            el.style.fontSize = size + 'px';
-            const prevH = el.style.height;
-            el.style.height = 'auto';
-            let guard = 60;
-            while (el.scrollHeight > maxH && size > 12 && guard-- > 0) { size = Math.floor(size * 0.94); el.style.fontSize = size + 'px'; }
-            el.style.height = prevH;
-        });
+        let p; try { p = JSON.parse(el.dataset.effPos); } catch { return; }
+        if (!p || !(p.h > 0)) return;
+        const maxH = H * (p.h / DESIGN_H);
+        let size = parseFloat(el.dataset.baseSize) || 48;
+        el.style.fontSize = size + 'px';
+        const prevH = el.style.height;
+        el.style.height = 'auto';
+        let guard = 60;
+        while (el.scrollHeight > maxH && size > 12 && guard-- > 0) { size = Math.floor(size * 0.94); el.style.fontSize = size + 'px'; }
+        el.style.height = prevH;
     }
     // What goes under "Next": the range's next verse when the reading goes on, else the
     // playlist's next slide.
@@ -3948,7 +3808,7 @@
         const h = Math.floor(totalSec / 3600);
         const m = Math.floor((totalSec % 3600) / 60);
         const s = totalSec % 60;
-        return { h: String(h).padStart(2, '0'), m: String(m).padStart(2, '0'), s: String(s).padStart(2, '0') };
+        return { all: String(Math.floor(totalSec / 60)).padStart(2, '0'), h: String(h).padStart(2, '0'), m: String(m).padStart(2, '0'), s: String(s).padStart(2, '0') };
     }
     // Shared by every timer-bound element (the combined 'timer' string AND
     // each individual 'timer-h'/'timer-m'/'timer-s' part) — one place for
@@ -4008,6 +3868,7 @@
             // instead of ever changing as the countdown ran down.
             stage.querySelectorAll('[data-binding="timer"]').forEach(el => {
                 el.textContent = formatted;
+                fitTime(el);
                 applyTimerStateStyle(el, overtime, warning, cleared);
             });
             // Individual hour/minute/second parts — same state styling,
@@ -4019,7 +3880,9 @@
             if (!cleared) {
                 const parts = timeParts(Math.abs(remainingMs));
                 stage.querySelectorAll('[data-binding="timer-h"]').forEach(el => { el.textContent = parts.h; applyTimerStateStyle(el, overtime, warning, cleared); });
-                stage.querySelectorAll('[data-binding="timer-m"]').forEach(el => { el.textContent = parts.m; applyTimerStateStyle(el, overtime, warning, cleared); });
+                // Minutes with no hours beside them count on past 59, or an hour would go missing.
+                const minutes = stage.querySelector('[data-binding="timer-h"]') ? parts.m : parts.all;
+                stage.querySelectorAll('[data-binding="timer-m"]').forEach(el => { el.textContent = minutes; applyTimerStateStyle(el, overtime, warning, cleared); });
                 stage.querySelectorAll('[data-binding="timer-s"]').forEach(el => { el.textContent = parts.s; applyTimerStateStyle(el, overtime, warning, cleared); });
             } else {
                 stage.querySelectorAll('[data-binding="timer-h"],[data-binding="timer-m"],[data-binding="timer-s"]').forEach(el => {
@@ -4176,9 +4039,7 @@
         const covering = () => { if (params.get('here') === '1') return true; try { return JSON.parse(localStorage.getItem('kairo-outputs-covering-app') || '[]').includes(OUTPUT_KEY); } catch { return false; } };
         const closeOutput = () => {
             try { localStorage.setItem('kairo-close-output', JSON.stringify({ id: OUTPUT_KEY, at: Date.now() })); } catch {}
-            const headers = { 'Content-Type': 'application/json' };
-            if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
-            fetch(`${location.origin}/api/output/leave`, { method: 'POST', headers, body: JSON.stringify({ output: OUTPUT_KEY }) }).catch((err) => outLog('output-leave-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
+            fetch(`${location.origin}/api/output/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output: OUTPUT_KEY }) }).catch((err) => outLog('output-leave-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
         };
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -4240,7 +4101,7 @@
         const clipOf = (v) => { const s = clipSlots.background; return s && s.el === v ? s : null; };
         const wholeClip = () => {
             const s = clipSlots.background;
-            return s && s.el.tagName === 'VIDEO' && (s.el.currentSrc || s.el.src) && !refused.has(s.el) && !clipSlots.motion && !panelPlan && !shaped()
+            return s && !videoOn && s.el.tagName === 'VIDEO' && (s.el.currentSrc || s.el.src) && !refused.has(s.el) && !clipSlots.motion && !panelPlan && !shaped()
                 && !(canvasPart && canvasPart.empty) && Number(s.opacity) >= 0.99 && s.el.style.mixBlendMode === 'normal' ? s.el : null;
         };
         const fullFrame = (v) => {
@@ -4283,8 +4144,7 @@
                     // the video, everything drawn before it in its layer, and the layers under that one
                     v.classList.add('cap-under');
                     for (let e = v.previousElementSibling; e; e = e.previousElementSibling) e.classList.add('cap-under');
-                    const under = ['video-layer'];
-                    if (!clip) under.push('clip-layer', 'panel-layer', 'screen-shade');
+                    const under = clip ? [] : ['clip-layer', 'panel-layer', 'video-layer', 'screen-shade'];
                     if (v.closest('#slide-layer, #bible-layer')) under.push('media-layer');
                     under.forEach(id => document.getElementById(id)?.classList.add('cap-under'));
                     if (clip && !clip.app) { if (clip.paint) { clip.paint.stop(); clip.paint = null; } clip.app = true; v.style.opacity = clip.opacity; }
@@ -4313,9 +4173,12 @@
             if (!layer) return;
             const v = baseVideo ? null : [...layer.querySelectorAll('video')].find(e => e.srcObject && parseFloat(getComputedStyle(e).opacity) >= 0.99);
             const track = v && v.srcObject.getVideoTracks ? v.srcObject.getVideoTracks()[0] : null;
-            const label = track && track.readyState === 'live' && !layer.dataset.zone ? track.label : '';
-            const handed = !!label && label !== camRefused && !Object.keys(clipSlots).length;   // a background covers it
-            layer.classList.toggle('cap-under', handed || !!baseVideo);
+            const label = track && track.readyState === 'live' && !layer.dataset.zone && !panelPlan ? track.label : '';
+            const handed = !!label && label !== camRefused;
+            // The app's picture lies under the snapshot: the background the camera covers is left out of it too.
+            const hide = handed || !!(baseVideo && !clipOf(baseVideo));
+            const under = [layer, document.getElementById('clip-layer'), document.getElementById('panel-layer')];
+            under.forEach(e => e.classList.toggle('cap-under', hide));
             const fit = layer.dataset.fit === 'contain' ? 'contain' : 'cover';
             const key = handed ? `${label}|${fit}` : '';
             if (key === camKey) return;
@@ -4325,7 +4188,7 @@
                     console.warn('[capture] camera stays in the snapshots:', err);
                     if (camKey !== key) return;
                     camRefused = label; camKey = '';
-                    layer.classList.remove('cap-under');
+                    under.forEach(e => e.classList.remove('cap-under'));
                     request(0);
                 });
         };
@@ -4373,8 +4236,7 @@
         if (MONITOR) return;   // a monitor copy lives inside the operator window
         const w = window.__TAURI__?.window?.getCurrentWindow?.();
         if (!w) return;
-        w.show().catch((err) => outLog('output-show-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
-        // Fullscreen is requested HERE, after show() — not at window
+        // Fullscreen is asked for HERE, with the showing — not at window
         // creation (index.html's own WebviewWindow options deliberately
         // pass fullscreen:false now) — see index.html's own comment for
         // why: requesting it at creation made macOS's native fullscreen-
@@ -4383,13 +4245,9 @@
         // frame from the window's default backing store, before this
         // page had painted anything dark at all. Doing it now means real
         // dark content already exists to fade FROM.
-        // On a Mac the window is pinned instead (Rust pin_output_window): native fullscreen would give it a Space
-        // of its own that Mission Control moves and shows. It fills its screen, so it needs no fullscreen.
-        if (params.get('fs') === '1') {
-            const invoke = window.__TAURI__?.core?.invoke;
-            const pinned = invoke ? invoke('pin_output_window', { label: w.label }).catch(() => false) : Promise.resolve(false);
-            pinned.then((done) => { if (!done) w.setFullscreen(true).catch((err) => outLog('output-fullscreen-failed', { msg: String((err && err.message) || err).slice(0, 200) })); });
-        }
+        // The app does it (Rust show_output_window), so the keyboard stays with the operator.
+        window.__TAURI__.core.invoke('show_output_window', { label: w.label, fullscreen: params.get('fs') === '1', coversOperator: params.get('here') === '1' })
+            .catch((err) => outLog('output-show-failed', { msg: String((err && err.message) || err).slice(0, 200) }));
     }, 50);
 
     </script>

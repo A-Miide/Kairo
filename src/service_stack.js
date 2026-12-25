@@ -2,8 +2,8 @@
 
 // ── Stack: one card per section ──────────────────────────────────────────
 // While anything is being dragged in the playlist (a slide, a card, a picture from the Media Bin), redraws wait for the
-// drop: renderStack rebuilds every card, and a live service redraws on every send (the follower, a theme refresh), so
-// the card being held was thrown away mid-drag and the drag died, the slide left dimmed (church PC, 25 Nov 2026).
+// drop: a live service redraws by itself (the follower, a theme refresh), and a redraw that replaces the card being held
+// ends the drag and leaves the slide dimmed (church PC, 25 Nov 2026).
 let stackDragging = false;
 let stackRedrawWaiting = false;
 document.addEventListener('dragstart', () => { stackDragging = true; }, true);
@@ -131,7 +131,6 @@ function renderStack() {
   const host = document.getElementById('svc-stack-list');
   if (!host) return;
   const outerScroll = host.scrollTop;
-  host.innerHTML = '';
 
   const items = service ? service.items : [];
   if (!items.length) {
@@ -148,9 +147,13 @@ function renderStack() {
     return;
   }
 
-  items.forEach((item, idx) => host.appendChild(sectionCard(item, idx)));
-  // Every card (and its .svc-slides-grid) is rebuilt from scratch above, so
-  // a freshly-expanded card would otherwise render at the CSS default
+  // Only the sections and slides that changed are drawn again (keyed_list.js).
+  const cards = KairoKeyedList.draw(host, items.map((item, idx) => ({
+    id: item.id, of: item, key: sectionKey(item, idx), make: (was) => sectionCard(item, idx, was),
+  })));
+  items.forEach((item, idx) => { if (expanded.has(item.id)) drawSlides(cards[idx].querySelector('.svc-card-body'), item); });
+  moveLiveMarks();
+  // A freshly-expanded card would otherwise render at the CSS default
   // (Grid, 190px) until the next unrelated Grid/List/slider interaction.
   // Must run BEFORE the scroll restore below: toggling Grid<->List changes
   // each card's height (list mode stacks slides in one column instead of
@@ -166,25 +169,76 @@ function renderStack() {
   repaintSlidePreviews();   // after the scroll is back, so the slides on view are the ones painted
 }
 
-function sectionCard(item, idx) {
+// Everything a section's card shows, apart from its slides.
+function sectionKey(item, idx) {
+  return JSON.stringify([idx, item.type, item.title, !!item.auto, expanded.has(item.id), item.id === activeItemId]);
+}
+
+// The slides of an open section. A card whose slide, look, notes and place are as they were stays; one that is drawn again
+// for its place alone (a slide added, deleted or moved before it) keeps its painted picture.
+function drawSlides(body, item) {
+  const slides = slidesFor(item);
+  if (!slides.length) {
+    body.innerHTML = '<div class="svc-empty-sm">No slides yet — Edit to add content.</div>';
+    // Still a valid drop target — an empty announcement deck is the
+    // MOST likely case someone's about to build by dragging images in.
+    if (item.type === 'slides') wireMediaBinDropTarget(body.firstElementChild, item);
+    return;
+  }
+  let grid = body.querySelector(':scope > .svc-slides-grid, :scope > .svc-slides-text');
+  if (!grid) {
+    grid = document.createElement('div');
+    if (item.type === 'slides') wireMediaBinDropTarget(grid, item);
+    body.replaceChildren(grid);
+  }
+  // The fit marks are measured from the words, so they are checked again once a late font has arrived.
+  const view = slideView(), screens = fitScreensKey() + fontsArrived;
+  grid.className = view === 'text' ? 'svc-slides-text' : 'svc-slides-grid';
+  const cards = KairoKeyedList.draw(grid, slides.map((s, i) => {
+    const picture = KairoKeyedList.text(slidePicture(item, s, i));
+    return {
+      id: i, of: item,
+      key: KairoKeyedList.text([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i)]) + picture + screens,
+      make: (_was, spare) => {
+        const card = slideCard(item, s, i), preview = card.querySelector('.svc-slide-preview');
+        if (!preview.__pendingPaint) return card;
+        card.__picture = picture;
+        const twin = [...spare].find(c => c.__picture === picture);
+        if (!twin) return card;
+        const painted = twin.querySelector('.svc-slide-preview');
+        twin.__picture = null;
+        painted.__pendingPaint = preview.__pendingPaint;
+        preview.replaceWith(painted);
+        return card;
+      },
+    };
+  }));
+  cards.forEach((card, i) => markSlidePicked(card, slides[i], i));
+}
+// Selected, or holding the words searched for: marks put on a card as it stands.
+function markSlidePicked(card, s, i) {
+  card.classList.toggle('selected', isSlideSelected(i));
+  card.classList.toggle('search-match', !!slideSearchQuery && (s.text || '').toLowerCase().includes(slideSearchQuery));
+}
+
+// `was`: the card this section had. Its slides move over when they are still of the same kind.
+function sectionCard(item, idx, was) {
   const isOpen = expanded.has(item.id);
   const card = document.createElement('div');
   card.className = 'svc-card' + (isOpen ? ' open' : '') + (item.id === activeItemId ? ' active' : '');
   card.dataset.id = item.id;
-  // Confirmed by isolation test: native HTML5 drag-and-drop was the
-  // top-bar-disappearing bug's trigger (see the matching comment on the
-  // sidebar row above). draggable is only switched on for the duration of
-  // a press on the grip below, not permanently on the whole card.
-  card.draggable = false;
 
   const head = document.createElement('div');
   head.className = 'svc-card-head';
 
+  // Confirmed by isolation test: native HTML5 drag-and-drop was the
+  // top-bar-disappearing bug's trigger (see the matching comment on the
+  // sidebar's row). draggable is only switched on for the duration of
+  // a press on the grip, not permanently on the whole card.
   const grip = document.createElement('span');
   grip.className = 'svc-card-grip';
-  grip.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>`;
+  grip.innerHTML = window.KairoUI.icon('grip', 11);
   grip.addEventListener('mousedown', () => { card.draggable = true; });
-  card.addEventListener('mouseup', () => { card.draggable = false; });
 
   const chevron = document.createElement('button');
   chevron.className = 'svc-card-chevron';
@@ -273,55 +327,13 @@ function sectionCard(item, idx) {
   card.appendChild(head);
 
   if (isOpen) {
-    const body = document.createElement('div');
-    body.className = 'svc-card-body';
-    const slides = slidesFor(item);
-    if (!slides.length) {
-      body.innerHTML = '<div class="svc-empty-sm">No slides yet — Edit to add content.</div>';
-      // Still a valid drop target — an empty announcement deck is the
-      // MOST likely case someone's about to build by dragging images in.
-      if (item.type === 'slides') wireMediaBinDropTarget(body.firstElementChild, item);
-    } else {
-      const grid = document.createElement('div');
-      grid.className = slideView() === 'text' ? 'svc-slides-text' : 'svc-slides-grid';
-      slides.forEach((s, i) => grid.appendChild(slideCard(item, s, i, slides[i - 1])));
-      if (item.type === 'slides') wireMediaBinDropTarget(grid, item);
-      body.appendChild(grid);
-    }
-    card.appendChild(body);
+    const body = was?.querySelector('.svc-card-body');
+    if (body && was.__drawn.of === item && body.dataset.type === item.type) card.appendChild(body);
+    else card.appendChild(Object.assign(document.createElement('div'), { className: 'svc-card-body' })).dataset.type = item.type;
   }
 
-  // Reorder by dragging the grip (draggable is only switched on for the
-  // duration of a press on it — see the grip's mousedown listener above).
-  card.addEventListener('dragstart', (e) => {
-    if (e.target.closest('input,button,textarea')) { e.preventDefault(); return; }
-    dragItemId = item.id;
-    card.classList.add('svc-item-dragging');
-    e.dataTransfer.effectAllowed = 'move';
-    try { e.dataTransfer.setData('text/plain', item.id); } catch {}
-  });
-  card.addEventListener('dragend', () => {
-    dragItemId = null;
-    document.querySelectorAll('.svc-card').forEach(c => {
-      c.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-      c.draggable = false;
-    });
-  });
-  card.addEventListener('dragover', (e) => {
-    if (!dragItemId || dragItemId === item.id) return;
-    e.preventDefault();
-    const r = card.getBoundingClientRect();
-    const after = (e.clientY - r.top) > r.height / 2;
-    card.classList.toggle('svc-drop-after', after);
-    card.classList.toggle('svc-drop-before', !after);
-  });
-  card.addEventListener('dragleave', () => card.classList.remove('svc-drop-before', 'svc-drop-after'));
-  card.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const after = card.classList.contains('svc-drop-after');
-    card.classList.remove('svc-drop-before', 'svc-drop-after');
-    moveItem(dragItemId, item.id, after);
-  });
+  // Reorder by dragging the grip.
+  wireItemReorder(card, '.svc-card', item);
 
   return card;
 }
@@ -339,10 +351,12 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
   input.select();
 
   let settled = false;
+  // The label goes back in its place: a redraw leaves a card alone when its title is still the same.
   const commit = () => {
     if (settled) return;
     settled = true;
     item.title = input.value.trim() || item.title;
+    input.replaceWith(titleEl);
     saveService();
     onCommit();
   };
@@ -350,7 +364,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
   input.addEventListener('blur', commit);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); settled = true; onCommit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); settled = true; input.replaceWith(titleEl); onCommit(); }
   });
 }
 // Destructive actions get an explicit confirm step — a stray click on a
@@ -403,6 +417,10 @@ function fitScreens() {
   setTimeout(() => { fitScreensNow = null; }, 0);   // one reading serves a whole deck of cards
   return fitScreensNow;
 }
+// The screens the marks are checked against, as text. Before the outputs are known there are none, and no marks either.
+function fitScreensKey() {
+  try { return JSON.stringify(fitScreens()); } catch { return ''; }
+}
 const wordWidths = new Map();
 let wordPen = null;
 function wordWidth(word, font) {
@@ -436,7 +454,7 @@ function markSlideFit(card) {
   const { item, s, i } = card.__fit;
   let found = [];
   try {
-    found = window.KairoSlideFit.check({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, fitScreens(), wordWidth);
+    found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), fitScreens(), wordWidth);
   } catch (err) { console.warn('[Slides] Could not check the slide against the screens:', err && err.message); }
   card.querySelector('.svc-fit-mark')?.remove();
   if (!found.length) return;
@@ -460,7 +478,7 @@ function slidesTooSmallIn(words, size) {
       if (s.image || !String(shownText(s) || '').trim()) return;
       all++;
       try {
-        const found = window.KairoSlideFit.check({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }, [screen], wordWidth);
+        const found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), [screen], wordWidth);
         if (found.some(x => x.screen && /too small to read/.test(x.why))) small++;
       } catch { /* not measurable: left out */ }
     });
@@ -496,11 +514,37 @@ function refreshSlideFit() {
   document.querySelectorAll('.svc-slide').forEach(c => { if (c.__fit) markSlideFit(c); });
 }
 
-function slideCard(item, s, i, prev) {
+// The marks of the slide on screen: its edge, the LIVE tag, and how long it has left under its picture.
+function markCardLive(card, key) {
+  card.classList.add('live');
+  const left = advanceProgress(key);
+  if (left) {
+    const bar = Object.assign(document.createElement('i'), { className: 'svc-slide-clock' });
+    bar.style.animationDuration = `${left.ms}ms`;
+    bar.style.animationDelay = `-${left.elapsed}ms`;   // a redraw picks up where the clock is
+    card.insertBefore(bar, card.querySelector('.svc-slide-label'));
+  }
+  card.appendChild(Object.assign(document.createElement('span'), { className: 'svc-live-tag', textContent: 'LIVE' }));
+}
+// Another slide went up: only the marks move. Redrawing every card of a long deck held the app up at each slide, and for
+// seconds on a computer busy listening (church PC, 20 Dec 2026).
+function moveLiveMarks() {
+  if (stackDragging || slidePointerDrag) { stackRedrawWaiting = true; return; }
+  document.querySelectorAll('#svc-stack-list .svc-slide.live').forEach(card => {
+    card.classList.remove('live');
+    card.querySelectorAll(':scope > .svc-live-tag, :scope > .svc-slide-clock').forEach(x => x.remove());
+  });
+  if (!liveSlideKey) return;
+  const at = liveSlideKey.lastIndexOf(':');
+  const card = document.querySelector(`#svc-stack-list .svc-card[data-id="${CSS.escape(liveSlideKey.slice(0, at))}"] .svc-slide[data-index="${liveSlideKey.slice(at + 1)}"]`);
+  if (card) markCardLive(card, liveSlideKey);
+}
+
+function slideCard(item, s, i) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
-  const isMatch = !!slideSearchQuery && (s.text || '').toLowerCase().includes(slideSearchQuery);
-  card.className = 'svc-slide' + (isLive ? ' live' : '') + (isSlideSelected(i) ? ' selected' : '') + (isMatch ? ' search-match' : '');
+  card.className = 'svc-slide';
+  markSlidePicked(card, s, i);
   card.dataset.index = i;
   card.title = 'Send to all outputs';
 
@@ -593,20 +637,7 @@ function slideCard(item, s, i, prev) {
   card.appendChild(label);
   card.__fit = { item, s, i };
   markSlideFit(card);
-  // How long the live slide has left, under its picture (the picture itself is painted over later).
-  const left = isLive && advanceProgress(`${item.id}:${i}`);
-  if (left) {
-    const bar = Object.assign(document.createElement('i'), { className: 'svc-slide-clock' });
-    bar.style.animationDuration = `${left.ms}ms`;
-    bar.style.animationDelay = `-${left.elapsed}ms`;   // a redraw picks up where the clock is
-    card.insertBefore(bar, label);
-  }
-  if (isLive) {
-    const tag = document.createElement('span');
-    tag.className = 'svc-live-tag';
-    tag.textContent = 'LIVE';
-    card.appendChild(tag);
-  }
+  if (isLive) markCardLive(card, `${item.id}:${i}`);
   // Cmd/Ctrl+Click toggle / Shift+Click range-select, same gesture as the
   // sidebar and Quick Edit. A plain click sends the slide as before, after
   // clearing any existing selection in place (no full renderStack rebuild
@@ -632,7 +663,7 @@ function slideCard(item, s, i, prev) {
     // style it or re-theme it without leaving to find that other menu.
     // Both jump straight to THIS slide (index i), not always slide 0.
     sections.push([
-      { label: 'Edit text', onClick: () => openFullEdit(item.id, i) },
+      { label: 'Quick editor', onClick: () => openFullEdit(item.id, i) },
       { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) },
       (() => {
         // Right-clicking inside a multi-slide selection re-themes the whole
@@ -660,23 +691,7 @@ function slideCard(item, s, i, prev) {
     if (item.type === 'song' && s.blockIndex != null) {
       sections.push([{ label: 'Section', submenu: sectionMenuItems(item, s, i) }]);
     }
-    const editGroup = [];
-    if (canDuplicateSlide(item, s)) {
-      editGroup.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
-    }
-    const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
-    if (anySlidesDuplicable(item, selection)) {
-      editGroup.push({
-        label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy',
-        onClick: () => copySlides(item, selection),
-      });
-    }
-    if (slideClipboard && item.type === 'slides') {
-      editGroup.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
-    }
-    if (editGroup.length) sections.push(editGroup);
-    if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
-    sections.push([{ label: 'Delete this slide', danger: true, onClick: () => deleteFlowSlideOrSong(item, i, s) }]);
+    sections.push(...slideEditSections(item, s, i));
     openContextMenu(x, y, sections);
   };
   card.addEventListener('contextmenu', (e) => { e.preventDefault(); openCardMenu(e.clientX, e.clientY); });
@@ -685,7 +700,7 @@ function slideCard(item, s, i, prev) {
   more.className = 'svc-slide-more';
   more.title = 'Slide options';
   more.setAttribute('aria-label', `Slide ${i + 1} options`);
-  more.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
+  more.innerHTML = window.KairoUI.icon('more', 14);
   more.addEventListener('click', (e) => {
     e.stopPropagation();   // a menu, not a send
     const r = more.getBoundingClientRect();

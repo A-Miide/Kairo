@@ -311,7 +311,7 @@ function buildSegmentCard(seg) {
   if (designed) {
     preview.classList.add('is-designed');
     // A slide with its own countdown (not a turned or cropped ghost one) shows it, so the card matches the slide.
-    const own = (theme?.layers || []).some(l => l.binding === 'timer' && l.visible !== false && !l.decor && !l.rotation);
+    const own = (theme?.layers || []).some(l => /^timer(-[ms])?$/.test(l.binding || '') && l.visible !== false && !l.decor && !l.rotation);
     if (own) preview.classList.add('has-own-timer');
     if (theme) paintCardWhenSized(bg, () => paintLookLayers(bg, theme, seg.slideStyles?.[0] || {}, { timerText: own ? timerStartText(seg) : '' }));
   }
@@ -440,14 +440,13 @@ document.getElementById('segment-add-btn')?.addEventListener('click', (e) => {
 let clockTriggerId = null;
 async function ensureClockTrigger() {
   if (clockTriggerId) return clockTriggerId;
-  const r = await fetchWithTimeout(`${SERVER}/api/triggers`);
-  const j = await r.json();
+  const j = await fetchWithTimeout(`${SERVER}/api/triggers`).then(kairoReply);
   let clock = (j.triggers || []).find(t => t.typeId === 'clock-message');
   if (!clock) {
-    const r2 = await fetchWithTimeout(`${SERVER}/api/triggers`, {
+    const made = await fetchWithTimeout(`${SERVER}/api/triggers`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typeId: 'clock-message', label: 'System Clock' }),
-    });
-    clock = (await r2.json()).trigger;
+    }).then(kairoReply);
+    clock = made.trigger;
   }
   clockTriggerId = clock?.id || null;
   return clockTriggerId;

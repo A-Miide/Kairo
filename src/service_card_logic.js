@@ -44,7 +44,18 @@
     return { kind: 'before', title: set != null ? `Starts ${clock(set)}` : 'Order of service', sub: `${next.seg.name} first`, button: 'Start service' };
   }
 
-  const API = { cardState };
+  // On a linked PC the card shows what the director has live (link/live.rs director_live), to look at: a worker starts nothing.
+  function linkedState(view) {
+    const live = view.live, down = (name, next) => ({ head: `Linked to ${view.director}`, name, next, dim: true });
+    if (view.paused) return down('Linking paused', 'Resume it in Settings, Linked PCs');
+    if (!view.connected) return view.clockOff ? down('Clocks differ', 'Set both PCs to the right time') : down('Not connected', `${view.director} isn’t answering`);
+    const head = `Live on ${view.director}`;
+    if (!live || typeof live !== 'object') return { head, name: 'Not shared yet', next: 'Allow it there, in Linked PCs', dim: true };
+    const up = [live.screen, live.words].filter(Boolean).join(' · ');
+    return { head, name: live.segment || 'No part running', next: up || 'Nothing on screen', dim: !live.segment };
+  }
+
+  const API = { cardState, linkedState };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServiceCard = API;
 })(typeof window !== 'undefined' ? window : null);

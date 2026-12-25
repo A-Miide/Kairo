@@ -1,0 +1,181 @@
+{
+ "source": "scn-back-to-our-text",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "John chapter three verse sixteen",
+   "audioMs": 0
+  },
+  {
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "audioMs": 2900
+  },
+  {
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of every one of us in this room today",
+   "audioMs": 9000
+  },
+  {
+   "text": "let us open to Romans chapter eight verse one",
+   "audioMs": 32300
+  },
+  {
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus",
+   "audioMs": 36800
+  },
+  {
+   "text": "now back to our text",
+   "audioMs": 42900
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "John chapter three verse",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "John chapter three verse sixteen",
+   "isFinal": true
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten",
+   "isFinal": false
+  },
+  {
+   "cue": 1,
+   "text": "for God so loved the world, that he gave his only begotten Son",
+   "isFinal": true
+  },
+  {
+   "cue": 2,
+   "text": "and I want you",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life,",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of every one of us",
+   "isFinal": false
+  },
+  {
+   "cue": 2,
+   "text": "and I want you to think about that in your own life, the way you treat the people in your house, the way you speak when nobody is watching, the things you hold on to long after they stopped helping you, because the same love is asked of every one of us in this room today",
+   "isFinal": true
+  },
+  {
+   "cue": 3,
+   "text": "let us open to",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "let us open to Romans chapter eight verse",
+   "isFinal": false
+  },
+  {
+   "cue": 3,
+   "text": "let us open to Romans chapter eight verse one",
+   "isFinal": true
+  },
+  {
+   "cue": 4,
+   "text": "there is therefore now",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "there is therefore now no condemnation to them",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "there is therefore now no condemnation to them which are in Christ",
+   "isFinal": false
+  },
+  {
+   "cue": 4,
+   "text": "there is therefore now no condemnation to them which are in Christ Jesus",
+   "isFinal": true
+  },
+  {
+   "cue": 5,
+   "text": "now back to our",
+   "isFinal": false
+  },
+  {
+   "cue": 5,
+   "text": "now back to our text",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

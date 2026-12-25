@@ -263,9 +263,12 @@ window.hasNotes = hasNotes; window.notesHtml = notesHtml; window.notesOf = notes
 function applyImageLook(el, layer) {
   if (!el || !layer) return;
   const gs = Math.max(0, Math.min(100, Number(layer.grayscale) || 0));
-  if (gs > 0) {
-    el.style.filter = `grayscale(${gs}%)`;
-    el.style.setProperty('--km-filter', `grayscale(${gs}%)`);
+  // One of Kairo's grey pictures, drawn in its three colours (slide_colors.js).
+  const tint = window.KairoSlideColors ? window.KairoSlideColors.filterFor(layer) : '';
+  const look = [tint, gs > 0 ? `grayscale(${gs}%)` : ''].filter(Boolean).join(' ');
+  if (look) {
+    el.style.filter = look;
+    el.style.setProperty('--km-filter', look);
   }
   const f = layer.fade;
   const dir = f && { left: 'to right', right: 'to left', top: 'to bottom', bottom: 'to top' }[f.side];
@@ -500,9 +503,19 @@ function flowTexts(root) {
   list.forEach((el) => { if (!el.dataset.designed) el.dataset.designed = parseFloat(el.style.fontSize) || 16; el.style.height = 'auto'; });
   const measure = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
   const room = area.h * stage.height, wide = area.w * stage.width + 1;
+  // Words too long for the box they were designed in are smaller on the slide than their size says: they start from what is seen.
+  const base = list.map((el) => {
+    const own = JSON.parse(el.dataset.within).own, width = el.style.width;
+    let px = Number(el.dataset.designed);
+    if (!own) return px;
+    el.style.width = (own.w * 100) + '%';
+    for (let i = 0; i < 50 && px > 4; i++, px *= 0.95) { el.style.fontSize = px.toFixed(2) + 'px'; if (measure(el).height <= own.h * stage.height) break; }
+    el.style.width = width;
+    return px;
+  });
   let k = 1, tall = [], gaps = [], sum = 0;
   for (let i = 0; i < 50; i++, k *= 0.95) {
-    const px = list.map(el => Number(el.dataset.designed) * k);
+    const px = base.map(b => b * k);
     list.forEach((el, n) => { el.style.fontSize = px[n].toFixed(2) + 'px'; });
     const drawn = list.map(measure);
     tall = drawn.map(r => r.height);
@@ -533,6 +546,29 @@ function textFontFamilyCss(font) {
   const alias = f.ps && window.KairoPP?.fontAlias ? window.KairoPP.fontAlias(f.ps) : null;
   return [alias && `"${alias}"`, f.family && `'${String(f.family).replace(/'/g, '')}'`, "'Manrope'", 'system-ui', 'sans-serif'].filter(Boolean).join(', ');
 }
+// A countdown with even digits (font.evenDigits) keeps still as it ticks: every digit is as wide as the others.
+function evenDigits(font) { return font && font.evenDigits ? 'tabular-nums' : ''; }
+// Such a countdown stays on one line in its box: over an hour ("1:05:00") it is drawn smaller. Measured only when the time gains or
+// loses a digit.
+function fitTime(el) {
+  const n = el.textContent.length;
+  if (!el.style.fontVariantNumeric || el.dataset.fitFor === String(n) || !el.clientWidth) return;
+  el.dataset.fitFor = n;
+  el.style.whiteSpace = 'nowrap';
+  if (!el.dataset.timeSize) el.dataset.timeSize = el.style.fontSize;
+  el.style.fontSize = el.dataset.timeSize;
+  if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = parseFloat(el.dataset.timeSize) * el.clientWidth / el.scrollWidth + 'px';
+}
+// The hours, minutes or seconds of a countdown written "1:05:00", "9:30" or "+0:07", as one piece of it shows them. Minutes with no
+// hours among `layers` count on past 59, or an hour would go missing.
+function timerPartText(binding, timerText, layers) {
+  const [s, m = '0', h = '0'] = String(timerText || '').replace(/[^\d:]/g, '').split(':').reverse();
+  const alone = !(layers || []).some(l => l.binding === 'timer-h');
+  return String({ 'timer-h': h, 'timer-m': alone ? Number(h) * 60 + Number(m) : m, 'timer-s': s }[binding] || '').padStart(2, '0');
+}
+window.timerPartText = timerPartText;
+window.evenDigits = evenDigits;
+window.fitTime = fitTime;
 window.textVAlignCss = textVAlignCss;
 window.textFontFamilyCss = textFontFamilyCss;
 

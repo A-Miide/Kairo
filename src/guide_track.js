@@ -14,7 +14,7 @@
     const ch = $('guide-channel');
     if (!sel || !ch) return;
     let inputs = [];
-    try { inputs = (await (await fetch(`${SERVER}/api/guide/inputs`)).json()).inputs || []; }
+    try { inputs = (await fetch(`${SERVER}/api/guide/inputs`).then(kairoReply)).inputs || []; }
     catch (err) { kairoLogFailure('guide-inputs-failed')(err); }
     const want = settings.guideDevice || '';
     sel.innerHTML = '';
@@ -103,7 +103,7 @@
   async function refresh() {
     render();
     await loadInputs();
-    try { renderStatus(await (await fetch(`${SERVER}/api/guide/status`)).json()); }
+    try { renderStatus(await fetch(`${SERVER}/api/guide/status`).then(kairoReply)); }
     catch (err) { kairoLogFailure('guide-status-failed')(err); }
   }
 

@@ -25,7 +25,13 @@ function watchThreeAcross() {
   threeAcrossWatch = new ResizeObserver(() => {
     if (localStorage.getItem('kairo-svc-scale') || queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; const now = threeAcross(); if (now !== last) { last = now; applyView(); } });
+    requestAnimationFrame(() => {
+      queued = false;
+      // Another tab has taken the place of the slides: they keep their size, or each would be painted again now and on the way back.
+      if (!list.querySelector('.svc-slides-grid')?.clientWidth) return;
+      const now = threeAcross();
+      if (now !== last) { last = now; applyView(); }
+    });
   });
   threeAcrossWatch.observe(list);
 }
@@ -86,25 +92,36 @@ function applyView(paint = true) {
   if (paint) repaintSlidePreviews();
 }
 
-// Paints the thumbnails on view and a screenful either side now, the rest as they scroll near: painting all of a
-// 150-slide deck took 0.4 s, on every redraw. One watcher per scrolling list, replaced at each repaint.
+// Paints the thumbnails on view now, those a screenful either side over the next frames, and the rest as they scroll near:
+// painting a screenful either side in the click that opened a deck held the window for 50 to 70 ms. One watcher and one
+// line of waiting thumbnails per scrolling list, replaced at each repaint.
 const paintWaits = new WeakMap();
+const PAINT_MS = 5;   // of each frame, so what is moving on screen stays smooth
 function paintNearView(list, thumbs, paint) {
-  paintWaits.get(list)?.disconnect();
+  paintWaits.get(list)?.stop();
   if (typeof IntersectionObserver !== 'function') return thumbs.forEach(paint);
+  const line = [];
+  let frame = 0;
+  const step = () => {
+    frame = 0;
+    for (const t0 = performance.now(); line.length && performance.now() - t0 < PAINT_MS;) paint(line.shift());
+    if (line.length) frame = requestAnimationFrame(step);
+  };
+  const soon = (t) => { line.push(t); frame ||= requestAnimationFrame(step); };
   const watch = new IntersectionObserver(entries => entries.forEach(e => {
     if (!e.isIntersecting) return;
     watch.unobserve(e.target);
-    paint(e.target);
+    soon(e.target);
   }), { root: list, rootMargin: '100% 0px' });
-  paintWaits.set(list, watch);
+  paintWaits.set(list, { stop: () => { watch.disconnect(); cancelAnimationFrame(frame); } });
   // Every place is read before anything is painted, so the page is laid out once.
   const view = list.getBoundingClientRect();
-  const near = thumbs.map(t => {
+  const places = thumbs.map(t => {
     const r = t.getBoundingClientRect();
-    return r.height > 0 && r.bottom > view.top - view.height && r.top < view.bottom + view.height;
+    const near = (by) => r.height > 0 && r.bottom > view.top - by && r.top < view.bottom + by;
+    return near(0) ? paint : near(view.height) ? soon : (el) => watch.observe(el);
   });
-  thumbs.forEach((t, k) => (near[k] ? paint(t) : watch.observe(t)));
+  thumbs.forEach((t, k) => places[k](t));
 }
 
 // Actually invokes paintLookLayers for every thumbnail slideCard tagged
@@ -134,20 +151,31 @@ function repaintSlidePreviews() {
 function slideLook(item, s, i) {
   return s.isScene ? { layers: s.layers || [], ...(s.canvasSize ? { canvasSize: s.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(s, item) || themeForItem(item), item, i);
 }
-function paintSlidePreview(preview) {
-  const pending = preview.__pendingPaint;
-  const { item, s, i, label } = pending;
+// What a slide's thumbnail shows, for any size: its design, this slide's own changes to it, and its words.
+function slidePicture(item, s, i) {
   // A scene slide (s.layers — a ProPresenter import preserved
   // as-authored, see slidesFor's 'slides' case) has no shared item
   // theme to apply at all; themeForItem(item) would be either the
   // wrong theme or nothing. Same convention Full-scale Edit's own
   // thumbnail painter already uses for this (renderItemSlidesList).
-  const look = slideLook(item, s, i);
-  const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
-  paintLookLayers(preview, look, style, {
+  return {
+    look: slideLook(item, s, i), style: s.isScene ? {} : (item.slideStyles?.[i] || {}),
     verseText: shownText(s), referenceText: s.reference || '', song: item.type === 'song',
-    translatedText: getTranslatedText(item, s, () => repaintSlidePreviews()),
-  }, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
+  };
+}
+// A thumbnail already painted with the same picture at the same size is left as it is: painting one takes several
+// milliseconds, and a redraw of the stack asks for every one on view.
+let fontsArrived = 0;
+function paintSlidePreview(preview) {
+  const { item, s, i, label } = preview.__pendingPaint;
+  const { look, style, ...content } = slidePicture(item, s, i);
+  content.translatedText = getTranslatedText(item, s, () => repaintSlidePreviews());
+  const painted = KairoKeyedList.text([preview.clientWidth, preview.clientHeight, fontsArrived, look, style, content]);
+  if (preview.__painted === painted) return;
+  preview.__painted = painted;
+  paintLookLayers(preview, look, style, content, { hideReference: true, still: true }); // a slide card shows the slide as it settles, not its reveal
+  // Its words are fitted once more on the next frame: hidden by then, they were measured with no size.
+  requestAnimationFrame(() => { if (!preview.clientWidth) preview.__painted = null; });
   if (label) preview.appendChild(label);
   markClipped(preview);
 }
@@ -158,7 +186,7 @@ const CLIP_ICON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" s
 function clipCheck(host) {
   // Not laid out yet (a collapsed section, a card still sizing): nothing to measure.
   if (!host.isConnected || !host.clientWidth) return;
-  const over = [...host.querySelectorAll('.svc-canvas-text:not([data-decor])')].some(t =>
+  const over = !!host.dataset.over || !!host.querySelector('[data-over]') || [...host.querySelectorAll('.svc-canvas-text:not([data-decor])')].some(t =>
     t.style.height && t.clientHeight > 0 && (t.scrollHeight > t.clientHeight * 1.08 + 2 || t.scrollWidth > t.clientWidth * 1.08 + 2));
   let tag = host.querySelector(':scope > .clip-tag');
   if (over && !tag) {
@@ -182,8 +210,10 @@ function markClipped(host) {
   for (const ms of [600, 2000]) setTimeout(() => clipCheck(host), ms);
 }
 // A web font that arrives after the slides were drawn changes how the words fit: check again.
-document.fonts?.addEventListener?.('loadingdone', () => requestAnimationFrame(() =>
-  document.querySelectorAll('.clip-checked').forEach(clipCheck)));
+document.fonts?.addEventListener?.('loadingdone', () => {
+  fontsArrived++;   // the next redraw paints the thumbnails again, in the font they were waiting for
+  requestAnimationFrame(() => document.querySelectorAll('.clip-checked').forEach(clipCheck));
+});
 
 // One slide painted the way the slide grid paints it (the same look, per-slide
 // styles and layers), for any host that is attached and sized. Used by
@@ -477,7 +507,7 @@ function initService() {
     quickFileInput = document.createElement('input');
     quickFileInput.type = 'file';
     quickFileInput.id = 'quick-import-file';
-    quickFileInput.accept = '.txt,.md,.rtf,.docx,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json';
+    quickFileInput.accept = '.txt,.md,.rtf,.doc,.docx,.pdf,.pptx,.pro6,.pro,.pro7,.probundle,.proplaylist,.json';
     quickFileInput.style.display = 'none';
     document.body.appendChild(quickFileInput);
   }
@@ -539,9 +569,9 @@ function initService() {
   document.getElementById('import-confirm')?.addEventListener('click', confirmImport);
 
   // Add / import confirmation dialog
-  document.getElementById('close-add-confirm')?.addEventListener('click', closeAddConfirm);
-  document.getElementById('ac-cancel')?.addEventListener('click', closeAddConfirm);
-  document.querySelector('#add-confirm-modal .modal-overlay')?.addEventListener('click', closeAddConfirm);
+  document.getElementById('close-add-confirm')?.addEventListener('click', cancelAddConfirm);
+  document.getElementById('ac-cancel')?.addEventListener('click', cancelAddConfirm);
+  document.querySelector('#add-confirm-modal .modal-overlay')?.addEventListener('click', cancelAddConfirm);
   document.getElementById('ac-confirm')?.addEventListener('click', confirmAddConfirm);
   document.getElementById('ac-ref')?.addEventListener('input', onAddScriptureInput);
   document.getElementById('ac-ref')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onAddScriptureEnter(); } });

@@ -1,7 +1,7 @@
 //! The detection engine on its own thread, the meaning models on another,
 //! and every decision turned into the messages the UI already knows.
 //!
-//! Every speech engine (Deepgram, the offline model, test transcripts) calls
+//! Every speech engine (the offline model, a Lab engine, test transcripts) calls
 //! [`Detector::speech`] — one funnel.
 
 use std::sync::mpsc;
@@ -58,8 +58,28 @@ enum Route {
     OperatorStep,
 }
 
+/// The operator's Next or Back behind an engine output.
+#[derive(Clone, Copy, PartialEq)]
+enum Press {
+    None,
+    /// Next in a cited range: the engine says which verse it moved to.
+    RangeNext,
+    /// Next or Back anywhere else, to this verse.
+    Step(VerseId),
+}
+
+impl Press {
+    fn of(e: &Event) -> Press {
+        match e {
+            Event::RangeNext => Press::RangeNext,
+            Event::OperatorStep(v) => Press::Step(*v),
+            _ => Press::None,
+        }
+    }
+}
+
 /// A detected verse goes on screen only with Auto-send on. An explicit one (the operator's
-/// range Next) is never held back by Auto-send: dropping it into Possible Matches would be a
+/// Next or Back) is never held back by Auto-send: dropping it into Possible Matches would be a
 /// missed send.
 fn route(screen: bool, explicit: bool, p: &Presentation) -> Route {
     if !screen {
@@ -77,13 +97,16 @@ fn route(screen: bool, explicit: bool, p: &Presentation) -> Route {
     }
 }
 
+/// Told when the preacher asks for another translation ("switch to the NIV"), with what was heard; or,
+/// with the passage, that it is being read in one.
+type OnTranslation = Box<dyn Fn(&str, String, Option<crate::spoken::Passage>) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Detector {
     tx: mpsc::Sender<Command>,
     /// The detector's clock starts here.
     started: Instant,
-    /// Told when the preacher asks for another translation ("switch to the NIV"), with what was heard.
-    on_translation: Arc<std::sync::OnceLock<Box<dyn Fn(&'static str, String) + Send + Sync>>>,
+    on_translation: Arc<std::sync::OnceLock<OnTranslation>>,
     /// The last finished stretch: a request split over two ("Isaiah seven seven" | "NLT or Message").
     last_final: Arc<std::sync::Mutex<String>>,
 }
@@ -112,8 +135,8 @@ impl Detector {
         me
     }
 
-    /// What to do when a spoken command asks for another translation (set once, at start).
-    pub fn on_translation(&self, f: impl Fn(&'static str, String) + Send + Sync + 'static) {
+    /// What to do when the preacher asks for another translation, or reads in one (set once, at start).
+    pub fn on_translation(&self, f: impl Fn(&str, String, Option<crate::spoken::Passage>) + Send + Sync + 'static) {
         let _ = self.on_translation.set(Box::new(f));
     }
 
@@ -133,6 +156,11 @@ impl Detector {
 
     pub fn meaning_ready(&self, m: Arc<MeaningService>) {
         let _ = self.tx.send(Command::Meaning(m));
+    }
+
+    /// What the recogniser wasn't sure of in the stretch it says next.
+    pub fn doubted(&self, doubts: Vec<kairo_detect::engine::Doubt>) {
+        self.send(Event::Doubted(doubts));
     }
 
     /// One recognised stretch of speech, from any engine.
@@ -185,7 +213,7 @@ impl Detector {
                 translation_command(&prev).is_none().then(|| translation_command(&joined)).flatten().map(|c| (c, joined.clone()))
             });
             if let (Some((code, heard)), Some(f)) = (heard, self.on_translation.get()) {
-                f(code, heard);
+                f(code, heard, None);
             }
         }
         self.send(Event::Speech(Segment { text: text.to_string(), is_final, speech_final, continues_live }));
@@ -207,8 +235,80 @@ struct RangeMirror {
     current: usize,
 }
 
-/// How long the engine waits for the meaning answers it is owed before going on without them.
-const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+/// How far behind the speech waiting for meaning answers may put detection. Counted from when the words arrived, so waits never
+/// add up: at up to 8 s an input they did, and with the computer busy verses said by name went up 4 minutes late (21 Dec 2026).
+const BEHIND_AT_MOST: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The meaning requests sent and what they are owed.
+struct Asked {
+    to: mpsc::Sender<(Request, Instant)>,
+    /// Each reply: the request's id, how long it took since it was asked, and the answer (None when answering failed).
+    from: mpsc::Receiver<(u32, std::time::Duration, Option<Answer>)>,
+    /// Requests whose answer is still wanted, oldest first, with the input of speech they were sent at.
+    owed: std::collections::VecDeque<(u32, u64)>,
+    /// Requests sent and not yet replied to, wanted or not.
+    out: usize,
+    /// An answer came too late. Until one comes in time again nothing waits for them, and they are asked one at a time, so
+    /// requests nobody waits for any more don't pile up.
+    behind: bool,
+}
+
+enum Next {
+    Answer(Option<Answer>),
+    AllIn,
+    TooLate,
+}
+
+impl Asked {
+    fn new(to: mpsc::Sender<(Request, Instant)>, from: mpsc::Receiver<(u32, std::time::Duration, Option<Answer>)>) -> Self {
+        Self { to, from, owed: Default::default(), out: 0, behind: false }
+    }
+
+    fn ask(&mut self, r: Request, heard: u64) {
+        while self.owed.is_empty() {
+            let Ok((_, took, _)) = self.from.try_recv() else { break };
+            self.replied(took);
+        }
+        if self.behind && self.out > 0 {
+            return;
+        }
+        let id = request_id(&r);
+        if self.to.send((r, Instant::now())).is_ok() {
+            self.out += 1;
+            self.owed.push_back((id, heard));
+        }
+    }
+
+    fn replied(&mut self, took: std::time::Duration) {
+        self.out = self.out.saturating_sub(1);
+        if took < BEHIND_AT_MOST {
+            self.behind = false;
+        }
+    }
+
+    /// The oldest answer owed, waited for until `deadline`. Each reply carries its request's id, so one to a request already
+    /// given up on is told apart: it used to be taken as the next request's, and every answer after it was for the wrong one.
+    fn next(&mut self, deadline: Instant) -> Next {
+        loop {
+            let Some(&(id, _)) = self.owed.front() else { return Next::AllIn };
+            let left = if self.behind { std::time::Duration::ZERO } else { deadline.saturating_duration_since(Instant::now()) };
+            match self.from.recv_timeout(left) {
+                Ok((got, took, a)) => {
+                    self.replied(took);
+                    if got == id {
+                        self.owed.pop_front();
+                        return Next::Answer(a);
+                    }
+                }
+                Err(_) => {
+                    self.owed.clear();
+                    self.behind = true;
+                    return Next::TooLate;
+                }
+            }
+        }
+    }
+}
 
 /// The id a request is answered under.
 /// The worship pack (`worship-songs.pack`, built by scripts/worship-pack): the song fingerprints the engine and the Songs search
@@ -217,10 +317,10 @@ const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 static SONG_PACK: std::sync::RwLock<Option<Arc<kairo_detect::songs::Pack>>> = std::sync::RwLock::new(None);
 
 /// The version of the pack built into this copy of Kairo (the `worship-pack-N` release CI takes it from).
-pub const BUNDLED_PACK_VERSION: u32 = 1;
+pub const BUNDLED_PACK_VERSION: u32 = 2;
 /// Where the newest pack's manifest is published: `{ format, version, url, sha256, size }`.
 const PACK_MANIFEST: &str = "https://github.com/A-Miide/Kairo/releases/download/worship-pack/manifest.json";
-/// A pack larger than this is refused (today's is under 10 MB).
+/// A pack larger than this is refused (today's is 75 MB).
 const PACK_MAX_BYTES: u64 = 400 * 1024 * 1024;
 
 /// The worship pack the engine hears with, for the Songs search to find a song by a typed line of its words.
@@ -306,7 +406,7 @@ async fn try_update_song_pack(data_dir: &std::path::Path, detector: &Detector) -
 
 fn request_id(r: &Request) -> u32 {
     match r {
-        Request::Paraphrase { id, .. } | Request::Scoped { id, .. } | Request::Compare { id, .. } => *id,
+        Request::Paraphrase { id, .. } | Request::Scoped { id, .. } | Request::Compare { id, .. } | Request::Slides { id, .. } => *id,
     }
 }
 
@@ -336,7 +436,7 @@ fn run(
     tx: mpsc::Sender<Command>,
     rx: mpsc::Receiver<Command>,
     log: Log,
-    on_translation: Arc<std::sync::OnceLock<Box<dyn Fn(&'static str, String) + Send + Sync>>>,
+    on_translation: Arc<std::sync::OnceLock<OnTranslation>>,
     started: Instant,
 ) {
     let mut engine = Engine::new(bible.k(), cfg);
@@ -345,25 +445,30 @@ fn run(
     let mut range = RangeMirror::default();
     // The meaning models answer on their own thread (below speech, so the recogniser keeps its CPU).
     // Every request gets a reply under its id, None when answering it failed.
-    let (mtx, mrx) = mpsc::channel::<Request>();
-    let (atx, arx) = mpsc::channel::<(u32, Option<Answer>)>();
+    let (mtx, mrx) = mpsc::channel::<(Request, Instant)>();
+    let (atx, arx) = mpsc::channel();
+    let mut asked = Asked::new(mtx, arx);
     let models: Arc<std::sync::RwLock<Option<Arc<MeaningService>>>> = Arc::new(std::sync::RwLock::new(None));
     let models_for_thread = models.clone();
     std::thread::Builder::new()
         .name("meaning".into())
         .spawn(move || {
             let _below = crate::util::below_speech();
-            for r in mrx {
+            for (r, sent) in mrx {
                 let m = models_for_thread.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                let began = Instant::now();
                 // A panic answering one request costs that answer, never the meaning thread.
                 let a = m.and_then(|m| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&m, &r))) {
-                    Ok(a) => Some(a),
+                    Ok(a) => {
+                        crate::live_stats::meaning_answered(began.elapsed());
+                        Some(a)
+                    }
                     Err(p) => {
                         crate::routes::write_debug_global("server:meaning-panic", json!({ "message": panic_text(&p) }));
                         None
                     }
                 });
-                let _ = atx.send((request_id(&r), a));
+                let _ = atx.send((request_id(&r), sent.elapsed(), a));
             }
         })
         .expect("meaning thread");
@@ -374,11 +479,9 @@ fn run(
     // next finished stretch (or any other input, or OWED_INPUTS inputs of speech later), in the order
     // asked, at the time of the input before it. So the same inputs give the same decisions however busy the computer is (owner, 13 Nov 2026:
     // "consistent result every time on every platform"), and a citation heard while the models work
-    // goes up at once instead of queueing behind them for up to 8 s.
+    // goes up at once instead of queueing behind them.
     let mut clock = 0u64;
     let mut wakes: Vec<(u64, kairo_detect::engine::TimerId)> = Vec::new();
-    let mut owed: std::collections::VecDeque<(u32, u64)> = std::collections::VecDeque::new();
-    let mut meaning_down = false;
     // Inputs of speech taken so far: how long an answer has been owed.
     let mut heard = 0u64;
     for cmd in rx {
@@ -395,7 +498,7 @@ fn run(
                 cfg.lang = lang;
                 engine = engine.restarted(k, cfg);
                 wakes.clear();
-                owed.clear();
+                asked.owed.clear();
                 record_config(clock, engine.config(), true);
                 continue;
             }
@@ -413,11 +516,11 @@ fn run(
         }
         // A timer due by now is taken knowing the answers asked before it (a meaning search's pause
         // check reads its answer), as in the replay tools.
-        let overdue = owed.front().is_some_and(|(_, at)| heard.saturating_sub(*at) > OWED_INPUTS) || wakes.iter().any(|w| w.0 <= now);
-        let mut t = Taking { bible: &bible, hub: &hub, range: &mut range, presentation: &presentation, log: &log, meaning: meaning.is_some(), mtx: &mtx, on_translation: &on_translation, rt: &rt, tx: &tx, started, owed: &mut owed, heard };
+        let overdue = asked.owed.front().is_some_and(|(_, at)| heard.saturating_sub(*at) > OWED_INPUTS) || wakes.iter().any(|w| w.0 <= now);
+        let mut t = Taking { bible: &bible, hub: &hub, range: &mut range, presentation: &presentation, log: &log, meaning: meaning.is_some(), on_translation: &on_translation, rt: &rt, tx: &tx, started, asked: &mut asked, heard };
         // The answers owed, before anything but words still being said, or once owed too long.
         if waits_for_answers(&event) || overdue {
-            settle(clock, &mut engine, &mut wakes, &mut t, &arx, &mut meaning_down);
+            settle(clock, started + std::time::Duration::from_millis(at) + BEHIND_AT_MOST, &mut engine, &mut wakes, &mut t);
         }
         // Timers due by now, each at its own time.
         wakes.sort_by_key(|w| w.0);
@@ -433,36 +536,25 @@ fn run(
     }
 }
 
-/// Takes the meaning answers owed, in the order asked (an answer may ask again: that one too). Each
-/// reply carries its request's id, so a late one is told apart: one answer arriving after the wait
-/// used to be taken as the next request's, and every answer after it was for the wrong request.
-fn settle(at: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_detect::engine::TimerId)>, t: &mut Taking, arx: &mpsc::Receiver<(u32, Option<Answer>)>, down: &mut bool) {
-    let deadline = std::time::Instant::now() + ANSWER_WAIT;
-    while let Some(&(id, _)) = t.owed.front() {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        match arx.recv_timeout(left) {
-            Ok((got, a)) if got == id => {
-                t.owed.pop_front();
-                if *down {
-                    *down = false;
-                    t.hub.broadcast(json!({ "type": "detection-problem", "key": "meaning", "ok": true }));
-                }
-                if let Some(a) = a {
-                    take(Event::Answer(a), at, engine, wakes, t);
-                }
-            }
-            // A reply to a request already given up on.
-            Ok(_) => {}
-            Err(_) => {
-                crate::routes::write_debug_global("server:meaning-late", json!({ "waitedMs": ANSWER_WAIT.as_millis() as u64, "owed": t.owed.len() }));
-                t.owed.clear();
-                if !*down {
-                    *down = true;
-                    t.hub.broadcast(json!({ "type": "detection-problem", "key": "meaning", "message": "Matching by meaning is running too slowly on this computer; verses said in other words may be missed." }));
-                }
-                return;
+/// Takes the meaning answers owed, in the order asked (an answer may ask again: that one too), waiting until `deadline` at most.
+fn settle(at: u64, deadline: Instant, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_detect::engine::TimerId)>, t: &mut Taking) {
+    let was_behind = t.asked.behind;
+    loop {
+        match t.asked.next(deadline) {
+            Next::Answer(Some(a)) => take(Event::Answer(a), at, engine, wakes, t),
+            Next::Answer(None) => {}
+            Next::AllIn => break,
+            Next::TooLate => {
+                crate::routes::write_debug_global("server:meaning-late", json!({ "behindMs": (t.started.elapsed().as_millis() as u64).saturating_sub(at) }));
+                crate::live_stats::meaning_late();
+                break;
             }
         }
+    }
+    if was_behind && !t.asked.behind {
+        t.hub.broadcast(json!({ "type": "detection-problem", "key": "meaning", "ok": true }));
+    } else if !was_behind && t.asked.behind {
+        t.hub.broadcast(json!({ "type": "detection-problem", "key": "meaning", "message": "Matching by meaning is running too slowly on this computer; verses said in other words may be missed." }));
     }
 }
 
@@ -474,13 +566,11 @@ struct Taking<'a> {
     presentation: &'a std::sync::RwLock<Presentation>,
     log: &'a Log,
     meaning: bool,
-    mtx: &'a mpsc::Sender<Request>,
-    on_translation: &'a std::sync::OnceLock<Box<dyn Fn(&'static str, String) + Send + Sync>>,
+    on_translation: &'a std::sync::OnceLock<OnTranslation>,
     rt: &'a tokio::runtime::Handle,
     tx: &'a mpsc::Sender<Command>,
     started: Instant,
-    /// Meaning requests sent and not yet answered, oldest first, with the input of speech they were sent at.
-    owed: &'a mut std::collections::VecDeque<(u32, u64)>,
+    asked: &'a mut Asked,
     /// Inputs of speech taken so far.
     heard: u64,
 }
@@ -488,12 +578,12 @@ struct Taking<'a> {
 /// One input into the engine at `now`. The meaning requests it makes are sent, and owed.
 fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_detect::engine::TimerId)>, t: &mut Taking) {
     {
-        // The operator's Next (button, remote, OSC): the verse it puts up is an explicit send.
-        let operator_step = matches!(e, Event::RangeNext);
+        // The operator's Next or Back (button, remote, OSC): the verse it puts up is an explicit send.
+        let press = Press::of(&e);
         if matches!(e, Event::Reset) {
             *t.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = ServiceLog::default();
             wakes.clear();
-            t.owed.clear();
+            t.asked.owed.clear();
             // The engine forgets the last service's range: so does what the UI is told.
             *t.range = RangeMirror::default();
             range_state(t.bible, t.hub, t.range);
@@ -507,7 +597,7 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let out = engine.handle(e, now);
             let p = t.presentation.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-            apply(t.bible, t.hub, t.range, out.clone(), &p, t.log, operator_step);
+            apply(t.bible, t.hub, t.range, out.clone(), &p, t.log, press);
             out
         }));
         let out = match step {
@@ -519,7 +609,7 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
                 *engine = engine.restarted(t.bible.k(), cfg);
                 record_config(now, engine.config(), true);
                 wakes.clear();
-                t.owed.clear();
+                t.asked.owed.clear();
                 t.hub.broadcast(json!({ "type": "detection-problem", "key": "restarted", "message": "Detection hit an error and started again: the passage it was following is forgotten." }));
                 return;
             }
@@ -527,10 +617,9 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
         for e in &out.effects {
             // The passage is being read in another translation: shown in it as if it had been asked
             // for, back to the church's at the next passage (spoken.rs).
-            if let (Effect::ReadIn { translation, .. }, Some(f)) = (e, t.on_translation.get()) {
-                if let Some(code) = ["KJV", "BSB"].into_iter().find(|c| c.eq_ignore_ascii_case(translation)) {
-                    f(code, format!("reading from the {code}"));
-                }
+            if let (Effect::ReadIn { verse, translation }, Some(f)) = (e, t.on_translation.get()) {
+                let r = t.bible.k().verse_ref(*verse);
+                f(translation, format!("reading from the {translation}"), Some((r.book.name().to_string(), u64::from(r.chapter))));
             }
             if let Effect::WakeAt { id, at_ms } = e {
                 wakes.push((*at_ms, *id));
@@ -547,19 +636,27 @@ fn take(e: Event, now: u64, engine: &mut Engine, wakes: &mut Vec<(u64, kairo_det
         if !t.meaning {
             return;
         }
-        for r in out.requests {
-            let id = request_id(&r);
-            if t.mtx.send(r).is_ok() {
-                t.owed.push_back((id, t.heard));
+        // The deck's after the verses', and not at all when answers come late: then only one may be out, and a verse goes first.
+        let (deck, verses): (Vec<_>, Vec<_>) = out.requests.into_iter().partition(|r| matches!(r, Request::Slides { .. }));
+        for r in verses {
+            t.asked.ask(r, t.heard);
+        }
+        if !t.asked.behind {
+            for r in deck {
+                t.asked.ask(r, t.heard);
             }
         }
     }
 }
 
 /// Every input the engine takes, at the time it takes it, goes in debug.log: a live run replays
-/// exactly from it (`replay-log` in kairo-eval), meaning answers and timers included, in the order
+/// exactly from it (`replay-log` in kairo-eval), the verses' meaning answers and timers included, in the order
 /// they arrived. The same inputs always give the same decisions.
 fn record(now: u64, e: &Event) {
+    // How near each line of a deck is to what was said comes every few seconds: hours of it would push the service's start out.
+    if matches!(e, Event::Answer(Answer::Slides { .. })) {
+        return;
+    }
     if let Ok(event) = serde_json::to_value(e) {
         crate::routes::write_debug_global("server:engine", json!({ "now": now, "event": event }));
     }
@@ -607,14 +704,15 @@ fn answer(m: &MeaningService, r: &Request) -> Answer {
         },
         Request::Scoped { id, text, verses, limit } => Answer::Scoped { id: *id, hits: m.scoped(text, verses, *limit).unwrap_or_default() },
         Request::Compare { id, texts, verses } => Answer::Compare { id: *id, scores: m.compare(texts, verses).unwrap_or_default() },
+        Request::Slides { id, said, lines } => Answer::Slides { id: *id, near: m.likeness(said, lines).unwrap_or_default() },
     }
 }
 
 /// Decisions → what the UI and outputs are told.
-/// `operator_step`: these effects come from the operator's range Next. The verse the range
+/// `press`: these effects come from the operator's Next or Back. The verse it
 /// moved to is then an explicit send; anything else in the same output is gated as usual.
-fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Presentation, log: &Log, operator_step: bool) {
-    let mut stepped: Option<VerseId> = None;
+fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Presentation, log: &Log, press: Press) {
+    let mut stepped = if let Press::Step(v) = press { Some(v) } else { None };
     for e in out.effects {
         match e {
             Effect::Show { verses, method, score, target, corrected_from } => {
@@ -706,7 +804,7 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                 hub.broadcast(json!({ "type": "range-verses", "verses": all, "activeRef": bible.reference(current) }));
             }
             Effect::RangeMoved { current, .. } => {
-                if operator_step {
+                if press == Press::RangeNext {
                     stepped = Some(current);
                 }
                 range.current = range.all.iter().position(|v| *v == current).unwrap_or(range.current);
@@ -754,6 +852,7 @@ fn apply(bible: &Bible, hub: &Hub, range: &mut RangeMirror, out: Output, p: &Pre
                 }
                 hub.broadcast(json!({ "type": "song-heard", "matched": h.matched, "offers": h.offers, "suggestions": h.suggestions }));
             }
+            Effect::PlannedHeard(songs) => hub.broadcast(json!({ "type": "planned-heard", "songs": songs })),
             Effect::WakeAt { .. } | Effect::ReadIn { .. } => {}
         }
     }
@@ -775,6 +874,38 @@ mod tests {
         Presentation { auto_send, director, hold: !auto_send && director, ..Default::default() }
     }
 
+    /// Meaning answers that take 4 s each hold detection up once, never again, and are waited for once more when quick again.
+    #[test]
+    fn slow_meaning_answers_never_put_detection_far_behind() {
+        let took = Arc::new(std::sync::atomic::AtomicU64::new(4000));
+        let (to, requests) = mpsc::channel::<(Request, Instant)>();
+        let (reply, from) = mpsc::channel();
+        let slow = took.clone();
+        std::thread::spawn(move || {
+            for (r, sent) in requests {
+                std::thread::sleep(std::time::Duration::from_millis(slow.load(std::sync::atomic::Ordering::SeqCst)));
+                let _ = reply.send((request_id(&r), sent.elapsed(), Some(Answer::Scoped { id: request_id(&r), hits: vec![] })));
+            }
+        });
+        let ask = |id| Request::Scoped { id, text: String::new(), verses: vec![], limit: 1 };
+        let mut asked = Asked::new(to, from);
+        let began = Instant::now();
+        for id in 0..20 {
+            asked.ask(ask(id), id as u64);
+            assert!(matches!(asked.next(Instant::now() + BEHIND_AT_MOST), Next::TooLate | Next::AllIn));
+        }
+        assert!(began.elapsed() < std::time::Duration::from_millis(3500), "waited {:?}", began.elapsed());
+        assert!(asked.behind && asked.out == 1, "requests piled up: {}", asked.out);
+        took.store(5, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        for id in 20..22 {
+            asked.ask(ask(id), id as u64);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(matches!(asked.next(Instant::now() + BEHIND_AT_MOST), Next::Answer(Some(_))));
+        }
+        assert!(!asked.behind);
+    }
+
     #[test]
     fn detected_verses_keep_the_auto_send_gate() {
         assert_eq!(route(true, false, &p(true, false)), Route::Screen);
@@ -782,6 +913,13 @@ mod tests {
         assert_eq!(route(true, false, &p(false, true)), Route::Staged);
         assert_eq!(route(true, false, &p(true, true)), Route::Screen);
         assert_eq!(route(false, false, &p(true, false)), Route::Suggestions);
+    }
+
+    #[test]
+    fn next_and_back_are_the_operators_own_press_and_a_look_up_is_not() {
+        assert!(Press::of(&Event::RangeNext) == Press::RangeNext);
+        assert!(Press::of(&Event::OperatorStep(VerseId(12827))) == Press::Step(VerseId(12827)));
+        assert!(Press::of(&Event::OperatorCited(vec![VerseId(12827)])) == Press::None);
     }
 
     #[test]

@@ -178,7 +178,8 @@ impl Hub {
                     l.timer_off = false;
                 }
                 "range-state" => l.range_state = (data["remaining"].as_u64().unwrap_or(0) > 0).then(|| data.clone()),
-                "action" if data["actionId"] == "stage-timer" && data["payload"]["remainingMs"].as_f64().is_some_and(|ms| ms <= 0.0) => l.timer = None,
+                // Stopped. (At 0:00 it counts on past its time, in its design, on every screen that has it.)
+                "action" if data["actionId"] == "stage-timer" && data["payload"]["cleared"] == true => l.timer = None,
                 "clear-layer" => {
                     let layer = data["layer"].as_str().unwrap_or("");
                     if layer == "slide" || layer == "all" {
@@ -314,8 +315,8 @@ fn note_screen_change(l: &mut Live, next: Option<&Value>, restored: bool) {
     l.screen_now = next.cloned();
     // A verse from another passage, sent by anyone (the operator too, with Auto-send off), ends a
     // translation the preacher asked for (spoken.rs).
-    // Not a repaint of what is up in another translation ("retranslated").
-    if let Some(v) = next.filter(|n| n["retranslated"] != true).and_then(|n| n["verses"].get(0)) {
+    // Not a slide changing beneath the verse, nor a repaint of what is up in another translation ("retranslated").
+    if let Some(v) = next.filter(|n| n["retranslated"] != true && is_scripture(n)).and_then(|n| n["verses"].get(0)) {
         if let (Some(book), Some(chapter)) = (v["book"].as_str(), v["chapter"].as_u64()) {
             let _ = crate::spoken::on_send(book, chapter);
         }
@@ -493,6 +494,18 @@ mod layer_slot_tests {
         hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": "timer" }));
         hub.timer_started();
         assert!(tick()["offScreen"].is_null(), "the next one is on screen");
+    }
+
+    #[test]
+    fn a_timer_past_its_time_keeps_its_design_for_screens_opened_later() {
+        let hub = Hub::new();
+        let at = |payload: Value| hub.broadcast(json!({ "type": "action", "actionId": "stage-timer", "target": "viewer", "payload": payload }));
+        hub.broadcast(json!({ "type": "timer-slide", "target": "viewer", "look": {} }));
+        at(json!({ "remainingMs": 0 }));
+        at(json!({ "remainingMs": -5_000 }));
+        assert!(crate::util::lock(&hub.live).timer.is_some());
+        at(json!({ "remainingMs": 0, "cleared": true }));
+        assert!(crate::util::lock(&hub.live).timer.is_none());
     }
 
     #[test]

@@ -31,6 +31,8 @@ const WORD_MIN_IDF: f32 = 3.5;
 const BEFORE_MS: u64 = 8_000;
 const BEFORE_WORDS: usize = 30;
 const READING_FINALS_MS: u64 = 6_000;
+/// A sentence holding this much of a verse was that verse being read.
+const READ_BEFORE_SHARE: f32 = 0.6;
 const MEANING_WINDOW_WORDS: usize = 40;
 
 #[derive(Clone, Debug)]
@@ -148,6 +150,11 @@ impl Engine {
         self.check = None;
         let r = self.r(v);
         let reading = given.is_some();
+        // Still being said ("Luke chapter 10 verse 1 to" | "20"): the number that ends it comes first. Judged on the talk before
+        // it, 10:11 went up for a second (live, 21 Dec 2026).
+        if !reading && super::citations::ends_on_range_word(text) {
+            return;
+        }
         let mut siblings: Vec<VerseId> = match given {
             Some(g) => g,
             None => {
@@ -177,7 +184,11 @@ impl Engine {
             reading,
         };
         if reading {
-            let finals: Vec<&str> = self.t.finals.iter().filter(|f| now.saturating_sub(f.at) < READING_FINALS_MS).map(|f| f.text.as_str()).collect();
+            // What was read of the verse up before is that verse's, not a look-alike's: Luke 22:20 read, then Matthew 26:28,
+            // put 1 Corinthians 11:25 up on Luke's "cup" (French pack, 22 Dec 2026).
+            let read_before: Vec<VerseId> = self.screen.recent_detections.keys().copied().filter(|x| *x != v).collect();
+            let another_read = |text: &str| read_before.iter().any(|x| self.share_said(*x, text) >= READ_BEFORE_SHARE && self.share_said(v, text) < READ_BEFORE_SHARE);
+            let finals: Vec<&str> = self.t.finals.iter().filter(|f| now.saturating_sub(f.at) < READING_FINALS_MS && !another_read(&f.text)).map(|f| f.text.as_str()).collect();
             check.finals = finals.join(" ");
             check.in_utterance = false;
             self.check = Some(check);

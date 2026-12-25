@@ -53,6 +53,19 @@ the shared pieces in `src/ui_kit.js`, and the Settings patterns below. Reuse the
   choice for each screen. A look decides which layers show; its optional theme overrides the screens' own while it is live, and
   clears when it has none. While the cues are the looks, the window is read-only.
 
+## Motion (`src/motion.css`, loaded last)
+- One place for hover, press, menus, pop-ups, windows and page changes. A new button, menu or window gets it by using the shared
+  classes; don't write a new transition for one control.
+- Only transform, opacity, clip-path and colour move. Under 0.3 s, `--ease-out` for things that appear, `--ease-move` for things that
+  travel. Pressing uses `scale`, never `transform`.
+- The highlight that slides between tabs is `KairoGlide.attach` (tab_glide.js). A click slides it; a keyboard shortcut puts it there.
+- The church's screens (display.html) never load this file.
+
+## Corners
+- Whatever touches a rounded edge is rounded too, or clipped by it: the last part of a window, a picture in a card, a bar along the bottom.
+- A box that clips (`overflow`) leaves room inside for what sticks out: a focus or on-air ring, a card that lifts under the pointer.
+- Look at the four corners at 200% before showing a screen.
+
 ## Rules the owner has set
 - Everything needing input on a screen sits in one titled group; no box inside a box inside a box.
 - Primary button top right of its section; a label sits close to its field.

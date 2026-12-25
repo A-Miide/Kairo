@@ -362,6 +362,11 @@ pub fn start(source_name: &str, width: u32, height: u32, shared: Arc<Mutex<Sypho
 /// that failed partway through used to leak the CGL context/pixel format/
 /// texture already allocated by earlier steps).
 fn free_native_resources(h: &mut SyphonHandle) {
+    // Stop comes on whichever thread is free, often one that never drew: without the context the delete below
+    // reads a null one, and Kairo crashed (24 Dec 2026).
+    if !h.ctx.is_null() {
+        unsafe { CGLSetCurrentContext(h.ctx) };
+    }
     if let Some(server) = h.server.take() {
         unsafe {
             let _: () = msg_send![&*server, stop];

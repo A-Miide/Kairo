@@ -126,6 +126,8 @@ pub struct OnScreen {
 pub enum Hold {
     /// A citation that could be several books ("Timothy 3:16"): every reading is offered.
     AmbiguousCitation,
+    /// "I am not reading Romans 5:8 today".
+    SaidNotToBeRead,
     /// The other reading of a citation whose words picked one ("chapter" restated or not).
     OtherReading,
     /// A chapter's verse picked by words said before the chapter, or by everyday words alone.

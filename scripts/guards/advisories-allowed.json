@@ -1,0 +1,9 @@
+{
+  "RUSTSEC-2026-0620": "curve25519-dalek 4 (linked-PC pairing, via spake2 0.4): the bug is in the AVX-512 code, which is only built with a nightly compiler; Kairo is built with stable. The fix is in 5.1, which spake2 0.4 can't use.",
+  "RUSTSEC-2026-0367": "zip 4 (inside the app updater, tauri-plugin-updater): it only unpacks update files after the updater has checked Kairo's signature on them. No updater release uses zip 9 yet.",
+  "RUSTSEC-2026-0368": "zip 4: same as RUSTSEC-2026-0367, signed update files only.",
+  "RUSTSEC-2026-0369": "zip 4: same as RUSTSEC-2026-0367, signed update files only.",
+  "RUSTSEC-2026-0429": "zip 4: same as RUSTSEC-2026-0367, signed update files only.",
+  "RUSTSEC-2026-0545": "zip 4: same as RUSTSEC-2026-0367; Kairo's updates are not AES-encrypted zips.",
+  "RUSTSEC-2026-0548": "zip 4: same as RUSTSEC-2026-0367, signed update files only."
+}

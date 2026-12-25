@@ -6265,5 +6265,63 @@
    "verseEnd": 22
   }
  ],
- "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked."
+ "note": "Drafted from a Whisper large-v3-turbo transcript by scripts/eval/draft_answer_key.py; entries marked 'to review' are unchecked.",
+ "alsoSaid": [
+  {
+   "book": "1 John",
+   "chapter": 4,
+   "verse": 4,
+   "startMs": 54000,
+   "words": "greater is he that lives in us than he that lives in the world"
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 47,
+   "verse": 3,
+   "startMs": 474000,
+   "words": "he measured a thousand and brought me through the waters"
+  },
+  {
+   "book": "Ezekiel",
+   "chapter": 47,
+   "verse": 5,
+   "startMs": 491999,
+   "words": "brought me to the point where I could not overtake it I had to just swim"
+  },
+  {
+   "book": "Acts",
+   "chapter": 4,
+   "verse": 30,
+   "startMs": 552000,
+   "words": "by stretching forth thy hand to heal"
+  },
+  {
+   "book": "Malachi",
+   "chapter": 3,
+   "verse": 6,
+   "startMs": 1302000,
+   "words": "That's why the sons of Jacob are not consumed"
+  },
+  {
+   "book": "Ezra",
+   "chapter": 8,
+   "verse": 23,
+   "startMs": 1554000,
+   "words": "So we fasted and besought our God and he was entreated of us"
+  },
+  {
+   "book": "1 Corinthians",
+   "chapter": 2,
+   "verse": 9,
+   "startMs": 1710000,
+   "words": "eyes have not seen nor ears heard neither has it entered into the heart of man"
+  },
+  {
+   "book": "Psalms",
+   "chapter": 23,
+   "verse": 6,
+   "startMs": 3594000,
+   "words": "God's goodness and mercy shall follow"
+  }
+ ]
 }

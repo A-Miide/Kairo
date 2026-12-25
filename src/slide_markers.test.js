@@ -47,19 +47,6 @@ test('a slide marked as one verse carries only that verse; an unmarked one carri
   assert.equal(SM.carries({ refs }, { book: 'John', chapter: 7, verse: 50 }), false);
 });
 
-test('a spoken "verse 50" moves the deck to the slide marked 50, not just any slide of the passage', () => {
-  const texts = [48, 49, 50, 51].map(n => slideText(n, `words of verse ${n}`));
-  const moves = [];
-  const f = new SlideFollower({ slides: texts }, { onAdvance: (e) => moves.push(e.toIndex), onPosition: () => {} });
-  const range = [{ book: 'John', chapter: 6, verse: 48, verseEnd: 58, raw: 'JOHN 6:48-58' }];
-  f.setRefs(texts.map(() => range));
-  f.resync(0);
-  assert.equal(f.noteVerse({ book: 'John', chapter: 6, verse: 50 }), true);
-  assert.deepEqual(moves, [2]);
-  // already on the slide that carries it: nothing moves
-  assert.equal(f.noteVerse({ book: 'John', chapter: 6, verse: 50 }), false);
-});
-
 const { indexCall } = require('./slide_follow.js');
 
 test('a numbered point is heard; a citation, a book or a bare number is not', () => {

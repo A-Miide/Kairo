@@ -127,6 +127,19 @@ function retimeLive(item) {
   armAdvance(item, Number(liveSlideKey.slice(item.id.length + 1)));
 }
 
+// Which of the item's slides is live, or -1.
+const liveSlideOf = (item) => (liveSlideKey?.startsWith(item.id + ':') ? Number(liveSlideKey.slice(item.id.length + 1)) : -1);
+// The slide on screen now stands at another place in its item: it stays the live one. An edit held for it moves with it, or Save
+// would send the slide that now stands at the old place; its clock starts again.
+function moveLiveTo(item, now) {
+  const was = liveSlideOf(item);
+  if (was < 0 || now < 0 || now === was) return;
+  const timed = advance?.key === liveSlideKey;
+  liveSlideKey = `${item.id}:${now}`;
+  window.KairoLiveEdit?.rekey('slide', `${item.id}:${was}`, `${item.id}:${now}`, slideEditPush(item.id, now));
+  if (timed) armAdvance(item, now);
+}
+
 // direct: skip Video director mode's staging (an explicit send, or a quick cut).
 // A slide goes on the slide layer and nothing else: a verse up on the Bible layer stays, with the slide beneath it
 // (owner, 26 Nov 2026: every output element owns its layer, the slide follower included).
@@ -140,7 +153,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   if (!auto && !follow && !direct && window.KairoVideoDirector?.stageSlide?.(item, index, () => slideSendBody(item, index))) return;
   const wasLive = liveSlideKey;
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
-  if (sentAs !== 'refresh') lastSlideMoveAt = Date.now();
+  if (sentAs !== 'refresh') { lastSlideMoveAt = Date.now(); lastMoveByHand = !auto && sentAs !== 'timer'; }
   liveSlideKey = `${item.id}:${index}`;
   window.dispatchEvent(new Event('kairo-live-changed'));
   if (sentAs !== 'refresh') { window.KairoLighting?.onSlide(item, index, wasLive); window.KairoMidiOut?.onSlide(item, index, wasLive); }
@@ -149,19 +162,18 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   if (window.KairoServiceLogic.isTimedDeck(item)) {
     if (follower) stopFollower();
   } else if (item.type === 'song') {
-    const blockIdx = slide.blockIndex ?? 0;
     if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
-    else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(blockIdx);
+    else if (follower && followItemId === item.id && !followerAdvancing) followFrom(item, index);
   } else if (sermonFollowEligible(item)) {
     if (autoFollow && (!follower || followItemId !== item.id)) startFollower(item, index);
     else if (follower && followItemId === item.id && !followerAdvancing) follower.resync(index);
     // Any other way this slide went up (a click, a numbered point, its scripture): the engine follows on from it.
-    if (follower && followItemId === item.id && !engineMoving) engineDeck('/at', { index });
+    if (follower && followItemId === item.id && !engineMoving && sentAs !== 'refresh') engineDeck('/at', { index });
   } else if (follower) {
     stopFollower(); // this item has nothing for either follower to track
   }
   renderFollowHud(follower ? follower.snapshot() : null);
-  renderStack();
+  moveLiveMarks();
   const full = document.getElementById('svc-fullscreen');
   // A move never redraws the page under someone typing in it.
   // Nor a click into the words of the slide being sent: the redraw would take the caret away.
@@ -221,7 +233,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
     // (The problem strip already says the send didn't work.)
     if (liveSlideKey === `${item.id}:${index}`) {
       liveSlideKey = wasLive;
-      renderStack();
+      moveLiveMarks();
       if (activeItemId === item.id && !document.getElementById('svc-fullscreen')?.classList.contains('hidden')) renderFlowView(item);
     }
     return false;
@@ -285,16 +297,18 @@ function liveIsPassageVerse(ref) {
 // keepFollower: a Bible verse went off with no slide under it. The speaker is still in the deck, so the
 // follower keeps its place and the next slide it hears goes up (it used to stop here and never advance again).
 function clearLive({ keepFollower = false } = {}) {
+  if (!keepFollower) songToShow = null;   // cleared by the operator: a song waiting to go up stays down
   if (!liveSlideKey) return;
+  noteCleared();
   liveSlideKey = null;
   window.dispatchEvent(new Event('kairo-live-changed'));
   // A sermon deck keeps being followed after a Clear: the speaker is still in it and the next point goes up.
-  const followedItem = follower && findItem(followItemId);
+  const followedItem = follower && itemAnywhere(followItemId);
   if (followedItem && followedItem.type === 'slides') keepFollower = true;
   if (keepFollower && follower) renderFollowHud(follower.snapshot());
   else if (follower) stopFollower(); // already calls renderFollowHud(null) internally
   else renderFollowHud(null);
-  renderStack();
+  moveLiveMarks();
   renderSidebar();
 }
 
@@ -362,6 +376,8 @@ function onMidiMap(msg) {
   const n = Math.round(Number(msg && msg.n)) || 0;
   const miss = (what) => debugLog('midi-map-miss', { action: msg && msg.action, n, what });
   switch (msg && msg.action) {
+    case 'band-next': return bandStep(1);
+    case 'band-prev': return bandStep(-1);
     case 'select-playlist': {
       const p = playlists[n - 1];
       if (!p) return miss('playlist');

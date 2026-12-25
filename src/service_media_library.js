@@ -19,16 +19,12 @@ function showMediaLibrary() {
 
 async function loadMediaFolders() {
   try {
-    const r = await fetchWithTimeout(`${SERVER}/api/media/folders`);
-    const d = await r.json();
+    const d = await fetchWithTimeout(`${SERVER}/api/media/folders`).then(kairoReply);
     mediaFolders = d.folders || [];
   } catch (err) {
-    // Distinguish "server unreachable" from "genuinely no folders" — both
-    // used to render identically as an empty rail with no indication
-    // anything went wrong.
+    // The folders already here stay: not being able to read them is not having none.
     console.warn('[Media] Could not load folders:', err);
     if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
-    mediaFolders = [];
   }
   renderMediaFolderRail();
   renderMediaGrid();
@@ -166,8 +162,7 @@ async function fetchActiveMediaItems() {
   if (activeMediaFolderId === 'kairo') return fetchKairoBackgrounds();
   try {
     const url = `${SERVER}/api/media/folders/${activeMediaFolderId}/items`;
-    const r = await fetchWithTimeout(url);
-    const d = await r.json();
+    const d = await kairoReply(await fetchWithTimeout(url));
     const items = d.items || [];
     items.truncated = !!d.truncated;
     items.unreachable = d.ok === false && !!d.unreachable;
@@ -279,8 +274,17 @@ function buildImageThumb(item) {
   img.loading = 'lazy';
   img.decoding = 'async';
   // A picture that can't be read (a cloud drive's broken copy, a file that isn't really a picture) shows a broken-picture
-  // symbol in Kairo's own style, not the browser's "?" icon.
+  // symbol in Kairo's own style, not the browser's "?" icon. A busy moment is not a broken picture: it is asked for twice more
+  // first (the bin keeps its cards for the whole service, so one miss stayed on screen while the Media tab was fine).
+  const again = [2000, 8000];
+  img.dataset.again = '1';   // it will be asked for again if it fails
   img.addEventListener('error', () => {
+    if (again.length) {
+      const src = img.src, wait = again.shift();
+      img.removeAttribute('src');
+      setTimeout(() => { if (!again.length) delete img.dataset.again; img.src = src; }, wait);
+      return;
+    }
     const broken = document.createElement('span');
     broken.className = 'media-thumb-broken';
     broken.setAttribute('role', 'img');
@@ -288,7 +292,7 @@ function buildImageThumb(item) {
     broken.title = 'This picture can\u2019t be opened';
     broken.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9l3-3 4 4"/><path d="M3 18v1a2 2 0 0 0 2 2h7"/><circle cx="9" cy="8" r="1.5"/><path d="M15 15l6 6M21 15l-6 6"/></svg>';
     img.replaceWith(broken);
-  }, { once: true });
+  });
   // A card is small: it shows a small copy the server made once, never the original (a 4800×2700 PNG is 52 MB
   // once decoded). The picture sent to the output is still the original, by its own address.
   img.dataset.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;
@@ -314,7 +318,7 @@ function buildMediaCard(item, { isRecent } = {}) {
   if (isRecent) {
     // (A video card's poster failing only means the server couldn't cut a frame: the card then shows the video.)
     card.addEventListener('error', (e) => {
-      if (e.target?.classList?.contains('media-poster')) return;
+      if (e.target?.classList?.contains('media-poster') || e.target?.dataset?.again) return;
       let list = getRecents('media').filter(e => e.key !== item.url);
       try { localStorage.setItem(recentsStorageKey('media'), JSON.stringify(list)); } catch {}
       card.remove();
@@ -324,6 +328,7 @@ function buildMediaCard(item, { isRecent } = {}) {
   label.className = 'media-card-label';
   label.textContent = mediaLabel(item);
   card.appendChild(label);
+  window.KairoBackgroundDownloads?.decorate(card, item);
   card.title = `Send "${mediaLabel(item)}" to the media layer`;
   card.addEventListener('click', () => sendMediaItem(item));
   card.addEventListener('contextmenu', (e) => {
@@ -337,6 +342,39 @@ function buildMediaCard(item, { isRecent } = {}) {
   return card;
 }
 
+// "Add from Media Library": the pictures of the bin and the linked folders over whatever is open (a deck, Theme Studio).
+// onPick(item, card, close) adds the one clicked, and closes the picker when one is all there is to pick.
+async function openMediaImagePicker(onPick) {
+  document.querySelector('.ts-media-picker-overlay.is-library')?.remove();
+  const el = window.KairoUI.el;
+  const overlay = el('div', 'ts-media-picker-overlay is-library');
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  const closeBtn = el('button', 'modal-close-btn');
+  closeBtn.innerHTML = `${window.KairoUI.icon('close', 14)}<span>Close</span>`;
+  closeBtn.addEventListener('click', close);
+  const header = el('div', 'ts-media-picker-header');
+  header.append(el('span', '', 'Add from Media Library'), closeBtn);
+  const grid = el('div', 'ts-media-picker-grid');
+  const say = (text) => grid.replaceChildren(el('div', 'svc-empty', text));
+  say('Loading…');
+  const panel = el('div', 'ts-media-picker-panel');
+  panel.append(header, grid);
+  overlay.append(panel);
+  document.body.append(overlay);
+
+  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
+  if (!items.length) { say('No images in your Media Library yet.'); return; }
+  grid.replaceChildren(...items.map((item) => {
+    const card = el('button', 'media-card');
+    const img = el('img');
+    img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;   // a card shows the server's small copy, not the original
+    card.append(img, el('div', 'media-card-label', item.name));
+    card.addEventListener('click', () => onPick(item, card, close));
+    return card;
+  }));
+}
+
 async function renderMediaGrid() {
   const grid = document.getElementById('media-grid');
   if (!grid) return;
@@ -344,6 +382,7 @@ async function renderMediaGrid() {
   // First run: no smart folder linked and nothing in the bin. Lead with a create-a-folder prompt: a smart
   // folder (synced with a real directory) is the intended way to keep media. Uploaded files are always shown.
   const items = await fetchActiveMediaItems();
+  window.KairoBackgroundDownloads?.showAllIn(document.querySelector('#media-library-view .svc-header-right'), activeMediaFolderId === 'kairo', document.getElementById('media-add-folder-btn'));
   if (!mediaFolders.length && activeMediaFolderId === null && !items.length) {
     grid.innerHTML = '';
     const cta = document.createElement('div');
@@ -425,7 +464,7 @@ fetchServerSettings().then((saved) => {
   if (mediaFitPrefs.size && Object.keys(fits || {}).length !== mediaFitPrefs.size) patch.mediaFits = Object.fromEntries(mediaFitPrefs);
   if (mediaLoopOff.size && (loops || []).length !== mediaLoopOff.size) patch.mediaLoopOff = [...mediaLoopOff];
   if (Object.keys(patch).length) saveSettingsPatch(patch);
-}).catch(() => {});
+}).catch(kairoLogFailure('media-prefs-load'));
 
 // The Fit Mode menu of a file. Repeat (the whole of it on each screen of a canvas) is offered while there is a canvas.
 function mediaFitMenu(item) {
@@ -440,7 +479,10 @@ async function prepareMedia(item, fit) {
   const resolvedFit = fit || mediaFitPrefs.get(item.url) || 'contain';
   if (fit) setMediaFit(item.url, fit);
   let src = item.url;
-  if (item.kind === 'video') {
+  if (item.kind === 'video' && window.KairoBackgroundDownloads?.missing(item.url)) {
+    // One of Kairo's backgrounds not downloaded yet: it goes out at once, its still shows, and it comes down.
+    window.KairoBackgroundDownloads.want(item.url);
+  } else if (item.kind === 'video') {
     const badge = document.querySelector(`.media-card[data-url="${CSS.escape(item.url)}"] .media-card-badge`);
     const was = badge?.textContent;
     const out = await playableVideoUrl(item.url, { onProgress: p => { if (badge) badge.textContent = `Preparing ${p}%`; } });
@@ -468,7 +510,7 @@ async function downloadFromCloud(item) {
     const folderUrl = item.url.replace(/\/file\/[^/]*$/, '/items');
     for (let i = 0; i < 60; i++) {
       await new Promise(r => setTimeout(r, 3000));
-      const d = await fetchWithTimeout(folderUrl).then(r => r.json()).catch(() => null);
+      const d = await fetchWithTimeout(folderUrl).then(kairoReply).catch(() => null);
       const now = d?.items?.find(x => x.url === item.url);
       if (now && !now.cloud) {
         window.kairoProblemCleared?.('media-cloud');

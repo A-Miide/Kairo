@@ -220,3 +220,17 @@ fn two_verses_saying_the_same_with_nothing_said_to_part_them_are_not_sent() {
     assert_ne!(shows(&o, matthew), Some(Target::Screen), "{:?}", o.effects);
     assert_ne!(shows(&o, luke), Some(Target::Screen), "{:?}", o.effects);
 }
+
+/// While a song is going on, lyrics are not searched by meaning: an engine that hears singing well offered a verse for
+/// nearly every line (Ultra in Lab, 20 Dec 2026). The same words spoken are searched.
+#[test]
+fn songs_are_not_searched_by_meaning() {
+    let mut sung = engine();
+    sung.handle(Event::Singing(true), 1_000);
+    let (out, _) = say(&mut sung, SAID, 1_000, true, None);
+    assert!(searches(&out).is_empty(), "searched while singing: {:?}", searches(&out));
+
+    let mut spoken = engine();
+    let (out, _) = say(&mut spoken, SAID, 1_000, true, None);
+    assert!(!searches(&out).is_empty(), "the same words spoken were not searched");
+}

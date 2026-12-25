@@ -14,24 +14,19 @@
 
   // Where each shared setting is changed: the Settings page, and the field the link scrolls to and focuses.
   const HOMES = {
-    engine: { pane: 'audio', field: 'speech-engine-toggle', name: 'Engine' },
-    offlineModel: { pane: 'audio', field: 'offline-models', name: 'Offline model' },
+    speechModel: { pane: 'audio', field: 'offline-models', name: 'Speech model' },
     bibleVersion: { pane: 'language', field: 'lang-bible-version', name: 'Bible version' },
     credits: { pane: 'about', field: 'bible-copyrights', name: 'Bible sources' },
   };
   const homeOf = (kind) => HOMES[kind] || null;
 
-  // "Engine: Offline" — the setting's name and what it is set to now.
+  // "Speech model: English only" — the setting's name and what it is set to now.
   function homeLine(kind, value) {
     const home = HOMES[kind];
     if (!home) return '';
     const v = String(value == null ? '' : value).trim();
     return v ? `${home.name}: ${v}` : home.name;
   }
-
-  // The server's two spellings of the offline engine.
-  const engineName = (engine) => (engine === 'browser' || engine === 'offline' ? 'Offline' : 'Deepgram');
-  const sameEngine = (a, b) => engineName(a) === engineName(b);
 
   // What the line beside a setting says once its save finished. `what` names the setting when "Saved" alone
   // would not be clear; never a value (a key is never printed).
@@ -56,7 +51,7 @@
     return { left: Math.round(right - gap - size.width), top };
   }
 
-  const api = { SAVED_MS, FAILED_MS, FRESH_MS, HOMES, homeOf, homeLine, engineName, sameEngine, saveNote, fresh, place };
+  const api = { SAVED_MS, FAILED_MS, FRESH_MS, HOMES, homeOf, homeLine, saveNote, fresh, place };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoSettingsLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,7 +9,6 @@
 //! decodes its own video, so one 4K file on a few of them is a lot of work for nothing.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use crate::proc::Command;
 use std::process::Stdio;
@@ -339,7 +338,7 @@ impl Video {
         let (d2, t2) = (duration_us.clone(), tail.clone());
         let reader = std::thread::spawn(move || {
             if let Some(e) = stderr {
-                for line in BufReader::new(e).lines().map_while(Result::ok) {
+                for line in crate::util::printed_lines(e) {
                     if let Some(i) = line.find("Duration: ") {
                         if let Some(us) = parse_clock(&line[i + 10..]) {
                             let mut d = crate::util::lock(&d2);
@@ -349,12 +348,12 @@ impl Video {
                     let mut t = crate::util::lock(&t2);
                     t.push_str(&line);
                     t.push('\n');
-                    if t.len() > 4000 { let cut = t.len() - 3000; *t = t[cut..].to_string(); }
+                    if t.len() > 4000 { *t = crate::util::tail(&t, 3000).to_string(); }
                 }
             }
         });
         if let Some(o) = child.stdout.take() {
-            for line in BufReader::new(o).lines().map_while(Result::ok) {
+            for line in crate::util::printed_lines(o) {
                 if let Some(v) = line.strip_prefix("out_time_us=") {
                     let total = *crate::util::lock(&duration_us);
                     if let (Ok(done), true) = (v.trim().parse::<u64>(), total > 0) {

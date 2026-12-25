@@ -48,7 +48,8 @@
     // for the full explanation of the black/white/black flash this avoids).
     setTimeout(() => {
         const w = window.__TAURI__?.window?.getCurrentWindow?.();
-        w?.show().catch(() => {});
+        // The window can be closed before it shows: nothing to do then.
+        if (w) window.__TAURI__.core.invoke('show_output_window', { label: w.label, fullscreen: false, coversOperator: false }).catch(() => {});
     }, 50);
   </script>
 </body>

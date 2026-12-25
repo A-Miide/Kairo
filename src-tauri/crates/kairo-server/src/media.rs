@@ -45,6 +45,8 @@ pub struct Media {
     manifest: PathBuf,
     folders: Mutex<Vec<Folder>>,
     built_in: PathBuf,
+    /// The motion backgrounds in `built_in`'s catalogue that are downloaded on first use.
+    pub backgrounds: Arc<crate::backgrounds::Backgrounds>,
 }
 
 /// What went wrong: a snake_case code and a sentence for the operator.
@@ -306,7 +308,9 @@ impl Media {
             .into_iter()
             .filter_map(|f| Some(Folder { id: f["id"].as_str()?.into(), name: f["name"].as_str().unwrap_or("").into(), dir: PathBuf::from(f["dirPath"].as_str()?) }))
             .collect();
-        let me = Arc::new(Media { bin, audio, manifest, folders: Mutex::new(folders), built_in: ui_dir.parent().unwrap_or(ui_dir).join("backgrounds") });
+        let built_in = ui_dir.parent().unwrap_or(ui_dir).join("backgrounds");
+        let backgrounds = crate::backgrounds::Backgrounds::open(app_data, built_in.clone(), hub.clone());
+        let me = Arc::new(Media { bin, audio, manifest, folders: Mutex::new(folders), built_in, backgrounds });
         let watcher = me.clone();
         tokio::spawn(async move { watcher.watch(hub).await });
         me
@@ -422,11 +426,19 @@ impl Media {
         self.audio_file(name).is_some_and(|p| std::fs::remove_file(p).is_ok())
     }
 
-    /// The backgrounds that come with Kairo, by name. Empty when the folder isn't there.
-    pub fn built_in(&self) -> Vec<Value> {
-        let mut items = self.folder_items(BUILT_IN).and_then(Result::ok).map(|(items, _)| items).unwrap_or_default();
+    /// Every background, by name: the pictures that come with the app, and the videos (`here: false` with their size until downloaded).
+    pub fn built_in_all(&self) -> Vec<Value> {
+        let b = &self.backgrounds;
+        let mut items = items_in(&self.built_in, |n| format!("/api/media/folders/{BUILT_IN}/file/{}", urlencode(n))).map(|r| r.0).unwrap_or_default();
+        items.retain(|i| i["name"].as_str().is_none_or(|n| b.entry(n).is_none()));
+        items.extend(b.list());
         items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         items
+    }
+
+    /// The ones on this computer.
+    pub fn built_in(&self) -> Vec<Value> {
+        self.built_in_all().into_iter().filter(|i| i["here"] != false).collect()
     }
 
     /// A folder that can be read: a linked one, or the one that comes with Kairo.
@@ -486,12 +498,25 @@ impl Media {
 
     /// None for no such folder; Some(Err) when it can't be read right now.
     pub fn folder_items(&self, id: &str) -> Option<Result<(Vec<Value>, bool), String>> {
+        if id == BUILT_IN {
+            return Some(Ok((self.built_in(), false)));
+        }
         let f = self.readable(id)?;
         Some(items_in(&f.dir, |n| format!("/api/media/folders/{}/file/{}", f.id, urlencode(n))))
     }
 
     pub fn folder_file(&self, id: &str, name: &str) -> Option<FolderFile> {
         let f = self.readable(id)?;
+        // A motion background: downloaded, in the app, or asked for now (the address saved data holds stays the same).
+        if id == BUILT_IN && self.backgrounds.entry(name).is_some() {
+            return Some(match self.backgrounds.file(name) {
+                Some(p) => FolderFile::Here(p),
+                None => {
+                    self.backgrounds.request(name, true);
+                    FolderFile::Downloading
+                }
+            });
+        }
         if let Some(p) = inside(&f.dir, name) {
             // Online-only: not served (it would hang or come back empty); it goes first in the downloads.
             if online_only(&p) {
@@ -609,6 +634,36 @@ mod rename_tests {
         assert!(m.rename_folder_item("kairo", "Arches.mp4", "Mine").is_err());
         assert!(!m.remove_folder("kairo").unwrap());
         assert!(d.join("backgrounds").join("Arches.mp4").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn a_background_not_downloaded_yet_is_listed_and_asked_for_when_opened() {
+        use super::{FolderFile, Hub, Media};
+        use crate::backgrounds::{Backgrounds, Entry};
+        use std::sync::Arc;
+        let d = crate::util::test_util::temp_dir("bg-missing");
+        std::fs::create_dir_all(d.join("backgrounds/stills")).unwrap();
+        std::fs::write(d.join("backgrounds/stills/Rays.jpg"), b"jpeg").unwrap();
+        std::fs::write(d.join("backgrounds/Starfield.jpg"), b"jpeg").unwrap();
+        std::fs::write(d.join("backgrounds/Arches.mp4"), b"video").unwrap();
+        let catalog = ["Arches.mp4", "Rays.mp4"].map(|n| Entry { name: n.into(), bytes: 5, sha256: "0".repeat(64) }).to_vec();
+        // Nothing listens at this address: the fetch it starts fails quietly.
+        let bg = Arc::new(Backgrounds::with(d.join("data/backgrounds"), d.join("backgrounds"), catalog, Some("http://127.0.0.1:9".into()), Arc::new(Hub::new())));
+        let m = Media::open(&d.join("data"), &d.join("src"), Arc::new(Hub::new()));
+        let m = Arc::new(Media { bin: m.bin.clone(), audio: m.audio.clone(), manifest: m.manifest.clone(), folders: Default::default(), built_in: d.join("backgrounds"), backgrounds: bg });
+        let all = m.built_in_all();
+        let at = |n: &str| all.iter().find(|i| i["name"] == n).unwrap().clone();
+        assert_eq!(all.len(), 3);
+        assert_eq!(at("Rays.mp4")["here"], false);
+        assert_eq!(at("Rays.mp4")["url"], "/api/media/folders/kairo/file/Rays.mp4");
+        assert_eq!(at("Arches.mp4")["here"], true);
+        assert!(at("Starfield.jpg").get("here").is_none(), "a picture that comes with the app is just there");
+        assert_eq!(m.built_in().len(), 2, "only what is on this computer");
+        assert!(m.backgrounds.still("Rays.mp4").is_some());
+        assert!(matches!(m.folder_file("kairo", "Rays.mp4"), Some(FolderFile::Downloading)));
+        assert!(matches!(m.folder_file("kairo", "Arches.mp4"), Some(FolderFile::Here(_))));
+        assert!(m.folder_file("kairo", "Zoom.mp4").is_none(), "a name that is not in the list is not served, or fetched");
         let _ = std::fs::remove_dir_all(&d);
     }
 

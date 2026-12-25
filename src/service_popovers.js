@@ -32,7 +32,9 @@ function openPopover(anchor, build) {
   // The popover follows its anchor when the page behind scrolls, not when its own list does.
   activePopoverScroll = (e) => {
     if (e && e.target instanceof Node && pop.contains(e.target)) return;
-    if (!anchor.isConnected) { closePopover(); return; }
+    // Only the list its button is in moves it: the transcript scrolling by itself closed a theme menu someone was still
+    // choosing from, once a new slide had redrawn the card it was opened from (church PC, 20 Dec 2026).
+    if (!anchor.isConnected || (e && e.target instanceof Node && !e.target.contains(anchor))) return;
     const a = anchor.getBoundingClientRect();
     if (a.bottom < 40 || a.top > window.innerHeight - 20) { closePopover(); return; }
     shutFlyout(pop);   // it stays where it was drawn; pointing at its row brings it back
@@ -53,7 +55,8 @@ function openPopover(anchor, build) {
   // Clamp so a popover opened near the right/bottom edge doesn't render
   // partially off-screen — measured after content is in place above.
   requestAnimationFrame(() => {
-    const pr = pop.getBoundingClientRect();
+    // Its laid-out size: it is still growing into place (motion.css), so its drawn box is smaller.
+    const pr = { width: pop.offsetWidth, height: pop.offsetHeight, right: pop.offsetLeft + pop.offsetWidth, bottom: pop.offsetTop + pop.offsetHeight };
     if (pr.right > window.innerWidth - 4) {
       pop.style.left = Math.max(4, window.innerWidth - pr.width - 4) + 'px';
     }
@@ -255,10 +258,10 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
   const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
   const sections = [
     [
+      { label: 'Quick editor', onClick: () => openFullEdit(item.id) },
+      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
-      { label: 'Edit text', onClick: () => openFullEdit(item.id) },
-      { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Theme', theme: true, beside: () => openThemePopover(anchorEl, item) },
       ...(item.type === 'slides' && window.KairoSermonSlides ? [{ label: 'Style', beside: () => openDesignPopover(anchorEl, item) }] : []),
       ...(item.type === 'song' || item.type === 'slides' ? [{ label: `Lines per slide: ${linesPerSlideValue(item)}`, beside: () => openLinesPopover(anchorEl, item) }] : []),
@@ -267,7 +270,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       ...(window.KairoLighting?.available() ? [{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, null) }] : []),
       ...(window.KairoMidiOut?.available() ? [{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, null) }] : []),
       ...(canExportPptx(item) ? [{ label: 'Export…', onClick: () => openExportDialog(item) }] : []),
-      // Auto-advance (src/lyrics_follow.js for songs, src/slide_follow.js for decks)
+      // Auto-advance (src/lyrics_follow.js for songs, the detection engine for decks)
       // — opt-in per item, unlike a song (which always auto-follows once
       // Start Listening is on): a 'slides' deck is just as often
       // announcements or a photo set that should never react to ambient
@@ -319,6 +322,21 @@ function fitModeMenuItems(item) {
   }));
 }
 
+// What ends a slide's menu in both views: Duplicate, Copy and Paste (left out, not disabled, where they don't apply), Undo delete, Delete.
+function slideEditSections(item, slide, i, { canDelete = true } = {}) {
+  const sections = [], edit = [];
+  if (canDuplicateSlide(item, slide)) edit.push({ label: item.type === 'song' ? 'Duplicate verse' : 'Duplicate', onClick: () => duplicateSlide(item, i) });
+  const selection = selectedSlideIndices.size ? selectedSlideIndices : new Set([i]);
+  if (anySlidesDuplicable(item, selection)) {
+    edit.push({ label: selection.size > 1 ? `Copy ${selection.size} slides` : 'Copy', onClick: () => copySlides(item, selection) });
+  }
+  if (slideClipboard && item.type === 'slides') edit.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
+  if (edit.length) sections.push(edit);
+  if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
+  sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete, onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
+  return sections;
+}
+
 // Direct pick, mirroring cycleSectionLabel's own normalize-and-compare
 // logic (so a manually-imported "Chorus:" label and a menu-picked
 // "Chorus" are recognized as the same value, not treated as distinct).
@@ -362,13 +380,8 @@ function openLinesPopover(anchor, item) {
     hint.textContent = '0 keeps each slide as it is';
     input.addEventListener('change', () => {
       const requested = Math.max(0, Math.floor(Number(input.value)) || 0);
-      const applied = setLinesPerSlide(item, requested);
+      setLinesPerSlide(item, requested);
       input.value = linesPerSlideValue(item);
-      if (!applied) {
-        hint.textContent = "Can't group image slides into a song";
-        return;
-      }
-      hint.textContent = '0 keeps each slide as it is';
       refreshAfterSlideEdit(item);
     });
     pop.appendChild(input);
@@ -450,7 +463,7 @@ function openAddContentPopover(anchor) {
         // not a blank verse typed from scratch each time.
         if (kind === 'sermon') openSermonSlidesDialog();
         else if (kind === 'song') showSongsLibrary();
-        else if (kind === 'image') document.getElementById('svc-image-file')?.click();
+        else if (kind === 'image') { replaceImageTarget = null; document.getElementById('svc-image-file')?.click(); }   // a Replace that was cancelled is over
         else if (MAKERS[kind]) openAddConfirm(MAKERS[kind](), { showDelimiter: false });
       });
       return b;
@@ -579,6 +592,22 @@ function openDesignPopover(anchor, item, opts = {}) {
   });
 }
 
+// A theme (null: the output's own) for a whole item, or for the slides named: what the picker below and the helper both do.
+function setItemTheme(item, slideIdx, id) {
+  if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
+  if (slideIdx) {
+    slideIdx.forEach(i => setSlideThemeId(item, i, id));
+    saveService(); refreshAfterSlideEdit(item);
+  } else {
+    // Re-theming a whole deck replaces any slide-by-slide choices.
+    if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
+    delete item.slideThemes;
+    item.themeId = id; saveService(); renderStack();
+  }
+  // The slide on the screen takes the new theme now, not at the next send.
+  if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
+}
+
 // `opts.slideIndices` aims the pick at those slides of a Slides deck (the
 // slide's own theme) instead of the whole item.
 function openThemePopover(anchor, item, opts = {}) {
@@ -586,20 +615,7 @@ function openThemePopover(anchor, item, opts = {}) {
   const slideThemes = slideIdx ? slideIdx.map(i => slideThemeIdOf(item, i)) : [];
   const sharedSlideTheme = slideIdx && slideThemes.every(t => t === slideThemes[0]) ? slideThemes[0] : undefined;
   const currentThemeId = slideIdx ? sharedSlideTheme : item.themeId;
-  const applyTheme = (id) => {
-    if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
-    if (slideIdx) {
-      slideIdx.forEach(i => setSlideThemeId(item, i, id));
-      saveService(); refreshAfterSlideEdit(item);
-    } else {
-      // Re-theming a whole deck replaces any slide-by-slide choices.
-      if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
-      delete item.slideThemes;
-      item.themeId = id; saveService(); renderStack();
-    }
-    // The slide on the screen takes the new theme now, not at the next send.
-    if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
-  };
+  const applyTheme = (id) => setItemTheme(item, slideIdx, id);
   // The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
   const fixedTextOf = (look) => (look.layers || [])
     .filter(x => x.type === 'text' && x.binding === 'custom' && !x.decor && String(x.customText || '').trim() && !/\{\w+\}/.test(x.customText))
@@ -693,8 +709,8 @@ function openThemePopover(anchor, item, opts = {}) {
         if (themeNeedsTranslation(l)) {
           const beside = pop.matches('.svc-submenu') && pop.isConnected;
           if (beside) { shutFlyout(pop); besideMenu(() => openThemePopover(anchor, item, opts))(pop); return; }
-          // renderStack() just destroyed and rebuilt every card, so the
-          // original `anchor` (that card's theme button) is now a detached
+          // renderStack() may just have replaced this card, and then the
+          // original `anchor` (that card's theme button) is a detached
           // node — getBoundingClientRect() on it returns an all-zero rect,
           // which pinned the reopened popover to the top-left corner
           // instead of back under the button. Re-find the fresh one.

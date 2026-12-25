@@ -200,7 +200,9 @@
       for (let r = bd.first; r < stop; r++) {
         const toks = tokenizeKeys(rawLines[r].text, lang);
         if (!toks.length) continue;
-        lines.push({ idx: lines.length, blockIdx: bd.bi, toks, s: toks.join(''), wstart: unit, wlen: toks.length, t: null });
+        // What the backing or the leader says in the line: "(One more time)".
+        const aside = tokenizeKeys((rawLines[r].text.match(/\([^)]*\)/g) || []).join(' '), lang).join('');
+        lines.push({ idx: lines.length, blockIdx: bd.bi, toks, s: toks.join(''), aside, wstart: unit, wlen: toks.length, t: null });
         unit += toks.length;
       }
       blocks.push({ idx: bd.bi, label: bd.label || ('Part ' + (bd.bi + 1)), start, end: unit, len: unit - start, l0, l1: lines.length });
@@ -212,7 +214,7 @@
     const texts = [];
     lines.forEach((ln) => {
       let t = byText.get(ln.s);
-      if (!t) { t = { tid: texts.length, s: ln.s, L: ln.s.length, toks: ln.toks, occ: [], gmap: null, cum: null, total: 0 }; byText.set(ln.s, t); texts.push(t); }
+      if (!t) { t = { tid: texts.length, s: ln.s, aside: ln.aside, L: ln.s.length, toks: ln.toks, occ: [], gmap: null, cum: null, total: 0 }; byText.set(ln.s, t); texts.push(t); }
       t.occ.push(ln.idx);
       ln.t = t;
     });
@@ -307,8 +309,7 @@
   // ── the follower ───────────────────────────────────────────────────────
   const DEFAULTS = {
     tailWords: 10,       // how many recent transcript words to score each ingest
-    minDwellMs: 2500,    // floor; the real dwell scales with block length (see _dwell)
-    dwellFrac: 0.35,     // ...to at least this fraction of the block's expected duration
+    minDwellMs: 2500,    // a section stays up at least this long
     anticipate: false,   // true flips as the last words of a block's final line land; false waits to hear the first words of the next block
     confAdvance: 0.42,   // min confidence for an anticipation advance
     confHold: 0.25,      // below this, freeze — do not advance at all
@@ -323,9 +324,27 @@
     recMass: 6,
     recLead: 0.15,       // ...with a clearer lead...
     recMargin: 0.12,     // ...and a lead over whatever the forward window found
-    recConfirm: 2,       // consecutive updates that must agree (one final segment is enough)
+    openConfirm: 2,      // consecutive updates that must agree on an opening (one final segment is enough)
+    openScore: 0.6,      // the opening line of a section, looked for once the last one is sung out or the place is lost:
+    openEd: 0.42,        // few lines to tell apart, so a misheard one is enough...
+    openMass: 3,
+    openLead: 0.1,       // ...if it is clearly that opening and no other
+    openMargin: 0.05,    // ...and fits better than going on from here
+    openSame: 0.25,      // openings this alike (a share of their letters differing) are the same opening
+    openLines: 1,        // lines a section may have left when it counts as sung out (the last one is often lost)
+    openConf: 0.35,      // below this the place counts as lost
+    backWords: 3,        // words in a row that take the song back to an earlier line, when only that line has them...
+    backShared: 4,       // ...and when others have them too
+    backLetters: 6,      // letters those words need between them
+    backSame: 0.15,      // lines this alike (a share of their letters differing) are the same line
+    pastLines: 2,        // the lines sung last...
+    pastMargin: 0.1,     // ...that fit the words as well as one ahead, to within this
+    skipWords: 4,        // words heard before a line of the section is passed over
+    joinMs: 8000,        // a piece this soon after the last one goes on from it
     globalMaxLines: 600, // bound on the global re-search
     minSpanLines: 6,     // forward window is at least this many lines
+    nearLines: 12,       // a line further ahead than this must be a lock...
+    farMargin: 0.2,      // ...and fit this much better than any nearer one: a song kept as one long part says the same things again
     emitThrottleMs: 200,
     // How many blocks ahead of the immediate next one a catch-up may skip
     // past in one jump. 1 is right for songs: a verse genuinely dropped live
@@ -355,8 +374,10 @@
     this.confidence = 0;     // 0..1, EMA of recent alignment quality
     this.rate = 2.3;         // tokens/sec, EMA
     this.armed = false;
-    this._pending = null;    // repeat/out-of-order jump awaiting confirmation
+    this._open = null;       // the opening of a section, awaiting confirmation
     this._heard = [];        // the heard tail at the previous ingest
+    this._ended = [];        // the last words of the finished pieces, until joinMs after the last of them
+    this._endedAt = null;
     this._clock = 0;         // tokens heard so far (counted by how far the tail slid)
     this._movedAt = -Infinity; // _clock when the cursor last moved
     this._flip = null;       // the last anticipated flip: { to, at }
@@ -372,23 +393,34 @@
     this._lastEmitAt = 0;
     this.onPosition = opts.onPosition || function () {};
     this.onAdvance = opts.onAdvance || function () {};
+    this.onBack = opts.onBack || function () {};
     this.enabled = true;
   }
 
   // Operator override — snap the cursor to a block (manual next/prev, or a
   // direct slide click). Auto-follow continues from there.
-  LyricsFollower.prototype.resync = function (blockIdx, now) {
+  LyricsFollower.prototype.resync = function (blockIdx, now, line) {
     const b = this.blocks[blockIdx];
     if (!b) return;
-    this.pos = b.start;
+    // `line` (its own form of the line): a later slide of the section was put up.
+    let at = b.l0;
+    if (line) for (let i = b.l0; i < b.l1; i++) if (this.lines[i].s === line) { at = i; break; }
+    this.pos = this.lines[at] ? this.lines[at].wstart : b.start;
     this.blockIdx = blockIdx;
-    this.nextLine = b.l0;
-    for (let i = 0; i < this.visited.length; i++) this.visited[i] = i < b.l0;
+    this.nextLine = at;
+    for (let i = 0; i < this.visited.length; i++) this.visited[i] = i < at;
     this.armed = false;
-    this._pending = null;
     this._movedAt = this._clock;
     this._lastAdvanceAt = now || Date.now();
     this.confidence = Math.max(this.confidence, 0.5); // trust the human
+  };
+
+  // A track app's cue put a section up, often a bar before it is sung: for `ms` the words still
+  // being sung don't take the song back to another section. It is the dwell floor, made longer; a
+  // resync (the operator's click) starts the usual floor again.
+  LyricsFollower.prototype.hold = function (ms, now) {
+    this._lastAdvanceAt = (now || Date.now()) + Math.max(0, ms - this.cfg.minDwellMs);
+    this._movedAt = this._clock;
   };
 
   LyricsFollower.prototype.snapshot = function () {
@@ -478,14 +510,8 @@
     this.pos = ln.wstart + Math.max(0, Math.min(1, frac)) * ln.wlen;
   };
 
-  LyricsFollower.prototype._dwell = function () {
-    const b = this.blocks[this.blockIdx];
-    const expMs = b ? (b.len / Math.max(0.6, this.rate)) * 1000 : 0;
-    return Math.max(this.cfg.minDwellMs, expMs * this.cfg.dwellFrac);
-  };
-
   LyricsFollower.prototype._dwellOk = function (now) {
-    return this._lastAdvanceAt === null || now - this._lastAdvanceAt >= this._dwell();
+    return this._lastAdvanceAt === null || now - this._lastAdvanceAt >= this.cfg.minDwellMs;
   };
 
   LyricsFollower.prototype._advanceTo = function (target, now, reason) {
@@ -496,10 +522,10 @@
     this._flip = reason === 'anticipate' ? { to: target, at: now } : null;
     this.blockIdx = target;
     this.armed = false;
-    this._pending = null;
     this._lastAdvanceAt = now;
     this.confidence = Math.max(this.confidence, 0.5); // trust it, like resync()
-    this.onAdvance({ toBlockIdx: target, label: this.blocks[target].label, confidence: this.confidence, reason });
+    const at = this.lines[this.nextLine - 1];
+    this.onAdvance({ toBlockIdx: target, label: this.blocks[target].label, line: at && at.blockIdx === target ? at.s : '', confidence: this.confidence, reason });
   };
 
   LyricsFollower.prototype._emit = function (now) {
@@ -514,19 +540,70 @@
   LyricsFollower.prototype._searchForward = function (wins) {
     const cfg = this.cfg, N = this.lines.length;
     const lo = Math.max(0, this.nextLine - 1);
+    const all = this._searchLines(wins, lo, N - 1);
+    if (!all || all.occ <= lo + cfg.nearLines) return all;
+    const near = this._searchLines(wins, lo, Math.min(N - 1, lo + cfg.nearLines));
+    return all.locked && tellsPlace(all.a.t) && !(near && near.a.score > all.a.score - cfg.farMargin) ? all : near;
+  };
+
+  // Words that say where in the song the singers are: not a cue in brackets ("One more time") nor a word over and over ("Hallelujah").
+  const tellsPlace = (t) => t.aside !== t.s && new Set(t.toks).size > 2;
+
+  LyricsFollower.prototype._searchLines = function (wins, lo, most) {
+    const cfg = this.cfg;
     const lastBlock = this.blocks[Math.min(this.blocks.length - 1, this.blockIdx + 1 + cfg.maxBlockSkip)];
-    const hi = Math.min(N - 1, Math.max(lastBlock.l1 - 1, lo + cfg.minSpanLines));
+    const hi = Math.min(most, Math.max(lastBlock.l1 - 1, lo + cfg.minSpanLines));
     if (lo > hi) return null;
     const ranked = this._rank(lo, hi, wins);
     const r = this._evaluate(ranked);
     if (!r) return null;
-    const occ = this._pickOcc(r.a.t, lo, hi);
+    let occ = this._pickOcc(r.a.t, lo, hi);
     if (occ < 0) return null;
+    // Lines that start alike ("What can wash", "What can make") tie on their first words: the one due first is meant.
+    if (r.lead < cfg.leadMin) {
+      for (const x of ranked) {
+        if (x.score < r.a.score - cfg.leadMin) break;
+        const o = this._pickOcc(x.t, lo, hi);
+        if (o < 0 || o >= occ) continue;
+        const al = align(x.win.str, x.t.s);
+        occ = o; r.a = x; r.ed = al.D / x.win.str.length; r.e = al.e;
+      }
+    }
+    // The end of a line sung a moment ago is no reason to pass over lines for one much like it ("to give You the glory").
+    if (occ > this.nextLine && lo > 0) {
+      const past = this._rank(Math.max(0, lo - cfg.pastLines), lo - 1, wins)[0];
+      if (past && past.t !== r.a.t && past.score >= r.a.score - cfg.pastMargin) return null;
+    }
+    // Two or three words are not enough to pass over a line of the section being sung ("who died" for "who conquered").
+    if (occ > this.nextLine && this.lines[occ].blockIdx === this.blockIdx && r.a.win.m < cfg.skipWords * (this.model.cjk ? 2 : 1)) return null;
     r.occ = occ;
     r.soft = r.a.score >= cfg.softScore && r.ed <= cfg.edSoft;
     r.locked = r.a.score >= cfg.lockScore && r.ed <= cfg.edLock && r.a.mass >= cfg.minMass && r.lead >= cfg.leadMin;
     return r;
   };
+
+  // Some other line of the song fits these words better than the one found ahead.
+  LyricsFollower.prototype._betterElsewhere = function (wins, fwd) {
+    const best = this._rank(0, this.lines.length - 1, wins)[0];
+    return !!best && best.t !== fwd.a.t && best.score > fwd.a.score;
+  };
+
+  // Where in the song these words are, wherever the cursor is: the block and line of a clear match (a LOCK), or null.
+  LyricsFollower.prototype.locate = function (text) {
+    const cfg = this.cfg;
+    const wins = this._windows(tokenizeKeys(text, this.lang).slice(-this.tailTokens));
+    if (!wins.length || !this.lines.length) return null;
+    const r = this._evaluate(this._rank(0, this.lines.length - 1, wins));
+    if (!r || r.a.score < cfg.lockScore || r.ed > cfg.edLock || r.a.mass < cfg.minMass || r.lead < cfg.leadMin) return null;
+    const line = this.lines[this._pickOcc(r.a.t, 0, this.lines.length - 1)];
+    return { blockIdx: line.blockIdx, line: line.s };
+  };
+
+  // Two lines of nearly the same letters.
+  function alike(a, b, share) {
+    const [short, long] = a.length < b.length ? [a, b] : [b, a];
+    return short === long || (long.length - short.length <= share * long.length && align(short, long).D <= share * short.length);
+  }
 
   // How many tokens the heard tail slid by since the previous ingest: the
   // smallest k for which the older part of the tail is the previous tail's end.
@@ -543,8 +620,9 @@
 
   // Bounded global re-search: the cursor is frozen or lost (a chorus sung
   // out of order, an earlier line repeated). Accepts a jump only on a clear
-  // lead, confirmed by two consecutive updates or one final segment.
-  LyricsFollower.prototype._recover = function (wins, fwd, isFinal, now) {
+  // lead, and then at once: waiting for a second look at it cost 4 to 6 of 105 sung lines and saved
+  // 4 false moves in 33 hours of sermon (22 Dec 2026).
+  LyricsFollower.prototype._recover = function (wins, fwd, now) {
     const cfg = this.cfg, N = this.lines.length;
     if (!N) return;
     let lo = 0, hi = N - 1;
@@ -555,23 +633,87 @@
     const r = this._evaluate(this._rank(lo, hi, wins));
     const fwdScore = fwd ? fwd.a.score : 0;
     if (!r || r.a.score < cfg.recScore || r.ed > cfg.recEd || r.a.mass < cfg.recMass
-      || r.lead < cfg.recLead || r.a.score < fwdScore + cfg.recMargin) { this._pending = null; return; }
+      || r.lead < cfg.recLead || r.a.score < fwdScore + cfg.recMargin) return;
     const occ = this._pickOcc(r.a.t, lo, hi);
-    if (occ < 0 || occ === this.nextLine - 1) { this._pending = null; return; }  // already there
+    if (occ < 0 || occ === this.nextLine - 1) return;  // already there
+    if (!tellsPlace(r.a.t) && Math.abs(occ - this.nextLine) > cfg.nearLines) return;
+    if (this.lines[occ].blockIdx !== this.blockIdx && !this._dwellOk(now)) return;
+    this._jumpTo(occ, r.e, now, 'repeat');
+  };
 
-    const p = this._pending;
-    // A second look only counts once at least two more words have arrived.
-    if (p && p.line === occ) { if (this._clock >= p.clock + 2) { p.n++; p.clock = this._clock; } }
-    else this._pending = { line: occ, n: 1, clock: this._clock };
-    if (this._pending.n < cfg.recConfirm && !isFinal) return;
-
-    const bi = this.lines[occ].blockIdx;
-    if (bi !== this.blockIdx && !this._dwellOk(now)) return;     // keep the pending jump, wait out the dwell
-    this._moveCursor(occ, Math.min(1, r.e / Math.max(1, this.lines[occ].s.length)));
-    this._pending = null;
+  // The singers are at line `occ`, out of turn: in another block, or further back in this one (onBack: a block can be several
+  // slides, and going back in it is no block change).
+  LyricsFollower.prototype._jumpTo = function (occ, e, now, reason) {
+    const line = this.lines[occ], back = line.blockIdx === this.blockIdx && occ < this.nextLine - 1;
+    this._moveCursor(occ, Math.min(1, e / Math.max(1, line.s.length)));
+    this._open = null;
     this.confidence = Math.max(this.confidence, 0.5);
     this._lastMatchAt = now;
-    if (bi !== this.blockIdx) this._advanceTo(bi, now, 'repeat');
+    if (line.blockIdx !== this.blockIdx) this._advanceTo(line.blockIdx, now, reason);
+    else if (back) {
+      for (let k = occ + 1; k < this.blocks[this.blockIdx].l1; k++) this.visited[k] = false;   // to be sung again
+      this._lastAdvanceAt = now;
+      this.onBack({ blockIdx: line.blockIdx, line: line.s, reason });
+    }
+  };
+
+  // A section sung out, or the place lost: what comes next is nearly always the opening of a section (the chorus again, the next
+  // verse), so those few lines are listened for with less asked of each than a jump to any line needs. True when it moved.
+  LyricsFollower.prototype._opening = function (wins, fwd, isFinal, now) {
+    const cfg = this.cfg, b = this.blocks[this.blockIdx];
+    if (!b || !(this.nextLine >= b.l1 - cfg.openLines || this.confidence < cfg.openConf)) { this._open = null; return false; }
+    const seen = new Set(), ranked = [];
+    for (const x of this.blocks) {
+      if (x.l1 <= x.l0) continue;
+      const one = this._rank(x.l0, x.l0, wins)[0];
+      if (one && !seen.has(one.t.tid)) { seen.add(one.t.tid); ranked.push(one); }
+    }
+    ranked.sort((x, y) => y.score - x.score);
+    // Openings with nearly the same words ("Is anyone worthy", "And is anyone worthy") are one opening: they don't compete, and
+    // the nearest of them is meant.
+    const best = ranked[0], same = ranked.filter((x) => alike(x.t.s, best.t.s, cfg.openSame));
+    const r = this._evaluate([best, ...ranked.filter((x) => !same.includes(x))].filter(Boolean));
+    const stay = fwd && !same.some((x) => x.t === fwd.a.t) ? fwd.a.score : 0;
+    // "One more time" is said over any song: a line's aside alone doesn't open its section.
+    if (r && r.a.t.aside && r.a.t.aside !== r.a.t.s && align(r.a.win.str, r.a.t.aside).D <= cfg.openEd * r.a.win.str.length) { this._open = null; return false; }
+    if (!r || r.a.score < cfg.openScore || r.ed > cfg.openEd || r.a.mass < cfg.openMass || r.lead < cfg.openLead || r.a.score < stay + cfg.openMargin) { this._open = null; return false; }
+    const cur = this.nextLine - 1, near = same.map((x) => this._pickOcc(x.t, 0, this.lines.length - 1)).filter((i) => i >= 0);
+    const occ = same.length > 1 ? near.reduce((a, i) => (Math.abs(i - cur) < Math.abs(a - cur) ? i : a), near[0]) : near[0];
+    if (occ == null || occ === cur) { this._open = null; return false; }
+    const p = this._open;
+    if (p && p.line === occ) { if (this._clock > p.clock) { p.n++; p.clock = this._clock; } }
+    else this._open = { line: occ, n: 1, clock: this._clock };
+    if (this._open.n < cfg.openConfirm && !isFinal) return false;
+    if (!this._dwellOk(now)) return false;
+    this._jumpTo(occ, r.e, now, 'opening');
+    return true;
+  };
+
+  // The words just heard, whole and in a row, are an earlier line's and not the current one's: the leader has gone back. Asks for
+  // less than _recover's letters do, so a short line counts. Only backwards: the same rule forwards ran ahead (24 Dec 2026).
+  LyricsFollower.prototype._goBack = function (heard, now) {
+    const cfg = this.cfg, at = this.nextLine - 1;
+    const run = (toks) => {
+      let words = 0, letters = 0;
+      for (let end = toks.length; end > words; end--) {
+        let k = 0, c = 0;
+        while (k < end && k < heard.length && keyMatch(heard[heard.length - 1 - k], toks[end - 1 - k])) { c += toks[end - 1 - k].length; k++; }
+        if (k > words) { words = k; letters = c; }
+      }
+      return { words, letters };
+    };
+    if (at < 0) return;
+    const runs = this.model.texts.map((t) => Object.assign(run(t.toks), { t }));
+    const best = runs.reduce((a, b) => (b.words > a.words || (b.words === a.words && b.letters > a.letters) ? b : a));
+    if (best.words < cfg.backWords || best.letters < cfg.backLetters || !tellsPlace(best.t)) return;
+    if (runs[this.lines[at].t.tid].words >= best.words) return;
+    const same = runs.filter((r) => r.words === best.words);
+    if (best.words < cfg.backShared && same.some((r) => !alike(r.t.s, best.t.s, cfg.backSame))) return;
+    // The nearest line with these words, and one ahead before one as far behind.
+    const far = (i) => (i >= at ? i - at : (at - i) * 1.5);
+    const occ = same.flatMap((r) => r.t.occ).reduce((a, i) => (far(i) < far(a) ? i : a));
+    if (occ >= at || (this.lines[occ].blockIdx !== this.blockIdx && !this._dwellOk(now))) return;
+    this._jumpTo(occ, this.lines[occ].s.length, now, 'words');
   };
 
   // text: the transcript segment (full text of the current window is fine —
@@ -590,7 +732,10 @@
       ? tokenizeKeysWithTimes(meta.words, this.lang) : null;
     const keys = timed ? timed.map(t => t.key) : tokenizeKeys(text, this.lang);
     if (!keys.length || !this.lines.length) { this._emit(now); return; }
-    const heard = keys.slice(-this.tailTokens);
+    // Singing reaches us in short pieces ("Is anyone", then "worthy? Is"): the end of the one just finished is still part of the line.
+    if (this._endedAt != null && now - this._endedAt > cfg.joinMs) this._ended = [];
+    const heard = this._ended.concat(keys).slice(-this.tailTokens);
+    if (meta && meta.isFinal) { this._ended = heard; this._endedAt = now; }
     this._clock += slideBy(this._heard, heard);
     this._heard = heard;
     const heardTimes = timed ? timed.slice(-this.tailTokens) : null;
@@ -632,14 +777,20 @@
     }
 
     const moved0 = this.nextLine, block0 = this.blockIdx;
+    // Another section is entered only on words that fit it better than any line of the song: the lines ahead are not the only ones
+    // that can be sung next ("Is anyone worthy", the chorus again, is no reason to go on to "Is He worthy").
+    if (fwd && fwd.locked && this.lines[fwd.occ].blockIdx !== this.blockIdx && this._betterElsewhere(wins, fwd)) fwd.locked = false;
     this._maybeAdvance(now, fwd);
-    if (!(fwd && fwd.locked)) {
+    // A line further on than a catch-up may go is no reason not to look for the same words nearer.
+    if (!(fwd && fwd.locked && this.lines[fwd.occ].blockIdx <= this.blockIdx + 1 + cfg.maxBlockSkip)) {
       // A jump needs words heard SINCE the cursor last moved: the tail still
       // holds the line just sung, which must not pull the cursor back to it.
       const fresh = Math.min(heard.length, this._clock - this._movedAt);
       const recWins = fresh >= 3 ? this._windows(heard.slice(-fresh)) : [];
-      if (recWins.length) this._recover(recWins, fwd, isFinal, now);
+      if (recWins.length && !this._opening(recWins, fwd, isFinal, now)) this._recover(recWins, fwd, now);
     }
+    const fresh = Math.min(heard.length, this._clock - this._movedAt);
+    if (fresh > 0 && this.nextLine === moved0 && this.blockIdx === block0) this._goBack(heard.slice(-fresh), now);
     if (this.nextLine !== moved0 || this.blockIdx !== block0 || (fwd && this.pos !== prevPos)) this._movedAt = this._clock;
     this._emit(now);
   };
@@ -680,7 +831,7 @@
     this._advanceTo(this.blockIdx + 1, now, 'anticipate');
   };
 
-  const API = { LyricsFollower, flattenSong, key, keyMatch, tokenizeKeys, tokenizeKeysWithTimes, DEFAULTS };
+  const API = { LyricsFollower, flattenSong, detectLang, key, keyMatch, tokenizeKeys, tokenizeKeysWithTimes, DEFAULTS };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoLyricsFollow = API;

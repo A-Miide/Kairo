@@ -98,6 +98,12 @@ function writeItemSlideStyleFromSynthetic() {
     const block = item.blocks[slideIndex];
     const next = deepClone(activeLook.layers || []);
     if (activeLook.canvasSize) block.canvasSize = { ...activeLook.canvasSize };
+    // Shown in a theme: what is edited is the slide in that theme, as the playlist and the screens show it.
+    if (window.KairoService?.isThemedScene?.(item, block)) {
+      window.KairoService.saveThemedScene(item, block, next);
+      window.KairoService.saveService?.();
+      return;
+    }
     // A sermon slide changed by hand keeps its own styling when its deck's look changes; a change
     // to a part every slide shares (footer, label, number, rule, background) offers to go on all.
     if (block.gen && JSON.stringify(next) !== JSON.stringify(block.layers)) {
@@ -112,6 +118,10 @@ function writeItemSlideStyleFromSynthetic() {
     window.KairoService?.saveService?.();
     return;
   }
+  writeSlideStyle(item, slideIndex, baseLook, activeLook);
+}
+// What `look` changes of its base theme, kept on this one slide.
+function writeSlideStyle(item, slideIndex, baseLook, look) {
   const overrides = {};
   // Media Bin background (bgMedia) — buildSyntheticLook prepends a synthetic
   // '__bg-media' layer for it via applyBgMediaOverride, purely for this
@@ -124,11 +134,11 @@ function writeItemSlideStyleFromSynthetic() {
   // (nothing in baseLook.layers shares its id) — the operator's own "remove
   // it" affordance is deleting it from the Layers panel, so its absence
   // from activeLook.layers here is read as exactly that, not preserved.
-  const stillPresent = (activeLook.layers || []).some(l => l.id === '__bg-media');
+  const stillPresent = (look.layers || []).some(l => l.id === '__bg-media');
   const existingBgMedia = item.slideStyles?.[slideIndex]?.bgMedia;
   if (existingBgMedia && stillPresent) overrides.bgMedia = existingBgMedia;
   const customLayers = [];
-  (activeLook.layers || []).forEach(layer => {
+  (look.layers || []).forEach(layer => {
     if (layer.id === '__bg-media') return;
     const baseLayer = (baseLook.layers || []).find(l => l.id === layer.id);
     if (!baseLayer) { customLayers.push(deepClone(layer)); return; }
@@ -147,14 +157,14 @@ function writeItemSlideStyleFromSynthetic() {
   });
   if (customLayers.length) overrides.__customLayers = customLayers;
   // The canvas's own size, when this slide has one other than its base theme's.
-  if (activeLook.canvasSize && (activeLook.canvasSize.w !== themeCanvasSize(baseLook).w || activeLook.canvasSize.h !== themeCanvasSize(baseLook).h)) overrides.__canvasSize = { ...activeLook.canvasSize };
+  if (look.canvasSize && (look.canvasSize.w !== themeCanvasSize(baseLook).w || look.canvasSize.h !== themeCanvasSize(baseLook).h)) overrides.__canvasSize = { ...look.canvasSize };
   // Layer order (z-order — see reorderLayer) is per-slide too. Sparse like
   // everything else here: only stored when it actually differs from the
   // natural order (base theme layers in their original order, then custom
   // layers in the order they were added), so a slide nobody reordered
   // carries no override at all.
   const naturalOrder = [...(baseLook.layers || []).map(l => l.id), ...customLayers.map(l => l.id)];
-  const currentOrder = (activeLook.layers || []).filter(l => l.id !== '__bg-media').map(l => l.id);
+  const currentOrder = (look.layers || []).filter(l => l.id !== '__bg-media').map(l => l.id);
   if (currentOrder.join('|') !== naturalOrder.join('|')) overrides.__layerOrder = currentOrder;
   if (Object.keys(overrides).length) {
     item.slideStyles = item.slideStyles || {};
@@ -169,13 +179,14 @@ const itemHistory = createHistory({
   capture: () => {
     if (!tsItemCtx) return null;
     const { item, slideIndex } = tsItemCtx;
-    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null }) };
+    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null }) };
   },
   // The edits live on the canvas look until written into item.slideStyles.
   flush: () => { if (tsItemCtx) writeItemSlideStyleFromSynthetic(); },
   restore: (snap) => {
     const { item } = tsItemCtx;
-    const { slideStyles, blocks, scenes, text } = deepClone(snap.data);
+    const { slideStyles, blocks, scenes, text, linesPerSlide } = deepClone(snap.data);
+    if (linesPerSlide == null) delete item.linesPerSlide; else item.linesPerSlide = linesPerSlide;
     Object.assign(item, { slideStyles }, blocks && { blocks }, scenes && { scenes }, text !== null && { text });
     if (item.type === 'timer' && item.scenes) window.KairoService?.saveTimerScenes?.(item, { resend: false });
     else window.KairoService?.saveService?.();
@@ -184,6 +195,7 @@ const itemHistory = createHistory({
     activeLook = buildSyntheticLook(item, tsItemCtx.slideIndex);
     activeLayer = null; multiSelectedLayerIds.clear();
     renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();
+    if (item.type === 'timer') renderItemTimerControls();   // its slides' colours
     window.KairoService?.holdLiveSlideEdit?.(item.id, tsItemCtx.slideIndex);
     window.KairoService?.refreshThumbnails?.();
   },

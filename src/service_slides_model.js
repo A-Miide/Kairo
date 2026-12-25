@@ -7,7 +7,23 @@
 //   n → n lines per slide, stanzas never bleeding into each other
 // `breaks` holds line indices the operator forced onto a new slide; those win
 // over the delimiter, and the delimiter then chunks each resulting segment.
-function chunkStanza(lines, n, breaks) {
+// A line too long for one row takes a slide to itself, set on two rows (`longAlone`, on songs added since 22 Dec 2026: it moves the
+// slides after it, so a song already set up stays as it is). Two such lines on a two-line slide showed as four.
+const LONG_LINE = 44;   // letters: above this a line on one row is too small to read at the back
+const isLongLine = (line) => String(line).trim().length > LONG_LINE;
+// The line on two rows, broken near its middle, at its own punctuation when that is close enough.
+function onTwoRows(line) {
+  const words = String(line).trim().split(/\s+/), total = words.join(' ').length;
+  let best = null, at = 0;
+  for (let i = 1; i < words.length; i++) {
+    at += words[i - 1].length + (i > 1 ? 1 : 0);
+    const off = Math.abs(at - total / 2) / total - (/[.,;:!?)]$/.test(words[i - 1]) ? 0.15 : 0);
+    if (!best || off < best.off) best = { off, i };
+  }
+  return best ? `${words.slice(0, best.i).join(' ')}\n${words.slice(best.i).join(' ')}` : String(line);
+}
+
+function chunkStanza(lines, n, breaks, longAlone) {
   const clean = lines.filter(l => l !== undefined && l !== null);
   const brk = new Set(breaks || []);
 
@@ -22,9 +38,29 @@ function chunkStanza(lines, n, breaks) {
   if (!n || n < 1) return segments;
   const out = [];
   segments.forEach(seg => {
-    for (let i = 0; i < seg.length; i += n) out.push(seg.slice(i, i + n));
+    let part = [], rows = 0;
+    for (const line of seg) {
+      const need = longAlone && n > 1 && isLongLine(line) ? 2 : 1;
+      if (part.length && rows + need > n) { out.push(part); part = []; rows = 0; }
+      part.push(line);
+      rows += need;
+    }
+    if (part.length) out.push(part);
   });
   return out;
+}
+
+// Editing a song's slides by hand makes them its slides, as a deck's are: where each starts is written down, and Lines per slide
+// no longer cuts the words again (owner, 23 Dec 2026: "songs should be edited as slides, no difference"). Each part keeps its
+// name. A number typed in Lines per slide cuts the song afresh.
+function keepSongSlides(item) {
+  if (item.type !== 'song' || item.linesPerSlide === 0) return;
+  const n = linesPerSlideValue(item);
+  (item.blocks || []).forEach((b) => {
+    let at = 0;
+    b.breaks = chunkStanza(b.lines || [], n, b.breaks, item.longAlone).map(part => (at += part.length)).slice(0, -1);
+  });
+  item.linesPerSlide = 0;
 }
 
 // A deck's full-edit changes live on each slide (block.style), not in a list by position: item.slideStyles[i] read
@@ -76,7 +112,7 @@ function songEnglish(item) {
 const englishCache = new WeakMap();
 // What a slide shows on screen: for a song with English, each line followed by its English (marked, so a look can set it smaller).
 function shownText(slide) {
-  return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && slide.text) || '';
+  return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && (slide.rows || slide.text)) || '';
 }
 
 function slidesFor(item) {
@@ -87,12 +123,12 @@ function slidesFor(item) {
       const n = item.linesPerSlide == null ? DEFAULT_LINES_PER_SLIDE : item.linesPerSlide;
       const out = [];
       (item.blocks || []).forEach((b, bi) => {
-        const parts = chunkStanza(b.lines || [], n, b.breaks);
+        const parts = chunkStanza(b.lines || [], n, b.breaks, item.longAlone);
         let cursor = 0;
         parts.forEach((lines, i) => {
           const start = cursor;
           cursor += lines.length;
-          if (!lines.length || lines.every(l => !String(l).trim())) return;
+          if (!lines.length || (!b.open && lines.every(l => !String(l).trim()))) return;
           // b.label is empty for a Custom-lines import's single flattened
           // block (see confirmAddConfirm) — that block never had a real
           // section name, just the deck's own title, which repeated on
@@ -113,6 +149,7 @@ function slidesFor(item) {
             label: parts.length > 1 ? (hasRealLabel ? `${b.label} · ${i + 1}` : `${i + 1}`) : (hasRealLabel ? b.label : ''),
             // No title under the words: the church knows which song it is singing.
             lines, text: lines.join('\n'), reference: '',
+            ...(item.longAlone && (n > 1 || (n === 0 && lines.length === 1)) && lines.some(isLongLine) ? { rows: lines.map((l) => (isLongLine(l) ? onTwoRows(l) : l)).join('\n') } : {}),
             // English under each line, for a song of the translations file (docs/SONG_TRANSLATIONS.md); '' where a line has none.
             ...(english ? { sub: english.blocks[bi] ? lines.map((_, k) => english.blocks[bi][start + k] || '') : null } : {}),
             blockIndex: bi, lineStart: start, lineEnd: start + lines.length,
@@ -149,8 +186,8 @@ function slidesFor(item) {
       // "PRAYER 4", the prayer and "Ezk. 37:12" into one centred box).
       return (item.blocks || []).map((b, i) => b.layers && b.pictureLayers
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: '', reference: '' }
-        : b.layers && (b.themeId || item.themeId) && (window.KairoPPBoxes?.mainBox(b.layers) || b.layers.some(l => l.type === 'image'))
-        ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: themedSceneLayers(b, themeLookFor(item, b.themeId || item.themeId)), canvasSize: b.canvasSize, text: b.text || '', reference: '', themeId: b.themeId || null }
+        : isThemedScene(item, b)
+        ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: themedSceneOf(item, b), canvasSize: b.canvasSize, text: b.text || '', reference: '', themeId: b.themeId || null }
         : b.layers && !(b.themeId || item.themeId)
         ? { label: b.label || `Slide ${i + 1}`, isScene: true, blockIndex: i, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '', reference: '' }
         : b.image
@@ -190,46 +227,113 @@ function slidesFor(item) {
   }
 }
 
-// Whether a 'slides' item can become a chunked 'song' — image blocks
-// (ProPresenter picture slides, see the 'slides' case above) have no
-// .lines to chunk, so re-flowing one into a song would silently drop it.
-const hasAddedPicture = (style) => (style?.__customLayers || []).some(l => l.type === 'image');
-function slidesHasImages(item) {
-  return (item.blocks || []).some(b => b.image || (b.layers && b.imageFileName) || hasAddedPicture(b.style));
+// The live slide, and a song's per-slide themes and designs, are kept by the slide's place in the list, so a change that adds,
+// takes out, cuts or moves slides goes through here: they move along with their slides. A slide cut in two leaves its look on both
+// halves, and stays live as the first. The live slide taken out leaves the mark at its place, on the one that follows it.
+let movingDesigns = false;
+const sameSlide = (a, b) => a.text === b.text && a.image === b.image && a.label === b.label && a.layers?.length === b.layers?.length;
+function keepingSlideDesigns(item, change) {
+  const kept = ['slideThemes', 'slideStyles'].filter(k => item.type === 'song' && Object.keys(item[k] || {}).length);
+  const live = liveSlideOf(item);
+  if (movingDesigns || (!kept.length && live < 0)) return change();
+  // A deck's slides are its blocks, as they were before the change; a song's are cut from them afresh each time.
+  const slides = () => (item.type === 'slides' ? item.blocks.map(b => ({ ...b })) : slidesFor(item).map(s => ({ text: s.text })));
+  const was = slides(), block = item.type === 'slides' ? item.blocks[live] : null;
+  let answer;
+  movingDesigns = true;
+  try { answer = change(); } finally { movingDesigns = false; }
+  const now = slides(), least = Math.min(was.length, now.length);
+  let top = 0, end = 0;
+  while (top < least && sameSlide(was[top], now[top])) top++;
+  while (end < least - top && sameSlide(was[was.length - 1 - end], now[now.length - 1 - end])) end++;
+  const from = (i) => {
+    if (i < top) return i;
+    if (i >= now.length - end) return i - now.length + was.length;
+    return was.length - end - top === 1 ? top : (i < was.length - end ? i : -1);
+  };
+  for (const k of kept) {
+    const old = item[k];
+    item[k] = {};
+    now.forEach((_, i) => { const d = old[from(i)]; if (d) item[k][i] = typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : d; });
+  }
+  if (live >= 0 && was[live]) {
+    const same = block ? item.blocks.indexOf(block) : -1, changed = now.length - end - top;
+    // Joined to the slide before, its words are on that one.
+    const joined = live >= top && live < was.length - end && changed > 0 ? top + Math.min(live - top, changed - 1) : -1;
+    const at = same >= 0 ? same : now.findIndex((_, i) => from(i) === live);
+    moveLiveTo(item, at >= 0 ? at : joined);
+  }
+  return answer;
 }
 
-// The delimiter's display value for whichever type the item currently is —
-// 'slides' items have no linesPerSlide field at all (they're implicitly
-// "0", one block per slide), so the raw field can't just be read directly.
+const hasAddedPicture = (style) => (style?.__customLayers || []).some(l => l.type === 'image');
+// A deck whose slides carry a design, theme or picture of their own: cut into shorter slides it stays a deck, each piece
+// looking as its slide did. As a song it kept the words alone, and the deck changed its look (church PC, 20 Dec 2026).
+function hasDesignedSlides(item) {
+  return (item.blocks || []).some(b => b.layers || b.image || b.themeId || b.style);
+}
+
+// The delimiter's display value for whichever type the item currently is ('slides': 0, one block per slide, unless its
+// designed slides were cut).
 function linesPerSlideValue(item) {
-  if (item.type === 'slides') return 0;
+  if (item.type === 'slides') return item.linesPerSlide || 0;
   return item.linesPerSlide == null ? DEFAULT_LINES_PER_SLIDE : item.linesPerSlide;
 }
 
-// Re-chunks (n > 0) or un-chunks (n === 0) an item's slides, converting
-// between 'song' and 'slides' the same way confirmAddConfirm does at
-// import time (src/service.js's add-confirm modal) — exposed here so the
-// "lines per slide" choice stays editable after import too, not just at
-// the moment of import. Returns false (no-op, item untouched) if n > 0 is
-// asked of a 'slides' item holding image blocks, since a song stanza has
-// no way to represent those.
+// Cuts each designed slide into slides of at most n lines (0: each whole again). The pieces of one slide share a `cut` id,
+// which puts them back together, with any words edited since.
+function cutDesignedSlides(blocks, n) {
+  const whole = [];
+  for (const b of blocks) {
+    const last = whole[whole.length - 1];
+    if (b.cut && last && last.cut === b.cut) last.lines.push(...String(b.text || '').split('\n'));
+    else whole.push({ b, cut: b.cut, lines: String(b.text || '').split('\n') });
+  }
+  const worded = (b, lines) => {
+    const { cut: _cut, ...rest } = b, text = lines.join('\n');
+    if (text === String(b.text || '')) return rest;
+    if (b.gen && window.KairoSermonSlides) return window.KairoSermonSlides.withText(rest, text);
+    return sceneBlockWithText({ ...rest, text });
+  };
+  return whole.flatMap(({ b, lines }) => {
+    const full = lines.filter(l => l.trim());
+    if (!n || full.length <= n) return [worded(b, lines)];
+    const cut = uid('cut'), out = [];
+    for (let i = 0; i < full.length; i += n) {
+      const piece = JSON.parse(JSON.stringify(worded(b, full.slice(i, i + n))));
+      if (i && /^slide\s+\d+$/i.test(piece.label || '')) piece.label = '';
+      out.push({ ...piece, cut });
+    }
+    return out;
+  });
+}
+
+// Re-chunks (n > 0) or un-chunks (n === 0) an item's slides. A deck of plain words becomes a song and back, the same way
+// confirmAddConfirm does at import time; a deck of designed slides stays one (cutDesignedSlides).
 function setLinesPerSlide(item, n) {
   n = Math.max(0, Math.floor(Number(n)) || 0);
+  if (item.type === 'slides' && (item.linesPerSlide || hasDesignedSlides(item))) {
+    item.blocks = cutDesignedSlides(item.blocks || [], n);
+    if (n) item.linesPerSlide = n; else delete item.linesPerSlide;
+    return;
+  }
+  if (item.type === 'song' && item.linesPerSlide === 0) {
+    if (!n) return;   // its slides are as they were made by hand
+    item.blocks.forEach(b => { delete b.breaks; });
+  }
   if (n === 0) {
     if (item.type === 'song') {
       item.blocks = (item.blocks || []).map(b => ({ label: b.label, text: (b.lines || []).join('\n') }));
       item.type = 'slides';
     }
     delete item.linesPerSlide;
-    return true;
+    return;
   }
   if (item.type === 'slides') {
-    if (slidesHasImages(item)) return false;
     item.blocks = (item.blocks || []).map(b => ({ label: b.label, lines: (b.text || '').split('\n') }));
     item.type = 'song';
   }
   item.linesPerSlide = n;
-  return true;
 }
 
 // Theme this section renders with, if the operator overrode the output default.
@@ -333,6 +437,31 @@ function themedSceneLayers(b, look) {
     shadow: style.shadow, outline: style.outline,
   });
   return [...theme.filter(l => l.type !== 'text' && l.type !== 'pp'), ...b.layers.filter(l => !isSlideBackdrop(l, b)).map(restyle)];
+}
+
+// A slide that carries its own boxes and shows them in a theme chosen for it or its deck.
+function isThemedScene(item, b) {
+  return !!(item && item.type === 'slides' && b && b.layers && !b.pictureLayers && (b.themeId || item.themeId)
+    && (window.KairoPPBoxes?.mainBox(b.layers) || b.layers.some(l => l.type === 'image')));
+}
+// What a designed slide shows: its own boxes, the slide in its theme, or what it was made into in the full editor while in that theme (`themed`).
+function themedSceneOf(item, b) {
+  if (!isThemedScene(item, b)) return b.layers;
+  const id = b.themeId || item.themeId;
+  return b.themed && b.themed.id === id ? b.themed.layers : themedSceneLayers(b, themeLookFor(item, id));
+}
+// Saved from the full editor. What was made of it is kept for that theme; the slide's own boxes take their new words and
+// places (and boxes added or deleted), so another theme, or the imported design again, has them too.
+function saveThemedScene(item, b, next) {
+  if (JSON.stringify(next) === JSON.stringify(themedSceneOf(item, b))) return;
+  const own = new Map(b.layers.filter(l => !isSlideBackdrop(l, b)).map(l => [l.id, l]));
+  const ofTheme = new Set(themedSceneLayers(b, themeLookFor(item, b.themeId || item.themeId)).map(l => l.id).filter(id => !own.has(id)));
+  const boxes = next.filter(l => !ofTheme.has(l.id)).map(l => {
+    const was = own.get(l.id);
+    return was ? { ...was, pos: l.pos, visible: l.visible, ...(l.type === 'text' ? { customText: l.customText } : {}) } : l;
+  });
+  b.themed = { id: b.themeId || item.themeId, layers: next };
+  window.KairoPPBoxes.applyEditedLayers(b, JSON.parse(JSON.stringify([...b.layers.filter(l => isSlideBackdrop(l, b)), ...boxes])));
 }
 
 function themeLookFor(item, id) {

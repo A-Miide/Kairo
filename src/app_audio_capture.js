@@ -10,14 +10,10 @@ listenBtn?.addEventListener('click', async () => {
   }
 });
 
-// Both engines use the same client-side audio capture: PCM16 over the
-// existing WebSocket. Only the body of /api/start-listening differs —
-// the server uses `engine` to choose between Deepgram (cloud) and the
-// offline (sherpa-onnx, on-device) engine.
 // ── Audio capture ──────────────────────────────────────────────────────────
 // Frames go to the local server over the app socket. While that socket is
 // reconnecting they are held (~20s) and sent the moment it reopens — the
-// server keeps the Deepgram session up the whole time, so a socket hiccup no
+// server keeps listening the whole time, so a socket hiccup no
 // longer drops what was said.
 const PENDING_AUDIO_MAX_FRAMES = 16 * 20;   // 1024-sample frames at 16 kHz
 let pendingAudioFrames = [];
@@ -472,11 +468,6 @@ async function startListeningInner() {
   capturingFallbackDevice = false;
   confidenceSum   = 0;
   confidenceCount = 0;
-  const engine = (settings.speechEngine || 'deepgram').toLowerCase();
-  // Both the current 'offline' value and the legacy 'browser' value (the
-  // Settings toggle's data-engine, kept as an alias for anyone with an old
-  // saved setting) route to the server's sherpa-onnx offline engine.
-  const serverEngine = (engine === 'offline' || engine === 'browser') ? 'offline' : 'deepgram';
   stopInputPreview();   // the Settings meter's own capture of the same input
   try {
     // The inputs as they are now: one that dropped may be back under another name and id.
@@ -503,14 +494,15 @@ async function startListeningInner() {
       if (micDisplay) micDisplay.textContent = mediaStream.getAudioTracks()[0]?.label || 'Microphone';
     }
 
-    // Start the server-side engine (Deepgram or the offline sherpa-onnx engine)
+    // Start the speech engine
     window.KairoInterpreter?.reset();
     window.KairoService?.syncSongsToEngine?.(true);
+    window.KairoService?.syncPlannedSongs?.(true);
     window.KairoService?.syncSlidesToEngine?.(true);   // the engine finds songs from what it holds: send the church's songs as listening starts
     const r = await fetch(`${SERVER}/api/start-listening`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ engine: serverEngine, ...(wantNative !== null ? { nativeInput: wantNative } : {}) }),
+      body: JSON.stringify(wantNative !== null ? { nativeInput: wantNative } : {}),
     });
     const d = await r.json();
     if (d.cancelled || _startCancelled) {
@@ -519,20 +511,12 @@ async function startListeningInner() {
     }
     if (d.error) {
       stopAudioCapture();
-      // Without a jump to Settings, a missing key or offline model just reverts the button.
-      // Both are missing setup with one fix, unlike a runtime error (a rejected key, a
-      // network failure) that Settings wouldn't solve, so only these two error strings from
-      // kairo-server take the operator there.
-      const missingKey   = serverEngine === 'deepgram' && /no deepgram api key/i.test(d.error);
-      const missingModel = serverEngine === 'offline'  && /model missing/i.test(d.error);
-      if (missingKey || missingModel) {
-        // Both offline models are offered in Settings → Audio, under Offline; before, the
-        // other-languages error didn't match /model missing/ and Listen failed silently.
+      // A missing model is missing setup with one fix, unlike a runtime error that Settings wouldn't solve: it takes the
+      // operator to where it is downloaded.
+      if (/model missing/i.test(d.error)) {
         showSettingsPane('audio');
-        if (missingModel) window.renderLangCapability?.();
-        const field = document.getElementById(missingKey ? 'deepgram-key' : 'offline-models');
-        field?.scrollIntoView({ block: 'center' });
-        field?.focus?.();
+        window.renderLangCapability?.();
+        document.getElementById('offline-models')?.scrollIntoView({ block: 'center' });
       } else {
         kairoLog('start-listening-refused', { why: String(d.error).slice(0, 200) });
       }
@@ -801,7 +785,7 @@ function checkAudioSilence() {
   // real microphone stuck at exact zeros for 45s (a real mic always has a
   // noise floor). Quiet audio — a pause, prayer, BlackHole with nothing
   // playing — is never a reason: silence used to trigger a rebuild, which the
-  // operator saw as the mic "reconnecting". The Deepgram connection is never
+  // operator saw as the mic "reconnecting". The speech engine is never
   // touched here either way.
   // A virtual input (BlackHole…) that carried sound and then gives exact
   // zeros for 20 s: reopen it ONCE for that silent spell, seamlessly, and

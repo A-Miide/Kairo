@@ -45,6 +45,13 @@ test('a common phrase that is nearly a whole line brings its song up a long list
   assert.equal(new Set(t).size, t.length);
 });
 
+test('part of a title, from any place in it, brings its songs up before the ones that only sing the words', () => {
+  const t = titles('the lord'), inTitle = t.filter((x) => /the lord/i.test(x));
+  assert.ok(inTitle.length >= 3 && t.length > inTitle.length);
+  assert.deepEqual(t.slice(0, inTitle.length), inTitle);
+  assert.equal(titles('the cross of jesus')[0], 'Beneath The Cross Of Jesus');
+});
+
 test('words remembered from different lines find the song that holds them all', () => {
   const song = { id: 'test-kadosh', title: 'Kadosh', author: 'Test', blocks: [{ label: 'Verse', lines: ['You reign, you ancient Zion\'s King', 'Holy, holy'] }, { label: 'Chorus', lines: ['Kadosh, kadosh'] }] };
   H.setLibrarySongs([...bank.map((x) => ({ ...x, blocks: x.blocks.map((b) => ({ ...b, lines: (b.lines || []).map((l) => String(l).replace(/\*\s*/g, '')) })) })), song]);

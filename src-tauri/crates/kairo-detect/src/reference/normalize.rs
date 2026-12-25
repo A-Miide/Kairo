@@ -373,6 +373,9 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
         re(&format!(r"(?-u:\b)(?:the )?({o}) chapter,?(?: and)?(?: the)? ({o}) verse(?-u:\b)", o = *ORD_ALT))
     });
     static ORD_PSALM: LazyLock<regex::Regex> = LazyLock::new(|| re(&format!(r"(?-u:\b)(?:the )?({}) psalm(?-u:\b)", *ORD_ALT)));
+    // "the one hundred and nineteenth psalm", "the hundredth psalm"
+    static HUNDRED_PSALM: LazyLock<regex::Regex> =
+        LazyLock::new(|| re(&format!(r"(?-u:\b)(?:the )?(?:(?:one |a )?hundred(?: and)? ({})|(?:one )?hundredth) psalm(?-u:\b)", *ORD_ALT)));
     static NUM_PSALM: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?-u:\b)(?:the )?([0-9]{1,3})(?:st|nd|rd|th) psalm(?-u:\b)"));
     static BOOK_PHRASE_TEST: LazyLock<regex::Regex> = LazyLock::new(|| re(r" (?:book|epistle|letter) (?:of|to) "));
     static BOOK_PHRASE: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -425,6 +428,12 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
             .replace_all(&t, |c: &regex::Captures| format!("chapter {} verse {}", ORDINALS[&c[1]], ORDINALS[&c[2]]))
             .into_owned();
     }
+    // Before "the eleventh verse of the … psalm", which looks for the psalm's number.
+    if t.contains("psalm") {
+        t = HUNDRED_PSALM.replace_all(&t, |c: &regex::Captures| format!("psalm {}", 100 + c.get(1).map_or(0, |o| ORDINALS[o.as_str()]))).into_owned();
+        t = ORD_PSALM.replace_all(&t, |c: &regex::Captures| format!("psalm {}", ORDINALS[&c[1]])).into_owned();
+        t = NUM_PSALM.replace_all(&t, "psalm $1").into_owned();
+    }
     if t.contains("chapter of ") || t.contains("verse of ") {
         let src = t.clone();
         t = UNIT_OF
@@ -446,10 +455,6 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
                 format!("{} {} of", &c[3], n)
             })
             .into_owned();
-    }
-    if t.contains("psalm") {
-        t = ORD_PSALM.replace_all(&t, |c: &regex::Captures| format!("psalm {}", ORDINALS[&c[1]])).into_owned();
-        t = NUM_PSALM.replace_all(&t, "psalm $1").into_owned();
     }
     if BOOK_PHRASE_TEST.is_match(&t) {
         t = BOOK_PHRASE

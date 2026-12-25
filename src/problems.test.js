@@ -19,7 +19,7 @@ function el() {
   };
 }
 function page(nodes = {}) {
-  const logged = [];
+  const logged = [], waits = [];
   const document = {
     head: el(), body: el(), createElement: el, querySelector: (s) => nodes[s] || null,
     addEventListener() {},
@@ -28,12 +28,14 @@ function page(nodes = {}) {
   window.parent = window;
   const ctx = {
     window, document, location: new URL('http://127.0.0.1:7777/index.html'), URL, Headers, Request, Response,
-    setTimeout: (fn) => { fn(); return 0; }, console, innerWidth: 1280,
+    // Short waits are over at once; a long one (a load's time limit) is kept for the test to end.
+    setTimeout: (fn, ms) => { if (ms >= 10000) waits.push(fn); else fn(); return waits.length; }, clearTimeout: () => waits.pop(),
+    AbortController, DOMException, console, innerWidth: 1280,
   };
   vm.runInNewContext(common, ctx);
   window.kairoLog = (event, data) => logged.push({ event, data });
   vm.runInNewContext(problems, ctx);
-  return { window, logged };
+  return { window, logged, waits };
 }
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const problemsLogged = (logged) => logged.filter((l) => l.event === 'problem').map((l) => l.data.text);
@@ -42,7 +44,7 @@ test('the words for a refusal: the message, a sentence left in error, never a ba
   const { window } = page();
   const say = window.kairoErrorText;
   assert.equal(say({ error: 'write_failed', message: 'The file couldn’t be written.' }), 'The file couldn’t be written.');
-  assert.equal(say({ ok: false, error: 'No Deepgram API key' }), 'No Deepgram API key');
+  assert.equal(say({ ok: false, error: 'Offline model missing' }), 'Offline model missing');
   assert.equal(say({ error: 'write_failed' }), '');
   assert.equal(say({ error: 'write_failed' }, 'Could not start'), 'Could not start');
   assert.equal(say(null, 'fallback'), 'fallback');
@@ -104,6 +106,17 @@ test('a load that fails is tried again quietly, then reported once until it work
   await f('/api/songs');
   assert.equal(window.kairoProblemList().length, 0);
   assert.ok(logged.some((l) => l.event === 'load-recovered'));
+});
+
+test('a load the server never answers is given up on and reported, not waited for', async () => {
+  const { window, logged, waits } = page();
+  const f = window.kairoWatchFetch((url, init) => new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason))));
+  const load = f('/api/songs');
+  assert.equal(waits.length, 1);
+  waits[0]();
+  await assert.rejects(load, { name: 'TimeoutError' });
+  assert.deepEqual(problemsLogged(logged), ['The song library couldn\'t be read: Kairo\'s server didn\'t answer.']);
+  assert.equal(waits.length, 0, 'the limit is cleared');
 });
 
 test('a load the server answers 5xx is retried; one that then works says nothing', async () => {

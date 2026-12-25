@@ -84,14 +84,14 @@ fn main() {
     }
     let interp_on = std::env::var("KAIRO_INTERPRETER").map_or(true, |v| v != "off");
     let marks: RefCell<Vec<Value>> = RefCell::new(Vec::new());
-    let mut record = |h: Heard, t: u64, cues: &mut Vec<Value>, inputs: &mut Vec<Value>| {
+    let mut record = |(h, doubts): (Heard, Value), t: u64, cues: &mut Vec<Value>, inputs: &mut Vec<Value>| {
         let (text, fin, speech_final, continues) = match h {
             Heard::Interim(s) => (s, false, false, false),
             Heard::Locked(s) => (s, true, false, true),
             Heard::Final(s) => (s, true, true, false),
         };
         // What the interpreter held back as possibly the preacher's goes through first when the turn ends on his sentence.
-        let mut batch: Vec<(String, bool, bool, bool)> = Vec::new();
+        let mut batch: Vec<(String, bool, bool, bool, Value)> = Vec::new();
         if interp_on && !text.trim().is_empty() {
             let (verdict, change, released) = {
                 let mut i = interp.borrow_mut();
@@ -108,13 +108,13 @@ fn main() {
                 }
                 return;
             }
-            batch.extend(released.into_iter().map(|(x, f)| (x, f, false, false)));
+            batch.extend(released.into_iter().map(|(x, f)| (x, f, false, false, Value::Null)));
         }
-        batch.push((text, fin, speech_final, continues));
-        for (text, fin, speech_final, continues) in batch {
+        batch.push((text, fin, speech_final, continues, doubts));
+        for (text, fin, speech_final, continues, doubts) in batch {
         let cue = cues.len();
         let start = *cue_start.get_or_insert(t);
-        inputs.push(json!({ "t": t, "audioMs": t, "cue": cue, "text": text, "isFinal": fin, "speechFinal": speech_final, "continues": continues }));
+        inputs.push(json!({ "t": t, "audioMs": t, "cue": cue, "text": text, "isFinal": fin, "speechFinal": speech_final, "continues": continues, "doubts": doubts }));
         if fin {
             cues.push(json!({ "text": text, "audioMs": start }));
             cue_start = None;
@@ -222,22 +222,23 @@ impl Engine {
             Engine::CoreMl(c) => c.send(samples),
         }
     }
-    fn pump(&mut self) -> Vec<Heard> {
+    /// What was heard, with what the engine doubted in it (the Core ML engine alone says).
+    fn pump(&mut self) -> Vec<(Heard, Value)> {
         match self {
-            Engine::Onnx(t) => t.pump(),
+            Engine::Onnx(t) => t.pump().into_iter().map(|h| (h, Value::Null)).collect(),
             Engine::CoreMl(c) => c.until_ack(),
         }
     }
-    fn cut(&mut self) -> Option<Heard> {
+    fn cut(&mut self) -> Option<(Heard, Value)> {
         match self {
-            Engine::Onnx(t) => t.cut(),
+            Engine::Onnx(t) => t.cut().map(|h| (h, Value::Null)),
             // Fed as fast as it decodes, it never falls behind.
             Engine::CoreMl(_) => None,
         }
     }
-    fn finish(&mut self) -> Option<Heard> {
+    fn finish(&mut self) -> Option<(Heard, Value)> {
         match self {
-            Engine::Onnx(t) => t.finish(),
+            Engine::Onnx(t) => t.finish().map(|h| (h, Value::Null)),
             Engine::CoreMl(c) => c.finish().into_iter().last(),
         }
     }
@@ -278,7 +279,7 @@ impl CoreMl {
     }
 
     /// What it heard, up to its answer for the frame just sent (or to the end).
-    fn until_ack(&mut self) -> Vec<Heard> {
+    fn until_ack(&mut self) -> Vec<(Heard, Value)> {
         let mut out = Vec::new();
         for l in self.lines.by_ref() {
             let Some(body) = l.expect("engine output").strip_prefix("K1 ").map(str::to_string) else { continue };
@@ -286,16 +287,16 @@ impl CoreMl {
             let t = v["t"].as_str().unwrap_or("").to_string();
             match v["k"].as_str() {
                 Some("a") => break,
-                Some("i") => out.push(Heard::Interim(t)),
-                Some("l") => out.push(Heard::Locked(t)),
-                Some("f") => out.push(Heard::Final(t)),
+                Some("i") => out.push((Heard::Interim(t), v["d"].clone())),
+                Some("l") => out.push((Heard::Locked(t), v["d"].clone())),
+                Some("f") => out.push((Heard::Final(t), v["d"].clone())),
                 _ => {}
             }
         }
         out
     }
 
-    fn finish(&mut self) -> Vec<Heard> {
+    fn finish(&mut self) -> Vec<(Heard, Value)> {
         use std::io::Write;
         let _ = self.child.stdin.as_mut().unwrap().write_all(&0u32.to_le_bytes());
         drop(self.child.stdin.take());

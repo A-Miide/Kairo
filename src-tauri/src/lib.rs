@@ -17,6 +17,8 @@ mod syphon;
 #[cfg(target_os = "windows")]
 mod spout;
 mod fonts;
+#[cfg(any(windows, test))]
+mod windows_pin;
 
 use std::process::Child;
 use std::sync::{Arc, Mutex};
@@ -278,6 +280,26 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .build()
 }
 
+/// The updater. On Windows it always takes the setup `.exe`, however Kairo was first installed: that one needs no permission, so it can
+/// close Kairo, replace it and open it again by itself. The `.msi` asks each time. What Kairo has running is stopped first,
+/// or its files couldn't be replaced: the updater ends the app without the usual goodbye.
+fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
+    #[cfg(windows)]
+    {
+        let ending = app.clone();
+        app.updater_builder()
+            .target(format!("windows-{}-nsis", std::env::consts::ARCH))
+            .on_before_exit(move || {
+                kairo_server::shutdown();
+                ending.state::<stream::Engines>().kill_now();
+                ending.cleanup_before_exit();
+            })
+            .build()
+    }
+    #[cfg(not(windows))]
+    app.updater()
+}
+
 // Shared by both the startup background check and the on-demand "Check for
 // Updates…" menu item. `announce_up_to_date` distinguishes them: the silent
 // startup check should stay silent unless there's actually something to
@@ -285,8 +307,13 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
 // either way (a "Check for Updates" button that says nothing when there's
 // nothing new reads as broken, not reassuring).
 fn check_for_updates(app: AppHandle, announce_up_to_date: bool) {
+    // At the start, which may be the first one after an update.
+    #[cfg(windows)]
+    if !announce_up_to_date {
+        windows_pin::check(&app.package_info().name);
+    }
     tauri::async_runtime::spawn(async move {
-        match app.updater() {
+        match updater(&app) {
             Ok(updater) => match updater.check().await {
                 Ok(Some(update)) => {
                     println!("[KAIRO] Update available: {}", update.version);
@@ -612,45 +639,93 @@ fn signal_main_ready(app: AppHandle) {
     }
 }
 
+/// Held while a projector window is open.
+#[derive(Default)]
+struct ScreensAwake(Mutex<Option<kairo_server::awake::KeepAwake>>);
+
+/// A window on a screen (`kairo-<output>`), not one that is only captured from.
+fn is_screen_window(label: &str) -> bool {
+    label.starts_with("kairo-") && !label.starts_with("kairo-cap-")
+}
+
+/// `closed` was the last projector window: the screens may sleep again.
+fn let_screens_sleep(closed: &tauri::Window) {
+    let app = closed.app_handle();
+    if is_screen_window(closed.label()) && !app.webview_windows().keys().any(|l| l != closed.label() && is_screen_window(l)) {
+        if let Ok(mut awake) = app.state::<ScreensAwake>().0.lock() { awake.take(); }
+    }
+}
+
+/// Whether the operator's window has the keyboard. Asked of Windows itself there: the focus is in the page's own
+/// window inside it, so the window doesn't count as focused.
+fn has_keyboard(win: &tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes nothing, and the handle it returns is only compared.
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        win.hwnd().is_ok_and(|h| h == front)
+    }
+    #[cfg(not(windows))]
+    win.is_focused().unwrap_or(false)
+}
+
+/// Shows an output window, filling its screen when asked. Showing a window and making it fullscreen each take the
+/// keyboard, on every system, whatever the window was created with: the operator would go on typing into a window with
+/// nothing to type in. So it goes straight back to the operator's window if it was there. Not when the output covers
+/// that window (`covers_operator`): its Esc must work.
+#[tauri::command]
+fn show_output_window(app: AppHandle, label: String, fullscreen: bool, covers_operator: bool) -> Result<(), String> {
+    if !label.starts_with("kairo-") {
+        return Err(format!("{label} is not an output window"));
+    }
+    let win = app.get_webview_window(&label).ok_or_else(|| format!("no window named {label}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app_for_thread = app.clone();
+    app.run_on_main_thread(move || {
+        let app = app_for_thread;
+        let operator = app.get_webview_window("main").filter(|w| !covers_operator && has_keyboard(w));
+        let shown = win.show().and_then(|()| if fullscreen && !pin_output_window(&win) { win.set_fullscreen(true) } else { Ok(()) });
+        if let Some(w) = operator {
+            let _ = w.set_focus();
+        }
+        if is_screen_window(&label) {
+            if let Ok(mut awake) = app.state::<ScreensAwake>().0.lock() {
+                awake.get_or_insert_with(kairo_server::awake::KeepAwake::hold);
+            }
+        }
+        let _ = tx.send(shown.map_err(|e| e.to_string()));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
 /// macOS: an output window is kept out of Mission Control, Exposé and Space switching. It goes on every
 /// Space, stays put when Mission Control opens ("stationary"), is left out of ⌘-Tab, and sits above the
 /// menu bar and Dock at the screen-saver level, filling its screen without native fullscreen (which gives
-/// a window a Space of its own, the one Mission Control rearranges). Returns whether it was applied: the
-/// page falls back to native fullscreen when not (any other system).
-#[tauri::command]
-fn pin_output_window(app: AppHandle, label: String) -> Result<bool, String> {
+/// a window a Space of its own, the one Mission Control rearranges). Returns whether it was applied: native
+/// fullscreen is used when not (any other system). On the main thread, which AppKit requires.
+fn pin_output_window(win: &tauri::WebviewWindow) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let win = app.get_webview_window(&label).ok_or_else(|| format!("no window named {label}"))?;
-        // Only the output windows: never the operator's own.
-        if !label.starts_with("kairo-") {
-            return Ok(false);
+        use objc2::runtime::AnyObject;
+        use objc2::msg_send;
+        // NSWindowCollectionBehavior: canJoinAllSpaces 1<<0, stationary 1<<4, ignoresCycle 1<<6, fullScreenAuxiliary 1<<8.
+        const BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+        // CGShieldingWindowLevel-like: above the menu bar, the Dock and Mission Control's own chrome.
+        const LEVEL: isize = 1000;
+        let Ok(ptr) = win.ns_window() else { return false };
+        // SAFETY: `ptr` is this window's NSWindow, used on the main thread.
+        unsafe {
+            let w = &*(ptr as *mut AnyObject);
+            let _: () = msg_send![w, setCollectionBehavior: BEHAVIOR];
+            let _: () = msg_send![w, setLevel: LEVEL];
         }
-        let ptr = win.ns_window().map_err(|e| e.to_string())? as usize;
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            use objc2::runtime::AnyObject;
-            use objc2::msg_send;
-            // NSWindowCollectionBehavior: canJoinAllSpaces 1<<0, stationary 1<<4, ignoresCycle 1<<6, fullScreenAuxiliary 1<<8.
-            const BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
-            // CGShieldingWindowLevel-like: above the menu bar, the Dock and Mission Control's own chrome.
-            const LEVEL: isize = 1000;
-            // SAFETY: `ptr` is this window's NSWindow, used on the main thread, which AppKit requires.
-            unsafe {
-                let w = &*(ptr as *mut AnyObject);
-                let _: () = msg_send![w, setCollectionBehavior: BEHAVIOR];
-                let _: () = msg_send![w, setLevel: LEVEL];
-            }
-            let _ = tx.send(());
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())?;
-        Ok(true)
+        true
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, label);
-        Ok(false)
+        let _ = win;
+        false
     }
 }
 
@@ -684,8 +759,7 @@ fn check_updates(app: AppHandle) {
 /// Re-fetches the update (already confirmed available) and installs it.
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
-    let update = app
-        .updater()
+    let update = updater(&app)
         .map_err(|e| e.to_string())?
         .check()
         .await
@@ -936,6 +1010,19 @@ fn video_request_is_newest(key: &str, n: u64) -> bool {
     VIDEO_REQUESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key) == Some(&n)
 }
 
+/// Asks Kairo's own server (a POST when there is a body). It is on this computer: no answer in 10 s means something is
+/// wrong, and the operator is told rather than left waiting.
+async fn ask_server(app: &AppHandle, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let client = reqwest::Client::new();
+    let req = match body {
+        Some(b) => client.post(url).json(&b),
+        None => client.get(url),
+    };
+    req.bearer_auth(&token).timeout(std::time::Duration::from_secs(10)).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
+}
+
 // A live camera under an NDI / Syphon / DeckLink output (camera.rs, video_bg.rs): the capture
 // window hands it over instead of drawing it, so it moves at the output's rate rather than only
 // when a snapshot is taken. GPU compositor only: an error keeps it in the page, as before. Kept
@@ -955,12 +1042,7 @@ async fn output_camera(app: AppHandle, id: String, label: Option<String>, fit: O
     if app.state::<VideoBgState>().0.lock().map_err(|e| e.to_string())?.get(&key).is_some_and(|v| v.file == same && v.play.fit == fit && v.camera_alive()) {
         return Ok(());
     }
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let found: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/api/stream/ffmpeg"))
-        .bearer_auth(&token)
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let found = ask_server(&app, "/api/stream/ffmpeg", None).await?;
     let ffmpeg = found["path"].as_str().ok_or("no ffmpeg to open the camera")?.to_string();
     let hub = app.state::<Arc<camera::Hub>>().inner().clone();
     let (app2, id2) = (app.clone(), id.clone());
@@ -990,13 +1072,7 @@ async fn output_video(app: AppHandle, id: String, url: Option<String>, play: Opt
     };
     let play = play.unwrap_or_default();
     // The file behind the address, and the bundled ffmpeg, from the server.
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let resolved: serde_json::Value = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/api/media/resolve"))
-        .bearer_auth(&token)
-        .json(&serde_json::json!({ "url": url }))
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let resolved = ask_server(&app, "/api/media/resolve", Some(serde_json::json!({ "url": url }))).await?;
     let (Some(file), Some(ffmpeg)) = (resolved["path"].as_str(), resolved["ffmpeg"].as_str()) else {
         return Err(resolved["error"].as_str().unwrap_or("video not found").to_string());
     };
@@ -1052,12 +1128,7 @@ async fn launch(app: &AppHandle, kind: stream::Kind, pipelines: Vec<stream::Pipe
 
 /// The FFmpeg that streams and records: Kairo's own when it can, else one on this computer.
 async fn stream_ffmpeg(app: &AppHandle, pipelines: &[stream::PipelineConfig]) -> Result<std::path::PathBuf, String> {
-    let (port, token) = { let c = app.state::<ServerConfig>(); (c.port, c.token.clone()) };
-    let found: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/api/stream/ffmpeg"))
-        .bearer_auth(&token)
-        .send().await.map_err(|e| e.to_string())?
-        .json().await.map_err(|e| e.to_string())?;
+    let found = ask_server(app, "/api/stream/ffmpeg", None).await?;
     let own = found["path"].as_str().map(std::path::PathBuf::from);
     let need_tls = pipelines.iter().flat_map(|p| &p.destinations).any(|d| d.url.trim().to_lowercase().starts_with("rtmps://"));
     tauri::async_runtime::spawn_blocking(move || stream::streaming_ffmpeg(own, need_tls)).await.map_err(|e| e.to_string())?
@@ -1143,18 +1214,7 @@ fn record_status(app: AppHandle) -> Vec<stream::PipelineStatus> {
 fn record_reveal(path: String) -> Result<(), String> {
     let p = std::path::PathBuf::from(&path);
     if !matches!(p.extension().and_then(|e| e.to_str()), Some("mp4" | "mov" | "mkv")) || !p.is_file() { return Err("That recording isn't there any more.".into()); }
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg("-R").arg(&p).spawn();
-    #[cfg(target_os = "windows")]
-    let r = {
-        // Recording names have spaces: explorer only reads `/select,"<path>"` as written, not
-        // the whole argument quoted the way .arg() would.
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn()
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(&p)).spawn();
-    r.map(|_| ()).map_err(|e| e.to_string())
+    kairo_server::util::start_and_forget(&mut kairo_server::util::reveal_command(&p)).map_err(|e| e.to_string())
 }
 
 // ── DeckLink (decklink.rs) ────────────────────────────────────────────────
@@ -1431,6 +1491,7 @@ pub fn run() {
         .manage(NdiState::default())
         .manage(CaptureState::default())
         .manage(stream::Engines::default())
+        .manage(ScreensAwake::default())
         .manage(VideoBgState::default())
         .manage(Arc::new(camera::Hub::default()))
         .on_page_load(|webview, _| {
@@ -1459,13 +1520,12 @@ pub fn run() {
             // The main window gone: every output window goes with it. Their × and Esc work through the main
             // window, so left behind they would be stuck on a screen with no way to close them.
             if let tauri::WindowEvent::Destroyed = event {
+                let_screens_sleep(window);
                 if window.label() == "main" {
                     for (label, w) in window.app_handle().webview_windows() {
                         if label != "main" { let _ = w.destroy(); }
                     }
                 }
-            }
-            if let tauri::WindowEvent::Destroyed = event {
                 if let Some(id) = window.label().strip_prefix("kairo-cap-") {
                     let app = window.app_handle();
                     // A video or camera still starting for it is dropped when it arrives.
@@ -1497,7 +1557,7 @@ pub fn run() {
             get_server_config,
             list_monitors,
             signal_main_ready,
-            pin_output_window,
+            show_output_window,
             fonts::list_system_fonts,
             install_update,
             check_updates,
@@ -1592,8 +1652,8 @@ pub fn run() {
                 let _ = &handle; // keep handle alive for use below
             }
 
-            // Poll /health until the server responds, then show the main
-            // window. Max wait: 20 seconds (40 × 500ms).
+            // Poll /health until the server responds, then load the main
+            // window. Max wait: 20 seconds.
             let handle2 = handle.clone();
             let health_url = {
                 let cfg = handle.state::<ServerConfig>();
@@ -1609,25 +1669,24 @@ pub fn run() {
                 // rebuilds it after any code change (about 90 s) — far past 20 s, and
                 // giving up then left a white window that never recovered. Dev waits
                 // up to 5 minutes; an installed app's server starts in seconds.
-                let max_attempts = if cfg!(debug_assertions) { 600 } else { 40 };
+                let max_attempts = if cfg!(debug_assertions) { 3000 } else { 200 };
                 let mut server_ready = false;
                 for attempt in 0..max_attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    // `/health` answers as soon as Express binds (~500ms), but the
-                    // detection worker (map load, anchor trie, fingerprints) needs a
-                    // couple more seconds. Wait for `workerBasicReady` to flip true
-                    // so the user never lands on a half-initialised app.
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    // The Bible takes a few seconds more to load. The page opens
+                    // meanwhile, under its loading screen: the server holds what it
+                    // asks for until then (kairo-server `once_loaded`).
                     if let Ok(resp) = client.get(&health_url).send() {
                         let body = resp.text().unwrap_or_default();
-                        if body.contains("\"workerBasicReady\":true") {
-                            println!("[KAIRO] Server ready after ~{}ms", attempt * 500);
+                        if body.contains("\"ok\":true") {
+                            println!("[KAIRO] Server ready after ~{}ms", attempt * 100);
                             server_ready = true;
                             break;
                         }
                     }
                 }
                 if !server_ready {
-                    eprintln!("[KAIRO] Server/worker not ready within {}s — showing main window anyway.", max_attempts / 2);
+                    eprintln!("[KAIRO] Server not ready within {}s — showing main window anyway.", max_attempts / 10);
                 }
 
                 // Navigate to the real server URL, but do NOT show the window

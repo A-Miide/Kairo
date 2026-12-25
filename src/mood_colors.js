@@ -52,8 +52,8 @@
   const TEAL = ['#00625e', '#16b8a6', '#d8fff4'], ROSE = ['#8a0f4e', '#e8488e', '#ffe0ec'], RED = ['#8f0500', '#e0220c', '#ff9a6a'];
   const WEARS = { Pillars: WARM, Lines: RED, Horizon: WARM, Blades: TEAL, Arches: BLUE, Drift: VIOLET, Grain: BLUE,
     Halo: WARM, Curtain: ROSE, Rays: BLUE, Silk: TEAL, Molten: WARM, Fold: BLUE, Hall: VIOLET,
-    Fan: WARM, Lanes: RED, Wall: WARM, Swell: WARM, Sweep: WARM, Rings: WARM,
-    Zoom: WARM, Glass: VIOLET, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM };
+    Fan: WARM, Lanes: RED, Wall: WARM, Swell: WARM,
+    Zoom: WARM, Glass: WARM, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM };
   function ownColors(src) {
     if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
     const file = decodeURIComponent(src.slice(BUILT_IN.length));
@@ -305,8 +305,8 @@
       const next = () => (byFrame ? el.requestVideoFrameCallback(tick) : requestAnimationFrame(tick));
       const tick = () => {
         if (stopped || mine !== waiting) return;
+        next();   // first, so one frame that fails to draw does not end the rest
         if (byFrame || el.currentTime !== at) { at = el.currentTime; draw(true); }
-        next();
       };
       el.addEventListener('loadeddata', () => { if (mine === waiting) draw(true); }, { once: true });
       next();
@@ -317,6 +317,8 @@
       else if (el.complete && el.naturalWidth) requestAnimationFrame(() => draw(true));
       else el.addEventListener('load', () => { if (it === el) draw(true); }, { once: true });
     }
+    // The graphics card was reset (a screen unplugged and back): a still picture has no next frame to draw itself with.
+    canvas.addEventListener('contextrestored', () => draw(true));
     start();
     return {
       canvas,

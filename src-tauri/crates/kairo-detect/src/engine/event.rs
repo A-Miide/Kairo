@@ -2,6 +2,7 @@
 
 use kairo_bible::VerseId;
 
+use super::second_reading::Doubt;
 use super::types::{Method, Target};
 
 /// One recognised stretch of speech.
@@ -19,6 +20,8 @@ pub struct Segment {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
+    /// Words of the next stretch of speech the recogniser wasn't sure of (second_reading.rs), sent just before it.
+    Doubted(Vec<Doubt>),
     /// Speech from the primary recogniser.
     Speech(Segment),
     /// A final from an extra, time-offset recogniser stream (citation voting).
@@ -28,6 +31,8 @@ pub enum Event {
     /// The operator typed a citation (search): its verses go up as a spoken
     /// one's would, several as a range.
     OperatorCited(Vec<VerseId>),
+    /// The operator's Next or Back, to this verse.
+    OperatorStep(VerseId),
     /// The operator stepped the screen back: what's up again, and what came down.
     Restored { up: Option<VerseId>, taken_down: Option<VerseId> },
     /// Singing heard in the room (a sound classifier), or no longer.
@@ -55,6 +60,8 @@ pub enum Event {
     /// The church's songs, for finding which one is being sung (songs.rs). The page sends them when listening starts and
     /// whenever its songs change; they replace the last set.
     SongsSet(Vec<crate::songs::SongEntry>),
+    /// The songs planned for the service: the open playlist's, replacing the last plan (planned.rs).
+    SongsPlanned(Vec<crate::songs::SongEntry>),
     /// The slides and decks to find from speech (slides.rs), and the deck that is live (its own slides are followed, not found).
     /// The page sends them when listening starts and whenever its playlists or the live deck change; they replace the last set.
     SlidesSet { slides: Vec<crate::slides::SlideEntry>, decks: Vec<crate::slides::DeckEntry>, exclude: Vec<String> },
@@ -110,6 +117,8 @@ pub enum Effect {
     SlideHeard(crate::slides::SlideHeard),
     /// What a final said about songs (songs.rs): a song matched, and the songs newly worth offering.
     SongHeard(crate::songs::SongHeard),
+    /// The planned songs that what is being sung could be, best first; none when it is none of them.
+    PlannedHeard(Vec<crate::songs::SongOffer>),
     /// The opening of a long stretch still being said, settled for detection (core.rs on_speech):
     /// the transcript shows it locked too, not waiting for the speech engine's pause.
     Settled { text: String },
@@ -125,6 +134,8 @@ pub enum Request {
     Scoped { id: u32, text: String, verses: Vec<VerseId>, limit: usize },
     /// Meaning and cross-encoder scores of a few verses against speech.
     Compare { id: u32, texts: Vec<String>, verses: Vec<VerseId> },
+    /// How near in meaning what was just said is to each line of the live deck.
+    Slides { id: u32, said: String, lines: Vec<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -132,6 +143,8 @@ pub enum Answer {
     Paraphrase { id: u32, candidates: Vec<MeaningHit> },
     Scoped { id: u32, hits: Vec<(VerseId, f32)> },
     Compare { id: u32, scores: Vec<(Option<f32>, Option<f32>)> },
+    /// None for a line not worked out yet: a deck's lines are read a few at a time.
+    Slides { id: u32, near: Vec<Option<f32>> },
 }
 
 /// A verse found by meaning, with the evidence the paraphrase decision weighs.
@@ -154,4 +167,6 @@ pub struct Output {
     pub requests: Vec<Request>,
     /// Why each decision went where it did (when `Config::explain` is on).
     pub notes: Vec<String>,
+    /// The evidence behind each verse found in the words (when `Config::judge` isn't the rules).
+    pub judged: Vec<super::judge::Judged>,
 }

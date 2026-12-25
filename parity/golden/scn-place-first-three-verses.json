@@ -1,0 +1,26 @@
+{
+ "source": "scn-place-first-three-verses",
+ "kind": "scenario",
+ "lang": "en",
+ "cues": [
+  {
+   "text": "the first three verses of Genesis chapter one",
+   "audioMs": 0
+  }
+ ],
+ "inputs": [
+  {
+   "cue": 0,
+   "text": "the first three verses",
+   "isFinal": false
+  },
+  {
+   "cue": 0,
+   "text": "the first three verses of Genesis chapter one",
+   "isFinal": true
+  }
+ ],
+ "stable": [],
+ "unstable": [],
+ "runs": []
+}

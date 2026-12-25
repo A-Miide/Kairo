@@ -10,7 +10,8 @@
 //          u32::MAX + one byte: singing heard (1) or not (0).
 //          u32::MAX - 1 + one byte: music heard (1) or not (0): after a while of it the engine decodes for a song.
 //   stdout: "K1 ready", then "K1 " + JSON per line: {"k":"i"|"l"|"f","t":…} what was heard
-//          (interim, locked, final; this engine sends no locked words), {"k":"s","ms":…,"sung":…}
+//          (interim, locked, final; this engine sends no locked words), with "d":[{"w":word number,"t":the word,"p":how sure,
+//          "o":[[other word,how likely],…]},…] for the words it doubted, {"k":"s","ms":…,"sung":…}
 //          audio dropped to stay live.
 // KAIRO_SPEECH_ACK=1 (offline-transcribe only): {"k":"a"} after each frame, so a recording is
 // transcribed on its own clock.
@@ -124,12 +125,65 @@ func say(_ obj: [String: Any]) {
 }
 
 enum Heard {
-    case interim(String), final(String)
+    case interim(String, [Doubt] = []), final(String, [Doubt] = [])
     func emit() {
-        switch self {
-        case .interim(let t): say(["k": "i", "t": t])
-        case .final(let t): say(["k": "f", "t": t])
+        let (kind, text, doubts) = switch self {
+        case .interim(let t, let d): ("i", t, d)
+        case .final(let t, let d): ("f", t, d)
         }
+        var line: [String: Any] = ["k": kind, "t": text]
+        if !doubts.isEmpty { line["d"] = doubts.map(\.asJson) }
+        say(line)
+    }
+}
+
+/// A word the recogniser wasn't sure of: which of the text's words it is, how sure it was (0 to 1), and what else it
+/// might have been, likeliest first.
+struct Doubt {
+    var word: Int
+    var written: String
+    var sure: Float
+    var others: [(String, Float)]
+    var asJson: [String: Any] {
+        func short(_ p: Float) -> Double { (Double(p) * 1000).rounded() / 1000 }
+        return ["w": word, "t": written, "p": short(sure), "o": others.map { [$0.0, short($0.1)] as [Any] }]
+    }
+}
+
+/// Below this, a word is reported as doubted.
+let doubtBelow: Float = 0.9
+
+/// The doubted words among those the pieces spell. A word is as sure as its least sure piece. Another piece in one
+/// place gives another word: "six" + "ty" for "six" + "teen", and "sixty" for "six" where the next word began.
+func doubts(_ pieces: [TokenTiming]) -> [Doubt] {
+    func plain(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" }) }
+    func starts(_ s: String) -> Bool { s.hasPrefix("▁") || s.hasPrefix(" ") }
+    var words: [(text: String, sure: Float, others: [String: Float])] = []
+    for piece in pieces {
+        if starts(piece.token) || words.isEmpty { words.append(("", 1, [:])) }
+        let at = words.count - 1
+        let before = words[at].text
+        let now = before + plain(piece.token)
+        var sure = piece.confidence
+        for other in piece.alternatives {
+            let continues = !starts(other.token)
+            if before.isEmpty, continues, at > 0 {
+                // The word before might have gone on.
+                let longer = words[at - 1].text + plain(other.token)
+                if longer != words[at - 1].text { words[at - 1].others[longer, default: 0] += other.probability }
+                sure += other.probability
+                continue
+            }
+            let word = continues || before.isEmpty ? before + plain(other.token) : before
+            if word == now { sure += other.probability } else if !word.isEmpty { words[at].others[word, default: 0] += other.probability }
+        }
+        words[at].text = now
+        words[at].sure = min(words[at].sure, sure)
+    }
+    return words.enumerated().compactMap { i, w in
+        let sure = min(w.sure, 1 - (w.others.values.max() ?? 0))
+        guard sure < doubtBelow, !w.text.isEmpty else { return nil }
+        return Doubt(word: i, written: w.text, sure: sure, others: w.others.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) })
     }
 }
 
@@ -335,6 +389,13 @@ final class Transcriber {
         return text
     }
 
+    /// The doubted words from the `from`th to before the `to`th, numbered from the first of them. None when the pieces
+    /// don't spell as many words as the text has.
+    func doubted(_ timings: [TokenTiming], words: Int, from: Int, to: Int) -> [Doubt] {
+        guard timings.filter({ $0.token.hasPrefix("▁") || $0.token.hasPrefix(" ") }).count == words else { return [] }
+        return doubts(timings).filter { from <= $0.word && $0.word < to }.map { Doubt(word: $0.word - from, written: $0.written, sure: $0.sure, others: $0.others) }
+    }
+
     func words() async -> [String] {
         await engine.partial().split(whereSeparator: \.isWhitespace).map(String.init)
     }
@@ -381,7 +442,7 @@ final class Transcriber {
         if timings.count > tokensAtEnd, let last = timings.last, decoded - last.endTime >= utteranceEndSecs {
             var heard: [Heard] = []
             let rest = words[locked...].joined(separator: " ")
-            if !rest.isEmpty { heard.append(.final(rest)) }
+            if !rest.isEmpty { heard.append(.final(rest, doubted(timings, words: words.count, from: locked, to: words.count))) }
             lastPartial = ""
             locked = words.count
             tokensAtEnd = timings.count
@@ -403,7 +464,7 @@ final class Transcriber {
                 if found.split(whereSeparator: \.isWhitespace).count >= 2 {
                     // In order: the words before the stall end their sentence, then the words found in it.
                     if gapWords > locked, gapWords <= words.count {
-                        recovered.append(.final(words[locked..<gapWords].joined(separator: " ")))
+                        recovered.append(.final(words[locked..<gapWords].joined(separator: " "), doubted(timings, words: words.count, from: locked, to: gapWords)))
                         locked = gapWords
                         lastPartial = ""
                     }
@@ -415,7 +476,7 @@ final class Transcriber {
         let live = (words[locked...] + (sideText.isEmpty ? [] : [sideText])).joined(separator: " ")
         guard !live.isEmpty && live != lastPartial else { return recovered }
         lastPartial = live
-        return recovered + [.interim(live)]
+        return recovered + [.interim(live, doubted(timings, words: words.count, from: locked, to: words.count))]
     }
 
     /// Recognition fell behind and the waiting audio was dropped: what was heard so far ends as a
@@ -465,6 +526,42 @@ final class Inbox: @unchecked Sendable {
         cond.lock(); defer { cond.unlock() }
         while items.isEmpty { cond.wait() }
         return items.removeFirst()
+    }
+    /// Everything waiting, once there is something.
+    func takeAll() -> [(Date, [Float])?] {
+        cond.lock(); defer { cond.unlock() }
+        while items.isEmpty { cond.wait() }
+        let all = items
+        items.removeAll()
+        return all
+    }
+    /// Reads standard input on a thread of its own into this inbox: sound, the singing and music flags, the end.
+    func startReading() {
+        let reader = Thread { [self] in
+            while true {
+                guard let len = readExactly(4) else { gone = true; put(nil); return }
+                let n = len.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
+                if n == singingFrame {
+                    guard let on = readExactly(1) else { gone = true; put(nil); return }
+                    singing = on[0] == 1
+                    continue
+                }
+                if n == musicFrame {
+                    guard let on = readExactly(1) else { gone = true; put(nil); return }
+                    music = on[0] == 1
+                    continue
+                }
+                // A zero length is the server's "finish": the last words still matter.
+                if n == 0 { put(nil); return }
+                guard let pcm = readExactly(Int(n)) else { gone = true; put(nil); return }
+                let samples = pcm.withUnsafeBytes { raw in
+                    raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768.0 }
+                }
+                put((Date(), samples))
+            }
+        }
+        reader.qualityOfService = .userInitiated
+        reader.start()
     }
     /// Everything still waiting (audio samples dropped, and whether the end was among them).
     func drain() -> (Int, Bool) {
@@ -646,6 +743,9 @@ func run() async -> Int32 {
         return compareEncoders(args[2], args[3], units: units)
     }
     let dir = URL(fileURLWithPath: args[1])
+    if isUltraFolder(dir) {
+        return await runUltra(dir: dir, inbox: Inbox(), ack: ProcessInfo.processInfo.environment["KAIRO_SPEECH_ACK"] == "1")
+    }
     let engine: Engine
     do {
         if Engine.isMultilingual(dir) {
@@ -674,31 +774,7 @@ func run() async -> Int32 {
     say("ready")
 
     let inbox = Inbox()
-    let reader = Thread {
-        while true {
-            guard let len = readExactly(4) else { inbox.gone = true; inbox.put(nil); return }
-            let n = len.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
-            if n == singingFrame {
-                guard let on = readExactly(1) else { inbox.gone = true; inbox.put(nil); return }
-                inbox.singing = on[0] == 1
-                continue
-            }
-            if n == musicFrame {
-                guard let on = readExactly(1) else { inbox.gone = true; inbox.put(nil); return }
-                inbox.music = on[0] == 1
-                continue
-            }
-            // A zero length is the server's "finish": the last words still matter.
-            if n == 0 { inbox.put(nil); return }
-            guard let pcm = readExactly(Int(n)) else { inbox.gone = true; inbox.put(nil); return }
-            let samples = pcm.withUnsafeBytes { raw in
-                raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768.0 }
-            }
-            inbox.put((Date(), samples))
-        }
-    }
-    reader.qualityOfService = .userInitiated
-    reader.start()
+    inbox.startReading()
 
     let heard = await Transcriber(engine: engine)
     var pace = Pace()

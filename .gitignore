@@ -18,6 +18,7 @@ databases/bibles/verse_embeddings.f32
 databases/bibles/verse_embeddings.json
 databases/bibles/model/
 databases/bibles/sam/
+databases/bibles/reader/
 databases/bibles/reranker_model/
 # map.json and kjv.json are required by the Tauri bundle — committed.
 
@@ -29,7 +30,7 @@ databases/media/
 databases/sessions/
 databases/songs/songs.json
 
-# Whisper offline-STT models (downloaded by scripts/download-whisper-model.js on first use)
+# Downloaded speech models
 models/
 
 # Eval run output — regenerated on every run. The fixtures (ground truth)
@@ -40,7 +41,6 @@ eval-results/
 # Tauri build output
 src-tauri/target/
 src-tauri/target-lab/
-src-tauri/whisper-ggml/target/
 
 # Logs
 *.log
@@ -74,7 +74,6 @@ src-tauri/bin/*
 databases/learned-keyterms.json
 node_modules
 src-tauri/coreml-speech/.build/
-src-tauri/whisper-speech/.build/
 
 # Church PC debug logs: replayed by scripts/eval/scorecard.sh, kept off the repo.
 eval/live_logs/

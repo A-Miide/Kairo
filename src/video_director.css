@@ -81,6 +81,9 @@ body.video-director .center-stage { grid-column: 1; grid-row: 1; min-width: 0; b
 .vd-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; flex: 0 0 auto; }
 .vd-tag-pvw { background: rgba(255,145,48,0.18); color: var(--accent); }
 .vd-tag-pgm { background: var(--red-dim); color: var(--red); }
+.vd-tag-note { font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); white-space: nowrap; flex: 0 0 auto; }
+.vd-pvw-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); pointer-events: none; }
+.vd-pvw-empty[hidden] { display: none; }
 .vd-ref { font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .vd-frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius-sm); overflow: hidden; border: 2px solid var(--border-md); }
 .vd-screen-pvw .vd-frame { border-color: rgba(255,145,48,0.5); }
@@ -116,9 +119,10 @@ body.video-director .center-stage { grid-column: 1; grid-row: 1; min-width: 0; b
 .vd-mini.is-on { background: var(--selected-dim); color: var(--text); border-color: var(--selected-border); }
 .vd-split { position: relative; background: transparent; }
 .vd-split-v { cursor: col-resize; }
-.vd-split-v::after { top: 20%; bottom: 20%; left: 3px; width: 2px; }
+.vd-split-v::after { top: calc(50% - 15px); height: 30px; left: 3px; width: 2px; }
 .vd-split-h { flex: 0 0 8px; cursor: row-resize; }
-.vd-split-h::after { left: 30%; right: 30%; top: 3px; height: 2px; }
+/* Centred on the Displays and the slides under them, not on the whole row with Inputs. */
+.vd-split-h::after { left: calc(50% + var(--vd-c1, 0px) / 2 - 15px); width: 30px; top: 3px; height: 2px; }
 .vd-split:focus-visible { outline: none; }
 .vd-bottom-wrap { flex: 1 1 0; min-height: 110px; display: flex; }
 .vd-bottom { flex: 1 1 auto; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
@@ -156,8 +160,6 @@ body.video-director #current-display-card .is-live { box-shadow: inset 0 0 0 1px
 .vg-flag { position: absolute; top: 4px; left: 4px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; color: #fff; }
 .vg-flag-pgm { background: rgba(220,38,38,0.95); }
 .vg-flag-pvw { background: rgba(170,86,0,0.95); }
-.vg-pvw { position: absolute; top: 4px; right: 4px; height: 18px; padding: 0 6px; border: 0; border-radius: 3px; background: rgba(0,0,0,0.7); color: #fff; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; opacity: 0; }
-.vg-tile:hover .vg-pvw, .vg-tile:focus-within .vg-pvw { opacity: 1; }
 .vg-empty { margin: 0; font-size: 11px; color: var(--text-3); align-self: center; }
 
 .vd-media { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; min-width: 0; min-height: 0; }
@@ -289,9 +291,6 @@ body.video-director .vd-section-sends .cs-theme-btn:hover { color: var(--text); 
 .vd-md-row { display: flex; align-items: center; gap: 6px; }
 .vd-md-row .vd-chips { flex: 0 1 auto; }
 .vd-md-row .vd-size { margin-left: auto; width: 90px; accent-color: var(--brand); }
-.vd-icon-btn { width: 24px; height: 22px; border: 1px solid var(--border-md); border-radius: 11px; background: transparent; color: var(--text-2); cursor: pointer; flex: 0 0 auto; }
-.vd-icon-btn[hidden] { display: none; }
-.vd-icon-btn:hover { color: var(--text); border-color: var(--selected-border); }
 .vd-media-body #media-bin .media-bin-header { padding: 0 0 4px; min-height: 0; display: none; }
 .vd-media-body { padding-top: 0; }
 .vd-kind-tiles .vd-slide, .vd-kind-tiles .media-card { width: var(--vd-tile, 120px); flex: 0 0 var(--vd-tile, 120px); }
@@ -339,9 +338,12 @@ body.video-director .vd-section-sends #live-queue-section { padding: 0; border: 
 .vd-sends-head { gap: 4px; }
 .vd-hbtn { align-items: center; justify-content: center; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0 6px; min-width: 26px; }
 .vd-sends-head > .cs-theme-btn { width: 28px; padding: 0; }
+.vd-sends-head > .cs-select-wrapper { flex: 0 0 auto; }
+.vd-sends-head > .cs-select-wrapper > .cs-select-trigger { height: 28px; min-height: 0; padding: 0 8px; }
 
 /* Ready check, and the multiview confirmation line in Settings. */
-.vd-ready.has-issues { border-color: var(--accent); color: var(--text); }
+.vd-ready { border-color: var(--accent); color: var(--text); }
+.vd-ready[hidden] { display: none; }
 .dm-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 8px 10px; border: 1px solid var(--selected-border); border-radius: var(--radius-sm); background: var(--selected-dim); font-size: 12px; }
 .dm-confirm[hidden] { display: none; }
 .dm-confirm span { flex: 1 1 200px; }
@@ -358,7 +360,6 @@ body.video-director #live-queue-section .cs-section-label { flex-shrink: 1; min-
   #cs-auto-badge-label::after { content: 'Auto'; font-size: 10px; }
 }
 @container (max-width: 335px) { .vd-clr-text { display: none; } }
-@container (max-width: 299px) { .vd-sends-title, .vd-gh > .vd-sends-title { display: none; } }
 @container (max-width: 720px) {
   .vd-transbar { gap: 5px 6px; }
   .vd-tbar-label, .vd-bar-sep, .vd-verse-seg .vd-bar-label { display: none; }
@@ -424,7 +425,7 @@ body.video-director #clear-locked-btn { display: none !important; }
 .vd-gh-ctl.vd-gh-start { justify-content: flex-start; }
 .vd-gh .vd-mini, .vd-gh .vd-chip { height: 24px; flex: 0 0 auto; }
 .vd-gh .vd-size { flex: 0 0 auto; margin-left: 0; }
-.vd-gh .vg-controls { flex: 0 0 auto; }
+.vd-cam-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 18px; border-bottom: 1px solid var(--border); }
 .vd-pl-top .vd-pl-head { flex: 1 1 auto; min-width: 0; padding: 0; }
 .vd-section-sends .vd-sends-head { height: 28px; }
 .vd-section-sends .vd-sends-spacer { flex: 1 1 0; }
@@ -441,7 +442,6 @@ body.video-director #live-queue-section .cs-section-header { overflow: hidden; d
 .vg-col.vg-list .vg-name { position: static; grid-column: 2; background: none; font-size: 12px; color: var(--text); }
 .vg-col.vg-list .vg-flag { position: static; grid-column: 3; }
 .vg-col.vg-list .vg-key { position: static; grid-column: 3; color: var(--text-3); text-shadow: none; }
-.vg-col.vg-list .vg-pvw { position: static; grid-column: 3; opacity: 1; }
 .vg-col.vg-list .vg-tile.is-empty { display: grid; border-width: 1px; }
 .vg-col.vg-list .vg-tile.is-empty .vg-empty-mid svg { grid-column: 1; justify-self: center; }
 .vg-col.vg-list .vg-tile.is-empty .vg-empty-why { grid-column: 3; }
@@ -465,7 +465,7 @@ body.video-director #live-queue-section .cs-section-header { overflow: hidden; d
 .vg-col.vg-list .vg-state { display: block; grid-column: 3; grid-row: 1; font-size: 11px; font-weight: 600; color: var(--text-3); white-space: nowrap; }
 .vg-col.vg-list .vg-tile.is-pgm .vg-state { color: var(--red); }
 .vg-col.vg-list .vg-tile.is-pvw .vg-state { color: var(--accent); }
-.vg-col.vg-list .vg-flag, .vg-col.vg-list .vg-key, .vg-col.vg-list .vg-pvw { display: none; }
+.vg-col.vg-list .vg-flag, .vg-col.vg-list .vg-key { display: none; }
 .vg-col.vg-grid .vg-tile.is-empty { flex-direction: column; gap: 2px; }
 .vg-col.vg-grid .vg-tile.is-empty .vg-name { position: static; padding: 0; background: none; color: var(--text-2); text-align: center; }
 .vg-col.vg-grid .vg-tile.is-empty .vg-state { display: block; font-size: 10px; color: var(--text-3); }
@@ -486,8 +486,9 @@ body.video-director #live-queue-section .cs-section-header { overflow: hidden; d
 .vd-transbar .vd-take-main:hover:not(:disabled) { background: var(--brand-gradient); filter: brightness(1.08); }
 .vd-transbar .vd-take-main:disabled { background: var(--brand-gradient); color: #fff; opacity: 0.45; cursor: default; }
 /* No line through the displays group: the splits show only when pointed at. */
-.vd-split::after { content: ''; position: absolute; border-radius: 2px; transition: background 120ms ease; background: transparent; }
-.vd-split:hover::after, .vd-split.is-drag::after, .vd-split:focus-visible::after { background: var(--brand); }
+.vd-split::after { content: ''; position: absolute; border-radius: 2px; transition: background var(--trans); background: var(--border-md); }
+/* The same grip as the main screen's dividers (styles.css, #ls-splitter). */
+.vd-split:hover::after, .vd-split.is-drag::after, .vd-split:focus-visible::after { background: var(--blue); }
 /* Scripture sends keeps its title, shortened when narrow. */
 .vd-sends-head > .cs-translation-select { max-width: 54px; }
 /* The message button reads as an action: brand-accent, with a clear hover and press. */
@@ -532,9 +533,6 @@ body.video-director #live-queue-section .cs-section-header { overflow: hidden; d
 body.video-director #current-display-card .is-live .lvc-ref::before { margin-right: 6px; padding: 1px 5px; border-radius: 3px; background: var(--red); color: #fff; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; content: none !important; }
 body.video-director #current-display-card .is-live .lvc-send-btn { display: none; }
 
-/* The Scripture group keeps its title: short ("Scripture") from 300px, none below. */
-@container (min-width: 300px) and (max-width: 469px) { .vd-sends-head.vd-gh > .vd-sends-title { font-size: 0; letter-spacing: 0; } .vd-sends-head.vd-gh > .vd-sends-title::after { content: 'Scripture'; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; } }
-@container (max-width: 299px) { .vd-sends-head.vd-gh > .vd-sends-title { display: none !important; } }
 
 /* ── Looks: the screen theme of a Look ── */
 
@@ -639,13 +637,34 @@ body.video-director #current-display-card .is-live .lvc-send-btn { display: none
 .vd-pop-verse #rs-anim-speed .rs-anim-btn { flex: 1 1 0; height: 22px; padding: 0 7px; font-size: 10.5px; }
 .vd-pop-verse #rs-anim-picker .rs-anim-btn svg { display: block; width: 14px; height: 14px; }
 
-/* ── The Looks button: an icon and the label, an accent outline on hover, filled while its dialog is open. ── */
-.vd-looks-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--text); }
-.vd-looks-btn svg { flex: 0 0 auto; color: var(--accent); }
-.vd-looks-btn:hover { border-color: var(--accent); background: var(--accent-dim); }
-.vd-looks-btn.is-open { border-color: var(--accent); background: var(--accent-dim); }
-.vd-looks-chip { max-width: 140px; height: 22px; line-height: 20px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 11px; font-size: 10.5px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
-.vd-looks-chip[hidden] { display: none; }
+/* ── The row of Looks under Preview and Output: one click each. Orange outline: waiting on Preview; Live badge: on the Output. ── */
+.vd-lkrow { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
+.vd-lkrow-list { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.vd-lkrow-list::-webkit-scrollbar { display: none; }
+.vd-lkrow-list.has-after { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+.vd-lkrow-list.has-before { mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+.vd-lkrow-list.has-before.has-after { mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+.vd-lkrow .vd-mini { height: 28px; }
+.vd-lkchip { flex: 0 0 auto; min-width: 56px; height: 28px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border-md); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.vd-lkchip:hover { background: var(--btn-hover); border-color: var(--btn-line-hover); }
+.vd-lkchip.is-live { background: var(--selected-dim); border-color: var(--selected-border); }
+.vd-lkchip.is-next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.vd-lkchip-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-lkchip .svc-live-tag { position: static; flex: 0 0 auto; padding: 2px 6px; letter-spacing: 0.08em; }
+.vd-lkchip:not(.is-live) .svc-live-tag { display: none; }
+
+/* The Output's message while no screen shows cameras: in the middle, or along the foot when words are on. */
+.vd-cam-off { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 10px; background: #000; text-align: center; }
+.vd-cam-off[hidden] { display: none; }
+.vd-cam-off-text { font-size: var(--fs-sm, 12px); color: var(--text); }
+.vd-cam-off.is-foot { top: auto; flex-direction: row; justify-content: space-between; padding: 6px 8px; background: rgba(0,0,0,0.8); text-align: left; }
+
+/* The line under Send: why it is grey, or what just happened; and a screen nobody can see. */
+.vd-notes { display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 22px; max-width: 100%; font-size: var(--fs-xs); color: var(--text-2); text-align: center; }
+.vd-why.is-said { color: var(--text); font-weight: 600; }
+.vd-down { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.vd-down[hidden] { display: none; }
+.vd-band.is-beside .vd-notes { flex-direction: column; gap: 6px; }
 
 /* ── Staged slide / media tile: the orange Preview outline. The live one keeps its own live look. ── */
 body.video-director .svc-slide.is-staged, body.video-director .media-card.is-staged, body.video-director .timer-card.is-staged .timer-card-preview { outline: 2px solid var(--accent); outline-offset: -1px; box-shadow: 0 0 0 1px var(--accent); border-color: var(--accent); }
@@ -772,7 +791,7 @@ body.video-director .svc-slide.live.is-staged, body.video-director .media-card.i
 
 /* No helper text beside PREVIEW and OUTPUT (owner, 2026-10-18): the pictures say it. The space stays,
    so Edit and the Output's buttons keep their place. */
-.vd-screen-head .vd-ref { visibility: hidden; }
+.vd-screen-head .vd-ref { visibility: hidden; flex: 1 1 0; }
 
 /* Matches in the Scripture header: always there, quiet while there are none. */
 .vd-match-btn.is-empty { color: var(--text-3); border-color: var(--border); }
@@ -805,31 +824,37 @@ body.video-director .vd-section-sends .rs-candidates { flex: 0 1 220px; min-heig
 .vd-add { background: transparent; border-color: var(--border-md); color: var(--text-2); }
 .vd-add:hover { background: var(--btn-hover); color: var(--text); border-color: var(--btn-line-hover); }
 
-/* Layer strip in each screen's header: which layers the screen carries; a click drops one from Preview or clears it on the Output. */
-.vd-layers { display: flex; gap: 2px; margin-left: auto; flex: 0 0 auto; }
-.vd-layer { width: 24px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-3, #6b6b6b); opacity: 0.55; cursor: default; }
-.vd-layer.is-lit { color: var(--text-1, #fff); opacity: 1; }
+/* Layer strip in each screen's header: which layers the screen carries, by name; a click drops one from Preview or clears it on the Output. */
+.vd-layers { display: flex; gap: 2px; margin-left: auto; flex: 0 1 auto; min-width: 0; }
+.vd-layer { height: 22px; padding: 0 5px; display: inline-flex; align-items: center; gap: 3px; min-width: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-3, #6b6b6b); font: inherit; font-size: 10.5px; font-weight: 600; cursor: default; }
+.vd-layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-layer-off { flex: 0 0 auto; font-size: 13px; line-height: 1; opacity: 0.8; }
+.vd-layer:disabled .vd-layer-off { display: none; }
+/* The layer names stay whole; when they need the room, the note goes first (four layers), then the crosses (five; sooner on a small screen). */
+.vd-screen { container-type: inline-size; }
+.vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-tag-note, .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-layer-off { display: none; }
+@container (max-width: 379px) {
+  .vd-screen-pgm .vd-tag-note, .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-layer-off { display: none; }
+  .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) { gap: 5px; }
+  .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-layers { gap: 0; }
+  .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-layer { padding: 0 2px; font-size: 10px; }
+  .vd-screen-head:has(.vd-layer:not([hidden]) ~ .vd-layer:not([hidden]) ~ .vd-layer:not([hidden])) .vd-mini { padding: 0 4px; }
+}
 .vd-screen-pvw .vd-layer.is-lit { color: var(--accent); }
 .vd-screen-pgm .vd-layer.is-lit { color: var(--red); }
 .vd-layer:not(:disabled) { cursor: pointer; }
 .vd-layer:not(:disabled):hover { background: var(--btn-hover, rgba(255,255,255,0.08)); border-color: var(--btn-line-hover, rgba(255,255,255,0.16)); }
 .vd-layer:disabled { pointer-events: auto; }
 
-.vd-icon-btn { padding: 0 8px; min-width: 30px; display: inline-flex; align-items: center; justify-content: center; }
 
 .vd-layout-toggle.is-on { color: var(--accent); border-color: var(--accent); }
 
 .vd-input-toggle.is-on { color: var(--accent); border-color: var(--accent); }
 .vd-inputs-off { opacity: 0.45; }
 
-.vd-looks-btn.is-active { color: var(--accent); border-color: var(--accent); }
-.vd-lk-switch { color: var(--text-2); font-weight: 600; }
-.vd-lk-switch.is-on { color: var(--accent); border-color: var(--accent); }
 
 .vd-tgl { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .vd-tgl-text { font-size: 11px; font-weight: 600; color: var(--text-2); }
-.vd-lk-switch { border-radius: 8px; display: inline-flex; align-items: center; gap: 10px; margin-left: auto; margin-right: 14px; cursor: pointer; border: 0; background: transparent; padding: 0; }
-.vd-lk-switch-text { font-weight: 600; color: var(--text-2); }
 
 .vd-lk-footer { display: flex; justify-content: flex-end; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
 button.vd-lk-ic { background: transparent; border: 0; padding: 2px; border-radius: 4px; cursor: pointer; }
@@ -838,3 +863,57 @@ button.vd-lk-ic:hover { opacity: 1; background: var(--btn-hover, rgba(255,255,25
 .vd-screen-head .vd-layers + .vd-ftb { margin-left: 6px; }
 
 .vd-layer[hidden] { display: none; }
+
+/* The Previous / Next bar in Director's narrow column: what is up has a line of its own, above the buttons, so it is never cut off.
+   At rest that line says why the buttons are grey. */
+body.video-director .range-nav-bar { flex-wrap: wrap; gap: 6px 10px; }
+body.video-director .range-nav-left { flex: 1 0 100%; }
+body.video-director .range-nav-right { flex: 1 1 auto; }
+body.video-director .range-nav-btn { flex: 1 1 0; justify-content: center; }
+body.video-director .range-nav-bar.is-idle .range-nav-left { display: none; }
+.vd-step-why { flex: 1 0 100%; font-size: var(--fs-xs); line-height: 1.35; color: var(--text-2); }
+.range-nav-bar:not(.is-idle) .vd-step-why { display: none; }
+
+/* Preview, the transition, Output: the transition's column stands between the screens, level with their middle, the
+   same space on each side (owner, 2026-12-21). One width for Send, Cut, Fade and the fade length. */
+.vd-band.is-between .vd-screens { gap: var(--vd-midgap, 12px); align-items: stretch; }
+.vd-band.is-between .vd-cluster { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; flex: 0 0 var(--vd-midw, 76px); width: var(--vd-midw, 76px); padding-top: 28px; box-sizing: border-box; }
+.vd-band.is-between .vd-cluster .vd-send { flex-direction: column; gap: 3px; width: 100%; height: 56px; padding: 0 4px; }
+.vd-band.is-between .vd-cl-right { width: 100%; }
+.vd-band.is-between .vd-seg2 { flex-direction: column; align-items: stretch; gap: 2px; width: 100%; height: auto; }
+.vd-band.is-between .vd-seg2 .vd-take { width: 100%; height: 30px; }
+.vd-band.is-between .vd-dur { justify-content: center; margin: 2px 0 0; padding: 2px 0 0; border-left: 0; border-top: 1px solid var(--border-md); }
+.vd-band.is-between .vd-dur input { flex: 0 0 34px; width: 34px; }
+.vd-band.is-between .vd-dur[hidden] { display: inline-flex; visibility: hidden; }   /* its place is kept, so Cut and Fade never move */
+.vd-band.is-short .vd-cluster { gap: 6px; padding-top: 34px; justify-content: flex-start; }
+.vd-band.is-short .vd-cluster .vd-send { height: 34px; }
+.vd-band.is-short .vd-send-key { display: none; }
+.vd-band.is-short .vd-seg2 .vd-take { height: 24px; }
+.vd-band.is-short .vd-dur[hidden] { display: none; }
+.vd-section-sends .cs-search-input:placeholder-shown { text-overflow: ellipsis; }
+
+/* ── Auto framing (camera_control.js, camera_follow.js): on the Preview picture, and under the cameras. ── */
+.cc-lock[hidden], .cc-box[hidden] { display: none; }
+.cc-lock:focus-visible, .cc-x:focus-visible { outline: 2px solid var(--selected-border); outline-offset: 1px; }
+.cc-lock { position: absolute; z-index: 4; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: calc(100% - 16px); height: 30px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.35); border-radius: var(--radius); background: rgba(0,0,0,0.75); color: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-lock:hover { background: rgba(0,0,0,0.9); }
+.cc-mark { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: rgba(0,0,0,0.65); color: #fff; }
+.cc-mark-in { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; background: var(--bg-hover); color: var(--text); vertical-align: -3px; }
+.cc-box { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.cc-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.cc-title { font-size: 11px; font-weight: 700; color: var(--text); }
+.cc-line { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.cc-x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: inherit; font-size: 14px; cursor: pointer; }
+.cc-x:hover { color: var(--text); background: var(--bg-hover); }
+.cf-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.cf-size { color: var(--text); }
+.cf-size.is-on { background: var(--bg-hover); border-color: var(--selected-border); }
+.cc-finds { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.cc-finds:empty { display: none; }
+
+/* Following a person (camera_follow.js): clicks on the Preview picture, and the person's outline. */
+.cf-catch { position: absolute; inset: 0; z-index: 3; cursor: crosshair; }
+.cf-catch[hidden], .cf-outline[hidden] { display: none; }
+.cf-outline { position: absolute; z-index: 3; border: 2px solid #fff; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px rgba(0,0,0,0.6); pointer-events: none; transition: left 120ms linear, top 120ms linear, width 120ms linear, height 120ms linear; }
+@media (prefers-reduced-motion: reduce) { .cf-outline { transition: none; } }
+.cf-section { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

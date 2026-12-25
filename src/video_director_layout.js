@@ -223,6 +223,9 @@
     L.np = { pop, home, node, off, esc };
   }
 
+  // The dropdown drawn in place of a select (app_settings.js) stands right after it, and goes where it goes.
+  const drawnSelect = (sel) => (sel && sel.nextElementSibling?.matches('.cs-select-wrapper') ? sel.nextElementSibling : null);
+
   function fillSends(host) {
     if (!host || L.sends) return;
     // The Message box and Possible Matches sit in this column as on the basic screen (owner, 2026-10-19), not behind icons.
@@ -235,7 +238,7 @@
     head.className = 'vd-sends-head vd-gh';
     const title = document.createElement('span');
     title.className = 'vd-label vd-sends-title vd-gh-title';
-    title.textContent = 'Scripture sends';
+    title.textContent = 'Scripture';
     head.appendChild(title);
     // Auto-send is set in Settings → Bible only (owner, 2026-10-19): no switch and no badge for it here.
     const theme = document.getElementById('bible-theme-btn');
@@ -246,8 +249,10 @@
     // Order: title, then on the right the Bible select, the verse transition and Theme together.
     // How verse text arrives (Fade / Slide / Cut): the app's own bar, in a small popover.
     S.verseBtn = hb('vd-hbtn', 'Verse transition', ICONS.verse, (e) => nodePopover(e.currentTarget, document.getElementById('rs-transition-bar'), 'vd-pop-verse'));
-    moveTo(document.getElementById('translation-select'), head);   // with a home marker, so it goes back when Director mode ends
-    [spacer, document.getElementById('translation-select'), S.verseBtn, theme].forEach(n => n && head.appendChild(n));
+    const bible = document.getElementById('translation-select');
+    const drawn = drawnSelect(bible);
+    moveTo(bible, head);   // with a home marker, so it goes back when Director mode ends
+    [spacer, bible, drawn, S.verseBtn, theme].forEach(n => n && head.appendChild(n));
     host.appendChild(head);
     S.head = head;
     parts.forEach(n => host.appendChild(n));
@@ -258,6 +263,11 @@
     host.appendChild(foot);
     S.foot = foot;
     ['range-nav-bar', 'media-transport'].forEach(id => moveTo(document.getElementById(id), foot));
+    // Why Previous and Next are grey, where the bar would only say that nothing is up.
+    S.stepWhy = document.createElement('span');
+    S.stepWhy.className = 'vd-step-why';
+    S.stepWhy.textContent = 'Previous and Next work once a verse or slide is on the Output.';
+    document.getElementById('range-nav-bar')?.prepend(S.stepWhy);
     // The queue's own heading says what it is in this mode.
     const q = document.querySelector('#live-queue-section .cs-section-label');
     if (q) { S.queueLabel = q.textContent; q.textContent = 'Verses'; S.queueEl = q; }
@@ -265,14 +275,18 @@
   function emptySends() {
     if (!L.sends) return;
     closePop();
-    const { parts, queueEl, queueLabel, head, foot, themeTitle, monObs, matchObs } = L.sends;
+    const { parts, queueEl, queueLabel, head, foot, themeTitle, monObs, matchObs, stepWhy } = L.sends;
+    stepWhy.remove();
     monObs && monObs.disconnect();
     matchObs && matchObs.disconnect();
     if (L.np) closeNodePop();   // the Matches list or transition bar goes back to its own place
     if (queueEl) queueEl.textContent = queueLabel;
     const theme = document.getElementById('bible-theme-btn');
     if (theme) { theme.title = themeTitle || ''; theme.removeAttribute('aria-label'); }
+    const bible = document.getElementById('translation-select');
+    const drawn = drawnSelect(bible);
     restoreMovedInto(head);
+    if (drawn) bible.after(drawn);
     restoreMovedInto(foot);
     head.remove(); foot.remove();
     parts.forEach(({ node, home }) => { if (home.parentNode) { home.after(node); home.remove(); } });

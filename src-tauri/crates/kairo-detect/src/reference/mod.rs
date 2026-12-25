@@ -10,9 +10,10 @@ pub mod normalize;
 pub mod numbers;
 pub mod parse;
 pub mod partial;
+pub(crate) mod positions;
 pub mod translation_command;
 
-pub use books::{AmbiguityRule, Books};
+pub use books::Books;
 pub use citation::{Citation, Shape, Verses};
 pub use context::ReadingContext;
 pub use i18n::Lang;

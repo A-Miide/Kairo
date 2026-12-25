@@ -19,6 +19,7 @@ function showCenterView(view) {
   // Studio included. Switching to any of these views has to close it out
   // (autosaved already, so there's nothing to lose) rather than leaving it
   // showing underneath.
+  keepTypedWords();
   window.KairoThemeStudio?.close?.();
   window.KairoItemStyleEditor?.close?.();
   // Screens and Lights too: a playlist item clicked in the left column opens over them.
@@ -107,41 +108,47 @@ function toggleMediaBin() {
   if (mediaBinUserHidden) setMediaTransportVisible(false);
 }
 
-// All bin + smart-folder media in one flat list — same shape app.js's own
-// fetchAllMediaItems uses for its Theme Studio "Library" picker, kept as
-// a separate copy per this file's own fetch helpers/no cross-file import.
 // The backgrounds that come with Kairo (read-only, media.rs BUILT_IN): a folder of their own, in their own colours.
 async function fetchKairoBackgrounds() {
   try {
-    const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(r => r.json());
+    const d = await fetchWithTimeout(`${SERVER}/api/media/built-in`).then(kairoReply);
+    window.KairoBackgroundDownloads?.take(d.items);
     return (d.items || []).map(it => ({ ...it, name: it.name.replace(/\.[^.]+$/, ''), binSource: 'kairo', binSourceName: 'Kairo backgrounds', tint: window.KairoMoodColors?.ownColors(it.url) || undefined }));
-  } catch { return []; }
+  } catch { return Object.assign([], { missed: true }); }
 }
 const isKairoBackground = (item) => item && item.binSource === 'kairo';
 
-async function fetchAllMediaItemsForBin() {
-  const items = [];
+// All bin + smart-folder media in one flat list, for every picker, the bin and the search.
+// The list's own `missed`: what could not be read just now ('bin', 'folders' or a folder's id), so it is not taken for empty.
+// `onPart`: told the list so far as each answer arrives, so one slow folder doesn't hold up the rest.
+async function fetchAllMediaItemsForBin(onPart) {
+  // The bin's, then each folder's: in that order however the answers arrive.
+  let binItems = [];
+  const folderItems = [];
+  const soFar = () => onPart?.([...binItems, ...folderItems.flat()]);
   const unreachable = [];
+  const missed = new Set();
   // The bin itself failing to load looked like an empty bin (files "gone"): it is said.
   const binP = fetchWithTimeout(`${SERVER}/api/media/bin`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-    .then(bin => { (bin.items || []).forEach(it => items.push({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); })
-    .catch((err) => window.kairoLog?.('media-bin-load-failed', { error: String(err && err.message || err) }));   // an empty bin: it tries again when opened
+    .then(bin => { binItems = (bin.items || []).map(it => ({ ...it, binSource: 'bin' })); window.kairoProblemCleared?.('media-bin'); soFar(); })
+    .catch((err) => { missed.add('bin'); window.kairoLog?.('media-bin-load-failed', { error: String(err && err.message || err) }); });
   // Smart folders are fetched in parallel, not one round-trip per folder
   // in sequence — the Media Bin's first paint used to wait on N serial
   // requests for N watched folders.
-  const foldersP = fetchWithTimeout(`${SERVER}/api/media/folders`).then(r => r.json())
-    .then(foldersRes => Promise.all((foldersRes.folders || []).map(folder =>
-      fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(r => r.json())
+  const foldersP = fetchWithTimeout(`${SERVER}/api/media/folders`).then(kairoReply)
+    .then(foldersRes => Promise.all((foldersRes.folders || []).map((folder, i) =>
+      fetchWithTimeout(`${SERVER}/api/media/folders/${folder.id}/items`).then(kairoReply)
         .then(res => {
-          if (res.ok === false && res.unreachable) unreachable.push(folder.name);
-          (res.items || []).forEach(it => items.push({ ...it, binSource: folder.id, binSourceName: folder.name }));
+          if (res.ok === false && res.unreachable) { unreachable.push(folder.name); missed.add(folder.id); }
+          folderItems[i] = (res.items || []).map(it => ({ ...it, binSource: folder.id, binSourceName: folder.name }));
+          soFar();
         })
-        .catch(() => unreachable.push(folder.name))
+        .catch(() => { unreachable.push(folder.name); missed.add(folder.id); })
     )))
-    .catch(() => {});   // problems.js retries and reports the folder listing (load-media)
+    .catch(() => missed.add('folders'));   // problems.js retries and reports the folder listing (load-media)
   await Promise.all([binP, foldersP]);
   mediaBinUnreachable = unreachable;
-  return items;
+  return Object.assign([...binItems, ...folderItems.flat()], { missed });
 }
 
 // Said where a linked folder couldn't be opened.
@@ -164,9 +171,7 @@ const BIN_DRAG_MIME = 'application/x-kairo-bin';
 let slideDragFrom = null;   // the deck a slide is being dragged from (drag data is unreadable until the drop)
 
 function buildMediaBinCard(item) {
-  const card = document.createElement('button');
-  card.className = 'media-card' + (item.url === liveMediaSrc ? ' is-live' : '');
-  card.dataset.url = item.url;
+  const card = buildMediaCard(item);
   // Owner: "add a dropzone highlight for where the user wants to drag
   // from media bin directly to slides grid." The Media Bin strip is the
   // one place Media content is ever visible AT THE SAME TIME as another
@@ -200,43 +205,6 @@ function buildMediaBinCard(item) {
   // the window/over a drop target that swallows it — dragend always
   // fires exactly once a drag session concludes, however it ends.
   card.addEventListener('dragend', () => { card.draggable = false; card.classList.remove('svc-item-dragging'); });
-  // Same shared thumbnail builder the Media tab's own grid uses
-  // (buildMediaThumb, defined further down with buildMediaCard) — was
-  // its own separate copy that never autoplayed a video thumbnail at
-  // all, which is exactly "frozen, like an image" for a video the same
-  // way the Timer layer's own bug was.
-  card.appendChild(buildMediaThumb(item));
-  if (item.kind === 'video') {
-    const badge = document.createElement('span');
-    badge.className = 'media-card-badge';
-    badge.textContent = 'VIDEO';
-    card.appendChild(badge);
-  }
-  const label = document.createElement('div');
-  label.className = 'media-card-label';
-  label.textContent = mediaLabel(item);
-  card.appendChild(label);
-  card.title = `Send "${mediaLabel(item)}" to the media layer`;
-  // Same call the Media tab's own grid uses (buildMediaCard, above) — the
-  // Media Bin is just a second, always-reachable place to trigger it from
-  // Bible/Slides/Timer, not a different mechanism. An earlier version of
-  // this tried to inject the pick as a background layer into the current
-  // item/segment/theme instead; that path had real bugs and, more
-  // fundamentally, never reached Kairo's fully-automatic live-detection
-  // sends at all (they broadcast straight from the server with no look
-  // attached) — sendMediaItem's independent media layer has neither
-  // problem, since it's a separate compositing layer the slide paints
-  // over, not something threaded through the slide/theme's own data.
-  card.addEventListener('click', () => sendMediaItem(item));
-  // Same Fit Mode menu as the Media tab's own grid (buildMediaCard,
-  // above) — was missing here entirely, so there was no way to pick
-  // Cover/Stretch from the bin at all, only from the Media tab itself.
-  card.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    const sections = mediaMenuSections(card, item);
-    openContextMenu(e.clientX, e.clientY, sections);
-  });
-  addMediaDelete(card, item);
   return card;
 }
 
@@ -395,6 +363,7 @@ async function playableVideoUrl(url, { force = false, onProgress } = {}) {
       r = await res.json();
     } catch (err) { debugLog('media-prepare-failed', { msg: String((err && err.message) || err).slice(0, 200) }); return null; }
     if (r.state === 'native') { playsAsIs.add(url); return url; }
+    if (r.state === 'downloading') return url;   // one of Kairo's backgrounds: sent as it is, the screens show its still until it is here
     if (r.state === 'ready') { preparedVideo.set(url, r.url); preparedOrigin.set(r.url, url); return r.url; }
     if (r.state !== 'converting') return null;   // failed, or this install can't convert
     onProgress?.(r.progress || 0);
@@ -426,6 +395,7 @@ let mediaBinItems = [];
 // Linked folders that couldn't be opened on the last load (a cloud folder whose app isn't
 // running, a drive unplugged), by name: said in the bin, not shown as empty.
 let mediaBinUnreachable = [];
+let mediaBinAwayShown = '';   // those of them the bin says now
 const readPref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const writePref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
@@ -448,9 +418,11 @@ function paintMediaBin() {
     folderSel.value = options.some(([v]) => v === want) ? want : 'all';
   }
   const source = folderSel?.value || 'all';
+  window.KairoBackgroundDownloads?.showAllIn(folderSel?.parentElement, source === 'kairo', document.getElementById('media-bin-transition'));
   const all = orderedBinItems(mediaBinItems);
   const shown = source === 'all' ? all.filter(it => !isKairoBackground(it)) : all.filter(it => it.binSource === source);   // Kairo's own stay in their folder
   strip.innerHTML = '';
+  mediaBinAwayShown = mediaBinUnreachable.join('\n');
   const away = source === 'all' ? mediaBinUnreachable : mediaBinUnreachable.filter(n => folderSel?.selectedOptions?.[0]?.textContent === n);
   if (!shown.length && !away.length) {
     strip.innerHTML = mediaBinItems.length
@@ -514,15 +486,34 @@ function moveBinItem(url, index) {
   });
 })();
 
+let mediaBinRetry = null, mediaBinWait = 5000;
+let mediaBinAsked = 0, mediaBinDone = 0;   // loads started, and the newest one on screen
 async function renderMediaBinStrip() {
   const strip = document.getElementById('media-bin-strip');
   if (!strip) return;
-  if (!mediaBinItems.length) strip.innerHTML = '<div class="svc-empty">Loading…</div>';
+  const load = ++mediaBinAsked;
+  let showPart;
+  if (!mediaBinItems.length) {
+    strip.innerHTML = '<div class="svc-empty">Loading…</div>';
+    showPart = (items) => { if (items.length && load > mediaBinDone) { mediaBinItems = items; paintMediaBin(); } };
+  }
+  const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(showPart), fetchKairoBackgrounds()]);
+  if (load < mediaBinDone) return;   // a later load answered first: this one is out of date
+  mediaBinDone = load;
+  // A busy moment is not an empty bin: what could not be read stays as it was, and is asked for again (church PC, 20 Dec 2026).
+  const missed = mine.missed;
+  const kept = (it) => missed.has(it.binSource) || (missed.has('folders') && it.binSource !== 'bin' && it.binSource !== 'kairo');
   const before = JSON.stringify(mediaBinItems);
-  const [mine, kairo] = await Promise.all([fetchAllMediaItemsForBin(), fetchKairoBackgrounds()]);
-  mediaBinItems = mine.concat(kairo);
+  mediaBinItems = [...mine, ...mediaBinItems.filter(kept), ...(kairo.missed ? mediaBinItems.filter(isKairoBackground) : kairo)];
+  clearTimeout(mediaBinRetry);
+  // A drive that stays away is asked for less and less often, up to once a minute.
+  if (missed.size || kairo.missed) {
+    mediaBinRetry = setTimeout(refreshMediaBinIfVisible, mediaBinWait);
+    mediaBinWait = Math.min(mediaBinWait * 2, 60_000);
+  } else mediaBinWait = 5000;
+  if (!mediaBinItems.length && (missed.has('bin') || missed.has('folders'))) return;   // still "Loading…": not known to be empty
   // The same files as on screen: no repaint, so the thumbnails don't blink.
-  if (before !== '[]' && before === JSON.stringify(mediaBinItems) && strip.childElementCount) return;
+  if (before !== '[]' && before === JSON.stringify(mediaBinItems) && mediaBinAwayShown === mediaBinUnreachable.join('\n') && strip.childElementCount) return;
   paintMediaBin();
 }
 
@@ -637,6 +628,9 @@ function focusInStack(id) {
 }
 
 function openFullEdit(id, slideIndex = 0) {
+  keepTypedWords();
+  // The Text view keeps its field while it is open; opened again it starts from the slides as they are now.
+  document.querySelector('#svc-flow .svc-text-wrap')?.remove();
   activeItemId = id;
   showCenterView('fullscreen');
   renderFullEdit();
@@ -650,5 +644,7 @@ function openFullEdit(id, slideIndex = 0) {
   }
 }
 function closeFullEdit() {
+  keepTypedWords();
+  if (document.activeElement?.closest('#svc-flow')) document.activeElement.blur();
   if (activeItemId) focusInStack(activeItemId); else openStack();
 }

@@ -77,29 +77,9 @@ const TITLES: &[(&str, &str)] = &[
 /// preachers talk about as people. A bare mention of one doesn't establish
 /// the book; it needs a citation shape ("chapter", a verse) or an
 /// introduction ("turn to", "the book of").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AmbiguityRule {
-    /// The list the Node engine used.
-    Legacy,
-    /// Every everyday-word book and every book named after a person.
-    Principled,
-}
-
-const AMBIGUOUS_LEGACY: &[&str] = &[
+const AMBIGUOUS: &[&str] = &[
     "genes", "numbers", "ruth", "mark", "john", "james", "acts", "judges", "job", "joel", "amos", "micah", "nahum", "titus", "jude",
     "luke", "hebrews", "esther", "hosea", "jonah", "genesis", "exodus", "philemon", "obadiah", "haggai", "revelation",
-];
-
-const EVERYDAY_WORD_BOOKS: &[&str] = &[
-    // "genes": Genesis as the offline recogniser heard it ("genes one from verse twenty six", 13 Nov 2026).
-    "genes", "genesis", "exodus", "numbers", "judges", "job", "acts", "mark", "revelation", "revelations", "lamentations",
-    // peoples, said as peoples ("the Romans", "the Hebrews")
-    "romans", "hebrews",
-];
-const PERSON_NAMED_BOOKS: &[&str] = &[
-    "joshua", "ruth", "ezra", "nehemiah", "esther", "job", "isaiah", "jeremiah", "ezekiel", "daniel", "hosea", "joel", "amos",
-    "obadiah", "jonah", "micah", "nahum", "habakkuk", "zephaniah", "haggai", "zechariah", "malachi", "matthew", "mark",
-    "luke", "john", "titus", "philemon", "james", "jude",
 ];
 
 pub struct Books {
@@ -113,8 +93,7 @@ pub struct Books {
     ambiguous: HashSet<&'static str>,
 }
 
-static BOOKS: LazyLock<Books> = LazyLock::new(|| Books::build(AmbiguityRule::Legacy));
-static BOOKS_PRINCIPLED: LazyLock<Books> = LazyLock::new(|| Books::build(AmbiguityRule::Principled));
+static BOOKS: LazyLock<Books> = LazyLock::new(Books::build);
 
 fn book(name: &str) -> Book {
     Book::from_name(name).unwrap_or_else(|| panic!("unknown book {name}"))
@@ -125,14 +104,7 @@ impl Books {
         &BOOKS
     }
 
-    pub fn with_rule(rule: AmbiguityRule) -> &'static Books {
-        match rule {
-            AmbiguityRule::Legacy => &BOOKS,
-            AmbiguityRule::Principled => &BOOKS_PRINCIPLED,
-        }
-    }
-
-    fn build(rule: AmbiguityRule) -> Books {
+    fn build() -> Books {
         let mut aliases: HashMap<String, Book> = ALIASES.iter().map(|(k, v)| (k.to_string(), book(v))).collect();
         let mut single_words: Vec<String> = Vec::new();
         let mut single_set = HashSet::new();
@@ -168,10 +140,7 @@ impl Books {
         titles.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
         titles.dedup_by(|a, b| a.0 == b.0);
 
-        let ambiguous: HashSet<&'static str> = match rule {
-            AmbiguityRule::Legacy => AMBIGUOUS_LEGACY.iter().copied().collect(),
-            AmbiguityRule::Principled => EVERYDAY_WORD_BOOKS.iter().chain(PERSON_NAMED_BOOKS).copied().collect(),
-        };
+        let ambiguous = AMBIGUOUS.iter().copied().collect();
         Books { aliases, single_words, single_set, numbered, titles, ambiguous }
     }
 

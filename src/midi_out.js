@@ -124,7 +124,7 @@
     const sel = $('midi-output');
     if (!sel) return;
     let outputs = [];
-    try { outputs = (await (await fetch(`${SERVER}/api/midi/outputs`)).json()).outputs || []; }
+    try { outputs = (await fetch(`${SERVER}/api/midi/outputs`).then(kairoReply)).outputs || []; }
     catch (err) { kairoLogFailure('midi-outputs-failed')(err); }
     const want = settings.midiOutput || '';
     sel.innerHTML = '';

@@ -43,6 +43,7 @@ pub(crate) enum Kind {
     ProPresenter,
     PowerPoint,
     Word,
+    Pdf,
     Text,
     EasyWorship,
     Theme,
@@ -60,6 +61,7 @@ impl Kind {
             "pro" | "pro6" | "pro7" | "probundle" | "proplaylist" => Kind::ProPresenter,
             "pptx" => Kind::PowerPoint,
             "docx" => Kind::Word,
+            "pdf" => Kind::Pdf,
             "txt" | "md" | "rtf" => Kind::Text,
             // A song library's .db needs its companion file picked with it: not on its own.
             "ews" | "ewsx" => Kind::EasyWorship,
@@ -90,6 +92,7 @@ impl Kind {
             Kind::ProPresenter => "propresenter",
             Kind::PowerPoint => "powerpoint",
             Kind::Word => "word",
+            Kind::Pdf => "pdf",
             Kind::Text => "text",
             Kind::EasyWorship => "easyworship",
             Kind::Theme => "theme",
@@ -124,7 +127,7 @@ struct Found {
 }
 
 /// The files in `root` and in its folders one level down (not deeper), skipping links, hidden
-/// folders and the names in [`ignored`]. Only names and sizes are read, never contents.
+/// folders and the names in [`ignored`]. Only names, sizes and dates are read here, never contents.
 fn list_files(root: &Path) -> Result<Vec<Found>, String> {
     let mut out = Vec::new();
     let mut looked = 0;
@@ -179,6 +182,8 @@ struct Item {
     kind: Kind,
     size: u64,
     modified: u64,
+    /// Who last saved it, for the kinds of file that say (file_author.rs). None: not looked up yet.
+    author: Option<Option<String>>,
 }
 
 /// A file's size and date, and since when it has had them.
@@ -253,7 +258,7 @@ pub(crate) struct Inbox {
 type Notify = Option<usize>;
 
 /// What `GET /api/inbox` lists: `kind` (a group: `slides`, `media`, `audio` or `unsupported`),
-/// `q` (words in the file's name or folder), `status` (`new`, `imported` or `dismissed`), and a
+/// `q` (words in the file's name, folder or author), `status` (`new`, `imported` or `dismissed`), and a
 /// page of it (`offset`, `limit`). Left out, each lists everything.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Filter {
@@ -333,10 +338,10 @@ impl Inbox {
             st.seen.clear();
             st.items.clear();
         }
-        st.folder = Some(real);
+        st.folder = Some(real.clone());
         st.reachable = true;
         st.message = None;
-        let before: HashSet<String> = st.items.iter().map(|i| i.id.clone()).collect();
+        let before: HashMap<String, Option<Option<String>>> = st.items.iter().map(|i| (i.id.clone(), i.author.clone())).collect();
         let mut seen = HashMap::new();
         let mut items = Vec::new();
         let mut arriving = 0;
@@ -349,7 +354,10 @@ impl Inbox {
             let prev = st.seen.get(&f.rel).filter(|s| s.sig == sig).map(|s| s.since);
             seen.insert(f.rel.clone(), Seen { sig, since: prev.unwrap_or(now) });
             if prev.is_some_and(|t| now.duration_since(t) >= self.settle) {
-                items.push(Item { id: item_id(&f.rel, f.size, f.modified), kind: Kind::of(&f.name), rel: f.rel, name: f.name, size: f.size, modified: f.modified });
+                let (id, kind) = (item_id(&f.rel, f.size, f.modified), Kind::of(&f.name));
+                // Looked up once for each file: the id changes when the file does.
+                let author = if matches!(kind, Kind::Word | Kind::PowerPoint) { before.get(&id).cloned().flatten() } else { Some(None) };
+                items.push(Item { id, kind, rel: f.rel, name: f.name, size: f.size, modified: f.modified, author });
             } else {
                 arriving += 1;
             }
@@ -359,7 +367,17 @@ impl Inbox {
         st.seen = seen;
         st.arriving = arriving;
         st.items = items;
-        let grew = st.items.iter().any(|i| !before.contains(&i.id) && st.status(&i.id).is_none());
+        // The files are read with the list free, so a slow drive never holds up the page.
+        let unread: Vec<(String, PathBuf)> = st.items.iter().filter(|i| i.author.is_none()).map(|i| (i.id.clone(), real.join(&i.rel))).collect();
+        drop(st);
+        let read: HashMap<String, Option<String>> = unread.into_iter().filter_map(|(id, p)| Some((id, crate::file_author::of(&p)?))).collect();
+        let mut st = crate::util::lock(&self.state);
+        for i in &mut st.items {
+            if let Some(a) = read.get(&i.id) {
+                i.author = Some(a.clone());
+            }
+        }
+        let grew = st.items.iter().any(|i| !before.contains_key(&i.id) && st.status(&i.id).is_none());
         self.notify(&mut st, grew)
     }
 
@@ -386,7 +404,7 @@ impl Inbox {
         let folder_of = |i: &Item| i.rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
         let status = |i: &Item| st.status(&i.id).map_or("new", Mark::as_str);
         let q = f.q.to_lowercase();
-        let shown: Vec<&Item> = st.items.iter().filter(|i| f.status.as_deref().is_none_or(|s| s == status(i)) && (q.is_empty() || i.rel.to_lowercase().contains(&q))).collect();
+        let shown: Vec<&Item> = st.items.iter().filter(|i| f.status.as_deref().is_none_or(|s| s == status(i)) && (q.is_empty() || i.rel.to_lowercase().contains(&q) || i.author.as_ref().and_then(|a| a.as_deref()).is_some_and(|a| a.to_lowercase().contains(&q)))).collect();
         let mut counts: Map<String, Value> = ["slides", "media", "audio", "unsupported"].iter().map(|g| (g.to_string(), json!(0))).collect();
         for i in &shown {
             if let Some(n) = counts.get_mut(i.kind.group()) {
@@ -410,7 +428,7 @@ impl Inbox {
             .map(|i| {
                 json!({
                     "id": i.id, "name": i.name, "path": i.rel, "folder": folder_of(i), "kind": i.kind.as_str(), "group": i.kind.group(),
-                    "supported": i.kind != Kind::Unsupported, "size": i.size, "modified": i.modified, "status": status(i),
+                    "supported": i.kind != Kind::Unsupported, "size": i.size, "modified": i.modified, "author": i.author.as_ref().and_then(|a| a.as_deref()), "status": status(i),
                     "to": st.went_to(&i.id),
                 })
             })
@@ -751,8 +769,9 @@ async fn import(State(app): State<Shared>, Extension(inbox): Ext, UrlPath(id): U
                 Err(e) => crate::util::internal(e),
             }
         }
-        Kind::Deck | Kind::Theme => Json(json!({
-            "ok": true, "format": if item.kind == Kind::Deck { "kairo" } else { "theme" }, "name": item.name, "fileUrl": format!("/api/inbox/{id}/file"),
+        // The page reads these itself.
+        Kind::Deck | Kind::Theme | Kind::Pdf => Json(json!({
+            "ok": true, "format": match item.kind { Kind::Deck => "kairo", Kind::Pdf => "pdf", _ => "theme" }, "name": item.name, "fileUrl": format!("/api/inbox/{id}/file"),
         }))
         .into_response(),
         _ => {
@@ -804,6 +823,24 @@ mod tests {
     }
 
     #[test]
+    fn a_document_says_who_last_saved_it_and_can_be_found_by_that_name() {
+        let (i, _, folder) = inbox("author");
+        let doc = crate::file_author::tests::office_file("<a><dc:creator>Grace</dc:creator><cp:lastModifiedBy>Tunde A</cp:lastModifiedBy></a>", true);
+        std::fs::write(folder.join("Points.docx"), doc).unwrap();
+        std::fs::write(folder.join("Lyrics.txt"), "words").unwrap();
+        i.scan(Some(&folder), None);
+        i.scan(Some(&folder), None);
+        let l = i.listing();
+        assert_eq!(item(&l, "Points.docx")["author"], "Tunde A");
+        assert!(item(&l, "Points.docx")["modified"].as_u64().unwrap() > 0);
+        assert!(item(&l, "Lyrics.txt")["author"].is_null(), "other files carry no name");
+        i.scan(Some(&folder), None);
+        assert_eq!(item(&i.listing(), "Points.docx")["author"], "Tunde A", "kept from check to check");
+        let found = i.listing_by(&Filter { q: "tunde".into(), ..Default::default() });
+        assert_eq!(found["total"], 1);
+    }
+
+    #[test]
     fn kinds_follow_what_kairo_can_import() {
         let k = |n| Kind::of(n).as_str();
         assert_eq!(k("Sunday.kairo"), "deck");
@@ -817,7 +854,7 @@ mod tests {
         assert_eq!(k("photo.JPG"), "image");
         assert_eq!(k("walk-in.mov"), "video");
         assert_eq!(k("intro.mp3"), "audio");
-        assert_eq!(k("handout.pdf"), "unsupported");
+        assert_eq!(k("handout.pdf"), "pdf");
         assert_eq!(k("Songs.db"), "unsupported");
         assert_eq!(k("README"), "unsupported");
     }
@@ -830,7 +867,7 @@ mod tests {
         }
         std::fs::write(d.join("empty.jpg"), b"").unwrap();
         std::fs::write(d.join("good.jpg"), b"jpg").unwrap();
-        std::fs::write(d.join("handout.pdf"), b"pdf").unwrap();
+        std::fs::write(d.join("handout.xlsx"), b"pdf").unwrap();
         for sub in ["Songs", "Songs/Deeper", ".sync"] {
             std::fs::create_dir_all(d.join(sub)).unwrap();
         }
@@ -841,9 +878,9 @@ mod tests {
         assert!(names(&i).is_empty(), "nothing listed before it has been seen twice");
         assert_eq!(i.listing()["arriving"], 3);
         i.scan(Some(&d), None);
-        assert_eq!(names(&i), ["Songs/Amazing Grace.txt", "good.jpg", "handout.pdf"]);
+        assert_eq!(names(&i), ["Songs/Amazing Grace.txt", "good.jpg", "handout.xlsx"]);
         let l = i.listing();
-        assert_eq!(item(&l, "handout.pdf")["supported"], false, "listed as not supported, not hidden");
+        assert_eq!(item(&l, "handout.xlsx")["supported"], false, "listed as not supported, not hidden");
         assert_eq!(item(&l, "good.jpg")["status"], "new");
         assert_eq!(l["newCount"], 3);
         let _ = (std::fs::remove_dir_all(&d), std::fs::remove_dir_all(&data));
@@ -1105,7 +1142,7 @@ mod tests {
         let (i, data, d) = inbox("inbox-filter");
         std::fs::create_dir_all(d.join("Sunday")).unwrap();
         std::fs::create_dir_all(d.join("Youth")).unwrap();
-        let files = ["a.txt", "b.jpg", "Sunday/c.pptx", "Sunday/d.mp4", "Youth/e.mp3", "Youth/f.pdf", "g.png"];
+        let files = ["a.txt", "b.jpg", "Sunday/c.pptx", "Sunday/d.mp4", "Youth/e.mp3", "Youth/f.xlsx", "g.png"];
         let base = std::time::SystemTime::now() - Duration::from_secs(3600);
         for (n, f) in files.iter().enumerate() {
             std::fs::write(d.join(f), b"x").unwrap();
@@ -1118,7 +1155,7 @@ mod tests {
         let paths = |l: &Value| l["items"].as_array().unwrap().iter().map(|x| x["path"].as_str().unwrap().to_string()).collect::<Vec<_>>();
 
         let all = i.listing_by(&q(&[]));
-        assert_eq!(paths(&all), ["g.png", "b.jpg", "a.txt", "Youth/f.pdf", "Youth/e.mp3", "Sunday/d.mp4", "Sunday/c.pptx"], "top level has the newest file, then Youth, then Sunday");
+        assert_eq!(paths(&all), ["g.png", "b.jpg", "a.txt", "Youth/f.xlsx", "Youth/e.mp3", "Sunday/d.mp4", "Sunday/c.pptx"], "top level has the newest file, then Youth, then Sunday");
         assert_eq!(all["total"], 7);
         assert_eq!(all["hasFolders"], true);
         assert_eq!(all["counts"]["groups"], json!({ "slides": 2, "media": 3, "audio": 1, "unsupported": 1 }));
@@ -1131,7 +1168,7 @@ mod tests {
         assert_eq!(media["counts"]["all"], 7, "the labels count every group");
 
         let page = i.listing_by(&q(&[("offset", "2"), ("limit", "3")]));
-        assert_eq!(paths(&page), ["a.txt", "Youth/f.pdf", "Youth/e.mp3"]);
+        assert_eq!(paths(&page), ["a.txt", "Youth/f.xlsx", "Youth/e.mp3"]);
         assert_eq!(page["total"], 7);
         assert_eq!(page["offset"], 2);
 

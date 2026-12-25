@@ -16,35 +16,11 @@ const WS_URL = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.h
 // launch" feature on every launch.
 const PRIMARY_DISPLAY = 'display-1';
 
-// Auth token shared between Tauri and the Node sidecar. Fetched once at boot
-// via Tauri IPC, then injected into every fetch (Authorization header) and
-// WebSocket URL (?token=…). In a non-Tauri context (e.g. opening index.html
-// in a stock browser during dev) the IPC call fails and we run unauthenticated
-// — the server also treats auth as optional when its env var is absent.
-
-// Wrap fetch so every call automatically carries the token. All existing
-// `fetch(${SERVER}/api/...)` call sites work unchanged.
-const _origFetch = window.fetch.bind(window);
-const _authFetch = async (input, init = {}) => {
-  // A request to Kairo's own server made before the token has loaded waits for it.
-  if (!AUTH_TOKEN && window.kairoAuthReady) {
-    const url = typeof input === 'string' ? input : (input && input.url) || '';
-    if (!/^[a-z]+:/i.test(url) || url.startsWith(location.origin)) {
-      await Promise.race([window.kairoAuthReady, new Promise(r => setTimeout(r, 5000))]);
-    }
-  }
-  if (!AUTH_TOKEN) return _origFetch(input, init);
-  // The token goes only to Kairo's own server, never to another site an imported file points at.
-  const target = typeof input === 'string' ? input : (input && input.url) || '';
-  if (window.kairoIsOwnServer && !window.kairoIsOwnServer(target)) return _origFetch(input, init);
-  const headers = new Headers(init.headers || (typeof input !== 'string' && input?.headers) || {});
-  if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${AUTH_TOKEN}`);
-  return _origFetch(input, { ...init, headers });
-};
+// Every fetch already carries the server's token (client_common.js).
 // An action the server refuses or never answers is reported (problems.js), so a send that
 // failed can't look like it worked.
-window.__kairoRawFetch = _authFetch;
-window.fetch = window.kairoWatchFetch ? window.kairoWatchFetch(_authFetch) : _authFetch;
+window.__kairoRawFetch = window.fetch;
+if (window.kairoWatchFetch) window.fetch = window.kairoWatchFetch(window.fetch);
 
 
 // A web link (target="_blank") opens in the computer's browser: inside the app's window it
@@ -217,7 +193,6 @@ const translationSelect    = document.getElementById('translation-select');
 const bibleTranslateToSelect = document.getElementById('bible-translate-to-select');
 
 // Settings inputs
-const deepgramKeyInput    = document.getElementById('deepgram-key');
 const translationSettings = document.getElementById('translation-select-settings');
 const showConfSettings    = document.getElementById('show-confidence-settings');
 
@@ -234,12 +209,12 @@ function showLearned(s) {
     : 'Kairo learns your preacher\u2019s way of saying verses, the verses your church comes back to, and the ones you take down. It stays on this computer.';
 }
 function refreshLearned() {
-  fetch('/api/learned').then(r => r.json()).then(showLearned).catch(kairoLogFailure('learned-load'));
+  fetch('/api/learned').then(kairoReply).then(showLearned).catch(kairoLogFailure('learned-load'));
 }
 document.getElementById('learned-forget')?.addEventListener('click', async () => {
   // confirmDialog (app_theme_studio.js): native confirm() doesn't show in the Tauri webview.
   if (!(await confirmDialog('Forget everything Kairo has learned from your services?', { title: 'Forget learning', confirmLabel: 'Forget', danger: true }))) return;
-  fetch('/api/learned', { method: 'DELETE' }).then(r => r.json()).then(showLearned).catch(kairoLogFailure('learned-forget'));
+  fetch('/api/learned', { method: 'DELETE' }).then(kairoReply).then(showLearned).catch((err) => { kairoLogFailure('learned-forget')(err); toast('Kairo couldn’t forget what it learned. Try again.', 'error'); });
 });
 document.querySelector('.settings-nav-item[data-pane="bible"]')?.addEventListener('click', refreshLearned);
 settingsBtn?.addEventListener('click', refreshLearned);
@@ -347,6 +322,44 @@ function connectWS() {
 const _actionHandlers = new Map();
 function registerActionHandler(actionId, fn) { _actionHandlers.set(actionId, fn); }
 
+// Trouble the server or an output window reports, each through the problem strip (problems.js).
+function handleProblemMessage(msg) {
+  switch (msg.type) {
+    case 'notice': window.kairoNotice?.(msg); break;   // a recent change: a quiet row in the status dot's list (problems.js)
+    case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // a cue's MIDI wasn't sent, or a part's camera can't follow
+    // Detection itself in trouble (detect.rs): it restarted after an error, matching by meaning is
+    // too slow here, or audio was dropped before the speech engine. Through the problem strip like
+    // every other problem; `ok` says that one is over.
+    case 'detection-problem':
+      if (msg.ok) window.kairoProblemCleared?.(`detection-${msg.key}`);
+      else window.kairoProblem?.(msg.message, `detection-${msg.key}`);
+      break;
+
+    case 'engine-disk':
+      if (msg.low) window.kairoProblem?.(`This Mac has ${msg.freeGB} GB free. Below ${msg.needGB} GB, macOS can clear the speech model and listening may pause for up to a minute. Free some space before the service.`, 'engine-disk');
+      else window.kairoProblemCleared?.('engine-disk');
+      break;
+
+    // The offline engine fell behind live speech and skipped ahead (offline.rs MAX_BEHIND).
+    // Counted, one line in the strip: detection only works on live words.
+    case 'speech-behind': {
+      // (The strip counts repeats itself; the total skipped is kept here.)
+      window.__speechSkippedMs = (window.__speechSkippedMs || 0) + (msg.skippedMs || 0);
+      const secs = Math.round(window.__speechSkippedMs / 1000);
+      window.kairoProblem?.(`This computer is too busy for live speech recognition, so Kairo skipped ${secs} s of speech in all to stay live. Close other apps or use fewer cameras.`, 'speech-behind');
+      break;
+    }
+
+    // An output window's own trouble (display.html outputProblem): under that output's name; `ok` says it is over.
+    case 'output-problem': {
+      const key = `output-${msg.output || ''}-${msg.key || ''}`;
+      if (msg.ok) window.kairoProblemCleared?.(key);
+      else window.kairoProblem?.(`${window.kairoOutputName?.(msg.output) || 'An output'}: ${msg.message || 'something isn’t showing on screen.'}`, key);
+      break;
+    }
+  }
+}
+
 function handleServerMessage(msg) {
   try { window.KairoVideoDirector?.onServerMessage?.(msg); } catch (err) { kairoLogFailure('vd-message-failed', { type: msg.type })(err); }   // Video director: Preview follows the Output when nothing is staged
   switch (msg.type) {
@@ -366,15 +379,14 @@ function handleServerMessage(msg) {
       window.KairoShow?.overlaysChanged(msg.items);
       break;
 
-    case 'notice': window.kairoNotice?.(msg); break;   // a recent change: a quiet row in the status dot's list (problems.js)
-    case 'cue-problem': window.kairoProblem?.(msg.message, 'cue-midi'); break;   // the server could not send a cue's MIDI
     case 'cue-call': window.KairoShow?.fireById(msg.id); break;   // a MIDI note a cue listens for: the whole cue, lights included
     case 'column-call': if (window.KairoShow?.fireById(msg.id, true) === false) window.kairoProblem?.('This part’s mood no longer exists. Pick another in the order of service.', 'show-segment'); break;   // a segment started a moment: its layers go up (the server called the lights)
+    case 'link-moods': window.KairoLink?.moodsArrived(msg.clipGrid); break; case 'link-live': window.KairoServiceStrip?.linkedLive(msg.view); break;   // on a linked PC: what the director has live
     case 'lighting': window.KairoLighting?.onStatus(msg.status || {}); break;
     case 'lighting-live': window.KairoLighting?.onLive(msg); break;
 
-    case 'remote': // OSC remote control (server osc.rs)
-      window.runRemoteAction?.(msg.action);
+    case 'remote': // OSC remote control (server osc.rs), or the band's own Clear (midi.rs)
+      if (msg.source === 'band') window.KairoService?.onBandClear?.(); window.runRemoteAction?.(msg.action);
       break;
 
     case 'worker-ready':
@@ -404,7 +416,7 @@ function handleServerMessage(msg) {
       // says how long it has been going. Start waits and then listens by itself.
       if (msg.waiting) {
         if (typeof showSettingsPane === 'function') showSettingsPane('audio');
-        setTimeout(() => document.getElementById('offline-summary-group')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+        setTimeout(() => document.getElementById('offline-models')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
       }
       break;
 
@@ -477,7 +489,7 @@ function handleServerMessage(msg) {
       window.KairoService?.onSlideHeard?.(msg);
       break;
 
-    case 'song-heard':
+    case 'song-heard': case 'planned-heard':
       window.KairoService?.onSongHeard?.(msg);
       break;
 
@@ -501,23 +513,13 @@ function handleServerMessage(msg) {
     // Display window reporting media <video> playback state back up, and
     // a watched smart folder's contents having changed on disk — both just
     // forward into service.js, which owns the Media tab's DOM.
-    // The offline engine fell behind live speech and skipped ahead (offline.rs MAX_BEHIND).
-    // Counted, one line in the strip: detection only works on live words.
-    // Detection itself in trouble (detect.rs): it restarted after an error, matching by meaning is
-    // too slow here, or audio was dropped before the speech engine. Through the problem strip like
-    // every other problem; `ok` says that one is over.
+    case 'notice': case 'cue-problem':
     case 'detection-problem':
-      if (msg.ok) window.kairoProblemCleared?.(`detection-${msg.key}`);
-      else window.kairoProblem?.(msg.message, `detection-${msg.key}`);
+    case 'engine-disk':
+    case 'speech-behind':
+    case 'output-problem':
+      handleProblemMessage(msg);
       break;
-
-    case 'speech-behind': {
-      // (The strip counts repeats itself; the total skipped is kept here.)
-      window.__speechSkippedMs = (window.__speechSkippedMs || 0) + (msg.skippedMs || 0);
-      const secs = Math.round(window.__speechSkippedMs / 1000);
-      window.kairoProblem?.(`This computer is too busy for live speech recognition, so Kairo skipped ${secs} s of speech in all to stay live. Close other apps, use fewer cameras, or switch Speech Engine to Deepgram.`, 'speech-behind');
-      break;
-    }
 
     case 'media-status':
       if (msg.kind === 'error') {
@@ -529,16 +531,13 @@ function handleServerMessage(msg) {
       window.KairoService?.onMediaStatus?.(msg);
       break;
 
-    // An output window's own trouble (display.html outputProblem): under that output's name; `ok` says it is over.
-    case 'output-problem': {
-      const key = `output-${msg.output || ''}-${msg.key || ''}`;
-      if (msg.ok) window.kairoProblemCleared?.(key);
-      else window.kairoProblem?.(`${window.kairoOutputName?.(msg.output) || 'An output'}: ${msg.message || 'something isn’t showing on screen.'}`, key);
-      break;
-    }
-
     case 'media-folder-changed':
       window.KairoService?.onMediaFolderChanged?.(msg.folderId);
+      break;
+
+    // A motion background is being downloaded, arrived or failed (backgrounds.rs).
+    case 'backgrounds-changed':
+      window.KairoBackgroundDownloads?.onMessage(msg);
       break;
 
     // An assistant prepared something (mcp.rs): it comes into the playlists or the Song Library.
@@ -572,12 +571,12 @@ function handleServerMessage(msg) {
         const under = slideBeneathVerse || slideLayerMsg;
         slideBeneathVerse = null;
         if (under) handleDetection(under);
-        else { clearPreviewScreen(); screenVerseRef = ''; screenSlide = null; renderVerseBar(); }
+        else { clearPreviewScreen(); screenVerseRef = ''; liveVerse = null; screenSlide = null; renderVerseBar(); }
       } else if (msg.layer === 'slide' || msg.layer === 'all') {
         if (msg.layer === 'all') bibleLayerUp = false;
         slideBeneathVerse = null;
         slideLayerMsg = null;
-        if (msg.layer === 'all' || !bibleLayerUp) { clearPreviewScreen(); screenVerseRef = ''; screenSlide = null; renderVerseBar(); }
+        if (msg.layer === 'all' || !bibleLayerUp) { clearPreviewScreen(); screenVerseRef = ''; liveVerse = null; screenSlide = null; renderVerseBar(); }
         // Cleared from anywhere (the output, a remote, Back): nothing is live for the slide follower to follow.
         window.KairoService?.clearLive?.();
       }

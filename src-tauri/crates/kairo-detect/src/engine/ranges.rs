@@ -368,7 +368,12 @@ impl Engine {
         // Mark 8:27 and put it up (YouTube captions, Hallelujah Challenge 2026-10-27).
         let weight = |e: &Engine, v: VerseId| e.shared_weight(v, &text).0;
         let best = ahead.iter().copied().fold(ahead[0], |a, b| if weight(self, b) > weight(self, a) { b } else { a });
-        let (wb, wc) = (weight(self, best), weight(self, current));
+        // The verse just read counts as the one on screen does: its last words, heard after the move, aren't a skip ahead.
+        // Jeremiah 23:35 and 23:37 both end "What hath the LORD spoken?", and 35's last word, heard just as 36 went up, put 37
+        // up; the reading of 36 then pulled it back, and the two traded places (Lab, 21 Dec 2026).
+        let before = cr.verse.checked_sub(1).and_then(|n| self.k.id(VerseRef::new(cr.book, cr.chapter, n)));
+        let wc = weight(self, current).max(before.map_or(0.0, |b| weight(self, b)));
+        let wb = weight(self, best);
         if wb < CHAPTER_KEYWORD_MIN_IDF || wb - wc < CHAPTER_KEYWORD_MIN_MARGIN {
             return;
         }
@@ -488,7 +493,12 @@ impl Engine {
             return RangeAdvance::No;
         }
         if c.method.is_text_match() {
-            let current: HashSet<String> = meaningful_words(self.verse_text(self.range.current.unwrap())).into_iter().collect();
+            // …and not the verse read just before it: its last words can still be coming in (Jeremiah 23:35's "…What hath the
+            // LORD spoken?", which 23:37 repeats, moved the range to 37 as 36 went up; Lab, 21 Dec 2026).
+            let cur = self.range.current.unwrap();
+            let cr = self.r(cur);
+            let before = cr.verse.checked_sub(1).and_then(|n| self.k.id(VerseRef::new(cr.book, cr.chapter, n)));
+            let current: HashSet<String> = std::iter::once(cur).chain(before).flat_map(|v| meaningful_words(self.verse_text(v))).collect();
             let next_only: HashSet<String> = meaningful_words(self.verse_text(next)).into_iter().filter(|w| !current.contains(w)).collect();
             let heard = meaningful_words(&self.range_heard_words().join(" "));
             if !heard.iter().any(|w| next_only.contains(w)) {
@@ -653,6 +663,11 @@ impl Engine {
         let (Some(cur), false) = (self.range.current, self.range.soft) else { return false };
         let at = |x: VerseId| self.range.all.iter().position(|y| *y == x);
         let (Some(i), Some(c)) = (at(v), at(cur)) else { return false };
+        // Read to its end and another verse up since, the passage is read again from any of its verses: Colossians 3:1-8, then
+        // Romans 6:4, then 3:1 again was held as already passed (Stanley, 22 Dec 2026).
+        if self.range.queue.is_empty() && self.screen.up_verse().is_some_and(|u| !self.range.all.contains(&u)) {
+            return false;
+        }
         let just_moved = now.saturating_sub(self.range.moved_at) < EARLY_MOVE_MS;
         i < c && !(i + 1 == c && just_moved)
     }
@@ -665,8 +680,7 @@ impl Engine {
     }
 }
 
-// ── The rules a reading moves on by, for any passage: a range's verses, or a slide deck's slides
-// (deck.rs). One set, so a deck follows the speaker exactly as a passage does.
+// ── The rules a reading moves on by
 
 /// How many of a text's meaningful words (by stem) are in `said`.
 fn hits(said: &HashSet<String>, text: &str) -> usize {
@@ -688,8 +702,10 @@ pub(crate) fn opening_said<'a>(next_wordings: impl IntoIterator<Item = &'a str>,
     let recent = &said_now[said_now.len().saturating_sub(k + OPENING_LOOKBACK)..];
     next_wordings.into_iter().any(|t| {
         let tokens = plain_tokens(t);
-        // "And said, O LORD": two everyday words open it, so three are needed after all.
-        let k = if k == 2 && tokens.iter().take(2).all(|w| is_stop_word(w)) { 3 } else { k };
+        // "And said, O LORD": two everyday words open it, so three are needed after all. "The LORD" is
+        // everyday too: "Praise the Lord" after Psalm 110:3 put 110:4 up ("The LORD hath sworn").
+        let everyday = |w: &String| is_stop_word(w) || matches!(w.as_str(), "lord" | "god");
+        let k = if k == 2 && tokens.iter().take(2).all(everyday) { 3 } else { k };
         let start: Vec<String> = tokens.into_iter().take(k).collect();
         start.len() == k && recent.windows(k).any(|w| w == &start[..])
     })
@@ -730,8 +746,10 @@ pub(crate) fn shared_weight_of(unit: &str, text: &str, idf: &dyn Fn(&str) -> f32
     let said: HashSet<String> = norm(text).split(' ').filter(|w| w.len() >= 3).map(heal).collect();
     let mut seen: HashSet<String> = HashSet::new();
     let (mut weight, mut hits) = (0.0, 0);
+    // Once per word said, not per spelling: "say", "saith" and "saying" are one word heard (heal), and Jeremiah 23:38,
+    // with all three, outweighed 23:35 on "thus shall ye say", its own opening (Lab, 21 Dec 2026).
     for w in norm(unit).split(' ') {
-        if w.len() < 3 || !seen.insert(w.to_string()) {
+        if w.len() < 3 || !seen.insert(heal(w)) {
             continue;
         }
         if said.contains(&heal(w)) {
@@ -746,7 +764,7 @@ pub(crate) fn shared_weight_of(unit: &str, text: &str, idf: &dyn Fn(&str) -> f32
 pub(crate) fn shared_weight_meaningful_of(unit: &str, text: &str, idf: &dyn Fn(&str) -> f32) -> f32 {
     let said: HashSet<String> = norm(text).split(' ').filter(|w| w.len() >= 3 && !is_stop_word(w)).map(heal).collect();
     let mut seen: HashSet<String> = HashSet::new();
-    norm(unit).split(' ').filter(|w| w.len() >= 3 && !is_stop_word(w) && seen.insert(w.to_string()) && said.contains(&heal(w))).map(idf).sum()
+    norm(unit).split(' ').filter(|w| w.len() >= 3 && !is_stop_word(w) && seen.insert(heal(w)) && said.contains(&heal(w))).map(idf).sum()
 }
 
 /// `verse` read through to its end in `heard`: its words followed in order (a few may be skipped or
@@ -825,6 +843,8 @@ mod tests {
         let recent = newest_words(&heard, "unleashes its", OPENING_SPAN);
         assert!(!opening_said(["Bible faith unleashes its power through the tongue"], "unleashes its", 3));
         assert!(opening_said(["Bible faith unleashes its power through the tongue"], &recent, 3));
+        assert!(!opening_said(["The LORD hath sworn, and will not repent"], "loud amen praise the lord", 2));
+        assert!(opening_said(["The LORD hath sworn, and will not repent"], "amen the lord hath", 2));
     }
 
     #[test]

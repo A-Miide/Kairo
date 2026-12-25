@@ -71,3 +71,16 @@ fn to_a_number_right_after_a_citation_ends_the_passage() {
     assert_eq!(s.first().map(String::as_str), Some("2 Samuel 5:18"), "{s:?}");
     assert!(!s.iter().take_while(|v| *v != "2 Samuel 5:19").any(|v| v == "2 Samuel 5:20"), "{s:?}");
 }
+
+/// A number the recogniser split off its phrase is not a verse of the passage read a minute ago (Lab, 21 Dec 2026).
+#[test]
+fn a_number_split_off_its_phrase_is_not_a_verse() {
+    let s = sends("Jeremiah chapter twenty three verse forty\nand I will bring an everlasting reproach upon you\nand after that you go and walk\nfor an hour or\ntwo\nthe next minute you're thinking about lunch");
+    assert!(s.iter().all(|v| v != "Jeremiah 23:2"), "{s:?}");
+}
+
+#[test]
+fn an_earlier_verse_called_by_verse_still_goes_up() {
+    let s = sends("Jeremiah chapter twenty three verse forty\nand I will bring an everlasting reproach upon you\nverse two");
+    assert!(s.contains(&"Jeremiah 23:2".to_string()), "{s:?}");
+}

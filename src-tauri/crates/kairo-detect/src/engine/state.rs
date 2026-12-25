@@ -65,10 +65,6 @@ impl SentenceBuffer {
         (!t.is_empty()).then_some(t)
     }
 
-    pub fn has_content(&self) -> bool {
-        !self.buf.is_empty()
-    }
-
     pub fn last_append(&self) -> u64 {
         self.last_append
     }
@@ -81,6 +77,10 @@ pub struct Transcript {
     pub finals: VecDeque<Final>,
     /// Final words heard this service — corrections are bounded by words said, not time.
     pub words_heard: u64,
+    /// Where the words since the last pause begin.
+    pub stretch_from: u64,
+    /// What the recogniser doubted in the stretch about to come (second_reading.rs).
+    pub doubts: Vec<super::second_reading::Doubt>,
     /// The interim in progress.
     pub interim: String,
     /// Words of the stretch in progress the engine locked itself (Engine::on_speech): a recogniser that
@@ -92,7 +92,6 @@ pub struct Transcript {
     pub interim_seen: HashMap<String, u64>,
     /// Verses already sent from this utterance's interims.
     pub interim_sent: HashSet<VerseId>,
-    pub stream_watermark: usize,
     /// When the utterance in progress began (its first interim).
     pub utterance_start: Option<u64>,
     /// When the segment being handled began to be heard: a pause is measured
@@ -115,22 +114,6 @@ impl Transcript {
     pub fn last_words(&self, n: usize) -> String {
         let all: Vec<&str> = self.finals.iter().flat_map(|f| f.text.split_whitespace()).collect();
         all[all.len().saturating_sub(n)..].join(" ")
-    }
-
-    /// The newest finals: at least `finals` of them and at least `words`
-    /// words — a Deepgram sentence, or the several short runs the offline
-    /// engine locks in while the same sentence is spoken.
-    pub fn recent_finals(&self, finals: usize, words: usize) -> String {
-        let (mut taken, mut count) = (Vec::new(), 0);
-        for f in self.finals.iter().rev() {
-            if taken.len() >= finals && count >= words {
-                break;
-            }
-            count += f.words;
-            taken.push(f.text.as_str());
-        }
-        taken.reverse();
-        taken.join(" ")
     }
 
     /// Finished speech within the last `ms`.

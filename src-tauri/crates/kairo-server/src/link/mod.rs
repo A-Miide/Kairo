@@ -73,6 +73,8 @@ pub(crate) struct Found {
     pub id: String,
     pub name: String,
     pub addr: String,
+    /// Every private address it gave, `addr` among them.
+    pub addrs: Vec<String>,
     pub seen: std::time::Instant,
 }
 
@@ -120,6 +122,8 @@ pub(crate) struct Inner {
     pub refused: Mutex<std::collections::BTreeMap<String, (Value, String)>>,
     /// On a worker: how the director's clock compares with this one, on the current connection.
     pub clock: Mutex<live::Clock>,
+    /// The PCs whose clock is too far from this one's to link, until they connect.
+    pub clock_off: Mutex<HashSet<String>>,
 }
 
 #[derive(Clone)]
@@ -165,6 +169,7 @@ impl Link {
                 taken: Default::default(),
                 refused: Default::default(),
                 clock: Default::default(),
+                clock_off: Default::default(),
             }),
         }
     }
@@ -226,6 +231,16 @@ impl Link {
         }
     }
 
+    /// The other PC's clock is too far from this one's, so the two can't link. Logged once, not at every try.
+    pub(crate) fn clock_differs(&self, peer: &str) {
+        if !lock(&self.inner.clock_off).insert(peer.to_string()) {
+            return;
+        }
+        let name = lock(&self.inner.store).peer(peer).map_or("the other PC".to_string(), |p| p.name.clone());
+        self.log("rejected", format!("Can't link to {name}: the two PCs' clocks differ by more than 5 minutes. Set both to the right time."));
+        self.announce_live();
+    }
+
     pub(crate) fn connected(&self, peer: &str) -> bool {
         lock(&self.inner.conns).contains_key(peer)
     }
@@ -265,6 +280,13 @@ impl Link {
     pub fn set_paused(&self, paused: bool) {
         lock(&self.inner.store).paused = paused;
         self.save_store();
+        // The other side is told; what is live is sent again once resumed.
+        lock(&self.inner.sent_live).clear();
+        let peers: Vec<String> = lock(&self.inner.store).peers.iter().map(|p| p.id.clone()).collect();
+        for p in peers {
+            self.send_policy(&p);
+        }
+        self.announce_live();
         self.log("info", if paused { "Linking paused." } else { "Linking resumed." });
     }
 
@@ -307,6 +329,7 @@ impl Link {
             *lock(&self.inner.live) = Value::Null;
         }
         self.log("info", format!("Unlinked from {name}."));
+        self.announce_live();
         Some(name)
     }
 
@@ -400,7 +423,7 @@ impl Link {
             if s.gave_lights(peer) && !old {
                 share.insert("lights".into(), true);
             }
-            serde_json::json!({ "areas": p.areas, "status": p.status || s.gave_lights(peer), "share": share, "runs": runs })
+            serde_json::json!({ "areas": p.areas, "status": p.status || s.gave_lights(peer), "share": share, "runs": runs, "paused": s.paused })
         };
         if let Some(s) = start {
             d["start"] = s;

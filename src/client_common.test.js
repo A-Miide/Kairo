@@ -49,6 +49,30 @@ test('the token is taken off a request to another host but kept for Kairo\'s ser
   assert.equal(authOf(sent[3]), 'Token user-key');   // the operator's own key for that service stays
 });
 
+test('a request to Kairo made before the token has loaded waits for it, and carries it', async () => {
+  const { ctx, window, sent } = page();
+  const early = window.fetch('/api/media/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  assert.equal(sent.length, 0);
+  await ctx.loadAuthToken(1, 0);
+  await early;
+  assert.equal(authOf(sent[0]), 'Bearer tok-123');
+  assert.equal(new Headers(sent[0].init.headers).get('Content-Type'), 'application/json');
+  assert.equal(sent[0].init.method, 'POST');
+});
+
+test('a live copy of a screen sends its window\'s token', async () => {
+  const { window, sent } = page();
+  window.parent = { kairoAuthToken: () => 'lent' };
+  await window.fetch('/api/segments');
+  assert.equal(authOf(sent[0]), 'Bearer lent');
+});
+
+test('a link for OBS has no token and waits for none', async () => {
+  const { window, sent } = page('http://127.0.0.1:7777/display.html?output=display-1&view=key');
+  await window.fetch('/api/segments');
+  assert.equal(authOf(sent[0]), null);
+});
+
 test('a live copy of a screen stops waiting once its window has no token to lend', async () => {
   const { ctx, window } = page();
   let asked = 0;

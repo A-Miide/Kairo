@@ -50,6 +50,60 @@
       .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   }
 
+  // Text as it is searched: lower case, no marks on the letters ("Olúwa" is found by "oluwa"), an apostrophe closing up ("can't",
+  // "cant"), every other sign a space.
+  function plainText(t) {
+    return String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\u0027\u2018\u2019\u0060]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+
+  // The names a title holds: "Goodness Of God - Jenn Johnson" and "Surrounded / Waymaker" hold two each; a version mark is no name.
+  const VERSION_WORDS = /\b(?:live|single|version|radio|edit|remix|acoustic|official|lyrics?|video|audio|studio|reprise)\b/g;
+  const titleNames = (t) => String(t || '').split(/\s+[-–—|]\s+|\//).map((p) => plainText(normTitle(p)).replace(VERSION_WORDS, '').replace(/ /g, '')).filter((p) => p.length >= 2);
+  const sharesTitle = (a, b) => { const x = titleNames(a.title); return titleNames(b.title).some((n) => x.includes(n)); };
+  const isMedley = (s) => /\//.test(s.title || '');
+
+  // Whether two songs are one, by their words: { title, author, text }. Under the same title, whoever sings it, 0.3 of the shorter
+  // one's word pairs in the other (recordings of one song shared 0.42 or more, other songs 0.12 or less, 21 Dec 2026); under another
+  // title, most of both. "Oluwatosin" by two artists with other words is two songs. With no words to go by, an artist on both.
+  const pairsOf = new WeakMap();
+  function wordPairs(song) {
+    if (!pairsOf.has(song)) { const w = plainText(song.text).split(' '); pairsOf.set(song, new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`))); }
+    return pairsOf.get(song);
+  }
+  function sameSong(a, b) {
+    const titled = sharesTitle(a, b);
+    const x = wordPairs(a), y = wordPairs(b), least = Math.min(x.size, y.size);
+    if (least < 8) {
+      const by = (s) => String(s.author || '').split(/[,&/;]|\b(?:feat|ft|and|with)\b\.?/i).map(plainText).filter(Boolean);
+      return titled && (by(a).some((n) => by(b).includes(n)) || !by(a).length || !by(b).length);
+    }
+    let both = 0;
+    x.forEach((p) => { if (y.has(p)) both++; });
+    return titled ? both / least >= 0.3 : both / (x.size + y.size - both) >= 0.6;
+  }
+  // Whether `b` is the same song as `a` with more of its words: many uploads stop after a verse and a chorus. It must hold nearly
+  // all of `a`, so another arrangement never takes a song's place.
+  function isFuller(b, a) {
+    const lines = (t) => new Set(String(t || '').split(/\r?\n/).map(plainText).filter(Boolean));
+    const x = lines(a.text), y = lines(b.text), words = ` ${plainText(b.text)} `;
+    if (y.size <= x.size || isMedley(b) || !sharesTitle(a, b)) return false;
+    return [...x].filter((l) => words.includes(` ${l} `)).length >= 0.8 * x.size;
+  }
+  // A list with each song once, in the place of its first copy. `asSong` reads an entry; `keep` ones always stay; with `fullest`,
+  // the copy with the most of the words is the one shown, and the song itself rather than a medley with it.
+  function uniqueSongs(list, asSong, keep, fullest) {
+    const out = [], songs = [];
+    for (const item of list) {
+      const song = asSong(item), at = keep && keep(item) ? -1 : songs.findIndex((s) => sameSong(s, song));
+      if (at >= 0) {
+        if (fullest && (isFuller(song, songs[at]) || (isMedley(songs[at]) && !isMedley(song) && sharesTitle(song, songs[at])))) { out[at] = item; songs[at] = song; }
+        continue;
+      }
+      out.push(item); songs.push(song);
+    }
+    return out;
+  }
+
   // A title as it is shown: the artist, hashtags and version marks taken off ("chris tomlin holy forever" and
   // "HOLY FOREVER | Chris Tomlin #worship" are "Holy Forever"), and capitals put right when it came all in one case.
   function cleanTitle(title, artist) {
@@ -265,7 +319,7 @@
 
   SongIdentifier.prototype.reset = function () { this.evidence.clear(); this.heard = []; };
 
-  const API = { SongIdentifier, songLines, normTitle, cleanTitle, orientTitle, looksLikeService, DEFAULTS };
+  const API = { SongIdentifier, songLines, normTitle, plainText, sameSong, isFuller, uniqueSongs, cleanTitle, orientTitle, looksLikeService, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoSongIdentify = API;
 })(typeof window !== 'undefined' ? window : null);

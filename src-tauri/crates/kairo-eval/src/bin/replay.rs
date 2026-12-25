@@ -33,7 +33,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kairo_bible::{Book, VerseId, VerseRef};
-use kairo_detect::engine::{Config, Effect, Engine, Event, MeaningThresholds, Output, Segment, Target};
+use kairo_detect::engine::judge::{Judge, Judged};
+use kairo_detect::engine::{Config, Doubt, Effect, Engine, Event, MeaningThresholds, Output, SecondReading, Segment, Target};
 use kairo_detect::knowledge::Knowledge;
 use kairo_eval::{answer, knowledge, meaning, root};
 use kairo_semantic::MeaningService;
@@ -135,6 +136,8 @@ struct Score {
     on_screen_list: Vec<String>,
     /// Kind → how long after it was said each found verse went up (ms).
     delays: std::collections::BTreeMap<String, Vec<i64>>,
+    /// Method → how long after it was said each verse it found went up (ms).
+    method_delays: std::collections::BTreeMap<String, Vec<i64>>,
     /// Found verses that went up after the next marked verse had begun: the preacher had moved on (owner rule).
     after_moved_on: Vec<String>,
 }
@@ -177,7 +180,17 @@ fn ground_truth(k: &Knowledge, fixture: &Value) -> Vec<GroundTruth> {
     out
 }
 
-fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64, said: &dyn Fn(i64) -> String) -> Score {
+/// Verses the preacher said that the answer key lacks (`alsoSaid`, read in the transcripts of both engines):
+/// a send of one near then isn't wrong, and isn't counted as found either.
+fn also_said(k: &Knowledge, fixture: &Value) -> Vec<(VerseId, i64)> {
+    let entry = |g: &Value| {
+        let verse = VerseRef::new(Book::from_name(g["book"].as_str()?)?, g["chapter"].as_u64()? as u16, g["verse"].as_u64()? as u16);
+        Some((k.id(verse)?, g["startMs"].as_i64()?))
+    };
+    fixture["alsoSaid"].as_array().into_iter().flatten().filter_map(entry).collect()
+}
+
+fn score(k: &Knowledge, gt: &[GroundTruth], also: &[(VerseId, i64)], decisions: &[Decision], last_ms: i64, said: &dyn Fn(i64) -> String) -> Score {
     let screen: Vec<&Decision> = decisions.iter().filter(|d| d.target == Target::Screen).collect();
     let mut s = Score { hours: (last_ms.max(1) as f64 / 3_600_000.0).max(1.0), ..Default::default() };
     let mut used: HashSet<usize> = HashSet::new();
@@ -194,6 +207,7 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
                 used.insert(i);
                 s.found += 1;
                 s.delays.entry(g.kind.clone()).or_default().push(d.at_ms - g.at_ms);
+                s.method_delays.entry(d.method.clone()).or_default().push(d.at_ms - g.at_ms);
                 if gt.iter().any(|n| n.at_ms > g.at_ms && n.at_ms < d.at_ms && !n.keys.iter().any(|v| g.keys.contains(v)) && !n.paraphrase) {
                     s.after_moved_on.push(format!("{:>6.1}m {} ({}, {:.1}s after said)", g.at_ms as f64 / 60_000.0, label(k, g.keys[0]), d.method, (d.at_ms - g.at_ms) as f64 / 1000.0));
                 }
@@ -209,14 +223,16 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
     };
     s.sent = screen.len();
     for (i, d) in screen.iter().enumerate() {
-        let wrong = !used.contains(&i) && !d.verses.iter().any(|v| all_keys.contains(v)) && !in_bare(d);
+        let wrong = !used.contains(&i) && !d.verses.iter().any(|v| all_keys.contains(v)) && !in_bare(d) && !also.iter().any(|(v, at)| d.verses.contains(v) && (d.at_ms - at).abs() <= MATCH_WINDOW_MS);
         let e = s.by_score.entry((d.method.clone(), (d.score * 100.0).round() as u32)).or_default();
         e.0 += 1;
         e.1 += wrong as usize;
         if wrong {
             s.wrong += 1;
             s.by_method.entry(d.method.clone()).or_default().1 += 1;
-            s.wrong_list.push(format!("{:>6.1}m {} ({}{})", d.at_ms as f64 / 60_000.0, label(k, d.verses[0]), d.method, if d.corrected { ", corrected" } else { "" }));
+            // How long it stayed: a slip put right at once is not a wrong verse left up.
+            let stayed = screen.get(i + 1).map_or("until the end".into(), |n| format!("up {:.1}s, then {}", (n.at_ms - d.at_ms) as f64 / 1000.0, label(k, n.verses[0])));
+            s.wrong_list.push(format!("{:>6.1}m {} ({}{}) {stayed}", d.at_ms as f64 / 60_000.0, label(k, d.verses[0]), d.method, if d.corrected { ", corrected" } else { "" }));
         }
     }
     let suggestions: Vec<&Decision> = decisions.iter().filter(|d| d.target == Target::Suggestions).collect();
@@ -256,12 +272,14 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
             s.noise_list.push(format!("{:>6.1}m {} ({}, {:.2}{})", d.at_ms as f64 / 60_000.0, label(k, d.verses[0]), d.method, d.score, if shown { "" } else { ", hidden" }));
         }
     }
+    let called = |g: &GroundTruth| decisions.iter().any(|d| d.target == Target::Drop && g.keys.contains(&d.verses[0]) && (d.at_ms - g.at_ms).abs() <= MATCH_WINDOW_MS);
     for g in &missed {
         let offered = suggestions.iter().any(|d| d.verses.iter().any(|v| g.keys.contains(v)) && (d.at_ms - g.at_ms).abs() <= MATCH_WINDOW_MS);
         if offered {
             s.offered += 1;
         }
-        s.missed_list.push(format!("{:>6.1}m {}{}", g.at_ms as f64 / 60_000.0, label(k, g.keys[0]), if offered { " (offered)" } else { "" }));
+        let note = if offered { " (offered)" } else if called(g) { " (called: waiting in the Live Queue)" } else { "" };
+        s.missed_list.push(format!("{:>6.1}m {}{note}", g.at_ms as f64 / 60_000.0, label(k, g.keys[0])));
     }
 
     // The breakdown by kind. A marked verse is found (sent within 30 s), else already on screen (the
@@ -279,7 +297,7 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
         };
         // A paraphrase's delay: from when it was said to its first offer or send.
         if g.paraphrase {
-            let first = decisions.iter().filter(|d| g.keys.contains(&d.verses[0]) && d.at_ms >= g.at_ms && d.at_ms - g.at_ms <= MATCH_WINDOW_MS).min_by_key(|d| d.at_ms);
+            let first = decisions.iter().filter(|d| d.target != Target::Drop && g.keys.contains(&d.verses[0]) && d.at_ms >= g.at_ms && d.at_ms - g.at_ms <= MATCH_WINDOW_MS).min_by_key(|d| d.at_ms);
             if let Some(d) = first {
                 s.delays.entry("paraphrase-shown".into()).or_default().push(d.at_ms - g.at_ms);
             }
@@ -301,7 +319,8 @@ fn score(k: &Knowledge, gt: &[GroundTruth], decisions: &[Decision], last_ms: i64
         } else {
             o.missed += 1;
             if !g.paraphrase {
-                s.missed_list_said.push(format!("{when} «{}»", said(g.at_ms)));
+                let note = if called(g) { " (called: waiting in the Live Queue)" } else { "" };
+                s.missed_list_said.push(format!("{when}{note} «{}»", said(g.at_ms)));
             }
         }
     }
@@ -335,11 +354,14 @@ fn print_breakdown(indent: &str, s: &Score) {
     if !wrong_by.is_empty() {
         println!("{indent}{:<22}         by method: {}", "", wrong_by.join(", "));
     }
+    for (method, ms) in &s.method_delays {
+        println!("{indent}ms after said, {method}: {}", ms.iter().map(i64::to_string).collect::<Vec<_>>().join(" "));
+    }
 }
 
 /// Each recorded input at its time on the chosen clock.
-/// One input: when, which cue, the text, final, utterance end, continues live.
-type Input = (u64, usize, String, bool, bool, bool);
+/// One input: when, which cue, the text, final, utterance end, continues live, what the engine doubted in it.
+type Input = (u64, usize, String, bool, bool, bool, Vec<Doubt>);
 
 fn timeline(golden: &Value, audio: bool) -> Vec<Input> {
     let cues = golden["cues"].as_array().unwrap();
@@ -373,7 +395,8 @@ fn timeline(golden: &Value, audio: bool) -> Vec<Input> {
             } else {
                 x["t"].as_u64().unwrap()
             };
-            (t, cue, text, fin, speech_final, continues)
+            let doubts = serde_json::from_value(x["doubts"].clone()).unwrap_or_default();
+            (t, cue, text, fin, speech_final, continues, doubts)
         })
         .collect()
 }
@@ -401,15 +424,10 @@ fn trace_range() -> Option<(usize, usize)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
-fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningService>, thresholds: MeaningThresholds) -> (Vec<Decision>, f64) {
-    let trace = trace_range();
-    // A recording can say which language the service was in ("lang": "es"), as Settings does.
-    let lang = golden["lang"].as_str().map(kairo_detect::reference::Lang::from_code).unwrap_or_default();
-    let mut engine = Engine::new(k.clone(), Config { explain: trace.is_some(), meaning: m.is_some(), meaning_thresholds: thresholds, offline: golden["offline"].as_bool().unwrap_or(false), lang, audit_off: std::env::var("KAIRO_AUDIT_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(), ..Config::default() });
-    let cue_at = cue_ms(golden);
-    let mut out = Vec::new();
-    // `SONGS_FILE=<json>` (the hymn bank's shape, or `{ "songs": [...] }`) and `SONG_PACK=<file>`: the songs the engine hears for, and
-    // `SONGS_LOG=1` prints every song offered ("[song] <source> <title> (<lines> lines, <score>) in <recording> at <minutes>").
+/// `SONGS_FILE=<json>` (the hymn bank's shape, or `{ "songs": [...] }`) and `SONG_PACK=<file>`: the songs the engine hears for, and
+/// `SONGS_LOG=1` prints every song offered ("[song] <source> <title> (<lines> lines, <score>) in <recording> at <minutes>").
+/// `SONGS_LOG=json` prints all the page is told instead, for scripts/eval/song_answers.js.
+fn load_songs(engine: &mut Engine) {
     if let Ok(path) = std::env::var("SONGS_FILE") {
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("SONGS_FILE {path}: {e}"))).expect("SONGS_FILE json");
         let list = raw.get("songs").unwrap_or(&raw).as_array().cloned().unwrap_or_default();
@@ -429,6 +447,70 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
         let pack = kairo_detect::songs::Pack::parse(&std::fs::read(&path).unwrap_or_else(|e| panic!("SONG_PACK {path}: {e}"))).expect("SONG_PACK parse");
         engine.handle(Event::SongPack(kairo_detect::songs::PackHandle(Arc::new(pack))), 0);
     }
+}
+
+/// `--second-reading doubted` reads again the numbers the engine doubted (recorded by `offline-transcribe --coreml`);
+/// `--second-reading soundalikes`, those that sound like another (second_reading.rs).
+fn second_reading() -> SecondReading {
+    let args: Vec<String> = std::env::args().collect();
+    match args.iter().position(|a| a == "--second-reading").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        None => SecondReading::Off,
+        Some("doubted") => SecondReading::Doubted,
+        Some("soundalikes") => SecondReading::SoundAlikes,
+        Some(other) => panic!("--second-reading {other}: doubted or soundalikes"),
+    }
+}
+
+/// `--judge watch` writes the evidence down; `--judge <weights.json>` lets it decide (judge.rs).
+fn judge() -> Judge {
+    let args: Vec<String> = std::env::args().collect();
+    match args.iter().position(|a| a == "--judge").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        None => Judge::Rules,
+        Some("watch") => Judge::Watch,
+        Some(path) => Judge::Evidence(Arc::new(serde_json::from_slice(&std::fs::read(path).expect("judge weights")).expect("judge weights json"))),
+    }
+}
+
+/// `JUDGE_LOG=<file>`: one JSON line for every verse the evidence was weighed for: right (being said within 30 s, or in
+/// a chapter cited without a verse), wrong (nowhere in the sermon) or neither (said at another time).
+fn log_judged(k: &Knowledge, fixture: &Value, recording: &str, judged: &[(u64, Judged)], decisions: &[Decision]) {
+    log_decisions(k, recording, decisions);
+    let Ok(path) = std::env::var("JUDGE_LOG") else { return };
+    use std::io::Write;
+    let (gt, also) = (ground_truth(k, fixture), also_said(k, fixture));
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+    for (t, j) in judged {
+        let (at, r) = (*t as i64, k.verse_ref(j.verse));
+        let near = |x: i64| (at - x).abs() <= MATCH_WINDOW_MS;
+        let right = gt.iter().any(|g| {
+            (g.keys.contains(&j.verse) && near(g.at_ms)) || (g.bare == Some((r.book, r.chapter)) && at >= g.at_ms && at - g.at_ms <= BARE_CHAPTER_EXEMPT_MS)
+        }) || also.iter().any(|(v, x)| *v == j.verse && near(*x));
+        let known = gt.iter().any(|g| g.keys.contains(&j.verse)) || also.iter().any(|(v, _)| *v == j.verse);
+        let label = if right { "right" } else if known { "neither" } else { "wrong" };
+        let evidence: serde_json::Map<String, Value> = j.evidence.iter().map(|(n, x)| (n.to_string(), json!(x))).collect();
+        writeln!(f, "{}", json!({ "recording": recording, "t": t, "verse": self::label(k, j.verse), "method": j.method.wire(), "label": label, "alreadyUp": j.already_up, "target": format!("{:?}", j.target), "evidence": evidence })).unwrap();
+    }
+}
+
+/// `DECISIONS_LOG=<file>`: everything sent or offered, one JSON line each, for scripts/eval/quote_timing.py.
+fn log_decisions(k: &Knowledge, recording: &str, decisions: &[Decision]) {
+    use std::io::Write;
+    let Ok(path) = std::env::var("DECISIONS_LOG") else { return };
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+    for d in decisions {
+        let verses: Vec<String> = d.verses.iter().map(|v| label(k, *v)).collect();
+        writeln!(f, "{}", json!({ "recording": recording, "t": d.at_ms, "target": format!("{:?}", d.target), "method": d.method, "score": d.score, "verses": verses })).unwrap();
+    }
+}
+
+fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningService>, thresholds: MeaningThresholds) -> (Vec<Decision>, Vec<(u64, Judged)>, f64) {
+    let trace = trace_range();
+    // A recording can say which language the service was in ("lang": "es"), as Settings does.
+    let lang = golden["lang"].as_str().map(kairo_detect::reference::Lang::from_code).unwrap_or_default();
+    let mut engine = Engine::new(k.clone(), Config { judge: judge(), second_reading: second_reading(), explain: trace.is_some(), meaning: m.is_some(), meaning_thresholds: thresholds, offline: golden["offline"].as_bool().unwrap_or(false), lang, audit_off: std::env::var("KAIRO_AUDIT_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(), ..Config::default() });
+    let cue_at = cue_ms(golden);
+    let mut out = Vec::new();
+    load_songs(&mut engine);
     let mut wakes: Vec<(u64, Event)> = Vec::new();
     let started = Instant::now();
     // Meaning requests sent and not yet answered, oldest first; and the time of the last input.
@@ -439,14 +521,30 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
     // scored at the moment each verse went up; one without (Deepgram's goldens) at its utterance's start. Stamped at
     // the utterance, a verse sent from the live words of a 30 s Mac-engine sentence looked 30 s late.
     let input_clock = golden["inputs"].as_array().and_then(|a| a.first()).is_some_and(|x| x["audioMs"].is_u64());
+    let judged = std::cell::RefCell::new(Vec::new());
     let collect = |o: Output, cue: usize, at: u64, wakes: &mut Vec<(u64, Event)>, out: &mut Vec<Decision>| {
+        let stamp = if input_clock { at } else { cue_at[cue.min(cue_at.len() - 1)] as u64 };
+        judged.borrow_mut().extend(o.judged.into_iter().map(|j| (stamp, j)));
         for e in o.effects {
             match e {
                 Effect::Show { verses, method, target, corrected_from, score } => {
                     let at_ms = if input_clock { at as i64 } else { cue_at[cue.min(cue_at.len() - 1)] };
                     out.push(Decision { cue, at_ms, target, method: method.wire().to_string(), verses, corrected: corrected_from.is_some(), score })
                 }
+                // Called with the verse up, waiting for its reading in the Live Queue (called.rs): kept apart from sends
+                // and offers, so a miss it explains is marked as called.
+                Effect::Called { verse } => {
+                    let at_ms = if input_clock { at as i64 } else { cue_at[cue.min(cue_at.len() - 1)] };
+                    out.push(Decision { cue, at_ms, target: Target::Drop, method: "called".into(), verses: vec![verse], corrected: false, score: 0.0 })
+                }
                 Effect::WakeAt { id, at_ms } => wakes.push((at_ms, Event::Timer(id))),
+                // `READ_IN_LOG=1`: each translation a passage was told to be read in (read_in.rs).
+                Effect::ReadIn { verse, translation } if std::env::var("READ_IN_LOG").is_ok() => {
+                    println!("[read-in] {translation} at {} in {} at {:.1}m", label(k, verse), golden["source"].as_str().unwrap_or(""), at as f64 / 60000.0);
+                }
+                Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok_and(|v| v == "json") => {
+                    println!("[song-heard] {}", json!({ "recording": golden["source"], "t": at, "heard": h }));
+                }
                 Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok() => {
                     for o in h.offers {
                         println!("[song] {:?} {} ({} lines, {:.2}) in {} at {:.1}m", o.source, o.title, o.lines, o.score, golden["source"].as_str().unwrap_or(""), at as f64 / 60000.0);
@@ -472,7 +570,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
                 .collect()
         })
         .unwrap_or_default();
-    for (t, cue, text, fin, speech_final, continues_live) in timeline(golden, audio) {
+    for (t, cue, text, fin, speech_final, continues_live, doubts) in timeline(golden, audio) {
         while singing.front().is_some_and(|s| s.0 <= t) {
             let (at, on) = singing.pop_front().unwrap();
             if std::env::var("MUSIC_LOG").is_ok() {
@@ -525,6 +623,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
         if traced {
             println!("  [{cue} t={t}] {} \"{text}\"", if fin { "FINAL" } else { "interim" });
         }
+        engine.handle(Event::Doubted(doubts), t);
         let o = engine.handle(Event::Speech(Segment { text, is_final: fin, speech_final, continues_live }), t);
         if traced {
             for n in &o.notes {
@@ -547,7 +646,7 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
         collect(o, cue, t, &mut wakes, &mut out);
         last_t = t;
     }
-    (out, started.elapsed().as_secs_f64())
+    (out, judged.into_inner(), started.elapsed().as_secs_f64())
 }
 
 fn decision_key(k: &Knowledge, cue: usize, target: &str, method: &str, refs: &[String]) -> String {
@@ -563,7 +662,7 @@ fn main() {
     let held_out = args.iter().any(|a| a == "--held-out");
     // Transcribed by the offline engine (`offline-transcribe`) instead of Deepgram.
     let offline = args.iter().any(|a| a == "--offline");
-    const TAKES_VALUE: &[&str] = &["--clock", "--trace", "--meaning", "--index", "--reranker", "--thresholds"];
+    const TAKES_VALUE: &[&str] = &["--clock", "--trace", "--meaning", "--index", "--reranker", "--thresholds", "--judge"];
     let names: Vec<&str> = args
         .iter()
         .enumerate()
@@ -605,9 +704,8 @@ fn main() {
             continue;
         };
         let golden: Value = serde_json::from_str(&raw).unwrap();
-        let (decisions, secs) = replay(&k, &golden, audio, m.as_ref(), thresholds);
-        // "enough-is-enough.beam": a variant transcription of the same sermon.
-        let sermon = name.split('.').next().unwrap_or(name);
+        let (decisions, judged, secs) = replay(&k, &golden, audio, m.as_ref(), thresholds);
+        let sermon = name.split('.').next().unwrap_or(name); // "enough-is-enough.beam": another transcription of it
         let fixture_path = root().join("eval/fixtures").join(format!("{sermon}.json"));
         let fixture: Option<Value> = std::fs::read_to_string(&fixture_path).ok().and_then(|s| serde_json::from_str(&s).ok());
         let cue_at = cue_ms(&golden);
@@ -644,14 +742,15 @@ fn main() {
 
         match &fixture {
             Some(f) => {
-                let gt = ground_truth(&k, f);
+                log_judged(&k, f, name, &judged, &decisions);
+                let (gt, also) = (ground_truth(&k, f), also_said(&k, f));
                 // The transcript around a time: the cue it falls in and the next.
                 let cues = golden["cues"].as_array().cloned().unwrap_or_default();
                 let said = |at: i64| {
                     let i = cue_at.iter().rposition(|t| *t <= at + 50).unwrap_or(0);
                     cues.iter().skip(i).take(2).filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join(" | ")
                 };
-                let (r, n) = (score(&k, &gt, &decisions, last_ms, &said), score(&k, &gt, &node, last_ms, &said));
+                let (r, n) = (score(&k, &gt, &also, &decisions, last_ms, &said), score(&k, &gt, &also, &node, last_ms, &said));
                 println!(
                     "{:<34} {:>6}/{:<6} {:>9} {:>9} {:>9.0}   {:>6}/{:<6} {:>9} {:>9} {:>9.0}   ({:.2}s)",
                     name, r.found, r.total, format!("{}/{}", r.wrong, r.sent), r.offered, r.suggestions as f64 / r.hours, n.found, n.total, format!("{}/{}", n.wrong, n.sent), n.offered, n.suggestions as f64 / n.hours, secs
@@ -745,7 +844,7 @@ fn main() {
         if parity {
             let to_key = |d: &Decision| decision_key(&k, d.cue, if d.target == Target::Screen { "viewer" } else { "suggestions" }, &d.method, &d.verses.iter().map(|v| label(&k, *v)).collect::<Vec<_>>());
             let mut rust: HashMap<String, usize> = HashMap::new();
-            for d in &decisions {
+            for d in decisions.iter().filter(|d| d.target != Target::Drop) {
                 *rust.entry(to_key(d)).or_default() += 1;
             }
             let stable: Vec<Decision> = golden["stable"]

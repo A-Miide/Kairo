@@ -632,6 +632,22 @@ test('a screen’s own style is cleaned, changed one part at a time, and gone on
   assert.deepStrictEqual(S.withScreenStyle({ screenStyles: next }, ['b'], { overlays: null }), { a: next.a });
   assert.deepStrictEqual(S.cleanScreenStyle({ overlays: [] }), { overlays: [] }, 'none of them is a choice too');
 });
+test('words put in place over a background go back to the theme’s layout without it', () => {
+  const box = { x: 0.07, y: 0.18, w: 0.85, h: 0.64 }, setup = { a: { media: { kind: 'file', src: '/api/media/folders/kairo/file/Glass.mp4' } } };
+  const put = (st, words) => Object.assign({}, st, { screenStyles: S.withScreenStyle(st, ['a'], { words }) }), at = (st) => S.outputStyle(st, 'a');
+  const mood = put({ moodUp: { id: 'm' } }, { box, size: 90, hide: ['title'] });
+  assert.deepStrictEqual(at(mood).words, { box, size: 90, hide: ['title'] });
+  const off = Object.assign({}, mood, { moodUp: null });
+  assert.deepStrictEqual(at(off).words, { size: 90, hide: ['title'] }, 'the mood off: the theme’s place, the rest of the style stays');
+  assert.deepStrictEqual(at(Object.assign({}, off, { screenSetup: setup })).words.box, box, 'a background of its own counts too');
+  assert.deepStrictEqual(at({ screenStyles: { a: { words: { box } } } }), null, 'a place saved before this was known');
+  const resized = put(off, { size: 120 });
+  assert.deepStrictEqual([at(resized).words, at(Object.assign({}, resized, { moodUp: { id: 'm' } })).words.box], [{ size: 120 }, box], 'changed meanwhile, it is kept for the mood');
+  const onTheme = put({}, { box });
+  assert.deepStrictEqual(at(onTheme).words, { box }, 'put there over the theme itself: it stays');
+  assert.deepStrictEqual(at(put(onTheme, { box, size: 110 })).words, { box, size: 110 });
+  assert.strictEqual(put(off, null).screenStyles.a, undefined, 'the theme’s style: nothing is kept');
+});
 test('screens sharing one picture share one style', () => {
   const st = { screenSetup: {}, screenStyles: { r: { words: { size: 80 } } } };
   assert.deepStrictEqual(S.outputStyle(st, 'l', ['l', 'r']).words, { size: 80 });
@@ -786,7 +802,9 @@ test('a slide\'s text boxes go into a screen\'s text area as one block, in readi
   const out = S.styleLook(look, { box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }, 1920, 1080).layers;
   assert.deepEqual(out.map(l => [l.id, l.flow, l.font.size]), [['reference', 2, 75], ['prayer', 1, 96], ['title', 0, 135]]);
   out.forEach(l => assert.deepEqual(l.pos, { x: 480, y: 270, w: 960, h: 540 }));
-  assert.deepEqual(out[0].within, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  const { own, ...area } = out[0].within;
+  assert.deepEqual(area, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  assert.ok(own.w > 0 && own.h > 0, 'the box it was designed in goes along');
   const broken = { layers: [t('a', 0, 100, 50), Object.assign(t('b', 200, 500, 90), { customText: 'the Lord\'s doing; it is\nmarvellous in our eyes.\n\n1. Cheques\nAgency' })] };
   assert.equal(S.styleLook(broken, { place: 'middle' }, 1920, 1080).layers[1].customText, 'the Lord\'s doing; it is marvellous in our eyes.\n\n1. Cheques\nAgency');
 });
@@ -857,6 +875,54 @@ test('a screen hides a part on every slide, with the pill behind it, and restyle
   const verse = { layers: [{ id: 'v', type: 'text', binding: 'verse', pos: { x: 0, y: 0, w: 1, h: 1 }, font: { size: 80 } }, { id: 'r', type: 'text', binding: 'reference', pos: { x: 0, y: 0, w: 1, h: 1 }, font: { size: 40 } }] };
   const boxed = S.styleLook(verse, { box: { x: 0, y: 0, w: 1, h: 0.5 }, hide: ['reference'] }, 1920, 1080).layers;
   assert.deepEqual(boxed.map(l => [l.id, l.pos.h]), [['v', 540]]);   // the verse has the whole box
+});
+test('a hidden layer gives its space to what is left of the slide', () => {
+  const box = { x: 0.07, y: 0.04, w: 0.86, h: 0.3 };
+  const t = (name, text, p, size) => ({ id: name, name, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size } });
+  const look = { layers: [t('verse', 'If it had not been the Lord who was on our side', [512, 238, 1331, 768], 120), t('number', '1.', [74, 130, 438, 877], 400), t('ref', 'Psalm 124', [569, 65, 1197, 173], 80)] };
+  const verse = (off) => S.styleLook(look, { box, off }, 1920, 1080, true).layers.find(l => l.id === 'verse');
+  assert.ok(verse([]).pos.w < 1920 * box.w * 0.8, 'beside its number');
+  assert.equal(verse(['part:number']).pos.w, Math.round(1920 * box.w), 'the whole width without it');
+  const alone = verse(['part:number', 'part:ref']);
+  assert.deepEqual([alone.pos.w, alone.pos.h, alone.flow], [Math.round(1920 * box.w), Math.round(1080 * box.h), undefined], 'the whole area on its own');
+});
+test('a verse with its number beside it keeps that arrangement in a text area, at any shape of area', () => {
+  const t = (id, text, p, size) => ({ id, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size }, align: 'center' });
+  const look = { layers: [
+    t('verse', 'If it had not been the Lord who was on our\nside, now may Israel say;', [512, 238, 1331, 768], 120), t('number', '1.', [74, 130, 438, 877], 400), t('ref', 'Psalm 124', [569, 65, 1197, 173], 80),
+  ] };
+  [{ x: 0.07, y: 0.18, w: 0.85, h: 0.64 }, { x: 0.07, y: 0.04, w: 0.86, h: 0.3 }].forEach((box) => {
+    const { verse, number, ref } = Object.fromEntries(S.styleLook(look, { box }, 1920, 1080, true).layers.map(l => [l.id, l]));
+    assert.ok(number.pos.x + number.pos.w <= verse.pos.x + 2 && ref.pos.y + ref.pos.h <= verse.pos.y + 2, 'number on the left, reference above');
+    [verse, number, ref].forEach(l => assert.ok(l.flow === undefined && l.pos.x >= 1920 * box.x - 1 && l.pos.y >= 1080 * box.y - 1 && l.pos.x + l.pos.w <= 1920 * (box.x + box.w) + 2 && l.pos.y + l.pos.h <= 1080 * (box.y + box.h) + 2, l.id));
+    assert.equal(verse.customText, 'If it had not been the Lord who was on our side, now may Israel say;');
+  });
+});
+test('every layer of a slide has its own eye, which goes for the same layer on the deck\'s other slides', () => {
+  const t = (name, id, text, p, size) => ({ id, name, type: 'text', binding: 'custom', customText: text, pos: { x: p[0], y: p[1], w: p[2], h: p[3] }, font: { size } });
+  const slide = (n) => ({ layers: [
+    { id: 'pic' + n, name: 'Media', type: 'image', src: 'a.png', pos: { x: 0, y: 0, w: 1920, h: 1080 } }, { id: 'logo' + n, name: 'Logo', type: 'image', src: 'b.png', pos: { x: 50, y: 50, w: 100, h: 100 } },
+    t('verse', 'v' + n, 'If it had not been the Lord who was on our side', [512, 238, 1331, 768], 120), t('number', 'n' + n, `${n}.`, [74, 130, 438, 877], 400), t('reference', 'r' + n, 'Psalm 124', [569, 65, 1197, 173], 80),
+  ] });
+  const look = slide(1), keys = S.layerKeys(look.layers, S.layerRoles(look.layers, 1920, 1080), 1920, 1080);
+  assert.equal(new Set(keys.values()).size, 5);
+  assert.equal(keys.get(look.layers[0]), 'backdrop');
+  const off = [keys.get(look.layers[3])], ids = (l, words) => S.styleLook(l, words, 1920, 1080, true).layers.map(x => x.id);
+  assert.deepEqual(ids(look, { off }), ['pic1', 'logo1', 'v1', 'r1'], 'the number only');
+  assert.deepEqual(ids(slide(2), { off }), ['pic2', 'logo2', 'v2', 'r2']);
+  assert.deepEqual(ids(look, { off: ['backdrop'] }), ['logo1', 'v1', 'n1', 'r1']);
+  const out = S.styleLook(look, { hide: ['pictures', 'title', 'small'], show: [keys.get(look.layers[1]), keys.get(look.layers[4])] }, 1920, 1080, true).layers;
+  assert.deepEqual(out.map(l => [l.id, !!l.shownHere]), [['pic1', false], ['logo1', true], ['v1', false], ['r1', false]], 'its own eye counts over the kind');
+  assert.deepEqual(S.styleLook({ layers: [t('verse', 'v', 'x', [0, 0, 9, 9], 9)] }, { off: ['words:verse'] }, 1920, 1080).layers.length, 1, 'slides only');
+  assert.deepEqual(S.cleanWords({ off: ['a', 'a', 3, ''], show: [] }), { off: ['a'] });
+  const added = [{ id: 'x', name: 'Badge', type: 'background' }, { id: 'y', name: 'Note', type: 'text' }];
+  assert.deepEqual(S.styleAdded(added, { off: ['added:note'], show: ['added:badge'] }).map(l => [l.id, l.shownHere]), [['x', true]]);
+});
+test('a slide’s own background can be switched on over a screen’s background', () => {
+  assert.deepEqual(S.cleanWords({ slideBack: true }), { slideBack: true });
+  assert.equal(S.cleanWords({ slideBack: 'yes' }), null);
+  const st = { moodUp: null, screenStyles: S.withScreenStyle({ moodUp: { id: 'm' } }, ['a'], { words: { slideBack: true } }) };
+  assert.deepEqual(S.outputStyle(st, 'a').words, { slideBack: true }, 'kept with the mood off, for when it is on again');
 });
 test('a hidden text area keeps its place and is not drawn', () => {
   const words = { areas: [{ shows: 'clock', off: true }, { shows: 'timer' }] };
@@ -1023,4 +1089,58 @@ test('once no mood is up, only the screens it borrowed have their own background
   const st = { screenStyles: { lent: { media: own }, named: { media: own } }, screenSetup: { lent: { media: null }, named: { media: moods }, plain: {} } };
   assert.deepStrictEqual(S.withPicture(st), ['named']);
   assert.deepStrictEqual(Object.keys(S.ownBack(st, ['lent', 'named', 'plain'], S.withPicture(st)).screens), ['lent']);
+});
+
+// ── Words while a Look's screen theme is on ──
+const lowerThird = { id: 'screen-lower-third', layers: [
+  { id: 'zone', type: 'videozone', visible: true, pos: { x: 0, y: 0, w: 1920, h: 1080 } },
+  { id: 'verse', type: 'text', visible: true, binding: 'verse', customText: '', pos: { x: 120, y: 790, w: 1680, h: 150 }, font: { size: 44 }, opacity: 100 },
+  { id: 'ref', type: 'text', visible: true, binding: 'reference', customText: '', pos: { x: 120, y: 958, w: 1680, h: 0 }, font: { size: 22, lineHeight: 1.2 }, opacity: 90 },
+] };
+const box = (id, y, text, more) => Object.assign({ id, type: 'text', visible: true, binding: 'custom', customText: text, pos: { x: 60, y, w: 1800, h: 130 }, font: { size: 90 }, opacity: 100 }, more);
+
+test('a screen theme says where the words go: the screen\'s own text area gives way, its style and what it hides stay', () => {
+  const words = { box: { x: 0.01, y: 0.02, w: 0.98, h: 0.31 }, align: 'left', color: '#ffcc00', hide: ['title'], areas: [{ shows: 'reference', box: { x: 0.5, y: 0.9, w: 0.5, h: 0.05 } }] };
+  assert.deepEqual(S.wordsInFrame(words, false), { color: '#ffcc00', hide: ['title'] });
+  const card = S.wordsInFrame(words, true);
+  assert.ok(card.box.y < 0.1 && card.box.h > 0.8, 'in a content zone the words have the whole card');
+  assert.equal(card.align, 'left');
+  assert.equal(S.wordsInFrame({ color: '#ffcc00' }, true).box, undefined, 'a screen with no text area keeps the slide as designed');
+  assert.equal(S.wordsInFrame(null, true), null);
+});
+
+test('a slide in a lower third: every box\'s words, in reading order, with their line breaks', () => {
+  const look = { layers: [box('from', 955, 'Ps. 118:23'), box('title', 30, 'PRAYER 1'), box('words', 119, 'Father, thank you for the\ningathering of great multitudes.')] };
+  const said = { verse: 'Father, thank you for the\ningathering of great multitudes.', reference: '', translated: '' };
+  const out = S.slideInFrame(lowerThird, look, {}, said, null, 1920, 1080);
+  assert.equal(out.verse, said.verse);
+  const at = (id) => out.look.layers.find(l => l.id === id);
+  assert.equal(at('verse-above').customText, 'PRAYER 1');
+  assert.equal(at('ref').customText, 'Ps. 118:23');
+  assert.ok(at('verse').pos.y > 790 && at('verse').pos.y + at('verse').pos.h === 940, 'the title takes its line from the words\' box');
+  // What this screen hides stays hidden, and the theme's own box is whole again.
+  const hidden = S.slideInFrame(lowerThird, look, {}, said, { box: { x: 0, y: 0, w: 1, h: 0.3 }, hide: ['title'] }, 1920, 1080);
+  assert.equal(hidden.look.layers.some(l => l.customText === 'PRAYER 1'), false);
+  assert.deepEqual(hidden.look.layers.find(l => l.id === 'verse').pos, lowerThird.layers[1].pos);
+});
+
+test('a slide in a lower third: a song, a plain slide, several long boxes and a picture', () => {
+  const song = { layers: [box('ink', 200, '', { binding: 'verse' }), box('verse', 200, '', { binding: 'verse' })] };
+  assert.equal(S.slideInFrame(lowerThird, song, { verse: { pos: { x: 0, y: 0, w: 900, h: 90 } } }, { verse: 'Holy\nforever' }, null, 1920, 1080).verse, 'Holy\nforever');
+  assert.equal(S.slideInFrame(lowerThird, null, {}, { verse: 'Words', reference: 'Title' }, null, 1920, 1080).reference, 'Title');
+  const long = (n) => `${n} `.repeat(30).trim();
+  const two = S.slideInFrame(lowerThird, { layers: [box('b', 600, long('two')), box('a', 100, long('one'))] }, {}, { verse: long('two') }, null, 1920, 1080);
+  assert.equal(two.verse, long('one') + '\n' + long('two'));
+  const flyer = S.slideInFrame(lowerThird, { layers: [{ id: 'p', type: 'image', visible: true, src: '/a.png', pos: { x: 0, y: 0, w: 1920, h: 1080 } }] }, {}, { verse: '' }, null, 1920, 1080);
+  assert.equal(flyer.verse + flyer.reference, '');
+});
+
+test('words set beside a theme\'s picture go to the middle once the screen has a background of its own', () => {
+  const text = (binding, x, w, more) => ({ id: binding, type: 'text', visible: true, binding, align: 'left', pos: { x, y: 190, w, h: 610 }, ...more });
+  const photo = { id: 'p', type: 'background', src: '/a.webp', pos: { x: 1320, y: 0, w: 600, h: 1080 } };
+  const at = (layers) => S.wordsCentred({ layers }, 1920, 1080).layers.filter(l => l.type === 'text').map(l => [l.pos.x, l.align]);
+  assert.deepEqual(at([photo, text('verse', 150, 1020), text('reference', 150, 1020)]), [[450, 'center'], [450, 'center']]);
+  assert.deepEqual(at([{ id: 'b', type: 'background' }, text('verse', 120, 1000)]), [[120, 'left']], 'no picture to clear: left on purpose');
+  assert.deepEqual(at([photo, text('verse', 120, 1500)]), [[120, 'left']], 'already across the slide');
+  assert.deepEqual(at([photo, text('verse', 150, 1020), text('custom', 1300, 400)]), [[150, 'left'], [1300, 'left']], 'something beside them');
 });

@@ -12,6 +12,7 @@
     lyrics: { as: ['song', 'slides'], one: 'lyrics file', many: 'lyrics files' },
     text: { as: ['slides', 'song'], one: 'text file', many: 'text files' },
     word: { as: ['slides', 'song'], one: 'Word file', many: 'Word files' },
+    pdf: { as: ['slides', 'song'], one: 'PDF', many: 'PDFs' },
     image: { as: ['media', 'slides'], one: 'picture', many: 'pictures' },
     video: { as: ['media'], one: 'video', many: 'videos' },
     audio: { as: ['audio'], one: 'sound', many: 'sounds' },
@@ -45,7 +46,7 @@
   const PAGE = 50;
   const KINDS = {
     deck: 'Kairo deck', propresenter: 'ProPresenter', powerpoint: 'PowerPoint', word: 'Word', text: 'Text',
-    easyworship: 'EasyWorship', theme: 'Theme', image: 'Picture', video: 'Video', audio: 'Sound', unsupported: 'File',
+    easyworship: 'EasyWorship', pdf: 'PDF', theme: 'Theme', image: 'Picture', video: 'Video', audio: 'Sound', unsupported: 'File',
   };
   const ICON_PATHS = {
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
@@ -65,16 +66,6 @@
     if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
     return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
   }
-  function ago(ms) {
-    if (!ms) return '';
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    const d = Math.round(s / 86400);
-    return `${d} day${d === 1 ? '' : 's'} ago`;
-  }
-
   async function call(path, body) {
     const r = await fetch(`${SERVER}${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
@@ -119,8 +110,7 @@
 
   async function mediaFolders() {
     try {
-      const r = await fetch(`${SERVER}/api/media/folders`);
-      const d = await r.json();
+      const d = await fetch(`${SERVER}/api/media/folders`).then(kairoReply);
       return Array.isArray(d.folders) ? d.folders : [];
     } catch (err) { kairoLogFailure('received-folders-failed')(err); return []; }
   }
@@ -383,13 +373,14 @@
     head.appendChild(title);
     if (!it.supported) head.appendChild(el('span', 'int-tag', 'Not supported'));
     if (dismissed) head.appendChild(el('span', 'int-tag', 'Dismissed'));
-    const sub = [KINDS[it.kind] || 'File', size(it.size), ago(it.modified)].filter(Boolean).join(' · ');
+    const sub = [it.author, kairoDateTime(it.modified), KINDS[it.kind] || 'File', size(it.size)].filter(Boolean).join(' · ');
     const meta = el('span', 'rcv-meta' + (failed.has(it.id) ? ' int-failed' : ''));
     if (failed.has(it.id)) meta.textContent = failed.get(it.id);
     else {
       // Imported: said in green first, with where it went when Kairo knows.
       if (done) meta.append(el('span', 'rcv-done', it.to ? `Imported · ${it.to}` : 'Imported'), ' · ');
       meta.append(sub);
+      meta.title = [it.author && `Last saved by ${it.author}`, it.modified && `Last changed ${kairoDateTime(it.modified)} (${kairoAgo(it.modified)})`].filter(Boolean).join('\n');
     }
     text.append(head, meta);
     // Import in a column of its own so the rows line up; Dismiss a quiet × beside it.
@@ -496,7 +487,12 @@
       await done();
       return true;
     }
-    const d = await call(`/api/inbox/${id}/import`);
+    let d = await call(`/api/inbox/${id}/import`);
+    if (d.format === 'pdf') {
+      const r = await fetch(`${SERVER}${d.fileUrl}`);
+      if (!r.ok) throw new Error('The file couldn’t be read.');
+      d = await S.importPdf(await r.blob(), { notes: plan.as === 'song' });
+    }
     if (d.fileUrl) {
       const r = await fetch(`${SERVER}${d.fileUrl}`);
       if (!r.ok) throw new Error('The file couldn’t be read.');

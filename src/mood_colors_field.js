@@ -1,4 +1,4 @@
-// KAIRO — the colours field shared by the mood window and Style this screen: one field showing the three colours in use and
+// KAIRO — the colours field shared by the mood window, Style this screen and a timer's slides: one field showing the three colours in use and
 // their name. A click opens every way to choose them: one colour of your own (the others made from it), a slide look, a blend
 // read from the background, and each of the three by hand. The caller keeps the colours (mood_colors.js says what they are).
 (function () {
@@ -34,13 +34,14 @@
   }
 
   // `o`: { state, colors() (the colours now), file (the background they colour, or null), set(colors, tint) (a pick from the list),
-  // quiet(colors, extra) (a colour being dragged), tintOn (the change that makes the background wear them, or null) }.
+  // quiet(colors, extra) (a colour being dragged), tintOn (the change that makes the background wear them, or null), always (there
+  // are always colours: no way to have none), moods (the church's moods to pick from, each { name, colors }) }.
   function field({ el, button }, o) {
     const same = (a, b) => !!a && !!b && MC().KEYS.every(k => a[k] === b[k]);
     const bar = (colors) => { const b = el('span', 'me-blend-bar'); MC().KEYS.forEach(k => { const x = el('span'); x.style.background = colors[k]; b.appendChild(x); }); return b; };
     const colors = o.colors();
     const named = () => {
-      const all = slideLooks().concat((o.state.blends && o.state.blends.list) || []);
+      const all = (o.moods || []).concat(slideLooks(), (o.state.blends && o.state.blends.list) || []);
       const hit = colors && all.find(x => same(x.colors, colors));
       return !colors ? 'None' : hit ? hit.name.replace(/ \(your slides\)$/, '') : `#${colors.main.slice(1).toUpperCase()}`;
     };
@@ -60,6 +61,7 @@
       };
       const group = (title, ...kids) => { const g = el('div', 'me-pop-group'); g.append(el('div', 'me-sub', title), ...kids); box.appendChild(g); };
       group('Your colour', colorInput(el, (now || {}).main || '#2f86ff', (v) => o.quiet(MC().fromOne(v), o.tintOn), 'One colour; the others are made from it'));
+      if ((o.moods || []).length) { const g = el('div', 'me-looks'); g.append(...o.moods.map(x => swatch(x, 'me-look-swatch'))); group('Your moods', g); }
       const looks = slideLooks();
       if (looks.length) { const g = el('div', 'me-looks'); g.append(...looks.map(x => swatch(x, 'me-look-swatch'))); group('Slide looks', g); }
       const blends = el('div', 'me-looks');
@@ -71,7 +73,7 @@
         const fine = el('div', 'me-fine');
         MC().KEYS.forEach(k => { const r = el('label', 'me-fine-row'); r.append(el('span', '', { main: 'Main', second: 'Second', light: 'Light' }[k]), colorInput(el, now[k], (v) => o.quiet(Object.assign({}, o.colors(), { [k]: v })), `${k} colour`)); fine.appendChild(r); });
         group('Fine-tune', fine);
-        if (!(o.file && MC().ownColors(o.file.src))) box.appendChild(button('No colours', 'ts-field-btn', () => { closePopover(); o.set(null, false); }, 'The background as it was made'));
+        if (!o.always && !(o.file && MC().ownColors(o.file.src))) box.appendChild(button('No colours', 'ts-field-btn', () => { closePopover(); o.set(null, false); }, 'The background as it was made'));
       }
       pop.appendChild(box);
     });

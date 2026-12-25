@@ -220,9 +220,14 @@ function renderMediaPreview(src, kind, loop = true) {
   const v = document.createElement('video');
   // It starts muted so autoplay is certain, then takes its sound as soon as it plays (you've just
   // clicked to send it), on the chosen output device and at the saved volume.
-  const lighter = window.KairoVideoCopies.known(src, 1280);   // it has the sound too, the small preview copy doesn't
-  if (!lighter) window.KairoVideoCopies.find(src, 1280);
-  v.src = authedMediaUrl(lighter || src); v.autoplay = true; v.loop = loop !== false; v.muted = true; v.playsInline = true;
+  const copies = window.KairoVideoCopies;
+  const lighter = copies.known(src, 1280);   // it has the sound too, the small preview copy doesn't
+  // One of Kairo's own backgrounds still coming down plays once it is here, over its still.
+  const waits = !lighter && copies.mayWait(src);
+  const coming = lighter ? null : copies.find(src, 1280);
+  if (waits) { const still = copies.still(src); if (still) v.poster = still; coming.then(url => { if (v.isConnected) v.src = authedMediaUrl(url); }); }
+  else { v.src = authedMediaUrl(lighter || src); if (coming) copies.lighten(v, src, coming); }
+  v.autoplay = true; v.loop = loop !== false; v.muted = true; v.playsInline = true;
   try { const vol = parseInt(localStorage.getItem('kairo-media-volume') || '', 10); if (vol >= 0 && vol <= 100) v.volume = vol / 100; } catch {}
   applyMediaSink(v);
   if (!window.KairoService?.mediaMuted?.()) {

@@ -51,7 +51,7 @@ function handleConnectionState(state, error, errorKind, using) {
     listenBtn?.querySelector('svg rect')?.setAttribute('fill', 'currentColor');
     if (micLabel) micLabel.classList.add('pulse');
     if (lsBcastDot) lsBcastDot.classList.add('broadcasting');
-    // The offline engine names itself (Whisper turbo or Nemotron) on hover, so the operator can tell which one is listening.
+    // The offline engine names itself on hover, so the operator can tell which one is listening.
     if (lsBcastLbl) { lsBcastLbl.classList.add('broadcasting'); lsBcastLbl.textContent = 'Listening'; lsBcastLbl.title = using ? `Listening with ${using}` : ''; }
     // Each listening session times from its own start. This used to start
     // only "if never started", and nothing ever cleared startTime, so a second
@@ -94,7 +94,7 @@ function handleConnectionState(state, error, errorKind, using) {
     if (listenText && !isListening) listenText.textContent = 'Connecting…';
     if (lsBcastLbl) lsBcastLbl.textContent = 'Connecting…';
   } else if (state === 'reconnecting') {
-    // The server re-establishing Deepgram mid-session. The listening session
+    // The server bringing the engine back mid-session. The listening session
     // is still on: keep the microphone running (the server holds and replays
     // the audio). Only Stop — or a fatal error — ends it.
     if (lsBcastLbl) lsBcastLbl.textContent = 'Reconnecting…';
@@ -152,6 +152,16 @@ function showEmptyTranscript(show) {
   }
 }
 
+// While a song is on the screen, a final that follows it is shown in the song's own words, marked with a note; what isn't in the
+// song (a prayer, an ad-lib) stays as heard. For the eye only: the saved transcript, the detector and the song follower keep the
+// words as heard.
+function finalHtml(text, lyrics) {
+  if (!lyrics) return highlightScriptureRefs(text);
+  return lyrics.map((p) => (p.lyric
+    ? `<span class="transcript-lyric" title="From the song on screen. Heard: ${escapeHtml(p.heard)}">${escapeHtml(p.text)}</span>`
+    : highlightScriptureRefs(p.text))).join(' ');
+}
+
 // Cap DOM nodes in the Live Transcript Log — unlike Candidates/Live Queue
 // (both trimmed to 50), this panel had no limit and grew for the whole
 // service. Every interim update forces a scrollHeight reflow over the full
@@ -159,29 +169,22 @@ function showEmptyTranscript(show) {
 // frozen. Full text is still captured in sessionTranscriptParts for export.
 const TRANSCRIPT_LOG_MAX_SPANS = 400;
 
-// Interim transcript updates can arrive several times a second during
-// continuous speech; forcing a scrollHeight reflow on every single one adds
-// up. Coalesce into at most one scroll per rendered frame.
+// The latest words stay in view until the operator scrolls up to read, and again once they are back at the end
+// (transcript_follow.js). Whatever adds to the log is noticed here, so nothing that writes to it has to scroll it: at most once a
+// frame, as interim words come several times a second and measuring the log lays it out again.
+const transcriptFollow = window.KairoTranscriptFollow.follow(transcriptContent);
 let _transcriptScrollScheduled = false;
-// "Stick to bottom" threshold — an operator scrolling up mid-service to
-// review something they might have missed used to get yanked straight back
-// to the bottom by the very next interim update (several times a second
-// during continuous speech), making manual review impossible. Only force-
-// scroll when they were already at/near the bottom (i.e. actually
-// following along), same pattern any chat/log UI needs.
-const TRANSCRIPT_SCROLL_STICK_PX = 40;
-function isTranscriptAtBottom() {
-  if (!transcriptContent) return true;
-  return transcriptContent.scrollHeight - transcriptContent.scrollTop - transcriptContent.clientHeight <= TRANSCRIPT_SCROLL_STICK_PX;
-}
 function scheduleTranscriptScroll() {
   if (_transcriptScrollScheduled) return;
   _transcriptScrollScheduled = true;
   requestAnimationFrame(() => {
     _transcriptScrollScheduled = false;
-    if (transcriptContent) transcriptContent.scrollTop = transcriptContent.scrollHeight;
+    if (transcriptFollow.grew()) transcriptContent.scrollTop = transcriptContent.scrollHeight;
   });
 }
+transcriptContent.addEventListener('scroll', () => transcriptFollow.scrolled(), { passive: true });
+new MutationObserver(scheduleTranscriptScroll).observe(transcriptContent, { childList: true, characterData: true, subtree: true });
+new ResizeObserver(scheduleTranscriptScroll).observe(transcriptContent);
 
 // Singing heard in the room (the server's singing check): the transcript says "(music)" once
 // for each stretch, so the operator knows why no verses are being detected.
@@ -190,12 +193,10 @@ function handleSinging(msg) {
   window.KairoSinging = { active: !!msg.active, at: Date.now() };
   if (!msg.active) return;
   if (!transcriptDiv) showEmptyTranscript(false);
-  const wasAtBottom = isTranscriptAtBottom();
   const mark = document.createElement('span');
   mark.className = 'transcript-final transcript-interp';
   mark.textContent = '(music) ';
   if (interimSpan) transcriptDiv.insertBefore(mark, interimSpan); else transcriptDiv.appendChild(mark);
-  if (wasAtBottom) scheduleTranscriptScroll();
 }
 
 // The opening of a long stretch still being said, settled by detection (server "transcript-settled",
@@ -204,7 +205,7 @@ let settled = { words: [], spans: [] };
 const plainWord = (w) => String(w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function handleTranscriptSettled(msg) {
   if (!msg.text || !transcriptDiv) return;
-  const wasAtBottom = isTranscriptAtBottom();
+  if (window.KairoService?.asLyrics?.(msg.text)) return;   // a song's words show as one piece, live and final (handleTranscript)
   const span = document.createElement('span');
   span.className = 'transcript-final';
   span.innerHTML = highlightScriptureRefs(msg.text) + ' ';
@@ -215,7 +216,6 @@ function handleTranscriptSettled(msg) {
     const live = interimSpan.textContent.split(/\s+/).filter(Boolean);
     interimSpan.innerHTML = highlightScriptureRefs(live.slice(msg.text.split(/\s+/).filter(Boolean).length).join(' '));
   }
-  if (wasAtBottom) scheduleTranscriptScroll();
 }
 
 function handleTranscript(msg) {
@@ -232,24 +232,22 @@ function handleTranscript(msg) {
     return;
   }
   if (!transcriptDiv) showEmptyTranscript(false);
-  // Checked BEFORE any DOM mutation below — appending content grows
-  // scrollHeight regardless of where the operator's scrolled to, so this
-  // has to reflect whether they were following along prior to this
-  // update, not be skewed by how much new content just arrived.
-  const wasAtBottom = isTranscriptAtBottom();
   // Words detection already settled show locked (handleTranscriptSettled): the live text and the
   // final show only what follows them. A final worded otherwise replaces them.
   const settledWords = settled.words.length;
   const words = String(msg.text || '').split(/\s+/).filter(Boolean);
-  const carries = settledWords > 0 && settledWords <= words.length && settled.words.every((w, i) => plainWord(w) === plainWord(words[i]));
+  // While a song is being followed, only its words show, live and final; until some are clear, a note shows that Kairo is listening.
+  const lyrics = window.KairoService?.asLyrics?.(msg.text) || null;
+  const carries = !lyrics && settledWords > 0 && settledWords <= words.length && settled.words.every((w, i) => plainWord(w) === plainWord(words[i]));
   const shown = carries ? words.slice(settledWords).join(' ') : msg.text;
   if (settledWords && !carries) { settled.spans.forEach((s) => s.remove()); }
   if (msg.isFinal || !carries) settled = { words: [], spans: [] };
   if (msg.isFinal) {
     const span = document.createElement('span');
     span.className = 'transcript-final';
-    span.innerHTML = highlightScriptureRefs(shown) + ' ';
-    if (interimSpan) transcriptDiv.insertBefore(span, interimSpan);
+    span.innerHTML = finalHtml(shown, lyrics) + ' ';
+    if (lyrics && !lyrics.length) span.remove();
+    else if (interimSpan) transcriptDiv.insertBefore(span, interimSpan);
     else transcriptDiv.appendChild(span);
     if (interimSpan) interimSpan.textContent = '';
     // Only prune while the operator is following along at the bottom — the
@@ -260,7 +258,7 @@ function handleTranscript(msg) {
     // same raw pixel value into a now-shorter log, which could land past
     // the remaining content: scrolled deep into what read as an empty
     // panel until they scrolled back down.
-    if (wasAtBottom) {
+    if (transcriptFollow.on) {
       const finals = transcriptDiv.querySelectorAll('.transcript-final');
       if (finals.length > TRANSCRIPT_LOG_MAX_SPANS) {
         for (let i = 0; i < finals.length - TRANSCRIPT_LOG_MAX_SPANS; i++) finals[i].remove();
@@ -270,11 +268,8 @@ function handleTranscript(msg) {
     sessionTranscriptParts.push({ time: new Date().toLocaleTimeString(), at: Date.now(), text: msg.text });
     wordCount += msg.text.split(/\s+/).length;
     if (wordCountEl) wordCountEl.textContent = wordCount.toLocaleString();
-    // Auto-scroll — only if the operator was already following along.
-    if (wasAtBottom) scheduleTranscriptScroll();
   } else {
-    if (interimSpan) { interimSpan.innerHTML = highlightScriptureRefs(shown); interimSpan.style.opacity = '0.5'; }
-    if (wasAtBottom) scheduleTranscriptScroll();
+    if (interimSpan) { interimSpan.innerHTML = finalHtml(shown, lyrics) || '♪'; interimSpan.style.opacity = '0.5'; }
   }
   // Lyric follower (service.js) — every transcript segment, final or interim,
   // feeds the aligner; it only looks at the tail so interim churn is fine.
@@ -290,6 +285,7 @@ function handleDetection(msg) {
   const { verses, method, target, topScore, correctedFrom, look } = msg;
   if (!verses?.length) return;
 
+  if (target === 'viewer') liveVerse = isBibleVerse(verses[0]) ? msg : bibleLayerUp ? liveVerse : null;
   // A slide sent while a verse is up goes in its own layer beneath it: what the operator sees stays the verse.
   if (target === 'viewer' && !msg.retranslated && !msg.restoredByBack) {
     if (isBibleVerse(verses[0])) bibleLayerUp = true;
@@ -305,6 +301,7 @@ function handleDetection(msg) {
     previewIsBible = isBibleVerse(v);
     noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     refreshVerseCardText(verses);
+    KairoRelated.reword();
     return;
   }
 
@@ -316,15 +313,14 @@ function handleDetection(msg) {
     noteWordsOnScreen(cleanVerseText(v.text), v.reference, v.image || null);
     const card = currentDisplayCard?.querySelector(`[data-ref="${CSS.escape(v.reference || '')}"]`);
     if (card && card !== currentDisplayCard.firstChild) currentDisplayCard.insertBefore(card, currentDisplayCard.firstChild);
+    noteScreenVerse(v);
     return;
   }
 
   if (target === 'viewer' && (topScore == null || topScore >= CLIENT_VIEWER_MIN_SCORE)) {
     showInViewer(verses, method, topScore, correctedFrom);
     if (method !== 'service') noteTranscriptSend(sentReference(verses));
-    screenVerseRef = verses[0].book && verses[0].book !== 'Service' && verses[0].chapter > 0 ? verses[0].reference : '';
-    screenSlide = screenVerseRef ? null : { label: verses[0].label || verses[0].reference || '' };
-    renderVerseBar();
+    noteScreenVerse(verses[0]);
     chapterChildrenFollow(verses);
     // A real verse (not a playlist slide, sent as book "Service") is now the
     // top layer; the slide follower lines the live deck up with it.
@@ -399,6 +395,13 @@ function noteTranscriptSend(reference) {
   chip.textContent = `→ ${reference.replace(/(\d)-(\d)/, '$1\u2013$2')}`;
   chip.addEventListener('click', (e) => { e.stopPropagation(); sendReferenceToScreen(reference); });
   line.appendChild(chip);
+}
+
+// What is on screen now, for the bar under the monitor and the related verses.
+function noteScreenVerse(v) {
+  screenVerseRef = v.book && v.book !== 'Service' && v.chapter > 0 ? v.reference : '';
+  screenSlide = screenVerseRef ? null : { label: v.label || v.reference || '' };
+  renderVerseBar();
 }
 
 // Send a verse by reference: through its Live Queue card when it's there

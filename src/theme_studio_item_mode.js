@@ -8,6 +8,8 @@ let tsListedSlide = null;
 // The slide being edited, redrawn in the side list as it is edited (not once the edit is saved): painted from the
 // canvas's own look, which already holds every change. Coalesced to one repaint a frame.
 let tsThumbFrame = 0;
+// The time a timer's small slides show: what it would start from, else a sample.
+const timerSampleFor = (item) => (item.type === 'timer' ? configuredTimerText(item) || PREVIEW_TIMER_SAMPLE : '');
 function refreshItemSlideThumb() {
   if (tsThumbFrame) return;
   tsThumbFrame = requestAnimationFrame(() => {
@@ -18,7 +20,7 @@ function refreshItemSlideThumb() {
     const { item, slideIndex } = tsItemCtx;
     const s = window.KairoService.slidesFor(item)[slideIndex];
     if (!thumb || !s || s.image) return;
-    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '' }, { hideReference: true });
+    window.KairoService.paintLookLayers(thumb, activeLook, {}, { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '', timerText: timerSampleFor(item) }, { hideReference: true });
     const label = document.createElement('span');
     label.className = 'ts-item-slide-label';
     label.textContent = String(slideIndex + 1) + '.';
@@ -33,7 +35,6 @@ function renderItemSlidesList() {
   el.innerHTML = '';
   const { item, slideIndex, baseLook } = tsItemCtx;
   const slides = window.KairoService.slidesFor(item);
-  const isScenes = item.type === 'timer' && item.scenes && item.scenes.length;
   slides.forEach((s, i) => {
     const row = document.createElement('div');
     row.className = 'ts-item-slide-row'
@@ -180,10 +181,10 @@ function renderItemSlidesList() {
       // directly, no separate item.scenes array to index into the way Timer
       // needs) is checked first; Timer's own item.scenes lookup is the
       // fallback for its differently-shaped isScene slides.
-      const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : baseLook;
+      const look = s.isScene ? { layers: s.layers || item.scenes?.[s.sceneIndex]?.layers || [] } : i === slideIndex ? baseLook : slideLook(item, s, i);
       const style = s.isScene ? {} : (item.slideStyles?.[i] || {});
       window.KairoService.paintLookLayers(thumb, look, style, {
-        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '',
+        song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: '', timerText: timerSampleFor(item),
       }, { hideReference: true });
     }
     const label = document.createElement('span');
@@ -403,6 +404,7 @@ function selectItemSlide(index) {
 
 // ── Item mode open/close (mirrors openThemeStudio/closeThemeStudio above) ──
 function openItemStyleEditor(itemId, slideIndex = 0) {
+  if (typeof keepTypedWords === 'function') keepTypedWords();   // quick edit's words first
   // Timer segments aren't playlist items — they live in the server's Segments (kairo-server library.rs),
   // not service.items — so they don't show up in the normal lookup at all.
   // getTimerItem adapts one into the same {id, type, themeId, slideStyles}
@@ -434,6 +436,7 @@ function closeItemStyleEditor() {
   // reset activeLook/activeLayer and clobber whatever theme the operator
   // has open in ordinary Theme Studio.
   if (tsMode !== 'item') return;
+  tsCommitActiveEdit(null);
   looksModal?.classList.add('hidden');
   // The screen comes back first: a panel that fails to redraw must never leave the app blank.
   document.querySelector('.main-layout')?.classList.remove('hidden-el');

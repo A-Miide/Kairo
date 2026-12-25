@@ -1,0 +1,3091 @@
+{
+ "screen": 0.9,
+ "offer": 0.5,
+ "trees": [
+  {
+   "value": -0.11425462459194777,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.18945861458890773,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.7157861333001743,
+      "yes": {
+       "value": -0.23944640617612925,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.8500000238418579,
+        "yes": {
+         "value": -0.26413538386820345
+        },
+        "no": {
+         "value": -0.09246618976491017
+        }
+       }
+      },
+      "no": {
+       "value": 0.08163951103080382,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.8500000238418579,
+        "yes": {
+         "value": -0.049050503442228846
+        },
+        "no": {
+         "value": 0.2013354987751135
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.20040007566293572,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.2277838780049681,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": 0.03202307555889379
+        },
+        "no": {
+         "value": 0.25175846610725416
+        }
+       }
+      },
+      "no": {
+       "value": -0.13654558932542624,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.1507772020725389
+        },
+        "no": {
+         "value": 0.008799999999999999
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0985910911427174,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.16363228708594235,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.5489581552418783,
+      "yes": {
+       "value": -0.22410414081590713,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.23479495315409316
+        },
+        "no": {
+         "value": -0.025240947852071326
+        }
+       }
+      },
+      "no": {
+       "value": 0.008570495288545211,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.8500000238418579,
+        "yes": {
+         "value": -0.09896238436201558
+        },
+        "no": {
+         "value": 0.16352824160045615
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.1734307082819725,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.19794154918704188,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": 0.08204482671712865
+        },
+        "no": {
+         "value": 0.2336015935360265
+        }
+       }
+      },
+      "no": {
+       "value": -0.12388608635654634,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.8680000305175781,
+        "yes": {
+         "value": -0.14595469475953932
+        },
+        "no": {
+         "value": -0.0021629769237021543
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0868607817382372,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.1443695996441065,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.7157861333001743,
+      "yes": {
+       "value": -0.18466158345406686,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.1969775465656775
+        },
+        "no": {
+         "value": 0.012583856654862434
+        }
+       }
+      },
+      "no": {
+       "value": 0.06715764785411521,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.8500000238418579,
+        "yes": {
+         "value": -0.029163937964517658
+        },
+        "no": {
+         "value": 0.15690687429396796
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.1533421067752875,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.17598037581395548,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": 0.019031556281911232
+        },
+        "no": {
+         "value": 0.1964197450524957
+        }
+       }
+      },
+      "no": {
+       "value": -0.11394335411539534,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.5454545617103577,
+        "yes": {
+         "value": -0.12833860366201452
+        },
+        "no": {
+         "value": 0.013261133183252083
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.07745755349710308,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.12887367598707838,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.19710118256878983,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.20613239531753766
+        },
+        "no": {
+         "value": -0.041804558940799624
+        }
+       }
+      },
+      "no": {
+       "value": -0.014773421510028946,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.10366358471164974
+        },
+        "no": {
+         "value": 0.12248321070036712
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.1372278009146394,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.15836167514855398,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": 0.058065592651273965
+        },
+        "no": {
+         "value": 0.1917794183575919
+        }
+       }
+      },
+      "no": {
+       "value": -0.1041850643741607,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.8680000305175781,
+        "yes": {
+         "value": -0.12571461811906479
+        },
+        "no": {
+         "value": 0.002738843598343246
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.06984155970912603,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.11628015098879967,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.18149186982521062,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.19054773004881367
+        },
+        "no": {
+         "value": -0.03689035220804293
+        }
+       }
+      },
+      "no": {
+       "value": -0.012802861890724963,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.8500000238418579,
+        "yes": {
+         "value": -0.08368272699194376
+        },
+        "no": {
+         "value": 0.12796784327655863
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.12396068741208205,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.14399982732054561,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.7824968695640564,
+        "yes": {
+         "value": 0.06878598340675852
+        },
+        "no": {
+         "value": 0.19120411462035844
+        }
+       }
+      },
+      "no": {
+       "value": -0.09652082087649332,
+       "ask": {
+        "evidence": "rival_fits_as_well",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.004844404196506973
+        },
+        "no": {
+         "value": -0.12613408534338533
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.06333143111864944,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.1056623157878758,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.16875486990382638,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.1780314804983991
+        },
+        "no": {
+         "value": -0.03256330705679357
+        }
+       }
+      },
+      "no": {
+       "value": -0.010998741449728164,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.08395185990699777
+        },
+        "no": {
+         "value": 0.09982782499062418
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.1122011290009099,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.1313741208948227,
+       "ask": {
+        "evidence": "agreement",
+        "at_most": 0.05000000074505806,
+        "yes": {
+         "value": 0.01809138358608709
+        },
+        "no": {
+         "value": 0.16065405503768185
+        }
+       }
+      },
+      "no": {
+       "value": -0.09034234824077471,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.10564627875024565
+        },
+        "no": {
+         "value": 0.018023982306082466
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.057648669030996344,
+   "ask": {
+    "evidence": "own_score",
+    "at_most": 0.8500000238418579,
+    "yes": {
+     "value": -0.10922002741895007,
+     "ask": {
+      "evidence": "corroborated",
+      "at_most": 0.0,
+      "yes": {
+       "value": -0.13548156086705726,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.16924105805894255
+        },
+        "no": {
+         "value": -0.07197968307229242
+        }
+       }
+      },
+      "no": {
+       "value": 0.11597160912659343,
+       "ask": {
+        "evidence": "against_range",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.17070383613098125
+        },
+        "no": {
+         "value": -0.11859316983547138
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.07556336710154649,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.13500640832103925,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.15578615052283204
+        },
+        "no": {
+         "value": -0.049880798746160665
+        }
+       }
+      },
+      "no": {
+       "value": -0.1691383742953615,
+       "ask": {
+        "evidence": "agreement",
+        "at_most": 0.23000000417232513,
+        "yes": {
+         "value": -0.17554736986675756
+        },
+        "no": {
+         "value": -0.030495868524239272
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.052610920556254145,
+   "ask": {
+    "evidence": "agreement",
+    "at_most": 0.05000000074505806,
+    "yes": {
+     "value": -0.10434799260137555,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.8500000238418579,
+      "yes": {
+       "value": -0.1389720228357285,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.7157861333001743,
+        "yes": {
+         "value": -0.15274003793057384
+        },
+        "no": {
+         "value": -0.027912028225525774
+        }
+       }
+      },
+      "no": {
+       "value": 0.02690005920764697,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.1993175446987152,
+        "yes": {
+         "value": -0.13601749136740718
+        },
+        "no": {
+         "value": 0.09161188517970814
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.06133752271479788,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.10694670204759853,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": -0.05053737646889562
+        },
+        "no": {
+         "value": 0.13777204396894366
+        }
+       }
+      },
+      "no": {
+       "value": -0.1402166215534455,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.5489581552418783,
+        "yes": {
+         "value": -0.15741253299020902
+        },
+        "no": {
+         "value": 0.02812234366973799
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.04818164531978701,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.0838689334043929,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.14322477529556124,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.7298434972763062,
+        "yes": {
+         "value": -0.1506522679029678
+        },
+        "no": {
+         "value": 0.03904369991293306
+        }
+       }
+      },
+      "no": {
+       "value": -0.008046658329625554,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.57328861951828,
+        "yes": {
+         "value": -0.09049470352087441
+        },
+        "no": {
+         "value": 0.046986271709514756
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.09537349293903256,
+     "ask": {
+      "evidence": "rival_fits_better",
+      "at_most": 0.01380582170730245,
+      "yes": {
+       "value": 0.12305504023280277,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.7824968695640564,
+        "yes": {
+         "value": 0.058755718891461944
+        },
+        "no": {
+         "value": 0.1708404847530525
+        }
+       }
+      },
+      "no": {
+       "value": -0.030830903238477165,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.10265685617923737,
+        "yes": {
+         "value": -0.13541718946801953
+        },
+        "no": {
+         "value": 0.08820145943819743
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.04362120331309351,
+   "ask": {
+    "evidence": "agreement",
+    "at_most": 0.05000000074505806,
+    "yes": {
+     "value": -0.09032675773802967,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.8500000238418579,
+      "yes": {
+       "value": -0.12247914795309585,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.7157861333001743,
+        "yes": {
+         "value": -0.13680335026215795
+        },
+        "no": {
+         "value": -0.022584367564958067
+        }
+       }
+      },
+      "no": {
+       "value": 0.023601983347784364,
+       "ask": {
+        "evidence": "rival_fits_as_well",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.09450817429578082
+        },
+        "no": {
+         "value": -0.1032562341253401
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.05508071274962041,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.09484793504965323,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.375,
+        "yes": {
+         "value": 0.011251640581685804
+        },
+        "no": {
+         "value": 0.1485512337297215
+        }
+       }
+      },
+      "no": {
+       "value": -0.12342792246725826,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.5489581552418783,
+        "yes": {
+         "value": -0.1398232942671767
+        },
+        "no": {
+         "value": 0.023178984735769848
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.03964219785423988,
+   "ask": {
+    "evidence": "corroborated",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.06655490984190775,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.12863046197174938,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.7298434972763062,
+        "yes": {
+         "value": -0.13773469922871015
+        },
+        "no": {
+         "value": 0.04538182958447045
+        }
+       }
+      },
+      "no": {
+       "value": 0.003670884514031474,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.05312885306880237
+        },
+        "no": {
+         "value": 0.08068370645176898
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.10432188084629743,
+     "ask": {
+      "evidence": "rival_fits_as_well",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.15237044697187213,
+       "ask": {
+        "evidence": "against_range",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.16265484782731598
+        },
+        "no": {
+         "value": 0.0035458549010145015
+        }
+       }
+      },
+      "no": {
+       "value": -0.08443588722993756,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": 0.06055772580213398
+        },
+        "no": {
+         "value": -0.12571351995733157
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.035688850428894504,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.06615528220424703,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.1231593773261442,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.7298434972763062,
+        "yes": {
+         "value": -0.13152834145842482
+        },
+        "no": {
+         "value": 0.035616245989294686
+        }
+       }
+      },
+      "no": {
+       "value": -0.004828122510505798,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.023463779811341724
+        },
+        "no": {
+         "value": -0.1466198857834821
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.0839353937092433,
+     "ask": {
+      "evidence": "looks_like_passage",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.09681354693560369,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.47889596223831177,
+        "yes": {
+         "value": 0.011363420252358161
+        },
+        "no": {
+         "value": 0.14017954342468514
+        }
+       }
+      },
+      "no": {
+       "value": -0.10488612485066304
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.032339677399931106,
+   "ask": {
+    "evidence": "own_score",
+    "at_most": 0.8500000238418579,
+    "yes": {
+     "value": -0.06973846779891517,
+     "ask": {
+      "evidence": "corroborated",
+      "at_most": 0.0,
+      "yes": {
+       "value": -0.09062195854489356,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.12832807768146196
+        },
+        "no": {
+         "value": -0.0415647057602078
+        }
+       }
+      },
+      "no": {
+       "value": 0.0880692384134935,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.01380582170730245,
+        "yes": {
+         "value": 0.13191115837000156
+        },
+        "no": {
+         "value": -0.09067185828111474
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.0560825385179565,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.09845973913579764,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.11956810296247722
+        },
+        "no": {
+         "value": -0.05792167642791393
+        }
+       }
+      },
+      "no": {
+       "value": -0.13006232318004268,
+       "ask": {
+        "evidence": "rival_fits_as_well",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.033582145222733416
+        },
+        "no": {
+         "value": -0.1519756294393305
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.02955509569242553,
+   "ask": {
+    "evidence": "agreement",
+    "at_most": 0.05000000074505806,
+    "yes": {
+     "value": -0.06849471874901882,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.7124810218811035,
+      "yes": {
+       "value": -0.10157193929638134,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.5732744932174683,
+        "yes": {
+         "value": -0.12825418345157755
+        },
+        "no": {
+         "value": -0.057713452494719326
+        }
+       }
+      },
+      "no": {
+       "value": 0.01018364665979409,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.2908431887626648,
+        "yes": {
+         "value": -0.10030987037989343
+        },
+        "no": {
+         "value": 0.060348791021332185
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.04847389850505453,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.08033960786335587,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": -0.034155273037609915
+        },
+        "no": {
+         "value": 0.10521079623102086
+        }
+       }
+      },
+      "no": {
+       "value": -0.09837571393916164,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.3499999940395355,
+        "yes": {
+         "value": 0.02315444805816817
+        },
+        "no": {
+         "value": -0.1194885735118354
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.026988881716338304,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.05322228973650586,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.10619881253277476,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.1328172981366396
+        },
+        "no": {
+         "value": -0.03895380176569333
+        }
+       }
+      },
+      "no": {
+       "value": -0.004830141220475738,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.019483945977084943
+        },
+        "no": {
+         "value": -0.1291574761126035
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.07484727022366067,
+     "ask": {
+      "evidence": "looks_like_passage",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.08698862469088933,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.7824968695640564,
+        "yes": {
+         "value": 0.029344962680410425
+        },
+        "no": {
+         "value": 0.14684282492254766
+        }
+       }
+      },
+      "no": {
+       "value": -0.09276867500541075
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.024479454116818344,
+   "ask": {
+    "evidence": "corroborated",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.04535345531179012,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.2908431887626648,
+      "yes": {
+       "value": -0.11095671163722574,
+       "ask": {
+        "evidence": "next_verse",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.11722312897647946
+        },
+        "no": {
+         "value": 0.03074524440083548
+        }
+       }
+      },
+      "no": {
+       "value": -0.002687615195001333,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.04565020791779658
+        },
+        "no": {
+         "value": 0.06106327674806963
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.08577977647331138,
+     "ask": {
+      "evidence": "rival_fits_as_well",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.1286778984622337,
+       "ask": {
+        "evidence": "against_range",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.1387073961493652
+        },
+        "no": {
+         "value": 0.0074229457239119905
+        }
+       }
+      },
+      "no": {
+       "value": -0.06682346005797346,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.5405405163764954,
+        "yes": {
+         "value": 0.037131968880459276
+        },
+        "no": {
+         "value": -0.12112241413284383
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.021885160159882403,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.04509182255756561,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.0943097599277714,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.7298434972763062,
+        "yes": {
+         "value": -0.10554509599647385
+        },
+        "no": {
+         "value": 0.05807231589224941
+        }
+       }
+      },
+      "no": {
+       "value": -0.005228289397464447,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.016153059080119898
+        },
+        "no": {
+         "value": -0.11800483490571233
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.06821638786428112,
+     "ask": {
+      "evidence": "looks_like_passage",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.07980791606458192,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.7824968695640564,
+        "yes": {
+         "value": 0.027468252502565148
+        },
+        "no": {
+         "value": 0.13936283434828992
+        }
+       }
+      },
+      "no": {
+       "value": -0.08444955216368735
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.01956481530866731,
+   "ask": {
+    "evidence": "agreement",
+    "at_most": 0.05000000074505806,
+    "yes": {
+     "value": -0.051052703017547524,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.5732744932174683,
+      "yes": {
+       "value": -0.10848856323123726,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.5454545617103577,
+        "yes": {
+         "value": -0.11853982644688436
+        },
+        "no": {
+         "value": 0.004983476467870535
+        }
+       }
+      },
+      "no": {
+       "value": -0.013010241086025739,
+       "ask": {
+        "evidence": "up_words_since_up",
+        "at_most": -0.0,
+        "yes": {
+         "value": 0.02336128213701863
+        },
+        "no": {
+         "value": -0.06615791721093854
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.041610036353256656,
+     "ask": {
+      "evidence": "rival_fits_better",
+      "at_most": 0.01380582170730245,
+      "yes": {
+       "value": 0.07630278627204216,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.73206627368927,
+        "yes": {
+         "value": 0.025104717950871186
+        },
+        "no": {
+         "value": 0.12268774495427508
+        }
+       }
+      },
+      "no": {
+       "value": -0.07222676102767629,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.10265685617923737,
+        "yes": {
+         "value": -0.11411783675405715
+        },
+        "no": {
+         "value": -0.002937924981431037
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.017555944313953537,
+   "ask": {
+    "evidence": "already_shown",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.028258961735714006,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.2908431887626648,
+      "yes": {
+       "value": -0.08461514789145763,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.09909970739922812
+        },
+        "no": {
+         "value": 0.00036679717449268775
+        }
+       }
+      },
+      "no": {
+       "value": 0.006296994495888362,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.57328861951828,
+        "yes": {
+         "value": -0.053471776221629644
+        },
+        "no": {
+         "value": 0.04301029365238338
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.13980115833004209
+    }
+   }
+  },
+  {
+   "value": -0.01544880894633243,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.004261668224571353,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.8500000238418579,
+      "yes": {
+       "value": -0.028255895719119524,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.04466881173081705
+        },
+        "no": {
+         "value": 0.09266958049225904
+        }
+       }
+      },
+      "no": {
+       "value": 0.0760224652073984,
+       "ask": {
+        "evidence": "rival_fits_as_well",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.11240938592389597
+        },
+        "no": {
+         "value": -0.037879717751153105
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.09840283800841089,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": -0.039895566745042355,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.06357018156022863
+        },
+        "no": {
+         "value": 0.06523429889994183
+        }
+       }
+      },
+      "no": {
+       "value": -0.1409529831253179,
+       "ask": {
+        "evidence": "already_shown",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.14964479659697624
+        },
+        "no": {
+         "value": 0.026096364356731988
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.013546089917557532,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.033310619115936906,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.7157861333001743,
+      "yes": {
+       "value": -0.05574623514727756,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.7124810218811035,
+        "yes": {
+         "value": -0.0852450973093127
+        },
+        "no": {
+         "value": 0.003914975716037291
+        }
+       }
+      },
+      "no": {
+       "value": 0.028788204698104315,
+       "ask": {
+        "evidence": "worded_alike",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.05417804452373424
+        },
+        "no": {
+         "value": -0.09791654071535155
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.06284577915934614,
+     "ask": {
+      "evidence": "looks_like_passage",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.07378760431717535,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.47889596223831177,
+        "yes": {
+         "value": 0.005912734341248933
+        },
+        "no": {
+         "value": 0.11435983247406599
+        }
+       }
+      },
+      "no": {
+       "value": -0.07377436588342662
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.012176401135003734,
+   "ask": {
+    "evidence": "already_shown",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.021309598995758884,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.2908431887626648,
+      "yes": {
+       "value": -0.0724191955363762,
+       "ask": {
+        "evidence": "rare_words_lately",
+        "at_most": 0.5709818601608276,
+        "yes": {
+         "value": -0.04191647245920772
+        },
+        "no": {
+         "value": -0.13288935857601933
+        }
+       }
+      },
+      "no": {
+       "value": 0.008527596251928954,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": -0.03082413865805473
+        },
+        "no": {
+         "value": 0.05049651344643249
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.13091298136539953
+    }
+   }
+  },
+  {
+   "value": -0.010666069243369963,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.006824534021416373,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.8500000238418579,
+      "yes": {
+       "value": -0.019765407856788493,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.033952519277668486
+        },
+        "no": {
+         "value": 0.0835707190859531
+        }
+       }
+      },
+      "no": {
+       "value": 0.06594612682640168,
+       "ask": {
+        "evidence": "rival_fits_as_well",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.0996395271226005
+        },
+        "no": {
+         "value": -0.03409946075193349
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.08562459730448306,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": -0.029563589620742854,
+       "ask": {
+        "evidence": "agreement",
+        "at_most": 0.07999999821186066,
+        "yes": {
+         "value": -0.06465683796065115
+        },
+        "no": {
+         "value": 0.047978901025039315
+        }
+       }
+      },
+      "no": {
+       "value": -0.12808448783745044,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.6964007670229122,
+        "yes": {
+         "value": -0.14310394362328055
+        },
+        "no": {
+         "value": -0.013752570921733218
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.009454527629556345,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.026852423237625142,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.2908431887626648,
+      "yes": {
+       "value": -0.07606882165465283,
+       "ask": {
+        "evidence": "agreement",
+        "at_most": 0.15000000596046448,
+        "yes": {
+         "value": -0.09007289789452787
+        },
+        "no": {
+         "value": 0.03079847592498862
+        }
+       }
+      },
+      "no": {
+       "value": -0.0023241806704763133,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": -0.038752090702569714
+        },
+        "no": {
+         "value": 0.039973210210618816
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.058101672815698155,
+     "ask": {
+      "evidence": "other_chapter_up",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.027287596430816834,
+       "ask": {
+        "evidence": "already_shown",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.012279658386865039
+        },
+        "no": {
+         "value": 0.11349565248726069
+        }
+       }
+      },
+      "no": {
+       "value": 0.1263408306419034,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.7777777910232544,
+        "yes": {
+         "value": 0.15749258755318937
+        },
+        "no": {
+         "value": -0.02084172037891012
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.007827921416789682,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.008215507364983556,
+     "ask": {
+      "evidence": "said_lately",
+      "at_most": 0.3333333432674408,
+      "yes": {
+       "value": -0.023356764870947323,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.3499999940395355,
+        "yes": {
+         "value": 0.03605565488059
+        },
+        "no": {
+         "value": -0.06436510743180852
+        }
+       }
+      },
+      "no": {
+       "value": 0.05285857149315661,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": -0.08040845219330624
+        },
+        "no": {
+         "value": 0.07373896231889067
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.07748811470594698,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": -0.022728708597464686,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.5405405163764954,
+        "yes": {
+         "value": -0.04826140286040309
+        },
+        "no": {
+         "value": 0.06638940915678455
+        }
+       }
+      },
+      "no": {
+       "value": -0.119414987847767,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.6964007670229122,
+        "yes": {
+         "value": -0.13321098323898092
+        },
+        "no": {
+         "value": -0.013822907449919175
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0072304251058113245,
+   "ask": {
+    "evidence": "agreement",
+    "at_most": 0.05000000074505806,
+    "yes": {
+     "value": -0.030337392386254214,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.5732744932174683,
+      "yes": {
+       "value": -0.08265587339144176,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.47058823704719543,
+        "yes": {
+         "value": -0.10002704014538867
+        },
+        "no": {
+         "value": -0.005360937378579642
+        }
+       }
+      },
+      "no": {
+       "value": 0.0003232257012408367,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.3499999940395355,
+        "yes": {
+         "value": 0.05902726867371984
+        },
+        "no": {
+         "value": -0.03070750050910893
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.03626799024571383,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.060848049226782545,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.5405405163764954,
+        "yes": {
+         "value": 0.027200933901245863
+        },
+        "no": {
+         "value": 0.12441444537140092
+        }
+       }
+      },
+      "no": {
+       "value": -0.07330794998383168,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.3499999940395355,
+        "yes": {
+         "value": 0.035598007148227306
+        },
+        "no": {
+         "value": -0.09896374388332285
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.006329751801874395,
+   "ask": {
+    "evidence": "sermon_points_here",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.03276346223408752,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.5489581552418783,
+      "yes": {
+       "value": -0.0700307966742274,
+       "ask": {
+        "evidence": "agreement",
+        "at_most": 0.07999999821186066,
+        "yes": {
+         "value": -0.08387528600084734
+        },
+        "no": {
+         "value": 0.031439862951761814
+        }
+       }
+      },
+      "no": {
+       "value": 0.01334796597075068,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.4166666567325592,
+        "yes": {
+         "value": -0.02224298486485631
+        },
+        "no": {
+         "value": 0.08386170704665703
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.02811636755839501,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.04335243266932387,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.47889596223831177,
+        "yes": {
+         "value": -0.016049801554157365
+        },
+        "no": {
+         "value": 0.07729143094788811
+        }
+       }
+      },
+      "no": {
+       "value": -0.06533833826394828,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.2222222238779068,
+        "yes": {
+         "value": 0.028332360571591893
+        },
+        "no": {
+         "value": -0.09484224639793778
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00558807028553173,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.008934390236911442,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.9086051393638958,
+      "yes": {
+       "value": -0.004793089240144786,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.2222222238779068,
+        "yes": {
+         "value": -0.05005610914472907
+        },
+        "no": {
+         "value": 0.022901375057542812
+        }
+       }
+      },
+      "no": {
+       "value": 0.09537020272144404,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.0654409568418153,
+        "yes": {
+         "value": 0.138366967853384
+        },
+        "no": {
+         "value": -0.07249403968224989
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.07031673844040305,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": -0.016326475550551896,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.043833004218936523
+        },
+        "no": {
+         "value": 0.07647905402112763
+        }
+       }
+      },
+      "no": {
+       "value": -0.11232717890209927,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.7255202233791321,
+        "yes": {
+         "value": -0.13051078199976882
+        },
+        "no": {
+         "value": -0.021884330131482152
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.005067106028025592,
+   "ask": {
+    "evidence": "against_range",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.005059470693228824,
+     "ask": {
+      "evidence": "longest_run",
+      "at_most": 0.6000000238418579,
+      "yes": {
+       "value": -0.014317247775408447,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.9086051393638958,
+        "yes": {
+         "value": -0.025682196053113886
+        },
+        "no": {
+         "value": 0.1216426126581368
+        }
+       }
+      },
+      "no": {
+       "value": 0.08557583048635696,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.0654409568418153,
+        "yes": {
+         "value": 0.11316397438861077
+        },
+        "no": {
+         "value": -0.059873966825750115
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.0866173392824841,
+     "ask": {
+      "evidence": "words_in_order",
+      "at_most": 0.3499999940395355,
+      "yes": {
+       "value": 0.03245603361184349,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.8680000305175781,
+        "yes": {
+         "value": -0.03017296892596948
+        },
+        "no": {
+         "value": 0.07624042091939078
+        }
+       }
+      },
+      "no": {
+       "value": -0.11539013205084134,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 1.2000000476837158,
+        "yes": {
+         "value": -0.1239123241307656
+        },
+        "no": {
+         "value": 0.003915436800386339
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.004183372218423912,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.018419650489477635,
+     "ask": {
+      "evidence": "worded_alike",
+      "at_most": 0.0,
+      "yes": {
+       "value": -0.004625600265397014,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.2222222238779068,
+        "yes": {
+         "value": -0.05039266111426829
+        },
+        "no": {
+         "value": 0.02143302633323272
+        }
+       }
+      },
+      "no": {
+       "value": -0.07934986452717556,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.5405405163764954,
+        "yes": {
+         "value": -0.11047968731876595
+        },
+        "no": {
+         "value": -0.0020139151068074824
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.05138919593339441,
+     "ask": {
+      "evidence": "other_chapter_up",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.020132521121096918,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.04429387085907079
+        },
+        "no": {
+         "value": 0.06173199088636777
+        }
+       }
+      },
+      "no": {
+       "value": 0.11955657275079365,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.7777777910232544,
+        "yes": {
+         "value": 0.15110262844315347
+        },
+        "no": {
+         "value": -0.022786783454374293
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0036448902040340752,
+   "ask": {
+    "evidence": "already_shown",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.010115511872225789,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": -0.0,
+      "yes": {
+       "value": -0.06829186007786633,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.1666666716337204,
+        "yes": {
+         "value": -0.007275242774513464
+        },
+        "no": {
+         "value": -0.11844207209077691
+        }
+       }
+      },
+      "no": {
+       "value": 0.00849003289192529,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.017027426732343816
+        },
+        "no": {
+         "value": 0.047399571259134514
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.11247821908853513
+    }
+   }
+  },
+  {
+   "value": -0.0031270299632341707,
+   "ask": {
+    "evidence": "rival_fits_as_well",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.012624456828989194,
+     "ask": {
+      "evidence": "own_score",
+      "at_most": 0.9086051393638958,
+      "yes": {
+       "value": -0.0014990650842567268,
+       "ask": {
+        "evidence": "rare_words_lately",
+        "at_most": 1.1587905883789062,
+        "yes": {
+         "value": -0.013138032795655454
+        },
+        "no": {
+         "value": 0.12038503019465294
+        }
+       }
+      },
+      "no": {
+       "value": 0.1167934556376343,
+       "ask": {
+        "evidence": "against_range",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.1336344475520899
+        },
+        "no": {
+         "value": -0.0031175545018604965
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.04876363647176363,
+     "ask": {
+      "evidence": "words_in_order",
+      "at_most": 0.30000001192092896,
+      "yes": {
+       "value": 0.04274768396710413,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.10265685617923737,
+        "yes": {
+         "value": -0.056142982259465235
+        },
+        "no": {
+         "value": 0.09773936177761854
+        }
+       }
+      },
+      "no": {
+       "value": -0.06910181294474259,
+       "ask": {
+        "evidence": "next_verse",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.07924831168569432
+        },
+        "no": {
+         "value": 0.03426398865908473
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.001988125723303791,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.014760189641405632,
+     "ask": {
+      "evidence": "up_words_since_up",
+      "at_most": -0.0,
+      "yes": {
+       "value": 0.007417108462801662,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.47889596223831177,
+        "yes": {
+         "value": -0.04966758674352467
+        },
+        "no": {
+         "value": 0.03400802681014711
+        }
+       }
+      },
+      "no": {
+       "value": -0.051735626630172844,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.0648630057962628
+        },
+        "no": {
+         "value": 0.022875185118231108
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.048197225393438514,
+     "ask": {
+      "evidence": "other_chapter_up",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.018306148667405243,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.04203178401396539
+        },
+        "no": {
+         "value": 0.057724268582609546
+        }
+       }
+      },
+      "no": {
+       "value": 0.11251413701846073,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.7777777910232544,
+        "yes": {
+         "value": 0.14143427274409923
+        },
+        "no": {
+         "value": -0.019346612244073677
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00150883585825702,
+   "ask": {
+    "evidence": "quote_coverage",
+    "at_most": 0.5809264779090881,
+    "yes": {
+     "value": -0.013210736448736089,
+     "ask": {
+      "evidence": "corroborated",
+      "at_most": 0.0,
+      "yes": {
+       "value": -0.023840896921718903,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.47889596223831177,
+        "yes": {
+         "value": -0.08255557543521394
+        },
+        "no": {
+         "value": -0.00017958511315437732
+        }
+       }
+      },
+      "no": {
+       "value": 0.05602354153623535,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.0654409568418153,
+        "yes": {
+         "value": 0.08335849012365595
+        },
+        "no": {
+         "value": -0.058647007135567295
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.05664457928351032,
+     "ask": {
+      "evidence": "against_range",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.08689912800068245,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.6375000476837158,
+        "yes": {
+         "value": -0.005702883065844659
+        },
+        "no": {
+         "value": 0.12369893785116952
+        }
+       }
+      },
+      "no": {
+       "value": -0.0789664859718981
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0014095360132205391,
+   "ask": {
+    "evidence": "rival_fits_better",
+    "at_most": 0.0654409568418153,
+    "yes": {
+     "value": 0.00867529561112098,
+     "ask": {
+      "evidence": "longest_run",
+      "at_most": 0.6000000238418579,
+      "yes": {
+       "value": -0.007161504726714721,
+       "ask": {
+        "evidence": "other_book_up",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.03404094260635626
+        },
+        "no": {
+         "value": 0.033958982600125455
+        }
+       }
+      },
+      "no": {
+       "value": 0.07221198487347952,
+       "ask": {
+        "evidence": "against_range",
+        "at_most": 0.0,
+        "yes": {
+         "value": 0.099998926339262
+        },
+        "no": {
+         "value": -0.059634615048558125
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.06397951088818768,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": 0.4079848825931549,
+      "yes": {
+       "value": -0.10270304591656504,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.7298434972763062,
+        "yes": {
+         "value": -0.1122616894099647
+        },
+        "no": {
+         "value": 0.01135077799788769
+        }
+       }
+      },
+      "no": {
+       "value": -0.0035423628508290503,
+       "ask": {
+        "evidence": "affinity",
+        "at_most": 1.0,
+        "yes": {
+         "value": -0.045751475975994056
+        },
+        "no": {
+         "value": 0.07649571387760079
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0013325024010105535,
+   "ask": {
+    "evidence": "sermon_points_here",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.0226630728551914,
+     "ask": {
+      "evidence": "words_in_order",
+      "at_most": 0.3499999940395355,
+      "yes": {
+       "value": 0.028246237630428692,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.5732744932174683,
+        "yes": {
+         "value": -0.0689270034447167
+        },
+        "no": {
+         "value": 0.07779285936791777
+        }
+       }
+      },
+      "no": {
+       "value": -0.047656492320578545,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": -0.08230272002544063
+        },
+        "no": {
+         "value": 0.039986536707683734
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.02638692935029407,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.7086941003799438,
+      "yes": {
+       "value": 0.057934231546798665,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.20000000298023224,
+        "yes": {
+         "value": -0.03986903328648695
+        },
+        "no": {
+         "value": 0.07370428988561113
+        }
+       }
+      },
+      "no": {
+       "value": -0.014262262779334636,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.3125,
+        "yes": {
+         "value": 0.02029530541024416
+        },
+        "no": {
+         "value": -0.049181740478852876
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0013266250734499528,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.009752740619070227,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.8248653411865234,
+      "yes": {
+       "value": -0.0049928523585343965,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.375,
+        "yes": {
+         "value": -0.02912412476678028
+        },
+        "no": {
+         "value": 0.03216758864417651
+        }
+       }
+      },
+      "no": {
+       "value": 0.05911344575092647,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.1666666567325592,
+        "yes": {
+         "value": 0.0790822310653302
+        },
+        "no": {
+         "value": -0.07276819073333944
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.05437399665654363,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": 0.0011680890834142488,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.030019762356984492
+        },
+        "no": {
+         "value": 0.08562220755743025
+        }
+       }
+      },
+      "no": {
+       "value": -0.09920401267417982,
+       "ask": {
+        "evidence": "said_in_order",
+        "at_most": 0.5454545617103577,
+        "yes": {
+         "value": -0.11491315150385227
+        },
+        "no": {
+         "value": -0.010100524815543797
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0013500038523204653,
+   "ask": {
+    "evidence": "against_range",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.00678494355482396,
+     "ask": {
+      "evidence": "longest_run",
+      "at_most": 0.6000000238418579,
+      "yes": {
+       "value": -0.007308970574612312,
+       "ask": {
+        "evidence": "own_score",
+        "at_most": 0.9086051393638958,
+        "yes": {
+         "value": -0.016258693049910965
+        },
+        "no": {
+         "value": 0.0991836060133792
+        }
+       }
+      },
+      "no": {
+       "value": 0.06747765841677125,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.0654409568418153,
+        "yes": {
+         "value": 0.08911400607995763
+        },
+        "no": {
+         "value": -0.04398554247522901
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.07118840551414701,
+     "ask": {
+      "evidence": "words_in_order",
+      "at_most": 0.3499999940395355,
+      "yes": {
+       "value": 0.0358090386646207,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.5800000429153442,
+        "yes": {
+         "value": -0.03391185546076152
+        },
+        "no": {
+         "value": 0.06691868634069903
+        }
+       }
+      },
+      "no": {
+       "value": -0.1019058183164288,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 1.2000000476837158,
+        "yes": {
+         "value": -0.1110603290037317
+        },
+        "no": {
+         "value": 0.007178154486707065
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.0010015567114779072,
+   "ask": {
+    "evidence": "already_shown",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.0061743082653844565,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": -0.0,
+      "yes": {
+       "value": -0.05808159861569869,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.1666666716337204,
+        "yes": {
+         "value": -3.407050052559457e-05
+        },
+        "no": {
+         "value": -0.10847537897084628
+        }
+       }
+      },
+      "no": {
+       "value": 0.009431028088540787,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.5809264779090881,
+        "yes": {
+         "value": -0.0026523106419917663
+        },
+        "no": {
+         "value": 0.0706674350922412
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.10029189562986678
+    }
+   }
+  },
+  {
+   "value": -0.0007059652931631034,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.012295305461850621,
+     "ask": {
+      "evidence": "up_said_in_order",
+      "at_most": 0.260869562625885,
+      "yes": {
+       "value": 0.00879390321071736,
+       "ask": {
+        "evidence": "other_book_up",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.015713985148850706
+        },
+        "no": {
+         "value": 0.06558473543791919
+        }
+       }
+      },
+      "no": {
+       "value": -0.04451744212096352,
+       "ask": {
+        "evidence": "stream_words",
+        "at_most": 0.4000000059604645,
+        "yes": {
+         "value": -0.025818813364410137
+        },
+        "no": {
+         "value": -0.0973211117059642
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.04597357474847331,
+     "ask": {
+      "evidence": "other_chapter_up",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.016865186548599514,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.03852660221141932
+        },
+        "no": {
+         "value": 0.052847197920910055
+        }
+       }
+      },
+      "no": {
+       "value": 0.10734901050292729,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.7777777910232544,
+        "yes": {
+         "value": 0.13433391087215926
+        },
+        "no": {
+         "value": -0.018751756337190294
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00042377897177693917,
+   "ask": {
+    "evidence": "already_shown",
+    "at_most": 0.0,
+    "yes": {
+     "value": -0.005266014908908171,
+     "ask": {
+      "evidence": "own_words_since_up",
+      "at_most": -0.0,
+      "yes": {
+       "value": -0.05296407433672067,
+       "ask": {
+        "evidence": "corroborated",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.07807188875256363
+        },
+        "no": {
+         "value": 0.03486030562468834
+        }
+       }
+      },
+      "no": {
+       "value": 0.008603760364369634,
+       "ask": {
+        "evidence": "rare_words_lately",
+        "at_most": 1.1587905883789062,
+        "yes": {
+         "value": -0.0005890896270203919
+        },
+        "no": {
+         "value": 0.0883126631084558
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.09686513680696575
+    }
+   }
+  },
+  {
+   "value": 6.729886497103964e-05,
+   "ask": {
+    "evidence": "worded_alike",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.009847848421234696,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.8248653411865234,
+      "yes": {
+       "value": -0.0025072646224193838,
+       "ask": {
+        "evidence": "sermon_points_here",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.02774044249520225
+        },
+        "no": {
+         "value": 0.029849654111814273
+        }
+       }
+      },
+      "no": {
+       "value": 0.052495173882597175,
+       "ask": {
+        "evidence": "rival_fits_better",
+        "at_most": 0.1666666567325592,
+        "yes": {
+         "value": 0.07012096457216227
+        },
+        "no": {
+         "value": -0.06467828197326685
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.04735934523966046,
+     "ask": {
+      "evidence": "rare_words_lately",
+      "at_most": 0.5709818601608276,
+      "yes": {
+       "value": 0.005225632308238054,
+       "ask": {
+        "evidence": "own_words_since_up",
+        "at_most": 0.4079848825931549,
+        "yes": {
+         "value": -0.02473575035239616
+        },
+        "no": {
+         "value": 0.0795005406546913
+        }
+       }
+      },
+      "no": {
+       "value": -0.09194947450458886,
+       "ask": {
+        "evidence": "words_in_order",
+        "at_most": 0.7255202233791321,
+        "yes": {
+         "value": -0.10879269630521163
+        },
+        "no": {
+         "value": -0.008991385004508962
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00014393601200667565,
+   "ask": {
+    "evidence": "against_range",
+    "at_most": 0.0,
+    "yes": {
+     "value": 0.006657643588887937,
+     "ask": {
+      "evidence": "longest_run",
+      "at_most": 0.4000000059604645,
+      "yes": {
+       "value": -0.017495597761680925,
+       "ask": {
+        "evidence": "other_book_up",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.04999122113513552
+        },
+        "no": {
+         "value": 0.033148033651787166
+        }
+       }
+      },
+      "no": {
+       "value": 0.03710614112086729,
+       "ask": {
+        "evidence": "quote_coverage",
+        "at_most": 0.334019175307317,
+        "yes": {
+         "value": 0.09400080956648972
+        },
+        "no": {
+         "value": -0.0026433910032482156
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.06228146625479965,
+     "ask": {
+      "evidence": "words_in_order",
+      "at_most": 0.3499999940395355,
+      "yes": {
+       "value": 0.035523348987660935,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.5800000429153442,
+        "yes": {
+         "value": -0.03297156014695688
+        },
+        "no": {
+         "value": 0.06589671635015296
+        }
+       }
+      },
+      "no": {
+       "value": -0.09357099868647993,
+       "ask": {
+        "evidence": "longest_run",
+        "at_most": 1.2000000476837158,
+        "yes": {
+         "value": -0.10270204028442029
+        },
+        "no": {
+         "value": 0.007432350577252255
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00011147451116948746,
+   "ask": {
+    "evidence": "affinity",
+    "at_most": 1.0,
+    "yes": {
+     "value": -0.010424642440193588,
+     "ask": {
+      "evidence": "up_words_since_up",
+      "at_most": -0.0,
+      "yes": {
+       "value": 0.009147104211939833,
+       "ask": {
+        "evidence": "said_lately",
+        "at_most": 0.2222222238779068,
+        "yes": {
+         "value": -0.03871729602098586
+        },
+        "no": {
+         "value": 0.03212843340953482
+        }
+       }
+      },
+      "no": {
+       "value": -0.043860851000992476,
+       "ask": {
+        "evidence": "affinity",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.02157929319027233
+        },
+        "no": {
+         "value": -0.09187964300304759
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": 0.04225726870249828,
+     "ask": {
+      "evidence": "other_chapter_up",
+      "at_most": 0.0,
+      "yes": {
+       "value": 0.015155549747328438,
+       "ask": {
+        "evidence": "wording_weight",
+        "at_most": 0.0,
+        "yes": {
+         "value": -0.03512878834033941
+        },
+        "no": {
+         "value": 0.048322919062964834
+        }
+       }
+      },
+      "no": {
+       "value": 0.09864351812407889,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.7777777910232544,
+        "yes": {
+         "value": 0.12448558001749374
+        },
+        "no": {
+         "value": -0.01818959021374459
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "value": -0.00011043018980367417,
+   "ask": {
+    "evidence": "words_in_order",
+    "at_most": 0.3499999940395355,
+    "yes": {
+     "value": 0.027592585389501004,
+     "ask": {
+      "evidence": "wording_weight",
+      "at_most": 0.5732744932174683,
+      "yes": {
+       "value": -0.029368028720749662,
+       "ask": {
+        "evidence": "affinity",
+        "at_most": 1.0,
+        "yes": {
+         "value": -0.050640606493474336
+        },
+        "no": {
+         "value": 0.02706994067816603
+        }
+       }
+      },
+      "no": {
+       "value": 0.06200856817045269,
+       "ask": {
+        "evidence": "up_said_in_order",
+        "at_most": 0.2222222238779068,
+        "yes": {
+         "value": 0.10260137402947558
+        },
+        "no": {
+         "value": 0.0014759138429608367
+        }
+       }
+      }
+     }
+    },
+    "no": {
+     "value": -0.015350068445621963,
+     "ask": {
+      "evidence": "said_in_order",
+      "at_most": 0.5454545617103577,
+      "yes": {
+       "value": -0.03438720957863297,
+       "ask": {
+        "evidence": "rare_words_lately",
+        "at_most": 1.1587905883789062,
+        "yes": {
+         "value": -0.04525240914351527
+        },
+        "no": {
+         "value": 0.06962395075758242
+        }
+       }
+      },
+      "no": {
+       "value": 0.05415323809732801,
+       "ask": {
+        "evidence": "other_chapter_up",
+        "at_most": 0.5800000429153442,
+        "yes": {
+         "value": 0.11308146220882372
+        },
+        "no": {
+         "value": -0.04134611269486822
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

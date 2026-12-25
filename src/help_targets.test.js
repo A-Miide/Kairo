@@ -12,19 +12,22 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { TASKS } = require('./guide_index.js');
+const { AREAS } = require('./app_tutor.js');
+const { PARTS } = require('./app_tutor_parts.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const page = read('index.html');
-const scripts = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map(read).join('\n');
+const scripts = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js') && f !== 'app_tutor_parts.js').map(read).join('\n');
 
 // Drawn by a script, not in index.html.
-const RUNTIME = [
+const RUNTIME = ['kairo-helper', 
   'svc-popover', 'svc-items-list', 'svc-stack-list', 'svc-slide-search', 'svc-view-chips', 'svc-add-section-btn',
   'ls-playlists-list', 'ts-add-image-btn', 'ts-add-qr-btn', 'ts-tool-shape-btn', 'ts-layers-list', 'ts-props-tab-animate',
   'ts-save-btn', 'looks-list', 'new-look-btn', 'theme-more-btn', 'looks-preview-stage', 'segment-add-btn',
   'mcp-enabled', 'link-root', 'streaming-panel', 'outputs-detail', 'audio-out-host', 'overlays-panel', 'macros-panel',
   'midi-map-section', 'midi-sections-section', 'midi-out-section', 'midi-faders-section', 'midi-source',
-  'lang-engine', 'lang-screen-section', 'speech-engine-toggle', 'stt-language', 'bible-translate-to-select',
+  'lang-engine', 'lang-screen-section', 'stt-language', 'bible-translate-to-select',
+  'svp-rows', 'svp-save', 'oos-startbar', 'video-director-btn', 'vd-band',
 ];
 const inPage = (id) => page.includes(`id="${id}"`);
 
@@ -58,4 +61,25 @@ test('every Settings page a step opens is in the nav', () => {
   for (const [title, , steps] of TASKS) for (const [screen] of steps) if (!screens.has(screen)) panes.push([`guide "${title}"`, screen]);
   for (const [, p] of tourSrc.matchAll(/\bpane: '([\w-]+)'/g)) panes.push(['tour', p]);
   for (const [who, p] of panes) assert.ok(page.includes(`class="settings-nav-item" data-pane="${p}"`) || new RegExp(`data-pane="${p}"`).test(page), `${who}: no Settings page "${p}"`);
+});
+
+test('Lab\'s model menu has a place in Settings → Audio', () => {
+  const host = /const host = document\.getElementById\('([\w-]+)'\)/.exec(read('lab.js'))[1];
+  assert.ok(inPage(host), `lab.js draws its menu at #${host}, which is not in index.html`);   // it vanished with Deepgram's block, 21 Dec 2026
+});
+
+test('every app tutor area points at something that exists', () => {
+  const made = (name) => new RegExp(`['" .]${name}[ '"]`).test(scripts) || page.includes(name);
+  for (const a of AREAS) for (const sel of [].concat(a.sel)) {
+    const ids = [...sel.matchAll(/#([\w-]+)/g)].map((m) => m[1]);
+    for (const id of ids) assert.ok(inPage(id) || RUNTIME.includes(id), `tutor "${a.id}": #${id} is not in index.html`);
+    for (const [, cls] of sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)) assert.ok(made(cls), `tutor "${a.id}": nothing has the class ${cls}`);
+    if (!['main', 'bible', 'slides', 'songs', 'media', 'timer', 'looks', 'screens', 'lights'].includes(a.screen)) assert.ok(page.includes(`data-pane="${a.screen}"`), `tutor "${a.id}": no Settings page "${a.screen}"`);
+  }
+  for (const [id, screen] of Object.entries(PARTS)) for (const [name, sel] of screen.parts) {
+    for (const [, x] of sel.matchAll(/#([\w-]+)/g)) assert.ok(inPage(x) || RUNTIME.includes(x) || scripts.includes(`'${x}'`), `${id} "${name}": no #${x}`);
+    for (const [, cls] of sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)) assert.ok(made(cls), `${id} "${name}": nothing has the class ${cls}`);
+  }
+  const tabs = read('show_studio.js');
+  for (const a of AREAS.filter((x) => x.view)) assert.ok(tabs.includes(`'${a.view}', '`), `tutor "${a.id}": no Screens tab "${a.view}"`);
 });

@@ -157,3 +157,83 @@ Scores of the final code, meaning off: dev 243/276 (3 wrong), held-out 309/356 (
 preachers 365/381 (116).
 
 **28 Nov 2026:** `yt-jakes-discerning-moment` moved from held-out to dev. Its wrong sends were read to find four general rules (an echo does not become the passage being read, a stated chapter followed by "chapter N through M" reads N to M as verses, a verse whose words were just matched wins a blend, and a better tie-break for twin verses). A set that was used that way can no longer be a fair test.
+
+## Stage 3, first version (22 Dec 2026): the evidence judge
+
+`engine/judge.rs`. It stands in for steps 5–9 of `decide.rs` (now split into `weigh`, `judge_by_rules`, `settle_twins` and `put_out`) for
+verses found in the words: running words, word-for-word quotes and fingerprints. Every reason for or against, holds included, is one
+piece of evidence; small decision trees fitted on the tuning sermons turn it into one probability, and the replay trace says which
+evidence counted most. Citations are untouched and go up at once. **Off in the app** (`Judge::Rules`).
+
+- Record: `JUDGE_LOG=log.jsonl replay --judge watch <recordings>`. Fit: `scripts/eval/fit_judge.py log.jsonl eval/judge/judge.json`
+  (needs numpy; refuses held-out recordings). Score: `replay --judge eval/judge/judge.json <recordings>`.
+
+| Set (meaning off) | Rules: found, wrong | Judge: found, wrong |
+| --- | --- | --- |
+| Tuning sermons, 26 recordings of 822 verses (fitted on these) | 757, 44 | 757, 40 |
+| Held-out, 18 recordings of 572 verses (scored once, then once more after tidying, same result) | 527, 44 | 530, 41 |
+
+The margin is small: level with the rules, not proven better. Fewer missed verses are offered in Possible Matches (11 against 21 held-out).
+A plain weighted sum was worse than the rules at every bar (749 found, 46 wrong at best), so evidence has to be weighed in combination.
+
+**Where the wrong sends come from:** of 79 on the 16 sermons and the clip mix, both engines, 44 are citations and 35 are found in the
+words. No judge of quotes can touch the 44. Most were heard right and followed wrong: the preacher corrected himself ("verse 12, verse 18,
+sorry"), gave a range before its chapter ("17 to 19 of that same Luke 10"), or a bare verse number went to the wrong book. Only a few
+are misheard numbers (stage 2, below).
+
+**Scored again by method, 22 Dec evening, after the citation-following change. Still off.** It had to be at least as good on found, wrong
+and speed; no method was.
+
+| Method (found/wrong, mean seconds after it was said) | Tuning: rules | Tuning: judge | Held-out: rules | Held-out: judge |
+| --- | --- | --- | --- | --- |
+| stream | 214/10, 3.3 | 212/4, 3.7 | 89/14, 3.2 | 86/8, 3.6 |
+| verbatim | 44/3, 2.7 | 54/5, 3.9 | 25/6, 5.7 | 28/10, 2.7 |
+| fingerprint | 3/3 | 0/0 | 2/2 | 1/0 |
+| All 11 methods | 759/37, 2.6 | 758/33, 2.9 | 527/44, 2.5 | 530/41, 2.5 |
+| Judge on stream and fingerprint only | | 755/34, 2.8 | | 529/39, 2.5 |
+
+Citations are not judged; their counts move by a few only because a different verse was up before them.
+
+Not done: matches by meaning and citations still go by the rules; not run on live runs or in the app. With the meaning model on, the
+replays take over 150 s a sermon on an 8 GB Mac, so that comparison was not finished.
+
+## Stage 2, first version (22 Dec 2026): what the recogniser doubted
+
+The Mac speech helper reports the words it wasn't sure of, how sure it was and what else they might have been (`"d"` in its protocol;
+`patches/fluidaudio-word-doubt.patch`; before, every word was reported as certain). The words it writes are unchanged. The server passes
+the doubts on (`Event::Doubted`), and `engine/second_reading.rs` weighs each reading of a doubted number: its sound, whether the verse
+exists, whether its chapter is in use, whether the words said next are its. Nothing waits: later words change the reading as they come.
+**Off in the app** (`SecondReading::Off`).
+
+- Record: `offline-transcribe <audio> <name> --coreml <helper>`. Score: `replay --offline <name> --second-reading doubted`.
+
+| Nemotron on the Mac, 14 recordings, 436 verses (both tuning and held-out; nothing was fitted) | Found | Wrong |
+| --- | --- | --- |
+| Numbers as written | 414 | 39 |
+| Doubted numbers read again | 414 | 38 |
+
+The one: "Isaiah chapter sixteen/sixty and verse eight", an even split, now goes up as 60:8. Real mishearings of numbers are rare, so
+this is a small, safe gain, not the big one expected. Most wrong citations are heard right and followed wrong.
+
+Windows: the ONNX engine works out how sure it was of each piece (`ys_probs` in its raw JSON result), but the Rust wrapper drops it, and
+it gives no other readings. `--second-reading soundalikes` (sixteen/sixty, no confidence) changed nothing on 26 tuning recordings.
+Not done: word times to the detector, Windows confidence, Ultra's doubts, a beam search, live runs.
+
+## Citations heard right, followed wrong (22 Dec 2026)
+
+General rules, no added wait except inside a word that is still being said. Tests: `tests/numbers_started_over.rs`.
+
+- A range whose first number was started over opens at the number by "to": "verse thirteen twenty nine to thirty three" is
+  29–33, "verse two twenty seven to twenty nine" is 27–29. Only upwards: "verse eleven one to eleven" is left as it was.
+- Live text stopping inside a number ("Psalm one one n", "nineteen twenty se", "verse one oh") isn't acted on yet.
+- "The last verse I'll read you" isn't the chapter's last verse.
+- A citation said whole isn't dropped because the stretch ends on another "verse" (its numbers were then tried on the chapter
+  being read: Genesis 12:1 became 24:1).
+- A passed verse quoted with its number said ("he says in verse six that…") goes back up.
+
+Tuning, 26 recordings: found 757 to 759 of 822, wrong 44 to 37. Unseen, 18 recordings: no change (527 of 572, 44 wrong), so
+these mistakes are uncommon and other sermons may show no gain. The unseen sermons' errors had been listed earlier the same
+day, but no rule was written from them. Rules only; the meaning model was off. Not tried live.
+
+Left alone: slips that correct themselves in 1–4 s (waiting would slow every citation), verses the preacher misspoke, and
+Jeremiah 33:22 ("in the verse twenty two to twenty one").

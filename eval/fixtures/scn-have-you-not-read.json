@@ -1,0 +1,20 @@
+{
+ "videoId": "scn-have-you-not-read",
+ "title": "Scenario: have-you-not-read",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "have you not read Matthew chapter nineteen verse four"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Matthew",
+   "chapter": 19,
+   "kind": "citation",
+   "startMs": 0,
+   "verse": 4
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

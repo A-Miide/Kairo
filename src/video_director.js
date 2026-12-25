@@ -52,6 +52,7 @@
     programState: { on: [], id: null, mixed: false },
   };
 
+  const LOGIC = window.KairoDirectorLogic;
   const stageManual = () => settings.videoStageManual !== false;
   const transitionPref = () => (settings.videoTransition === 'fade' ? 'fade' : 'cut');
 
@@ -168,11 +169,23 @@
     if (kind === 'words') return zoneFor('slide') || (t.layers || []).some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse');
     return true;
   }
+  // Something the operator should know now: on the problem list, and for a few seconds in the line under Send
+  // (the list's own dot is on the normal screen, which the Director covers).
+  function say(text, key) {
+    window.kairoProblem?.(text, key);
+    D.said = { text, key };
+    paintNotes();
+    clearTimeout(D.saidTimer);
+    D.saidTimer = setTimeout(() => unsay(key), 6000);
+  }
+  function unsay(key) {
+    window.kairoProblemCleared?.(key);
+    if (D.said && D.said.key === key) { D.said = null; paintNotes(); }
+  }
   // Why something did not go to Preview: the Look has no area for it.
   function layoutNote(kind) {
     const names = { media: 'media', words: 'slides', timer: 'the timer' };
-    window.kairoProblem?.(`This Look has no area for ${names[kind] || kind}. Pick another Look or add one in Theme Studio.`, 'vd-layout');
-    setTimeout(() => window.kairoProblemCleared?.('vd-layout'), 6000);
+    say(`This Look has no area for ${names[kind] || kind}. Pick another Look or add one in Theme Studio.`, 'vd-layout');
   }
   // Clicking something turns its layer on (owner, 2026-10-19): a Look with that layer off
   // gets it on for this Preview, and the Send puts it on the Output too. A kind the Look has no area for
@@ -214,6 +227,7 @@
       post('pvw', { type: 'media', target: 'viewer', src: m.src, kind: m.kind, fit: m.fit });
     } else if (D.staged) {
       post('pvw', { type: 'clear-layer', layer: 'media' });
+      if (D.staged.slide) post('pvw', { type: 'clear-layer', layer: 'bible' });   // a verse left from before would sit above the slide
       post('pvw', { type: 'detection', target: 'viewer', verses: [D.staged.verse], look: D.staged.look || null, next: D.staged.next || undefined });
     } else {
       // Nothing staged: the content follows the Output.
@@ -235,7 +249,14 @@
   // The overlays live on the Output (logo, lower-thirds), kept even while Director mode is off so
   // Preview has them the moment it opens: Preview shows the Output's overlays as they are.
   let liveOverlays = null;
+  // A slide sent while a verse is up goes under it: the Output still shows the verse. D.lastMsg is the latest send, whichever is on top.
+  function takeWords(msg) {
+    D.lastMsg = msg;
+    if (!isBibleMsg(msg)) D.slideUnder = msg;
+    if (isBibleMsg(msg) || !isBibleMsg(D.liveMsg)) D.liveMsg = msg;
+  }
   function onServerMessage(msg) {
+    if (msg && msg.type === 'video-control') { window.KairoCameraControl?.onStatus(msg.status); return; }
     if (msg && msg.type === 'overlays') { liveOverlays = msg; if (D.active) post('pvw', msg); return; }
     if (!D.active || !msg) return;
     if (msg.type === 'timer-slide') { D.liveTimer = msg.clear ? null : msg; if (!D.timer) post('pvw', msg); refresh(); return; }
@@ -243,10 +264,17 @@
     if (msg.type === 'action' && D.liveTimer && !D.timer) { post('pvw', msg); return; }
     let changed = false;
     if (msg.type === 'detection' && msg.target === 'viewer' && msg.verses && msg.verses.length && !msg.retranslated && isBibleMsg(msg)) D.pvwBlank = false;   // the Bible supersedes: a verse is on Preview
-    if (msg.type === 'detection' && msg.target === 'viewer' && msg.verses && msg.verses.length && !msg.retranslated) { D.liveMsg = msg; D.outSeq++; changed = true; showVerseOverLayout(msg); }
+    if (msg.type === 'detection' && msg.target === 'viewer' && msg.verses && msg.verses.length && !msg.retranslated) { takeWords(msg); D.outSeq++; changed = true; showVerseOverLayout(msg); }
     else if (msg.type === 'media' && msg.target === 'viewer') { D.liveMedia = msg; changed = true; }
     else if (msg.type === 'clear-layer') {
-      if (msg.layer === 'slide' || msg.layer === 'all') { D.liveMsg = null; D.outSeq++; changed = true; }
+      if (msg.layer === 'slide' || msg.layer === 'all') { D.slideUnder = null; if (msg.layer === 'all' || !isBibleMsg(D.liveMsg)) D.liveMsg = null; D.lastMsg = D.liveMsg; D.outSeq++; changed = true; }
+      // The verse goes and the slide beneath it shows again, on Preview too (unless a verse is waiting there).
+      if (msg.layer === 'bible') {
+        if (isBibleMsg(D.liveMsg)) { D.liveMsg = D.lastMsg = D.slideUnder || null; D.outSeq++; }
+        if (stagedKind() === 'bible' && D.staged.sent) D.staged = null;
+        if (stagedKind() !== 'bible') post('pvw', msg);
+        changed = true;
+      }
       if (msg.layer === 'media' || msg.layer === 'all') { D.liveMedia = null; changed = true; }
       if (msg.layer === 'timer' || msg.layer === 'all') { D.liveTimer = null; if (!D.timer) post('pvw', { type: 'timer-slide', target: 'viewer', clear: true }); refresh(); }
     }
@@ -264,17 +292,17 @@
   // the server's screen history: Back would step back a verse instead.
   // kind: 'media' for a media send; ref: the reference the send puts up, when known.
   const screenKey = (m) => { const v = m && m.verses && m.verses[0]; return v ? `${v.reference || ''}|${v.text || ''}` : ''; };
-  const verseStep = (kind, ref) => ({ seq: D.outSeq, key: screenKey(D.liveMsg), media: kind === 'media', ref: ref || null });
-  function markVerse(kind, ref) { const verse = verseStep(kind, ref); D.last = D.composite ? { ...(D.last || {}), verse } : { verse }; }
+  const verseStep = (kind, ref) => ({ seq: D.outSeq, key: screenKey(D.lastMsg), media: kind === 'media', ref: ref || null });
+  function markVerse(kind, ref) { unsay('vd-undo'); const verse = verseStep(kind, ref); D.last = D.composite ? { ...(D.last || {}), verse } : { verse }; }
   // Why Undo must leave the screen's words alone, or null when Back takes exactly this send back.
   function verseUndoBlocked(v) {
     if (!v || typeof v !== 'object') return null;
     if (v.media) return 'Undo can\u2019t take media back: clear it with Clear media.';
     const n = D.outSeq - v.seq;
     if (n === 0) return 'Undo didn\u2019t take the words back: the send hadn\u2019t reached the screen yet.';
-    const now = D.liveMsg && D.liveMsg.verses && D.liveMsg.verses[0];
+    const now = D.lastMsg && D.lastMsg.verses && D.lastMsg.verses[0];
     if (n > 1 || (v.ref && now && now.reference !== v.ref)) return 'Undo didn\u2019t take the words back: something else went on screen after the Send. Use Back to step the screen back.';
-    if (screenKey(D.liveMsg) === v.key) return '';   // the send changed nothing on screen: nothing to take back
+    if (screenKey(D.lastMsg) === v.key) return '';   // the send changed nothing on screen: nothing to take back
     return null;
   }
   const sameVerse = (a, b) => !!a && !!b && (a.reference || a.ref) === (b.reference || b.ref) && (a.text || a.verse) === (b.text || b.verse);
@@ -315,14 +343,6 @@
   // ── Layer strip: what each screen carries, layer by layer (display only) ──
   // On Preview a click drops that layer from what is staged; on the Output it clears that layer on screen.
   // Where a layer may go is still set under Outputs; this switches nothing on.
-  const LAYER_ICONS = {
-    video: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg>',
-    media: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>',
-    words: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h6"/></svg>',
-    timer: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 13V9M9.5 3h5"/></svg>',
-    bible: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19v-3M12 7v6M9.5 9.5h5"/></svg>',
-    overlay: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/></svg>',
-  };
   // Bottom to top, as the Output stacks them: the Bible and overlays are above everything.
   const LAYER_NAMES = { video: 'Video', media: 'Media', words: 'Slide', timer: 'Timer', bible: 'Bible', overlay: 'Overlay' };
   function layerStrip(side) {
@@ -333,11 +353,14 @@
     const btns = {};
     // Preview's icons act on Preview only; the Output's clear that layer on the Output (owner, 2026-10-19). Overlays
     // are switched in Settings, so the Output has no clear for them.
-    const keys = Object.keys(LAYER_ICONS).filter(k => side === 'pvw' || k !== 'overlay');
+    const keys = Object.keys(LAYER_NAMES).filter(k => side === 'pvw' || k !== 'overlay');
     for (const k of keys) {
       const b = vEl('button', 'vd-layer');
       b.type = 'button';
-      b.innerHTML = LAYER_ICONS[k];
+      // By name, with a cross where a click takes it off: a picture alone has to be learned.
+      const off = vEl('span', 'vd-layer-off', '\u00d7');
+      off.setAttribute('aria-hidden', 'true');
+      b.append(vEl('span', 'vd-layer-name', LAYER_NAMES[k]), off);
       b.addEventListener('click', () => (side === 'pvw' ? dropFromPreview(k) : clearOnOutput(k)));
       el.appendChild(b); btns[k] = b;
     }
@@ -367,7 +390,7 @@
     const pvwHas = {
       video: D.previewId != null || (!ps.mixed && !!ps.id),
       media: D.staged ? sk === 'media' : !!D.liveMedia,
-      words: D.staged ? sk === 'words' : !!(D.liveMsg && !bibleLive),
+      words: D.staged ? sk === 'words' : !!D.slideUnder,
       timer: !!(D.timer || timerLive()),
       bible: sk === 'bible' || bibleLive,
       overlay: overlaysLive(),
@@ -376,7 +399,7 @@
     const outHas = {
       video: !!(ps.on.length && (ps.mixed || ps.id)),
       media: !!D.liveMedia,
-      words: !!(D.liveMsg && !bibleLive),
+      words: !!D.slideUnder,
       timer: timerLive(),
       bible: bibleLive,
       overlay: overlaysLive(),
@@ -407,23 +430,13 @@
     if (D.ui.layers.pvw) paint(D.ui.layers.pvw, pvwHas, pvwCan, true);
     if (D.ui.layers.pgm) paint(D.ui.layers.pgm, outHas, outCan, false);
   }
-  // The Look on/off switch above Preview (owner, 2026-10-19: a Look can be turned on or off). Off: Preview drops
-  // its Look and Send takes it off the Output. On: the Look last used comes back on Preview (the Looks
-  // dialog opens when none has been used yet).
-  const layoutOn = () => !D.noLayoutPending && !!(D.pendingLook || D.liveLookId);
-  function toggleLayout() {
+  // "None" in the row of Looks: Preview drops its Look, and Send takes it off the Output.
+  function takeLookOff() {
     if (!D.active) return;
-    if (layoutOn()) {
-      D.pendingLook = null; D.previewLookId = null; D.lookSent = false;
-      D.noLayoutPending = !!D.liveLookId;   // nothing on the Output to take off when no Look is live
-      if (settings.directorPreviewLook) { settings.directorPreviewLook = null; saveSettingsPatch({ directorPreviewLook: null }); }
-      post('pvw', { type: 'vd-layers', layers: null });
-      syncPreviewFrame(); refresh();
-      return;
-    }
-    const look = defaultLayout();
-    if (look) { loadLookToPreview(look); refresh(); }
-    else if (D.looks) D.looks.open();
+    D.pendingLook = null; D.previewLookId = null; D.lookSent = false; D.layerOn = {};
+    D.noLayoutPending = !!D.liveLookId;   // nothing on the Output to take off when no Look is live
+    if (settings.directorPreviewLook) { settings.directorPreviewLook = null; saveSettingsPatch({ directorPreviewLook: null }); }
+    syncPreviewFrame(); refresh();
   }
   // Clear everything from Preview, as the normal screen's clear-all does for the Output (owner, 2026-10-19). The Look
   // stays: it is the canvas. Preview stays empty until something is staged or the Bible puts a verse up.
@@ -482,7 +495,6 @@
   // A Slides, Songs or Media sheet covers Preview and the Director keys are off there, so a staged
   // click would look like it did nothing. While a sheet is open its clicks, Space and arrows send
   // straight to the screen, as on the normal screen; Undo can still take it back afterwards.
-  const sheetOpen = () => document.body.classList.contains('vd-sheet');
   function stageContent(key, build, make) {
     if (!D.active) return false;
     const now = Date.now();
@@ -550,7 +562,7 @@
     return stageContent(`media:${item.url}`, build, (b) => ({ verse: { reference: item.name || 'Media' }, media: { item, fit, src: b.src, kind: b.kind || item.kind } }));
   }
   // The slide staged now, as "itemId:index" (what the next Next/Previous steps from).
-  // None while a sheet is open: its Next/Previous step from the live slide (they send, see sheetOpen).
+  // None while a sheet is open: its Next/Previous step from the live slide (they send).
   const stagedSlideKey = () => (D.staged && D.staged.slide ? `${D.staged.slide.item.id}:${D.staged.slide.index}` : null);
   // Orange outline on the tile of whatever is staged.
   function markStaged() {
@@ -622,12 +634,13 @@
     KairoTransitions.videoFade(fadeMs());
     publishWords();
   }
-  // The state a one-step Undo goes back to.
+  // The state a one-step Undo goes back to. `cleared`: no camera then, because the operator took it off.
   function snapshot() {
+    unsay('vd-undo');
     const ly = outputLayerMap();
     const layers = {};
     for (const o of videoOutputs()) layers[o.id] = { ...(ly[o.id] || {}) };
-    D.last = { live: { ...videoLiveMap() }, preview: D.previewId, layers, screen: screenSnapshot() };
+    D.last = { live: { ...videoLiveMap() }, preview: D.previewId, layers, screen: screenSnapshot(), look: D.liveLookId, cleared: !!D.videoCleared };
   }
   // ── Screen themes: a Look's screen theme is a FRAME drawn around the output (settings.outputFrames). ──
   // The normal theme (Bible theme, slide themes) stays assigned and untouched; the slide or verse keeps
@@ -677,33 +690,69 @@
     settings.directorScreenOrig = {};
     saveSettingsPatch({ directorScreenOrig: {} });
   }
+  // Will words or media be on this output once `last` is undone? (Then it has a picture without a camera.)
+  function hasOtherAfter(last, out) {
+    const ly = (last.layers || outputLayerMap())[out] || {};
+    if (D.liveMedia && ly.media) return true;
+    if (last.verse && verseUndoBlocked(last.verse) === null) return !!last.verse.key && !!(ly.bible || ly.slide);
+    return !!D.liveMsg && !!(isBibleMsg(D.liveMsg) ? ly.bible : ly.slide);
+  }
+  // What Undo would do now, or null with no send to undo. `nothing`: it would only take the picture away.
+  function undoPlan() {
+    const last = D.last && { ...D.last, overlays: D.last.overlays || (D.last.step && D.last.step.overlays) };
+    if (!last) return null;
+    const sources = videoSourceList();
+    const now = videoLiveMap(), layersNow = outputLayerMap(), framesNow = frameMap();
+    const { live, kept } = last.live ? LOGIC.undoLive({
+      now, before: last.live, cleared: last.cleared,
+      usable: (id) => !inputsOff() && sources.some(x => x.id === id && x.enabled !== false),
+      hasOther: (out) => hasOtherAfter(last, out),
+    }) : { live: {}, kept: [] };
+    // Layers a Look changed go back as they were; not the camera layer of an output that keeps its camera.
+    const layers = [];
+    for (const [id, ly] of Object.entries(last.layers || {})) for (const k of Object.keys(ly)) if (layersNow[id] && layersNow[id][k] !== ly[k] && !(k === 'video' && kept.includes(id))) layers.push([id, k, ly[k]]);
+    const frames = last.screen ? Object.entries(last.screen.frames).some(([id, v]) => (framesNow[id] || null) !== v) : false;
+    const nothing = !!kept.length && !last.verse && !last.overlays && !layers.length && !frames && Object.keys(live).every(out => live[out] === (now[out] || null));
+    return { last, live, kept, layers, nothing };
+  }
+  const canUndo = () => { const p = undoPlan(); return !!p && !p.nothing && (!p.last.verse || verseUndoBlocked(p.last.verse) === null); };
+  // Returns whether anything was undone.
   function undo() {
-    const last = D.last;
-    if (!last) return;
+    const plan = undoPlan();
+    if (!plan) { say('Nothing to undo.', 'vd-undo'); return false; }
+    const { last, live, kept, layers } = plan;
+    if (plan.nothing) {
+      say('Nothing to undo: there was no picture before this camera.', 'vd-undo');
+      return false;
+    }
     D.last = null;
     if (last.live) {
       const byValue = new Map();
-      for (const [out, id] of Object.entries(last.live)) { const k = id || ''; byValue.set(k, [...(byValue.get(k) || []), out]); }
+      for (const [out, id] of Object.entries(live)) { const k = id || ''; byValue.set(k, [...(byValue.get(k) || []), out]); }
       for (const [id, outs] of byValue) setVideoLiveFor(outs, id || null);
-      D.previewId = last.preview || null;
-      syncPreviewFrame();
+      D.videoCleared = !!last.cleared && !kept.length;
+      if (!kept.length) D.previewId = last.preview || null;
     }
     if (last.screen) restoreScreen(last.screen);
-    // Layers a Look changed go back as they were.
-    if (last.layers) {
-      const now = outputLayerMap();
-      for (const [id, ly] of Object.entries(last.layers)) for (const k of Object.keys(ly)) if (now[id] && now[id][k] !== ly[k]) setOutputLayer(id, k, ly[k]);
-    }
+    for (const [id, k, v] of layers) setOutputLayer(id, k, v);
     if (last.overlays) setOverlayLive(last.overlays);
-    D.liveLookId = null;
+    if (last.look !== undefined && last.look !== D.liveLookId) {
+      D.liveLookId = last.look; noteLiveLayout(last.look);
+      if (D.pendingLook && D.pendingLook.id !== last.look) D.lookSent = false;   // it waits on Preview again
+    }
     // The verse goes back through the server's own step back (/api/output/back), only when its latest screen change is this
     // step's (verseUndoBlocked); otherwise it says why not.
     if (last.verse) {
       const why = verseUndoBlocked(last.verse);
-      if (why === null) { window.kairoProblemCleared?.('vd-undo'); fetch(`${SERVER}/api/output/back`, { method: 'POST' }).catch(err => console.warn('[KAIRO] Undo failed:', err.message)); }
-      else if (why) window.kairoProblem?.(why, 'vd-undo');
+      if (why === null) {
+        unsay('vd-undo');
+        if (D.staged) D.staged.sent = false;   // it waits on Preview again
+        fetch(`${SERVER}/api/output/back`, { method: 'POST' }).catch(err => console.warn('[KAIRO] Undo failed:', err.message));
+      } else if (why) say(why, 'vd-undo');
     }
+    syncPreviewFrame();
     refresh();
+    return true;
   }
   // Space: send what is staged (the verse, and the Preview source when it differs).
   function takeStaged() {
@@ -731,10 +780,11 @@
     const timer = D.timer; D.timer = null;
     if (timer && window.KairoService && window.KairoService.startTimer) window.KairoService.startTimer(timer.seg);
     const hadLook = D.pendingLook && !D.lookSent ? D.pendingLook : null;
+    let lookStep = null;   // the state before the Look changed: a camera take below starts a new snapshot
     if (D.noLayoutPending) {
       // The Look was switched off on Preview: Send takes it off the screens too.
       D.noLayoutPending = false;
-      snapshot(); applyScreenTheme(null); D.liveLookId = null; noteLiveLayout(null);
+      snapshot(); lookStep = D.last; noLook();
     }
     if (hadLook) { snapshot(); applyLook({ ...hadLook, layers: effLayers(hadLook) }); }
     applyLayerOn();
@@ -743,14 +793,18 @@
     const verseInfo = hadVerse && D.last && D.last.verse;   // a camera take below starts a new snapshot
     if (ps.on.length && D.previewId != null && D.previewId !== (ps.mixed ? undefined : (ps.id || null))) take(mode);
     if (hadVerse) D.last = { ...(D.last || {}), verse: verseInfo || verseStep() };   // Undo takes the verse back too
-    if (hadLook) { D.last = { ...(D.last || {}), layers: D.lookSnap && D.lookSnap.layers, screen: D.lookSnap && D.lookSnap.screen }; D.liveLookId = hadLook.id; D.lookSnap = null; noteLiveLayout(hadLook.id); }
+    if (hadLook) { lookStep = D.lookSnap; D.liveLookId = hadLook.id; D.lookSnap = null; noteLiveLayout(hadLook.id); }
+    if (lookStep) D.last = { ...(D.last || {}), layers: lookStep.layers, screen: lookStep.screen, look: lookStep.look, step: lookStep };   // step: applyLook notes the overlays on it
     syncPreviewFrame();
     refresh();
   }
 
   // ── Looks: what Preview shows, until it is taken ─────────────────────────
   const firstReady = () => (videoSourceList().filter(x => x.enabled !== false && VSRC.stateOf(x, videoState.devices) === 'ready')[0] || {}).id || null;
-  const lookVideo = (look) => (look.videoId === '@first' ? firstReady() : look.videoId);
+  function lookVideo(look) {
+    const sources = videoSourceList();
+    return LOGIC.lookCamera({ videoId: look.videoId, preview: D.previewId, live: programState().id, first: firstReady(), usable: (id) => sources.some(x => x.id === id && x.enabled !== false) });
+  }
   function loadLookToPreview(look) {
     D.noLayoutPending = false; D.layerOn = {};
     D.pendingLook = look;
@@ -830,10 +884,23 @@
     if (id && settings.directorDefaultLayout !== id) { settings.directorDefaultLayout = id; patch.directorDefaultLayout = id; }
     if (Object.keys(patch).length) saveSettingsPatch(patch);
   }
+  // No Look on the outputs: the frame goes, and the layers Looks had switched off come back, or a slide sent
+  // after "Video only" would stay hidden.
+  function noLook() {
+    const b = settings.directorBaseline;
+    const back = LOGIC.layersToGiveBack(b && b.layers, outputLayerMap(), themeTargets());
+    const changed = [];
+    for (const [id, k] of back) setOutputLayerIf(id, k, true, changed);
+    recordChanges({ layers: changed });
+    D.layoutBibleOff = new Set();
+    applyScreenTheme(null);
+    D.liveLookId = null;
+    noteLiveLayout(null);
+  }
   // Settings chose a Look (or None) while Director mode is on: it goes on the outputs and Preview now.
   function useLayout(id) {
     if (!D.active || !D.looks) return false;
-    if (!id) { D.liveLookId = null; noteLiveLayout(null); applyScreenTheme(null); refresh(); return true; }
+    if (!id) { noLook(); refresh(); return true; }
     const look = id === '@lower-third' ? defaultLayout() : D.looks.byId(id);
     if (!look || look.id === D.liveLookId) return false;
     applyLook(look);
@@ -939,7 +1006,7 @@
     const ps = programState();
     if (!ps.on.length) return;
     snapshot();
-    D.liveLookId = null;
+    D.videoCleared = false;
     setTransition(mode);                       // written first: the display reads it when the source changes
     setVideoLiveFor(ps.on.map(o => o.id), D.previewId);   // Preview keeps the same input: it now matches the Output
     syncPreviewFrame();
@@ -949,6 +1016,7 @@
   // (display.html applyFadeToBlack), with what is on screen kept underneath; pressed again, it fades
   // back up. It used to clear the layers and drop the video, which left a Look's theme on screen
   // (owner, 2026-10-18: "fade to black doesn't really FTB").
+  const UNDO_KEY = /Mac/.test(navigator.platform) ? '\u2318Z' : 'Ctrl+Z';
   const isBlack = () => { try { return !!(JSON.parse(localStorage.getItem('kairo-ftb') || 'null') || {}).on; } catch { return false; } };
   function fadeToBlack(on = !isBlack()) {
     try { localStorage.setItem('kairo-ftb', JSON.stringify({ on: !!on, ms: fadeMs(), at: Date.now() })); } catch {}
@@ -962,15 +1030,13 @@
     if (id) { turnOnLayer('video'); applyLayerOn(); }   // clicking turns the layer on
     const ps = programState();
     if (!ps.on.length) {
-      // What goes to a screen is set under Outputs only (owner, 2026-10-17): the Director never
-      // switches it on. Nothing can go out, so the input goes to Preview (you see it at once) and
-      // the board's own line says why, with its Open Outputs button. It used to jump straight into
-      // Settings → Outputs on the click, which read as the tile opening Settings (owner, 2026-10-18).
+      // No screen shows cameras. The Director never switches that on by itself: the input goes to Preview (you see
+      // it at once) and the Output frame says why, with the button that turns it on (showCameras).
       if (id) setPreview(id); else refresh();
       return;
     }
     snapshot();
-    D.liveLookId = null;
+    D.videoCleared = !id;
     if (mode) {
       KairoTransitions.video(mode);
       clearTimeout(D.transTimer); D.transTimer = setTimeout(publishTransition, fadeMs() + 400);
@@ -981,23 +1047,75 @@
     refresh();
   }
 
-  // The Input switch at the top of Inputs (owner, 2026-10-19). Off: no camera is on Preview or the Output, none
+  // The Use cameras switch, in Inputs → Manage. Off: no camera is on Preview or the Output, none
   // opens (cameras open only while Preview or the Output uses one), and a tile click says why nothing happened.
   const inputsOff = () => settings.videoInputsOff === true;
   function inputsOffNote() {
-    window.kairoProblem?.('Input is off. Switch it on at the top of Inputs to use a camera.', 'vd-input-off');
-    setTimeout(() => window.kairoProblemCleared?.('vd-input-off'), 5000);
+    say('Cameras are switched off. Switch them on under “things to fix” in Inputs.', 'vd-input-off');
   }
   function toggleInputs() {
     const off = !inputsOff();
     settings.videoInputsOff = off; saveSettingsPatch({ videoInputsOff: off });
     if (off) {
       vdStep('video-off', () => setVideoLiveFor(videoOutputs().map(o => o.id), null));
+      D.videoCleared = true;
       D.previewId = null;
       syncPreviewFrame();
-    } else window.kairoProblemCleared?.('vd-input-off');
+    } else unsay('vd-input-off');
     refresh();
   }
+
+  // ── Screens that show cameras ────────────────────────────────────────────
+  // Which screens show cameras is set under Outputs (Video input). With none, the operator can turn it on right here,
+  // for one screen, by pressing the button in the Output frame or in Inputs' list of things to fix; it never happens by itself.
+  const cameraScreens = () => videoOutputs().filter(o => !o.monitor);
+  // A screen that can't be seen: switched off, or its display isn't connected.
+  function screenDown(o) {
+    if (!isOutputEnabled({ id: o.id, type: 'display' })) return `${o.name} is off.`;
+    return displaysWaiting.has(o.id) ? `${o.name} isn't connected.` : '';
+  }
+  const camerasText = () => (cameraScreens().length === 1 ? 'Show cameras on this screen' : 'Show cameras on a screen');
+  function showCameras(anchor) {
+    const screens = cameraScreens();
+    const on = (o) => { setOutputLayer(o.id, 'video', true); refresh(); };
+    if (screens.length === 1) { on(screens[0]); return; }
+    openVideoPanel(anchor, 'Show cameras on', (close) => {
+      const box = vEl('div', 'vsrc-det');
+      screens.forEach(o => box.appendChild(vBtn(o.name, null, () => { close(); on(o); }, 'modal-btn secondary')));
+      return box;
+    });
+  }
+  // The Output frame's message while no screen shows cameras: in the middle, or along the foot when words are on.
+  function cameraNotice() {
+    const box = vEl('div', 'vd-cam-off');
+    box.append(vEl('span', 'vd-cam-off-text', 'No screen shows cameras yet.'));
+    D.ui.camOn = vBtn('', null, (e) => showCameras(e.currentTarget), 'modal-btn primary');
+    box.append(D.ui.camOn);
+    return box;
+  }
+  // The line under Send: what just happened, else why Send is grey; and a screen nobody can see.
+  function paintNotes() {
+    if (!D.ui.notes) return;
+    const all = cameraScreens(), on = all.filter(o => D.programState.on.some(x => x.id === o.id));
+    const watched = on.length ? on : all;
+    const down = watched.every(o => screenDown(o)) ? watched.map(screenDown).join(' ') : '';
+    D.ui.why.textContent = D.said ? D.said.text : (D.why || '');
+    D.ui.why.classList.toggle('is-said', !!D.said);
+    D.ui.down.hidden = !down || !!D.said;
+    D.ui.downText.textContent = down;
+  }
+  // What moving a camera needs to know (camera_control.js): the input Preview shows, and whether a screen shows it now.
+  const cameraHost = {
+    preview() {
+      const inputs = videoSourceList().filter(x => x.enabled !== false);
+      const id = D.previewId || programState().id;
+      const live = videoLiveMap();
+      return { on: inputs.find(x => x.id === id) || null, live: outputsOn().some(o => live[o.id] === id), inputs: inputs.length };
+    },
+    tiles: () => [...D.grid.el.querySelectorAll('.vg-tile[data-id]')].map(t => [t.dataset.id, t]),
+    refresh: () => refresh(),
+    show: (id) => setPreview(id),
+  };
   function setPreview(id) {
     if (id && inputsOff()) { inputsOffNote(); return; }
     if (id) { turnOnLayer('video'); D.pvwBlank = false; }
@@ -1009,11 +1127,12 @@
   // ── Look: three columns over a bottom half, with draggable splits ───────
   // Only widths the operator set by dragging are kept; the rest follow these defaults.
   const LAYOUT_KEY = 'kairo-vd-layout2';
-  const layoutDefaults = { c1: 0.22, c2: 0.56, bl: 0.21 };
+  const layoutDefaults = { c1: 0.18, c2: 0.61, bl: 0.21 };   // Preview and Output get the room
   // The top half's share of the height depends on the window: short windows give it more.
   const sizeClass = () => (window.innerHeight < 700 ? 's' : window.innerHeight < 1000 ? 'm' : 'l');
-  // Normal and large windows: the two halves start equal (owner, 2026-10-18); a short window gives the top more.
-  const topDefaults = { s: 0.64, m: 0.5, l: 0.5 };
+  // Normal and large windows start near equal, the slides given what the screens no longer need since the transition moved
+  // between them (owner, 2026-12-21); a short window gives the top more.
+  const topDefaults = { s: 0.64, m: 0.45, l: 0.45 };
   function readLayout() {
     let v = null;
     try { v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch {}
@@ -1042,11 +1161,12 @@
     // Columns as clamps: Inputs no narrower than 170px, Scripture sends no narrower than 300px,
     // and the displays take everything else.
     const tw = D.main.clientWidth || 1200;
-    // Untouched, the Inputs column is its minimum in a narrow window so the displays keep the room.
+    // Untouched, the Inputs column is its minimum in a narrow window so the displays keep the room; above that it fits its header.
     const dragged = Math.abs(D.layout.c1 - layoutDefaults.c1) > 0.002;
-    const c1px = Math.max(200, tw < 1100 && !dragged ? 0 : Math.round(D.layout.c1 * tw));
+    const c1px = Math.max(dragged || tw < 1100 ? 200 : 258, tw < 1100 && !dragged ? 0 : Math.round(D.layout.c1 * tw));
     const c3px = Math.max(300, Math.round(Math.max(0.12, 1 - D.layout.c1 - D.layout.c2) * tw));
     D.top.style.gridTemplateColumns = `${c1px}px 8px minmax(0, 1fr)`;
+    D.main.style.setProperty('--vd-c1', (c1px + 8) + 'px');   // Inputs and its gap: the divider's grip centres on what is right of them
     D.sendsHost.style.flex = `0 0 ${c3px}px`;
     D.top.style.flexGrow = String(top);
     D.bottomWrap.style.flexGrow = String(1 - top);
@@ -1127,34 +1247,35 @@
     if (!band || !D.ui.strip) return;
     const w = band.clientWidth, h = band.clientHeight;
     if (!w || !h) return;
-    // The group picks its own arrangement from the room it has: the two panes in a row or
-    // stacked, and the transition cluster under them or in a column beside them, whichever
-    // gives the biggest 16:9 panes. (It answers to the group's size, not the window's.)
+    // The group picks its own arrangement from the room it has: Preview, the transition, Output in one row
+    // (owner, 2026-12-21: the transition sits between the screens, with even space around it); or, where the
+    // screens come out clearly bigger stacked, the transition under them or in a column beside them.
+    // (It answers to the group's size, not the window's.)
     const head = 28, gap = 8, colW = 132;
+    const midW = 76, midGap = 12, NOTES = 34;   // the column between the screens; the line under them
     const wide = w >= 520;
     // The cluster is one row (left + Send + right + gaps) or, when that does not fit, Send on a
     // row of its own with the rest centred under it. The two sides are measured, not assumed:
     // Send sits in the middle, so each side gets half of what is left, and the wider side decides.
     // (A fixed 170 px for the left side let "Camera Cut Fade 300 ms" spill over the group's edge.)
-    const sideW = (sel) => { const el = D.ui.strip.querySelector(sel); return el ? el.scrollWidth : 0; };
+    const sideW = (sel) => { const el = D.ui.cluster.querySelector(sel); return el ? el.scrollWidth : 0; };
     // Send is centred with Cut | Fade beside it, the cluster as a whole centred (owner, 2026-10-19), so the
     // room it needs is Send plus what is beside it, not twice the wider side.
     const SIDES = Math.max(120, sideW('.vd-cl-left') + sideW('.vd-cl-right') + 2 * gap);
-    const ROW = 46, WRAP = 88;
+    const ROW = 64, WRAP = 106;   // with the line under Send
     // Send is a button, not a bar: at most 260px, giving way (down to 170px) so the whole cluster stays
     // on one row for as long as it can.
     const MINSEND = 170;
-    const sendFor = (stack, fw) => Math.max(MINSEND, Math.min(stack ? Math.min(Math.max(fw, 200), 300) : Math.min(fw + gap, 260), w - SIDES - 16));
-    const mkUnder = (stack) => {
-      const fwOf = (u) => (stack ? Math.min(w, ((h - u - head * 2 - gap) / 2) * 16 / 9) : Math.min((w - gap) / 2, (h - head - u) * 16 / 9));
+    const sendFor = (fw) => Math.max(MINSEND, Math.min(Math.max(fw, 200), 300, w - SIDES - 16));
+    const mkUnder = () => {
+      const fwOf = (u) => Math.min(w, ((h - u - head * 2 - gap) / 2) * 16 / 9);
       let fw = fwOf(ROW), wrap = false;
       if (w < SIDES + 16 + MINSEND) { fw = fwOf(WRAP); wrap = true; }
-      return { stack, beside: false, ok: wide, fw, wrap };
+      return { stack: true, beside: false, ok: wide, fw, wrap };
     };
     const options = [
-      mkUnder(false),
-      { stack: false, beside: true, ok: true, fw: Math.min((w - colW - gap * 2) / 2, (h - head) * 16 / 9) },
-      mkUnder(true),
+      { stack: false, beside: false, ok: true, fw: Math.min((w - midW - midGap * 2) / 2, (h - head - NOTES) * 16 / 9) },
+      mkUnder(),
       { stack: true, beside: true, ok: true, fw: Math.min(w - colW - gap, ((h - head * 2 - gap) / 2) * 16 / 9) },
     ].filter(o => o.ok);
     let best = options[0];
@@ -1162,21 +1283,22 @@
     band.classList.toggle('is-wrap', !!best.wrap);
     // Too narrow even for the two sides on one row under Send: everything in one column.
     band.classList.toggle('is-narrow', !!best.wrap && sideW('.vd-cl-left') + sideW('.vd-cl-right') + gap > w - 16);
-    band.style.setProperty('--vd-sendw', Math.round(sendFor(best.stack, best.fw)) + 'px');
+    band.style.setProperty('--vd-sendw', Math.round(sendFor(best.fw)) + 'px');
     band.classList.toggle('is-stack', best.stack);
+    band.classList.toggle('is-between', !best.stack);
+    band.classList.toggle('is-short', !best.stack && best.fw * 9 / 16 < 170);   // too low for the whole column
+    band.style.setProperty('--vd-midw', midW + 'px');
+    band.style.setProperty('--vd-midgap', midGap + 'px');
+    if (best.stack && D.ui.cluster.parentNode !== D.ui.strip) D.ui.strip.prepend(D.ui.cluster);
+    else if (!best.stack && D.ui.cluster.parentNode === D.ui.strip) D.ui.pgm.before(D.ui.cluster);
     band.classList.toggle('is-beside', best.beside);
     band.style.setProperty('--vd-fw', Math.max(80, Math.floor(best.fw)) + 'px');
     // Beside, the cluster column takes whatever width the panes leave (within reason).
-    const panesW = best.stack ? best.fw : best.fw * 2 + gap;
-    band.style.setProperty('--vd-colw', Math.round(Math.min(240, Math.max(colW, w - panesW - gap))) + 'px');
+    band.style.setProperty('--vd-colw', Math.round(Math.min(240, Math.max(colW, w - best.fw - gap))) + 'px');
   }
 
-  function build() {
-    const center = document.querySelector('main.center-stage');
-    if (!center) return false;
-    D.layout = readLayout();
-
-    // ── Column 1: Inputs ──
+  // Column 1: Inputs.
+  function buildInputs() {
     const inputs = vEl('section', 'vd-section vd-section-inputs');
     inputs.setAttribute('aria-label', 'Inputs');
     const ihead = vEl('div', 'vd-gh');
@@ -1190,12 +1312,13 @@
       onPlaceholder: (source, el) => openDevicePicker(source.id, el),
       onSettings: (id, el) => openInputSettings(id, el),   // right-click
       onAdd: (el) => openAddInputPanel(el),
+      onDrawn: () => window.KairoCameraControl?.paint(),
       grid: settings.videoGridOn !== false,
       onGrid: (on) => { settings.videoGridOn = on; saveSettingsPatch({ videoGridOn: on }); },
       layout: 'column',
     });
-    const ictl = vEl('div', 'vd-gh-ctl');
-    // A toggle, like the others in Inputs (owner, 2026-10-19: not a button).
+    // In view: the cameras, + Add, and anything that needs fixing. How the panel looks and the switch for every camera
+    // are set now and then, so they sit in Manage (owner, 2026-12-21: too much going on at once).
     const inWrap = vEl('label', 'vd-tgl');
     inWrap.title = 'Camera input on or off: off takes every camera off Preview and the Output';
     const inBox = vEl('label', 'output-toggle');
@@ -1203,16 +1326,30 @@
     D.ui.inputToggle.setAttribute('aria-label', 'Camera input');
     D.ui.inputToggle.addEventListener('change', toggleInputs);
     inBox.append(D.ui.inputToggle, vEl('span', 'output-toggle-track'));
-    inWrap.append(vEl('span', 'vd-tgl-text', 'Input'), inBox);
-    ictl.append(inWrap, vBtn('+ Add', 'Add an input without leaving Director mode', (e) => openAddInputPanel(e.currentTarget), 'vd-mini vd-add'));
-    ihead.append(D.grid.controls, ictl);   // Grid | List beside the title, + Add at the right end
+    inWrap.append(vEl('span', 'vd-tgl-text', 'Use cameras'), inBox);
+    const prefs = vEl('div', 'vd-cam-prefs');
+    const viewWrap = vEl('div', 'vd-tgl');
+    viewWrap.append(vEl('span', 'vd-tgl-text', 'Show as'), D.grid.controls);
+    prefs.append(inWrap, viewWrap);
+    const ictl = vEl('div', 'vd-gh-ctl');
+    ictl.append(vBtn('+ Add', 'Add an input without leaving Director mode', (e) => openAddInputPanel(e.currentTarget), 'vd-mini vd-add'));
+    ihead.append(ictl);
     const ifoot = vEl('div', 'vd-section-foot');
-    D.ui.ready = vBtn('Ready check', 'List anything not ready before going live', (e) => openReadyCheck(e.currentTarget), 'vd-mini vd-ready');
+    D.ui.ready = vBtn('', 'See what isn’t ready and fix it', (e) => openReadyCheck(e.currentTarget), 'vd-mini vd-ready');
     ifoot.append(
       D.ui.ready,
-      vBtn('Manage', 'Add, rename, reorder, switch off or remove inputs', (e) => openCameraManager(e.currentTarget), 'vd-mini'),
+      vBtn('Manage', 'Rename, reorder, switch off or remove inputs, and how they show here', (e) => openCameraManager(e.currentTarget, prefs), 'vd-mini'),
     );
-    inputs.append(ihead, D.grid.el, ifoot);
+    inputs.append(ihead, D.grid.el, ...(window.KairoCameraControl ? [KairoCameraControl.box()] : []), ifoot);
+    return inputs;
+  }
+
+  function build() {
+    const center = document.querySelector('main.center-stage');
+    if (!center) return false;
+    D.layout = readLayout();
+
+    const inputs = buildInputs();
 
     // ── Column 2: Preview | strip | Output ──
     const band = vEl('section', 'vd-band');
@@ -1222,21 +1359,25 @@
     const pvw = vEl('div', 'vd-screen vd-screen-pvw');
     const pvwHead = vEl('div', 'vd-screen-head');
     pvwHead.appendChild(vEl('span', 'vd-tag vd-tag-pvw', 'Preview'));
+    pvwHead.appendChild(vEl('span', 'vd-tag-note', 'Next'));
     D.ui.pvwRef = vEl('span', 'vd-ref');
     // Drops only the staged verse or slide: the Preview camera and a waiting
     // Look stay (Esc clears all of them).
-    D.ui.clearStage = vBtn('', 'Clear everything from Preview (the Look stays)', clearPreviewAll, 'vd-mini vd-icon-btn vd-clear-stage');
-    D.ui.clearStage.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+    D.ui.clearStage = vBtn('Clear', 'Clear everything from Preview (the Look stays)', clearPreviewAll, 'vd-mini vd-clear-stage');
     D.ui.clearStage.setAttribute('aria-label', 'Clear everything from Preview');
     pvwHead.append(D.ui.pvwRef, layerStrip('pvw'), D.ui.clearStage);   // Preview's clear-everything sits at the right end
-    pvw.append(pvwHead, buildFrame('pvw'));
+    const pvwBox = buildFrame('pvw');
+    D.ui.pvwEmpty = vEl('div', 'vd-pvw-empty');
+    pvwBox.appendChild(D.ui.pvwEmpty);
+    pvw.append(pvwHead, pvwBox);
     if (window.KairoVideoLooks) {
       D.looks = window.KairoVideoLooks.create({
         loadToPreview: loadLookToPreview,
         takeNow: takeStaged,
         capture: captureLook,
-        onToggle: (open) => { if (D.ui.looksBtn) { D.ui.looksBtn.classList.toggle('is-open', open); D.ui.looksBtn.setAttribute('aria-expanded', String(open)); } },
-        layoutOn, toggleLayout,
+        takeOff: takeLookOff,
+        // For the row: the Look waiting on Preview ('none' when it is being taken off), if it isn't on the Output already.
+        waitingId: () => (D.noLayoutPending ? 'none' : D.pendingLook && !D.lookSent ? D.pendingLook.id : null),
         previewLookId: () => D.previewLookId,
         liveLookId: () => D.liveLookId,
         videoName: (look) => { const id = lookVideo(look); const x = videoSourceList().find(v => v.id === id); return x ? x.name : 'No video'; },
@@ -1269,13 +1410,12 @@
       });
     }
 
-    // The transition bar, centred under the two screens.
+    // The transition: Send, and how it goes (Cut | Fade, with the fade length under Fade). fitScreens puts the
+    // cluster between the two screens, or in this bar when they are stacked; the bar keeps the line under them.
     const bar = vEl('div', 'vd-transbar');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Transition');
-    // One centred row under the displays: how it goes (Cut | Fade, with the fade length attached to
-    // Fade) on the left, "Send" in the middle, and the quiet Fade to black and Undo on the
-    // right. No hover tooltips here: they would cover the neighbouring buttons.
+    // No hover tooltips here: they would cover the neighbouring buttons.
     const bare = (b, label) => { b.removeAttribute('title'); b.setAttribute('aria-label', label); return b; };
     D.ui.take = bare(vBtn('', '', takeStaged, 'vd-take vd-send'), 'Send: put Preview on the Output (Space)');
     D.ui.take.append(vEl('span', 'vd-send-text', 'Send'), vEl('span', 'vd-send-key', 'Space'));
@@ -1285,12 +1425,10 @@
     D.ui.fade = bare(vBtn('Fade', '', () => { setTransition('fade'); refresh(); }, 'vd-take'), 'Camera: fade');
     const seg2 = vEl('div', 'vd-seg2');
     seg2.setAttribute('role', 'group'); seg2.setAttribute('aria-label', 'Camera transition');
-    // In the Displays header with Record and Looks (owner, 2026-10-18); under the displays only Send.
     D.ui.black = bare(vBtn('Fade to black', '', () => fadeToBlack(), 'vd-mini vd-ftb'), 'Fade to black: no video, and the verse, slide and timer come down');
-    // An icon, to keep the Output's header quiet (owner, 2026-10-19: visual clutter); its name is in the tooltip.
-    D.ui.black.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>';
-    D.ui.black.classList.add('vd-icon-btn');
-    D.ui.blackText = null;
+    // Named in view, in few words so the Output's header stays quiet; the whole sentence is in the tooltip.
+    D.ui.blackText = vEl('span', null, 'Black');
+    D.ui.black.replaceChildren(D.ui.blackText);
     const dur = vEl('label', 'vd-dur');
     const durIn = vEl('input'); durIn.type = 'number'; durIn.min = '0'; durIn.max = '5000'; durIn.step = '50'; durIn.value = String(fadeMs());
     durIn.setAttribute('aria-label', 'Fade length in milliseconds');
@@ -1309,19 +1447,27 @@
     right.append(seg2);
     const cluster = vEl('div', 'vd-cluster vd-cluster-one');
     cluster.append(left, D.ui.take, right);
-    bar.append(cluster);
+    D.ui.cluster = cluster;
+    D.ui.notes = vEl('div', 'vd-notes');
+    D.ui.why = vEl('span', 'vd-why'); D.ui.why.setAttribute('role', 'status');
+    D.ui.down = vEl('span', 'vd-down'); D.ui.down.hidden = true;
+    D.ui.downText = vEl('span');
+    D.ui.down.append(D.ui.downText, vBtn('Open Outputs', null, () => openOutputsSettings(), 'vd-mini'));
+    D.ui.notes.append(D.ui.why, D.ui.down);
+    bar.append(cluster, D.ui.notes);
     D.ui.strip = bar;
 
     const pgm = vEl('div', 'vd-screen vd-screen-pgm');
     const pgmHead = vEl('div', 'vd-screen-head');
     pgmHead.appendChild(vEl('span', 'vd-tag vd-tag-pgm', 'Output'));
+    pgmHead.appendChild(vEl('span', 'vd-tag-note', 'On screen'));
     D.ui.pgmName = vEl('span', 'vd-ref');
     pgmHead.appendChild(D.ui.pgmName);
-    // No output carries video yet: said here, where the operator is looking, with the way to fix it.
-    D.ui.pgmOff = vBtn('Open Outputs', 'Video input is off on every output: switch it on for one in Settings → Outputs', () => openOutputsSettings(), 'vd-mini vd-pgm-off');
-    D.ui.pgmOff.hidden = true;
-    pgmHead.appendChild(D.ui.pgmOff);
-    pgm.append(pgmHead, buildFrame('pgm'));
+    const pgmBox = buildFrame('pgm');
+    // No screen shows cameras yet: said here, where the operator is looking, with the way to fix it.
+    D.ui.camOff = cameraNotice();
+    pgmBox.appendChild(D.ui.camOff);
+    pgm.append(pgmHead, pgmBox);
     D.ui.pgm = pgm;
     screens.append(pvw, pgm);
     band.append(screens, bar);
@@ -1330,33 +1476,22 @@
     displays.setAttribute('aria-label', 'Displays');
     const dhead = vEl('div', 'vd-gh');
     dhead.appendChild(vEl('span', 'vd-label vd-gh-title', 'Displays'));
-    // Looks (a dialog) sits beside the title.
     const dctl = vEl('div', 'vd-gh-ctl');
-    const LK = (window.KairoVideoLooks && window.KairoVideoLooks.LABEL) || { many: 'Looks', one: 'Look' };
-    const looksBtn = vBtn('', `Saved Preview setups`, () => D.looks && D.looks.open(), 'vd-mini vd-looks-btn');
-    looksBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>';
-    looksBtn.append(vEl('span', null, LK.many));
-    looksBtn.setAttribute('aria-haspopup', 'dialog'); looksBtn.setAttribute('aria-expanded', 'false');
-    D.ui.looksBtn = looksBtn;
-    D.ui.looksChip = vEl('span', 'vd-looks-chip'); D.ui.looksChip.hidden = true;
     D.ui.detChip = vBtn('', 'Stage the verse that was just heard', () => { const d = D.detected; if (d) stage(d.verse, d.look, { fromDetection: true }); }, 'vd-mini vd-det-chip');
     D.ui.detChip.hidden = true;
     const helpBtn = vBtn('?', 'Keyboard shortcuts', (e) => toggleKeyHelp(e.currentTarget), 'vd-mini vd-help-btn');
     helpBtn.setAttribute('aria-label', 'Keyboard shortcuts'); helpBtn.setAttribute('aria-haspopup', 'dialog');
-    // Clear everything, as an icon like the normal screen's (owner, 2026-10-19: icons, not a Clear menu; no Undo button: Cmd/Ctrl+Z).
-    // One layer at a time is the layer strip's job (each screen's header). Each presses the app's own button.
-    const iconBtn = (id, title, svg) => {
-      const b = vBtn('', title, () => { document.getElementById(id)?.click(); refresh(); }, 'vd-mini vd-icon-btn');
-      b.innerHTML = svg; b.setAttribute('aria-label', title);
-      return b;
-    };
-    const clearBtn = iconBtn('clear-all-layers-btn', 'Clear everything on the outputs', '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>');
+    // Clear everything presses the app's own button (owner, 2026-10-19: not a Clear menu; no Undo button: Cmd/Ctrl+Z).
+    // One layer at a time is the layer strip's job (each screen's header).
+    const clearBtn = vBtn('Clear', 'Clear everything on the outputs', () => { document.getElementById('clear-all-layers-btn')?.click(); refresh(); }, 'vd-mini');
+    clearBtn.setAttribute('aria-label', 'Clear everything on the outputs');
     // Fade to black and Clear everything belong to the Output (owner, 2026-10-19): they sit at the top of its screen.
     pgmHead.append(layerStrip('pgm'), D.ui.black, clearBtn);
-    dctl.append(D.ui.detChip, D.ui.looksChip, looksBtn, helpBtn);
-    D.ui.dctl = dctl;
+    dctl.append(D.ui.detChip, helpBtn);
+    D.ui.dctl = dctl; D.ui.helpBtn = helpBtn;
     dhead.appendChild(dctl);
     displays.append(dhead, band);
+    if (D.looks) displays.append(D.looks.row());   // the saved Looks, one click each
 
     // ── Column 3: Scripture sends ──
     const sends = vEl('section', 'vd-section vd-section-sends');
@@ -1405,9 +1540,10 @@
     return true;
   }
 
-  // ── Ready check: what is not ready before going live. It only informs. ──
+  // ── Things to fix: what is not ready before going live. It only informs. ──
   function readyIssues() {
     const issues = [];
+    if (inputsOff()) issues.push({ text: 'Cameras are switched off', fix: 'Switch on', run: () => toggleInputs() });
     const sources = videoSourceList().filter(x => x.enabled !== false);
     for (const x of sources) {
       const st = VSRC.stateOf(x, videoState.devices);
@@ -1415,7 +1551,7 @@
       else if (st === 'missing') issues.push({ text: `${x.name}: device not connected`, fix: 'Choose device', run: (btn) => openDevicePicker(x.id, btn) });
     }
     const ps = programState();
-    if (!ps.on.length) issues.push({ text: 'Video input is off on every output', fix: 'Open Outputs', run: () => openOutputsSettings() });
+    if (!ps.on.some(o => !o.monitor)) issues.push({ text: 'No screen shows cameras yet', fix: 'Show them', run: (btn) => showCameras(btn) });
     else if (!ps.mixed && !ps.id) {
       const first = sources.find(x => VSRC.stateOf(x, videoState.devices) === 'ready');
       issues.push(first ? { text: 'Output has no video source', fix: `Send ${first.name}`, run: () => sendToProgram(first.id) } : { text: 'Output has no video source', fix: 'Add input', run: (btn) => openAddInputPanel(btn) });
@@ -1429,7 +1565,7 @@
     return issues;
   }
   function openReadyCheck(anchor) {
-    openVideoPanel(anchor, 'Ready check', (close) => {
+    openVideoPanel(anchor, 'To fix', (close) => {
       const box = vEl('div', 'vsrc-det');
       const issues = readyIssues();
       if (!issues.length) box.appendChild(vEl('p', 'setting-hint', 'Everything is ready.'));
@@ -1445,8 +1581,8 @@
   function paintReady() {
     if (!D.ui.ready) return;
     const n = readyIssues().length;
-    D.ui.ready.textContent = n ? `Ready check · ${n}` : 'Ready check';
-    D.ui.ready.classList.toggle('has-issues', n > 0);
+    D.ui.ready.textContent = n === 1 ? '1 thing to fix' : `${n} things to fix`;
+    D.ui.ready.hidden = !n;   // nothing to fix, nothing to read
   }
 
   // Something is on air: a live source, or a verse marked live in the queue.
@@ -1477,7 +1613,12 @@
     setFrameSrc('pgm', `/display.html?output=${encodeURIComponent(pgmOut)}&monitor=1&shared=1&fit=1`);
     setFrameSrc('pvw', `/display.html?output=${encodeURIComponent(PRIMARY_DISPLAY)}&preview=1&fit=1`);
     const pgmSource = ps.mixed ? null : sources.find(s => s.id === ps.id);
-    D.ui.pgmOff.hidden = ps.on.length > 0;
+    const camerasOn = ps.on.some(o => !o.monitor);
+    const liveLook = D.liveLookId && D.looks ? D.looks.byId(D.liveLookId) : null;
+    const lookHides = !!(liveLook && liveLook.layers.video === false);   // "Words only": no camera is what was asked for
+    D.ui.camOff.hidden = camerasOn || lookHides || !cameraScreens().length;
+    D.ui.camOff.classList.toggle('is-foot', !!(D.liveMsg || D.liveMedia || D.liveTimer));
+    D.ui.camOn.textContent = camerasText();
     // The headers only name the screens (owner, 2026-10-18); what is on air is read from the frame itself.
     const screenNames = videoOutputs().map(o => o.name).join(' · ');
     D.ui.pgmName.textContent = screenNames;
@@ -1498,7 +1639,6 @@
     markStaged();
     drawLayers(ps);
     if (D.ui.inputToggle) { const off = inputsOff(); D.ui.inputToggle.checked = !off; if (D.grid && D.grid.el) D.grid.el.classList.toggle('vd-inputs-off', off); }
-    if (D.ui.looksBtn) D.ui.looksBtn.classList.toggle('is-active', layoutOn());   // the Looks button is lit while a Look is on
     D.ui.pvwRef.textContent = screenNames;
     if (D.ui.clearStage) D.ui.clearStage.hidden = false;
     dockTopButtons(true);
@@ -1507,11 +1647,11 @@
     if (D.frames.pgm) D.frames.pgm.box.classList.toggle('has-zone', hasZone(liveFrameTheme()));
     const black = isBlack();
     D.ui.black.classList.toggle('is-on', black);
-    if (D.ui.blackText) D.ui.blackText.textContent = black ? 'Fade up' : 'Fade to black';
+    if (D.ui.blackText) D.ui.blackText.textContent = black ? 'Fade up' : 'Black';
     D.ui.black.title = black ? 'Fade up' : 'Fade to black';
     D.ui.black.setAttribute('aria-label', black ? 'Fade up: the outputs come back from black' : 'Fade to black: every output fades to black, and back up when pressed again');
     if (D.frames.pvw) D.frames.pvw.name.textContent = pvwSource ? pvwSource.name : '';
-    const canTake = ps.on.length > 0;
+    const canTake = ps.on.length > 0 || !!(D.layerOn && D.layerOn.video);   // a clicked camera brings its layer back with the Send
     const cur = transitionPref();
     if (D.ui.dur) D.ui.dur.hidden = transitionPref() !== 'fade';   // the length belongs to Fade
     for (const [btn, mode] of [[D.ui.cut, 'cut'], [D.ui.fade, 'fade']]) {
@@ -1523,13 +1663,21 @@
     const ready = !!((D.staged && !D.staged.sent) || D.timer || D.noLayoutPending || videoDiff || (D.pendingLook && !D.lookSent));
     D.ui.take.disabled = !ready;
     D.ui.take.classList.toggle('is-ready', ready);
-    if (ready) D.ui.take.removeAttribute('title'); else D.ui.take.title = 'Nothing staged';
+    const words = D.staged || (D.liveMsg && !D.pvwBlank);
+    const empty = D.previewId == null && !D.timer && !words && (D.pvwBlank || (!D.liveMedia && !D.liveTimer));
+    D.ui.pvwEmpty.hidden = !empty;
+    D.ui.pvwEmpty.textContent = videoSourceList().length ? 'Click a camera, slide or verse' : 'Add a camera, or click a slide or verse';
+    const look = D.pendingLook, needsWords = !!look && !!look.themeId && !words && !!(look.layers && (look.layers.bible || look.layers.slide));
+    // A verse on the Output stays over the slide on Preview, or the one just sent.
+    const over = isBibleMsg(D.liveMsg) && ((stagedKind() === 'words' && !D.staged.sent) || !isBibleMsg(D.lastMsg)) ? D.liveMsg.verses[0].reference || 'A verse' : '';
+    D.why = LOGIC.sendWhy({ ready, over, black: isBlack(), cameraWaiting: D.previewId != null && !camerasOn && !lookHides, onPreview: !empty, needsWords: needsWords ? look.name : '', undoKey: canUndo() ? UNDO_KEY : '' });
+    paintNotes();
     D.looks && D.looks.render();
     if (D.ui.detChip) {
       D.ui.detChip.hidden = !D.detected;
       D.ui.detChip.textContent = D.detected ? `Heard: ${D.detected.verse.reference || D.detected.verse.ref || 'a verse'}` : '';
     }
-    if (D.ui.looksChip) { D.ui.looksChip.textContent = D.pendingLook ? D.pendingLook.name : ''; D.ui.looksChip.title = D.pendingLook ? `Staged in Preview: ${D.pendingLook.name}` : ''; D.ui.looksChip.hidden = !D.pendingLook; }
+    window.KairoCameraControl?.paint();
   }
 
   // ── Settings → Director mode: rows for what the screen no longer carries ─
@@ -1564,24 +1712,33 @@
     document.querySelector('.settings-pane[data-pane="director"] [data-vd-rows]')?.remove();
   }
 
-  // ── Keyboard: 1-9 send an input, Shift+1-9 stage it, Space takes what is
-  // staged, Esc clears staging, Cmd/Ctrl+Z undoes the last take. They do not
+  // ── Keyboard: 1-9 stage an input, Alt+1-9 a Look, Space sends what is
+  // staged, Esc clears staging, Cmd/Ctrl+Z undoes the last send. They do not
   // fire while typing in a field or while a dialog is open. ────────────────
-  function onKey(e) {
+  // Typing, or anything open over the Director (Settings, Theme Studio, the first-run tour, a menu or
+  // popover), has the keys: Space, 1–9, Esc and ⌘Z must not reach the live screen from there.
+  const keysTaken = (t) => LOGIC.isTyping(t) || !!document.querySelector('.modal:not(.hidden), .vd-add-panel, #looks-modal:not(.hidden), .onboarding:not(.hidden), .svc-popover:not(.hidden), .ctx-menu, .mc-pop, .mx-pop, .rp-pop, .cs-select-dropdown.open');
+  // Was the last move with the mouse, or with Tab? It decides whose Space it is (keepsSpace).
+  function notePointer() { D.byPointer = true; }
+  // Space, before the control that has the focus sees it: a slide, input or button just clicked would take it as another click.
+  function onSpace(e) {
     if (!D.active) return;
-    const t = e.target;
-    if (t && (t.isContentEditable || (t.matches && t.matches('input,textarea,select')))) return;
-    // Anything open over the Director (Settings, Theme Studio, the first-run tour, a menu or
-    // popover) has the keys: Space, 1–9, Esc and ⌘Z must not reach the live screen from there.
-    if (document.querySelector('.modal:not(.hidden), .vd-add-panel, #looks-modal:not(.hidden), .onboarding:not(.hidden), .svc-popover:not(.hidden), .ctx-menu, .mc-pop, .mx-pop, .rp-pop')) return;
+    if (e.key === 'Tab') { D.byPointer = false; return; }
+    if (e.code !== 'Space' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (keysTaken(e.target) || LOGIC.keepsSpace(e.target, D.byPointer)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat && !D.ui.take.disabled) takeStaged();
+  }
+  function onKey(e) {
+    if (!D.active || keysTaken(e.target)) return;
     if (e.defaultPrevented) return;
-    // A card is open over the Director (Slides, Songs…): its own keys are not ours, but Space is still Send.
-    if (document.body.classList.contains('vd-sheet') && e.code !== 'Space') return;
+    // A card is open over the Director (Slides, Songs…): its own keys are not ours (Space is still Send).
+    if (document.body.classList.contains('vd-sheet')) return;
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
-      if (D.last) { e.preventDefault(); undo(); }
+      e.preventDefault(); undo();
       return;
     }
-    // Alt/Option+1-9 load a Look into Preview (1-9 alone send inputs).
+    // Alt/Option+1-9 load a Look into Preview (1-9 alone stage inputs).
     if (e.altKey && !e.metaKey && !e.ctrlKey) {
       const a = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
       if (a && D.looks && D.looks.loadIndex(Number(a[1]) - 1)) e.preventDefault();
@@ -1610,25 +1767,18 @@
       setPreview(src.id);   // a key stages; Space sends
       return;
     }
-    if (e.code === 'Space') {
-      // A button reached by keyboard keeps its own Space; one just clicked
-      // doesn't (Windows' web view leaves focus on it, so Space re-clicked it).
-      const btn = t && t.closest && t.closest('button');
-      if (btn && btn.matches(':focus-visible')) return;
-      e.preventDefault();
-      takeStaged();
-      return;
-    }
     if (e.key === 'Escape') clearStaging();
   }
 
+  const CAMERA_ANSWER_MS = 10000;
   async function start() {
     if (D.active || D.starting) return;
     // Camera access is asked (and answered) before the page changes: the layout used to
     // switch over half-built behind the system's permission prompt (owner, 2026-10-17).
     // Denied or not, Director mode then opens; without access it simply has no cameras.
+    // No answer in this time and it opens too: the sources are read again every few seconds (sources_panel.js recheck).
     D.starting = true;
-    try { if (typeof refreshVideoDevices === 'function') await refreshVideoDevices(false); } catch (err) { window.kairoLogFailure('director-devices-failed')(err); }   // opens without cameras
+    try { if (typeof refreshVideoDevices === 'function') await Promise.race([refreshVideoDevices(false), new Promise(r => setTimeout(r, CAMERA_ANSWER_MS))]); } catch (err) { window.kairoLogFailure('director-devices-failed')(err); }   // opens without cameras
     D.starting = false;
     if (!build()) return;
     D.active = true;
@@ -1636,6 +1786,8 @@
     drawShowing();
     dockTopButtons(true);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onSpace, true);
+    document.addEventListener('pointerdown', notePointer, true);
     document.addEventListener('dblclick', onDblClick, true);
     document.addEventListener('click', trackClick, true);
     wrapSend();
@@ -1667,6 +1819,7 @@
       D.liveObserver = new MutationObserver(() => D.ui.pgm && D.ui.pgm.classList.toggle('is-live', isOnAir()));
       D.liveObserver.observe(queue, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
     }
+    window.KairoCameraControl?.start(cameraHost, D.frames.pvw.box);
     refresh();
     // Never start black: a Fade to black left on when the app last closed (or crashed) would leave the
     // screens dark with nothing on this screen saying why (owner, 2026-10-18).
@@ -1698,10 +1851,13 @@
     drawShowing();   // camera warnings belong to Director mode
     dockTopButtons(false);
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onSpace, true);
+    document.removeEventListener('pointerdown', notePointer, true);
     document.removeEventListener('dblclick', onDblClick, true);
     unwrapSend();
     D.staged = null; D.timer = null; D.liveTimer = null;   // a staged verse is dropped, never sent: the screen keeps what it shows
     document.removeEventListener('click', trackClick, true);
+    window.KairoCameraControl?.stop();
     D.liveObserver?.disconnect();
     unmountSettings();
     window.KairoVideoDock?.unmount();
@@ -1729,7 +1885,8 @@
     closeKeyHelp();
     vdStep('close-panels', () => window.KairoVideoPanels && window.KairoVideoPanels.closeAll());
     // Nothing of this session carries into the next: no Undo, no staged input, no remembered live content.
-    D.last = null; D.previewId = null; D.liveMsg = null; D.liveMedia = null; D.detected = null;
+    clearTimeout(D.saidTimer); D.said = null;
+    D.last = null; D.previewId = null; D.liveMsg = null; D.lastMsg = null; D.slideUnder = null; D.liveMedia = null; D.detected = null;
     D.stageKey = null; D.stageAt = 0; D.sentKey = null; D.lookSent = false; D.composite = false; D.lookSnap = null;
     D.looks && D.looks.destroy(); D.looks = null; D.pendingLook = null; D.previewLookId = null; D.liveLookId = null;
     D.fitObs?.disconnect(); D.fitObs = null;
@@ -1779,7 +1936,7 @@
     reloadLayouts() { if (D.looks) D.looks.reload(); },
     // A display went back to following the Director (Outputs): it takes the live Look now.
     reapplyLayout() { return vdAction('reapply-layout', () => { if (!D.active || !D.looks || !D.liveLookId) return false; const l = D.looks.byId(D.liveLookId); if (!l) return false; applyLook(l); D.lookSnap = null; refresh(); return true; }); },
-    undo() { return vdAction('undo', () => { if (!D.active || !D.last) return false; undo(); return true; }); },
+    undo() { return vdAction('undo', () => { return D.active && undo(); }); },
     loadLayout(n) { return vdAction('load-layout', () => !!(D.active && D.looks && D.looks.loadIndex(Number(n) - 1))); },
     sendInput(n) {
       return vdAction('send-input', () => {
@@ -1792,7 +1949,7 @@
     },
     // A detected verse held back by Auto-send off: staged in Preview, never sent.
     // A verse the server held back (Auto-send off). It never replaces something the operator staged by hand:
-    // then it waits behind a "Detected" chip beside the Looks button.
+    // then it waits behind a "Detected" chip in the Displays header.
     holdViewer,
     stageDetected: (verse, look) => {
       if (!D.active || !verse) return;
@@ -1808,12 +1965,12 @@
   // was unplugged): the tile still says On air, so say what the screen really
   // shows. display_video.js reports it under kairo-video-showing:<output>.
   // Director mode: Record sits with Preview and Output (owner, 2026-10-17), in the
-  // Displays header beside Looks; back in the top bar when Director mode ends. The button
+  // Displays header; back in the top bar when Director mode ends. The button
   // is made by its own module on first use, so this runs again on every refresh until it is in.
   function dockTopButtons(on) {
     const btns = [document.getElementById('record-btn')].filter(Boolean);
     if (on && D.active && D.ui.dctl) {
-      const before = D.ui.looksBtn || null;   // Record, then Looks (Fade to black is on the Output's header)
+      const before = D.ui.helpBtn || null;   // Record, then the keys (Fade to black is on the Output's header)
       btns.forEach(b => { if (b.parentNode !== D.ui.dctl) D.ui.dctl.insertBefore(b, before); b.classList.add('vd-docked'); });
       return;
     }

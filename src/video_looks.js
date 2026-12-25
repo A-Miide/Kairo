@@ -4,10 +4,11 @@
 // already has: the video input (or none), which layers are on (bible, slide,
 // media, timer, video), which overlays are up and, optionally, a screen theme.
 // Loading a Look only changes what Preview shows; nothing goes out until it is
-// sent to the screen. Looks persist in settings.directorLooks. They live in a
-// dialog opened from the Displays header: a grid of tiles, each a 16:9 picture of
+// sent to the screen. Looks persist in settings.directorLooks. They sit in a row
+// under Preview and Output, one click each (None takes the Look off), and Manage at
+// its end opens the dialog: a grid of tiles, each a 16:9 picture of
 // the screen with the name and Alt+number under it and one row of layer icons.
-// Click loads it into Preview and keeps the dialog open (the Look switch and Save are in it);
+// Click loads it into Preview and keeps the dialog open (Save closes it);
 // the "..." menu (or right-click) renames, updates from the current output,
 // duplicates, picks the screen theme and deletes (with an undo). Tiles drag to
 // reorder. Alt+1-9 load the nth Look without opening the dialog.
@@ -73,7 +74,7 @@
   const DOTS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
   const THUMB_PX = 56;   // renderLookThumbnail draws at this width; tiles scale it up
 
-  // ctx: { loadToPreview(look), capture() → Promise<{videoId, layers, overlays, themeId}>,
+  // ctx: { loadToPreview(look), takeOff(), waitingId() → id | 'none' | null, capture() → Promise<{videoId, layers, overlays, themeId}>,
   //        previewLookId(), liveLookId(), videoName(look), onChange(),
   //        screenThemes() → [theme], renderThumb(el, theme), editTheme(id) }
   // The saved Looks (settings.directorLooks), with the starters the first time and the one-time additions
@@ -106,6 +107,60 @@
     return looks;
   }
 
+  // ── The row under Preview and Output: None, every Look, Manage. A click loads it into Preview; Send puts it up.
+  // The one waiting on Preview has Preview's orange outline, the one on the Output the Live badge. ──
+  function looksRow(ctx, all, byId, open) {
+    const { el } = window.KairoUI;
+    let strip = null, manageBtn = null, stripOf = '';
+    function row() {
+      const box = el('div', 'vd-lkrow');
+      box.setAttribute('role', 'group'); box.setAttribute('aria-label', LABEL.many);
+      strip = el('div', 'vd-lkrow-list'); stripOf = '';
+      strip.addEventListener('scroll', markMore, { passive: true });
+      strip.addEventListener('wheel', (e) => { if (!e.deltaX) strip.scrollLeft += e.deltaY; }, { passive: true });
+      new ResizeObserver(markMore).observe(strip);
+      manageBtn = el('button', 'vd-mini', 'Manage'); manageBtn.type = 'button';
+      manageBtn.setAttribute('aria-label', `Manage ${LABEL.many}`); manageBtn.setAttribute('aria-haspopup', 'dialog'); manageBtn.setAttribute('aria-expanded', 'false');
+      manageBtn.addEventListener('click', open);
+      box.append(el('span', 'vd-label', LABEL.many), strip, manageBtn);
+      paintRow();
+      return box;
+    }
+    // More Looks than fit: the edge they continue past fades.
+    function markMore() {
+      strip.classList.toggle('has-before', strip.scrollLeft > 4);
+      strip.classList.toggle('has-after', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4);
+    }
+    function paintRow() {
+      if (!strip) return;
+      const of = JSON.stringify(all().map(l => [l.id, l.name]));
+      if (of !== stripOf) {   // redrawn only when the list changed: a press must not lose its button half way
+        stripOf = of;
+        strip.replaceChildren(...[{ id: 'none', name: 'None' }, ...all()].map(l => {
+          const b = el('button', 'vd-lkchip'); b.type = 'button'; b.dataset.id = l.id;
+          b.append(el('span', 'vd-lkchip-name', l.name));
+          if (l.id !== 'none') b.append(el('span', 'svc-live-tag', 'Live'));
+          b.addEventListener('click', (e) => {
+            const look = byId(l.id); if (look) ctx.loadToPreview(look); else ctx.takeOff();
+            if (e.detail) b.blur();   // a mouse click: the focus ring would look like the outline of a waiting Look
+          });
+          return b;
+        }));
+      }
+      const live = ctx.liveLookId() || 'none', waiting = ctx.waitingId();
+      for (const b of strip.children) {
+        const isLive = b.dataset.id === live, isNext = b.dataset.id === waiting;
+        const wasNext = b.classList.contains('is-next');
+        b.classList.toggle('is-live', isLive); b.classList.toggle('is-next', isNext);
+        b.setAttribute('aria-pressed', String(isNext || (!waiting && isLive)));
+        b.setAttribute('aria-label', `${b.firstChild.textContent}${isLive ? ', on the Output' : ''}${isNext ? ', on Preview' : ''}`);
+        if (isNext && !wasNext) strip.scrollLeft = Math.max(0, b.offsetLeft - strip.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2);
+      }
+      markMore();
+    }
+    return { row, paint: paintRow, opened(on) { if (manageBtn) manageBtn.setAttribute('aria-expanded', String(on)); } };
+  }
+
   function create(ctx) {
     let looks = load();
     let modal = null, prevFocus = null, renaming = null, dragId = null, keyHandler = null, menu = null, undoDel = null, undoTimer = null;
@@ -122,6 +177,8 @@
       return n;
     }
     const byId = (id) => looks.find(l => l.id === id);
+
+    const lookRow = looksRow(ctx, () => looks, byId, () => open());
     const { el } = window.KairoUI;
     const themeOf = (look) => (look.themeId && ctx.screenThemes ? ctx.screenThemes().find(t => t.id === look.themeId) : null) || null;
 
@@ -183,7 +240,7 @@
       const theme = themeOf(look);
       if (theme && ctx.renderThumb) {
         const inner = el('div', 'vd-lk-th-in');
-        try { ctx.renderThumb(inner, theme); } catch {}
+        try { ctx.renderThumb(inner, theme); } catch (e) { kairoLogFailure('look-thumb')(e); }
         box.appendChild(inner);
         const zone = (theme.layers || []).find(l => l && l.type === 'videozone' && l.pos);
         if (zone && look.layers.video) {
@@ -257,8 +314,7 @@
       const info = infoLine(look);
       if (info) c.appendChild(el('div', 'vd-lk-info', info));
 
-      // Choosing a Look turns it on and keeps the dialog open: the switch above says so and can turn it off;
-      // Save closes (owner, 2026-10-19).
+      // Choosing a Look turns it on and keeps the dialog open; Save closes (owner, 2026-10-19).
       const load = () => { ctx.loadToPreview(look); render(); };
       c.addEventListener('click', load);
       c.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); load(e); } });
@@ -320,7 +376,7 @@
         const b = el('button', 'vd-lk-opt' + ((look.themeId || null) === id ? ' is-on' : '')); b.type = 'button'; b.setAttribute('role', 'option');
         b.setAttribute('aria-selected', String((look.themeId || null) === id));
         const pic = el('div', 'vd-lk-thumb vd-lk-opt-pic');
-        if (theme && ctx.renderThumb) { const inner = el('div', 'vd-lk-th-in'); try { ctx.renderThumb(inner, theme); } catch {} pic.appendChild(inner); } else pic.classList.add('is-plain');
+        if (theme && ctx.renderThumb) { const inner = el('div', 'vd-lk-th-in'); try { ctx.renderThumb(inner, theme); } catch (e) { kairoLogFailure('look-thumb')(e); } pic.appendChild(inner); } else pic.classList.add('is-plain');
         b.append(pic, el('span', null, label));
         b.addEventListener('click', (e) => { e.stopPropagation(); choose(id); });
         menu.appendChild(b);
@@ -347,7 +403,7 @@
     }
 
     function render() {
-      if (paintSwitch) paintSwitch();
+      lookRow.paint();
       if (!modal) return;
       closeMenu();
       const grid = modal.querySelector('.vd-cards');
@@ -361,7 +417,6 @@
     }
 
     function focusables() { return [...modal.querySelectorAll('button, input, [tabindex="0"]')].filter(e => !e.disabled && e.offsetParent !== null); }
-    let paintSwitch = null;
     function open() {
       if (modal) return;
       prevFocus = document.activeElement;
@@ -374,21 +429,7 @@
       const title = el('div', 'vd-lk-title'); title.append(el('h2', null, LABEL.many), el('span', 'vd-lk-sub', 'Loads into Preview. Nothing goes out until you send it. Layers apply to the display screens; NDI, Syphon and DeckLink keep their own.'));
       const x = el('button', 'modal-close-btn'); x.type = 'button'; x.textContent = 'Close';
       x.addEventListener('click', close);
-      // The Look on/off switch (owner, 2026-10-19): on while a Look is on Preview or the Output; off drops it
-      // (Send takes it off the Output). The Looks button above lights while it is on.
-      const sw = el('label', 'vd-lk-switch');
-      const swBox = el('label', 'output-toggle');
-      const swIn = el('input'); swIn.type = 'checkbox'; swIn.setAttribute('aria-label', 'Look');
-      swBox.append(swIn, el('span', 'output-toggle-track'));
-      sw.append(el('span', 'vd-lk-switch-text', 'Look'), swBox);
-      paintSwitch = () => {
-        const on = !!(ctx.layoutOn && ctx.layoutOn());
-        swIn.checked = on;
-        sw.title = on ? 'A Look is on. Switch it off to take it off Preview (Send takes it off the Output)' : 'No Look is on. Switch on to bring back the last one';
-      };
-      swIn.addEventListener('change', () => { if (ctx.toggleLayout) ctx.toggleLayout(); render(); });
-      paintSwitch();
-      head.append(title, sw);   // Save, at the bottom, closes the dialog (owner, 2026-10-19)
+      head.append(title);   // Save, at the bottom, closes the dialog (owner, 2026-10-19)
       const body = el('div', 'modal-body vd-lk-body');
       body.appendChild(el('div', 'vd-cards'));
       const toast = el('div', 'vd-lk-toast'); toast.hidden = true; toast.setAttribute('role', 'status');
@@ -414,11 +455,11 @@
       window.addEventListener('resize', fitThumbs);
       render();
       paintToast();
-      ctx.onToggle && ctx.onToggle(true);
+      lookRow.opened(true);
       const f = focusables(); (f[0] || save).focus();
       // Overlay names for the info line arrive a moment later.
       if (window.KairoOverlays && window.KairoOverlays.load) {
-        window.KairoOverlays.load().then(items => { overlayNames = Object.fromEntries((items || []).map(i => [i.id, i.name || i.label || ''])); if (modal) render(); }).catch(() => {});
+        window.KairoOverlays.load().then(items => { overlayNames = Object.fromEntries((items || []).map(i => [i.id, i.name || i.label || ''])); if (modal) render(); }).catch(kairoLogFailure('overlay-names-load'));
       }
     }
     // ── The Look editor: everything a Look is, in one card (owner, 2026-10-18: Edit on a
@@ -505,7 +546,7 @@
 
       // Video input
       const vidSel = el('select', 'setting-input vd-lke-select'); vidSel.setAttribute('aria-label', 'Video input');
-      addOpt(vidSel, '@first', 'The first input');
+      addOpt(vidSel, '@first', 'The camera in use');
       addOpt(vidSel, '', 'No video');
       const sources = ctx.videoSources ? ctx.videoSources() : [];
       sources.forEach(v => addOpt(vidSel, v.id, v.name));
@@ -531,7 +572,7 @@
       window.removeEventListener('resize', fitThumbs);
       closeMenu();
       modal.remove(); modal = null; renaming = null;
-      ctx.onToggle && ctx.onToggle(false);
+      lookRow.opened(false);
       if (prevFocus && prevFocus.focus && prevFocus.isConnected) prevFocus.focus();
     }
 
@@ -548,10 +589,10 @@
     }
 
     return {
-      open, close, render, edit, editInStudio,
+      open, close, render, row: lookRow.row, edit, editInStudio,
       all: () => looks,
       // The Looks were changed in settings by something else (the Show grid): read them again.
-      reload() { looks = normalize(settings.directorLooks) || looks; if (modal) render(); },
+      reload() { looks = normalize(settings.directorLooks) || looks; render(); },
       byId,
       loadIndex(n) { const l = looks[n]; if (l) ctx.loadToPreview(l); return !!l; },
       isOpen: () => !!modal,

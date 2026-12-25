@@ -172,3 +172,60 @@ test('the lyrics site is asked once per question, and a 429 pauses asking for as
   t += 1001;
   assert.deepEqual(await get('d'), { url: 'd' }, 'with no Retry-After the pause is short');
 });
+
+test('a typed title shows each worship artist\'s own version, and no one else\'s, as the pack says', async () => {
+  const row = (id, artistName, plainLyrics) => ({ id, trackName: 'Omemma', artistName, plainLyrics });
+  const reply = [row(1, 'Judikay', 'Omemma omemma\nOnye oma'), row(2, 'Chandler Moore', 'Another line\nOf Omemma here'), row(3, 'Some Pop Group', 'Lord Jesus glory\nGod of grace')];
+  const asked = [];
+  L.setPackCheck(async (songs) => { asked.push(...songs); return new Set(songs.filter((s) => s.author !== 'Some Pop Group').map((s) => s.id)); });
+  try {
+    assert.deepEqual((await L.searchTitle(async () => reply, 'omemma')).map((c) => c.author), ['Judikay', 'Chandler Moore']);
+    assert.equal(asked[0].author, 'Judikay', 'the pack is told who sings it');
+    L.setPackCheck(async () => null);
+    assert.deepEqual((await L.searchTitle(async () => reply, 'omemma')).map((c) => c.author), ['Some Pop Group'], 'no pack: only the words can say');
+  } finally { L.setPackCheck(null); }
+});
+
+test('lyrics typed as one paragraph are given lines, and lyrics with lines keep them', () => {
+  const para = 'Chorus: The river runs to the sea (echoed) So I could walk by its side. The morning came for me, and the evening too / The lamp is lit! '
+    + 'And when the night is long and the road is far and the hills are steep and no one is near I will keep on walking home';
+  const lines = L.withLines(para).split('\n');
+  assert.ok(lines.length >= 5 && lines.every((l) => l.length <= 90), JSON.stringify(lines));
+  assert.equal(lines.join(' '), para.replace(' / ', ' '), 'no word is lost');
+  assert.ok(L.previewLines(para).length <= 183);
+  assert.equal(L.lyricsToBlocks(para)[0].lines.length, lines.length);
+  const kept = 'A line sung as it is, with a comma. And a stop\nAnother\n\nA second verse';
+  assert.equal(L.withLines(kept), kept);
+});
+
+test('someone waiting for a song’s words sits out a refusal, and the words are kept on the computer', async () => {
+  let t = 0, calls = 0, refuse = 2;
+  const kept = new Map(), store = { get: async (u) => kept.get(u), set: async (u, j) => { kept.set(u, j); } };
+  const raw = async (url) => { calls++; const no = refuse-- > 0; return { status: no ? 429 : 200, ok: !no, headers: { get: () => '1' }, json: async () => ({ url }) }; };
+  const make = () => L.lyricsFetcher(raw, { now: () => t, sleep: async (ms) => { t += ms; }, store });
+  const url = 'https://lyrics.example/api/get/7';
+  assert.deepEqual(await make()(url, { wait: true }), { url });
+  assert.equal(calls, 3, 'refused twice, then answered');
+  assert.deepEqual(await make()(url), { url }, 'after a restart');
+  assert.equal(calls, 3, 'and nothing was sent');
+
+  await make()('https://lyrics.example/api/search?q=a');
+  assert.equal(kept.size, 1, 'a search is not kept: new songs come out');
+  refuse = 99;
+  await assert.rejects(make()('https://lyrics.example/api/get/8', { wait: true }), (e) => e.busy === true, 'it gives up in the end');
+});
+
+test('a title search that need not guess from single words sends one request', async () => {
+  let calls = 0;
+  await L.searchTitle(async () => { calls++; return []; }, 'zion king kadosh', 6, { titleOnly: true });
+  assert.equal(calls, 1);
+});
+
+test('a song typed with its artist is found though the pack does not know the artist', async () => {
+  L.setPackCheck(async () => new Set());
+  try {
+    const reply = async () => [{ id: 1, trackName: 'Silver Hill', artistName: 'Ann Lee', plainLyrics: 'the river runs\nbeyond the hill' }];
+    assert.deepEqual((await L.searchTitle(reply, 'ann lee silver hill')).map((c) => c.title), ['Silver Hill']);
+    assert.deepEqual(await L.searchTitle(reply, 'silver hill', 6, { titleOnly: true }), [], 'by its title alone it may be anyone’s');
+  } finally { L.setPackCheck(null); }
+});

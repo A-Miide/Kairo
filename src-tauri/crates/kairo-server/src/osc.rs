@@ -208,7 +208,11 @@ pub async fn run(app: Shared) {
                     app.hub.broadcast(json!({ "type": "remote", "action": action }));
                 }
             }
-            Ok(Err(e)) => eprintln!("[OSC] Receive failed: {e}"),
+            Ok(Err(e)) => {
+                eprintln!("[OSC] Receive failed: {e}");
+                // An error that stays would otherwise be met again at once, over and over.
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
             Err(_) => {} // no message: look at the settings again
         }
     }

@@ -40,8 +40,8 @@ pub fn serves(spoken: &str) -> bool {
 /// Downloads and unpacks the model unless it is already there at the catalogue's version.
 pub async fn install(app: &Shared, progress: &crate::installer::Progress) -> Result<(), String> {
     let final_dir = dir(app);
-    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
-    let catalog: Value = client.get(catalog_url()).send().await.map_err(|_| "Couldn't reach the list of meaning models. Check the internet connection.".to_string())?
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let catalog: Value = client.get(catalog_url()).timeout(Duration::from_secs(60)).send().await.map_err(|_| "Couldn't reach the list of meaning models. Check the internet connection.".to_string())?
         .json().await.map_err(|_| "The list of meaning models couldn't be read.".to_string())?;
     let version = catalog["version"].as_str().unwrap_or("");
     let have = std::fs::read_to_string(final_dir.join(".kairo-model-version")).ok();
@@ -69,8 +69,7 @@ pub async fn install(app: &Shared, progress: &crate::installer::Progress) -> Res
         return Err("The meaning model's files were missing after unpacking. Nothing was installed.".into());
     }
     crate::installer::mark_version(&staging, version);
-    let _ = tokio::fs::remove_dir_all(&final_dir).await;
-    tokio::fs::rename(&staging, &final_dir).await.map_err(|e| e.to_string())?;
+    crate::installer::swap_in(&staging, &final_dir).await?;
     let _ = progress.send(json!({ "phase": "done", "already": false }));
     Ok(())
 }

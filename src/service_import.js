@@ -105,8 +105,22 @@ async function fileBase64(file) {
   return btoa(bin);
 }
 
+// A PDF is read in the page (pdf_read.js): one of slides comes in page by page as it looks, one of notes as its words.
+// `notes`: its words are wanted whatever it looks like (a song for the library).
+async function importPdf(file, { notes = false } = {}) {
+  const read = await window.KairoPdf.read(await file.arrayBuffer(), { notes });
+  if (read.blocks) return { format: 'pdf', blocks: read.blocks };
+  const d = await importTextViaServer(read.paras.map(p => (p.gap ? '\n' : '') + p.text).join('\n'));
+  return { ...d, outline: window.KairoSermonSlides?.readParagraphs(read.paras) };
+}
+
 // `companions`: other files picked with it (an EasyWorship song library is two files).
-async function importArrayBufferAsFile(file, companions = []) {
+async function importArrayBufferAsFile(file, companions = [], destination = 'playlist') {
+  if (/\.doc$/i.test(file.name)) {   // an older Word file is read in the page (doc_read.js)
+    const buf = await file.arrayBuffer();
+    return window.KairoDoc.isZip(buf) ? importArrayBufferAsFile(new File([buf], `${file.name}x`), companions, destination) : importTextViaServer(window.KairoDoc.read(buf).text);
+  }
+  if (/\.pdf$/i.test(file.name)) return importPdf(file, { notes: destination === 'library' });
   const extra = await Promise.all(companions.map(async f => ({ filename: f.name, dataBase64: await fileBase64(f) })));
   const r = await fetchWithTimeout(`${SERVER}/api/service/import`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -155,7 +169,7 @@ function beginImportResult(d, fallbackTitle, opts = {}) {
   const destination = opts.destination || 'playlist';
   const onDone = opts.onDone || null;
   // Slides someone already laid out (ProPresenter, PowerPoint, EasyWorship) keep their breaks.
-  const keepAsIs = /^(pro|pptx$|easyworship$)/.test(d.format || '');
+  const keepAsIs = /^(pro|pptx$|pdf$|easyworship$)/.test(d.format || '');
   // A ProPresenter file with several presentations is a playlist: it becomes one named after the file, offered
   // first and chosen (owner, 22 and 24 Nov 2026: it all landed in Default). One presentation is a single deck, and
   // the step asks which playlist it joins (owner, 26 Nov 2026). A playlist chosen before the step opened
@@ -222,7 +236,7 @@ async function importKairoDeck(file, target = service) {
 // `more`: { playlistId } when the file was dropped on a playlist, so the add step starts on it.
 async function quickImportFile(file, destination = 'playlist', companions = [], more = {}) {
   try {
-    const d = await importArrayBufferAsFile(file, companions);
+    const d = await importArrayBufferAsFile(file, companions, destination);
     beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination, playlistId: more.playlistId || null });
   } catch (err) {
     // A failed quick-import shows in the import dialog's own error line.
@@ -309,7 +323,7 @@ async function importFileIntoDialog(file) {
   const st = document.getElementById('import-status');
   if (st) st.textContent = `Reading ${file.name}…`;
   try {
-    const d = await importArrayBufferAsFile(file);
+    const d = await importArrayBufferAsFile(file, [], importDestination);
     // The dialog was closed and reopened (fresh or for a different
     // destination) while this parse was in flight — that session's own
     // openImport() already reset importPending; don't resurrect this

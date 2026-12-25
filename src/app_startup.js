@@ -52,7 +52,7 @@
     for (const b of [btn, installBtn(), document.getElementById('upd-modal-install')]) {
       if (b) { b.textContent = 'Downloading…'; b.disabled = true; }
     }
-    status(`Downloading Kairo ${pending?.version || ''}… Kairo restarts when it's in.`);
+    status(`Downloading Kairo ${pending?.version || ''}… Then it closes and opens again by itself.`);
     try {
       await tauri.core.invoke('install_update');
     } catch (e) {
@@ -76,7 +76,7 @@
         <div class="modal-header">
           <h2>Kairo ${escapeHtml(pending.version || '')} is available</h2>
           <button class="modal-close-btn" id="upd-modal-close">
-            <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            ${window.KairoUI.icon('close', 16)}
             <span>Close</span>
           </button>
         </div>
@@ -164,7 +164,7 @@
   setTimeout(() => REMOTE_ACTIONS.forEach(a => on(`menu-run-${a.id}`, () => runRemoteAction(a.id))), 0);
   on('menu-range-next',  () => clickDirect('range-next-btn'));
   on('menu-range-prev',  () => clickDirect('verse-prev-btn'));
-  on('menu-range-end',   () => clickDirect('range-clear-btn'));
+  on('menu-range-end',   () => endRange());
   on('menu-clear-slide', () => clickDirect('clear-slide-layer-btn'));
   on('menu-clear-bible', () => clickDirect('clear-bible-layer-btn'));
   on('menu-clear-media', () => clickDirect('clear-media-layer-btn'));
@@ -295,7 +295,7 @@ const HOTKEY_ACTIONS = [
   { id: 'find-verse',       group: 'live', label: 'Find a verse',         run: () => { const el = document.getElementById('scripture-search-input'); el?.focus(); el?.select(); }, default: '/' },
   { id: 'range-next',       group: 'live', label: 'Next',                 btnId: 'range-next-btn',        default: 'cmd+arrowright' },
   { id: 'range-prev',       group: 'live', label: 'Previous',             btnId: 'verse-prev-btn',        default: 'cmd+arrowleft' },
-  { id: 'range-end',        group: 'live', label: 'End Range',            btnId: 'range-clear-btn',       default: '' },
+  { id: 'range-end',        group: 'live', label: 'End Range',            run: () => endRange(),         default: '' },
   { id: 'clear-bible',      group: 'live', label: 'Clear Bible',          btnId: 'clear-bible-layer-btn', default: 'cmd+k' },
   { id: 'clear-slide',      group: 'live', label: 'Clear Slide',          btnId: 'clear-slide-layer-btn', default: 'f2' },
   { id: 'clear-media',      group: 'live', label: 'Clear Media',          btnId: 'clear-media-layer-btn', default: 'f3' },
@@ -735,6 +735,19 @@ registerActionHandler('assistant-send-item', (msg) => {
 // native window (since removed entirely, see src-tauri/src/lib.rs) was a
 // small 440x300 fixed-size window, not this large full-page treatment — they
 // were never really the same screen. This overlay is the app's one splash now.
+// The slow part of the first visit to a tab, done behind the splash. The first text box to take the cursor starts the
+// system's spelling service, and the page stands still until that answers: 0.4 to 0.9 s on the first press of Songs.
+// Slides draws its whole running order the first time, and Songs its whole list.
+function warmUp() {
+  const box = document.createElement('input');
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = 'position:fixed;top:0;left:0;width:1px;opacity:0;pointer-events:none';
+  document.body.append(box);
+  box.focus();
+  setTimeout(() => box.remove(), 200);
+  setTimeout(() => { window.renderStack?.(); window.renderHymnList?.(''); }, 400);
+}
+
 async function bootstrapStartup() {
   const overlay = document.getElementById('bootstrap-overlay');
   const startedAt = Date.now();
@@ -760,7 +773,10 @@ async function bootstrapStartup() {
     const mic = navigator.mediaDevices.getUserMedia({ audio: true })
       .then(s => s.getTracks().forEach(t => t.stop()))
       .catch(() => { /* denied or unavailable — app still works; user can grant later */ });
-    await Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))]);
+    // The window opens before the Bible has loaded, and the server answers this once it has (lib.rs once_loaded).
+    const loaded = fetch(`${SERVER}/api/settings`).catch(() => { /* the connection notice says it when the server is gone */ });
+    await Promise.all([loaded, Promise.race([mic, new Promise(r => setTimeout(r, MIN_DISPLAY_MS))])]);
+    warmUp();
 
     const elapsed = Date.now() - startedAt;
     if (elapsed < MIN_DISPLAY_MS) await new Promise(r => setTimeout(r, MIN_DISPLAY_MS - elapsed));

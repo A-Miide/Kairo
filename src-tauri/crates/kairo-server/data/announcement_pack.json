@@ -1,5 +1,5 @@
 {
- "preservice": [
+ "welcome-retired": [
   {
    "id": "scene-welcome-0",
    "name": "Welcome to Church",
@@ -3046,6 +3046,5092 @@
       "w": 1920,
       "h": 1080
      }
+    }
+   ],
+   "finale": true
+  }
+ ],
+ "shapes": [
+  {
+   "id": "shapes-welcome",
+   "name": "Welcome",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Doorway",
+     "visible": true,
+     "src": "backgrounds/pre-door.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Welcome",
+     "pos": {
+      "x": 112,
+      "y": 350,
+      "w": 1200,
+      "h": 287
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 228,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -10,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "We’re so glad you came.",
+     "pos": {
+      "x": 126,
+      "y": 637,
+      "w": 1100,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 1286,
+      "y": 180,
+      "w": 300,
+      "h": 192
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 152,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1286,
+      "y": 330,
+      "w": 300,
+      "h": 192
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 152,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    }
+   ]
+  },
+  {
+   "id": "shapes-settle",
+   "name": "Settle",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Ribbon",
+     "visible": true,
+     "src": "backgrounds/pre-ribbon.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 410,
+      "y": 659,
+      "w": 1400,
+      "h": 416
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 330,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 42,
+     "align": "right",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Leave it",
+     "pos": {
+      "x": 117,
+      "y": 152,
+      "w": 1500,
+      "h": 189
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 150,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -7,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "with Him.",
+     "pos": {
+      "x": 114,
+      "y": 282,
+      "w": 1500,
+      "h": 252
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 200,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -9,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "He careth for you.",
+     "pos": {
+      "x": 126,
+      "y": 557,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "reference",
+     "type": "text",
+     "name": "Reference",
+     "visible": true,
+     "binding": "custom",
+     "customText": "1 Peter 5:7",
+     "pos": {
+      "x": 126,
+      "y": 650,
+      "w": 1500,
+      "h": 50
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 40,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "shapes-first-time",
+   "name": "First time here?",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Curtain",
+     "visible": true,
+     "src": "backgrounds/pre-curtain.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1122,
+      "y": 342,
+      "w": 1060,
+      "h": 391
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 310,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#ffffff",
+     "opacity": 60,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#ffffff",
+     "overtimeColor": "#ed1c24",
+     "rotation": -90
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "First time here?",
+     "pos": {
+      "x": 119,
+      "y": 168,
+      "w": 1500,
+      "h": 149
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 118,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Welcome\nhome.",
+     "pos": {
+      "x": 112,
+      "y": 273,
+      "w": 1300,
+      "h": 517
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 240,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 0.896,
+      "letterSpacing": -11,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Come and say hello after the service.",
+     "pos": {
+      "x": 126,
+      "y": 807,
+      "w": 1300,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "shapes-this-week",
+   "name": "This week",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Silk",
+     "visible": true,
+     "src": "backgrounds/pre-silk.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1160,
+      "y": 342,
+      "w": 1060,
+      "h": 391
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 310,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 28,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24",
+     "rotation": -90
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "This week",
+     "pos": {
+      "x": 121,
+      "y": 87,
+      "w": 1500,
+      "h": 106
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 84,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -4,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "day-1",
+     "type": "text",
+     "name": "Day 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Every day",
+     "pos": {
+      "x": 126,
+      "y": 292,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-1",
+     "type": "text",
+     "name": "Event 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Daily prayer",
+     "pos": {
+      "x": 120,
+      "y": 338,
+      "w": 1080,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 126
+    },
+    {
+     "id": "hour-1",
+     "type": "text",
+     "name": "Time 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "6 AM",
+     "pos": {
+      "x": 1140,
+      "y": 338,
+      "w": 300,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1440
+    },
+    {
+     "id": "day-2",
+     "type": "text",
+     "name": "Day 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Wednesday",
+     "pos": {
+      "x": 126,
+      "y": 527,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-2",
+     "type": "text",
+     "name": "Event 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Midweek service",
+     "pos": {
+      "x": 120,
+      "y": 573,
+      "w": 1080,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 126
+    },
+    {
+     "id": "hour-2",
+     "type": "text",
+     "name": "Time 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "6 PM",
+     "pos": {
+      "x": 1140,
+      "y": 573,
+      "w": 300,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1440
+    },
+    {
+     "id": "day-3",
+     "type": "text",
+     "name": "Day 3",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Saturday",
+     "pos": {
+      "x": 126,
+      "y": 762,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-3",
+     "type": "text",
+     "name": "Event 3",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Fellowship",
+     "pos": {
+      "x": 120,
+      "y": 808,
+      "w": 1080,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 126
+    }
+   ]
+  },
+  {
+   "id": "shapes-daily-prayer",
+   "name": "Daily prayer",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Horizon",
+     "visible": true,
+     "src": "backgrounds/pre-horizon.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 60,
+      "y": 320,
+      "w": 1800,
+      "h": 542
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 430,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 30,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "ground",
+     "type": "image",
+     "name": "Ground (in front of the time)",
+     "visible": true,
+     "src": "backgrounds/pre-horizon-front.webp",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 680,
+      "w": 1920,
+      "h": 400
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Daily prayer",
+     "pos": {
+      "x": 210,
+      "y": 739,
+      "w": 1500,
+      "h": 212
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 168,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 960
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Every day, 6 AM",
+     "pos": {
+      "x": 210,
+      "y": 942,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 960
+    }
+   ]
+  },
+  {
+   "id": "shapes-midweek",
+   "name": "Midweek service",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Ring",
+     "visible": true,
+     "src": "backgrounds/pre-ring.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1064,
+      "y": 410,
+      "w": 640,
+      "h": 217
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 172,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Midweek",
+     "pos": {
+      "x": 115,
+      "y": 286,
+      "w": 960,
+      "h": 234
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 186,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title-2",
+     "type": "text",
+     "name": "Title, second line",
+     "visible": true,
+     "binding": "custom",
+     "customText": "service",
+     "pos": {
+      "x": 115,
+      "y": 456,
+      "w": 900,
+      "h": 234
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 186,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Wednesday, 6 PM",
+     "pos": {
+      "x": 126,
+      "y": 717,
+      "w": 900,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "shapes-fellowship",
+   "name": "Fellowship",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Arches",
+     "visible": true,
+     "src": "backgrounds/pre-arches.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 287,
+      "y": 727,
+      "w": 700,
+      "h": 239
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 190,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 131,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1064,
+      "y": 727,
+      "w": 700,
+      "h": 239
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 190,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 131,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "colon",
+     "type": "text",
+     "name": "Colon",
+     "visible": true,
+     "binding": "custom",
+     "customText": ":",
+     "pos": {
+      "x": 880,
+      "y": 712,
+      "w": 160,
+      "h": 239
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 190,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Fellowship",
+     "pos": {
+      "x": 113,
+      "y": 28,
+      "w": 1700,
+      "h": 270
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 214,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -10,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Saturday. Life is better together.",
+     "pos": {
+      "x": 126,
+      "y": 297,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "shapes-prayer",
+   "name": "Prayer",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Fold",
+     "visible": true,
+     "src": "backgrounds/pre-fold.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 310,
+      "y": 629,
+      "w": 1500,
+      "h": 454
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 360,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#d8fff4",
+     "opacity": 45,
+     "align": "right",
+     "takes": "light",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#d8fff4",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Can we",
+     "pos": {
+      "x": 119,
+      "y": 123,
+      "w": 1500,
+      "h": 149
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 118,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "pray with you?",
+     "pos": {
+      "x": 117,
+      "y": 246,
+      "w": 1500,
+      "h": 184
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 146,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -7,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Speak to anyone on our team.",
+     "pos": {
+      "x": 126,
+      "y": 462,
+      "w": 1100,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "shapes-worship",
+   "name": "Worship",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Photo",
+     "visible": true,
+     "src": "backgrounds/pre-reach.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "O come, let us",
+     "pos": {
+      "x": 118,
+      "y": 201,
+      "w": 1500,
+      "h": 164
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 130,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "worship",
+     "pos": {
+      "x": 107,
+      "y": 312,
+      "w": 1400,
+      "h": 393
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 312,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -14,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "subject",
+     "type": "image",
+     "name": "Hand (in front of the words)",
+     "visible": true,
+     "src": "backgrounds/pre-reach-hand.webp",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 1290,
+      "y": 141,
+      "w": 506,
+      "h": 939
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "reference",
+     "type": "text",
+     "name": "Reference",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Psalm 95:6",
+     "pos": {
+      "x": 126,
+      "y": 735,
+      "w": 1500,
+      "h": 50
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 40,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 118,
+      "y": 837,
+      "w": 900,
+      "h": 189
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 150,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    }
+   ]
+  },
+  {
+   "id": "shapes-nearly-time",
+   "name": "Nearly time",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Stage",
+     "visible": true,
+     "src": "backgrounds/pre-hall.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 352,
+      "y": 23,
+      "w": 1200,
+      "h": 347
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 275,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#ffffff",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "It’s nearly",
+     "pos": {
+      "x": 162,
+      "y": 747,
+      "w": 900,
+      "h": 176
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 140,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1062.2
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "time.",
+     "pos": {
+      "x": 1093,
+      "y": 747,
+      "w": 900,
+      "h": 176
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 140,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1101.4
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Phones on silent. Hearts open.",
+     "pos": {
+      "x": 210,
+      "y": 932,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 960
+    }
+   ]
+  },
+  {
+   "id": "shapes-countdown",
+   "name": "Countdown to start",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Burst",
+     "visible": true,
+     "src": "backgrounds/pre-burst.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 30,
+      "y": 127,
+      "w": 1860,
+      "h": 731
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 580,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#ffffff",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "This is",
+     "pos": {
+      "x": -23,
+      "y": 816,
+      "w": 900,
+      "h": 139
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 110,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 876.8
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "the day.",
+     "pos": {
+      "x": 901,
+      "y": 816,
+      "w": 900,
+      "h": 139
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 110,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 907.6
+    }
+   ],
+   "finale": true
+  }
+ ],
+ "lines": [
+  {
+   "id": "lines-welcome",
+   "name": "Welcome",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Doorway",
+     "visible": true,
+     "src": "backgrounds/pre-lines-door.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Welcome",
+     "pos": {
+      "x": 112,
+      "y": 350,
+      "w": 1200,
+      "h": 287
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 228,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -10,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "We’re so glad you came.",
+     "pos": {
+      "x": 126,
+      "y": 637,
+      "w": 1100,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 1287,
+      "y": 188,
+      "w": 300,
+      "h": 181
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 144,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1287,
+      "y": 332,
+      "w": 300,
+      "h": 181
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 144,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    }
+   ]
+  },
+  {
+   "id": "lines-settle",
+   "name": "Settle",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Still light",
+     "visible": true,
+     "src": "backgrounds/pre-lines-rest.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1012,
+      "y": 743,
+      "w": 800,
+      "h": 285
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 226,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "right",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Leave it",
+     "pos": {
+      "x": 117,
+      "y": 137,
+      "w": 1500,
+      "h": 189
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 150,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -7,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "with Him.",
+     "pos": {
+      "x": 114,
+      "y": 267,
+      "w": 1500,
+      "h": 252
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 200,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -9,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "He careth for you.",
+     "pos": {
+      "x": 126,
+      "y": 537,
+      "w": 560,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "reference",
+     "type": "text",
+     "name": "Reference",
+     "visible": true,
+     "binding": "custom",
+     "customText": "1 Peter 5:7",
+     "pos": {
+      "x": 700,
+      "y": 550,
+      "w": 1500,
+      "h": 50
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 40,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-first-time",
+   "name": "First time here?",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Panel",
+     "visible": true,
+     "src": "backgrounds/pre-lines-visit.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1060,
+      "y": 342,
+      "w": 1060,
+      "h": 391
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 310,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24",
+     "rotation": -90
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "First time here?",
+     "pos": {
+      "x": 119,
+      "y": 168,
+      "w": 1300,
+      "h": 149
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 118,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Welcome\nhome.",
+     "pos": {
+      "x": 112,
+      "y": 273,
+      "w": 1300,
+      "h": 517
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 240,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 0.896,
+      "letterSpacing": -11,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Come and say hello after the service.",
+     "pos": {
+      "x": 126,
+      "y": 807,
+      "w": 1280,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-this-week",
+   "name": "This week",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Panel",
+     "visible": true,
+     "src": "backgrounds/pre-lines-week.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": -236,
+      "y": 342,
+      "w": 1060,
+      "h": 391
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 310,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24",
+     "rotation": -90
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "This week",
+     "pos": {
+      "x": 555,
+      "y": 87,
+      "w": 1240,
+      "h": 106
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 84,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -4,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 560
+    },
+    {
+     "id": "day-1",
+     "type": "text",
+     "name": "Day 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Every day",
+     "pos": {
+      "x": 560,
+      "y": 292,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-1",
+     "type": "text",
+     "name": "Event 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Daily prayer",
+     "pos": {
+      "x": 554,
+      "y": 338,
+      "w": 1006,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 560
+    },
+    {
+     "id": "hour-1",
+     "type": "text",
+     "name": "Time 1",
+     "visible": true,
+     "binding": "custom",
+     "customText": "6 AM",
+     "pos": {
+      "x": 1500,
+      "y": 338,
+      "w": 300,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1800
+    },
+    {
+     "id": "day-2",
+     "type": "text",
+     "name": "Day 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Wednesday",
+     "pos": {
+      "x": 560,
+      "y": 527,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-2",
+     "type": "text",
+     "name": "Event 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Midweek service",
+     "pos": {
+      "x": 554,
+      "y": 573,
+      "w": 1006,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 560
+    },
+    {
+     "id": "hour-2",
+     "type": "text",
+     "name": "Time 2",
+     "visible": true,
+     "binding": "custom",
+     "customText": "6 PM",
+     "pos": {
+      "x": 1500,
+      "y": 573,
+      "w": 300,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1800
+    },
+    {
+     "id": "day-3",
+     "type": "text",
+     "name": "Day 3",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Saturday",
+     "pos": {
+      "x": 560,
+      "y": 762,
+      "w": 1500,
+      "h": 55
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 44,
+      "weight": 600,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "event-3",
+     "type": "text",
+     "name": "Event 3",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Fellowship",
+     "pos": {
+      "x": 554,
+      "y": 808,
+      "w": 1006,
+      "h": 134
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 106,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 560
+    }
+   ]
+  },
+  {
+   "id": "lines-daily-prayer",
+   "name": "Daily prayer",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Morning rays",
+     "visible": true,
+     "src": "backgrounds/pre-lines-rays.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 1290,
+      "y": 126,
+      "w": 300,
+      "h": 222
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 176,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1290,
+      "y": 302,
+      "w": 300,
+      "h": 222
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 176,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Daily\nprayer",
+     "pos": {
+      "x": 113,
+      "y": 118,
+      "w": 960,
+      "h": 470
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 214,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 0.935,
+      "letterSpacing": -10,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Every day, 6 AM",
+     "pos": {
+      "x": 126,
+      "y": 597,
+      "w": 900,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-midweek",
+   "name": "Midweek service",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Middle panel",
+     "visible": true,
+     "src": "backgrounds/pre-lines-middle.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 1234,
+      "y": 350,
+      "w": 300,
+      "h": 217
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 172,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1234,
+      "y": 522,
+      "w": 300,
+      "h": 217
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 172,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Midweek",
+     "pos": {
+      "x": 115,
+      "y": 286,
+      "w": 1000,
+      "h": 234
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 186,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title-2",
+     "type": "text",
+     "name": "Title, second line",
+     "visible": true,
+     "binding": "custom",
+     "customText": "service",
+     "pos": {
+      "x": 115,
+      "y": 456,
+      "w": 900,
+      "h": 234
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 186,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Wednesday, 6 PM",
+     "pos": {
+      "x": 126,
+      "y": 717,
+      "w": 900,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-fellowship",
+   "name": "Fellowship",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Four panels",
+     "visible": true,
+     "src": "backgrounds/pre-lines-together.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "timer-m",
+     "type": "text",
+     "name": "Countdown minutes",
+     "visible": true,
+     "binding": "timer-m",
+     "customText": "",
+     "pos": {
+      "x": 189,
+      "y": 553,
+      "w": 800,
+      "h": 378
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 300,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 108,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "timer-s",
+     "type": "text",
+     "name": "Countdown seconds",
+     "visible": true,
+     "binding": "timer-s",
+     "customText": "",
+     "pos": {
+      "x": 1039,
+      "y": 553,
+      "w": 800,
+      "h": 378
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 300,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 108,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "colon",
+     "type": "text",
+     "name": "Colon",
+     "visible": true,
+     "binding": "custom",
+     "customText": ":",
+     "pos": {
+      "x": 860,
+      "y": 529,
+      "w": 200,
+      "h": 378
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 300,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "center",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Fellowship",
+     "pos": {
+      "x": 113,
+      "y": 28,
+      "w": 1700,
+      "h": 270
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 214,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -10,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Saturday. Life is better together.",
+     "pos": {
+      "x": 126,
+      "y": 297,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-prayer",
+   "name": "Prayer",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Leaning light",
+     "visible": true,
+     "src": "backgrounds/pre-lines-lean.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 1100,
+      "y": 391,
+      "w": 860,
+      "h": 295
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 234,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24",
+     "rotation": -56.3
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Can we",
+     "pos": {
+      "x": 119,
+      "y": 213,
+      "w": 1000,
+      "h": 149
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 118,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "pray\nwith you?",
+     "pos": {
+      "x": 116,
+      "y": 322,
+      "w": 1000,
+      "h": 379
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 170,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 0.971,
+      "letterSpacing": -8,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Speak to anyone on our team.",
+     "pos": {
+      "x": 126,
+      "y": 727,
+      "w": 900,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    }
+   ]
+  },
+  {
+   "id": "lines-worship",
+   "name": "Worship",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Panels",
+     "visible": true,
+     "src": "backgrounds/pre-lines-raise.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "O come, let us",
+     "pos": {
+      "x": 118,
+      "y": 201,
+      "w": 1500,
+      "h": 164
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 130,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "worship",
+     "pos": {
+      "x": 107,
+      "y": 312,
+      "w": 1400,
+      "h": 393
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 312,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -14,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "subject",
+     "type": "image",
+     "name": "Hand (in front of the words)",
+     "visible": true,
+     "src": "backgrounds/pre-reach-hand.webp",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 1290,
+      "y": 141,
+      "w": 506,
+      "h": 939
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "reference",
+     "type": "text",
+     "name": "Reference",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Psalm 95:6",
+     "pos": {
+      "x": 126,
+      "y": 735,
+      "w": 1500,
+      "h": 50
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 40,
+      "weight": 700,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 118,
+      "y": 837,
+      "w": 900,
+      "h": 189
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 150,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#77dccd",
+     "opacity": 100,
+     "align": "left",
+     "takes": "glow",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#77dccd",
+     "overtimeColor": "#ed1c24"
+    }
+   ]
+  },
+  {
+   "id": "lines-nearly-time",
+   "name": "Nearly time",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Lit room",
+     "visible": true,
+     "src": "backgrounds/pre-lines-stage.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 580,
+      "y": 227,
+      "w": 760,
+      "h": 297
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 236,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "It’s nearly",
+     "pos": {
+      "x": 162,
+      "y": 747,
+      "w": 900,
+      "h": 176
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 140,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "right",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1062.2
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "time.",
+     "pos": {
+      "x": 1093,
+      "y": 747,
+      "w": 900,
+      "h": 176
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 140,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -6,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "left",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 1101.4
+    },
+    {
+     "id": "detail",
+     "type": "text",
+     "name": "Detail",
+     "visible": true,
+     "binding": "custom",
+     "customText": "Phones on silent. Hearts open.",
+     "pos": {
+      "x": 210,
+      "y": 932,
+      "w": 1500,
+      "h": 68
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 54,
+      "weight": 500,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none"
+     },
+     "color": "#ffffff",
+     "opacity": 100,
+     "align": "center",
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 960
+    }
+   ]
+  },
+  {
+   "id": "lines-countdown",
+   "name": "Countdown to start",
+   "durationSec": 30,
+   "layers": [
+    {
+     "id": "bg",
+     "type": "image",
+     "name": "Open light",
+     "visible": true,
+     "src": "backgrounds/pre-lines-open.jpg",
+     "fit": "fill",
+     "opacity": 100,
+     "pos": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+     },
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ]
+    },
+    {
+     "id": "countdown",
+     "type": "text",
+     "name": "Countdown",
+     "visible": true,
+     "binding": "timer",
+     "customText": "",
+     "pos": {
+      "x": 140,
+      "y": 176,
+      "w": 1640,
+      "h": 630
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 500,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": 0,
+      "transform": "none",
+      "evenDigits": true
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "center",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "warnColor": "#001615",
+     "overtimeColor": "#ed1c24"
+    },
+    {
+     "id": "lead",
+     "type": "text",
+     "name": "Lead-in",
+     "visible": true,
+     "binding": "custom",
+     "customText": "This is",
+     "pos": {
+      "x": -23,
+      "y": 816,
+      "w": 900,
+      "h": 139
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 110,
+      "weight": 300,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "right",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 876.8
+    },
+    {
+     "id": "title",
+     "type": "text",
+     "name": "Title",
+     "visible": true,
+     "binding": "custom",
+     "customText": "the day.",
+     "pos": {
+      "x": 901,
+      "y": 816,
+      "w": 900,
+      "h": 139
+     },
+     "font": {
+      "family": "Montserrat",
+      "size": 110,
+      "weight": 800,
+      "italic": false,
+      "lineHeight": 1,
+      "letterSpacing": -5,
+      "transform": "none"
+     },
+     "color": "#001615",
+     "opacity": 100,
+     "align": "left",
+     "takes": "ink",
+     "tint": [
+      "#00625e",
+      "#16b8a6",
+      "#d8fff4"
+     ],
+     "shadow": {
+      "enabled": false,
+      "color": "#000000",
+      "opacity": 70,
+      "blur": 4,
+      "x": 0,
+      "y": 1
+     },
+     "outline": {
+      "enabled": false,
+      "color": "#000000",
+      "width": 2
+     },
+     "shrink": false,
+     "x": 907.6
     }
    ],
    "finale": true

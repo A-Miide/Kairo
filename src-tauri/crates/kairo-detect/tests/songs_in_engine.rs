@@ -204,3 +204,45 @@ fn a_song_the_church_holds_is_suggested_as_its_own_copy() {
     assert_eq!(mine.len(), 1, "{:?}", h.suggestions);
     assert_eq!(format!("{:?}", mine[0].source), "Library");
 }
+
+#[test]
+fn talk_over_the_keys_is_not_singing() {
+    // A worship leader praying over the keys, touching a few lines of a song: the singing check says singing, but the words
+    // come at talking pace (about three a second), not drawn out as sung lines are. (Four different lines or more are offered
+    // even without singing: QUIET_LIBRARY_LINES.)
+    let songs = hymns();
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(Event::SongsSet(songs.clone()), 0);
+    e.handle(Event::Singing(true), 0);
+    let talk = ["father we thank you for this morning", "we have come to dwell in your presence today", "open our hearts to receive from you"];
+    let lines: Vec<String> = talk.iter().map(|s| s.to_string()).chain(lines_of(&songs[3]).into_iter().take(3)).collect();
+    let mut now = 10_000;
+    let mut offers = 0;
+    for l in &lines {
+        now += (l.split_whitespace().count() as u64 * 1000) / 3;
+        offers += hear(&mut e, l, now).map_or(0, |h| h.offers.len());
+    }
+    assert_eq!(offers, 0, "talk at three words a second is not offered as a song");
+}
+
+#[test]
+fn a_song_after_talk_is_judged_on_what_is_sung() {
+    // The talk before a song counted as words the song doesn't hold, so the right song never scored enough to be named.
+    let songs = hymns();
+    let pack = PackHandle(Arc::new(Pack::parse(&std::fs::read(parity().join("songs_pack.bin")).unwrap()).unwrap()));
+    let line = &lines_of(&songs[7])[0];
+    let best = |talk: bool| {
+        let mut e = Engine::new(K.clone(), Config::default());
+        e.handle(Event::SongPack(pack.clone()), 0);
+        e.handle(Event::Singing(true), 0);
+        if talk {
+            for (i, l) in ["tell your neighbour it is good to be in church this morning are you ready", "we want to thank our pastor and everyone who came to help us set up the hall"].iter().enumerate() {
+                hear(&mut e, l, 5_000 * (i as u64 + 1));
+            }
+        }
+        hear(&mut e, line, 30_000).unwrap().suggestions.into_iter().max_by(|a, b| a.score.total_cmp(&b.score)).unwrap()
+    };
+    let (alone, after) = (best(false), best(true));
+    assert_eq!(alone.id, after.id);
+    assert!(after.score >= alone.score * 0.9, "{} after talk, {} alone", after.score, alone.score);
+}

@@ -1,4 +1,4 @@
-// The short list of songs it could be, from the first few sung words: which are listed, and when none are.
+// The one song put to the operator: when it is shown, and when it is known already.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,36 +6,34 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const src = fs.readFileSync(path.join(__dirname, 'service_follower.js'), 'utf8');
-const from = src.indexOf('const SONG_KNOWN_MS'), to = src.indexOf('function listSongs(');
 const load = () => {
-  const ctx = vm.createContext({ window: { KairoSongIdentify: require('./song_identify.js') } });
-  vm.runInContext(`${src.slice(from, to)}\nthis.added = (t, at) => { addedSong = t; knownHeardAt = at; };`, ctx);
-  return { ...ctx, list: (songs, o) => [...ctx.songsToList(songs, { live: '', following: false, offered: '', now: 100000, ...o })].map((s) => s.title) };
+  const ctx = vm.createContext({ window: { KairoSongIdentify: require('./song_identify.js'), KairoSongChoice: require('./song_choice.js') } });
+  vm.runInContext(`${src.slice(src.indexOf('const SONG_KNOWN_MS'), src.indexOf('let likelySong'))}\nthis.added = (t, at) => { addedSong = t; addedAt = knownHeardAt = at; };`, ctx);
+  return { ...ctx, offer: (title, o) => ctx.songToOffer({ song: title && { title }, sure: !!(o && o.sure) }, { live: '', following: false, offered: '', now: 100000, ...o })?.title || null };
 };
-const A = { title: 'Way Maker', score: 9 }, B = { title: 'Goodness of God', score: 6 }, C = { title: 'Holy Forever', score: 4 };
 
-test('with no song known, every song heard is listed, in the engine’s order', () => {
-  assert.deepEqual(load().list([B, A, C]), ['Goodness of God', 'Way Maker', 'Holy Forever']);
+test('the answer is offered; no answer, nothing', () => {
+  assert.equal(load().offer('Way Maker'), 'Way Maker');
+  assert.equal(load().offer(null), null);
 });
-test('nothing is listed while the live song is the one heard, and a moment after', () => {
+test('nothing is offered while the live song is the one heard, and a moment after', () => {
   const s = load();
-  assert.deepEqual(s.list([A, B], { live: 'Waymaker' }), []);
-  assert.deepEqual(s.list([B, C], { live: 'Waymaker', now: 105000 }), [], 'a misheard line of it lists nothing');
-  assert.deepEqual(s.list([B, C], { live: 'Waymaker', now: 111000 }), ['Goodness of God', 'Holy Forever'], 'the next song does');
+  assert.equal(s.offer('Way Maker', { live: 'Waymaker' }), null);
+  assert.equal(s.offer('Goodness of God', { live: 'Waymaker', now: 105000 }), null, 'a misheard line of it offers nothing');
+  assert.equal(s.offer('Goodness of God', { live: 'Waymaker', now: 111000 }), 'Goodness of God', 'the next song does');
 });
-test('the next song is listed although the last one is still live, without the last one', () => {
-  assert.deepEqual(load().list([{ ...A, score: 5 }, B], { live: 'Way Maker' }), ['Goodness of God']);
+test('nothing is offered while the live song is being followed', () => {
+  assert.equal(load().offer('Holy Forever', { live: 'Way Maker', following: true }), null);
 });
-test('nothing is listed while the live song is being followed', () => {
-  assert.deepEqual(load().list([B, C], { live: 'Way Maker', following: true }), []);
-});
-test('a song added from the list is known, though another song is still live', () => {
+test('a song added from its card is known, though another song is still live', () => {
   const s = load();
   s.added('Goodness of God', 100000);
-  assert.deepEqual(s.list([C], { live: 'Way Maker', now: 104000 }), []);
-  assert.deepEqual(s.list([B, C], { live: 'Way Maker', now: 120000 }), []);
+  assert.equal(s.offer('Holy Forever', { live: 'Way Maker', now: 104000 }), null);
+  assert.equal(s.offer('Goodness of God', { live: 'Way Maker', now: 120000 }), null);
+  assert.equal(s.offer('Goodness of God', { live: 'Way Maker', now: 3700000 }), 'Goodness of God', 'sung again an hour later');
 });
-test('the song on its own offer card is not listed again; the others are, unless it is the likeliest', () => {
-  assert.deepEqual(load().list([A, B], { offered: 'waymaker' }), []);
-  assert.deepEqual(load().list([A, B, C], { offered: 'goodnessofgod' }), ['Way Maker', 'Holy Forever']);
+test('beside a song on its own offer card, only another it can only be is offered', () => {
+  assert.equal(load().offer('Way Maker', { offered: 'Waymaker', sure: true }), null);
+  assert.equal(load().offer('Way Maker', { offered: 'Goodness of God' }), null);
+  assert.equal(load().offer('Way Maker', { offered: 'Goodness of God', sure: true }), 'Way Maker');
 });

@@ -209,17 +209,34 @@ pub fn is_ambiguous_number_word(w: &str) -> bool {
     AMBIGUOUS_NUMBER_WORDS.contains(&w)
 }
 
+const PLAIN: [&str; 28] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
+    "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// The live text stops in the middle of a number that goes on from the one before: "verse two twent", "nineteen
+/// twenty se", "Psalm one one n". The Core ML engine sends pieces of words. A piece that is as likely another word
+/// ("eight s…ays") doesn't count: a citation isn't kept waiting for it.
+pub(crate) fn stops_inside_a_number(text: &str) -> bool {
+    let mut back = text.split_whitespace().rev();
+    let (Some(piece), Some(before)) = (back.next().map(str::to_lowercase), back.next().and_then(plain_number)) else { return false };
+    let mut digits_run = || (1..=9).contains(&before) && back.next().and_then(plain_number).is_some_and(|n| (1..=9).contains(&n));
+    let long_enough = match piece.len() {
+        0 => false,
+        1 => digits_run(),
+        2 => before >= 20 && before % 10 == 0 && piece != "on",
+        _ => true,
+    };
+    long_enough && spoken_to_number(&piece).is_none() && PLAIN.iter().any(|n| n.starts_with(&piece))
+}
+
 /// Real number words only — never the homophones ("for" is 4 in a citation,
 /// but must never be read as part of a colon or hyphen citation).
 pub(crate) fn plain_number(w: &str) -> Option<i64> {
     if all_digits(w) {
         return Some(parse_digits(w));
     }
-    const PLAIN: [&str; 28] = [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
-        "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-    ];
     let l = w.to_lowercase();
     PLAIN.contains(&l.as_str()).then(|| word_value(&l).unwrap())
 }

@@ -4,7 +4,7 @@ one polite request at a time, resumable. Keeps tracks whose lyrics read as worsh
   collect.py <artists.txt> <out.jsonl>            songs of each artist
   collect.py <titles.txt> <out.jsonl> --titles    one recording of each listed song: for hymns, which many artists record
 
-An artist line is "Name" or "Name|es" (a key of WORDS_BY: its search words). A title line is "Title" or "Title = Other title or first line"; "#" starts a comment.
+An artist line is "Name" or "Name|es" (a key of WORDS_BY: its search words), or "Name|af|all" to keep every song credited to that name. A title line is "Title" or "Title = Other title or first line"; "#" starts a comment.
 Where other songs share the title, "Title ~ words from the hymn" keeps only recordings whose lyrics hold those words."""
 import json, os, re, sys, time, urllib.parse, urllib.request, urllib.error
 import unicodedata
@@ -84,27 +84,37 @@ def read_list(path):
         l = l.strip()
         if l and not l.startswith('#'): yield l
 
+def credited(line, name):
+    """Whether the artist is one of those on the credit line ("Limoblaze, Joe L Barnes")."""
+    key = lambda t: re.sub(r'[^a-z0-9]+', '', strip_accents(t.lower()))
+    return key(name) in [key(p) for p in re.split(r'(?i)[,&/;+()]|\b(?:feat|ft|featuring|with|and|x)\b\.?', line or '')]
+
 def collect_artists(path, OUT, done, dn):
-    artists = []   # (name, language)
+    artists = []   # (name, language, whether every song of theirs is kept)
     for l in read_list(path):
-        name, _, lang = l.partition('|')
-        if (name, lang or 'en') not in artists: artists.append((name, lang or 'en'))
+        name, lang, every = (l.split('|') + ['', ''])[:3]
+        if (name, lang or 'en', every == 'all') not in artists: artists.append((name, lang or 'en', every == 'all'))
     songs = {}   # norm title -> wordsets of the songs kept under it
     if os.path.exists(OUT):
         for l in open(OUT, encoding='utf-8'):
             r = json.loads(l); songs.setdefault(norm_title(r['title'], r['author']), []).append(set(words_of(r['lyrics'])))
     out = open(OUT, 'a', encoding='utf-8')
-    total_q = sum(len(WORDS_BY[lang]) for _, lang in artists); q_i = 0; kept = sum(len(v) for v in songs.values()); failed = 0
-    for a, lang in artists:
-        for w in WORDS_BY[lang]:
+    total_q = sum(len(WORDS_BY[lang]) for _, lang, _ in artists); q_i = 0; kept = sum(len(v) for v in songs.values()); failed = 0
+    for a, lang, every in artists:
+        # An artist kept whole is also searched by album, as each is found: a search returns 20, and no word is in every title.
+        searches = list(WORDS_BY[lang])
+        for w in searches:
             key = f'{a}|{w}'; q_i += 1
-            if key in done: continue
+            if key in done and not every: continue
             data = search(q=f'{a} {w}'.strip())
             if data is None: failed += 1; continue
             for r in data:
                 if not usable(r): continue
+                if every and credited(r.get('artistName'), a):
+                    album = norm_title(r.get('albumName') or '')
+                    if album and album != norm_title(r['trackName']) and album not in searches: searches.append(album)
                 ws = set(words_of(r['plainLyrics']))
-                if worship_count(ws, WORSHIP | AFRICA if lang in AFRICAN else WORSHIP) < 3: continue
+                if not (every and credited(r.get('artistName'), a)) and worship_count(ws, WORSHIP | AFRICA if lang in AFRICAN else WORSHIP) < 3: continue
                 nt = norm_title(r['trackName'], r.get('artistName') or '')
                 if not nt: continue
                 if any(jacc(ws, other) > 0.5 for other in songs.get(nt, [])): continue

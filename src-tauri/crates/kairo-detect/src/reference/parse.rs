@@ -78,11 +78,23 @@ pub struct Parser<'a> {
     pub lang: Lang,
 }
 
+/// The "one" at `at` begins what is said next: "verse two. One of the blessings", "John three one. One man". Not a
+/// verse's second digit, which ends the citation or is followed by how the verse is read out ("verse two one says").
+fn one_begins_next(w: &[&str], at: usize) -> bool {
+    const AFTER_A_VERSE: &[&str] = &[
+        "to", "through", "and", "verse", "verses", "chapter", "says", "said", "say", "reads", "read", "tells", "talks", "it", "he", "she", "we", "they", "you", "i",
+        "the", "for", "where", "when", "which", "that", "is", "in", "from", "now", "let", "let's",
+    ];
+    let after = get(w, at + 1);
+    get(w, at) == "one" && !after.is_empty() && !AFTER_A_VERSE.contains(&after) && num(w, at + 1, None).is_none()
+}
+
 impl Parser<'_> {
     /// Normalized, titles resolved, "chapter 7 of Luke" put book-first.
     pub fn prepare(&self, text: &str) -> String {
         let t = super::normalize::normalize(text, self.books, self.lang);
         let t = self.books.apply_titles(&t);
+        let t = super::positions::as_references(&t, self.books, self.shape);
         if t.contains(" of ") { self.book_first(&t) } else { t }
     }
 
@@ -322,22 +334,7 @@ impl Parser<'_> {
             idx += 1;
         }
 
-        let mut v = num(w, idx, None);
-        // "Matthew eleven second twenty eight": the ordinal is a stray word (heard for "verse"), not the first digit
-        // of a verse. Read together they make 228, which the chapter hasn't got, so the verse is the number after it
-        // (preacher at 8:37 on 18 Nov 2026: Matthew 11:28 never reached the screen).
-        if let Some(x) = v {
-            let first = get(w, idx);
-            let stray_ordinal = ORDINALS.get(first).is_some_and(|&n| n <= 9);
-            if stray_ordinal && x.consumed >= 2 && self.shape.verses(book, chapter).is_some_and(|n| n32(x.value) > n) {
-                if let Some(y) = num(w, idx + 1, None) {
-                    if y.value > 0 && self.shape.verses(book, chapter).is_some_and(|n| n32(y.value) <= n) {
-                        idx += 1;
-                        v = Some(y);
-                    }
-                }
-            }
-        }
+        let mut v = self.verse_number(w, &mut idx, book, chapter);
         // "John three one six": two spoken digits after the chapter are a two-digit verse (16) when the
         // chapter has it. Consecutive digits stay the next verse said straight after ("one two" is
         // verses 1 and 2), see the loop below.
@@ -346,7 +343,7 @@ impl Parser<'_> {
                 if let (Some(d1), Some(d2)) = (word_digit(get(w, idx)), word_digit(get(w, idx + 1))) {
                     let pair = d1 * 10 + d2;
                     let fits = self.shape.verses(book, chapter).is_none_or(|n| pair <= i64::from(n));
-                    if d1 >= 1 && d2 != d1 + 1 && fits {
+                    if d1 >= 1 && d2 != d1 + 1 && fits && !one_begins_next(w, idx + 1) {
                         v = Some(Num { value: pair, consumed: 2 });
                     }
                 }
@@ -437,6 +434,10 @@ impl Parser<'_> {
             return None;
         }
 
+        let mut v = v;
+        if let Some((at, first)) = self.restarted_range(w, idx, v, book, chapter).filter(|_| verse_kw && !repositioned) {
+            (idx, v) = (at, first);
+        }
         let start = n32(v.value);
         if !repositioned {
             idx += v.consumed;
@@ -549,6 +550,45 @@ impl Parser<'_> {
             return None;
         }
         Some((end_chapter, end_verse))
+    }
+
+    /// The number said where the verse belongs, `idx` moved past a stray word before it.
+    fn verse_number(&self, w: &[&str], idx: &mut usize, book: kairo_bible::Book, chapter: u32) -> Option<Num> {
+        let mut v = num(w, *idx, None);
+        // "Matthew eleven second twenty eight": the ordinal is a stray word (heard for "verse"), not the first digit
+        // of a verse. Read together they make 228, which the chapter hasn't got, so the verse is the number after it
+        // (preacher at 8:37 on 18 Nov 2026: Matthew 11:28 never reached the screen).
+        if let Some(x) = v {
+            let first = get(w, *idx);
+            let stray_ordinal = ORDINALS.get(first).is_some_and(|&n| n <= 9);
+            if stray_ordinal && x.consumed >= 2 && self.shape.verses(book, chapter).is_some_and(|n| n32(x.value) > n) {
+                if let Some(y) = num(w, *idx + 1, None) {
+                    if y.value > 0 && self.shape.verses(book, chapter).is_some_and(|n| n32(y.value) <= n) {
+                        *idx += 1;
+                        v = Some(y);
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    /// "verse thirteen twenty nine to thirty three": the number was started over, and the range opens at the one next to
+    /// "to" (29). Run together they can also make a verse the chapter hasn't got ("verse two twenty seven to twenty
+    /// nine": 227, church services 1 and 2, 2025). "Verses three, seven to nine" is a list, and keeps its three.
+    fn restarted_range(&self, w: &[&str], idx: usize, said: Num, book: kairo_bible::Book, chapter: u32) -> Option<(usize, Num)> {
+        if idx == 0 || get(w, idx - 1) != "verse" {
+            return None;
+        }
+        let last = i64::from(self.shape.verses(book, chapter)?);
+        (1..=said.consumed).filter(|&skip| skip == said.consumed || said.value > last).find_map(|skip| {
+            let first = num(w, idx + skip, None)?;
+            let to = idx + skip + first.consumed;
+            let end = num(w, to + 1, None).filter(|_| matches!(get(w, to), "to" | "through"))?;
+            // Going back ("verse eleven one to eleven", church, 18 Dec 2026) is too unsure to act on.
+            let restarts = skip < said.consumed || first.value > said.value;
+            (restarts && first.value < end.value && end.value <= last).then_some((idx + skip, first))
+        })
     }
 
     /// A range's end: a number, or `end` — the chapter's last verse.

@@ -2,7 +2,7 @@
 //! how, what the operator corrected, and any trouble with the sound or the speech engine. So the
 //! owner can see how a Sunday went without reading debug.log (owner, 23 Nov 2026).
 //!
-//! Read from debug.log (and debug.log.1, which a long service rolls into) from the last
+//! Read from debug.log (and debug.log.1 to .5, which a long service rolls into) from the last
 //! "server:listening" on. Written to `service-reports/<date> <time>.txt` in the app's data folder,
 //! the newest also served at `GET /api/service-report`. Nothing leaves the computer.
 
@@ -31,15 +31,35 @@ pub struct Summary {
     pub engine_stuck: usize,
 }
 
-/// The events of the latest listening session, oldest first, from the log files given oldest first.
+/// The latest listening session's events that `summarize` reads, oldest first, from the log files given oldest first.
+/// The rest (every word heard, nearly all of the log) is dropped as it is read: a long day's log is tens of MB.
 fn session_events(files: &[PathBuf]) -> Vec<Value> {
     let mut events: Vec<Value> = Vec::new();
+    let (mut started, mut last_ms) = (false, 0);
     for f in files {
         let Ok(text) = std::fs::read_to_string(f) else { continue };
-        events.extend(text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| e.is_object()));
+        for e in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(Value::is_object) {
+            let event = e["event"].as_str().unwrap_or("");
+            if event == "server:listening" {
+                events.clear();
+                started = true;
+            }
+            last_ms = last_ms.max(e["t"].as_u64().unwrap_or(0));
+            let read = match event {
+                "server:engine" => e["data"]["event"].get("OperatorSent").is_some(),
+                "server:listening" | "server:detect" | "server:likely-wrong-send" | "client:auto-show" | "server:speech-behind" | "server:native-capture-lost" | "server:speech-engine-stuck" => true,
+                _ => false,
+            };
+            if started && read {
+                events.push(e);
+            }
+        }
     }
-    let start = events.iter().rposition(|e| e["event"] == "server:listening").unwrap_or(events.len());
-    events.split_off(start)
+    if started {
+        // The session lasts until the last thing logged, whatever that was.
+        events.push(serde_json::json!({ "event": "end", "t": last_ms }));
+    }
+    events
 }
 
 /// The summary of the latest listening session in these log files (oldest first).
@@ -62,7 +82,7 @@ pub fn summarize(files: &[PathBuf]) -> Option<Summary> {
             "server:detect" if d["target"] == "suggestions" => s.offered += 1,
             "server:engine" if d["event"].get("OperatorSent").is_some() => s.operator_sent += 1,
             "server:likely-wrong-send" => s.taken_down += 1,
-            "client:slide-follow-advance" => s.slide_moves += 1,
+            "client:auto-show" if d["kind"] == "follow" && d["act"] == "show" => s.slide_moves += 1,
             "server:speech-behind" => s.speech_skipped_ms += d["skippedMs"].as_u64().unwrap_or(0),
             "server:native-capture-lost" => s.input_lost += 1,
             "server:speech-engine-stuck" => s.engine_stuck += 1,
@@ -106,8 +126,7 @@ pub fn text(s: &Summary) -> String {
 
 /// Writes the latest session's summary into the app's data folder; returns its path.
 pub fn write(app_data: &Path) -> Option<PathBuf> {
-    let files = [app_data.join("debug.log.1"), app_data.join("debug.log")];
-    let s = summarize(&files)?;
+    let s = summarize(&crate::routes::debug_log_files(app_data))?;
     let at = chrono_name(s.started_ms);
     let dir = app_data.join(DIR);
     std::fs::create_dir_all(&dir).ok()?;
@@ -134,6 +153,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_long_service_is_summed_up_from_its_start() {
+        let dir = crate::util::test_util::temp_dir("long-service");
+        let files = crate::routes::debug_log_files(&dir);
+        assert!(files.first().unwrap().ends_with("debug.log.5") && files.last().unwrap().ends_with("debug.log"));
+        for (i, f) in files.iter().enumerate() {
+            let start = if i == 0 { "{\"event\":\"server:listening\",\"t\":1,\"data\":{}}\n" } else { "" };
+            let verse = serde_json::json!({ "event": "server:detect", "t": 1000 * (i + 2), "data": { "target": "screen", "method": "direct", "verses": [format!("Romans 8:{}", i + 1)] } });
+            std::fs::write(f, format!("{start}{verse}\n")).unwrap();
+        }
+        assert_eq!(summarize(&files).unwrap().verses, (1..=6).map(|v| format!("Romans 8:{v}")).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn a_session_is_summed_up_from_its_own_events() {
         let dir = std::env::temp_dir().join(format!("kairo-report-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -146,7 +178,7 @@ mod tests {
             r#"{"event":"server:detect","t":5000,"data":{"target":"suggestions","method":"verbatim","verses":["Psalms 23:1"]}}"#,
             r#"{"event":"server:speech-behind","t":6000,"data":{"skippedMs":4000}}"#,
             r#"{"event":"server:engine","t":7000,"data":{"event":{"OperatorSent":123}}}"#,
-            r#"{"event":"client:slide-follow-advance","t":125000,"data":{}}"#,
+            r#"{"event":"client:auto-show","t":125000,"data":{"kind":"follow","act":"show"}}"#,
         ];
         std::fs::write(&log, lines.join("\n")).unwrap();
         let s = summarize(&[log]).unwrap();

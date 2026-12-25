@@ -7,19 +7,7 @@
 let searchMedia = null;   // { at, items } — the media listing, refreshed per search session
 let searchSegmentsAt = 0;
 async function fetchMediaForSearch() {
-  // A listing that fails is retried and reported by problems.js (load-media); search uses what did load.
-  const items = [];
-  const bin = fetchWithTimeout(`${SERVER}/api/media/bin`).then(r => r.json())
-    .then(d => (d.items || []).forEach(it => items.push({ ...it, folderId: null, folder: 'Media Bin' })))
-    .catch(() => {});
-  const folders = fetchWithTimeout(`${SERVER}/api/media/folders`).then(r => r.json())
-    .then(d => Promise.all((d.folders || []).map(f =>
-      fetchWithTimeout(`${SERVER}/api/media/folders/${f.id}/items`).then(r => r.json())
-        .then(r => (r.items || []).forEach(it => items.push({ ...it, folderId: f.id, folder: f.name })))
-        .catch(() => {}))))
-    .catch(() => {});
-  await Promise.all([bin, folders]);
-  return items;
+  return (await fetchAllMediaItemsForBin()).map(it => (it.binSource === 'bin' ? { ...it, folderId: null, folder: 'Media Bin' } : { ...it, folderId: it.binSource, folder: it.binSourceName }));
 }
 // Called when the search opens: media and timers live on the server.
 async function prefetchForSearch() {
@@ -134,7 +122,7 @@ async function openFound(r, { send = false, auto = false } = {}) {
     const p = playlists.find(x => x.id === r.playlistId);
     const item = p?.items?.find(i => i.id === r.itemId);
     if (!item) return false;
-    if (activePlaylistId !== p.id) switchPlaylist(p.id);
+    if (activePlaylistId !== p.id) switchPlaylist(p.id, { open: false });
     focusInStack(item.id);
     const index = r.kind === 'slide' ? r.index : 0;
     if (r.kind === 'slide') {
@@ -177,7 +165,7 @@ window.KairoService = {
   segmentDefaultLook,
   get service() { return service; },
   openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
-  effectiveTranslateTo, awaitTranslatedText,
+  effectiveTranslateTo, awaitTranslatedText, isThemedScene, themedSceneOf, saveThemedScene,
   refreshSlideFit, slidesTooSmallIn, sampleSlide, paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
   showMediaLibrary, onMediaStatus, onMediaFolderChanged, setMediaTransportVisible, onMediaLive,
   // The cloud folder copied a picture or video into the Media Bin (app_integrations.js).
@@ -188,7 +176,7 @@ window.KairoService = {
   hasLiveTimer: () => segmentList.some(x => x.status === 'live'),
   startTimer: async (seg) => { const r = await startSegmentNow(seg); if (!r.ok) flashCardError(seg, r.error || 'Could not start'); return r.ok; },
   showTimerLibrary, refreshTimerView, onTimerAction, onClockAction, getTimerItem, updateSegmentParams, saveTimerScenes, saveScenePace,
-  onTranscript, onEngineSlideFollow, onSectionCall, onMidiMap, onSongHeard, syncSongsToEngine, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
+  onTranscript, asLyrics, onEngineSlideFollow, onSectionCall, onBandClear, onMidiMap, onSongHeard, syncSongsToEngine, syncPlannedSongs, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
   planStart, planNext, planShow, planExtend, loadSegments, getSegments: () => segmentList, refreshTimerGrid: () => { try { renderTimerGrid(); } catch (err) { debugLog('render-failed', { where: 'timer-grid', msg: String((err && err.message) || err).slice(0, 200) }); } },
   noteBibleVerse, onLayerState,
   themeLookFor, deckLevelLook, keepThemeVersion, themeUsage, themeIdsOf, updateToCurrentTheme,
@@ -197,7 +185,7 @@ window.KairoService = {
   // click-edit a verse-bound layer's actual words — a song lyric or a
   // plain slide's own text — the same write-back the Flow view's
   // contentEditable already uses, not a second, separate mechanism.
-  commitSlideText,
+  commitSlideText, splitSlideInto,
   // Slide multi-select/duplicate/copy-paste — shared state lives here,
   // Full-scale edit's renderItemSlidesList (app.js) reaches in through
   // these instead of touching selectedSlideIndices directly cross-file.
@@ -220,6 +208,7 @@ window.KairoService = {
   playlistList: () => playlists.map(p => ({ id: p.id, name: p.name, isDefault: !!p.isDefault })),
   get activePlaylistId() { return activePlaylistId; },
   playlistForChoice,
+  importPdf,
   addImportResult: async (d, title, target) => addImportResult(await rehydrateMedia(d), title, target),
   // …as songs into the Song Library (and a playlist), and a picture as an item of its own.
   addImportToLibrary: async (d, title, category, target) => addImportToLibrary(await rehydrateMedia(d), title, category, target),

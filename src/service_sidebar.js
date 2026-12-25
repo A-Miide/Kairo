@@ -85,9 +85,8 @@ function askDeleteActivePlaylist() {
   askDeletePlaylist(service, document.getElementById('playlist-switcher') || document.body);
 }
 
-// One playlist's row: open it, drop a dragged item on it, rename or delete it. `done` runs after a
-// choice (the popover closes; the block just redraws); `redraw` after a delete.
-function playlistRow(p, { done = () => {}, redraw = () => {}, menu = false } = {}) {
+// One playlist's row: open it, drop a dragged item on it, rename or delete it. `redraw` runs after a delete.
+function playlistRow(p, redraw) {
   const row = document.createElement('div');
   row.className = 'svc-playlist-row' + (p.id === activePlaylistId ? ' active' : '');
   row.dataset.playlistId = p.id;
@@ -97,7 +96,7 @@ function playlistRow(p, { done = () => {}, redraw = () => {}, menu = false } = {
   btn.textContent = p.name + (p.isDefault ? ' 📌' : '');
   if (!p.isDefault) btn.title = 'Double-click to rename';
   // A double click is read from the second click: the first one redraws the list, so the row it began on is gone by then.
-  btn.addEventListener('click', (e) => { if (e.detail === 2 && !p.isDefault) { rename(); return; } switchPlaylist(p.id); done(); });
+  btn.addEventListener('click', (e) => { if (e.detail === 2 && !p.isDefault) { rename(); return; } switchPlaylist(p.id); });
 
   // Cross-playlist drag target: dragItemId is set by the sidebar/stack item drag handlers. Dropping onto
   // Default from another playlist is not allowed (moveItemToPlaylist), so no highlight there.
@@ -114,56 +113,36 @@ function playlistRow(p, { done = () => {}, redraw = () => {}, menu = false } = {
   btn.addEventListener('drop', (e) => {
     e.preventDefault();
     btn.classList.remove('svc-drop-target');
-    if (takesFiles(e)) { window.KairoImport?.importFiles(e.dataTransfer.files, { playlistId: p.id }); done(); return; }
+    if (takesFiles(e)) { window.KairoImport?.importFiles(e.dataTransfer.files, { playlistId: p.id }); return; }
     if (dragItemId) moveItemToPlaylist(dragItemId, p.id);
-    done();
   });
 
   row.appendChild(btn);
-  const rename = () => { switchPlaylist(p.id); done(); startRenamingSwitcher(); };
+  const rename = () => { switchPlaylist(p.id); startRenamingSwitcher(); };
   const remove = (anchor) => askDeletePlaylist(p, anchor, redraw);
   // The Playlists block: just names. Everything else is in the ⋯ on the row and on right-click: one menu.
-  if (menu) {
-    const act = (id) => {
-      if (id === 'rename') rename();
-      else if (id === 'duplicate') duplicatePlaylist(p.id);
-      else if (id === 'delete') remove(row);
-      else if (id.startsWith('export:')) exportPlaylist(p, id.slice(7));
-      else downloadSession(id);   // Recap, Transcript, Verses: the same downloads as File → Export
-    };
-    const entry = (m) => ({ label: m.label, danger: m.danger, disabled: m.disabled, ...(m.submenu ? { submenu: m.submenu.map(entry) } : { onClick: () => act(m.id) }) });
-    const open = (x, y) => openContextMenu(x, y, window.KairoServiceLogic.playlistMenuPlan(p).map(group => group.map(entry)));
-    row.addEventListener('contextmenu', (e) => { e.preventDefault(); open(e.clientX, e.clientY); });
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'svc-playlist-row-more';
-    more.title = 'Playlist options';
-    more.setAttribute('aria-label', `${p.name} options`);
-    more.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>';
-    more.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const r = more.getBoundingClientRect();
-      open(r.right, r.bottom + 2);
-    });
-    row.appendChild(more);
-    return row;
-  }
-  if (!p.isDefault) {
-    const edit = document.createElement('button');
-    edit.className = 'svc-playlist-row-del svc-playlist-row-edit';
-    edit.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`;
-    edit.title = 'Rename playlist';
-    edit.setAttribute('aria-label', `Rename ${p.name}`);
-    edit.addEventListener('click', (e) => { e.stopPropagation(); rename(); });
-    row.appendChild(edit);
-    const del = document.createElement('button');
-    del.className = 'svc-playlist-row-del';
-    del.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
-    del.title = 'Delete playlist';
-    del.setAttribute('aria-label', `Delete ${p.name}`);
-    del.addEventListener('click', (e) => { e.stopPropagation(); remove(del); });
-    row.appendChild(del);
-  }
+  const act = (id) => {
+    if (id === 'rename') rename();
+    else if (id === 'duplicate') duplicatePlaylist(p.id);
+    else if (id === 'delete') remove(row);
+    else if (id.startsWith('export:')) exportPlaylist(p, id.slice(7));
+    else downloadSession(id);   // Recap, Transcript, Verses: the same downloads as File → Export
+  };
+  const entry = (m) => ({ label: m.label, danger: m.danger, disabled: m.disabled, ...(m.submenu ? { submenu: m.submenu.map(entry) } : { onClick: () => act(m.id) }) });
+  const open = (x, y) => openContextMenu(x, y, window.KairoServiceLogic.playlistMenuPlan(p).map(group => group.map(entry)));
+  row.addEventListener('contextmenu', (e) => { e.preventDefault(); open(e.clientX, e.clientY); });
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'svc-playlist-row-more';
+  more.title = 'Playlist options';
+  more.setAttribute('aria-label', `${p.name} options`);
+  more.innerHTML = window.KairoUI.icon('more', 14);
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = more.getBoundingClientRect();
+    open(r.right, r.bottom + 2);
+  });
+  row.appendChild(more);
   return row;
 }
 
@@ -182,7 +161,7 @@ function renderPlaylistsBlock() {
     return;
   }
   const scrolled = host.scrollTop;
-  host.replaceChildren(...playlists.map(p => playlistRow(p, { redraw: renderPlaylistsBlock, menu: true })));
+  host.replaceChildren(...playlists.map(p => playlistRow(p, renderPlaylistsBlock)));
   host.scrollTop = scrolled;
   // Scroll the list itself: scrollIntoView can move the whole page in WebKit (see focusInStack).
   const on = host.querySelector('.svc-playlist-row.active');
@@ -191,33 +170,53 @@ function renderPlaylistsBlock() {
   }
 }
 
-function openPlaylistSwitcherPopover(anchor) {
-  openPopover(anchor, (pop) => {
-    pop.classList.add('svc-popover-wide');
-    const label = document.createElement('div');
-    label.className = 'svc-popover-label';
-    label.textContent = 'Playlists';
-    pop.appendChild(label);
-
-    const list = document.createElement('div');
-    list.className = 'svc-popover-list';
-    playlists.forEach(p => list.appendChild(playlistRow(p, { done: closePopover, redraw: () => openPlaylistSwitcherPopover(anchor) })));
-    pop.appendChild(list);
-
-    const addRow = document.createElement('button');
-    addRow.className = 'svc-popover-item svc-popover-add';
-    addRow.textContent = '+ New playlist';
-    addRow.addEventListener('click', () => {
-      const p = createPlaylist('New Playlist ' + (playlists.length + 1));
-      switchPlaylist(p.id);
-      closePopover();
-    });
-    pop.appendChild(addRow);
-  });
-}
-
 // ── Sidebar list (drag to reorder; click expands in the stack) ──────────
 let dragItemId = null;
+
+// Reorder by dragging, for one `row` of a list whose rows match `rows`. The caller switches `draggable` on for a press where a
+// drag may start; it goes off again here. `id` is this row's own, `getDragged`/`setDragged` hold the id of the one being dragged.
+function wireReorder(row, rows, { startsOn, id, getDragged, setDragged, onDrop }) {
+  const unmark = (r) => r.classList.remove('svc-drop-before', 'svc-drop-after');
+  row.draggable = false;
+  row.addEventListener('mouseup', () => { row.draggable = false; });
+  row.addEventListener('dragstart', (e) => {
+    if (!startsOn(e.target)) { e.preventDefault(); return; }
+    setDragged(id);
+    row.classList.add('svc-item-dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', String(id)); } catch {}
+  });
+  row.addEventListener('dragend', () => {
+    setDragged(null);
+    document.querySelectorAll(rows).forEach(r => {
+      unmark(r);
+      r.classList.remove('svc-item-dragging');
+      r.draggable = false;
+    });
+  });
+  row.addEventListener('dragover', (e) => {
+    if (getDragged() == null || getDragged() === id) return;
+    e.preventDefault();
+    const box = row.getBoundingClientRect();
+    const after = (e.clientY - box.top) > box.height / 2;
+    row.classList.toggle('svc-drop-after', after);
+    row.classList.toggle('svc-drop-before', !after);
+  });
+  row.addEventListener('dragleave', () => unmark(row));
+  row.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const after = row.classList.contains('svc-drop-after');
+    unmark(row);
+    onDrop(getDragged(), after);
+  });
+}
+// The same for a playlist item, in the sidebar and in the stack: both move the item, and a playlist's name takes it too.
+function wireItemReorder(row, rows, item) {
+  wireReorder(row, rows, {
+    startsOn: (el) => !el.closest('input,button,textarea'), id: item.id, getDragged: () => dragItemId, setDragged: (v) => { dragItemId = v; },
+    onDrop: (from, after) => moveItem(from, item.id, after),
+  });
+}
 
 function renderSidebar() {
   const host = document.getElementById('svc-items-list');
@@ -289,14 +288,11 @@ function renderSidebar() {
     // session. Now it's only switched on for the duration of a press on
     // the number badge (the de facto handle below), same fix as the stack
     // card's grip.
-    row.draggable = false;
-
     const n = document.createElement('span');
     n.className = 'svc-item-num';
     n.textContent = idx + 1;
     n.title = 'Drag to reorder';
     n.addEventListener('mousedown', () => { row.draggable = true; });
-    row.addEventListener('mouseup', () => { row.draggable = false; });
 
     const body = document.createElement('div');
     body.className = 'svc-item-body';
@@ -339,7 +335,7 @@ function renderSidebar() {
 
     const del = document.createElement('button');
     del.className = 'svc-item-del';
-    del.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    del.innerHTML = window.KairoUI.icon('trash', 12);
     del.title = 'Remove';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -383,36 +379,7 @@ function renderSidebar() {
       openItemContextMenu(e.clientX, e.clientY, item, title, row);
     });
 
-    row.addEventListener('dragstart', (e) => {
-      if (e.target.closest('input,button,textarea')) { e.preventDefault(); return; }
-      dragItemId = item.id;
-      row.classList.add('svc-item-dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', item.id); } catch {}
-    });
-    row.addEventListener('dragend', () => {
-      dragItemId = null;
-      document.querySelectorAll('.svc-item').forEach(r => {
-        r.classList.remove('svc-item-dragging', 'svc-drop-before', 'svc-drop-after');
-        r.draggable = false;
-      });
-    });
-    row.addEventListener('dragover', (e) => {
-      if (!dragItemId || dragItemId === item.id) return;
-      e.preventDefault();
-      const r = row.getBoundingClientRect();
-      const after = (e.clientY - r.top) > r.height / 2;
-      row.classList.toggle('svc-drop-after', after);
-      row.classList.toggle('svc-drop-before', !after);
-    });
-    row.addEventListener('dragleave', () =>
-      row.classList.remove('svc-drop-before', 'svc-drop-after'));
-    row.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const after = row.classList.contains('svc-drop-after');
-      row.classList.remove('svc-drop-before', 'svc-drop-after');
-      moveItem(dragItemId, item.id, after);
-    });
+    wireItemReorder(row, '.svc-item', item);
 
     host.appendChild(row);
   });
@@ -468,7 +435,7 @@ function defaultCopyId(id) {
   return libraryId && dflt && dflt.items.some(i => i.id === libraryId) ? libraryId : null;
 }
 
-// Shared by cross-playlist drag (see openPlaylistSwitcherPopover) and the
+// Shared by cross-playlist drag (see playlistRow) and the
 // "Move to Playlist" context-menu action. Default's contents must always
 // stay complete, so moving OUT of Default copies rather than removing;
 // moving INTO Default isn't a legal destination (Default is populated only

@@ -15,11 +15,12 @@ macro_rules! kairo_download {
 
 pub mod accuracy;
 pub mod audio_stats;
+pub mod awake;
 pub mod bible;
 pub mod capability;
 pub mod config;
 pub mod documents;
-mod deepgram;
+mod engine_choice;
 pub mod detect;
 pub mod hub;
 pub mod meaning_multi;
@@ -29,8 +30,11 @@ mod kept;
 mod learned;
 mod lab;
 mod lab_qwen3;
+mod lab_ultra;
 mod library;
 mod media;
+mod backgrounds;
+mod file_author;
 mod inbox;
 mod import;
 mod installer;
@@ -55,25 +59,29 @@ mod pdf;
 pub mod easyworship;
 pub mod propresenter;
 mod pdf_metrics;
+mod person_finder;
 mod qr;
 mod music;
 mod report;
 mod routes;
 mod routes_library;
 mod routes_misc;
+mod routes_video_control;
 mod service_bible;
 mod service_report;
 mod translate;
-mod util;
+pub mod util;
 pub mod settings;
 mod spoken;
 mod video;
+mod video_control;
 mod ndi_runtime;
 mod lighting;
 mod mood;
 mod lighting_discovery;
 mod lighting_library;
 mod lighting_usb;
+mod live_stats;
 pub mod link;
 mod osc;
 mod guide;
@@ -84,8 +92,9 @@ mod overlays;
 mod playlists;
 pub mod mcp;
 mod photo_select;
+mod related;
+mod text_reader;
 mod stream_check;
-mod vocabulary;
 mod ws;
 
 use std::sync::{Arc, OnceLock, RwLock};
@@ -113,12 +122,12 @@ pub struct App {
     pub presentation: Arc<RwLock<Presentation>>,
     /// Where microphone audio goes while a speech engine is listening.
     pub audio: tokio::sync::Mutex<Option<tokio::sync::mpsc::Sender<bytes::Bytes>>>,
-    pub listening: tokio::sync::Mutex<Option<Listening>>,
+    pub listening: tokio::sync::Mutex<Option<offline::Session>>,
     /// The sound input captured here (native_audio.rs) while listening, when the page asked for it.
     pub(crate) capture: std::sync::Mutex<Option<native_audio::Capture>>,
     /// The Settings meter's capture while not listening (levels only).
     pub(crate) capture_preview: std::sync::Mutex<Option<native_audio::Capture>>,
-    pub(crate) keep_awake: std::sync::Mutex<Option<KeepAwake>>,
+    pub(crate) keep_awake: std::sync::Mutex<Option<awake::KeepAwake>>,
     pub(crate) songs: library::Songs,
     pub(crate) triggers: Arc<library::Triggers>,
     pub(crate) segments: library::Segments,
@@ -126,6 +135,8 @@ pub struct App {
     pub(crate) overlays: overlays::Overlays,
     pub(crate) video: Arc<video::Video>,
     pub(crate) obs: obs::Obs,
+    /// The video switcher and PTZ cameras (video_control.rs).
+    pub(crate) video_control: video_control::VideoControl,
     /// The view keys of the links for OBS (output_links.rs).
     pub(crate) links: output_links::Links,
     pub(crate) translator: translate::Translator,
@@ -133,44 +144,6 @@ pub struct App {
     pub(crate) log: detect::Log,
     /// Linked PCs: one director, workers that prepare for it (link/mod.rs).
     pub link: link::Link,
-}
-
-/// The speech engine that's listening.
-pub enum Listening {
-    Deepgram(deepgram::Session),
-    Offline(offline::Session),
-}
-
-impl Listening {
-    fn alive(&self) -> bool {
-        match self {
-            Listening::Deepgram(s) => s.alive(),
-            Listening::Offline(s) => s.alive(),
-        }
-    }
-}
-
-/// Keeps the Mac awake while listening (a service mustn't sleep mid-sermon).
-pub(crate) struct KeepAwake(Option<std::process::Child>);
-
-impl KeepAwake {
-    pub(crate) fn hold() -> KeepAwake {
-        #[cfg(target_os = "macos")]
-        {
-            let pid = std::process::id().to_string();
-            return KeepAwake(std::process::Command::new("caffeinate").args(["-di", "-w", &pid]).spawn().ok());
-        }
-        #[allow(unreachable_code)]
-        KeepAwake(None)
-    }
-}
-
-impl Drop for KeepAwake {
-    fn drop(&mut self) {
-        if let Some(c) = self.0.as_mut() {
-            let _ = c.kill();
-        }
-    }
 }
 
 pub type Shared = Arc<App>;
@@ -209,11 +182,12 @@ impl App {
 /// The server running in this process, for shutdown.
 static RUNNING: OnceLock<Shared> = OnceLock::new();
 
-/// Stops the sound input before the app exits. Quitting while it ran crashed Kairo (4.2.3,
+/// Stops the cameras Kairo is moving and the sound input before the app exits. Quitting while it ran crashed Kairo (4.2.3,
 /// 2026-10-28): exit tore down the process's statics under the capture thread, which then
 /// aborted. Bounded, so a stuck input can't hold up quitting.
 pub fn shutdown() {
     let Some(app) = RUNNING.get() else { return };
+    app.video_control.control.quit();
     let captures: Vec<native_audio::Capture> = [&app.capture, &app.capture_preview].into_iter().filter_map(|c| c.lock().unwrap_or_else(|p| p.into_inner()).take()).collect();
     if captures.is_empty() {
         return;
@@ -248,6 +222,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         overlays: overlays::Overlays::open(&cfg.app_data_dir),
         video: video::Video::open(&cfg.app_data_dir, &cfg.ui_dir),
         obs: obs::Obs::new(),
+        video_control: Default::default(),
         links: output_links::Links::open(&cfg.app_data_dir),
         translator: translate::Translator::default(),
         meaning: std::sync::RwLock::new(None),
@@ -270,13 +245,19 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     tokio::spawn(midi::run(app.clone()));
     lighting::load(&app).await;
     tokio::spawn(lighting::run(app.clone()));
+    tokio::spawn(video_control::run(app.clone()));
+    video_control::load(&app).await;
     audio_stats::spawn_reporter(app.clone());
-    lab::load(&app).await;
-    offline::prepare_at_launch(app.clone());
+    let other_model = match lab::choice(&app).await {
+        Some(lab::Choice::Model(dir, _)) if lab::coreml(&dir) && lab::own_engine(&dir).is_none() => Some(dir),
+        _ => (engine_choice::now(&app).listen == engine_choice::Engine::Ultra).then(|| engine_choice::ultra_dir(&app)),
+    };
+    offline::prepare_at_launch(app.clone(), other_model);
+    engine_choice::follow(app.clone());
     // After the launch load is under way, so the guide's own engine waits for it (offline::wait_prepared).
     tokio::spawn(guide::run(app.clone()));
-    // A Mac suited to Whisper that listens offline gets it downloaded in the background (installer.rs).
-    installer::migrate_to_whisper(&app);
+    // Motion backgrounds saved data uses come down quietly once the app has started (they are no longer inside it).
+    app.media.backgrounds.fetch_used_at_launch(cfg.app_data_dir.clone());
     // Singing heard in the room (a sound classifier beside the speech detector), when installed.
     music::start(&cfg.db_dir.parent().map(|d| d.join("vad/yamnet.onnx")).unwrap_or_default(), app.clone());
     let obs_app = app.clone();
@@ -287,6 +268,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     });
 
     // The engine's knowledge takes a moment: listen first, announce readiness after.
+    LOADING.send_replace(true);
     let starting = app.clone();
     let rt = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
@@ -298,6 +280,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
             Ok(built) => built,
             Err(e) => {
                 eprintln!("[Server] Bible data unavailable: {e}");
+                LOADING.send_replace(false);
                 starting.hub.broadcast(json!({ "type": "worker-error", "error": e.to_string() }));
                 return;
             }
@@ -312,9 +295,9 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         let detector = Detector::start(bible.clone(), starting.hub.clone(), cfg, starting.presentation.clone(), rt.clone(), starting.log.clone());
         let (a, h) = (starting.clone(), rt);
         let (a2, h2, h3) = (a.clone(), h.clone(), h.clone());
-        detector.on_translation(move |code, heard| {
-            let a = a.clone();
-            h.spawn(async move { routes::spoken_translation(&a, code, heard).await });
+        detector.on_translation(move |code, heard, read| {
+            let (a, code) = (a.clone(), code.to_string());
+            h.spawn(async move { routes::spoken_translation(&a, &code, heard, read).await });
         });
         spoken::on_restore(move |code| {
             let a = a2.clone();
@@ -325,6 +308,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         h3.spawn(detect::update_song_pack(starting.cfg.app_data_dir.clone(), detector.clone()));
         let _ = starting.bible.set(bible);
         let _ = starting.detector.set(detector);
+        LOADING.send_replace(false);
         // Chapters of a Bible the church connected through API.Bible are fetched as verses are shown.
         let for_api = starting.clone();
         h3.spawn(async move {
@@ -352,7 +336,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
 
 /// Every route, behind the guards: the auth guard first, then this computer's names only, the page policy.
 pub(crate) fn router(app: &Shared) -> axum::Router {
-    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(lab::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router())
+    routes::router().merge(routes_library::router()).merge(overlays::router()).merge(lighting::router()).merge(lighting_library::router()).merge(midi_out::router()).merge(link::router()).merge(routes_misc::router()).merge(routes_video_control::router()).merge(lab::router()).merge(live_stats::router()).merge(related::router()).merge(playlists::router()).merge(kept::router()).merge(inbox::router(app)).merge(mcp::ui_router()).merge(output_links::router()).merge(photo_select::router()).merge(text_reader::router())
+        .layer(middleware::from_fn(once_loaded))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         // The assistant connection checks its own key, not the page's token (mcp.rs).
         .merge(mcp::router())
@@ -579,6 +564,23 @@ fn is_static_asset(path: &str) -> bool {
             .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
+/// Whether the Bible and the detector are still loading (`serve`).
+static LOADING: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> = std::sync::LazyLock::new(|| tokio::sync::watch::channel(false).0);
+/// The longest a request waits for them: after that it is answered as it can be.
+const LOADING_AT_MOST: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The window opens while the Bible loads (about 3 seconds): what the page asks for meanwhile waits here, so nothing it sends at
+/// the start is refused or lost. The page's own files and what it keeps (kept.rs) are answered at once, for the window to show.
+async fn once_loaded(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let socket = req.headers().contains_key(axum::http::header::UPGRADE);
+    if socket || (path.starts_with("/api/") && path != "/api/kept" && !is_static_asset(path)) {
+        let mut loading = LOADING.subscribe();
+        let _ = tokio::time::timeout(LOADING_AT_MOST, loading.wait_for(|on| !on)).await;
+    }
+    next.run(req).await
+}
+
 /// The one place that decides who may do what. Every request carries the page token (header or
 /// `?token=`), except `/health` and reading the UI's own files (the output page itself included);
 /// a link for OBS carries its output's view key (`?view=`) instead, which reads that output's
@@ -674,5 +676,31 @@ mod auth_tests {
         assert_eq!(super::percent_decode("a%20b"), "a b");
         assert_eq!(super::percent_decode("%é"), "%é");
         assert_eq!(super::percent_decode("50%"), "50%");
+    }
+}
+
+#[cfg(test)]
+mod loading_tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn requests_wait_while_the_bible_loads_and_the_window_can_still_open() {
+        let dir = util::test_util::temp_dir("loading");
+        let app = util::test_util::app(&dir, dir.clone());
+        let ask = |path: &'static str| {
+            let req = axum::http::Request::get(path).header("authorization", "Bearer page-token").header("host", "127.0.0.1:7777");
+            router(&app).oneshot(req.body(axum::body::Body::empty()).unwrap())
+        };
+        let soon = std::time::Duration::from_millis(100);
+        LOADING.send_replace(true);
+        let mut settings = std::pin::pin!(ask("/api/settings"));
+        assert!(tokio::time::timeout(soon, &mut settings).await.is_err(), "settings wait for the Bible");
+        for open in ["/health", "/api/kept"] {
+            assert_eq!(tokio::time::timeout(soon * 20, ask(open)).await.expect(open).unwrap().status(), StatusCode::OK, "{open} is answered at once");
+        }
+        LOADING.send_replace(false);
+        assert_eq!(tokio::time::timeout(soon * 20, settings).await.expect("answered once loaded").unwrap().status(), StatusCode::OK);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

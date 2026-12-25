@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { cardState } = require('./service_card_logic.js');
+const { cardState, linkedState } = require('./service_card_logic.js');
 
 const at = (h, m = 0, s = 0) => new Date(2026, 10, 15, h, m, s).getTime();
 const seg = (id, name, order, min, extra = {}) => ({ id, name, order, status: 'pending',
@@ -87,4 +87,15 @@ test('the last part started while earlier ones wait: the button finishes the ser
   Object.assign(parts[2], { status: 'live', startedAt: at(10) });
   const s = cardState(parts, '', at(10, 5), { clock });
   assert.deepEqual([s.kind, s.name, s.next, s.button], ['running', 'The Word', 'Last part', 'Finish']);
+});
+
+test('on a linked PC the card shows what the director has live, and says when it can\'t', () => {
+  const at = (v) => linkedState({ director: 'Sanctuary PC', connected: true, ...v });
+  assert.deepStrictEqual(at({ live: { segment: 'Sermon', screen: 'John 3:16' } }), { head: 'Live on Sanctuary PC', name: 'Sermon', next: 'John 3:16', dim: false });
+  assert.strictEqual(at({ live: { segment: 'Sermon', screen: 'John 3:16', words: 'For God so loved' } }).next, 'John 3:16 · For God so loved');
+  assert.strictEqual(at({ live: { segment: null, screen: null } }).next, 'Nothing on screen');
+  assert.strictEqual(at({ live: null }).name, 'Not shared yet');
+  assert.strictEqual(at({ connected: false, live: { segment: 'Sermon' } }).name, 'Not connected');   // never an old state as if it were live
+  assert.strictEqual(at({ connected: false, clockOff: true }).name, 'Clocks differ');
+  assert.strictEqual(at({ paused: true, live: { segment: 'Sermon' } }).name, 'Linking paused');
 });

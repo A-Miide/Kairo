@@ -70,7 +70,7 @@
           svc().paintSlideThumb(host, d.item, d.s, d.i);
           if (label) host.appendChild(label);
           host.__vdPainted = host.clientWidth;
-        } catch {}
+        } catch (e) { kairoLogFailure('dock-thumb-paint')(e); }
       }
     }, { root: null, rootMargin: '120px' });
     return thumbIO;
@@ -147,7 +147,7 @@
 
   async function folderCards(grid, source, token) {
     let all = [];
-    try { all = await svc().loadMediaBinItems(); } catch {}
+    try { all = await svc().loadMediaBinItems(); } catch (e) { kairoLogFailure('dock-media-load')(e); }
     if (token !== K.token || !K.mounted) return;
     (source === 'all' ? all : all.filter(it => it.binSource === source)).forEach(it => grid.appendChild(svc().buildMediaBinCard(it)));   // the bin's own card: click sends, right-click sets the fit
     // Empty: the way to fill it is right here (the same Media card as Manage), not "go to the Media tab".

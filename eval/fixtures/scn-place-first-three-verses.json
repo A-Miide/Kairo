@@ -1,0 +1,21 @@
+{
+ "videoId": "scn-place-first-three-verses",
+ "title": "Scenario: place-first-three-verses",
+ "transcript": [
+  {
+   "startMs": 0,
+   "text": "the first three verses of Genesis chapter one"
+  }
+ ],
+ "groundTruth": [
+  {
+   "book": "Genesis",
+   "chapter": 1,
+   "kind": "citation",
+   "startMs": 0,
+   "verseStart": 1,
+   "verseEnd": 3
+  }
+ ],
+ "note": "eval/scenarios/make_scenarios.py"
+}

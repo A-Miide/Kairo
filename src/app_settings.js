@@ -147,21 +147,6 @@ function initCustomSelects() {
   document.querySelectorAll('select.setting-input:not([data-customized])').forEach(buildCustomSelect);
 }
 
-// ── Toggle-group helpers (for .toggle-group in Settings) ─────────────────
-function syncToggleGroup(groupId, dataKey, value) {
-  const group = document.getElementById(groupId);
-  if (!group || !value) return;
-  group.querySelectorAll('.toggle-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset[dataKey] === value);
-  });
-  // Fire the change handler so dependent UI (hint text etc.) updates too.
-  group.dispatchEvent(new CustomEvent('toggle-change', { detail: { value } }));
-}
-function readToggleGroup(groupId, dataKey) {
-  const active = document.querySelector(`#${groupId} .toggle-btn.active`);
-  return active?.dataset?.[dataKey] || null;
-}
-
 // ── Settings ───────────────────────────────────────────────────────────────
 // Generic thumbnail/preview boxes (Stack/Grid cards, Media library cards,
 // Full-scale edit's slide list — see var(--kairo-output-aspect, 16/9) in
@@ -188,17 +173,6 @@ async function loadSettings() {
     const aboutEl = document.getElementById('about-version');
     if (aboutEl) aboutEl.textContent = settings.appVersion ? `Version ${settings.appVersion}` : '';
     // Populate UI
-    // The server sends deepgramApiKey MASKED ("abcd1234…") for display, never
-    // the real key. It used to go straight into the input's editable .value —
-    // which meant ANY settings save (even for an unrelated field) round-
-    // tripped that masked string back to the server and silently clobbered
-    // the real stored key with 8 characters + an ellipsis, permanently
-    // breaking Deepgram until the user re-entered it from scratch. Leaving
-    // the field empty with a placeholder is the standard secret-field
-    // pattern: shows a key is set without making the masked text itself
-    // editable/save-able. saveDeepgramKey only sends deepgramApiKey when
-    // this field is actually non-empty (i.e. the user typed a real one).
-    resetDeepgramKeyField();
     if (translationSettings && settings.translation) translationSettings.value = settings.translation;
     if (translationSelect && settings.translation)   translationSelect.value   = settings.translation;
     if (bibleTranslateToSelect) { bibleTranslateToSelect.value = settings.bibleTranslateTo || ''; renderSecondLangModel(); }
@@ -206,8 +180,6 @@ async function loadSettings() {
     if (autoSendSettings)  autoSendSettings.checked  = settings.autoSend  !== false;
     updateAutoDeployBadge();
     if (showConfSettings)  showConfSettings.checked   = settings.showConfidence !== false;
-    // Restore toggle-group state from persisted settings
-    syncToggleGroup('speech-engine-toggle', 'engine', settings.speechEngine || 'deepgram');
     initCustomSelects();
     startOutputs();
     if (typeof initVideoSources === 'function') initVideoSources();
@@ -245,7 +217,6 @@ async function loadSettings() {
     if (bibleLang) bibleLang.value = settings.bibleLanguage || 'en';
     window.renderLangPills?.();
     renderLangPacks();
-    // First-run: no Deepgram key → show a nudge banner so the user knows what to do.
     showFirstRunBannerIfNeeded(settings);
     if (typeof renderHotkeysList === 'function') renderHotkeysList(); // now that settings.hotkeys is real, not defaults
     settingsLoaded = true;
@@ -259,16 +230,14 @@ async function loadSettings() {
 // ── First-run onboarding wizard ─────────────────────────────────────────────
 // Three steps (language and Bible, microphone and engine, the projector); index.html's own "FIRST-RUN ONBOARDING
 // WIZARD" comment describes the markup and onboarding_logic.js holds the choices. Shown once per install
-// (settings.onboardingCompleted), independent of whether speech-engine setup happens to already be done: the
-// tour is about the whole app, not just that one step. Re-openable anytime from Settings → Help ("Take the
+// (settings.onboardingCompleted), the
+// tour is about the whole app. Re-openable anytime from Settings → Help ("Take the
 // tour again"); showing it again never changes what is saved. However it ends (Finish, Skip, Escape) what was
 // entered is kept.
 let firstRunDismissed = false;
 const ONBOARDING_STEP_COUNT = KairoOnboarding.STEPS.length;
 const OB_BRAND_MARK = document.querySelector('.bootstrap-mark')?.cloneNode(true) || null;
 let onboardingStep = 0;
-let onboardingReached = 0;          // the furthest step shown: the engine is saved only once its step has been seen
-let onboardingEngine = 'browser';   // what the engine step is set to ('browser' is Offline)
 let onboardingEndFailed = false;    // an end that could not save once: the next press closes anyway
 let onboardingEnding = false;
 const obEl = (id) => document.getElementById(id);
@@ -292,12 +261,11 @@ function openOnboardingWizard() {
   const brand = obEl('ob-brand');
   if (brand && OB_BRAND_MARK && !brand.firstChild) brand.appendChild(OB_BRAND_MARK.cloneNode(true));
   modal.classList.remove('hidden');
-  ['first-run-deepgram-key', 'first-run-api-bible-key'].forEach(id => { const f = obEl(id); if (f) f.value = ''; });
-  ['first-run-key-state', 'first-run-bible-key-state', 'first-run-engine-state'].forEach(id => showTourState(id, ''));
-  onboardingEngine = KairoOnboarding.startingEngine(settings);
-  onboardingReached = 0;
+  const bibleKey = obEl('first-run-api-bible-key');
+  if (bibleKey) bibleKey.value = '';
+  showTourState('first-run-bible-key-state', '');
   onboardingEndFailed = false;
-  showOnboardingEngine();
+  window.refreshDownloads?.();
   syncOnboardingBiblePickers();
   goToOnboardingStep(0);
   // Nothing is focused for the operator (a focused button wears the
@@ -356,27 +324,6 @@ obEl('first-run-mic')?.addEventListener('change', (e) => {
   audioSourceSettings.dispatchEvent(new Event('change'));
 });
 
-// The engine step shows Offline (its model, downloaded only when asked, with progress in place) or, behind
-// "Use a cloud engine", the Deepgram key.
-function showOnboardingEngine() {
-  const cloud = onboardingEngine === 'deepgram';
-  obEl('first-run-offline-group').hidden = cloud;
-  obEl('first-run-use-cloud-row').hidden = cloud;
-  obEl('first-run-deepgram-group').hidden = !cloud;
-  const key = obEl('first-run-deepgram-key');
-  if (key) key.placeholder = settings.deepgramApiKey ? `Key saved (${settings.deepgramApiKey}) — leave blank to keep` : 'Paste your Deepgram key';
-  if (!cloud) window.refreshDownloads?.();
-}
-obEl('first-run-use-cloud')?.addEventListener('click', () => {
-  onboardingEngine = 'deepgram';
-  showOnboardingEngine();
-  obEl('first-run-deepgram-key')?.focus();
-});
-obEl('first-run-use-offline')?.addEventListener('click', () => {
-  onboardingEngine = 'browser';
-  showOnboardingEngine();
-});
-
 // A line beside a field that says what happened to what was typed there: saved, or why not.
 function showTourState(id, text, good) {
   const p = obEl(id);
@@ -386,45 +333,20 @@ function showTourState(id, text, good) {
   p.classList.toggle('is-bad', !good && !!text);
 }
 
-// Saves what the tour holds (the engine, the keys), saying so beside each field. Called when a key field is left and
+// Saves what the tour holds (the API.Bible key), saying so beside the field. Called when the field is left and
 // by every way the tour ends, so nothing typed is lost. True when everything was kept.
 let onboardingCommit = null;
 const commitOnboarding = () => (onboardingCommit ||= saveOnboardingHeld().finally(() => { onboardingCommit = null; }));
 async function saveOnboardingHeld() {
-  const keyField = obEl('first-run-deepgram-key');
-  const bibleField = obEl('first-run-api-bible-key');
-  const { patch, apiBibleKey } = KairoOnboarding.patchFrom(
-    { engine: onboardingEngine, key: keyField?.value, apiBibleKey: bibleField?.value, reached: onboardingReached }, settings);
-  let kept = true;
-  if (Object.keys(patch).length) {
-    if (await saveSettingsPatch(patch)) {
-      settings = { ...settings, ...patch, ...(patch.deepgramApiKey ? { deepgramApiKey: maskDeepgramKey(patch.deepgramApiKey) } : {}) };
-      if (patch.speechEngine) syncToggleGroup('speech-engine-toggle', 'engine', patch.speechEngine); // keep Settings' own toggle in sync
-      if (patch.deepgramApiKey) {
-        if (keyField) keyField.value = '';
-        resetDeepgramKeyField();
-        showOnboardingEngine();
-        showTourState('first-run-key-state', 'Key saved', true);
-      }
-    } else {
-      kept = false;
-      if (patch.deepgramApiKey) showTourState('first-run-key-state', 'The key could not be saved. Try again, or add it in Settings → Audio.', false);
-      else showTourState('first-run-engine-state', 'Could not save the engine choice. Choose it again in Settings → Audio.', false);
-    }
-  }
-  if (apiBibleKey) {
-    const r = await window.connectApiBibleKey?.(apiBibleKey);
-    if (r?.ok) {
-      if (bibleField) bibleField.value = '';
-      showTourState('first-run-bible-key-state', 'Key saved. Choose the Bibles in Settings → Bible.', true);
-    } else {
-      kept = false;
-      showTourState('first-run-bible-key-state', r?.error || 'The key could not be checked. Try again, or add it in Settings → Bible.', false);
-    }
-  }
-  return kept;
+  const field = obEl('first-run-api-bible-key');
+  const key = field?.value.trim();
+  if (!key) return true;
+  const r = await window.connectApiBibleKey?.(key);
+  if (r?.ok) field.value = '';
+  showTourState('first-run-bible-key-state', r?.ok ? 'Key saved. Choose the Bibles in Settings → Bible.' : r?.error || 'The key could not be checked. Try again, or add it in Settings → Bible.', !!r?.ok);
+  return !!r?.ok;
 }
-['first-run-deepgram-key', 'first-run-api-bible-key'].forEach(id => obEl(id)?.addEventListener('change', commitOnboarding));
+obEl('first-run-api-bible-key')?.addEventListener('change', commitOnboarding);
 
 // Step 3: the screens connected now, with an On switch for the one that is the projector.
 let onboardingScreensSeen = '';
@@ -486,7 +408,6 @@ obEl('ob-add-screen')?.addEventListener('click', () => window.KairoShow?.openAdd
 
 function goToOnboardingStep(n) {
   onboardingStep = Math.max(0, Math.min(ONBOARDING_STEP_COUNT - 1, n));
-  onboardingReached = Math.max(onboardingReached, onboardingStep);
   document.querySelectorAll('.onboarding-step').forEach(el => {
     el.classList.toggle('hidden', Number(el.dataset.step) !== onboardingStep);
   });
@@ -522,6 +443,7 @@ async function endOnboarding() {
   const kept = await commitOnboarding();
   onboardingEnding = false;
   if (!kept && !onboardingEndFailed) { onboardingEndFailed = true; return; }
+  const firstRun = !settings.onboardingCompleted;
   firstRunDismissed = true;
   watchOnboardingScreens(false);
   obEl('first-run-modal')?.classList.add('hidden');
@@ -529,50 +451,11 @@ async function endOnboarding() {
   obEl('bible-btn')?.click();
   const box = obEl('scripture-search-input');
   box?.focus();
-}
-
-// The key field never holds a saved key: it stays empty, and the placeholder
-// says a key is saved (masked, as the server sends it — see loadSettings). A
-// key typed in used to stay in the field after saving (and the first-run
-// wizard copied its key in), so the next key pasted in went on the end of the
-// old one and saved as one long broken key (owner, 2026-10-01: the field
-// "doesn't clear the info if you put in something else"). Only the mask is
-// kept on this side.
-const maskDeepgramKey = (k) => (k ? String(k).trim().slice(0, 8) + '…' : '');
-function resetDeepgramKeyField() {
-  if (!deepgramKeyInput) return;
-  deepgramKeyInput.value = '';
-  deepgramKeyInput.placeholder = settings.deepgramApiKey
-    ? `Key saved (${settings.deepgramApiKey}) — leave blank to keep`
-    : 'Paste your Deepgram API key';
+  if (firstRun) window.KairoTutor?.offer();
 }
 
 // Settings has no Save or Cancel: every setting saves the moment it changes, and settings_saved.js says so beside
-// it. Most save where they are drawn (a switch, a dropdown); these three are saved here. A key saves when its field is
-// left (Tab, a click elsewhere, Enter), not on every keystroke, and the key's value is never shown or logged.
-async function saveDeepgramKey() {
-  const key = deepgramKeyInput?.value.trim();
-  if (!key) return;   // blank keeps the saved key
-  // A save the server refused says so beside the field (settings_saved.js); the key stays typed to try again.
-  if (!await saveSettingsPatch({ deepgramApiKey: key })) return;
-  settings.deepgramApiKey = maskDeepgramKey(key);
-  resetDeepgramKeyField();
-  window.refreshDownloads?.();
-}
-deepgramKeyInput?.addEventListener('change', saveDeepgramKey);
-deepgramKeyInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') deepgramKeyInput.blur(); });   // leaving the field saves it
-
-// Clicks reach the group after the card's own handler has made the clicked engine the active one.
-document.getElementById('speech-engine-toggle')?.addEventListener('click', async (e) => {
-  if (!e.target.closest('.toggle-btn')) return;
-  const engine = readToggleGroup('speech-engine-toggle', 'engine');
-  const was = settings.speechEngine || 'deepgram';
-  if (!engine || KairoSettingsLogic.sameEngine(engine, was)) return;
-  settings.speechEngine = engine;
-  // A refused save puts the choice back, so the card never shows an engine that was not kept.
-  if (!await saveSettingsPatch({ speechEngine: engine }, { rollback: { speechEngine: was } })) syncToggleGroup('speech-engine-toggle', 'engine', was);
-});
-
+// it. Most save where they are drawn (a switch, a dropdown); this one is saved here.
 showConfSettings?.addEventListener('change', () => {
   settings.showConfidence = showConfSettings.checked;
   saveSettingsPatch({ showConfidence: settings.showConfidence }, { rollback: { showConfidence: !settings.showConfidence } });
@@ -596,9 +479,6 @@ document.addEventListener('keydown', (e) => {
     const last = onboardingStep === ONBOARDING_STEP_COUNT - 1;
     obEl(last ? 'first-run-save' : 'onboarding-next')?.click();
   }
-});
-obEl('first-run-deepgram-key')?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') obEl('onboarding-next')?.click();
 });
 obEl('onboarding-next')?.addEventListener('click', async () => {
   await commitOnboarding();
@@ -808,15 +688,15 @@ function updateOBSHeaderStatus(connected, enabled) {
   // entirely, since textContent assignment replaces ALL child nodes.
   document.querySelectorAll('#obs-detail-status-text').forEach(txt => { txt.textContent = text; });
 }
-async function pollOBSStatus() {
+async function pollOBSStatus(drawn) {
+  if (!drawn && (document.hidden || !document.getElementById('obs-detail-dot'))) return;   // nobody is looking: the panel asks when it is drawn
   try {
     const r = await fetch(`${SERVER}/api/obs/status`);
     const d = await r.json();
     updateOBSHeaderStatus(d.connected, d.enabled);
   } catch { updateOBSHeaderStatus(false, false); }
 }
-pollOBSStatus();
-setInterval(pollOBSStatus, 5000);
+setInterval(() => pollOBSStatus(), 5000);
 
 
 // A field being typed in saves as it loses focus, and hiding the dialog would skip that: leave it first.

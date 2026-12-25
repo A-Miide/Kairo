@@ -33,7 +33,7 @@ async function renderOscSettings() {
   if (!status) return;
   if (!enabled.checked) { status.textContent = 'Off'; status.classList.remove('osc-error'); return; }
   try {
-    const s = await (await fetch(`${SERVER}/api/osc/status`)).json();
+    const s = await fetch(`${SERVER}/api/osc/status`).then(kairoReply);
     status.textContent = s.error || (s.listening ? `Listening on UDP ${s.port}${s.last ? ` · last: ${s.last}` : ''}` : 'Starting…');
     status.classList.toggle('osc-error', !!s.error);
   } catch (err) { status.textContent = ''; kairoLogFailure('osc-status-failed')(err); }
@@ -79,16 +79,6 @@ renderOscSettings();
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.error) throw new Error(kairoErrorText(d, 'That didn’t work.'));
     return d;
-  }
-
-  function ago(ms) {
-    if (!ms) return '';
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    const d = Math.round(s / 86400);
-    return `${d} day${d === 1 ? '' : 's'} ago`;
   }
 
   // ── Cloud folder: setup only; what arrived is in Received (received.js) ──
@@ -209,7 +199,7 @@ renderOscSettings();
     status.classList.toggle('is-on', on && !!m.lastRequestAt);
     status.textContent = !on ? ''
       : !m.lastRequestAt ? 'Waiting for an assistant'
-      : `${seen > 1 ? `${seen} assistants connected` : 'Connected'} · used ${ago(m.lastRequestAt)}`;
+      : `${seen > 1 ? `${seen} assistants connected` : 'Connected'} · used ${kairoAgo(m.lastRequestAt)}`;
   }
 
   $('mcp-enabled')?.addEventListener('change', async (e) => {

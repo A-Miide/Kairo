@@ -19,6 +19,7 @@ let slideBeneathVerse = null;
 // The last slide sent and not cleared: Clear Bible shows it again whether it went up before the verse or under it.
 let slideLayerMsg = null;
 function renderVerseBar() {
+  KairoRelated.screen(screenVerseRef);
   if (!rangeNavBar) return;
   // Always there under the monitor (owner, 2026-10-30): with nothing on screen, the buttons rest.
   // What is on screen leads (owner, 2026-11-04): a slide, or a verse put up by hand in the middle
@@ -28,15 +29,36 @@ function renderVerseBar() {
   rangeNavBar.style.display = 'flex';
   rangeNavBar.classList.toggle('is-idle', idle);
   for (const id of ['verse-prev-btn', 'range-next-btn']) { const b = document.getElementById(id); if (b) b.disabled = idle; }
+  // Which part of a long verse is up, in a theme that shows it in parts.
+  const at = versePart(), part = at && at.parts > 1 ? `${at.part + 1}/${at.parts}  ` : '';
   const counted = !!rangeOn && !slide && (!screenVerseRef || rangeRefs.has(screenVerseRef));
-  if (rangeNavLabel) rangeNavLabel.textContent = idle ? 'No verse or slide' : counted ? `Verse  ${rangeOn.current} / ${rangeOn.total}` : slide ? (screenSlide.label || 'Slide') : screenVerseRef.replace(/(\d)-(\d)/, '$1\u2013$2');
+  if (rangeNavLabel) rangeNavLabel.textContent = idle ? 'No verse or slide' : counted ? `${part}Verse  ${rangeOn.current} / ${rangeOn.total}` : slide ? (screenSlide.label || 'Slide') : part + screenVerseRef.replace(/(\d)-(\d)/, '$1\u2013$2');
   if (rangeNavRef) rangeNavRef.textContent = counted ? (rangeOn.next ? `→ ${rangeOn.next.reference}` : 'Last verse') : '';
-  const end = document.getElementById('range-clear-btn');
-  if (end) end.style.display = rangeOn ? '' : 'none';
   document.getElementById('verse-prev-btn')?.setAttribute('title', slide ? 'Previous slide' : 'Previous verse');
   document.getElementById('range-next-btn')?.setAttribute('title', slide ? 'Next slide' : 'Next verse');
 }
 function screenIsSlide() { return !screenVerseRef && !!screenSlide; }
+// A long verse goes up in parts in a numbered theme (numbered_slide.js): Next shows its next part, then the next verse; Back the
+// other way. Any other theme shows it whole. `liveVerse`: the verse message on screen.
+let liveVerse = null;
+function versePart() {
+  const v = liveVerse?.verses?.[0];
+  if (!v || (!screenVerseRef && !rangeOn)) return null;
+  const said = { verse: v.text || '', reference: v.reference || '' }, looks = liveVerse.look ? [liveVerse.look] : outputLooksInUse();
+  return { v, part: v.slideStyle?.__part || 0, parts: Math.max(1, ...looks.map(l => KairoNumbered.pagesOf(l, said, v.slideStyle))) };
+}
+function stepVersePart(dir) {
+  const at = versePart(), to = at ? at.part + dir : -1;
+  if (!at || to < 0 || to >= at.parts) return false;
+  sendVerseToServer({ ...at.v, slideStyle: { ...at.v.slideStyle, __part: to } }, liveVerse.look || null, { direct: true });
+  return true;
+}
+// The themes the screens that are on show scripture in; the main one's while none is.
+function outputLooksInUse() {
+  const map = outputThemeMap(sentSettings()), on = [...displayOutputs().map(o => ({ ...o, type: 'display' })), ...ndiOutputs().map(o => ({ type: 'ndi', id: o.id, raw: o })), ...syphonOutputs().map(o => ({ type: 'syphon', id: o.id, raw: o }))].filter(isOutputEnabled);
+  const used = on.map(o => looks.find(l => l.id === map[o.id])).filter(Boolean);
+  return used.length ? used : [primaryOutputLook()].filter(Boolean);
+}
 // Only the newest press acts on its answer: an earlier one answering late (a quick double Next)
 // must not send its verse over the later one's.
 let stepSeq = 0;
@@ -44,6 +66,7 @@ let stepSeq = 0;
 // on to another playlist item (owner, 18 Dec 2026: a playlist is not always in service order). Nothing live: nothing.
 // `direct` false: the arrow keys, which in Director mode stage a slide in Preview as they always have.
 async function stepVerse(dir, { direct = true } = {}) {
+  if (stepVersePart(dir)) return;
   if (screenIsSlide() || (screenVerseRef && window.KairoService?.liveIsPassageVerse?.(screenVerseRef))) {
     if (!window.KairoService?.liveSlideKey?.()) return;   // a slide sent from elsewhere: no deck here to step
     return window.KairoService.advanceLiveSlide(dir, { direct });
@@ -90,11 +113,12 @@ document.addEventListener('keydown', (e) => {
 });
 document.getElementById('range-next-btn')?.addEventListener('click', () => { if (nextGate()) stepVerse(1); });
 document.getElementById('verse-prev-btn')?.addEventListener('click', () => { if (prevGate()) stepVerse(-1); });
-document.getElementById('range-clear-btn')?.addEventListener('click', async () => {
+// End Range, in the menu, a shortcut, a macro or a remote: no button for it under the monitor (owner, 21 Dec 2026).
+async function endRange() {
   try {
     await fetch(`${SERVER}/api/range/clear`, { method: 'POST' });
   } catch (err) { toast('Cannot reach server — is it running?', 'error'); }
-});
+}
 
 // After a reconnect the server re-sends the range only if one is still running (hub.rs catch_up):
 // forget the old one now, and finish its cards if nothing came back.

@@ -31,7 +31,6 @@
     // patched in place; a rebuild closes and reopens every thumbnail, which showed as a blink.
     let built = null;
     let tileEls = [];
-    let tileCtl = [];
     let curSt = { programId: null, mixed: false, hasOutputs: false, previewId: null };
     // No input tile runs a live picture (owner, 2026-10-17): the Preview and Program frames show what is
     // on air, so a tile is a still of its last picture, or a camera silhouette until it has one. A still is
@@ -60,7 +59,7 @@
       const b = h('button', 'vg-seg-btn');
       b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
       b.innerHTML = ICON[k];
-      b.addEventListener('click', () => { const on = k === 'grid'; if (on === gridOn) return; gridOn = on; try { opts.onGrid && opts.onGrid(gridOn); } catch {} render(); });
+      b.addEventListener('click', () => { const on = k === 'grid'; if (on === gridOn) return; gridOn = on; try { opts.onGrid && opts.onGrid(gridOn); } catch (e) { kairoLogFailure('video-grid-toggle')(e); } render(); });
       seg.appendChild(b);
       return [k, b];
     });
@@ -184,7 +183,7 @@
       const onAir = !st.mixed && st.hasOutputs && st.programId === source.id;
       const staged = st.previewId === source.id;
       const t = h('div', 'vg-tile' + (onAir ? ' is-pgm' : '') + (staged ? ' is-pvw' : ''));
-      t.tabIndex = 0;
+      t.tabIndex = 0; t.dataset.id = source.id;
       t.setAttribute('role', 'button');
       t.setAttribute('aria-label', `${source.name}${onAir ? ', on air' : staged ? ', on Preview' : ''}. Click to stage on Preview, double-click to put on air`);
       t.title = `Click: stage on Preview. Double-click: on air. Right-click: settings.${source.key ? ` Key ${source.key.toUpperCase()} stages it.` : index < 9 ? ` Key ${index + 1} stages it.` : ''} Space sends what is staged.`;
@@ -201,9 +200,6 @@
       if (onAir) t.appendChild(h('span', 'vg-flag vg-flag-pgm', 'On air'));
       else if (staged) t.appendChild(h('span', 'vg-flag vg-flag-pvw', 'Preview'));
       t.appendChild(h('span', 'vg-state', onAir ? 'On air' : staged ? 'Preview' : 'Ready'));
-      const pv = h('button', 'vg-pvw', 'Preview'); pv.type = 'button'; pv.title = `Stage ${source.name} on Preview`;
-      pv.addEventListener('click', (e) => { e.stopPropagation(); opts.onPreview(source.id); });
-      t.appendChild(pv);
       // Preview is the staging screen: a click stages the input there, a double-click puts it on air
       // (Space then sends what is staged). Nothing goes live from a single click.
       const go = () => opts.onPreview(source.id);
@@ -228,9 +224,9 @@
       curSt = st;
       // An input that was on air or on Preview and is not any more gets a fresh still.
       const nowLive = new Set(sources.filter(x => isLiveSource(x.id)).map(x => x.id));
-      sources.forEach((x, i) => { if (wasLive.has(x.id) && !nowLive.has(x.id)) { try { tileEls[i] && tileEls[i].__ctl && tileEls[i].__ctl.regrab(); } catch {} } });
+      sources.forEach((x, i) => { if (wasLive.has(x.id) && !nowLive.has(x.id)) { try { tileEls[i] && tileEls[i].__ctl && tileEls[i].__ctl.regrab(); } catch (e) { kairoLogFailure('video-tile-regrab')(e); } } });
       wasLive = nowLive;
-      tileEls.forEach(t => { try { t.__ctl && t.__ctl.sync(); } catch {} });
+      tileEls.forEach(t => { try { t.__ctl && t.__ctl.sync(); } catch (e) { kairoLogFailure('video-tile-sync')(e); } });
       sources.forEach((source, i) => {
         const t = tileEls[i];
         if (!t || t.classList.contains('is-empty')) return;
@@ -273,9 +269,8 @@
       leases = [];
       el.className = fill ? 'vg vg-fill' : 'vg ' + (gridOn ? 'vg-grid' : 'vg-list') + (opts.layout === 'column' ? ' vg-col' : '');
       if (fill) el.style.gridTemplateColumns = `repeat(${sources.length <= 1 ? 1 : sources.length === 2 ? 2 : Math.ceil(Math.sqrt(sources.length))}, minmax(0, 1fr))`;
-      el.replaceChildren();
       tileEls = sources.map((s, i) => tile(s, st, i));
-      tileEls.forEach(t => el.appendChild(t));
+      el.replaceChildren(...tileEls);
       if (!sources.length) {
         // One clear way in, instead of a blank area.
         const add = h('button', 'vg-add vg-add-first');
@@ -287,6 +282,7 @@
         el.appendChild(add);
       }
       old.forEach(release => release());
+      if (opts.onDrawn) opts.onDrawn();   // the tiles are new: what others put on them is gone
       segBtns.forEach(([k, b]) => { const on = (k === 'grid') === gridOn; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
     }
 
