@@ -313,6 +313,8 @@
     const look = back ? S().wordsCentred(bare, DW(), DH()) : bare;
     return S().wordsOver(look, overHere(sc), DW(), DH());
   }
+  // … with the screen's words style over it, the slide's own changes included, as the output lays them.
+  const styledLook = (sc, words) => S().styleLook(lookHere(sc), words, DW(), DH(), mainRow() === 'slide', false, (liveNow() || {}).style);
   const DW = () => window.KAIRO_DESIGN_W || 1920, DH = () => window.KAIRO_DESIGN_H || 1080;
   // The styled design in two: what is behind and what is in front. With a background of its own (`bg`) the screen shows none
   // of the design's backgrounds or shapes, as display.html buildLayerDOM has it.
@@ -411,7 +413,7 @@
     // As the output draws it: the theme's background unless the mood (or the screen's canvas) gives a picture, the
     // overlay on that, the words on top.
     const bg = part ? null : backgroundOf(c, sc);
-    const styled = () => { const l = S().styleLook(lookHere(sc), slideWords(row.words, !!bg), DW(), DH(), mainRow() === 'slide'); return size.piece && l && !l.canvasSize ? Object.assign({}, l, { canvasSize: { w: size.w, h: size.h } }) : l; }, look = styled();
+    const styled = () => { const l = styledLook(sc, slideWords(row.words, !!bg)); return size.piece && l && !l.canvasSize ? Object.assign({}, l, { canvasSize: { w: size.w, h: size.h } }) : l; }, look = styled();
     if (bg) box.appendChild(mediaLayer(bg));
     if (!part && (!bg || slideBackOn(sc))) box.appendChild(backLayer(look));
     const ov = S().overlayCss(row.overlay);
@@ -466,7 +468,7 @@
     // One picture, words and all: laid out once over the whole canvas, its screens outlined on top.
     if (whole) {
       const row = screenRow(whole.id) || {};
-      const shaped = () => { const look = S().styleLook(lookHere(whole), slideWords(row.words, !!playing), DW(), DH(), mainRow() === 'slide'); return look && !look.canvasSize ? Object.assign({}, look, { canvasSize: { w: cv.width, h: cv.height } }) : look; };
+      const shaped = () => { const look = styledLook(whole, slideWords(row.words, !!playing)); return look && !look.canvasSize ? Object.assign({}, look, { canvasSize: { w: cv.width, h: cv.height } }) : look; };
       if (!playing && !nothing) box.replaceChildren(backLayer(shaped()));
       else if (slideBackOn(whole)) box.appendChild(backLayer(shaped()));
       const ov = S().overlayCss(row.overlay);
@@ -891,7 +893,7 @@
       const now = to.withBox(b), shown = box.querySelector(':scope > .me-areas');
       if (shown) { shown._areas = S().areasOf({ words: now }); shown._paint(); }
       if (to.area && to.area.shows !== 'reference') return;
-      const look = S().styleLook(lookHere(sc), now, DW(), DH(), mainRow() === 'slide');
+      const look = styledLook(sc, now);
       if (!look) return;
       words._look = Object.assign({}, look, { layers: frontOf(look, liveNow(), words._bg) });
       paintLook(words);

@@ -85,6 +85,10 @@
     if (!row || (said && said.leave)) return 'leave';
     return row.every ? 'every' : 'own';
   }
+  // The ids of the screens and canvases a mood includes: all but the ones it leaves as they are.
+  const included = (c, list, across) => list.filter(sc => partOf(c, sc, across) !== 'leave').map(sc => sc.id);
+  // Whether the ones ticked are just the ones it includes, all alike: a change is then the mood's own, not each screen's.
+  const ticksWhole = (c, list, ids, across) => ids.length > 0 && list.every(sc => partOf(c, sc, across) === (ids.includes(sc.id) ? 'every' : 'leave'));
   // The mood with one screen's or canvas's part changed; anything not named is kept, null takes a key out, and a null change
   // takes it out of the mood. A canvas is kept as itself (mood.canvases), so its screens can change without touching the mood.
   function withPart(c, id, change, across) {
@@ -243,7 +247,7 @@
     return { left: leave.filter(id => !(id in held)), back: Object.keys(held).filter(id => !leave.includes(id)) };
   }
 
-  const api = { newName, forTicked, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
+  const api = { newName, forTicked, included, ticksWhole, putsUp, apartText, cardMood, heldChange, goesBackTo, otherPicture, SHOWS, SHOW_KEYS, saysLayers, showsOf, layersFor, layerSwitches, targets, pictureOf, partOf, withPart, setPart, withParts, setParts, everyMedia, setEveryMedia, partRows, notInService, sharedWith, moodChoices, luminance, contrast, readability, tintedAt, averageOf: MC.averageOf, LOW_CONTRAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoMoodLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

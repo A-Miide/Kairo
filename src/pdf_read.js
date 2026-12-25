@@ -150,6 +150,7 @@
     } catch (err) {
       await task.destroy().catch(() => {});   // already failing: the reason is what matters
       if (err && err.name === 'PasswordException') throw new Error('That PDF is locked with a password. Save a copy without one and import that.');
+      if (err && err.name && err.name !== 'InvalidPDFException') throw new Error(`This computer couldn’t open that PDF (${err.message || err.name}). Save the file as Word or PowerPoint and import that.`);
       throw new Error('That PDF couldn’t be read. It may be damaged: open it, save a new copy and try again.');
     }
   }

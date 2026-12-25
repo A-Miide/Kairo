@@ -226,11 +226,14 @@ async function importKairoDeck(file, target = service) {
     refreshMediaBinIfVisible();
     return true;
   } catch (err) {
-    openImport({ destination: 'playlist' });
-    const st = document.getElementById('import-status');
-    if (st) st.textContent = err.message;
+    importFailed(file, err);
     return false;
   }
+}
+
+// A file that couldn't be read: the import window says which one and why, beside the ways to try again.
+function importFailed(file, err, destination = 'playlist') {
+  window.KairoImport.open({ destination, status: `“${file.name}” wasn’t imported. ${err.message}` });
 }
 
 // `more`: { playlistId } when the file was dropped on a playlist, so the add step starts on it.
@@ -239,14 +242,7 @@ async function quickImportFile(file, destination = 'playlist', companions = [], 
     const d = await importArrayBufferAsFile(file, companions, destination);
     beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination, playlistId: more.playlistId || null });
   } catch (err) {
-    // A failed quick-import shows in the import dialog's own error line.
-    // Reuse the SAME inline-error surface the dialog-based import path already has (#import-status inside
-    // #import-modal) rather than inventing a new one — open that dialog
-    // straight into its error state so the failure is visible exactly
-    // where every other import failure already shows up.
-    openImport({ destination });
-    const st = document.getElementById('import-status');
-    if (st) st.textContent = err.message;
+    importFailed(file, err, destination);
   }
 }
 

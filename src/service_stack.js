@@ -706,7 +706,7 @@ function slideCard(item, s, i) {
     const r = more.getBoundingClientRect();
     openCardMenu(r.left, r.bottom + 2);
   });
-  card.appendChild(more);
+  card.append(more, ...cardEditButton(card, item, s, i));
   // A deck's slides reorder by dragging. Followed with the mouse itself, not the browser's drag and drop: that one
   // started on these cards (they dim) but never reached the drop target in the desktop app (owner, 26 Nov 2026).
   // A press that moves a few pixels is a drag; one that doesn't is still a click that sends the slide.

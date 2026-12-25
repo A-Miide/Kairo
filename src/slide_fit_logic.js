@@ -68,7 +68,7 @@
     const said = { verse: c.verseText, reference: c.referenceText, verse_translated: c.translatedText };
     const textOf = (l) => (l.binding in said ? said[l.binding] : l.customText) || '';
     const wordsOf = (look) => ((look && look.layers) || []).filter(l => l && l.type === 'text' && l.visible !== false && !(style[l.id] && style[l.id].visible === false) && !TIMER.test(l.binding || '') && String(textOf(l)).trim())
-      .map(l => ({ id: l.id, text: String(textOf(l)), bound: l.binding in said, faint: l.opacity != null && l.opacity < 30, align: l.align, valign: l.valign, follows: l.follows, font: Object.assign({ size: 48 }, l.font, style[l.id] && style[l.id].font), pos: (style[l.id] && style[l.id].pos) || l.pos, flow: l.flow }));
+      .map(l => ({ id: l.id, text: String(textOf(l)), bound: l.binding in said, faint: l.opacity != null && l.opacity < 30, align: l.align, valign: l.valign, follows: l.follows, font: Object.assign({ size: 48 }, l.font, !l.ownIn && style[l.id] && style[l.id].font), pos: (!l.ownIn && style[l.id] && style[l.id].pos) || l.pos, flow: l.flow }));
     // Small pictures only: one that fills the slide is its background.
     const pictures = ((slide.look && slide.look.layers) || []).filter(l => l && l.visible !== false && (l.opacity == null || l.opacity > (l.type === 'pp' ? 0.3 : 30)) && l.pos && !(l.pos.w >= W * 0.95 && l.pos.h >= H * 0.95) && (l.type === 'image' || (l.type === 'pp' && l.fill && l.fill.enable && l.fill.media)));
     const longest = (rows) => rows.reduce((a, b) => (b.text.length > a.text.length ? b : a));
@@ -79,7 +79,7 @@
     screens.forEach((sc) => {
       const tell = (why) => out.push({ screen: sc.name, why });
       if (!asMade.length) { if (sc.textOnly && picture) tell('shows words only, so this picture won’t appear'); return; }
-      const styled = S.styleLook(slide.look, sc.words, W, H, true), rows = wordsOf(styled);
+      const styled = S.styleLook(slide.look, sc.words, W, H, true, false, style), rows = wordsOf(styled);
       if (!rows.length) return;
       const main = longest(rows), flows = rows.filter(r => r.flow !== undefined), made = (asMade.find(r => r.id === main.id) || main).font.size;
       const box = main.pos || { x: W * 0.08, y: H * 0.14, w: W * 0.84, h: H * 0.72 };

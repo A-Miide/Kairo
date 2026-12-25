@@ -194,3 +194,15 @@ test('a new mood starts with the first number no mood has', () => {
   assert.equal(M.newName([]), 'Mood 1');
   assert.equal(M.newName([{ name: 'Mood 1' }, { name: 'Prayer' }, { name: 'Mood 3' }]), 'Mood 2');
 });
+
+test('picking a mood ticks the screens it includes, and a change to just those is the mood\'s own', () => {
+  const room = [{ id: 'main' }, { id: 'led' }, { id: 'lobby' }], all = { every: { layers: {} } };
+  assert.deepEqual(M.included(all, room, {}), ['main', 'led', 'lobby']);
+  const without = { ...all, screens: { lobby: { leave: true } } };
+  assert.deepEqual(M.included(without, room, {}), ['main', 'led']);
+  assert.ok(M.ticksWhole(without, room, ['main', 'led'], {}));
+  assert.ok(!M.ticksWhole(without, room, ['main'], {}), 'one unticked: the rest are set on their own');
+  assert.ok(!M.ticksWhole(without, room, ['main', 'led', 'lobby'], {}), 'one it leaves out ticked too');
+  assert.ok(!M.ticksWhole({ ...all, screens: { led: { built: true, layers: {}, media: 'main' } } }, room, ['main', 'led', 'lobby'], {}), 'one set differently');
+  assert.ok(!M.ticksWhole(all, room, [], {}));
+});

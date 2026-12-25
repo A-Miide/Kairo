@@ -1144,3 +1144,29 @@ test('words set beside a theme\'s picture go to the middle once the screen has a
   assert.deepEqual(at([photo, text('verse', 120, 1500)]), [[120, 'left']], 'already across the slide');
   assert.deepEqual(at([photo, text('verse', 150, 1020), text('custom', 1300, 400)]), [[150, 'left'], [1300, 'left']], 'something beside them');
 });
+
+test('a slide moved, resized or recoloured by hand still follows its screen\'s words style', () => {
+  const look = { layers: [{ id: 'v', name: 'Words', type: 'text', binding: 'verse', font: { size: 64, family: 'Anton' }, color: '#ffffff', colorFill: 'gradient', align: 'left', pos: { x: 150, y: 190, w: 1020, h: 610 } }] };
+  const own = { v: { pos: { x: 200, y: 700, w: 1500, h: 900 }, font: { size: 90 }, color: '#ff0000', shrink: false } };
+  const box = { x: 0.1, y: 0.05, w: 0.8, h: 0.3 };
+  const [boxed] = S.styleLook(look, { box, size: 50 }, 1920, 1080, true, false, own).layers;
+  assert.deepEqual(boxed.pos, { x: 192, y: 54, w: 1536, h: 324 });
+  assert.deepEqual([boxed.font.size, boxed.font.family, boxed.shrink], [45, 'Anton', undefined], 'its own size, scaled by the screen, and shrunk to fit');
+  // What the screen does not set stays as the slide has it, and is not laid on twice.
+  const [tinted] = S.styleLook(look, { align: 'center' }, 1920, 1080, true, false, own).layers;
+  assert.deepEqual([tinted.pos, tinted.align, tinted.color, tinted.colorFill, tinted.shrink], [own.v.pos, 'center', '#ff0000', undefined, false]);
+  assert.equal(S.styleLook(look, { box }, 1920, 1080, true, false, {}).layers[0].ownIn, undefined);
+});
+
+test('a sermon slide in a text area: its big cropped word and the lines up its sides give way to its words', () => {
+  const t = (id, customText, pos, size, more = {}) => ({ id, type: 'text', visible: true, binding: 'custom', customText, pos: { x: pos[0], y: pos[1], w: pos[2], h: pos[3] }, font: { size }, opacity: 100, ...more });
+  const look = { layers: [
+    t('ghost', 'Christmas', [60, 200, 2120, 800], 560, { opacity: 50, decor: true, rotation: -4 }),
+    t('left', 'A church with a long name of its own, here', [-340, 522, 840, 36], 22, { opacity: 70, rotation: -90 }),
+    t('right', 'A church with a long name of its own, here', [1420, 522, 840, 36], 22, { opacity: 70, rotation: 90 }),
+    t('headline', 'Christmas is for all', [260, 200, 1400, 470], 76),
+  ] };
+  const out = S.styleLook(look, { box: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } }, 1920, 1080, true).layers.filter(l => l && l.type === 'text' && l.visible !== false);
+  assert.deepEqual(out.map(l => l.id), ['headline']);
+  assert.deepEqual([out[0].pos.x, out[0].pos.y, out[0].pos.w, out[0].pos.h], [192, 108, 960, 540]);
+});

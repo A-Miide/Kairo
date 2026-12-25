@@ -924,7 +924,7 @@
         if (styleWords && window.KairoScreens) {
             // A slide with no words (a flyer) is its picture: Images does not hide it, but where pictures wait for Media it does.
             const wordless = !!opts.slide && !String(verseText || '').trim() && (ownBack || !fullPicturesOff());
-            look = window.KairoScreens.styleLook(look, styleWords, DESIGN_W, DESIGN_H, !!opts.slide, wordless);
+            look = window.KairoScreens.styleLook(look, styleWords, DESIGN_W, DESIGN_H, !!opts.slide, wordless, styleByLayerId);
             if (opts.slide && (styleByLayerId || {}).__customLayers) styleByLayerId = { ...styleByLayerId, __customLayers: window.KairoScreens.styleAdded(styleByLayerId.__customLayers, styleWords, wordless) };
         }
         const frag    = document.createDocumentFragment();
@@ -2854,6 +2854,10 @@
         if (!timerPlaceDue) timerPlaceDue = requestAnimationFrame(() => { timerPlaceDue = 0; syncTimerPlace(); });
     });
     for (const n of [slideCtx.el, bibleCtx.el, timerLayer]) timerPlaceWatch.observe(n, { childList: true, subtree: true, characterData: true });
+    // A verse's or slide's words. `verse` is its number in most messages, and a number is never the words: a picture slide
+    // with its picture off used to show "3" (church, 25 Dec 2026).
+    const wordsOf = (v) => String((v && (v.text || (typeof v.verse === 'string' ? v.verse : ''))) || '');
+
     function showVerse(text, ref, isRangeActive = false, translatedText = '', styleByLayerId = {}, timerText = '') {
         const wasEmpty = !currentVerseText && !currentVerseRef && !currentTimerText;
         // Also compare the style override — the exact same slide re-sent
@@ -3252,7 +3256,8 @@
                         currentVerseRef  = verse.reference || verse.ref || '';
                         renderImageStage(verse.image, true, verse.fit || 'contain');
                     } else {
-                        showVerse(verse.text || verse.verse || '', verse.reference || verse.ref || '', false, verse.translatedText || '', verse.slideStyle || {}, verse.timerText || '');
+                        // A slide with no words (a dropped picture) is still up: a space, as an empty screen has no words at all.
+                        showVerse(wordsOf(verse) || ' ', verse.reference || verse.ref || '', false, verse.translatedText || '', verse.slideStyle || {}, verse.timerText || '');
                     }
                 }
             });
@@ -3269,7 +3274,7 @@
                     noteConfidenceSlide(verse, true, null);
                     drawStep('layout', layoutContentBox);
                     currentImageSlide = null;
-                    showVerse(verse.text || verse.verse || '', verse.reference || verse.ref || '', true, verse.translatedText || '');
+                    showVerse(wordsOf(verse), verse.reference || verse.ref || '', true, verse.translatedText || '');
                 } else {
                     setRangeActive(true);
                 }
@@ -3496,15 +3501,15 @@
     // life."), a reference box as the reference, not run into the sentence (slide_markers.js).
     function monitorSlideText(v) {
         const SM = window.KairoSlideMarkers;
-        if (!v || v.image || !SM) return { text: v ? (v.text || v.verse || '') : '', reference: '' };
-        return SM.display(v.text || v.verse || '');
+        if (!v || v.image || !SM) return { text: wordsOf(v), reference: '' };
+        return SM.display(wordsOf(v));
     }
     const SMok = (n) => !!(window.KairoSlideMarkers && n && typeof n.text === 'string' && !n.image);
     function noteConfidenceSlide(verse, isBible, next) {
         const shown = isBible ? null : monitorSlideText(verse);
         if (!isBible && next && SMok(next)) { const n = window.KairoSlideMarkers.display(next.text || ''); next = { ...next, text: n.text, reference: next.reference || n.reference }; }
         confCurrent = verse ? {
-            text: verse.image ? '' : (shown ? shown.text : (verse.text || verse.verse || '')),
+            text: verse.image ? '' : (shown ? shown.text : wordsOf(verse)),
             ref: confRefOf(shown && shown.reference && !(verse.reference || verse.ref) ? { ...verse, reference: shown.reference } : verse),
             image: !!verse.image,
             bible: !!isBible,
@@ -3536,7 +3541,7 @@
     function monitorBindingText(b, layer) {
         const cur = confCurrent;
         const next = confNext();
-        if (b === 'mon-next') return next ? (next.text || next.verse || (next.image ? 'Picture' : '')) : '';
+        if (b === 'mon-next') return next ? (wordsOf(next) || (next.image ? 'Picture' : '')) : '';
         if (b === 'mon-next-ref') return next ? `Next${confRefOf(next) ? ' · ' + confRefOf(next) : ''}` : '';
         if (b === 'mon-clock') return monitorClockText(layer && layer.clockFormat);
         if (b === 'mon-group') return cur ? cur.group || '' : '';
@@ -3616,7 +3621,7 @@
         cvText.textContent = !cur ? 'Nothing on screen' : cur.text || (cur.image ? 'Picture on screen' : 'Nothing on screen');
         cvText.classList.toggle('is-empty', empty);
         const next = confNext();
-        const nextText = next ? (next.text || next.verse || (next.image ? 'Picture' : '')) : '';
+        const nextText = next ? (wordsOf(next) || (next.image ? 'Picture' : '')) : '';
         cvNext.hidden = !next || (!nextText && !confRefOf(next));
         cvNextRef.textContent = next ? confRefOf(next) : '';
         cvNextText.textContent = typeof nextText === 'string' ? nextText : '';

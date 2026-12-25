@@ -663,8 +663,8 @@ function renderStage() {
           }
           // Still doesn't fit even at the cap — clip instead of spilling
           // past the canvas edge uncontained, and outline it red so it
-          // reads as "this needs a smaller size", not a rendering bug.
-          const stillOverflows = div.scrollWidth > (layer.pos.w / TS_DESIGN_W * stageRectNow.width) + 1;
+          // reads as "needs a smaller size". Not a word cropped on purpose (`decor`).
+          const stillOverflows = !layer.decor && div.scrollWidth > (layer.pos.w / TS_DESIGN_W * stageRectNow.width) + 1;
           div.style.overflow = stillOverflows ? 'hidden' : '';
           div.style.outline = stillOverflows ? '2px solid var(--red)' : '';
         }

@@ -34,7 +34,7 @@
 
   function open(opts = {}) {
     if (opts.destination) setDestination(opts.destination);
-    setStatus('');
+    setStatus(opts.status);
     window.KairoReceived?.summary?.();   // the Cloud folder row and its count
     modal.classList.remove('hidden');
   }
