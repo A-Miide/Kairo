@@ -26,6 +26,8 @@ test('text boxes that overlap are told about once, and only when moving them apa
   assert.equal(found[0].screen, null);
   const ghost = { layers: [typed('n', '01', 100, 800, 480, { opacity: 7 }), typed('b', words(6), 300, 400, 80)] };
   assert.deepEqual(F.check({ look: ghost }, [plain], wide), []);
+  const script = { layers: [typed('b', words(12), 200, 470, 150), typed('w', 'Welcome', 480, 260, 230, { rotation: -6 }), typed('g', 'Light', 200, 800, 560, { decor: true })] };
+  assert.deepEqual(F.check({ look: script }, [plain], wide), [], 'a word set across the others at an angle');
 });
 test('a small picture the words land on in a screen\'s text area', () => {
   const look = (x) => ({ layers: [{ id: 'p', type: 'image', pos: { x, y: 20, w: 400, h: 300 } }, typed('a', 'Welcome to church', 500, 130, 90), typed('b', words(6), 640, 300, 80)] });

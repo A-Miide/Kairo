@@ -1144,3 +1144,77 @@ test('words set beside a theme\'s picture go to the middle once the screen has a
   assert.deepEqual(at([photo, text('verse', 120, 1500)]), [[120, 'left']], 'already across the slide');
   assert.deepEqual(at([photo, text('verse', 150, 1020), text('custom', 1300, 400)]), [[150, 'left'], [1300, 'left']], 'something beside them');
 });
+
+test('a slide moved, resized or recoloured by hand still follows its screen\'s words style', () => {
+  const look = { layers: [{ id: 'v', name: 'Words', type: 'text', binding: 'verse', font: { size: 64, family: 'Anton' }, color: '#ffffff', colorFill: 'gradient', align: 'left', pos: { x: 150, y: 190, w: 1020, h: 610 } }] };
+  const own = { v: { pos: { x: 200, y: 700, w: 1500, h: 900 }, font: { size: 90 }, color: '#ff0000', shrink: false } };
+  const box = { x: 0.1, y: 0.05, w: 0.8, h: 0.3 };
+  const [boxed] = S.styleLook(look, { box, size: 50 }, 1920, 1080, true, false, own).layers;
+  assert.deepEqual(boxed.pos, { x: 192, y: 54, w: 1536, h: 324 });
+  assert.deepEqual([boxed.font.size, boxed.font.family, boxed.shrink], [45, 'Anton', undefined], 'its own size, scaled by the screen, and shrunk to fit');
+  // What the screen does not set stays as the slide has it, and is not laid on twice.
+  const [tinted] = S.styleLook(look, { align: 'center' }, 1920, 1080, true, false, own).layers;
+  assert.deepEqual([tinted.pos, tinted.align, tinted.color, tinted.colorFill, tinted.shrink], [own.v.pos, 'center', '#ff0000', undefined, false]);
+  assert.equal(S.styleLook(look, { box }, 1920, 1080, true, false, {}).layers[0].ownIn, undefined);
+});
+
+test('a sermon slide in a text area keeps its design: its words fill the area, the cropped word and side lines stay around them', () => {
+  const t = (id, customText, pos, size, more = {}) => ({ id, type: 'text', visible: true, binding: 'custom', customText, pos: { x: pos[0], y: pos[1], w: pos[2], h: pos[3] }, font: { size }, opacity: 100, ...more });
+  const look = { layers: [
+    t('ghost', 'Christmas', [60, 200, 2120, 800], 560, { name: 'Ghost word', opacity: 50, decor: true, rotation: -4 }),
+    t('left', 'A church with a long name of its own, here', [-340, 522, 840, 36], 22, { opacity: 70, rotation: -90 }),
+    t('right', 'A church with a long name of its own, here', [1420, 522, 840, 36], 22, { opacity: 70, rotation: 90 }),
+    t('headline', 'Christmas is for all', [260, 200, 1400, 470], 150),
+    t('script', 'Everyone', [300, 560, 1320, 260], 230, { rotation: -6 }),
+    t('refs', 'John 1:1', [300, 860, 1320, 50], 34),
+  ] };
+  const box = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, out = S.styleLook(look, { box }, 1920, 1080, true).layers;
+  assert.deepEqual(out.map(l => l.id), ['ghost', 'left', 'right', 'headline', 'script', 'refs'], 'every layer that is on shows');
+  const [ghost, , , head, script, refs] = out;
+  [head, script, refs].forEach(l => assert.ok(l.pos.x >= 192 && l.pos.y >= 108 && l.pos.x + l.pos.w <= 1153 && l.pos.y + l.pos.h <= 649 && l.flow === undefined, l.id));
+  assert.ok(head.font.size > 95 && Math.abs(script.font.size / head.font.size - 230 / 150) < 0.02 && refs.font.size === 34, 'large, in proportion, the small line still readable');
+  assert.ok(Math.abs(ghost.font.size / head.font.size - 560 / 150) < 0.05 && !ghost.within);
+  assert.deepEqual(S.styleLook(look, { box, off: ['part:ghost word'] }, 1920, 1080, true).layers.map(l => l.id), ['left', 'right', 'headline', 'script', 'refs'], 'its own eye off');
+});
+
+test('a slide as its words only: in the order they have on it, in the screen\'s style and place', () => {
+  const t = (id, customText, pos, size, more = {}) => ({ id, name: id, type: 'text', visible: true, binding: 'custom', customText, pos: { x: pos[0], y: pos[1], w: pos[2], h: pos[3] }, font: { size, family: 'Anton', italic: true }, color: '#ddcc88', opacity: 100, ...more });
+  const look = { layers: [
+    { id: 'bg', name: 'Background', type: 'background', pos: { x: 0, y: 0, w: 1920, h: 1080 } }, { id: 'rule', name: 'Rule', type: 'background', pos: { x: 100, y: 500, w: 200, h: 5 } },
+    { id: 'logo', name: 'Logo', type: 'image', src: 'l.png', pos: { x: 50, y: 50, w: 100, h: 100 } },
+    t('refs', 'John 1:1  ·  Psalm 23:1', [300, 860, 1320, 50], 34), t('ghost', 'Light', [60, 200, 2120, 800], 560, { opacity: 50, decor: true, rotation: -4 }),
+    t('headline', 'The *light* that shines in the middle of', [260, 200, 1400, 470], 150, { accentColor: '#ff0000' }), t('script', 'Winter', [300, 560, 1320, 260], 230, { rotation: -6 }),
+  ] };
+  const theme = { layers: [{ id: 'tb', type: 'background' }, { id: 'v', type: 'text', binding: 'verse', pos: { x: 200, y: 150, w: 1520, h: 700 }, font: { family: 'Manrope', size: 80, weight: 600 }, color: '#ffffff', align: 'center' },
+    { id: 'r', type: 'text', binding: 'reference', pos: { x: 200, y: 870, w: 1520, h: 80 }, font: { family: 'Manrope', size: 40 }, color: '#eeeeee' }] };
+  const alone = (raw, slide = {}) => S.wordsOnly({ look, style: {}, verse: '', reference: '', ...slide }, theme, raw, 1920, 1080);
+  const out = alone(null).look.layers;
+  assert.deepEqual(out.map(l => [l.id, l.flow]), [['headline', 0], ['script', 1], ['refs', 2]], 'the slide\'s words only, top to bottom');
+  assert.deepEqual(out.map(l => [l.font.family, l.font.size, l.color, !!l.font.italic, l.rotation]), [['Manrope', 80, '#ffffff', false, undefined], ['Manrope', 80, '#ffffff', false, undefined], ['Manrope', 34, '#eeeeee', false, undefined]]);
+  assert.equal(out[0].customText, 'The light that shines in the middle of');
+  assert.deepEqual(out[0].within, { x: 200 / 1920, y: 150 / 1080, w: 1520 / 1920, h: 800 / 1080 });
+  // In this screen's text area they keep the order, and its own style is laid on.
+  const placed = S.styleLook(alone(null).look, { box: { x: 0, y: 0.5, w: 1, h: 0.5 }, font: 'Inter' }, 1920, 1080, true).layers;
+  assert.deepEqual(placed.map(l => [l.id, l.flow, l.font.family, l.within.y]), [['headline', 0, 'Inter', 0.5], ['script', 1, 'Inter', 0.5], ['refs', 2, 'Inter', 0.5]]);
+  // A layer switched on for this screen still shows; one hidden on the slide or here does not.
+  assert.deepEqual(alone({ show: ['pictures:logo'] }).look.layers.map(l => l.id), ['logo', 'headline', 'script', 'refs']);
+  assert.deepEqual(alone(null, { style: { refs: { visible: false } } }).look.layers.map(l => l.id), ['headline', 'script']);
+  assert.equal(S.styleLook(alone(null).look, { off: ['part:refs'] }, 1920, 1080, true).layers.length, 2);
+  // Words made bigger on the slide by hand stay bigger; a box moved by hand still goes to this screen's place.
+  const hand = alone(null, { style: { headline: { font: { size: 300 }, pos: { x: 0, y: 0, w: 900, h: 400 } } } }).look.layers[0];
+  assert.deepEqual([hand.font.size, hand.pos.x], [160, 200]);
+});
+test('words only leaves a scripture, a countdown and a flyer as they are, and one box of words is the theme\'s own', () => {
+  const theme = { layers: [{ id: 'v', type: 'text', binding: 'verse', pos: { x: 0, y: 0, w: 1920, h: 900 }, font: { size: 80 } }] };
+  const words = { id: 'w', type: 'text', binding: 'verse', pos: { x: 0, y: 0, w: 900, h: 500 }, font: { size: 120 } }, picture = { id: 'p', type: 'image', src: 'a.jpg', pos: { x: 0, y: 0, w: 1920, h: 1080 } };
+  const alone = (layers, said) => S.wordsOnly({ look: { layers }, style: {}, ...said }, theme, null, 1920, 1080);
+  assert.equal(alone([words], { verse: 'In the beginning', reference: 'Genesis 1:1' }), null);
+  assert.equal(alone([words, { id: 't', type: 'text', binding: 'timer' }], { verse: 'Starting soon' }), null);
+  assert.equal(alone([picture], { verse: '' }), null);
+  const one = alone([picture, words], { verse: 'Welcome home' });
+  assert.deepEqual([one.verse, one.look.layers.map(l => [l.id, l.binding, l.font.size, l.pos.w])], ['Welcome home', [['w', 'verse', 80, 1920]]]);
+});
+test('words only is kept with a screen\'s style, and the slide\'s own background switched on counts over it', () => {
+  assert.deepEqual(S.cleanWords({ plain: true }), { plain: true });
+  assert.deepEqual(S.cleanWords({ plain: true, slideBack: true }), { slideBack: true });
+});

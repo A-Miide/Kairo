@@ -24,7 +24,11 @@
 
   let destination = 'playlist';
   const status = document.getElementById('imp-status');
-  const setStatus = (t) => { if (status) status.textContent = t || ''; };
+  const setStatus = (t) => {
+    if (!status) return;
+    status.textContent = t || '';
+    if (t) status.parentElement.scrollTop = 0;   // it sits at the top, and the list below is longer than the window
+  };
 
   const picker = document.createElement('input');
   picker.type = 'file';
@@ -34,7 +38,7 @@
 
   function open(opts = {}) {
     if (opts.destination) setDestination(opts.destination);
-    setStatus('');
+    setStatus(opts.status);
     window.KairoReceived?.summary?.();   // the Cloud folder row and its count
     modal.classList.remove('hidden');
   }

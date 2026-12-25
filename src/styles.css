@@ -1800,8 +1800,9 @@ input.svc-item-title {
   transition: var(--trans);
 }
 .svc-slide .svc-slide-preview { outline: 1px solid var(--border-md); outline-offset: 0; }
-/* The ⋯ button: on hover, and on a selected slide; it opens the same menu as right-click. */
-.svc-slide-more {
+/* The ⋯ button: on hover, and on a selected slide; it opens the same menu as right-click. The pencil beside it edits the
+   slide's words in place, and stays on the slide that is up: that is the one to put right in a hurry. */
+.svc-slide-more, .svc-slide-edit {
   position: absolute; top: 6px; left: 6px; z-index: 6;
   display: none; align-items: center; justify-content: center;
   width: 24px; height: 22px; padding: 0;
@@ -1809,8 +1810,16 @@ input.svc-item-title {
   background: rgba(0, 0, 0, 0.62); color: #fff;
   cursor: pointer;
 }
-.svc-slide-more:hover { background: rgba(0, 0, 0, 0.85); }
-.svc-slide:hover .svc-slide-more, .svc-slide.selected .svc-slide-more, .svc-slide-more:focus-visible { display: flex; }
+.svc-slide-edit { left: 34px; }
+.svc-slide-more:hover, .svc-slide-edit:hover { background: rgba(0, 0, 0, 0.85); }
+.svc-slide:hover :is(.svc-slide-more, .svc-slide-edit), .svc-slide:is(.selected, .live, .is-popover-anchor) :is(.svc-slide-more, .svc-slide-edit), :is(.svc-slide-more, .svc-slide-edit):focus-visible { display: flex; }
+.svc-card-edit { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
+.svc-card-words { min-height: 72px; resize: vertical; font-size: var(--fs-md); line-height: 1.5; }
+.svc-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.svc-card-size { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.svc-card-size .setting-label { margin: 0; }
+.svc-card-size .set-btn { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.svc-card-size-n { min-width: 26px; text-align: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text); }
 .svc-slide:hover .svc-slide-preview { outline-color: var(--blue); }
 .svc-slide.live .svc-slide-preview { outline: 2px solid var(--brand); animation: svc-live-pulse 2.2s ease-out infinite; }
 /* A ring that breathes out from the slide that is on screen (or being followed), so the place is found at a glance. */

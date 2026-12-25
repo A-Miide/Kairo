@@ -158,3 +158,11 @@ test('two looks with the same content are the same, whatever order their keys ca
   assert.ok(!same(a, { ...a, name: 'more' }));
   assert.ok(!same([], {}));
 });
+
+test('changes a screen has already made part of a layer are not laid on again', () => {
+  const layer = { id: 'v', type: 'text', visible: true, binding: 'verse', font: { size: 45 }, color: '#ffffff', pos: { x: 192, y: 54, w: 1536, h: 324 }, ownIn: true };
+  const style = { v: { pos: { x: 200, y: 700, w: 1500, h: 900 }, font: { size: 90 }, rotation: 5, shrink: false } };
+  const d = describe(layer, { look: { layers: [layer] }, style, verse: 'words' });
+  assert.deepEqual(plain([d.pos, d.text.font.size, d.layer.rotation, d.layer.shrink]), [layer.pos, 45, 5, null]);   // null: no `shrink`
+  assert.equal(describe({ ...layer, ownIn: undefined }, { look: { layers: [layer] }, style, verse: 'words' }).text.font.size, 90);
+});

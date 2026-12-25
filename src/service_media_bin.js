@@ -520,6 +520,7 @@ async function renderMediaBinStrip() {
 document.getElementById('media-bin-folder')?.addEventListener('change', (e) => {
   writePref(MEDIA_BIN_FOLDER_KEY, e.target.value);
   paintMediaBin();
+  window.KairoScroll?.settle(document.getElementById('media-bin-strip'), 0);   // another folder opens at its first row
 });
 (function initMediaBinThumbSize() {
   const slider = document.getElementById('media-bin-size');

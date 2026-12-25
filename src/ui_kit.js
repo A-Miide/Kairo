@@ -6,7 +6,7 @@
 // headSwitch(label, checked, onChange)
 //                             a section's main on/off switch with its label, for the top right of
 //                             .settings-section-head (primary functions sit top right)
-// icon(name, size)            the markup of a small line icon: close, grip, more or trash
+// icon(name, size)            the markup of a small line icon: close, grip, more, plus, minus, pencil or trash
 // ownSelects(root)            every <select> under root, now and drawn later, becomes Kairo's own dropdown
 //                             (buildCustomSelect, app_settings.js), never the system one
 // popover(anchor, content, { cls, label, role, width, onClose })
@@ -31,6 +31,8 @@
     grip: [`${LINE} stroke-linecap="round"`, '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>'],
     more: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'],
     plus: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<path d="M12 5v14M5 12h14"/>'],
+    minus: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<path d="M5 12h14"/>'],
+    pencil: [`${LINE} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`, '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'],
     trash: [`${LINE} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`, '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'],
   };
   function icon(name, size) {

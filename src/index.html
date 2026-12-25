@@ -1048,6 +1048,7 @@
                     <span class="imp-drop-title">Drop a file here, or <u>choose one</u></span>
                     <span class="imp-drop-sub">Kairo works out what it is from the file type</span>
                 </label>
+                <p class="setting-hint imp-status" id="imp-status" role="alert"></p>
                 <div class="imp-list" id="imp-list">
                     <button type="button" class="imp-row" data-kind="kairo">
                         <span class="imp-ico imp-ico-kairo">K</span>
@@ -1101,7 +1102,6 @@
                         <span class="imp-exts"><i>.protheme</i><i>.kairotheme</i><i>.json</i></span>
                     </button>
                 </div>
-                <p class="setting-hint imp-status" id="imp-status"></p>
             </div>
         </div>
     </div>
@@ -2006,6 +2006,7 @@
                                 <p><strong>Order of service.</strong> The card at the top left, on every tab, runs the service. Before it starts it shows the start time; press <strong>Start service</strong> (the only place it starts from). While it runs it shows the part, its countdown, <strong>+5 min</strong> and <strong>Next part</strong>, with a bar in the part's mood colour. The countdown is a guide: you press <strong>Next part</strong> when the part ends. With nothing planned it says <strong>Plan it</strong>. Click the card to open the Order of service editor, where each part has a <strong>Mood</strong>. <strong>Start each part on its time</strong> is off until you switch it on there.</p>
                                 <p><strong>+ Add content.</strong> Pick the playlist, give it a title and choose a theme. Scripture asks for a <strong>Reference</strong>: a passage is one item with one slide per verse.</p>
                                 <p>Click any slide in an item to send it live; the currently-live slide is highlighted. Right-click a slide for more options (duplicate, delete, split, etc.).</p>
+                                <p><strong>The pencil on a slide</strong> opens its words and their size under it, with the deck still in view. A slide that is up shows it all the time; <strong>Update screen</strong> (or clicking away) puts the change on the screens at once, and Esc leaves it as it was.</p>
                                 <p><strong>Edit text</strong> (the ⋯ on a deck or song, or on a slide to open it at that slide) shows every slide as one line of its text, large, with the slide's number at the left and a menu (⋯) at the right. Click a slide to send it to the screens. A sermon slide also shows what it is (Title, Point 2 of 26, Section) and its scriptures under the words; click the scriptures to retype them, or choose <strong>Add scriptures</strong> in its menu. Shift+Enter or ⌘Enter splits a slide at the caret, and Backspace at the very start joins it onto the one before. <strong>New slide below</strong> adds an empty one, and <strong>Move the rest to a new slide</strong> shows on a slide with more words than fit. A song's slides stay as you make them; a number in <strong>Lines per slide</strong> cuts it afresh. The menu also duplicates, copies and deletes a slide. <strong>Actions</strong> at the top holds <strong>Text view</strong> (the whole song or deck as one piece of writing: a blank line starts a new slide, and a line like <code>[Chorus]</code> starts a part), <strong>Lines per slide</strong>, <strong>Theme</strong> and <strong>Design</strong>, the full slide editor. To rename an item, double-click its name in the playlist.</p>
                                 <p>While Kairo is listening, slides follow along by themselves: a live song or sermon deck advances as it's sung or preached (the bar under the playlist shows <strong>Following</strong> and where it is), and a slide deck in the playlist comes up on its own when its first slide is said. When the slides move on while a scripture is on screen, the slide takes the screen back — the preacher has moved on. A slide that is itself scripture (the sermon's verses put on slides) is left to Bible detection, which puts the verse up as it's read. Skip a part or go back to one and Kairo finds the slide once it is clearly said. Click any slide to take over — following carries on from there. Stop listening and it stops.</p>
                                 <p><strong>Media Bin.</strong> It shows on Bible, Slides, Timer and Songs; the <strong>Media Bin</strong> button in the top bar hides or shows it. Drag its top edge to change its height; double-click the edge to line it up with the transcript again. A video has a <strong>Repeat</strong> button under the preview.</p>
@@ -2907,6 +2908,7 @@
     <script src="mood_window.js"></script>
     <script src="room_menu.js"></script>
     <script src="tab_glide.js"></script>
+    <script src="scroll_settle.js"></script>
     <script src="settings_layout.js"></script>
     <script src="settings_redesign.js"></script>
     <script src="kairo_tours.js"></script>
@@ -2968,6 +2970,7 @@
     <script src="service_stack.js"></script>
     <script src="service_popovers.js"></script>
     <script src="service_quick_edit.js"></script>
+    <script src="service_card_edit.js"></script>
     <script src="service_look_paint.js"></script>
     <script src="service_flow_view.js"></script>
     <script src="service_add_confirm.js"></script>

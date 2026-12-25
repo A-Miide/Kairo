@@ -59,11 +59,12 @@ let flowPointerDown = false;
 let flowRedrawing = false;
 document.addEventListener('mousedown', () => { flowPointerDown = true; }, true);
 document.addEventListener('mouseup', () => { flowPointerDown = false; }, true);
-function redrawFlowAfterEdit(item) {
-  const redraw = () => setTimeout(() => { if (activeItem() === item) renderFlowView(item); }, 0);
+function afterPress(draw) {
+  const redraw = () => setTimeout(draw, 0);
   if (flowPointerDown) document.addEventListener('mouseup', redraw, { once: true });
   else redraw();
 }
+function redrawFlowAfterEdit(item) { afterPress(() => { if (activeItem() === item) renderFlowView(item); }); }
 
 function placeCaret(el, offset) {
   if (!el) return;

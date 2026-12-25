@@ -18,7 +18,8 @@
 //!   ("verse", ":"), and two single digit-words after the chapter of a book
 //!   with 100+ chapters are still composing a three-digit number.
 //! - With both "chapter" and "verse" said, a bare number between them is a
-//!   stray or the chapter restated; it is kept as an alternative.
+//!   stray or the chapter restated; it is kept as an alternative. After a
+//!   comma or "and", and a chapter or two away, it is the chapter put right.
 //! - One unrelated word right where "verse" belongs, followed by "N to M",
 //!   is a garbled verse marker.
 //! - Ranges ("to", "through", "to the end") and lists need a connector
@@ -207,8 +208,40 @@ impl Parser<'_> {
         // ("oh" reads as zero: no verse.)
         let Some(verse) = num(w, at, None).map(|n| n32(n.value)).filter(|v| *v >= 1) else { return Split::Undecided };
         match joined.into_iter().find(|&c| self.shape.verses(book, c).is_some_and(|n| verse >= 1 && verse <= n)) {
-            Some(c) => Split::Joined(c),
+            Some(c) => Split::Joined(Num { value: c as i64, consumed: 2 }),
             None => Split::No,
+        }
+    }
+
+    /// "John chapter two, three and verse eight": the chapter was put right in the same breath, and the second number is
+    /// the one meant (25 Dec 2026: John 2:8 stayed up for ten seconds). A slip is a chapter or two away; a number further
+    /// off, or the one just before the verse, is a verse ("chapter three, sixteen and verse eighteen"). A comma reads as "and".
+    fn chapter_put_right(&self, w: &[&str], idx: usize, book: Book, first: &Num) -> Split {
+        let (max, at) = (self.shape.chapters(book), idx + first.consumed);
+        if get(w, at) != "and" || n32(first.value) > max {
+            return Split::No;
+        }
+        let Some(second) = num(w, at + 1, None).filter(|n| n.consumed == 1) else { return Split::No };
+        let away = (second.value - first.value).abs();
+        if second.value < 1 || n32(second.value) > max || !(1..=2).contains(&away) {
+            return Split::No;
+        }
+        let verse = at + 2 + usize::from(get(w, at + 2) == "and");
+        if !is_verse_word(get(w, verse)) {
+            return Split::No;
+        }
+        match num(w, verse + 1, None) {
+            None => Split::Undecided,
+            Some(v) if v.value == second.value + 1 => Split::No,
+            Some(_) => Split::Joined(Num { value: second.value, consumed: first.consumed + 2 }),
+        }
+    }
+
+    /// The numbers after a book that are its chapter said in parts, or said wrong and put right.
+    fn chapter_in_parts(&self, w: &[&str], idx: usize, book: Book, first: &Num, chapter_kw: bool) -> Split {
+        match if chapter_kw { self.chapter_put_right(w, idx, book, first) } else { Split::No } {
+            Split::No if first.consumed == 1 => self.split_chapter(w, idx, book, n32(first.value)),
+            decided => decided,
         }
     }
 
@@ -277,13 +310,11 @@ impl Parser<'_> {
         // A three-digit chapter heard as two numbers ("Psalm 11 19 and verse 97", "Psalm 1 19 verse 105":
         // one hundred and nineteen): the second can't be a verse of the first, but the two read as one
         // chapter that holds the verse said next (oyedepo-meditation, owner review 2026-11-05).
-        if ch.consumed == 1 {
-            match self.split_chapter(w, idx, book, n32(ch.value)) {
-                Split::Joined(joined) => ch = Num { value: joined as i64, consumed: 2 },
-                // Could be a split hundred, and no verse said yet to tell: nothing is guessed until it is.
-                Split::Undecided => return None,
-                Split::No => {}
-            }
+        match self.chapter_in_parts(w, idx, book, &ch, chapter_kw) {
+            Split::Joined(joined) => ch = joined,
+            // Could be a split hundred, and no verse said yet to tell: nothing is guessed until it is.
+            Split::Undecided => return None,
+            Split::No => {}
         }
         let mut chapter = n32(ch.value);
         let chapter_at = idx;
@@ -799,10 +830,10 @@ fn called_out(before: &[&str], ends_there: bool) -> bool {
     before.iter().all(|x| LEAD.contains(x)) && before.last().is_some_and(|x| POINTS.contains(x))
 }
 
-/// Two numbers after a book that may be one chapter said in parts (Parser::split_chapter).
+/// Two numbers after a book that may be one chapter (Parser::chapter_in_parts).
 enum Split {
-    /// They are one chapter: the verse said after it fits only that one.
-    Joined(u32),
+    /// They are one chapter: the verse said after it tells which.
+    Joined(Num),
     /// They may be: no verse said after them yet.
     Undecided,
     No,

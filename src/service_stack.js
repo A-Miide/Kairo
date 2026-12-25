@@ -444,7 +444,7 @@ function sampleSlide() {
     const s = all[i];
     // An item on the output's own theme has none here: each screen draws it in its own.
     const look = s.image ? null : s.isScene || item.themeId || slideThemeIdOf(item, i) ? slideLook(item, s, i) : undefined;
-    return { look, image: s.image || null, style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
+    return { look, image: s.image || null, song: item.type === 'song', style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
   }
   return null;
 }
@@ -706,7 +706,7 @@ function slideCard(item, s, i) {
     const r = more.getBoundingClientRect();
     openCardMenu(r.left, r.bottom + 2);
   });
-  card.appendChild(more);
+  card.append(more, ...cardEditButton(card, item, s, i));
   // A deck's slides reorder by dragging. Followed with the mouse itself, not the browser's drag and drop: that one
   // started on these cards (they dim) but never reached the drop target in the desktop app (owner, 26 Nov 2026).
   // A press that moves a few pixels is a drag; one that doesn't is still a click that sends the slide.

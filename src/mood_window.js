@@ -76,9 +76,7 @@
       const own = spare(), up = own.find(c => w.ctx.running(c.id)) || (list.some(r => r.moodId) ? null : own.find(c => c.id === w.ctx.ready()) || own[0]);
       pick = up ? { mood: up.id } : list[0] ? { part: list[0].id } : own[0] ? { mood: own[0].id } : {};
     }
-    w.pick = pick;
-    prepare();
-    draw();
+    pickRow(pick);
   }
   // The mood picked, and the part it is picked through.
   function current() {
@@ -135,7 +133,14 @@
     if (colors) MC().KEYS.forEach(k => { const x = w.ctx.el('span'); x.style.background = colors[k]; b.appendChild(x); });
     return b;
   };
-  const pickRow = (pick) => { w.pick = pick; w.scope = null; w.picking = null; prepare(); draw(); };
+  // Picking a mood ticks the screens it includes, so it is plain where it goes (church, 25 Dec 2026).
+  const pickRow = (pick) => {
+    w.pick = pick; w.picking = null;
+    prepare();
+    const { mood } = current(), ids = mood ? ML().included(mood, targets(), across()) : [];
+    w.scope = ids.length ? ids : null;
+    draw();
+  };
   // What a mood does, in a few words: "Background, lights".
   function whatIsSet(c) {
     const own = Object.values(c.screens || {}).concat(Object.values(c.canvases || {})).some(x => x && x.media);
@@ -269,7 +274,7 @@
     const { el, section, prop } = w.ctx;
     const list = targets(), hint = (t) => el('p', 'ts-props-hint ss-hint', t);
     if (!list.length) return section('Screens', hint('No screens yet. Add them under Room.'));
-    const picked = pickedOf(list), names = picked.map(x => x.name).join(', ');
+    const ticked = pickedOf(list), picked = ML().ticksWhole(c, list, ticked.map(x => x.id), across()) ? [] : ticked, names = ticked.map(x => x.name).join(', ');
     const choose = (label, options, value, change) => {
       const sel = el('select', 'ts-select');
       sel.setAttribute('aria-label', label);
@@ -279,7 +284,7 @@
       return sel;
     };
     const rows = [], several = picked.length > 1;
-    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', !picked.length || picked.length === list.length ? 'All screens' : picked.length > 2 ? `${picked.length} screens` : names)));   // the screens ticked in the room
+    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', !ticked.length || ticked.length === list.length ? 'All screens' : ticked.length > 2 ? `${ticked.length} screens` : names)));   // the screens ticked in the room
     // What is shown, as one choice, or one by one.
     const key = picked.length ? picked.map(x => x.id).join() : 'every';
     const shows = (layers, now, save, mixed) => {
