@@ -200,25 +200,8 @@ jobs:
           path: src-tauri/bin/kairo-notes-writer
           retention-days: 3
 
-  # ── The person finder on Apple Silicon ───────────────────────────────────
-  # For a camera that follows a person (src-tauri/person-finder, Apple's Vision; docs/CAMERA_FOLLOW.md), a small program
-  # beside ffmpeg in the app. A computer without it has no auto framing.
-  person-finder:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Build the finder
-        run: FORCE=1 scripts/build-person-finder.sh
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: person-finder
-          path: src-tauri/bin/kairo-person-finder
-          retention-days: 3
-
   build:
-    needs: [checks, downloads, bundle-data, ffmpeg, coreml-speech, notes-writer, person-finder]
+    needs: [checks, downloads, bundle-data, ffmpeg, coreml-speech, notes-writer]
     permissions:
       contents: write   # tauri-action creates the draft release on a tag
     strategy:
@@ -282,15 +265,16 @@ jobs:
           name: notes-writer
           path: src-tauri/bin
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      # For a camera that follows a person (src-tauri/person-finder, Apple's Vision; docs/CAMERA_FOLLOW.md), a small
+      # program beside ffmpeg in the app. A computer without it has no auto framing. Built here, not in a job of its own:
+      # it takes seconds, and a second Mac runner can be a long wait.
+      - name: Build the person finder (macOS)
         if: matrix.platform == 'macos-latest'
-        with:
-          name: person-finder
-          path: src-tauri/bin
+        run: FORCE=1 scripts/build-person-finder.sh
 
-      - name: Make the notes writer and the person finder executable
+      - name: Make the notes writer executable
         if: matrix.platform == 'macos-latest'
-        run: chmod +x src-tauri/bin/kairo-notes-writer src-tauri/bin/kairo-person-finder
+        run: chmod +x src-tauri/bin/kairo-notes-writer
 
       # The Tauri CLI comes from npm (an exact version: see tauriScript below); the app itself has
       # no Node at runtime.
