@@ -135,8 +135,9 @@
   async function pdfjs() {
     try {
       library = library || await import('./vendor/pdfjs/pdf.min.mjs');
-    } catch {
-      throw new Error('This computer is too old for Kairo to read PDFs on it. Save the file as Word or PowerPoint and import that.');
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new Error('This computer is too old for Kairo to read PDFs on it. Save the file as Word or PowerPoint and import that.');
+      throw new Error('Kairo’s PDF reader didn’t open. Restart Kairo and try again, or save the file as Word or PowerPoint and import that.');
     }
     library.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
     return library;
