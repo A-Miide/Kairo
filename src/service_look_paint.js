@@ -236,16 +236,13 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // centering transform to conflict with, unlike app.js's canvas), so
     // it's safe to apply unconditionally.
     if (layer.entrance === 'fade-up') d.style.animation = 'kairo-text-in 700ms ease-out both';
-    // A thumbnail/card preview has no handles or editing affordance to
-    // show "this text doesn't fit its box" the way the real canvas can —
-    // it should just always stay a clean, contained thumbnail regardless
-    // of what the underlying layer's own sizing is doing, unconditionally,
-    // not only once some overflow heuristic trips.
-    d.style.overflow = 'hidden';
+    // A preview stays a clean, contained picture whatever its words do: they are cut a little past their box, which leaves room for
+    // a slanted or script letter leaning out of it, as on the output (church, 25 Dec 2026: the F of "OF" was cut).
+    d.style.clipPath = 'inset(-0.2em -0.4em)';
     if (layer.within) d.dataset.within = JSON.stringify(layer.within);
     if (layer.flow !== undefined) d.dataset.flow = layer.flow;
     // Shrink to fit off: the words run past the box, as on the output.
-    if (layer.shrink === false) { d.dataset.noShrink = '1'; d.style.overflow = 'visible'; }
+    if (layer.shrink === false) { d.dataset.noShrink = '1'; d.style.clipPath = ''; }
 
     // The family set on this slide counts over the exact face an imported box asks for (font.ps).
     d.style.fontFamily = textFontFamilyCss((style || {})[layer.id]?.font?.family ? { ...t.font, ps: null } : t.font);

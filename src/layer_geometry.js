@@ -519,7 +519,7 @@ function flowTexts(root) {
     list.forEach((el, n) => { el.style.fontSize = px[n].toFixed(2) + 'px'; });
     const drawn = list.map(measure);
     tall = drawn.map(r => r.height);
-    gaps = px.slice(1).map((p, n) => Math.min(p, px[n]) * 0.35 * scale);
+    gaps = px.slice(1).map((p, n) => Math.max(p, px[n]) * 0.35 * scale);
     sum = tall.concat(gaps).reduce((a, b) => a + b, 0);
     if ((sum <= room && drawn.every(r => r.width <= wide)) || Math.min(...px) < 4) break;
   }

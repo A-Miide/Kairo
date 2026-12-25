@@ -1303,7 +1303,8 @@
       const a = shared(), m = mineNow(), style = ownStyle(sc), behind = !a && beside(sc) ? beside(sc).media : null;
       const picture = m ? Object.assign({}, m, m.tint && { tint: true }) : null, main = behind || (clipState.background && clipState.background.src ? clipState.background : mediaUp());
       const row = Object.assign({ built: true, layers: Object.assign({}, sc.shows.layers) }, style.words && { words: style.words }, style.overlay && { overlay: style.overlay });
-      const cells = Object.assign({}, main && main.src && { background: { kind: main.kind, path: main.src, name: main.name, tint: main.tint } }, style.overlays && { overlay: { kind: 'overlays', ids: style.overlays } });
+      const bin = !behind && !(clipState.background && clipState.background.src);   // from the Media Bin: a slide's own background covers it
+      const cells = Object.assign({}, main && main.src && { background: { kind: main.kind, path: main.src, name: main.name, tint: main.tint, bin } }, style.overlays && { overlay: { kind: 'overlays', ids: style.overlays } });
       if (a) return { name: a.canvas.name, colors: colorsOf(m), cells, screens: {}, canvases: { [a.canvas.id]: Object.assign(row, picture ? { plays: 'media', media: picture } : { plays: a.canvas.followsMain ? 'main' : 'none' }) } };
       return { name: sc.name, colors: colorsOf(m), cells, canvases: {}, screens: { [id]: Object.assign(row, picture && { media: picture }) } };
     }

@@ -2,7 +2,8 @@
 //
 // A mood is the room's look for a part of the service: the background on the screens, its colours and the room lighting. The
 // window lists the parts of the order of service, each with its mood, and the moods no part uses. Moods are named and shared: a
-// part "Same as Worship" calls Worship's mood, so a change to it changes both. It never changes how words look (that is a theme).
+// part "Same as Worship" calls Worship's mood, so a change to it changes both. It never changes how words look (that is a theme), but on its
+// background a slide is its words only (screens_logic.js wordsOnly).
 (function (root) {
   'use strict';
   const MC = typeof module !== 'undefined' && module.exports ? require('./mood_colors.js') : root.KairoMoodColors;

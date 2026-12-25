@@ -444,7 +444,7 @@ function sampleSlide() {
     const s = all[i];
     // An item on the output's own theme has none here: each screen draws it in its own.
     const look = s.image ? null : s.isScene || item.themeId || slideThemeIdOf(item, i) ? slideLook(item, s, i) : undefined;
-    return { look, image: s.image || null, style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
+    return { look, image: s.image || null, song: item.type === 'song', style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
   }
   return null;
 }
