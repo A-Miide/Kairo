@@ -837,7 +837,7 @@ async function addFoundSong(title0, artist0, lyrics, andSend, id) {
 // LRCLIB id when someone taps Add.
 async function lrclibLyricsById(packId) {
   const n = String(packId).replace(/^lrclib:/, '');
-  return (await window.KairoSongLookup.lyricsJson(`https://lrclib.net/api/get/${encodeURIComponent(n)}`)).plainLyrics || '';
+  return (await window.KairoSongLookup.lyricsJson(`https://lrclib.net/api/get/${encodeURIComponent(n)}`, { wait: true })).plainLyrics || '';
 }
 async function addPackSong(id, title, artist) {
   const lyrics = await lrclibLyricsById(id);

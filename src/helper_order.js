@@ -185,7 +185,7 @@
     if (own) return () => addHymnToPlaylist(own);
     if (settings.songLookupOnline === false) return null;
     const hit = (await packSongsFor(title)).find(same);
-    return hit ? () => addFoundSong(hit.title, hit.author, hit.lyrics, false, hit.id) : null;
+    return hit ? () => addPackSong(hit.id, hit.title, hit.author) : null;
   }
   async function make(ui, card, { screens, songs, verses, parts, others }) {
     const into = service, items = [], missed = [];

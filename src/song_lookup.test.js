@@ -197,3 +197,35 @@ test('lyrics typed as one paragraph are given lines, and lyrics with lines keep 
   const kept = 'A line sung as it is, with a comma. And a stop\nAnother\n\nA second verse';
   assert.equal(L.withLines(kept), kept);
 });
+
+test('someone waiting for a song’s words sits out a refusal, and the words are kept on the computer', async () => {
+  let t = 0, calls = 0, refuse = 2;
+  const kept = new Map(), store = { get: async (u) => kept.get(u), set: async (u, j) => { kept.set(u, j); } };
+  const raw = async (url) => { calls++; const no = refuse-- > 0; return { status: no ? 429 : 200, ok: !no, headers: { get: () => '1' }, json: async () => ({ url }) }; };
+  const make = () => L.lyricsFetcher(raw, { now: () => t, sleep: async (ms) => { t += ms; }, store });
+  const url = 'https://lyrics.example/api/get/7';
+  assert.deepEqual(await make()(url, { wait: true }), { url });
+  assert.equal(calls, 3, 'refused twice, then answered');
+  assert.deepEqual(await make()(url), { url }, 'after a restart');
+  assert.equal(calls, 3, 'and nothing was sent');
+
+  await make()('https://lyrics.example/api/search?q=a');
+  assert.equal(kept.size, 1, 'a search is not kept: new songs come out');
+  refuse = 99;
+  await assert.rejects(make()('https://lyrics.example/api/get/8', { wait: true }), (e) => e.busy === true, 'it gives up in the end');
+});
+
+test('a title search that need not guess from single words sends one request', async () => {
+  let calls = 0;
+  await L.searchTitle(async () => { calls++; return []; }, 'zion king kadosh', 6, { titleOnly: true });
+  assert.equal(calls, 1);
+});
+
+test('a song typed with its artist is found though the pack does not know the artist', async () => {
+  L.setPackCheck(async () => new Set());
+  try {
+    const reply = async () => [{ id: 1, trackName: 'Silver Hill', artistName: 'Ann Lee', plainLyrics: 'the river runs\nbeyond the hill' }];
+    assert.deepEqual((await L.searchTitle(reply, 'ann lee silver hill')).map((c) => c.title), ['Silver Hill']);
+    assert.deepEqual(await L.searchTitle(reply, 'silver hill', 6, { titleOnly: true }), [], 'by its title alone it may be anyone’s');
+  } finally { L.setPackCheck(null); }
+});

@@ -142,10 +142,15 @@ pub fn tokenize_keys(text: &str, lang: Option<&str>) -> Vec<String> {
     split_words(text).iter().map(|w| key(w, lang)).filter(|k| !k.is_empty()).collect()
 }
 
+/// The text with no accents or tone marks on its letters.
+fn without_marks(t: &str) -> String {
+    if t.is_ascii() { t.to_string() } else { t.nfd().filter(|c| !is_mark(*c)).collect() }
+}
+
 // ── titles ──────────────────────────────────────────────────────────────────────────────────────
 
 /// A title with what marks a variant taken off, so "Mercy Said No (Dedicated To Ronald)", "CeCe Winans: Mercy Said No" and
-/// "Mercy Said No [Trax]" are one song.
+/// "Mercy Said No [Trax]" are one song. No marks on the letters: "Comblé" is found by "comble", "Olúwatóṣìn" by "oluwatosin".
 pub fn norm_title(t: &str) -> String {
     use std::sync::OnceLock;
     static RES: OnceLock<[Regex; 5]> = OnceLock::new();
@@ -158,7 +163,7 @@ pub fn norm_title(t: &str) -> String {
             Regex::new(r"[^\p{L}\p{N}]+").unwrap(),
         ]
     });
-    let s = t.to_lowercase();
+    let s = without_marks(t).to_lowercase();
     let s = r[0].replace_all(&s, " ");
     let s = r[1].replace(&s, "");
     let s = r[2].replace(&s, " ");
@@ -308,7 +313,7 @@ pub struct Version {
 /// A title as one song's name, whatever its spacing, punctuation and accents: "Waymaker" and "Way Maker" are one song, and so are
 /// "Olúwa O Tóbi" and "Oluwa O Tobi".
 pub fn song_key(title: &str) -> String {
-    norm_title(&title.nfd().filter(|c| !is_mark(*c)).collect::<String>()).replace(' ', "")
+    norm_title(title).replace(' ', "")
 }
 
 struct Evidence {
@@ -761,7 +766,7 @@ fn credited(author: &str) -> Vec<String> {
     out
 }
 fn artist_key(name: &str) -> String {
-    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+    without_marks(name).to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 /// A credit line with an artist of data/not_worship_artists.txt on it: never suggested, however churchly the words.
 fn not_worship(author: &str) -> bool {
@@ -773,18 +778,23 @@ fn not_worship(author: &str) -> bool {
 /// Songs in the pack that make an artist one the pack knows as a worship artist.
 const KNOWN_ARTIST_SONGS: usize = 3;
 
-/// One gram in this many is kept for each song: about 11 MB for 72,000 songs, and as good as all of them.
-const SAME_WORDS_EVERY: usize = 4;
+/// One gram in this many is kept for each song: about 22 MB for 72,000 songs. Chosen by the gram itself: taken by its place in the
+/// pack, 332 songs added to 71,000 changed which were kept for every song, and so which songs were named (24 Dec 2026).
+const SAME_WORDS_EVERY: usize = 2;
 /// Two songs sharing this much of the shorter one's grams, by rarity, are one song. Of 832 pairs suggested together on the test
 /// songs, 20 were one song: this finds 17, and joins no two different songs (22 Dec 2026).
 const SAME_WORDS: f32 = 0.75;
 /// Songs with fewer grams kept than this are too short to compare.
-const SAME_WORDS_FEWEST: usize = 12;
+const SAME_WORDS_FEWEST: usize = 24;
+
+fn kept_gram(hash: u32) -> bool {
+    hash % SAME_WORDS_EVERY as u32 == 0
+}
 
 /// `Pack::words_of` and where each song's part of it begins.
-fn some_words(songs: usize, offsets: &[u32], postings: &[u32], line_song: &[u32]) -> (Vec<u16>, Vec<u32>) {
+fn some_words(songs: usize, hashes: &[u32], offsets: &[u32], postings: &[u32], line_song: &[u32]) -> (Vec<u16>, Vec<u32>) {
     let each = |f: &mut dyn FnMut(usize, u16)| {
-        for g in (0..offsets.len().saturating_sub(1).min(u16::MAX as usize)).step_by(SAME_WORDS_EVERY) {
+        for g in (0..offsets.len().saturating_sub(1).min(u16::MAX as usize)).filter(|g| kept_gram(hashes[*g])) {
             // A song's lines stand together, so its repeats in a list do too.
             let mut last = u32::MAX;
             for &li in &postings[offsets[g] as usize..offsets[g + 1] as usize] {
@@ -923,7 +933,7 @@ impl Pack {
             }
             postings.truncate(kept);
         }
-        let (words_of, words_from) = some_words(head.songs.len(), &offsets, &postings, &line_song);
+        let (words_of, words_from) = some_words(head.songs.len(), &hashes, &offsets, &postings, &line_song);
         Ok(Pack { sample: head.sample.max(1), songs: head.songs, hashes, weights, offsets, postings, line_song, line_total, line_words, words_of, words_from, room: Default::default() })
     }
 
@@ -936,7 +946,7 @@ impl Pack {
     fn some_grams(&self, keys: &[String]) -> Vec<u16> {
         let s = keys.concat();
         let mut out: Vec<u16> =
-            gram_hashes(&s, gram_n(&s), self.sample).into_iter().filter_map(|h| self.hashes.binary_search(&h).ok()).filter(|g| g % SAME_WORDS_EVERY == 0).filter_map(|g| u16::try_from(g).ok()).collect();
+            gram_hashes(&s, gram_n(&s), self.sample).into_iter().filter(|h| kept_gram(*h)).filter_map(|h| self.hashes.binary_search(&h).ok()).filter_map(|g| u16::try_from(g).ok()).collect();
         out.sort_unstable();
         out
     }
@@ -2006,8 +2016,9 @@ mod tests {
         }
         let mut offsets = vec![0u32];
         let postings: Vec<u32> = lists.values().flat_map(|l| { offsets.push(offsets[offsets.len() - 1] + l.len() as u32); l.clone() }).collect();
-        let (words_of, words_from) = some_words(3, &offsets, &postings, &line_song);
-        let pack = Pack { hashes: lists.keys().copied().collect(), weights: vec![1.0; lists.len()], offsets, postings, line_song, words_of, words_from, ..Pack::empty() };
+        let hashes: Vec<u32> = lists.keys().copied().collect();
+        let (words_of, words_from) = some_words(3, &hashes, &offsets, &postings, &line_song);
+        let pack = Pack { hashes, weights: vec![1.0; lists.len()], offsets, postings, line_song, words_of, words_from, ..Pack::empty() };
         assert!(pack.same_words(0, 1) && pack.same_words(1, 0));
         assert!(!pack.same_words(0, 2));
         let heard = pack.some_grams(&tokenize_keys("lanterns burning over quiet water carry all the children", None));

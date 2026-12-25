@@ -127,15 +127,24 @@
   // A typed title searched on its own: worship songs only, best first. The lyrics source finds titles and artists, not words, so
   // words remembered from a song ("zion king kadosh") find nothing as a whole. Then its rarest words are searched one at a time
   // (at most three requests) and only songs whose words hold every typed word are kept: the song is found without its title
-  // (owner, 29 Nov 2026: "no point if I have to go on Google for the title").
-  async function searchTitle(fetchJson, query, max) {
+  // (owner, 29 Nov 2026: "no point if I have to go on Google for the title"). `titleOnly` leaves that out: one request.
+  async function searchTitle(fetchJson, query, max, { titleOnly = false } = {}) {
     const n = max || 6;
     // Each artist's own version of a title is a song to choose from ("Omemma" is sung by five). The pack says which are worship by
     // who sings them, so a song with few English worship words is found too; with no pack, the words say it.
-    const worshipOf = (results, keep) => inPack(candidates(results, 40, keep, { versions: true }), (c) => worshipWords(c.lyrics) >= DEFAULTS.minWorshipWords);
+    // A song typed by its artist too ("anendlessocean gratitude") was asked for by name, so it is shown whether or not the pack knows
+    // the artist: the newest songs are by artists it does not have yet.
+    const asked = words(query), named = (c) => {
+      const by = words(c.author), title = words(c.title);
+      return asked.length >= 2 && asked.some((w) => by.includes(w) && !title.includes(w)) && asked.every((w) => by.includes(w) || title.includes(w));
+    };
+    const worshipOf = async (results, keep) => {
+      const all = candidates(results, 40, keep, { versions: true }), known = await inPack(all, (c) => worshipWords(c.lyrics) >= DEFAULTS.minWorshipWords);
+      return all.filter((c) => known.includes(c) || named(c));
+    };
     const found = (await worshipOf(await fetchJson(lrclibUrl(query)))).slice(0, n);
     const typed = words(String(query).replace(/['’]/g, ' ')).filter((w) => w.length >= 2);
-    if (found.length || typed.length < 2) return found;
+    if (found.length || titleOnly || typed.length < 2) return found;
     const rare = [...new Set(typed.filter((w) => !COMMON.has(w)))].sort((x, y) => y.length - x.length).slice(0, 3);
     const holdsAll = (r) => {
       const has = words(`${r.trackName || ''} ${r.plainLyrics || ''}`.replace(/['’]/g, ' '));
@@ -277,14 +286,25 @@
   // Every request to the lyrics site goes through one of these. An answer is kept for the session, so searching the same song
   // again asks nothing. The site limits how often it is asked: when it says "too many requests" (429), nothing more is sent for
   // as long as it asks (its Retry-After), else a short pause, so a new song in worship is not held up for long; each call
-  // meanwhile fails at once with `busy` set, so the screen can say so instead of "couldn't reach".
+  // meanwhile fails at once with `busy` set, so the screen can say so instead of "couldn't reach". Someone waiting for a song's
+  // words asks with `wait`: the pause is sat out and the question asked again, a few times at most. A song's words, asked for by its
+  // id, are also kept on this computer (`store`: get and set), so they are asked for once.
+  const WAITS = 3;
   function lyricsFetcher(raw, opts) {
-    const o = Object.assign({ now: () => Date.now(), pauseMs: 20000, keep: 300 }, opts);
+    const o = Object.assign({ now: () => Date.now(), pauseMs: 20000, keep: 300, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), store: null }, opts);
     const kept = new Map();
     let pausedUntil = 0;
     const busy = () => Object.assign(new Error('the lyrics site is busy'), { busy: true });
-    return async function lyricsJson(url) {
+    const keep = (url, json) => {
+      if (kept.size >= o.keep) kept.delete(kept.keys().next().value);
+      kept.set(url, json);
+      return json;
+    };
+    async function ask(url) {
       if (kept.has(url)) return kept.get(url);
+      const store = /\/api\/get\//.test(url) ? o.store : null;
+      const had = await store?.get(url);
+      if (had) return keep(url, had);
       if (o.now() < pausedUntil) throw busy();
       const r = await raw(url);
       if (r.status === 429) {
@@ -294,12 +314,36 @@
       }
       if (!r.ok) throw new Error(`lyrics ${r.status}`);
       const json = await r.json();
-      if (kept.size >= o.keep) kept.delete(kept.keys().next().value);
-      kept.set(url, json);
-      return json;
+      store?.set(url, json);
+      return keep(url, json);
+    }
+    return async function lyricsJson(url, { wait = false } = {}) {
+      for (let left = wait ? WAITS : 0; ; left--) {
+        try { return await ask(url); } catch (err) {
+          if (!err.busy || left <= 0) throw err;
+          await o.sleep(Math.max(0, pausedUntil - o.now()) + 100);
+        }
+      }
     };
   }
-  const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url)) : null;
+
+  // The words of songs already asked for, on this computer. Storage that is off or full only means asking again.
+  const WORDS_STORE = 'kairo-song-words', WORDS_KEPT = 1000;
+  function wordsStore(caches) {
+    if (!caches) return null;
+    const quiet = () => undefined;
+    return {
+      get: async (url) => { const r = await caches.open(WORDS_STORE).then((c) => c.match(url)).catch(quiet); return r ? r.json().catch(quiet) : undefined; },
+      set: async (url, json) => {
+        try {
+          const c = await caches.open(WORDS_STORE), held = await c.keys();
+          if (held.length >= WORDS_KEPT) await c.delete(held[0]);
+          await c.put(url, new Response(JSON.stringify(json)));
+        } catch { /* off or full: asked again next time */ }
+      },
+    };
+  }
+  const lyricsJson = root ? lyricsFetcher((url) => (root.__kairoRawFetch || root.fetch)(url), { store: wordsStore(root.caches) }) : null;
 
   const API = { SongLookup, hooks, worshipWords, candidates, verified, lyricsToBlocks, withLines, nameSections, searchTitle, previewLines, lrclibUrl, setPackCheck, DEFAULTS, lyricsFetcher, lyricsJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

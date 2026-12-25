@@ -16,24 +16,25 @@ fn typed_lyrics_find_their_songs() {
     println!("holds {:?}", pack.holds(&[("lrclib:1", "nope", ""), ("other-recording", "Oluwatosin", "TKeyz"), ("lrclib:14621088", "Arise", "Mavins")]));
 }
 
-/// How often a typed part of the lyrics finds its song in the first six. `KAIRO_CASES`: [{ title, kind, typed }].
+/// How often a typed part of the lyrics finds its song, in the first six and in all the search box lists. `KAIRO_CASES`: [{ title, kind, typed }].
 #[test]
 #[ignore]
 fn any_part_of_the_lyrics_finds_the_song() {
     let pack = Pack::parse(&std::fs::read(std::env::var("KAIRO_PACK").expect("KAIRO_PACK")).unwrap()).unwrap();
     let cases: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(std::env::var("KAIRO_CASES").expect("KAIRO_CASES")).unwrap()).unwrap();
-    let mut by_kind: std::collections::BTreeMap<&str, (usize, usize, usize)> = Default::default();
+    let mut by_kind: std::collections::BTreeMap<&str, (usize, usize, usize, usize)> = Default::default();
     let start = std::time::Instant::now();
     for c in &cases {
         let (title, typed) = (song_key(c["title"].as_str().unwrap()), c["typed"].as_str().unwrap());
-        let at = pack.search(typed, 6).iter().position(|m| { let k = song_key(&m.title); k == title || (title.len() > 5 && (k.contains(&title) || title.contains(&k))) });
+        let at = pack.search(typed, 20).iter().position(|m| { let k = song_key(&m.title); k == title || (title.len() > 5 && (k.contains(&title) || title.contains(&k))) });
         let e = by_kind.entry(c["kind"].as_str().unwrap()).or_default();
         e.0 += 1;
-        e.1 += at.is_some() as usize;
+        e.1 += at.is_some_and(|i| i < 6) as usize;
         e.2 += (at == Some(0)) as usize;
+        e.3 += at.is_some() as usize;
     }
-    for (kind, (n, six, first)) in by_kind {
-        println!("{kind:20} {six}/{n} in the first six, {first} first");
+    for (kind, (n, six, first, listed)) in by_kind {
+        println!("{kind:20} {listed}/{n} listed, {six} in the first six, {first} first");
     }
     println!("{:.1} ms a search", start.elapsed().as_secs_f64() * 1000.0 / cases.len() as f64);
 }

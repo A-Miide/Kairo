@@ -241,7 +241,7 @@
     let found = own.map((h) => choice(h, () => addHymnToPlaylist(h)));
     if (!found.length && settings.songLookupOnline !== false) {
       const done = ui.working(`Looking for “${query}”…`);
-      found = (await packSongsFor(query)).slice(0, 4).map((h) => choice(h, () => addFoundSong(h.title, h.author, h.lyrics, false, h.id)));
+      found = (await packSongsFor(query)).slice(0, 4).map((h) => choice(h, () => addPackSong(h.id, h.title, h.author)));
       done();
     }
     if (!found.length) {

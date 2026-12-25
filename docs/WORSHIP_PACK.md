@@ -29,6 +29,8 @@ answers as the JavaScript one.
   A pack song matched on fewer than four lines must also have been among the suggestions in the last 20 seconds
   (`AGREED_MS`): on the 7 Nov recording that took offers outside songs from 45 to 13 on Ultra and 13 to 10 on Nemotron, and
   wrong ones during songs from 27 to 11 and 22 to 14, for one right offer fewer on each (it stays in the suggestions).
+- The one song the page shows comes from the suggestions below (`src/song_choice.js`). `scripts/eval/song_answers.js` lists what it
+  would have shown for a recording.
 - Songs the church already holds (library or playlist) are not offered from the pack; the library's own path offers them.
 
 ### Likely songs, from about three sung words
@@ -72,6 +74,9 @@ songs whose lyrics read as worship (several worship words in English, Spanish, P
 Swahili, Zulu, Xhosa, Sotho or Twi).
 
 - An artist line is `Name` or `Name|es` (es, pt, fr, yo for the words to search with).
+- `Name|af|all` keeps every song credited to that artist, whatever its words: afro-gospel songs often say few worship words
+  (`artists-afrogospel.txt`). Such an artist is also searched by each of their albums, since a search returns 20 songs at most.
+  Only for artists who sing nothing else.
 - **Hymns** are collected by title (`--titles`), as many artists record them. Each listed hymn becomes one song, under the
   listed title: of the recordings found, the words most artists agree on. `Title = Other title` is the same hymn under another
   name, and `Title ~ words from the hymn` keeps only recordings holding those words, for a title other songs share. Older hymn
@@ -88,6 +93,21 @@ Swahili, Zulu, Xhosa, Sotho or Twi).
 with their albums. Most were name collisions (an R&B "Chris Brown"), musicals and rap. It also pointed 1,521 songs, 113 of them
 hymns, at a fuller upload of the same song: the one kept had been a chorus or a short live take, so Add fetched part of the
 words. Matching is unchanged, and the song test set scores exactly as before.
+
+### Adding songs to a built pack (24 Dec 2026)
+
+```bash
+python3 <repo>/scripts/worship-pack/collect.py <repo>/scripts/worship-pack/artists-afrogospel.txt afro.jsonl
+PACK_OUT=afro.pack node <repo>/scripts/worship-pack/build-pack.js afro.jsonl
+node <repo>/scripts/worship-pack/add-pack.js worship-songs.pack afro.pack bigger.pack
+```
+
+`add-pack.js` merges two built packs, so the first one's lyrics aren't needed. A song already there (its id, or its title with
+most of the same words) isn't added twice. Read the artists before merging: a search for "Sound of Salem" also finds rock bands,
+so keep only songs credited to the artists listed.
+
+The matcher compares songs on half of their grams, chosen by the gram itself, so a larger list doesn't change what is found of the songs
+already in it: 303 songs added on 25 Dec 2026 gave the same answers on all 35 test songs.
 
 The release build must copy the pack into `src/` before bundling; without it the app simply has no pack and keeps working. CI takes it from the `worship-pack-1` release (its own release, never marked Latest) and checks its SHA-256 in `.github/workflows/build.yml`; a new pack goes up as `worship-pack-2` with the workflow pointing at it.
 A copy kept for comparison belongs outside `src/` and the repo: only `src/worship-songs.pack` is ignored by git.
@@ -140,6 +160,24 @@ one of its songs by title and artist (`Pack::holds`). A title alone is not enoug
 `Pack::search` answers the Songs tab's search box: a title, any part of one, or one with the artist or some of its words typed beside
 it (`by_title`), a whole line, a phrase inside a line or running into the next
 (`holds_phrase`: 78% of its letter-runs, or 58% when nothing holds that much, for a misspelt word), or words from here and there when they
-single out a few songs. Songs that match equally come best known first. The page then shows each song once by its words
-(`song_identify.js` `sameSong`) and keeps the copy with the most of them. Measure with
-`tests/pack_search_check.rs` (`KAIRO_PACK`, `KAIRO_CASES`).
+single out a few songs. Marks on letters don't matter. Songs that match equally come best known first. The server gives the page
+20 songs; it shows 8 and the rest on request.
+
+LRCLIB is asked as well, by title and artist only, as it can't be searched by lyrics: one search once typing stops, and the words
+of a song only when it is pointed at or added (`src/song_lookup.js`). It refuses quick requests, so a refusal is waited out, and
+words fetched once are kept on the computer.
+
+Measure with `tests/pack_search_check.rs` (`KAIRO_PACK`, `KAIRO_CASES`). 92 well-known songs, each typed eight ways (24 Dec 2026):
+
+| Typed | 9,685 songs, 6 listed | 70,966 songs, 6 listed | 70,966 songs, 20 listed |
+| --- | --- | --- | --- |
+| a whole line | 22 | 90 | 91 |
+| the first line | 23 | 91 | 91 |
+| four words in a row | 18 | 73 | 83 |
+| three words in a row | 14 | 44 | 59 |
+| words from the middle of a line | 19 | 77 | 86 |
+| across two lines | 23 | 74 | 80 |
+| a line with a word misspelt | 23 | 88 | 91 |
+| a line with a word wrong | 20 | 76 | 87 |
+
+What is still missed is mostly a phrase dozens of songs have.

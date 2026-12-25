@@ -229,8 +229,9 @@ async fn songs(State(app): State<Shared>) -> Json<Value> {
 async fn add_song(State(app): State<Shared>, b: Option<Json<Value>>) -> Json<Value> {
     Json(json!({ "ok": true, "song": app.songs.add(&body_or_empty(b)) }))
 }
-/// Songs a typed phrase brings: the page fetches the words of each.
-const SONGS_FOUND: usize = 6;
+/// Songs a typed phrase brings. A few common words ("there is no place") are in more songs than one screen shows, and the one wanted
+/// is among them: on 92 songs, four words of a line list it 83 times in 20 and 76 in 6 (24 Dec 2026).
+const SONGS_FOUND: usize = 20;
 
 /// `{ text }`: worship songs whose lines a typed phrase resembles, from the worship pack (no network, no lyrics kept): the page
 /// fetches the words of the one chosen by its id. `{ results: [{ id, title, author, score }] }`.

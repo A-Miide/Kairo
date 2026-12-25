@@ -202,55 +202,60 @@ function buildHymnRow(h) {
   return row;
 }
 
-// ── Online results, under the library's own ───────────────────────────────────────────────────────────────────────────────
-// A typed title, or a line of a song's words, is also looked up (song_lookup.js, the worship pack): worship songs only, one version of each, each with buttons to
-// add it to the open playlist (it is kept in the library too) or only to the library. It searches by itself half a second after typing stops, unless the church switched "Look up
-// unknown worship songs online" off (Settings → Integrations): then nothing is searched.
-// The lyrics site limits how often it is asked, and sung songs need it too: a search waits for a pause in the typing.
-const ONLINE_MIN_CHARS = 3, ONLINE_DELAY_MS = 400;
-const onlineSearch = { query: '', state: 'idle', results: [], seq: 0, timer: null };
+// ── Songs the library lacks, under its own ────────────────────────────────────────────────────────────────────────────────
+// What is typed, a title or any part of a song's words, is looked up twice. First in Kairo's own list of worship songs, on this
+// computer: at once, whatever the internet does. Then, when the typing has stopped, in the lyrics site, which finds titles and
+// artists only but has the newest songs. Worship songs only, each with buttons to add it to the open playlist (it is kept in the
+// library too) or only to the library. Nothing is looked up when the church switched "Look up unknown worship songs online" off
+// (Settings → Integrations): the words of a song come from the site.
+// The site refuses more than about ten requests in a row, and sung songs need it too: one search is one request for titles and one
+// for the words of the first song; another song's words are fetched when it is pointed at or added.
+const GLOBE_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
+const ONLINE_MIN_CHARS = 3, PACK_DELAY_MS = 120, ONLINE_DELAY_MS = 600;
+const PACK_SHOWN = 8;   // the rest behind "Show more"
+const onlineSearch = { query: '', state: 'idle', pack: [], online: [], all: false, seq: 0, timer: null };
 
-// A typed line of a song's words ("anywhere your name is glorified"), or a song's title ("Oluwatosin"), is found in the worship
-// pack, an index of the lines and titles of thousands of worship songs kept by the server (no network for that part); the words of
-// the few best are then fetched by id.
+// Songs of Kairo's own list for a typed title or line, best first: { id, title, author, sure }, without their words. Those that only
+// resemble it (a word misheard or misspelt, or no such song in the list) are not `sure`.
+const SURE_SCORE = 0.7;
 async function packSongsFor(q) {
   if (q.trim().length < 3) return [];
   try {
     const r = await fetchWithTimeout(`${SERVER}/api/songs/find`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: q }) }, 6000);
-    const hits = (await kairoReply(r)).results || [];
-    const got = await Promise.all(hits.map(async (h) => {
-      try { const lyrics = await lrclibLyricsById(h.id); return lyrics && lyrics.trim() ? { id: h.id, title: h.title, author: h.author, lyrics } : null; } catch { return null; }
-    }));
-    return got.filter(Boolean);
-  } catch { return []; }
+    return ((await kairoReply(r)).results || []).map((h) => ({ id: h.id, title: h.title, author: h.author, sure: h.score >= SURE_SCORE, lyrics: '' }));
+  } catch (err) { kairoLogFailure('song-list-search')(err); return []; }
+}
+// The words of a song found, once: they stay with the entry.
+async function wordsOf(r) {
+  if (!r.lyrics) r.lyrics = (await lrclibLyricsById(r.id)).trim();
+  if (!r.lyrics) throw new Error('no lyrics');
+  return r.lyrics;
 }
 
 const onlineSong = (r) => ({ title: r.title, author: r.author, text: r.lyrics });
 const librarySong = (h) => ({ title: h.title, author: h.author, text: (h.blocks || []).flatMap((b) => b.lines || []).join(' ') });
 
 async function runOnlineSearch(q) {
-  const SL = window.KairoSongLookup;
-  const seq = ++onlineSearch.seq;
-  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = []; onlineSearch.why = '';
-  // Both lookups start together and each shows as soon as it lands: the pack's songs first, then the ones found online that are
-  // not the same song by their words (song_identify.js sameSong), whoever sings it.
-  let fromPack = [], byTitle = [], titleFailed = false, busy = false;
-  const show = () => {
-    if (seq !== onlineSearch.seq) return;
-    onlineSearch.results = window.KairoSongIdentify.uniqueSongs([...fromPack, ...byTitle], onlineSong, null, true);
-    renderHymnList(hymnListQuery);
-  };
-  await Promise.all([
-    packSongsFor(q).then((r) => { fromPack = r; show(); }),
-    SL.searchTitle(SL.lyricsJson, q, 6).then((r) => { byTitle = r || []; show(); }).catch((err) => {
-      titleFailed = true;
-      busy = !!err?.busy;
-      onlineSearch.why = String((err && err.message) || err || '');
-      if (!busy && typeof kairoLogFailure === 'function') kairoLogFailure('song-online-search')(err);
-    }),
-  ]);
-  if (seq !== onlineSearch.seq) return;
-  onlineSearch.state = titleFailed && !onlineSearch.results.length ? (busy ? 'busy-site' : 'error') : 'done';
+  const SL = window.KairoSongLookup, SI = window.KairoSongIdentify;
+  const seq = ++onlineSearch.seq, current = () => seq === onlineSearch.seq;
+  const pack = SI.uniqueSongs(await packSongsFor(q), onlineSong);
+  if (!current()) return;
+  onlineSearch.pack = pack;
+  renderHymnList(hymnListQuery);
+  await new Promise((r) => { onlineSearch.timer = setTimeout(r, ONLINE_DELAY_MS - PACK_DELAY_MS); });
+  if (!current()) return;
+  try {
+    const found = await SL.searchTitle((url) => SL.lyricsJson(url, { wait: true }), q, 6, { titleOnly: pack.some((r) => r.sure) });
+    if (!current()) return;
+    // Not the ones already listed above: by id, or the same title by the same artist (their words are mostly not here yet).
+    const named = (x) => ({ title: x.title, author: x.author, text: '' });
+    onlineSearch.online = found.filter((f) => !pack.some((p) => p.id === f.id || SI.sameSong(named(p), named(f))));
+    onlineSearch.state = 'done';
+  } catch (err) {
+    if (!current()) return;
+    onlineSearch.state = err?.busy ? 'busy-site' : 'error';
+    if (!err?.busy) kairoLogFailure('song-online-search')(err);
+  }
   renderHymnList(hymnListQuery);
 }
 
@@ -259,8 +264,8 @@ function scheduleOnlineSearch(q) {
   if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS || settings.songLookupOnline === false || onlineSearch.query === q) return;
   clearTimeout(onlineSearch.timer);
   onlineSearch.seq++;
-  onlineSearch.query = q; onlineSearch.state = 'busy'; onlineSearch.results = [];
-  onlineSearch.timer = setTimeout(() => { if (String(hymnListQuery || '').trim() === q) runOnlineSearch(q); }, ONLINE_DELAY_MS);
+  Object.assign(onlineSearch, { query: q, state: 'busy', pack: [], online: [], all: false });
+  onlineSearch.timer = setTimeout(() => { if (String(hymnListQuery || '').trim() === q) runOnlineSearch(q); }, PACK_DELAY_MS);
 }
 
 function onlineRow(text, className) {
@@ -270,51 +275,72 @@ function onlineRow(text, className) {
   return row;
 }
 
-function buildOnlineResult(r) {
-  const card = document.createElement('div');
-  card.className = 'svc-online-row';
-  const head = document.createElement('div');
-  head.className = 'svc-online-head';
-  const title = document.createElement('span');
-  title.className = 'svc-online-title';
-  title.textContent = r.author ? `${r.title} · ${r.author}` : r.title;
-  const globe = document.createElement('span');
-  globe.className = 'cand-globe';
-  globe.title = 'Found online, in a free lyrics database. Check the words before they go up.';
-  globe.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>';
-  head.append(title, globe);
-  const text = document.createElement('div');
-  text.className = 'svc-online-text';
-  text.textContent = window.KairoSongLookup.previewLines(r.lyrics);
-  const actions = document.createElement('div');
-  actions.className = 'svc-online-actions';
-  const button = (label, title, toPlaylist) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'modal-btn secondary set-btn';
-    b.textContent = label; b.title = title;
-    b.addEventListener('click', () => save(toPlaylist));
-    actions.appendChild(b);
+// The line of the song that holds what was typed, or the two it runs across, to show why it is listed; '' when none does.
+function typedLine(lyrics, typed) {
+  const { plainText } = window.KairoSongIdentify, want = plainText(typed);
+  if (!want) return '';
+  const lines = window.KairoSongLookup.withLines(lyrics).split('\n').filter(Boolean);
+  const holds = (text) => ` ${plainText(text)}`.includes(` ${want}`);
+  const across = lines.slice(1).map((l, i) => `${lines[i]} / ${l}`);
+  return lines.find(holds) || across.find(holds) || '';
+}
+
+// A row like the library's own: "Add to playlist", and the rest behind ⋯.
+function buildOnlineResult(r, first) {
+  const row = document.createElement('div');
+  row.className = 'hymn-row online';
+  row.innerHTML =
+    `<div class="hymn-row-main"><div class="hymn-title">${escapeHtml(r.title)}</div>` +
+    `<div class="hymn-sub"><span class="cand-globe" role="img" aria-label="Found online" title="The words come from a free lyrics database. Check them before they go up.">${GLOBE_ICON}</span><span class="hymn-by"></span></div></div>` +
+    `<button type="button" class="hymn-add modal-btn secondary set-btn" title="Add to ${escapeHtml(service?.name || 'the playlist')}, and keep it in the song library">Add to playlist</button>` +
+    `<button type="button" class="hymn-more modal-btn secondary set-btn" aria-label="More for ${escapeHtml(r.title)}" aria-haspopup="menu" title="More">${MORE_ICON}</button>`;
+  const by = row.querySelector('.hymn-by'), add = row.querySelector('.hymn-add');
+  // The artist, and a line of the song once its words are here: the one that was typed, else its first.
+  const describe = () => {
+    const line = r.lyrics && (typedLine(r.lyrics, onlineSearch.query) || window.KairoSongLookup.previewLines(r.lyrics));
+    by.textContent = [r.author, line].filter(Boolean).join(' · ');
+    if (line) row.title = window.KairoSongLookup.withLines(r.lyrics);
   };
-  const busy = (on) => actions.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+  describe();
+  if (!r.lyrics) {
+    let asked = false, pointed = null;
+    const ask = () => {
+      if (asked) return;
+      asked = true;
+      wordsOf(r).then(describe).catch((err) => { asked = false; kairoLogFailure('song-words')(err); });
+    };
+    row.addEventListener('pointerenter', () => { pointed = setTimeout(ask, 250); });
+    row.addEventListener('pointerleave', () => clearTimeout(pointed));
+    row.addEventListener('focusin', ask);
+    if (first) ask();
+  }
   const save = async (toPlaylist) => {
-    busy(true);
+    if (add.disabled) return;
     const playlist = service;   // the one open when it was pressed
-    const record = { title: r.title, author: r.author, year: null, themeId: null, category: activeSongCategory || null, blocks: window.KairoSongLookup.lyricsToBlocks(r.lyrics) };
+    const failed = (say, key) => { add.disabled = false; add.textContent = 'Add to playlist'; window.kairoProblem?.(say, key); };
+    add.disabled = true;
+    add.textContent = 'Adding…';
+    let words;
+    try { words = await wordsOf(r); } catch (err) {
+      kairoLogFailure('song-words')(err);
+      return failed(`The words of ${r.title} couldn’t be fetched. Check the internet connection and try again.`, 'song-words');
+    }
+    const record = { title: r.title, author: r.author, year: null, themeId: null, category: activeSongCategory || null, blocks: window.KairoSongLookup.lyricsToBlocks(words) };
     await window.KairoSongTranslations?.tag(record.blocks, r.id);
     const saved = await addLibrarySong(record).catch(() => null);
-    if (!saved) { busy(false); window.kairoProblem?.(`${r.title} couldn’t be saved to the library.`, 'song-library-save'); return; }
+    if (!saved) return failed(`${r.title} couldn’t be saved to the library.`, 'song-library-save');
     // Now a song of the library: its row there shows Open, to go to it in the playlist.
     if (toPlaylist) {
       pushRecent('song', saved.id, { title: saved.title, author: saved.author, year: saved.year });
       noteSongAdded(playlist, addHymnToPlaylist(saved, playlist), saved.id);
     }
-    renderHymnList(hymnListQuery);   // the library holds it now, so it leaves the online results (appendOnlineBlock)
+    renderHymnList(hymnListQuery);   // the library holds it now, so it leaves these results (appendOnlineBlock)
   };
-  button('Add to library', 'Keep it in the song library only', false);
-  button('Add to playlist', `Add to ${service?.name || 'the playlist'}, and keep it in the song library`, true);
-  card.append(head, text, actions);
-  return card;
+  add.addEventListener('click', () => save(true));
+  const menu = () => [[{ label: 'Add to library only', onClick: () => save(false) }]];
+  row.addEventListener('contextmenu', (e) => { e.preventDefault(); openContextMenu(e.clientX, e.clientY, menu()); });
+  row.querySelector('.hymn-more').addEventListener('click', (e) => openPopover(e.currentTarget, (pop) => buildContextMenu(pop, menu())));
+  return row;
 }
 
 // Appends the online part of the list for the query now in the box.
@@ -322,18 +348,39 @@ function appendOnlineBlock(host, q) {
   if (!window.KairoSongLookup || q.length < ONLINE_MIN_CHARS) return;
   scheduleOnlineSearch(q);
   if (onlineSearch.query !== q) return;                         // online lookup is off
-  if (onlineSearch.state === 'busy' && !onlineSearch.results.length) host.appendChild(onlineRow('Searching online…'));
-  else if (onlineSearch.state === 'busy-site') host.appendChild(onlineRow('Online lyrics are paused for a moment (too many searches). Try again shortly.'));
-  else if (onlineSearch.state === 'error') host.appendChild(onlineRow(`Couldn’t reach the lyrics database${onlineSearch.why ? ` (${onlineSearch.why.replace(/^TypeError:\s*/, '').slice(0, 80)})` : ''}.`));
-  else if (onlineSearch.state === 'done' && !onlineSearch.results.length) host.appendChild(onlineRow('No worship songs found online.'));
-  if (onlineSearch.results.length) {
-    // Not the ones the library already holds.
-    const SI = window.KairoSongIdentify, titles = new Map();
-    (window.allHymns?.() || []).forEach((h) => { const k = SI.normTitle(h.title); titles.set(k, (titles.get(k) || []).concat(h)); });
-    const fresh = onlineSearch.results.filter((r) => !(titles.get(SI.normTitle(r.title)) || []).some((h) => SI.sameSong(librarySong(h), onlineSong(r))));
-    if (!fresh.length) host.appendChild(onlineRow('Nothing new online: those songs are in your library.'));
-    fresh.forEach((r) => host.appendChild(buildOnlineResult(r)));
+  // Not the ones the library already holds.
+  const SI = window.KairoSongIdentify, titles = new Map(), { state } = onlineSearch;
+  (window.allHymns?.() || []).forEach((h) => { const k = SI.normTitle(h.title); titles.set(k, (titles.get(k) || []).concat(h)); });
+  const fresh = (list) => list.filter((r) => !(titles.get(SI.normTitle(r.title)) || []).some((h) => SI.sameSong(librarySong(h), onlineSong(r))));
+  // Songs that only resemble what was typed wait for the online search, and show only if it finds nothing: a new song is not lost among guesses.
+  const pack = fresh(onlineSearch.pack.filter((r) => r.sure)), online = fresh(onlineSearch.online);
+  const alike = state === 'busy' || onlineSearch.online.length ? [] : fresh(onlineSearch.pack.filter((r) => !r.sure)).slice(0, PACK_SHOWN);
+  const group = (name, list) => {
+    if (!list.length) return;
+    const label = document.createElement('div');
+    label.className = 'svc-section-label';
+    label.textContent = name;
+    host.append(label, ...list);
+  };
+  const shown = onlineSearch.all ? pack : pack.slice(0, PACK_SHOWN);
+  const rows = shown.map((r, i) => buildOnlineResult(r, i === 0));
+  if (shown.length < pack.length) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'modal-btn secondary set-btn';
+    more.textContent = `Show ${pack.length - shown.length} more`;
+    more.addEventListener('click', () => { onlineSearch.all = true; renderHymnList(hymnListQuery); });
+    rows.push(more);
   }
+  group('Worship songs', rows);
+  group(pack.length ? 'More online' : 'Online', online.map((r) => buildOnlineResult(r)));
+  group('Similar songs', alike.map((r, i) => buildOnlineResult(r, i === 0 && !pack.length)));
+  const found = pack.length + online.length + alike.length, held = onlineSearch.pack.length + onlineSearch.online.length;
+  if (state === 'busy' && !found) host.appendChild(onlineRow('Searching…'));
+  else if (state === 'busy-site') host.appendChild(onlineRow('The online lyrics site is busy, so the newest songs may be missing. Try again shortly.'));
+  else if (state === 'error') host.appendChild(onlineRow('Couldn’t reach the online lyrics site, so the newest songs may be missing.'));
+  else if (state === 'done' && !held) host.appendChild(onlineRow('No worship songs found online.'));
+  else if (state === 'done' && !found) host.appendChild(onlineRow('Nothing new online: those songs are in your library.'));
 }
 
 function renderHymnList(query) {
@@ -375,7 +422,7 @@ function renderHymnList(query) {
     const q = String(hymnListQuery || '').trim();
     scheduleOnlineSearch(q);
     // Said only when the online lookup has nothing to show either.
-    if (onlineSearch.query !== q || (onlineSearch.state !== 'busy' && !onlineSearch.results.length)) {
+    if (onlineSearch.query !== q || (onlineSearch.state !== 'busy' && !onlineSearch.pack.length && !onlineSearch.online.length)) {
       host.insertAdjacentHTML('beforeend', '<div class="svc-empty">No songs match that search</div>');
     }
     // The sites added under Settings → Integrations, in order: a web link opens in the computer's browser (app.js).
