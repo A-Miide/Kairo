@@ -855,7 +855,9 @@
         const backToContent = () => eachLayer(() => {
             const content = lastContentLook || assignedLook;
             if (wasDictating && content && activeLook !== content) applyLook(content, false);
-            else if (wasCard !== frameMode && styleNow && styleNow.words) applyLook(activeLook || frameBaseLook(), false);   // this screen's text area gives way in a content zone, and comes back after it
+            // This screen's text area gives way in a content zone and comes back after it; over a full-screen camera the
+            // theme's background is off, and a content zone needs it (dark words on the zone's dark backdrop, 25 Dec 2026).
+            else if (wasCard !== frameMode && (videoOn || (styleNow && styleNow.words))) applyLook(activeLook || frameBaseLook(), false);
         });
         if (!frameLook) {
             resetContentBox();

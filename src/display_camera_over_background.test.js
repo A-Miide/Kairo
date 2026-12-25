@@ -77,3 +77,28 @@ test('the stream leaves the background out where its camera is', () => {
   assert.equal(split.below, false);
   assert.deepEqual(split.cut, [['clip-layer', true], ['panel-layer', true], ['screen-shade', true], ['stage', true]]);
 });
+
+// The words drawn again as a layout goes up or comes down: [how often, whether they were then in its card].
+function redrawnBy(frame, { videoOn, wasCard = false }) {
+  const seen = [];
+  const el = () => ({ style: { visibility: '' } });
+  const context = {
+    outputMode: 'theme', outputKeying: 'none', requestedFrame: null, lastFrame: undefined, frameLook: null, frameMode: wasCard, frameDictates: false,
+    videoOn, styleNow: null, activeLook: { id: 'own' }, lastContentLook: null, assignedLook: { id: 'own' }, LAYERS: [{ el: el() }],
+    screenLayerEl: { innerHTML: '', appendChild() {} }, KairoLookLayer: { same: () => false }, frameHasText: () => false,
+    frameBaseLook: () => null, eachLayer: (f) => f(), resetContentBox() {}, applyVideoZone() {}, layoutContentBox() {}, syncTimerOverSlide() {},
+    layoutBlocksTimer: () => false, clearTimerLayerForLayout() {}, buildLayerDOM: () => ({ frag: {} }), renderStage() {},
+  };
+  context.applyLook = () => seen.push(context.frameMode);
+  vm.createContext(context);
+  vm.runInContext(fn('setFrame'), context);
+  context.setFrame(frame);
+  return seen;
+}
+
+test('a verse over a full-screen camera gets its theme\'s background back in a split, and loses it again after', () => {
+  const split = { layers: [{ type: 'videozone' }, { type: 'contentzone' }] };
+  assert.deepEqual(redrawnBy(split, { videoOn: true }), [true]);
+  assert.deepEqual(redrawnBy(null, { videoOn: true, wasCard: true }), [false]);
+  assert.deepEqual(redrawnBy(split, { videoOn: false }), []);
+});
