@@ -426,6 +426,7 @@ fn trace_range() -> Option<(usize, usize)> {
 
 /// `SONGS_FILE=<json>` (the hymn bank's shape, or `{ "songs": [...] }`) and `SONG_PACK=<file>`: the songs the engine hears for, and
 /// `SONGS_LOG=1` prints every song offered ("[song] <source> <title> (<lines> lines, <score>) in <recording> at <minutes>").
+/// `SONGS_LOG=json` prints all the page is told instead, for scripts/eval/song_answers.js.
 fn load_songs(engine: &mut Engine) {
     if let Ok(path) = std::env::var("SONGS_FILE") {
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("SONGS_FILE {path}: {e}"))).expect("SONGS_FILE json");
@@ -472,7 +473,8 @@ fn judge() -> Judge {
 
 /// `JUDGE_LOG=<file>`: one JSON line for every verse the evidence was weighed for: right (being said within 30 s, or in
 /// a chapter cited without a verse), wrong (nowhere in the sermon) or neither (said at another time).
-fn log_judged(k: &Knowledge, fixture: &Value, recording: &str, judged: &[(u64, Judged)]) {
+fn log_judged(k: &Knowledge, fixture: &Value, recording: &str, judged: &[(u64, Judged)], decisions: &[Decision]) {
+    log_decisions(k, recording, decisions);
     let Ok(path) = std::env::var("JUDGE_LOG") else { return };
     use std::io::Write;
     let (gt, also) = (ground_truth(k, fixture), also_said(k, fixture));
@@ -487,6 +489,17 @@ fn log_judged(k: &Knowledge, fixture: &Value, recording: &str, judged: &[(u64, J
         let label = if right { "right" } else if known { "neither" } else { "wrong" };
         let evidence: serde_json::Map<String, Value> = j.evidence.iter().map(|(n, x)| (n.to_string(), json!(x))).collect();
         writeln!(f, "{}", json!({ "recording": recording, "t": t, "verse": self::label(k, j.verse), "method": j.method.wire(), "label": label, "alreadyUp": j.already_up, "target": format!("{:?}", j.target), "evidence": evidence })).unwrap();
+    }
+}
+
+/// `DECISIONS_LOG=<file>`: everything sent or offered, one JSON line each, for scripts/eval/quote_timing.py.
+fn log_decisions(k: &Knowledge, recording: &str, decisions: &[Decision]) {
+    use std::io::Write;
+    let Ok(path) = std::env::var("DECISIONS_LOG") else { return };
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+    for d in decisions {
+        let verses: Vec<String> = d.verses.iter().map(|v| label(k, *v)).collect();
+        writeln!(f, "{}", json!({ "recording": recording, "t": d.at_ms, "target": format!("{:?}", d.target), "method": d.method, "score": d.score, "verses": verses })).unwrap();
     }
 }
 
@@ -528,6 +541,9 @@ fn replay(k: &Arc<Knowledge>, golden: &Value, audio: bool, m: Option<&MeaningSer
                 // `READ_IN_LOG=1`: each translation a passage was told to be read in (read_in.rs).
                 Effect::ReadIn { verse, translation } if std::env::var("READ_IN_LOG").is_ok() => {
                     println!("[read-in] {translation} at {} in {} at {:.1}m", label(k, verse), golden["source"].as_str().unwrap_or(""), at as f64 / 60000.0);
+                }
+                Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok_and(|v| v == "json") => {
+                    println!("[song-heard] {}", json!({ "recording": golden["source"], "t": at, "heard": h }));
                 }
                 Effect::SongHeard(h) if std::env::var("SONGS_LOG").is_ok() => {
                     for o in h.offers {
@@ -726,7 +742,7 @@ fn main() {
 
         match &fixture {
             Some(f) => {
-                log_judged(&k, f, name, &judged);
+                log_judged(&k, f, name, &judged, &decisions);
                 let (gt, also) = (ground_truth(&k, f), also_said(&k, f));
                 // The transcript around a time: the cue it falls in and the next.
                 let cues = golden["cues"].as_array().cloned().unwrap_or_default();

@@ -215,7 +215,7 @@ impl Engine {
             ("against_range", yes(m.score.capped)),
             ("passage_goes_on", yes(c.method == Method::Stream && self.paths.passage_competes.is_some_and(|p| p != (r.book, r.chapter)))),
             ("quote_held_elsewhere", yes(self.held_quote_elsewhere(r, now))),
-            ("screen_or_citation_first", yes(!c.returning && self.text_match_held(c, top, now))),
+            ("screen_or_citation_first", yes(!c.returning && self.text_match_held(c, top, now).is_some())),
             ("worded_alike", yes(!self.worded_alike(top).is_empty())),
             ("disagreed", yes(c.verbatim_disagreed)),
             ("thin_stream", held(Hold::ThinStream)),

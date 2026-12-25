@@ -442,19 +442,20 @@ impl Engine {
         }
     }
 
-    /// Feeds the words not yet fed; the offline engine's newest interim word may still be growing.
-    /// Where the engine has since corrected a word it guessed, the follower goes back to just before
-    /// it and hears the corrected wording: "that the works of the world" became "…of God might be
-    /// displayed", and counting words alone left the follower with the first guess (22 Dec 2026).
+    /// Feeds the words not yet fed. Where the engine has since corrected a word it guessed, the
+    /// follower goes back to just before it and hears the corrected wording: "that the works of the
+    /// world" became "…of God might be displayed", and counting words alone left the follower with
+    /// the first guess (22 Dec 2026). So the newest word, which may still be growing ("bel…"), is fed
+    /// too: waiting for the next one cost every quote up to half a second (24 Dec 2026).
     pub(crate) fn stream_new_words(&mut self, text: &str, is_final: bool, continues_live: bool, now: u64) {
-        let mut words: Vec<&str> = text.split_whitespace().collect();
-        if !is_final && self.cfg.offline {
-            words.pop();
-        }
+        let words: Vec<&str> = text.split_whitespace().collect();
         let same = |fed: &FedWord, said: &str| norm(&fed.word) == norm(said);
         let agreed = self.paths.fed.iter().zip(&words).take_while(|(fed, said)| same(fed, said)).count();
-        // A shorter guess takes nothing back from the follower; only a different word does.
-        if agreed < self.paths.fed.len().min(words.len()) {
+        // A shorter guess takes nothing back from the follower; only a different word does. A sentence that ended without its last
+        // guessed word does too: "…arm of the Lord revealed", ended at "Lord", hears "revealed" again as the next one's first
+        // word (Isaiah 53:1, church PC, 22 Nov 2026).
+        let ended_short = is_final && !continues_live && words.len() < self.paths.fed.len();
+        if agreed < self.paths.fed.len().min(words.len()) || ended_short {
             self.stream = self.paths.fed.swap_remove(agreed).before;
             self.paths.fed.truncate(agreed);
         }

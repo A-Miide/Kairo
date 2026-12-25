@@ -378,8 +378,11 @@ impl Engine {
         };
 
         // 9. A text match doesn't replace what's on screen unless what's being said favours it.
-        if target == Target::Screen && c.method.is_text_match() && !c.returning && self.text_match_held(c, top, now) {
-            target = Target::Suggestions;
+        if target == Target::Screen && c.method.is_text_match() && !c.returning {
+            if let Some(why) = self.text_match_held(c, top, now) {
+                self.note(|e| format!("{} offered, not sent: {why}", e.label(top)));
+                target = Target::Suggestions;
+            }
         }
         Continue(target)
     }
@@ -633,22 +636,30 @@ impl Engine {
         self.awaiting.insert(top, Held { candidate: held, at: now });
     }
 
-    /// The text-match guards (rule 9).
-    pub(crate) fn text_match_held(&self, c: &Candidate, top: VerseId, now: u64) -> bool {
-        if self.song_ongoing(now) {
-            return true;
-        }
-        if self.shown_verse_returns_without_new_evidence(top, now) || self.range_left_verse_returns_without_new_evidence(top, now) {
-            return true;
-        }
-        if self.chapter_just_named_elsewhere(top, c, now) {
-            return true;
-        }
-        if self.citation_pending_elsewhere(top, now) {
-            return true;
-        }
-        let near_complete = c.method == Method::Verbatim && c.evidence.similarity.unwrap_or(0.0) >= ON_SCREEN_GUARD_MAX_COVERAGE;
-        !near_complete && self.on_screen_explains_speech_better(top, c.source.as_deref(), now)
+    /// The text-match guards (rule 9): why a text match is only offered, if it is.
+    pub(crate) fn text_match_held(&self, c: &Candidate, top: VerseId, now: u64) -> Option<&'static str> {
+        let near_complete = c.method == Method::Verbatim && c.evidence.similarity.unwrap_or(0.0) >= ON_SCREEN_GUARD_MAX_COVERAGE && self.says_more_than_the_verse_up(top);
+        Some(if self.song_ongoing(now) {
+            "a song is being sung"
+        } else if self.shown_verse_returns_without_new_evidence(top, now) || self.range_left_verse_returns_without_new_evidence(top, now) {
+            "it was up already and nothing new was said of it"
+        } else if self.chapter_just_named_elsewhere(top, c, now) {
+            "another chapter was just named"
+        } else if self.citation_pending_elsewhere(top, now) {
+            "another book was just named"
+        } else if !near_complete && self.on_screen_explains_speech_better(top, c.source.as_deref(), now) {
+            "the verse on screen fits the words as well"
+        } else {
+            return None;
+        })
+    }
+
+    /// Whether the verse has a word the one on screen lacks. A short verse is soon said in full: "God raised him from the dead", said
+    /// of Romans 10:9, is all of Acts 13:30.
+    fn says_more_than_the_verse_up(&self, v: VerseId) -> bool {
+        let Some((up, _)) = self.screen.up else { return true };
+        let (uw, vw) = (super::evidence::evidence_words(self.verse_text(up)), super::evidence::evidence_words(self.verse_text(v)));
+        vw.iter().any(|w| !uw.contains(w))
     }
 
     /// The preacher has just named a book and its numbers are still coming ("…presses into

@@ -25,7 +25,7 @@ pub struct Config {
     pub lang: Lang,
     pub auto_send: bool,
     pub auto_correct: bool,
-    /// The offline recogniser: its newest interim word may still be growing.
+    /// The offline recogniser is running (for the log, `server:engine-config`).
     pub offline: bool,
     /// The runtime answers model requests (meaning search, cross-encoder).
     pub meaning: bool,
