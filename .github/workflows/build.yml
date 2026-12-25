@@ -117,7 +117,7 @@ jobs:
       matrix:
         include:
           - name: macos
-            runs-on: macos-latest
+            runs-on: macos-26
             script: scripts/build-ffmpeg-macos.sh
           - name: linux
             runs-on: ubuntu-24.04
@@ -159,7 +159,7 @@ jobs:
   # Nemotron as Core ML on the Neural Engine (src-tauri/coreml-speech, FluidAudio), a program of
   # its own beside ffmpeg in the app; Intel Macs use the ONNX engine inside kairo-server.
   coreml-speech:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -184,7 +184,7 @@ jobs:
   # The Mac's own on-device model (src-tauri/notes-writer), a small program beside ffmpeg in the app:
   # it downloads nothing, and every other machine gets the outline Kairo makes itself.
   notes-writer:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -211,7 +211,7 @@ jobs:
           # Every build adds the release config: the signed update packages
           # and latest.json the in-app updater reads (local builds skip them,
           # so they don't need the signing key).
-          - platform: macos-latest   # universal: native on Intel and Apple Silicon
+          - platform: macos-26   # universal: native on Intel and Apple Silicon
             args: '--target universal-apple-darwin --config src-tauri/tauri.release.conf.json'
           - platform: windows-latest
             args: '--config src-tauri/tauri.release.conf.json'
@@ -242,7 +242,7 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: ffmpeg-${{ matrix.platform == 'macos-latest' && 'macos' || matrix.platform == 'windows-latest' && 'windows' || 'linux' }}
+          name: ffmpeg-${{ matrix.platform == 'macos-26' && 'macos' || matrix.platform == 'windows-latest' && 'windows' || 'linux' }}
           path: src-tauri/bin
 
       - name: Make ffmpeg executable
@@ -250,17 +250,17 @@ jobs:
         run: chmod +x src-tauri/bin/ffmpeg
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         with:
           name: coreml-speech
           path: src-tauri/bin
 
       - name: Make the speech engines executable
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         run: chmod +x src-tauri/bin/kairo-coreml-speech
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         with:
           name: notes-writer
           path: src-tauri/bin
@@ -269,11 +269,11 @@ jobs:
       # program beside ffmpeg in the app. A computer without it has no auto framing. Built here, not in a job of its own:
       # it takes seconds, and a second Mac runner can be a long wait.
       - name: Build the person finder (macOS)
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         run: FORCE=1 scripts/build-person-finder.sh
 
       - name: Make the notes writer executable
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         run: chmod +x src-tauri/bin/kairo-notes-writer
 
       # The Tauri CLI comes from npm (an exact version: see tauriScript below); the app itself has
@@ -287,7 +287,7 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-24
         with:
           # macOS universal needs both targets so Tauri can lipo them into a fat binary
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-26' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -338,7 +338,7 @@ jobs:
       # the app and Syphon.framework with the same identity and notarizes. The secrets go only to
       # the steps that use them, never to $GITHUB_ENV.
       - name: Developer ID signing
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         env:
           APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -385,10 +385,10 @@ jobs:
           NO_STRIP: 'true'
           # Mac only: the identity in the keychain made above, and the notarization login.
           # The certificate itself is not passed again.
-          APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID:               ${{ matrix.platform == 'macos-latest' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD:         ${{ matrix.platform == 'macos-latest' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID:          ${{ matrix.platform == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-26' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID:               ${{ matrix.platform == 'macos-26' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD:         ${{ matrix.platform == 'macos-26' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID:          ${{ matrix.platform == 'macos-26' && secrets.APPLE_TEAM_ID || '' }}
         with:
           # An exact Tauri CLI, not package.json's `npx @tauri-apps/cli@latest`: 2.12.6 is what
           # @latest gave the 4.7.5 build (newest 2.x on 2026-11-24). Bump it on purpose.
@@ -412,7 +412,7 @@ jobs:
 
       # The Mac app that ships must be Developer ID signed, notarized and stapled, or the run fails.
       - name: Mac app is signed and notarized
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-26'
         run: |
           APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/Kairo.app
           codesign --verify --deep --strict --verbose=2 "$APP"
