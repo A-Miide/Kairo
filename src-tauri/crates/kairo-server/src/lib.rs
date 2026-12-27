@@ -559,7 +559,7 @@ fn is_local_host(host: &str) -> bool {
 fn is_static_asset(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     path == "/"
-        || ["html", "css", "js", "map", "png", "jpg", "jpeg", "gif", "svg", "ico", "woff", "woff2", "ttf", "otf"]
+        || ["html", "css", "js", "mjs", "map", "png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "woff", "woff2", "ttf", "otf"]
             .iter()
             .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
@@ -669,6 +669,31 @@ mod auth_tests {
         for bad in ["evil.example:7777", "192.168.1.5:7777", "127.0.0.1.evil.example", "localhost.evil.example:7777", "[::2]:7777"] {
             assert!(!super::is_local_host(bad), "{bad}");
         }
+    }
+
+    /// A script or a picture the page asks for by its address can't carry the page token: a type missing from the list is
+    /// refused in the installed app only, where a token is set.
+    #[test]
+    fn every_file_the_page_loads_by_address_needs_no_token() {
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src")];
+        let mut seen = 0;
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                // Licences and notes, and data the page fetches with its token.
+                if matches!(kind, "" | "md" | "json" | "pack" | "version") || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("LICENSE")) {
+                    continue;
+                }
+                seen += 1;
+                assert!(super::is_static_asset(&path.to_string_lossy()), "{} is refused without a token", path.display());
+            }
+        }
+        assert!(seen > 200, "found only {seen} files");
     }
 
     #[test]

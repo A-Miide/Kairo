@@ -250,7 +250,10 @@ html.kairo-app, html.kairo-app body { min-width: 1180px; min-height: 700px; }
   color: #fff;
 }
 /* Words being edited on a slide: their colour is set on focus (app_shell.js). */
-[contenteditable="true"]::selection, [contenteditable="true"] *::selection { background: var(--sel-bg, #fff); color: var(--sel-fg, #000); }
+[contenteditable="true"]::selection, [contenteditable="true"] *::selection { background: var(--sel-bg, #fff); color: var(--sel-fg, #000); text-shadow: none; }
+/* The same words while the panel beside the slide is in use (theme_studio_held_words.js). */
+::highlight(kairo-held) { background-color: #fff; color: #000; text-shadow: none; }
+::highlight(kairo-held-dark) { background-color: #000; color: #fff; text-shadow: none; }
 
 /* Range sliders (svc-scale, media-seek/volume, Theme Studio's transition
    speed/intensity) — `accent-color` alone only paints the FILLED portion +
@@ -1534,33 +1537,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 /* On the playlist's own row: the row's type, so the name doesn't change as it is edited. */
 .svc-playlist-rename-input.on-row { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 0 8px; }
 
-.svc-text-wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(160px, 240px);
-  gap: var(--space-4);
-  min-height: 60vh;
-}
-.svc-text-editor {
-  width: 100%;
-  min-height: 60vh;
-  resize: vertical;
-  padding: 14px 16px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-md);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.6;
-}
-.svc-text-editor:focus { outline: none; border-color: var(--accent); }
-.svc-text-side { display: flex; flex-direction: column; gap: 2px; max-height: 70vh; overflow: auto; }
-.svc-text-count { font-size: var(--fs-xs); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); font-weight: 700; padding: 2px 0 6px; }
-.svc-text-slide { display: flex; gap: 8px; font-size: 12px; padding: 4px 6px; border-radius: 5px; min-width: 0; }
-.svc-text-slide.live { background: rgba(255,106,61,0.12); }
-.svc-text-n { color: var(--text-3); flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.svc-text-first { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-@media (max-width: 900px) { .svc-text-wrap { grid-template-columns: 1fr; } .svc-text-side { max-height: 30vh; } }
 
 .svc-delim-input {
   width: 48px;
@@ -1800,8 +1776,9 @@ input.svc-item-title {
   transition: var(--trans);
 }
 .svc-slide .svc-slide-preview { outline: 1px solid var(--border-md); outline-offset: 0; }
-/* The ⋯ button: on hover, and on a selected slide; it opens the same menu as right-click. */
-.svc-slide-more {
+/* The ⋯ button: on hover, and on a selected slide; it opens the same menu as right-click. The pencil beside it edits the
+   slide's words in place, and stays on the slide that is up: that is the one to put right in a hurry. */
+.svc-slide-more, .svc-slide-edit {
   position: absolute; top: 6px; left: 6px; z-index: 6;
   display: none; align-items: center; justify-content: center;
   width: 24px; height: 22px; padding: 0;
@@ -1809,8 +1786,19 @@ input.svc-item-title {
   background: rgba(0, 0, 0, 0.62); color: #fff;
   cursor: pointer;
 }
-.svc-slide-more:hover { background: rgba(0, 0, 0, 0.85); }
-.svc-slide:hover .svc-slide-more, .svc-slide.selected .svc-slide-more, .svc-slide-more:focus-visible { display: flex; }
+.svc-slide-edit { left: 34px; }
+.svc-slide-more:hover, .svc-slide-edit:hover { background: rgba(0, 0, 0, 0.85); }
+.svc-slide:hover :is(.svc-slide-more, .svc-slide-edit), .svc-slide:is(.selected, .live, .is-popover-anchor) :is(.svc-slide-more, .svc-slide-edit), :is(.svc-slide-more, .svc-slide-edit):focus-visible { display: flex; }
+.svc-short-edit { padding: var(--space-3); }
+.svc-short-edit textarea { width: 100%; resize: vertical; font-family: inherit; line-height: 1.4; }
+.svc-short-edit .svc-popover-hint { max-width: none; }
+.svc-card-edit { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
+.svc-card-words { min-height: 72px; resize: vertical; font-size: var(--fs-md); line-height: 1.5; }
+.svc-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.svc-card-size { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.svc-card-size .setting-label { margin: 0; }
+.svc-card-size .set-btn { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.svc-card-size-n { min-width: 26px; text-align: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text); }
 .svc-slide:hover .svc-slide-preview { outline-color: var(--blue); }
 .svc-slide.live .svc-slide-preview { outline: 2px solid var(--brand); animation: svc-live-pulse 2.2s ease-out infinite; }
 /* A ring that breathes out from the slide that is on screen (or being followed), so the place is found at a glance. */
@@ -2175,6 +2163,8 @@ input.svc-item-title {
 /* Quick edit's header: its two buttons read at the same strength as the title beside them. */
 #svc-fullscreen .svc-header .ls-icon-btn { height: 26px; color: var(--text-2); border-color: var(--border-md); }
 #svc-fullscreen .svc-header .ls-icon-btn:hover { color: var(--text); }
+#svc-fullscreen .svc-header .ls-icon-btn[hidden] { display: none; }
+#svc-fullscreen .svc-header .live-save { height: 26px; padding-block: 0; }   /* as tall as those beside it: the page stays put when it comes */
 .svc-fs-title {
   flex: 1;
   min-width: 0;
@@ -2190,7 +2180,6 @@ input.svc-item-title {
 /* Flow — every slide of the section, stacked and editable at once. The one
    editing surface for every item type (slides/song/scripture/image). */
 .svc-flow {
-  --flow-border: rgba(255, 255, 255, 0.16);
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -2199,91 +2188,58 @@ input.svc-item-title {
   flex-direction: column;
   gap: var(--space-2);
 }
+/* Quick edit: one page of words, each slide's picture beside them, in one scroll. */
+.svc-flow-words { flex: 1; min-height: 0; overflow-y: scroll; outline: none; }
+.svc-flow-row, .svc-flow-heads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
+.svc-flow-heads { flex: none; padding-right: 8px; }
+.svc-flow-bar { grid-column: 1 / -1; }
+.svc-flow-bar .svc-flow-next-btn { height: 20px; padding-block: 0; font-size: var(--fs-xs); }
+/* The words are typed in a field, as large as the slide's picture beside it. */
+.svc-flow-texts { display: flex; flex-direction: column; min-width: 0; margin: 8px 0 var(--space-3); background: var(--bg-input); border: 1px solid var(--border-md); border-radius: var(--radius-sm); cursor: text; }
+.svc-flow-texts:hover { border-color: var(--text-3); }
+.svc-flow-texts:has(.svc-flow-image) { background: none; border-color: transparent; cursor: default; }
+.svc-flow-row.typing .svc-flow-texts { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12); }
+/* Roughly where they sit on the slide: its words in the middle, what is above them at the top, what is below at the foot. */
+.svc-flow-text:not([data-layer]), .svc-flow-texts:not(:has(> .svc-flow-text:not([data-layer]))) > .svc-flow-text { flex: 1 0 auto; align-content: center; }
 .svc-flow-row.selected { outline: 2px solid var(--selected-border); outline-offset: -2px; }
-/* All the slides in one box, a single line between each. */
-.svc-flow-list {
-  flex: none;
-  border: 1px solid var(--flow-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-/* One slide: its number, its picture (press it to send), its words, and what can be done with it. */
-.svc-flow-row {
-  display: grid;
-  grid-template-columns: 40px 144px minmax(0, 1fr) auto;
-  transition: background var(--trans);
-}
-.svc-flow-row + .svc-flow-row { border-top: 1px solid var(--flow-border); }
-.svc-flow-row:hover { background: rgba(255, 255, 255, 0.02); }
-.svc-flow-row:focus-within { background: rgba(255, 255, 255, 0.04); }
-.svc-flow-row.live { background: var(--brand-dim); }
+.svc-flow-bar { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 4px 0 10px; background: var(--bg-hover); border-radius: var(--radius-sm); -webkit-user-select: none; user-select: none; cursor: default; }
+.svc-flow-row.live .svc-flow-bar { background: var(--brand-dim); }
 /* The grip takes the number's place while the row is pointed at, as on the card header. */
-.svc-flow-gutter { display: flex; justify-content: flex-end; padding-top: 12px; }
-.svc-flow-num { color: var(--text-3); font-size: var(--fs-md); font-weight: 600; line-height: 28px; }
+.svc-flow-gutter { flex: none; min-width: 16px; }
+.svc-flow-num { color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; }
 .svc-flow-row.live .svc-flow-num { color: var(--brand); }
-.svc-flow-grip { display: none; align-items: center; height: 28px; color: var(--text-2); cursor: grab; }
+.svc-flow-grip { display: none; align-items: center; color: var(--text-2); cursor: grab; }
 .svc-flow-row:hover .svc-flow-grip:not(.is-disabled) { display: flex; }
 .svc-flow-row:hover:has(.svc-flow-grip:not(.is-disabled)) .svc-flow-num { display: none; }
-.svc-flow-pic { align-self: start; margin: 12px 0 12px 12px; padding: 0; border: 0; background: none; cursor: pointer; }
-.svc-flow-pic .svc-slide-preview { display: block; width: 132px; outline: 1px solid var(--border-md); }
-.svc-flow-pic:hover .svc-slide-preview, .svc-flow-pic:focus-visible .svc-slide-preview { outline: 2px solid var(--text-2); }
+.svc-flow-pic { display: block; align-self: start; padding: 8px 0 var(--space-3); border: 0; background: none; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.svc-flow-pic .svc-slide-preview { display: block; width: 100%; outline: 1px solid var(--border-md); }
+.svc-flow-pic:hover .svc-slide-preview, .svc-flow-pic:focus-visible .svc-slide-preview { outline: 2px solid var(--text); }
 .svc-flow-row.live .svc-slide-preview { outline: 2px solid var(--brand); }
-.svc-flow-view { width: auto; flex: none; }
-.svc-flow-view .toggle-btn { padding: 4px 12px; }
-.svc-flow-view[hidden] { display: none; }
-.svc-flow-main { min-width: 0; display: flex; flex-direction: column; padding: 8px 0 12px 8px; }
-/* The words: a field that shows itself when pointed at. */
+/* A thin line between two texts. It hugs the heading or the reference, however many lines that has, and the slide's words have the rest. */
+.svc-flow-text + .svc-flow-text::after { content: ''; position: absolute; inset: 0 12px auto; border-top: 1px solid var(--border-md); }
 .svc-flow-text {
-  flex: 1;
-  min-height: 24px;
-  padding: 3px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  position: relative;
+  padding: 10px 12px;
   color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: 500;
-  line-height: 24px;
+  font-size: 14px;
+  font-weight: var(--fw-field);
+  line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  outline: none;
-  cursor: text;
 }
-.svc-flow-text:hover { border-color: var(--border-md); }
-.svc-flow-text:focus { border-color: var(--text-3); background: var(--bg-input); }
-.svc-flow-text:empty::before { content: attr(data-empty); color: var(--text-3); }
-.svc-flow-under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px 0; color: var(--text-3); font-size: var(--fs-xs); }
-.svc-flow-under:empty { display: none; }
-.svc-flow-label { font-weight: 600; white-space: nowrap; }
-.svc-flow-next { display: flex; flex-wrap: wrap; gap: 4px var(--space-2); margin-left: auto; }
-.svc-flow-next-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; }
+.svc-flow-text[data-layer] { color: var(--text-2); font-size: 12px; }
+.svc-flow-text.is-empty::before { content: attr(data-empty); position: absolute; inset: 0 12px; align-content: center; color: var(--text-3); pointer-events: none; }
+.svc-flow-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.svc-flow-next { display: flex; flex-wrap: wrap; gap: 4px var(--space-2); }
+.svc-flow-next-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; }
 .svc-flow-next-btn:hover, .svc-flow-next-btn:focus-visible { background: var(--bg-hover); color: var(--text); }
 .svc-flow-next-btn.is-rest { background: var(--brand-dim); color: var(--brand); }
 .svc-flow-next-btn.is-rest:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--brand) 24%, transparent); }
 .svc-flow-next-btn[hidden] { display: none; }
-.svc-flow-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 10px 0; }
-.svc-flow-field { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 220px; color: var(--text-3); font-size: var(--fs-xs); }
-.svc-flow-field span { font-weight: 600; white-space: nowrap; }
-.svc-flow-field input { flex: 1; min-width: 0; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-2); font: inherit; }
-.svc-flow-field input:focus { outline: none; border-color: var(--brand); color: var(--text); }
-.svc-flow-refs { display: flex; min-width: 0; }
-.svc-flow-refs:empty { display: none; }
-.svc-flow-refs-btn { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.svc-flow-chip { padding: 0 7px; border-radius: 999px; background: var(--bg-hover); color: var(--text-2); font-size: var(--fs-xs); line-height: 18px; white-space: nowrap; }
-.svc-flow-refs-btn:hover .svc-flow-chip { color: var(--text); }
-.svc-flow-refs-input {
-  width: 320px; max-width: 100%;
-  padding: 1px 8px;
-  border: 1px solid var(--text-3);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text);
-  font: inherit; font-size: var(--fs-xs);
-  outline: none;
-}
-.svc-flow-actions { display: flex; align-items: center; gap: 2px; height: 28px; margin-top: 12px; padding-right: 8px; }
+.svc-flow-actions { display: flex; align-items: center; gap: 2px; }
 .svc-flow-send, .svc-flow-more {
   flex: none;
-  height: 24px;
+  height: 20px;
   padding: 0 10px;
   gap: 5px;
   display: flex; align-items: center; justify-content: center;
@@ -2298,7 +2254,9 @@ input.svc-item-title {
 .svc-flow-send:hover { background: var(--brand); color: #fff; }
 .svc-flow-more { padding: 0 5px; background: transparent; color: var(--text-2); }
 .svc-flow-more:hover { background: var(--bg-hover); color: var(--text); }
-.svc-flow-image { padding: 3px 9px; }
+.svc-flow-image { padding: 10px 14px 14px; }
+.svc-flow-image, .svc-flow-words :is(.svc-add-line, .svc-flow-hint) { -webkit-user-select: none; user-select: none; }
+.svc-flow-words .svc-add-line { display: block; margin: 12px auto 4px; }
 .svc-flow-row.svc-item-dragging { opacity: 0.4; }
 .svc-flow-row.svc-drop-before { box-shadow: inset 0 2px 0 0 var(--blue); }
 .svc-flow-row.svc-drop-after  { box-shadow: inset 0 -2px 0 0 var(--blue); }
@@ -4411,6 +4369,7 @@ img:not([src]), img[src=""] { opacity: 0; }
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-auto-rows: max-content;   /* many rows scroll; they were squeezed to fit, and lost their names */
   gap: 10px;
 }
 /* A message in a picture grid ("No images… yet", "Loading…") spans the
@@ -5143,6 +5102,7 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
 .ts-layer-dragging { opacity: 0.4; }
 .ts-layer-drop-before { box-shadow: inset 0 2px 0 0 var(--blue); }
 .ts-layer-drop-after  { box-shadow: inset 0 -2px 0 0 var(--blue); }
+.ts-theme-drop-into { box-shadow: inset 0 0 0 2px var(--blue); }
 
 /* Themes list heading, with Save (when a change waits), New and a menu (Import, Export) at the right. The top bar's tabs leave Theme Studio. */
 .ts-col-header-wrap { gap: 6px; }
@@ -6130,6 +6090,9 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 }
 .ts-layer-appearance.hidden { display: none; }
 .ts-layer-appearance .ts-field-row { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+/* Opacity: its name in Blend's column, and a box the size of a percentage. */
+.ts-layer-appearance .ts-field-label { flex: none; width: 72px; font-size: 11.5px; }
+.ts-layer-appearance .ts-field-box { flex: none; width: 76px; }
 /* Dropdowns and buttons in the inspector's rows: the same box as a field. */
 .ts-field-row > .ts-select,
 .ts-field-row > .ts-field-btn,
@@ -6286,7 +6249,7 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
   gap: 6px;
 }
 .ts-font-picker-search {
-  padding: 6px 8px;
+  padding: 6px 8px 6px 32px;
   background: #17171a;
   border: 1px solid var(--border-md);
   border-radius: 4px;
@@ -7229,6 +7192,24 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .theme-pick .theme-pick-chosen { margin-left: 4px; zoom: 0.62; flex: none; }
 .outputs-theme-row .setting-label { margin-left: 8px !important; }
 .theme-pick .theme-pick-chosen[hidden] { display: none; }
+/* An import: the step widens, its fields on the left and its slides on the right. */
+.ac-columns { display: flex; flex: 1; min-height: 0; }
+.ac-columns > .modal-body { min-width: 0; }
+.ac-preview { display: none; }
+#add-confirm-modal .modal-content.previewing { width: min(920px, 94vw) !important; }
+.previewing .ac-columns { height: min(560px, 68vh); flex: none; }
+.previewing .ac-preview { flex: 0 0 52%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5) var(--space-4) var(--space-2); }
+.ac-preview-pic { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm); background: #000; }
+.ac-preview-slide { flex: none; }
+.ac-preview-thumbs { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: var(--space-2); overflow-y: auto; padding: 2px; }
+.ac-preview-thumb { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.ac-preview-thumb.on { box-shadow: 0 0 0 2px var(--text); }
+.ac-map-rows { display: grid; gap: var(--space-2); }
+.ac-map-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
+.ac-map-name { font-size: var(--fs-md); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-map-same { grid-column: 2; }
+/* The rows stand at the step's foot: their lists open upwards. */
+.ac-map-rows .cs-select-dropdown { top: auto; bottom: calc(100% + 4px); }
 .ac-title-row { display: flex; align-items: center; gap: 8px; }
 .ac-title-row .setting-input { flex: 1; min-width: 0; }
 .ac-title-row .ac-version-slot { flex: 0 0 110px; }
@@ -7236,6 +7217,11 @@ body.ts-scrubbing, body.ts-scrubbing * { cursor: ew-resize !important; user-sele
 .ac-ref-matches[hidden] { display: none; }
 .ac-words { height: 300px; resize: vertical; padding: 10px; line-height: 1.5; }
 .ac-theme-slot.hidden, .ac-theme-slot select, .ac-theme-slot .cs-select-wrapper { display: none; }
+.ac-theme-slot .theme-pick { width: 100%; justify-content: flex-start; gap: var(--space-2); padding: 0 10px; border-radius: var(--radius-sm); }
+.ac-theme-slot .theme-pick > svg { display: none; }
+.ac-theme-slot .theme-pick .theme-pick-chosen { order: -1; margin-left: 0; }
+.ac-theme-slot .theme-pick::after { content: ''; width: 5px; height: 5px; margin: -3px 2px 0 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.ac-theme-slot .theme-pick > span:not(.theme-pick-chosen) { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-popover.over-modal { z-index: 1100; }
 .ts-tool-theme { display: inline-flex; align-items: center; gap: 4px; }
 .ts-tool-theme.hidden { display: none; }

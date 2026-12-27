@@ -808,7 +808,8 @@ function beginInlineTextEdit(div, layer, at = null) {
   // or arrow to reposition, the same as opening any other text field.
   // Opened by a click: the caret goes where it landed, in the words, as in any text editor.
   let range = null;
-  if (at && typeof at.x === 'number') {
+  if (at?.range) range = at.range;
+  else if (at && typeof at.x === 'number') {
     const spot = tsCaretSpotAt(div, at.x, at.y);
     if (spot) { range = document.createRange(); range.setStart(spot.node, spot.offset); range.collapse(true); }
   }
@@ -821,6 +822,8 @@ function beginInlineTextEdit(div, layer, at = null) {
   const commit = () => {
     if (settled) return;
     settled = true;
+    // Going to the panel beside it is part of the same edit: what is being clicked there stays, and so does the highlight.
+    const toPanel = tsHeldWords.keep(div, layer);
     tsActiveEdit = null;
     div.removeEventListener('paste', onPaste);
     div.contentEditable = 'false';
@@ -841,20 +844,22 @@ function beginInlineTextEdit(div, layer, at = null) {
       window.KairoService?.refreshThumbnails?.();
       renderPreview();
     } else {
-      // Line breaks are meant: the props panel's box and every output keep them.
+      // Line breaks are meant: every output keeps them.
       layer.customText = div.innerText.replace(/\r\n/g, '\n').trim();
       up();
       // A text box made and left as it was comes away again; one typed in is
       // named after its words — both as in image editors.
-      if (tsFreshTextId === layer.id) {
+      const untyped = !layer.customText || layer.customText === TS_TEXT_PLACEHOLDER;
+      if (tsFreshTextId === layer.id && !(toPanel && untyped)) {
         tsFreshTextId = null;
-        if (!layer.customText || layer.customText === TS_TEXT_PLACEHOLDER) { deleteLayer(layer); return; }
-        const words = layer.customText.replace(/\s+/g, ' ');
+        if (untyped) { deleteLayer(layer); return; }
+        const words = layer.customText.replace(/\s+/g, ' '), nameField = document.querySelector('#ts-props-col input[placeholder="Layer name"]');
         layer.name = words.length > 28 ? words.slice(0, 27).trimEnd() + '…' : words;
+        if (nameField) nameField.value = layer.name;   // the panel being used isn't drawn again
         renderLayersList();
       }
     }
-    renderProps();
+    if (!toPanel) renderProps();
   };
   const cancel = () => {
     if (settled) return;

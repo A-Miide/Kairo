@@ -191,8 +191,8 @@ function openAddConfirm(item, opts = {}) {
       if (!pick) {
         pick = buildThemeDropdown({
           value: () => themeSel.value,
-          onPick: (id) => { themeSel.value = id; if (wholePoints(id)) setAcStructureMode('paragraph'); },
-          defaultLabel: 'Output default',
+          onPick: (id) => { themeSel.value = id; if (wholePoints(id)) setAcStructureMode('paragraph'); window.KairoImportMap.themed(); },
+          defaultLabel: 'Output default', named: true,
         });
         themeSel.after(pick);
       }
@@ -202,9 +202,9 @@ function openAddConfirm(item, opts = {}) {
 
   const delimGroup = document.getElementById('ac-delim-group');
   if (delimGroup) delimGroup.style.display = (acDraft.showDelimiter && !isSceneImport) ? '' : 'none';
-  const delimInput = document.getElementById('ac-delim-input');
-  if (delimInput) delimInput.value = DEFAULT_LINES_PER_SLIDE;
+  document.getElementById('ac-delim-input').value = DEFAULT_LINES_PER_SLIDE;
   setAcStructureMode(opts.defaultKeepAsIs || wholePoints(themeSel?.value) ? 'paragraph' : 'lines');
+  window.KairoImportMap.open(acDraft.rawBlocks, acLines, destination === 'playlist' && !isSceneImport);
 
   // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
   acDraft.editWords = !!opts.newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
@@ -501,6 +501,12 @@ function wholePoints(themeId) {
   return KairoNumbered.used(looks.find(l => l.id === themeId) || (!themeId && primaryOutputLook()));
 }
 
+// The lines per slide the step is set to; 0 is Paragraph.
+function acLines() {
+  const input = document.getElementById('ac-delim-input');
+  return acStructureMode === 'paragraph' ? 0 : (input ? Math.max(0, Math.floor(Number(input.value)) || 0) : DEFAULT_LINES_PER_SLIDE);
+}
+
 // Toggles the add-confirm modal's "Slide structure" pair (Paragraph vs
 // Custom lines) — Paragraph hides the numeric input entirely (it's the
 // n=0 case, "keep each imported block/stanza as one slide"); Custom lines
@@ -517,7 +523,7 @@ function setAcStructureMode(mode) {
   linesBtn?.classList.toggle('secondary', mode !== 'lines');
   if (delimInput) delimInput.style.display = mode === 'paragraph' ? 'none' : '';
   if (hint) hint.textContent = mode === 'paragraph'
-    ? 'One slide for each verse or chorus.'
+    ? 'One slide for each verse, chorus or point.'
     : 'Lines per slide.';
 }
 
@@ -556,51 +562,11 @@ function confirmAddConfirm() {
   }
 
   if (showDelimiter) {
-    const delimInput = document.getElementById('ac-delim-input');
-    const n = acStructureMode === 'paragraph'
-      ? 0
-      : (delimInput ? Math.max(0, Math.floor(Number(delimInput.value)) || 0) : DEFAULT_LINES_PER_SLIDE);
+    const n = acLines();
     if (isImportBlocks && rawBlocks) {
-      if (n === 0) {
-        // Keep each imported block as its own fixed slide. A block
-        // carrying `.layers` is a real ProPresenter scene (position/
-        // font/color/images preserved as-authored) — same gap as
-        // toBlocksItem's own copy of this mapping (see its comment):
-        // this is the actual FINAL commit path (toBlocksItem only
-        // builds the dialog's initial preview item), so losing .layers
-        // here specifically would have silently thrown away everything
-        // slide_import.js just extracted, right at the moment the
-        // operator clicks "Add slides."
-        item.type = 'slides';
-        item.blocks = rawBlocks.map(b => b.layers
-          ? { label: b.label, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '' }
-          : b.image
-          ? { label: b.label, image: b.image }
-          : { label: b.label, text: (b.lines || []).join('\n') });
-        delete item.linesPerSlide;
-      } else {
-        // Re-flow ALL the imported text as ONE continuous stream of
-        // lines, ignoring the original paragraph breaks — that's the
-        // whole point of Custom-lines mode (see its own hint text just
-        // above: "ignoring the original paragraph breaks"). Chunking
-        // each imported block (paragraph) separately, the previous
-        // behavior, meant this delimiter silently did nothing whenever
-        // a pasted stanza already had <= n lines — which looks exactly
-        // like Paragraph mode, with nothing to explain why "Custom
-        // lines: 2" didn't actually re-split anything.
-        item.type = 'song';
-        item.linesPerSlide = n;
-        // A text import carries the document's own lines (`own`: a long Word
-        // paragraph is one line however many slides Paragraph mode cuts it into);
-        // "2 lines" is the first two of those.
-        const allLines = rawBlocks.filter(b => !b.image).flatMap(b => Array.isArray(b.own) ? b.own : (b.lines || []));
-        // No real section name for this synthetic block — it's just the
-        // deck's own title, which slidesFor() would otherwise repeat on
-        // every single chunked slide (owner: "title in all slide is not
-        // required, slide numbers are more important"). Blank it and let
-        // slidesFor's own fallback show a bare slide number instead.
-        item.blocks = [{ label: '', lines: allLines }];
-      }
+      delete item.linesPerSlide;
+      Object.assign(item, importedAs(rawBlocks, n));
+      window.KairoImportMap.keep();
     } else {
       item.linesPerSlide = n;
     }
@@ -628,7 +594,7 @@ function confirmAddConfirm() {
       // into the library too, same as the playlist-destination case below.
       for (const extra of extras) {
         const blocks = reflow
-          ? [{ label: '', lines: (extra.blocks || []).filter(b => !b.image).flatMap(b => Array.isArray(b.own) ? b.own : (b.lines || [])) }]
+          ? importedInLines(extra.blocks, item.linesPerSlide).blocks
           : toLibraryBlocks(extra.blocks);
         const song = { title: extra.name || 'Imported song', author: extra.author || '', year: null, themeId: item.themeId, category: record.category, blocks, ...(extra.ccli ? { ccli: extra.ccli } : {}), ...(extra.copyright ? { copyright: extra.copyright } : {}) };
         if (!inLibraryAlready(song)) await addLibrarySong(song);
@@ -663,37 +629,9 @@ function confirmAddConfirm() {
   // as the multi-select image add above, just for imported blocks instead.
   if (isImportBlocks && pendingExtraBlockItems.length) {
     const extras = pendingExtraBlockItems; pendingExtraBlockItems = [];
-    // Same n derivation as the primary item above (acStructureMode wins over
-    // the raw delimiter input) — real incident: a 4-presentation ProPresenter
-    // playlist import kept its FIRST presentation's scene layout correctly
-    // (via the primary branch above) but the other 3 showed "0 slides",
-    // because this block read the delimiter input directly instead of
-    // acStructureMode, silently landing on a nonzero n even for a scene
-    // import (whose delimiter group is hidden, not zeroed), which then fed
-    // every block — none of which have `.lines` (they're `.layers` scenes)
-    // — into `.flatMap(b => b.lines || [])`, producing one block with zero
-    // lines.
-    const delimInput = document.getElementById('ac-delim-input');
-    const n = acStructureMode === 'paragraph'
-      ? 0
-      : (delimInput ? Math.max(0, Math.floor(Number(delimInput.value)) || 0) : DEFAULT_LINES_PER_SLIDE);
+    const n = acLines();
     for (const extra of extras) {
-      const extraItem = n === 0
-        ? { id: uid('slides'), type: 'slides', title: extra.name || 'Imported slides', themeId: item.themeId,
-            // Mirrors the primary item's own `.layers`-first mapping above —
-            // see its comment for why dropping `.layers` here specifically
-            // would silently discard everything slide_import.js extracted.
-            blocks: extra.blocks.map(b => b.layers
-              ? { label: b.label, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '' }
-              : b.image
-              ? { label: b.label, image: b.image }
-              : { label: b.label, text: (b.lines || []).join('\n') }) }
-        // Same flatten-across-blocks reflow as the primary item above —
-        // Custom-lines mode ignores the original paragraph breaks. Blank
-        // label, same reasoning as the primary item's own block above:
-        // no real section name here, just noise if repeated per slide.
-        : { id: uid('song'), type: 'song', title: extra.name || 'Imported slides', themeId: item.themeId, linesPerSlide: n,
-            blocks: [{ label: '', lines: extra.blocks.filter(b => !b.image).flatMap(b => b.lines || []) }] };
+      const made = importedAs(extra.blocks, n), extraItem = { id: uid(made.type), title: extra.name || 'Imported slides', themeId: item.themeId, ...made };
       archiveImportToDefault(extraItem, target);
       target.items.push(extraItem);
     }
@@ -718,8 +656,7 @@ function addImportResult(d, title, target) {
   const made = parts.filter(x => x.blocks.length).map(x => {
     const item = keepAsIs || x.blocks.some(b => b.layers)
       ? toBlocksItem(x.blocks, x.title)
-      : { id: uid('song'), type: 'song', title: x.title || 'Imported slides', linesPerSlide: DEFAULT_LINES_PER_SLIDE,
-          blocks: [{ label: '', lines: x.blocks.filter(b => !b.image).flatMap(b => Array.isArray(b.own) ? b.own : (b.lines || [])) }] };
+      : { id: uid('song'), title: x.title || 'Imported slides', ...importedInLines(x.blocks, DEFAULT_LINES_PER_SLIDE) };
     if (x.author) item.author = x.author;
     if (x.ccli) item.ccli = x.ccli;
     if (x.copyright) item.copyright = x.copyright;
@@ -967,16 +904,10 @@ document.addEventListener('drop', (e) => { if (e.dataTransfer?.types.includes('F
 // reachable path from the Media tab itself, where dragging isn't
 // physically possible).
 function openSlideMediaLibraryPicker(item) {
-  return openMediaImagePicker(async (mi, card, close) => {
-    card.disabled = true;
-    try {
-      const src = await readImageFromUrl(mi.url);
-      item.blocks.push(await pictureSlide(item, item.blocks.length, src, mi.name));
-      refreshAfterSlideEdit(item);
-      close();
-    } catch {
-      if (typeof toast === 'function') toast('Could not load that image', 'error');
-      card.disabled = false;
-    }
+  return openMediaPicker(async (mi, close) => {
+    const { src, w, h } = await libraryMediaFor(mi), index = item.blocks.length;
+    item.blocks.push(window.KairoServiceLogic.newPictureSlide(index + 1, src, mi.name, w, h, DESIGN_W, DESIGN_H, deckBackdropAt(item, index)));
+    refreshAfterSlideEdit(item);
+    close();
   });
 }

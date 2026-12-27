@@ -402,8 +402,8 @@
                 <div class="svc-stack-list" id="svc-stack-list"></div>
             </div>
 
-            <!-- Quick edit — one section, full width. A text field per slide,
-                 stacked and editable at once; layout/position styling lives
+            <!-- Quick edit — one section, full width. All its words in one column
+                 with its slides beside them; layout/position styling lives
                  in Full-scale edit (the Theme-Studio-style canvas) instead. -->
             <div class="cs-live-queue-section cs-live-queue-main hidden" id="svc-fullscreen">
                 <div class="cs-section-header svc-header">
@@ -414,11 +414,7 @@
                     <div id="svc-fs-title" class="svc-fs-title"></div>
 
                     <div class="svc-header-right">
-                        <!-- Slides: a field for each slide. Text: the whole section as one page. -->
-                        <span class="toggle-group svc-flow-view" id="svc-flow-view" role="group" aria-label="Edit by" hidden>
-                            <button type="button" class="toggle-btn" data-view="slides" title="Each slide with its picture">Slides</button>
-                            <button type="button" class="toggle-btn" data-view="text" title="All the words as one page">Text</button>
-                        </span>
+                        <button id="svc-join-lines" class="ls-icon-btn ls-icon-btn-labeled" title="Take out the line breaks left in the middle of sentences, on every slide" hidden><span>Join broken lines</span></button>
                         <button id="svc-new-slide" class="ls-icon-btn ls-icon-btn-labeled" hidden>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                             <span>New slide</span>
@@ -430,8 +426,8 @@
                     </div>
                 </div>
 
-                <!-- Flow — every slide at once, in one scrollable column, a
-                     text field each. The one editing surface for every item
+                <!-- Flow — every slide's words as one page, with the slides
+                     beside it. The one editing surface for every item
                      type; theme/position styling lives in Theme Studio only. -->
                 <div class="svc-flow" id="svc-flow"></div>
             </div>
@@ -832,6 +828,7 @@
                     <span>Close</span>
                 </button>
             </div>
+            <div class="ac-columns">
             <div class="modal-body" style="display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:16px 20px;">
                 <div class="setting-group" id="ac-playlist-group">
                     <label class="setting-label">Playlist</label>
@@ -851,13 +848,27 @@
                     <div id="ac-ref-matches" class="ac-ref-matches" hidden></div>
                     <p class="setting-hint" id="ac-ref-hint">Type a reference, e.g. John 3:16-18</p>
                 </div>
-                <!-- The theme sits beside the title, the same Theme button as the Bible bar's. -->
                 <div class="setting-group">
                     <label class="setting-label" for="ac-title">Title</label>
-                    <div class="ac-title-row">
-                        <input type="text" id="ac-title" class="setting-input">
-                        <span id="ac-theme-group" class="ac-theme-slot"><select id="ac-theme" class="setting-input" aria-label="Theme" hidden></select></span>
+                    <input type="text" id="ac-title" class="setting-input">
+                </div>
+                <div class="setting-group" id="ac-delim-group">
+                    <label class="setting-label">Slide structure</label>
+                    <div style="display:flex;gap:6px;margin-bottom:6px;">
+                        <button type="button" id="ac-structure-paragraph" class="modal-btn secondary" style="flex:1;justify-content:center;">Paragraph</button>
+                        <button type="button" id="ac-structure-lines" class="modal-btn secondary" style="flex:1;justify-content:center;">Custom lines</button>
                     </div>
+                    <input type="number" id="ac-delim-input" class="setting-input" min="0" value="2" style="max-width:100px;" aria-label="Lines per slide">
+                    <p class="setting-hint" id="ac-delim-hint">Lines per slide.</p>
+                </div>
+                <div class="setting-group ac-theme-slot" id="ac-theme-group">
+                    <span class="setting-label">Theme</span>
+                    <select id="ac-theme" class="setting-input" aria-label="Theme" hidden></select>
+                </div>
+                <!-- A theme with more text layers than its words: what fills each (import_map.js). -->
+                <div class="setting-group hidden" id="ac-map">
+                    <label class="setting-label">What goes where</label>
+                    <div class="ac-map-rows" id="ac-map-rows"></div>
                 </div>
                 <div class="setting-group ac-song-part hidden">
                     <label class="setting-label" for="ac-author">Writer or artist</label>
@@ -866,7 +877,7 @@
                 <div class="setting-group ac-song-part hidden">
                     <label class="setting-label" for="ac-words">Words</label>
                     <textarea id="ac-words" class="setting-input ac-words" spellcheck="true"></textarea>
-                    <p class="setting-hint">[Chorus] starts a part. A blank line starts a new slide.</p>
+                    <p class="setting-hint">Chorus, Solo x2 or [Any name] on its own line starts a part. A blank line starts a new slide.</p>
                 </div>
                 <!-- Owner: "when I import a file .proplaylist it still asks me
                      to select theme, but it doesn't include options to
@@ -895,15 +906,13 @@
                     </div>
                     <div class="ac-sermon-choices" id="ac-sermon-layouts"></div>
                 </div>
-                <div class="setting-group" id="ac-delim-group">
-                    <label class="setting-label">Slide structure</label>
-                    <div style="display:flex;gap:6px;margin-bottom:6px;">
-                        <button type="button" id="ac-structure-paragraph" class="modal-btn secondary" style="flex:1;justify-content:center;">Paragraph</button>
-                        <button type="button" id="ac-structure-lines" class="modal-btn secondary" style="flex:1;justify-content:center;">Custom lines</button>
-                    </div>
-                    <input type="number" id="ac-delim-input" class="setting-input" min="0" value="2" style="max-width:100px;" aria-label="Lines per slide">
-                    <p class="setting-hint" id="ac-delim-hint">Lines per slide.</p>
-                </div>
+            </div>
+            <!-- An import: its slides as they will be added. -->
+            <div class="ac-preview" id="ac-preview">
+                <div class="ac-preview-slide" id="ac-preview-slide"></div>
+                <p class="setting-hint" id="ac-preview-note"></p>
+                <div class="ac-preview-thumbs" id="ac-preview-thumbs"></div>
+            </div>
             </div>
             <div class="modal-footer">
                 <button id="ac-cancel" class="modal-btn secondary">Cancel</button>
@@ -1048,6 +1057,7 @@
                     <span class="imp-drop-title">Drop a file here, or <u>choose one</u></span>
                     <span class="imp-drop-sub">Kairo works out what it is from the file type</span>
                 </label>
+                <p class="setting-hint imp-status" id="imp-status" role="alert"></p>
                 <div class="imp-list" id="imp-list">
                     <button type="button" class="imp-row" data-kind="kairo">
                         <span class="imp-ico imp-ico-kairo">K</span>
@@ -1101,7 +1111,6 @@
                         <span class="imp-exts"><i>.protheme</i><i>.kairotheme</i><i>.json</i></span>
                     </button>
                 </div>
-                <p class="setting-hint imp-status" id="imp-status"></p>
             </div>
         </div>
     </div>
@@ -2006,7 +2015,9 @@
                                 <p><strong>Order of service.</strong> The card at the top left, on every tab, runs the service. Before it starts it shows the start time; press <strong>Start service</strong> (the only place it starts from). While it runs it shows the part, its countdown, <strong>+5 min</strong> and <strong>Next part</strong>, with a bar in the part's mood colour. The countdown is a guide: you press <strong>Next part</strong> when the part ends. With nothing planned it says <strong>Plan it</strong>. Click the card to open the Order of service editor, where each part has a <strong>Mood</strong>. <strong>Start each part on its time</strong> is off until you switch it on there.</p>
                                 <p><strong>+ Add content.</strong> Pick the playlist, give it a title and choose a theme. Scripture asks for a <strong>Reference</strong>: a passage is one item with one slide per verse.</p>
                                 <p>Click any slide in an item to send it live; the currently-live slide is highlighted. Right-click a slide for more options (duplicate, delete, split, etc.).</p>
-                                <p><strong>Edit text</strong> (the ⋯ on a deck or song, or on a slide to open it at that slide) shows every slide as one line of its text, large, with the slide's number at the left and a menu (⋯) at the right. Click a slide to send it to the screens. A sermon slide also shows what it is (Title, Point 2 of 26, Section) and its scriptures under the words; click the scriptures to retype them, or choose <strong>Add scriptures</strong> in its menu. Shift+Enter or ⌘Enter splits a slide at the caret, and Backspace at the very start joins it onto the one before. <strong>New slide below</strong> adds an empty one, and <strong>Move the rest to a new slide</strong> shows on a slide with more words than fit. A song's slides stay as you make them; a number in <strong>Lines per slide</strong> cuts it afresh. The menu also duplicates, copies and deletes a slide. <strong>Actions</strong> at the top holds <strong>Text view</strong> (the whole song or deck as one piece of writing: a blank line starts a new slide, and a line like <code>[Chorus]</code> starts a part), <strong>Lines per slide</strong>, <strong>Theme</strong> and <strong>Design</strong>, the full slide editor. To rename an item, double-click its name in the playlist.</p>
+                                <p><strong>The pencil on a slide</strong> opens its words and their size beside it, with the deck still in view. A slide that is up shows it all the time; <strong>Update screen</strong> (or clicking away) puts the change on the screens at once, and Esc leaves it as it was.</p>
+                                <p><strong>Quick edit</strong> on a deck or song opens all its words as one page, with the slides beside it. Type, select and delete straight through it: what is under a slide's number goes on that slide, in its own design, and a thin line parts a slide's texts (its heading, its words, its scriptures). Shift+Enter or ⌘Enter starts a new slide at the cursor, Backspace at the very start joins it onto the one before, and words pasted with blank lines between them become as many slides. <strong>Move the rest to a new slide</strong> shows on a slide with more words than fit, and <strong>Join broken lines</strong> takes out the line breaks an imported deck left in the middle of its sentences. <strong>Send</strong> on a slide's bar, or a click on its picture, puts it on the screens; a change to the one that is up waits for <strong>Save</strong>. The menu (⋯) adds, duplicates, copies and deletes a slide, and changes a song slide's section. A song's slides stay as you make them; a number in <strong>Lines per slide</strong> cuts it afresh. To rename an item, double-click its name in the playlist.</p>
+                                <p><strong>Short version</strong>, in a slide's menu, gives that slide its own few words for screens set to <strong>Screen layout</strong>. Every other screen keeps the full slide.</p>
                                 <p>While Kairo is listening, slides follow along by themselves: a live song or sermon deck advances as it's sung or preached (the bar under the playlist shows <strong>Following</strong> and where it is), and a slide deck in the playlist comes up on its own when its first slide is said. When the slides move on while a scripture is on screen, the slide takes the screen back — the preacher has moved on. A slide that is itself scripture (the sermon's verses put on slides) is left to Bible detection, which puts the verse up as it's read. Skip a part or go back to one and Kairo finds the slide once it is clearly said. Click any slide to take over — following carries on from there. Stop listening and it stops.</p>
                                 <p><strong>Media Bin.</strong> It shows on Bible, Slides, Timer and Songs; the <strong>Media Bin</strong> button in the top bar hides or shows it. Drag its top edge to change its height; double-click the edge to line it up with the transcript again. A video has a <strong>Repeat</strong> button under the preview.</p>
                             </div>
@@ -2027,7 +2038,7 @@
                                 <p><strong>Sermon slides.</strong> The first row of <strong>+ Add content</strong> is <strong>Sermon slides from notes…</strong>: paste your notes or choose a Word or text file, then press <strong>Make slides</strong>. The slides land in the open playlist. A Word file or pasted text that reads like a sermon outline brought in with <strong>Import…</strong> also offers <strong>Make slides</strong>. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. Check the result in the slide editor (<strong>Design</strong>), where <strong>In the deck</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. The deck uses the style you last chose; change it any time with <strong>Style</strong> in a slide's menu or in the editor, and its four colours (background, second tone, text, accent) there too.</p>
                                 <p><strong>Style</strong> opens one panel with a preview of your first point. Switch between <strong>Look</strong> (colours, fonts and background) and <strong>Layout</strong> (Left, Centred, Lower third, Split, Editorial, Statement, Card, Quote, Badge card, Worthy or Light); each is shown on your own words. What you pick is only tried out until you press <strong>Apply</strong>.</p>
                                 <p>The deck opens in the slide editor, where <strong>Style</strong> sits under <strong>Look</strong>. Every word is ordinary text: double-click it on the slide to change it, and its font and colour stay as they are. A slide you change by hand keeps its styling when the deck's look changes.</p>
-                                <p>Change a part that other slides have too (the footer, the card, a label, a ghost word, the background...) and Kairo asks where else it goes: <strong>Just this slide</strong>, <strong>This and later slides</strong>, or <strong>All slides</strong>. Its look and place carry; each slide keeps its own words (except the footer, the same everywhere). Sent to all slides, the change also stays when the deck's look changes. A slide whose words run past their box is tagged <strong>Text doesn&rsquo;t fit</strong> (top left of its thumbnail, in the editor and in Edit); ghost words and quote marks are cropped on purpose and never tagged.</p>
+                                <p>Change a part that other slides have too (the footer, the card, a label, a ghost word, the background...) and Kairo asks where else it goes: <strong>Just this slide</strong>, <strong>This and later slides</strong>, or <strong>All slides</strong>. Its look and place carry; each slide keeps its own words (except the footer, the same everywhere). The same goes for any text in any deck, song or timer: a new font, weight, colour or spacing is offered to the slides with that text style. A text at another size keeps its size; a new size goes only to texts that had the old one. Sent to all slides, the change also stays when the deck's look changes. A slide whose words run past their box is tagged <strong>Text doesn&rsquo;t fit</strong> (top left of its thumbnail, in the editor and in Edit); ghost words and quote marks are cropped on purpose and never tagged.</p>
                             </div>
                         </details>
 
@@ -2114,8 +2125,8 @@
                             <div class="help-body">
                                 <p>Open <strong>Room → Screens</strong>, or press the <strong>Screens</strong> button beside the preview. It has three tabs.</p>
                                 <ul>
-                                    <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two or more picked, <strong>Join into one picture</strong> on the right puts one picture across them (not Monitors, or screens already joined). <strong>Style this screen</strong> is the one place to style a screen: it lists the slide's own texts and pictures. The eye or <kbd>Delete</kbd> hides one on this screen, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes; screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
-                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound, never slide text. Parts are on the left, the room in the middle, controls on the right. A warning shows when words would be hard to read. <strong>New mood</strong> asks for a name, the screens, a background and colours, then saves it or turns it on; it needs no order of service.</li>
+                                    <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two or more picked, <strong>Join into one picture</strong> on the right puts one picture across them (not Monitors, or screens already joined). <strong>Style this screen</strong> is the one place to style a screen. The list on the left says what shows; the eye beside <strong>Scripture</strong> or <strong>Slides and songs</strong> hides them all on this screen. Under Slides and songs, pick once, for every mood: <strong>No background</strong> (the slide over the screen's background), <strong>Full slide</strong>, or <strong>Screen layout</strong> (its words in the screen's own place and style). Every layer of the slide is sent; in Screen layout, a card behind words and decorative lettering wait for their eye. There, <strong>Slide’s own fonts</strong> on the right keeps each text’s own font; the font has to be installed on this computer.  <strong>Advanced</strong> lists them: the eye or <kbd>Delete</kbd> hides one on this screen, the × on a background clears it, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes. <strong>Timer and extras</strong> adds a line of text or a clock on top of everything. Screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
+                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound. How a screen shows slides is set on the screen, not here. Parts are on the left, the room in the middle, controls on the right. A warning shows when words would be hard to read. <strong>New mood</strong> asks for a name, the screens, a background and colours, then saves it or turns it on; it needs no order of service.</li>
                                     <li><strong>Stage setup</strong> — drag screens and LED pieces to where they stand. <strong>Scan a photo</strong> finds them from a photo, <strong>Numbers on the wall</strong> labels them, <strong>Arrange in rows</strong> lines them up, and an LED wall can be shown <strong>On the stage</strong> or <strong>In the feed</strong>.</li>
                                 </ul>
                                 <p><strong>Kind</strong> decides what is an LED wall. Any other kind puts a split wall back to one picture; <strong>Use as one screen</strong> in Stage setup does the same and keeps it an LED wall. ⌘Z (Ctrl+Z) undoes a change and ⇧⌘Z (Ctrl+Y) redoes it.</p>
@@ -2907,6 +2918,7 @@
     <script src="mood_window.js"></script>
     <script src="room_menu.js"></script>
     <script src="tab_glide.js"></script>
+    <script src="scroll_settle.js"></script>
     <script src="settings_layout.js"></script>
     <script src="settings_redesign.js"></script>
     <script src="kairo_tours.js"></script>
@@ -2968,8 +2980,11 @@
     <script src="service_stack.js"></script>
     <script src="service_popovers.js"></script>
     <script src="service_quick_edit.js"></script>
+    <script src="service_card_edit.js"></script>
+    <script src="service_words_page.js"></script>
     <script src="service_look_paint.js"></script>
     <script src="service_flow_view.js"></script>
+    <script src="import_map.js"></script>
     <script src="service_add_confirm.js"></script>
     <script src="service_song_library.js"></script>
     <script src="service_media_library.js"></script>
@@ -3000,11 +3015,14 @@
     <script src="app_shell.js"></script>
     <script src="theme_studio_looks_data.js"></script>
     <script src="theme_usage.js"></script>
+    <script src="theme_order.js"></script>
     <script src="theme_studio_state.js"></script>
     <script src="theme_studio_layers.js"></script>
     <script src="theme_studio_stage.js"></script>
+    <script src="theme_studio_held_words.js"></script>
     <script src="theme_studio_canvas.js"></script>
     <script src="theme_studio_fields.js"></script>
+    <script src="same_text.js"></script>
     <script src="theme_studio_history.js"></script>
     <script src="theme_studio_props_layout.js"></script>
     <script src="theme_studio_content_menu.js"></script>

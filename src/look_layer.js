@@ -167,6 +167,13 @@
     return shadows.join(',');
   }
 
+  // A slide's own changes to a layer, less the ones a screen's style has already made part of it (screens_logic.js withOwnText).
+  function ownLeft(layer, ov) {
+    if (!layer.ownIn) return ov;
+    const { pos, font, align, valign, color, shadow, outline, opacity, shrink, ...rest } = ov;
+    return rest;
+  }
+
   // The layer as `slide` shows it, or null when it is not on it. `slide`: { look, style (the slide's own changes, by layer
   // id), hasVerse, verse (the words), words (false: no words at all are up; leave out where that is not known), small }.
   // Answers { layer (with the slide's changes), box, rotate, opacity (0 to 1), waiting (for a verse) } and, by kind of layer,
@@ -174,7 +181,7 @@
   function describe(layer, slide = {}) {
     if (!layer.visible) return null;
     if (layer.showWith === 'words' && slide.words === false) return null;
-    const ov = (slide.style || {})[layer.id] || {};
+    const ov = ownLeft(layer, (slide.style || {})[layer.id] || {});
     const own = withLayerOverride(layer, ov);
     const shown = (more, place = placeOf(own)) => ({ layer: own, ...place, waiting: waitsForVerse(own, slide), ...more });
     switch (own.type) {

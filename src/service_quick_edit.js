@@ -1,46 +1,29 @@
 'use strict';
 
-// ── Quick edit ────────────────────────────────────────────────────────────
-// Flow is the one quick-text editing surface for every item type — a text
-// field per slide, stacked and editable at once. Layout/position styling
-// lives in Full-scale edit (the Theme-Studio-style canvas) instead — see
-// the header's "Full-scale edit" button, wired in renderFullEditHeader.
+// ── Quick edit ────────────────────────────────────────────────────────────────
+// The one place to edit words for every item type: all of an item's words as one
+// page, with its slides beside them. Layout/position styling lives in Full-scale
+// edit (the Theme-Studio-style canvas) instead.
 function renderFullEdit() {
   const item = activeItem();
   if (!item) return;
   renderFullEditHeader();
-  if (flowMode === 'text' && textEditable(item)) renderTextView(item);
-  else renderFlowView(item);
+  renderFlowView(item);
 }
 
-// ── Quick edit's Text view (reflow) ──
-// The whole song or deck as one document: a blank line starts a new slide, and a line
-// like [Chorus] starts a group (a song's stanza; a deck's slide label). Typing re-flows
-// the slides as you go; Slides goes back to a field per slide.
-let flowMode = 'slides';
-// Songs and decks: a picture slide has no text to edit here. An imported slide does (owner,
-// 2026-10-18: no reflow for an imported hymn); one whose words change keeps its design (sceneBlockWithText).
-function textEditable(item) {
-  if (!item) return false;
-  if (item.type === 'song') return true;
-  // Sermon slides are edited a slide at a time: as one document they would lose their design.
-  if (item.type === 'slides') return !(item.blocks || []).some(b => b.image || b.gen);
-  return false;
-}
+// ── A song's words as text ──
+// For the library's song form: a blank line starts a new slide, and a line like [Chorus], or Chorus x2 on its own, starts a part.
 const GROUP_LINE = /^\s*\[([^\]\n]{1,40})\]\s*$/;
-function itemToText(item, everySlide = false) {
+function itemToText(item) {
   const out = [];
   if (item.type === 'song') {
-    // `everySlide`: those cut by Lines per slide are set apart too.
-    const starts = (item.blocks || []).map(b => (everySlide ? [] : b.breaks || []));
-    if (everySlide) slidesFor(item).forEach(s => starts[s.blockIndex].push(s.lineStart));
     (item.blocks || []).forEach((b, bi) => {
       const lines = (b.lines || []).map(l => String(l ?? '').trim());
       if (!lines.some(Boolean) && !b.label) return;
       if (out.length) out.push('');
       const realLabel = b.label && b.label.trim().toLowerCase() !== String(item.title || '').trim().toLowerCase();
       if (realLabel || bi > 0) out.push(`[${(b.label || `Part ${bi + 1}`).trim()}]`);
-      const brk = new Set(starts[bi]);
+      const brk = new Set(b.breaks || []);
       lines.forEach((l, i) => { if (brk.has(i) && i > 0) out.push(''); if (l) out.push(l); });
     });
   } else {
@@ -65,8 +48,8 @@ function textToBlocks(item, text) {
     let cur = null, gap = false;
     const start = (label) => { cur = { label, lines: [], breaks: [] }; blocks.push(cur); gap = false; };
     rows.forEach(l => {
-      const g = l.match(GROUP_LINE);
-      if (g) { start(g[1].trim()); return; }
+      const g = l.match(GROUP_LINE), part = g ? g[1].trim() : window.KairoSectionCues.partName(l);
+      if (part) { start(part); return; }
       if (!l) { gap = true; return; }
       if (!cur) start(blocks.length ? `Part ${blocks.length + 1}` : (item.blocks?.[0]?.label || ''));
       if (gap && cur.lines.length) cur.breaks.push(cur.lines.length);
@@ -118,126 +101,22 @@ function keepOldBlocks(old, texts, textOf) {
     return {};
   });
 }
-function renderTextView(item) {
-  const host = document.getElementById('svc-flow');
-  if (!host) return;
-  // Typing here re-flows the slides; the editor itself is kept, never rebuilt under the caret.
-  const existing = host.querySelector('.svc-text-editor');
-  if (existing && existing.dataset.item === item.id) { updateTextCount(host, item); return; }
-  host.innerHTML = '';
-  const wrap = document.createElement('div');
-  wrap.className = 'svc-text-wrap';
-  const ta = document.createElement('textarea');
-  ta.className = 'svc-text-editor';
-  ta.dataset.item = item.id;
-  ta.spellcheck = true;
-  ta.value = itemToText(item, true);
-  ta.setAttribute('aria-label', 'All the slides as text');
-  let t = null, typed = false;
-  const apply = () => {
-    // Only what was typed changes anything: opening and leaving the text never does.
-    if (!typed) return;
-    const blocks = textToBlocks(item, ta.value);
-    if (!blocks.length) return;   // never leave a section with no slides
-    if (JSON.stringify(blocks) === JSON.stringify(item.blocks)) return;
-    keepingSlideDesigns(item, () => { item.blocks = blocks; if (item.type === 'song') item.linesPerSlide = 0; });
-    saveService(); renderSidebar();
-    holdLiveSlideEdit(item.id);
-    updateTextCount(host, item);
-  };
-  ta.addEventListener('input', () => { typed = true; clearTimeout(t); t = setTimeout(apply, 350); });
-  ta.addEventListener('blur', () => { clearTimeout(t); apply(); });
-  // As in Slides: a new slide at the caret.
-  ta.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); newSlideInText(ta, ta.selectionStart); }
-  });
-  // Tab inserts nothing odd: it moves focus as everywhere else.
-  wrap.appendChild(ta);
-  const side = document.createElement('div');
-  side.className = 'svc-text-side';
-  wrap.appendChild(side);
-  host.appendChild(wrap);
-  const hint = document.createElement('div');
-  hint.className = 'svc-flow-hint';
-  const KS = window.KairoShortcuts;
-  hint.textContent = KS.platformText(item.type === 'song'
-    ? 'A blank line (or ⌘Enter) starts a new slide · [Verse 2] or [Chorus] on its own line starts a part'
-    : 'A blank line (or ⌘Enter) starts a new slide · [Name] on its own line names the next slide · a lone - keeps an empty slide', KS.isMac());
-  host.appendChild(hint);
-  updateTextCount(host, item);
-}
-// A new slide in the text: a blank line at `at`, with the caret after it. Between two slides, it opens an empty one there.
-// Typed in as the keyboard would, so ⌘Z takes it back.
-function newSlideInText(ta, at) {
-  const gap = newSlideGap(ta.value, at);
-  ta.focus();
-  ta.setSelectionRange(gap.from, gap.to);
-  if (!document.execCommand('insertText', false, gap.text)) { ta.setRangeText(gap.text); ta.dispatchEvent(new Event('input')); }
-  ta.setSelectionRange(gap.caret, gap.caret);
-}
-function newSlideGap(value, at) {
-  const from = value.slice(0, at).trimEnd().length, rest = value.slice(at).trimStart(), to = value.length - rest.length;
-  const between = /\n/.test(value.slice(at, to)) || /\n\s*\n/.test(value.slice(from, at));
-  const lead = from ? '\n\n' : '';
-  return { from, to, text: lead + (rest && (between || !from) ? '\n\n' : ''), caret: from + lead.length };
-}
-// The end of the slide the caret is in, where the header's button adds the next.
-function slideEndIn(value, at) {
-  const next = value.slice(at).search(/\n[ \t]*\n/);
-  return next < 0 ? value.length : at + next;
-}
-// Beside the text: the slides it makes, as the screen will get them.
-function updateTextCount(host, item) {
-  const side = host.querySelector('.svc-text-side');
-  if (!side) return;
-  const slides = slidesFor(item);
-  side.innerHTML = '';
-  const head = document.createElement('div');
-  head.className = 'svc-text-count';
-  head.textContent = `${slides.length} slide${slides.length === 1 ? '' : 's'}`;
-  side.appendChild(head);
-  slides.forEach((sl, i) => {
-    const row = document.createElement('div');
-    row.className = 'svc-text-slide' + (liveSlideKey === `${item.id}:${i}` ? ' live' : '');
-    const n = document.createElement('span'); n.className = 'svc-text-n'; n.textContent = sl.label || String(i + 1);
-    const tx = document.createElement('span'); tx.className = 'svc-text-first'; tx.textContent = (sl.text || '').split('\n')[0] || '(empty)';
-    row.append(n, tx);
-    side.appendChild(row);
-  });
-}
-function setFlowMode(mode) {
-  keepTypedWords();
-  flowMode = mode === 'text' ? 'text' : 'slides';
-  try { localStorage.setItem('kairo-quick-edit-mode', flowMode); } catch {}
-  const host = document.getElementById('svc-flow');
-  if (host) host.innerHTML = '';
-  renderFullEdit();
-}
-try { if (localStorage.getItem('kairo-quick-edit-mode') === 'text') flowMode = 'text'; } catch {}
 function renderFullEditHeader() {
   const item = activeItem();
   const titleEl = document.getElementById('svc-fs-title');
   if (titleEl) { titleEl.textContent = item?.title || ''; titleEl.title = item?.title || ''; }
-  // One slide at a time, or all the words as one page. Only where the second is possible.
-  const view = document.getElementById('svc-flow-view'), can = textEditable(item);
   const add = document.getElementById('svc-new-slide'), KS = window.KairoShortcuts;
   if (add) {
     add.hidden = !(item?.type === 'song' || item?.type === 'slides');
     add.title = KS.platformText('Start a new slide after this one (⌘Enter)', KS.isMac());
     add.onmousedown = (e) => e.preventDefault();   // the caret stays in the words, which say where the slide goes
-    add.onclick = () => {
-      const ta = document.querySelector('#svc-flow .svc-text-editor');
-      if (ta) newSlideInText(ta, slideEndIn(ta.value, ta.selectionStart)); else newSlideHere(item);
-    };
+    add.onclick = () => newSlideHere(item);
   }
-  if (!view) return;
-  view.hidden = !can;
-  view.querySelectorAll('.toggle-btn').forEach(b => {
-    const on = b.dataset.view === (can ? flowMode : 'slides');
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-    b.onclick = () => setFlowMode(b.dataset.view);
-  });
+  const join = document.getElementById('svc-join-lines');
+  if (join) {
+    join.hidden = !hasBrokenLines(item);
+    join.onclick = () => joinBrokenLines(item);
+  }
 }
 
 // ── Export: each slide as export items ───────────────────────────────────────────────────────────────────────

@@ -231,7 +231,7 @@ function deleteSlideAt(item, index, slide) {
   return restore;
 }
 
-// Undo for slides deleted on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
+// Undo for slides deleted or split on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
 // Undo, and a slide brought back by both would come back twice.
 const slideDeletions = [];
 function recordSlideDeletion(item, restores) {
@@ -239,6 +239,14 @@ function recordSlideDeletion(item, restores) {
   slideDeletions.push({ itemId: item.id, restores });
   if (slideDeletions.length > 20) slideDeletions.shift();
 }
+// A slide made into several (service_card_edit.js): put back only while the slides are still as that left them.
+function recordSlideCut(item, i, before) {
+  const after = KairoKeyedList.text(item.blocks);
+  recordSlideDeletion(item, [(blocks) => { if (KairoKeyedList.text(blocks) === after) blocks.splice(0, blocks.length, ...before); }]);
+  const last = slideDeletions[slideDeletions.length - 1];
+  if (last) Object.assign(last, { name: 'Undo split', cutAt: i });
+}
+const slideUndoName = () => slideDeletions[slideDeletions.length - 1]?.name || 'Undo delete';
 function recordRemoval(restore) {
   slideDeletions.push({ restore });
   if (slideDeletions.length > 20) slideDeletions.shift();
@@ -263,6 +271,8 @@ function undoSlideDelete() {
   for (const [k, was] of Object.entries(last.restores[0].designs || {})) if (was) item[k] = { ...was, ...item[k] };
   clearSlideSelection();
   refreshAfterSlideEdit(item);
+  // A split went to the screens at once, and so does its undo.
+  if (last.cutAt != null) { holdLiveSlideEdit(item.id, last.cutAt); window.KairoLiveEdit.commit(`slide:${item.id}:${last.cutAt}`); }
 }
 
 function bulkDeleteSlides(item, indices) {

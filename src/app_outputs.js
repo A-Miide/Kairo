@@ -1187,14 +1187,15 @@ const THEME_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" 
 // is read as its theme.
 const SERVICE_BOARD_THEMES = { 'builtin:service-focus': 'monitor-service-focus', 'builtin:service-stacked': 'monitor-service-stacked' };
 // `pool`: the themes to list when it isn't all of them (a look's screen themes).
-function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label = 'Theme', extra = [], pool = null }) {
+// `named`: the button says which theme is chosen, where its field has a name of its own beside it.
+function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, label: title = 'Theme', extra = [], pool = null, named = false }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'ls-icon-btn ls-icon-btn-labeled svc-card-theme-btn theme-pick';
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.innerHTML = THEME_ICON;
   const name = document.createElement('span');
-  name.textContent = label;
+  name.textContent = title;
   const chosen = document.createElement('span');
   chosen.className = 'ts-theme-thumb theme-pick-chosen';
   chosen.setAttribute('aria-hidden', 'true');
@@ -1206,8 +1207,9 @@ function buildThemeDropdown({ value, onPick, defaultLabel, monitor = false, labe
     chosen.hidden = !look;
     if (look) window.KairoService?.renderLookThumbnail(chosen, look);
     const builtin = extra.find(x => x.id === value());
-    const label = look ? look.name : builtin ? builtin.label : (defaultLabel || name.textContent);
-    const said = `${name.textContent}: ${label}`;
+    const label = look ? look.name : builtin ? builtin.label : (defaultLabel || title);
+    if (named) name.textContent = label;
+    const said = `${title}: ${label}`;
     trigger.title = said;
     trigger.setAttribute('aria-label', said);
   };

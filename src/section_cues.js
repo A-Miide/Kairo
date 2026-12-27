@@ -55,6 +55,17 @@
     return { base: SHORT_FORMS[joined] || joined, n };
   }
 
+  // The name of a part a line gives when that is all it says, however a song sheet writes it ("(CHORUS X2):" is "Chorus x2"), or ''.
+  // import.rs reads imported files by the same rule.
+  const PART_LINE = /^(?:repeat )?((?:verse|stanza|(?:pre|post)[ -]?chorus|chorus|refrain|solo|bridge|tag|hook|intro|interlude|instrumental|vamp|breakdown|coda|outro|ending)(?: ?(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten))?(?:[ ,-]*(?:x ?\d{1,2}|\d{1,2} ?(?:x|times)|twice))?)$/i;
+  function partName(line) {
+    const said = String(line == null ? '' : line).replace(/×/g, 'x').replace(/[[\](){}*_–—]/g, ' ').replace(/\s+/g, ' ').replace(/^[ -]+|[ :.-]+$/g, '');
+    const m = PART_LINE.exec(said);
+    if (!m) return '';
+    return m[1].toLowerCase().replace(/[ ,-]*(?:x ?(\d+)|(\d+) ?(?:x|times)|twice)$/, (_, a, b) => ` x${a || b || 2}`)
+      .replace(/^(pre|post)[ -]?chorus/, '$1-chorus').replace(/(^|[ -])(?!x\d)([a-z])/g, (_, gap, c) => gap + c.toUpperCase());
+  }
+
   // The first of `idx` after `after`, else the first.
   function pick(idx, after) {
     return idx.find(i => i > after) ?? idx[0];
@@ -120,7 +131,7 @@
     return { index: sections[at].first, section: labelOf(sections[at]) || said };
   }
 
-  const api = { key, sectionFor, target };
+  const api = { key, partName, sectionFor, target };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KairoSectionCues = api;
 })(typeof window !== 'undefined' ? window : globalThis);

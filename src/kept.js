@@ -16,8 +16,8 @@ window.KairoKept = (() => {
   const KEYS = new Set([THEMES_KEY, 'kairo-theme-versions-v1',
     'kairo-audio-input-device', 'kairo-audio-input-label', 'kairo-input-gain', 'kairo-media-output-device', 'kairo-media-volume',
     'kairo-alert-to', 'kairo-overlay-set', 'kairo-received-choices', 'kairo-recent-colours', 'kairo-colour-swatches',
-    'kairo-global-search-recent', 'kairo-shows-where-view', 'kairo-oc-output-order', 'kairo-out-open', 'kairo-quick-edit-mode',
-    'kairo-sermon-slides', 'kairo-next-part-hint', 'kairo-screens-switched-off', 'kairo.export']);
+    'kairo-global-search-recent', 'kairo-shows-where-view', 'kairo-oc-output-order', 'kairo-out-open',
+    'kairo-sermon-slides', 'kairo-import-map', 'kairo-next-part-hint', 'kairo-screens-switched-off', 'kairo.export']);
   const FAMILIES = ['kairo-migrated-', 'kairo-audio-lane-', 'kairo-media-bin-', 'kairo-svc-', 'kairo-ts-', 'kairo-ls-', 'kairo-recent-', 'kairo-vd-'];
   const keeps = (key) => KEYS.has(key) || FAMILIES.some((f) => String(key).startsWith(f));
 

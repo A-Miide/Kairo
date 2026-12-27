@@ -152,6 +152,11 @@
     if (own && (own.media || own.empty)) return !!own.media;
     return Object.values(clipHeld[id] || clipState).some(Boolean);
   }
+  // The background every screen follows, as this one has it: a screen the mood left alone keeps what it had. Null: none.
+  function backgroundOn(id) {
+    const bg = (clipHeld[id] || clipState).background;
+    return bg && bg.src ? bg : null;
+  }
   // One at a time, in order: a mood going down and the next going up are two of these, and the last must land last.
   let clipsSent = Promise.resolve();
   function postClips() {
@@ -193,16 +198,12 @@
     if (i < 0) msgs.push('The track this cue plays is not in the audio library.');
     else lane.play(i);
   }
-  // A cue's per-screen switches: only a layer that really changes is written, so the settings are not rewritten on every GO.
-  // Like turning the layer on or off by hand in Room, the screen keeps it until another cue or the operator changes it.
-  // What a mood switches on a screen is for while that mood is up: what the screen showed before is kept (settings.layersBefore) and
-  // put back by the next mood that says nothing about it (mood_logic.js layerSwitches).
-  function showLayers(sc, said) {
+  // What an older Kairo's mood switched on a screen goes back (mood_logic.js layersBack).
+  function layersHome(sc) {
     const before = Object.assign({}, settings.layersBefore);
-    const r = window.KairoMoodLogic.layerSwitches(sc.shows.layers, said, before[sc.id]);
-    Object.keys(r.set).forEach(k => setOutputLayer(sc.id, k, r.set[k]));
-    if (Object.keys(r.before).length) before[sc.id] = r.before; else delete before[sc.id];
-    if (JSON.stringify(before) === JSON.stringify(settings.layersBefore || {})) return;
+    if (!before[sc.id]) return;
+    Object.entries(window.KairoMoodLogic.layersBack(sc.shows.layers, before[sc.id])).forEach(([k, on]) => setOutputLayer(sc.id, k, on));
+    delete before[sc.id];
     settings.layersBefore = before;
     saveSettingsPatch({ layersBefore: before });
   }
@@ -211,7 +212,7 @@
     Object.keys(screens).forEach((id) => {
       const sc = list.find(x => x.id === id);
       if (!sc) { msgs.push('A screen this mood sets is no longer in the room.'); return; }
-      showLayers(sc, screens[id].layers);
+      layersHome(sc);
     });
     // A screen on a canvas shows the canvas's picture (fire puts it there), not one of its own.
     const onOne = Object.values(S().canvasMembers(settings, list.map(x => x.id))).flat();
@@ -286,10 +287,11 @@
   }
   // One row in a side panel, and a window with search for the choosing: it holds however many files there are.
   // A background choice: a preview of the picture or video, its name, and Choose. With no file picked, the preview is an
-  // empty tile that says what it does.
+  // empty tile that says what it does. The × on a file clears it: back to the first of `choices`, what there is without one.
+  // `said$.shared`: the file is the one every screen has, so there is none of its own to clear.
   const emptyText = (type, every, own) => (type === 'every' ? { none: 'Each screen’s theme background' } : every ? { keep: 'Same as every screen' } : own ? { keep: `Its own: ${mediaName(own)}` } : {});
-  function mediaRow(current, onClick, said$) {
-    const file = !!current && typeof current === 'object';
+  function mediaRow(current, choices, take, said$) {
+    const file = !!current && typeof current === 'object', onClick = () => openMediaPicker(choices, take);
     const wrap = el('div', 'ss-media');
     const tile = button('', 'ss-media-tile' + (file ? '' : ' empty'), onClick, 'Choose a video or picture');
     if (file) tile.appendChild(thumbOf(current, 'ss-media-thumb'));
@@ -297,7 +299,14 @@
     const said = current === undefined ? (said$ || {}).keep || 'No change' : current === 'none' ? (said$ || {}).none || 'No background' : !current || current === 'main' ? 'Same as the main screen' : mediaName(current);
     const line = el('div', 'ss-media-line');
     line.append(el('span', 'ss-media-name', said), button(file ? 'Change' : 'Choose', 'ts-field-btn', onClick));
-    wrap.append(tile, line);
+    const frame = el('div', 'ss-media-frame');
+    frame.appendChild(tile);
+    if (file && !(said$ || {}).shared) {
+      const x = button('×', 'ss-media-clear', () => take(choices[0][1]), 'Clear the background');
+      x.setAttribute('aria-label', 'Clear the background');
+      frame.appendChild(x);
+    }
+    wrap.append(frame, line);
     return wrap;
   }
   // The Media Bin and its folders, drawn as the home screen's Media panel draws them (service_media_bin.js): a folder
@@ -337,7 +346,7 @@
     async function upload(files) {
       const list = Array.from(files || []).filter(f => /^(image|video)\//.test(f.type));
       if (!list.length || typeof fileToBase64 !== 'function') return;
-      const into = folder.value && !['all', 'bin', 'kairo'].includes(folder.value) ? folder.value : null;
+      const into = folder.value && !['all', 'kairo'].includes(folder.value) ? folder.value : null;
       const url = into ? `${SERVER}/api/media/folders/${encodeURIComponent(into)}/upload` : `${SERVER}/api/media/bin/upload`;
       grid$.replaceChildren(el('div', 'svc-empty', list.length === 1 ? 'Adding it…' : `Adding ${list.length} files…`));
       for (const f of list) {
@@ -390,11 +399,12 @@
         typeof fetchKairoBackgrounds === 'function' ? fetchKairoBackgrounds() : Promise.resolve([]),
       ]);
       if (!modal.isConnected) return;
-      items = own.concat((list || []).filter(it => it && it.url && (it.kind === 'video' || it.kind === 'image')));   // made for this, so first
+      const mine = (kind) => (list || []).filter(it => it && it.url && it.kind === kind);
+      items = [...mine('image'), ...mine('video'), ...own];
       const folders = new Map(linked.map(f => [f.id, f.name || 'Folder']));
       items.forEach(it => { if (it.binSource && it.binSource !== 'bin' && it.binSource !== 'kairo' && !folders.has(it.binSource)) folders.set(it.binSource, it.binSourceName || 'Folder'); });
       folder.replaceChildren();
-      [['all', 'All media'], ...(own.length ? [['kairo', 'Kairo backgrounds']] : []), ['bin', 'Media Bin'], ...folders].forEach(([v, l]) => folder.appendChild(new Option(l, v)));
+      [['all', 'All media'], ...(own.length ? [['kairo', 'Kairo backgrounds']] : []), ...folders].forEach(([v, l]) => folder.appendChild(new Option(l, v)));
       folder.value = [...folder.options].some(o => o.value === keep) ? keep : 'all';
       window.KairoUI?.ownSelects?.(bar);
       draw();
@@ -445,18 +455,6 @@
     render();
   }
 
-  // What a screen shows, as a sketch: its picture, its words, its timer.
-  function lookSketch(layers, l) {
-    const sk = el('div', 'ss-sk' + (layers ? '' : ' keep'));
-    if (!layers) { sk.appendChild(el('span', 'ss-sk-note', 'Stays as it is')); return sk; }
-    if (layers.media) sk.appendChild(el('div', 'ss-sk-media'));
-    if (layers.media && (layers.bible || layers.slide)) sk.appendChild(el('div', 'ss-sk-box'));
-    if (layers.video && l && l.videoId) sk.appendChild(el('span', 'ss-sk-cam', 'Camera'));
-    if (layers.bible || layers.slide) { const w = el('div', 'ss-sk-words'); w.append(el('i'), el('i')); sk.appendChild(w); }
-    if (layers.timer) sk.appendChild(el('span', 'ss-sk-timer', '0:00'));
-    if (!sk.childElementCount) sk.appendChild(el('span', 'ss-sk-note', 'Nothing'));
-    return sk;
-  }
   // `layersOnly`: the server already called the lights (an order-of-service segment started the moment).
   let firing = false;   // the cue's own Look is being put up: the Director's "a Look was sent" must not fire the cue again
   // A cue's canvas steps: each canvas plays what the cue says from now on (kept, so it survives a restart).
@@ -576,7 +574,7 @@
     saveSettingsPatch(patch);
     const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
     bringOwnBack(room.map(x => x.id), []);   // a background chosen by hand while the mood was up wins
-    room.forEach(sc => showLayers(sc, {}));
+    room.forEach(layersHome);
     if (typeof applyOutputCanvases === 'function') applyOutputCanvases();
     window.KairoLighting?.colors(null);
     if (plan.sound && plan.sound.do !== 'stop') window.KairoAudioLane?.fadeOut();
@@ -598,7 +596,7 @@
     const patch = { screenStyles: S().withScreenStyle(settings, [id], { media: media || null }) }, up = settings.moodUp;
     if (up && up.before) {   // what it had before the mood is no longer what it goes back to
       const without = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k !== id));
-      patch.moodUp = { id: up.id, before: { screens: without(up.before.screens), canvases: without(up.before.canvases) } };
+      patch.moodUp = { ...up, before: { screens: without(up.before.screens), canvases: without(up.before.canvases) } };
     }
     Object.assign(settings, patch);
     saveSettingsPatch(patch);
@@ -631,10 +629,11 @@
     if (Object.keys(changed).length) applyScreenLayers(changed, []);
     // A screen the mood now leaves alone gets back what it showed, too.
     const out = new Set(dropped.concat(moved.left).filter(id => !rows[id]));
-    S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => out.has(x.id)).forEach(sc => showLayers(sc, {}));
+    S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => out.has(x.id)).forEach(layersHome);
     if (dropped.length && typeof applyOutputCanvases === 'function') applyOutputCanvases();
     settings.moodUp = { id: c.id, before };
     saveSettingsPatch({ moodUp: settings.moodUp });
+    applyOutputStyles();
     recolour(c);
   }
   // The mood that is up has new colours: the same pictures ease to them where they play, and the lights with them.
@@ -1205,15 +1204,16 @@
   // The mood window (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
   function openMoods(want) { window.KairoMoodWindow?.open(moodWindowCtx(), want); }
   // A screen's own style (Style this screen), shared by the screens of one picture.
-  function ownStyle(sc) {
+  // `inMood`: as a mood has it, whether or not one is up.
+  function ownStyle(sc, inMood) {
     const mine = S().cleanScreenStyles(settings.screenStyles), a = across()[sc.id], ids = a ? a.members : [sc.id];
     const first = ids.find(id => mine[id] && mine[id].overlays);
     const style = S().sharedStyle(mine, ids);
-    return Object.assign(style, { words: S().wordsHere(style.words, S().hasBackground(settings, ids)), overlays: first ? mine[first].overlays : null });
+    return Object.assign(style, { words: S().wordsHere(style.words, inMood || S().hasBackground(settings, ids)), overlays: first ? mine[first].overlays : null });
   }
   // The theme a screen draws its words with (set in Room), with the screen's own text style laid on.
   // `over`: what the background behind asks of the words (mood_colors.js overOf). `back`: the screen has a background of its own.
-  const themeOf = (sc, over, back) => S().styleLook(plainTheme(sc, over, back), ownStyle(sc).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
+  const themeOf = (sc, over, back) => S().styleLook(plainTheme(sc, over, back), ownStyle(sc, true).words, window.KAIRO_DESIGN_W || 1920, window.KAIRO_DESIGN_H || 1080);
   const plainTheme = (sc, over, back) => {
     const W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080, look = setTheme(sc);
     return S().wordsOver(back ? S().wordsCentred(look, W, H) : look, over, W, H);
@@ -1254,6 +1254,9 @@
     return {
       el, button, closeButton, section, prop, mediaRow, openMediaPicker, sizeOf, lightsState, makeLightsFollow, openLights, lightLookRow, soundSections,
       backgroundChoices, emptyText, themeOf,
+      plainTheme, wordsOf: (sc) => ownStyle(sc, true).words,
+      // The slide the preview shows: the one on the screens, else one from the open playlist.
+      slide: () => { const now = liveOn(screens.map(x => x.id)); return now && !now.song && !now.bible && (now.image || now.look) ? now : window.KairoService?.sampleSlide?.(['slides']) || null; },
       segments: tableSegments,
       columns: () => grid.columns,
       mood: (mid) => grid.columns.find(x => x.id === mid) || null,
@@ -1292,6 +1295,7 @@
     const find = () => { readRoom(); return screens.find(x => x.id === id) || null; };
     const shared = () => across()[id] || null;
     const ids = () => (shared() || { members: [id] }).members;
+    const kept = () => S().sharedStyle(S().cleanScreenStyles(settings.screenStyles), ids()).words;
     const mineNow = () => { const a = shared(); return a ? a.canvas.media : (S().cleanSetup(settings.screenSetup)[id] || {}).media || null; };
     const colorsOf = (m) => (m && m.tint ? Object.fromEntries(MC.KEYS.map((k, i) => [k, m.tint[i]])) : null);
     const beside = (sc) => S().mediaCanvas(canvases(), sc);   // the canvas a screen follows when it has no picture of its own
@@ -1301,9 +1305,10 @@
       const sc = find();
       if (!sc) return null;
       const a = shared(), m = mineNow(), style = ownStyle(sc), behind = !a && beside(sc) ? beside(sc).media : null;
-      const picture = m ? Object.assign({}, m, m.tint && { tint: true }) : null, main = behind || (clipState.background && clipState.background.src ? clipState.background : mediaUp());
+      const picture = m ? Object.assign({}, m, m.tint && { tint: true }) : null, up = backgroundOn(id), main = behind || up || mediaUp();
       const row = Object.assign({ built: true, layers: Object.assign({}, sc.shows.layers) }, style.words && { words: style.words }, style.overlay && { overlay: style.overlay });
-      const cells = Object.assign({}, main && main.src && { background: { kind: main.kind, path: main.src, name: main.name, tint: main.tint } }, style.overlays && { overlay: { kind: 'overlays', ids: style.overlays } });
+      const bin = !behind && !up;   // from the Media Bin: a slide's own background covers it
+      const cells = Object.assign({}, main && main.src && { background: { kind: main.kind, path: main.src, name: main.name, tint: main.tint, bin } }, style.overlays && { overlay: { kind: 'overlays', ids: style.overlays } });
       if (a) return { name: a.canvas.name, colors: colorsOf(m), cells, screens: {}, canvases: { [a.canvas.id]: Object.assign(row, picture ? { plays: 'media', media: picture } : { plays: a.canvas.followsMain ? 'main' : 'none' }) } };
       return { name: sc.name, colors: colorsOf(m), cells, canvases: {}, screens: { [id]: Object.assign(row, picture && { media: picture }) } };
     }
@@ -1328,7 +1333,7 @@
     function onScreenNow() {
       if (Object.values(screenLayers).some(Boolean)) return true;
       const own = ids().some(x => { const sc = screens.find(y => y.id === x), c = sc && beside(sc); return !!(c && c.media); });
-      return !!(liveOn(ids()) || mineNow() || own || (clipState.background && clipState.background.src));
+      return !!(liveOn(ids()) || mineNow() || own || ids().some(backgroundOn));
     }
     // Saved and drawn in the window as it goes; sent to the screens at once, or held (live_edit.js) when it is on screen.
     const edit = (_, change) => hold(() => apply(change));
@@ -1364,10 +1369,11 @@
     }
     const alone = (sc) => (across()[sc.id] ? sc : Object.assign({}, sc, { canvas: null }));   // on a canvas by name only: set as a screen of its own
     return {
-      el, closeButton, button, section, prop, numBox, pair, mediaRow, openMediaPicker, mediaName,
+      el, closeButton, button, section, prop, numBox, pair, mediaRow, mediaName,
       sizeOf: (sc) => { const z = sizeOf(sc); return S().wordsSize(S().cleanSetup(settings.screenSetup)[sc.id], z.w, z.h); },   // the piece its words go on
       canvases, across, overlays: () => overlayList, overlayLayer, editOverlays,
       mood, edit, pickTheme, themeOf: plainTheme,
+      slidesAs: () => S().wayFor(kept()),
       room: () => { find(); return screens.filter(x => ids().includes(x.id)).map(alone); },
       backgroundChoices: (type) => (type === 'canvas' ? [['Same as main', 'main'], ['Nothing', 'none']] : [[sameAs(), undefined]]),
       emptyText: () => { const own = mineNow() ? null : chosenFor(shared() ? shared().canvas.id : id); return { keep: own ? `${mediaName(own)}, after this mood` : sameAs() }; },
@@ -1436,20 +1442,15 @@
     if ([...doc.querySelectorAll('[data-binding="verse"],[data-binding="verse_translated"]')].some(n => n.textContent.trim())) return true;
     return [...doc.querySelectorAll('video, img')].some(m => m.offsetWidth > 0 && (m.currentSrc || m.src));
   }
-  function airPicture(layers, l) {
-    const box = el('div', 'ss-pic ss-lookpic ss-air');
-    box.appendChild(lookSketch(layers, l));
-    return box;
-  }
   // Why a screen shows what it shows, in one line: the mood up, its picture, its words.
   function whyText(sc, part) {
     const seg = tableSegments().find(x => x.status === 'live');
     // The mood that is up. Before any has gone up in this window, the part's own.
-    const up = upId(), mood = up ? grid.columns.find(x => x.id === up) : cueOf(seg);
+    const up = upId(), left = !!(up && clipHeld[sc.id]), mood = up ? !left && grid.columns.find(x => x.id === up) : cueOf(seg);
     if (sc.kind === 'stage') return 'Its own design. Moods don’t change it';
     const own = (S().cleanSetup(settings.screenSetup)[sc.id] || {}).media;
     const cv = part ? S().mediaCanvas(canvases(), sc) : null;
-    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : cv && !cv.followsMain ? 'No picture' : 'Main background';
+    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : (cv && !cv.followsMain) || (left && !backgroundOn(sc.id)) ? 'No picture' : 'Main background';
     // Slides and songs with their words and pictures both hidden here (Style this screen) show nothing: the caption says so.
     const hide = ((S().cleanScreenStyles(settings.screenStyles)[sc.id] || {}).words || {}).hide || [];
     const bare = sc.shows.layers.slide && hide.includes('words') && hide.includes('pictures');
@@ -1464,8 +1465,8 @@
     onRightClick(b, () => screenMenu(screens.find(x => x.id === sc.id) || sc));
     onDoubleClick(b, sc);
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickScreen(sc.id, e); } });
-    b.appendChild(el('span', 'ss-tag', ''));
-    b.appendChild(el('span', 'ss-grip', ''));
+    // With nothing up the screen is black and says so, like the main preview; what is live hides it (ss-live-up).
+    b.append(el('div', 'ss-pic ss-air', 'Nothing on screen'), el('span', 'ss-tag', ''), el('span', 'ss-grip', ''));
     return b;
   }
   // One piece of an LED processor's feed on the stage: that part of the screen's live copy, filling the card.
@@ -1530,17 +1531,6 @@
       b.querySelectorAll(':scope > .monitor-frame-fit').forEach(n => { try { disposeMonitorFrames(n); } catch { /* gone */ } n.remove(); });
       if (o && typeof buildMonitorFrame === 'function') b.prepend(buildMonitorFrame(o));
       b.dataset.frame = key;
-      b.dataset.shape = ''; b.dataset.photoShape = '-';
-    }
-    // Each thumbnail is what that screen shows now (the layers it has switched on).
-    const air = sc.shows && sc.shows.layers ? sc.shows.layers : null;
-    const cur = air ? layouts().find(x => x.id === liveLayoutId()) : null;
-    // The mood that is up is shown by the live copy itself (its video and the words sent), not a sketch over them.
-    const sig = air ? JSON.stringify(['air', air, cur && cur.videoId, sc.shape]) : '';
-    if (b.dataset.pic !== sig) {
-      b.querySelector(':scope > .ss-pic')?.remove();
-      if (sig) b.insertBefore(airPicture(air, cur), b.querySelector('.ss-tag'));
-      b.dataset.pic = sig;
       b.dataset.shape = ''; b.dataset.photoShape = '-';
     }
     // The screen's shape on what it shows (not its name), so the overlap of blended projectors and an odd-shaped wall
@@ -2558,7 +2548,7 @@
       },
       join() { panelId = null; savePieces(S().joinPanels(settings, id)); },
       picture() {
-        const main = clipState.background, m = own().media || (main && main.src ? main : null);
+        const m = own().media || backgroundOn(id);
         return m ? thumbOf(m, 'lw-pic') : null;
       },
     };
@@ -2733,7 +2723,7 @@
     const spans = toggleField('One picture across them', c.spans, (v) => editCanvas(c.id, { spans: v }));
     spans.title = 'Off: each screen shows its own picture, as if not on a canvas';
     const now = c.media ? c.media : c.followsMain ? 'main' : 'none';
-    const video = mediaRow(now, () => openMediaPicker([['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); }));
+    const video = mediaRow(now, [['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); });
     if (c.spans) {
       const words = toggleField('Words across them', c.shares, (v) => editCanvas(c.id, { shares: v }));
       words.title = 'Off: each screen shows all the words in its own theme, for screens that stand apart';
@@ -2921,6 +2911,9 @@
     .ss-media { display: flex; flex-direction: column; gap: var(--space-2); }
     .ss-media-tile { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; max-height: 150px; padding: 0; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--border-md); background: var(--bg-input); color: var(--text-3); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
     .ss-media-tile.empty { border-style: dashed; }
+    .ss-media-frame { position: relative; }
+    .ss-media-clear { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+    .ss-media-clear:hover { background: var(--brand); }
     .ss-media-tile:hover { border-color: var(--border-strong, var(--text-3)); color: var(--text-2); }
     .ss-media-thumb, .ss-media-thumb img, .ss-media-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
     .ss-media-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -2955,8 +2948,8 @@
     .ss-wall.sel .ss-walltag { font-weight: 700; }
     .ss-pic { background: #000; }
     .ss-pic:empty { background: transparent; }
+    .ss-air { display: grid; place-items: center; padding: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); text-align: center; box-shadow: inset 0 0 0 1px var(--border-md); }
     .ss-scr.ss-live-up > .ss-pic.ss-air { display: none; }
-    .ss-lookpic > .ss-sk { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
     .ss-tabs { grid-column: 2; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border: 1px solid var(--border-md); border-radius: 999px; background: var(--bg); }
     .ss-bars { flex: none; display: grid; gap: var(--space-3); }
     .ss-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-height: 36px; }
@@ -3094,17 +3087,6 @@
     .ss-lk-title { display: flex; align-items: center; gap: var(--space-5); }
     .ss-lk-title h2 { margin: 0; font-size: var(--fs-lg); }
     .ss-lk-body { display: block; overflow: auto; }
-    .ss-sk { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: var(--bg-input); overflow: hidden; display: flex; align-items: center; justify-content: center; }
-    .ss-sk.keep { background: none; border: 1px dashed var(--border-md); }
-    .ss-sk-note { font-size: var(--fs-xs); color: var(--text-3); }
-    /* A sketch of a picture, not interface colour: media reads as a photo behind the words. */
-    .ss-sk-media { position: absolute; inset: 0; background: linear-gradient(100deg, #6b4a32 0%, #4d6676 50%, #263f6a 100%); }
-    .ss-sk-box { position: absolute; inset: 18% 12%; border-radius: 3px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.35); }
-    .ss-sk-words { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
-    .ss-sk-words i { display: block; height: 4px; border-radius: 2px; background: var(--text); width: 62%; }
-    .ss-sk-words i + i { width: 44%; }
-    .ss-sk-timer { z-index: 1; position: absolute; top: 5px; right: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--text); background: rgba(255,255,255,.14); border-radius: 3px; padding: 1px 4px; }
-    .ss-sk-cam { z-index: 1; position: absolute; left: 6px; bottom: 5px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
     .ss-props .ss-live-row .ts-line-label { color: var(--text); }
     .ss-props .ss-live-row .ts-line-label::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: middle; }
     .ss-props .theme-pick > svg { flex: none; color: var(--text-2); }
@@ -3146,7 +3128,7 @@
     if (live && livePart !== null && livePart !== live.id && !live.column) history.aside(() => {
       const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
       bringOwnBack(room.map(x => x.id), []);
-      room.forEach(sc => showLayers(sc, {}));
+      room.forEach(layersHome);
     });
     livePart = live ? live.id : livePart === null ? '' : livePart;
     render();

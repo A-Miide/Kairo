@@ -204,7 +204,7 @@
   const stillKey = (src, tint) => `${src}|${tint}`;
   api.stillIn = (src, tint) => {
     const key = stillKey(src, tint);
-    if (!stills.has(key)) stills.set(key, drawStill(src, tint).then((url) => { drawnStills.set(key, url); return url; }).catch((err) => { stills.delete(key); console.warn('[Colours] No thumbnail:', src, err && err.message); return null; }));
+    if (!stills.has(key)) stills.set(key, drawStill(src, tint, 320).then(({ src: url }) => { drawnStills.set(key, url); return url; }).catch((err) => { stills.delete(key); console.warn('[Colours] No thumbnail:', src, err && err.message); return null; }));
     return stills.get(key);
   };
   // The same, as an img: with its picture already in it when it has been drawn before, so nothing blinks.
@@ -214,17 +214,19 @@
     if (url) i.src = url; else api.stillIn(src, tint).then(u => { if (u) i.src = u; });
     return i;
   };
-  async function drawStill(src, tint) {
+  // The same as a picture for a slide: { src, w, h }.
+  api.pictureIn = (src, tint) => drawStill(src, tint, 1920);
+  async function drawStill(src, tint, width) {
     const i = new Image(), loaded = once(i, 'load');
-    i.src = root.KairoVideoCopies.still(src);
+    i.src = root.KairoVideoCopies.still(src, Math.max(640, width));
     await loaded;
-    const cv = document.createElement('canvas'); cv.width = 320; cv.height = Math.round(320 * i.naturalHeight / i.naturalWidth);
+    const cv = document.createElement('canvas'); cv.width = width; cv.height = Math.round(width * i.naturalHeight / i.naturalWidth);
     const g = cv.getContext('2d');
     g.drawImage(i, 0, 0, cv.width, cv.height);
     const d = g.getImageData(0, 0, cv.width, cv.height), px = d.data, ramp = Array.from({ length: 256 }, (_, l) => inColors(l / 255, tint.map(rgbOf)));
     for (let n = 0; n < px.length; n += 4) { const c = ramp[brightness(px[n], px[n + 1], px[n + 2])]; px[n] = c[0]; px[n + 1] = c[1]; px[n + 2] = c[2]; }
     g.putImageData(d, 0, 0);
-    return cv.toDataURL('image/jpeg', 0.9);
+    return { src: cv.toDataURL('image/jpeg', 0.9), w: cv.width, h: cv.height };
   }
 
   // ── Drawing ──

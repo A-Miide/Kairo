@@ -109,6 +109,17 @@
     return block;
   }
 
+  // Words for an imported slide that came with none: its largest empty box, one without a fill or an outline first, as a text
+  // box in the font it was given there. null when the slide has no box for words.
+  const emptyBoxes = (layers) => (layers || []).filter(l => l.type === 'pp' && l.text && l.pos && !wordsOf(l).trim());
+  function wordsInEmptyBox(layers, words, slideSize) {
+    const area = (l) => (shapeShows(l) ? 0 : 1e9) + l.pos.w * l.pos.h, boxes = emptyBoxes(layers);
+    if (!boxes.length || !String(words || '').trim()) return null;
+    const box = boxes.reduce((a, l) => (area(l) > area(a) ? l : a));
+    const made = toKairo({ ...box, binding: 'custom', text: { ...box.text, paragraphs: [{ runs: [{ t: words }] }] } }, slideSize);
+    return layers.flatMap(l => (l === box ? made.map(m => (m.type === 'text' ? { ...m, main: true } : m)) : l));
+  }
+
   // A slide edited in the full editor before its main box was tied to the slide's words: no box says what the slide's
   // words do, so one was changed there. The largest box is the words, and what it says is the slide's words again.
   function reconcileText(b) {
@@ -139,5 +150,5 @@
     return changed;
   }
 
-  window.KairoPPBoxes = { toKairo, convertLayers, convertItem, mainBox, wordsOf, applyEditedLayers };
+  window.KairoPPBoxes = { toKairo, convertLayers, convertItem, mainBox, emptyBoxes, wordsInEmptyBox, wordsOf, applyEditedLayers };
 })();

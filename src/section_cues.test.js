@@ -162,3 +162,10 @@ test('verses with no numbers are counted in the order they first play', () => {
   assert.equal(at('Verse 1', 4).index, 8);
   assert.deepEqual(at('Verse 3'), { why: 'no Verse 3' });
 });
+
+test('a part is read however a song sheet writes it, and a line of words is not one', () => {
+  const { partName } = require('./section_cues.js');
+  const said = { 'Chorus x2': 'Chorus x2', '(REFRAIN):': 'Refrain', 'Solo ×2': 'Solo x2', '[pre chorus - 2x]': 'Pre-Chorus x2', 'Verse two': 'Verse Two', 'Chorus 2 (3 times)': 'Chorus 2 x3', 'Bridge, twice': 'Bridge x2', 'Repeat Chorus': 'Chorus' };
+  for (const [line, name] of Object.entries(said)) assert.equal(partName(line), name, line);
+  for (const line of ['Refrain from anger', 'Solo we stand', 'Verse by verse', 'Tag along', 'Chorus: one', '', null]) assert.equal(partName(line), '', String(line));
+});

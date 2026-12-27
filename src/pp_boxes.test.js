@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 
 globalThis.window = globalThis.window || {};
 require('./pp_boxes.js');
-const { toKairo, convertItem, mainBox, applyEditedLayers } = window.KairoPPBoxes;
+const { toKairo, convertItem, mainBox, wordsInEmptyBox, applyEditedLayers } = window.KairoPPBoxes;
 
 const run = (t, extra = {}) => ({ t, font: 'APOLLO-Regular', size: 75, color: [1, 1, 1, 1], ...extra });
 const ppBox = (name, pos, paragraphs, extra = {}) => ({
@@ -79,4 +79,15 @@ test('a slide edited in the full editor before the words were tied to its main b
   assert.equal(convertItem(item), true);
   assert.equal(item.blocks[0].text, 'new');
   assert.equal(convertItem(item), false, 'once made whole it is left alone');
+});
+
+test('words for a blank slide go into its empty box, in the font it was given, and never into its picture', () => {
+  const empty = (id, w, fill) => ({ id, type: 'pp', binding: 'none', pos: { x: 0, y: 0, w, h: 1080 }, fill: { enable: fill }, text: { font: { family: 'Orbiga', name: 'Orbiga-Regular', size: 120 }, paragraphs: [{ runs: [] }] } });
+  const layers = [{ type: 'background' }, empty('pic', 1920, true), empty('words', 1600, false)];
+  const out = wordsInEmptyBox(layers, 'Hello', { w: 1920, h: 1080 });
+  assert.equal(out.length, 3);
+  assert.equal(out[1], layers[1]);
+  assert.deepEqual([out[2].type, out[2].customText, out[2].main, out[2].font.family, out[2].font.size], ['text', 'Hello', true, 'Orbiga', 120]);
+  assert.equal(wordsInEmptyBox(layers, '  ', null), null);
+  assert.equal(wordsInEmptyBox([{ type: 'background' }], 'Hello', null), null);
 });

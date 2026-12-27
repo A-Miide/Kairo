@@ -297,6 +297,7 @@ impl Engine {
         let siblings = c.siblings.clone();
         let reading = c.reading;
         let cited = c.verse;
+        let cited_words = c.words.clone();
         self.note(|e| {
             let all: Vec<String> = std::iter::once(cited)
                 .chain(siblings.iter().map(|s| s.verse))
@@ -308,7 +309,14 @@ impl Engine {
         match heard_rr {
             Some(heard_rr) => {
                 let mut pick: Option<(VerseId, f32)> = None;
+                let speech: HashSet<String> = meaningful_words(&text).iter().map(|w| stem_lite(w)).collect();
+                let heard = |own: &HashSet<String>, other: &HashSet<String>| own.iter().filter(|w| !other.contains(*w) && speech.contains(*w)).count();
                 for (i, s) in siblings.iter().enumerate() {
+                    // Another chapter is not taken on meaning alone, some of its own words must have been said: on "He said, but as
+                    // many as", the start of the cited John 1:12, John 21:12 scored 0.53 and went up (church, 25 Dec 2026).
+                    if s.far && heard(&s.words, &cited_words) <= heard(&cited_words, &s.words) {
+                        continue;
+                    }
                     let Some(&(cos, rr)) = scores.get(i + 1) else { continue };
                     let Some(rr) = rr else { continue };
                     let lead = cos.unwrap_or(0.0) - heard_cos.unwrap_or(0.0);

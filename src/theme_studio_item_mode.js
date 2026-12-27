@@ -323,37 +323,68 @@ function duplicateTimerScene(item, index) {
 // "Apply this change to all slides?" for a sermon deck's shared parts: a bar over the canvas until
 // answered or another slide is opened. Changes made while it's up gather into one offer.
 let tsApplyAll = null;   // { item, slideIndex, changes, bar }
-function offerApplyToAll(item, slideIndex, changes) {
+// The bar itself, made once per slide edited: `put` carries the change to the slides in its scope ('all' or 'after').
+function applyBar(item, slideIndex, put) {
   if (tsApplyAll && (tsApplyAll.item !== item || tsApplyAll.slideIndex !== slideIndex)) hideApplyToAll();
-  if (!tsApplyAll) {
-    const host = document.querySelector('.ts-tool-float')?.parentElement;
-    if (!host) return;
-    const bar = document.createElement('div');
-    bar.className = 'ts-apply-all';
-    bar.setAttribute('role', 'status');
-    const text = document.createElement('span');
-    const btn = (label, cls) => Object.assign(document.createElement('button'), { type: 'button', className: `modal-btn ${cls}`, textContent: label });
-    const one = btn('Just this slide', 'secondary');
-    const later = btn('This and later slides', 'secondary');
-    const all = btn('All slides', 'primary');
-    bar.append(text, one, later, all);
-    host.appendChild(bar);
-    tsApplyAll = { item, slideIndex, changes: [], bar, text, all, later };
-    const apply = (scope) => {
-      const { item: it, slideIndex: at, changes: ch } = tsApplyAll;
-      window.KairoSermonSlides.applyCommon(it, ch, at, scope);
-      if (it.type === 'timer') window.KairoService?.saveTimerScenes?.(it); else window.KairoService?.saveService?.();
-      hideApplyToAll();
-      renderItemSlidesList();
-    };
-    all.addEventListener('click', () => apply('all'));
-    later.addEventListener('click', () => apply('after'));
-    one.addEventListener('click', hideApplyToAll);
-  }
+  if (tsApplyAll) return true;
+  const host = document.querySelector('.ts-tool-float')?.parentElement;
+  if (!host) return false;
+  const bar = document.createElement('div');
+  bar.className = 'ts-apply-all';
+  bar.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  const btn = (label, cls) => Object.assign(document.createElement('button'), { type: 'button', className: `modal-btn ${cls}`, textContent: label });
+  const one = btn('Just this slide', 'secondary');
+  const later = btn('This and later slides', 'secondary');
+  const all = btn('All slides', 'primary');
+  bar.append(text, one, later, all);
+  host.appendChild(bar);
+  tsApplyAll = { item, slideIndex, changes: [], bar, text, all, later };
+  const apply = (scope) => {
+    settleItemEdits();   // an edit made a moment ago goes with it
+    if (!tsApplyAll) return;
+    put(scope); hideApplyToAll(); renderItemSlidesList();
+  };
+  all.addEventListener('click', () => apply('all'));
+  later.addEventListener('click', () => apply('after'));
+  one.addEventListener('click', hideApplyToAll);
+  return true;
+}
+// A text's new look, offered to the slides with a text that looked the same (same_text.js): every kind of slide.
+function offerSameText(item, slideIndex, before, after) {
+  const T = window.KairoSameText, up = tsApplyAll && tsApplyAll.item === item && tsApplyAll.slideIndex === slideIndex;
+  if (up && !tsApplyAll.others) return;   // the shared part's own offer is up
+  const open = up ? tsApplyAll.changes : [];
+  const changes = T.changes(before, after, open);
+  if (!changes.length) { if (open.length) hideApplyToAll(); return; }
+  if (JSON.stringify(changes) === JSON.stringify(open)) return;
+  // A picture slide is left alone: reading it here would turn it into layers.
+  const others = window.KairoService.slidesFor(item).map((_, i) => i).filter(i => i !== slideIndex && !(item.blocks?.[i]?.image && !item.blocks[i].layers) && T.matches(buildSyntheticLook(item, i).layers, changes));
+  if (!others.length) { if (open.length) hideApplyToAll(); return; }
+  if (!applyBar(item, slideIndex, (scope) => {
+    tsApplyAll.others.filter(i => scope === 'all' || i > slideIndex).forEach((i) => {
+      const look = buildSyntheticLook(item, i);
+      T.put(look.layers, tsApplyAll.changes);
+      writeSlideLook(item, i, look);
+    });
+    if (item.type === 'timer') window.KairoService?.saveTimerScenes?.(item);
+    recordItemChange();
+    window.KairoService?.refreshThumbnails?.();
+  })) return;
+  Object.assign(tsApplyAll, { changes, others });
+  tsApplyAll.text.textContent = others.length === 1 ? 'Another slide has this text style. Change it there too?' : `${others.length} other slides have this text style. Change them too?`;
+  tsApplyAll.later.hidden = !others.some(i => i > slideIndex) || others.every(i => i > slideIndex);
+}
+function offerApplyToAll(item, slideIndex, changes) {
+  if (tsApplyAll?.others) hideApplyToAll();   // a text's own offer gives way to the part's
+  if (!applyBar(item, slideIndex, (scope) => {
+    window.KairoSermonSlides.applyCommon(item, tsApplyAll.changes, slideIndex, scope);
+    if (item.type === 'timer') window.KairoService?.saveTimerScenes?.(item); else window.KairoService?.saveService?.();
+  })) return;
   // The latest value of each part wins.
   for (const c of changes) {
     const had = tsApplyAll.changes.find(x => x.id === c.id);
-    if (had) Object.assign(had.props, c.props); else tsApplyAll.changes.push({ ...c, props: { ...c.props } });
+    if (had) Object.assign(had, { sizeWas: had.sizeWas ?? c.sizeWas }, { props: { ...had.props, ...c.props, ...(c.props.font ? { font: { ...had.props.font, ...c.props.font } } : {}) } }); else tsApplyAll.changes.push({ ...c, props: { ...c.props } });
   }
   const names = [...new Set(tsApplyAll.changes.map(c => c.name))];
   const what = names.length > 2 ? `${names.length} parts` : names.length > 1 ? `${names[0]} and ${names[1]}` : names[0];
@@ -485,7 +516,6 @@ window.KairoItemStyleEditor = {
   getItem: () => tsItemCtx?.item || null,
   refreshSlides: refreshItemStyleEditorSlides,
   refreshTheme: refreshItemStyleEditorTheme,
-  addMediaToCurrentSlide: (url, nameHint) => addMediaToCurrentSlide(url, nameHint),
 };
 
 // A tab like Bible/Slides/Songs/Media, not a toggle — leaving happens by

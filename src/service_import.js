@@ -4,23 +4,26 @@
 // Default representation is 'slides' (one imported block = one fixed slide);
 // openAddConfirm's delimiter choice may rebuild this as a chunked 'song'
 // instead — the raw {label, lines} blocks travel alongside for that.
+function importedAsIs(blocks) {
+  // A block carrying `.layers` is a real ProPresenter scene (position/
+  // font/color/images preserved as-authored — see slide_import.js's
+  // decodeCueSceneLayers and slidesFor's 'slides' branch). This used to
+  // fall through to the plain-text branch below, silently discarding
+  // every bit of that real layout the moment the raw import result
+  // became an actual playlist item — the one place all of it needs to
+  // survive into. A pure-image block (no lines, no layers) from an
+  // older-format ProPresenter import carries its own `image` — kept as
+  // an image-only block rather than forced into a text slide.
+  return blocks.map(b => b.layers
+    ? { label: b.label, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '' }
+    : b.image
+    ? { label: b.label, image: b.image }
+    : { label: b.label, text: (b.lines || []).join('\n') });
+}
 function toBlocksItem(blocks, title) {
   const item = {
     id: uid('slides'), type: 'slides', title: title || 'Imported slides',
-    // A block carrying `.layers` is a real ProPresenter scene (position/
-    // font/color/images preserved as-authored — see slide_import.js's
-    // decodeCueSceneLayers and slidesFor's 'slides' branch). This used to
-    // fall through to the plain-text branch below, silently discarding
-    // every bit of that real layout the moment the raw import result
-    // became an actual playlist item — the one place all of it needs to
-    // survive into. A pure-image block (no lines, no layers) from an
-    // older-format ProPresenter import carries its own `image` — kept as
-    // an image-only block rather than forced into a text slide.
-    blocks: blocks.map(b => b.layers
-      ? { label: b.label, layers: b.layers, canvasSize: b.canvasSize, text: b.text || '' }
-      : b.image
-      ? { label: b.label, image: b.image }
-      : { label: b.label, text: (b.lines || []).join('\n') }),
+    blocks: importedAsIs(blocks),
   };
   // Imported ProPresenter elements become Kairo's own text boxes (pp_boxes.js).
   window.KairoPPBoxes?.convertItem(item);
@@ -41,6 +44,26 @@ function toLibraryBlocks(blocks) {
   return (blocks || []).map(b => b.image
     ? { label: b.label, image: b.image }
     : { label: b.label, lines: b.lines || (b.text ? b.text.split('\n') : []) });
+}
+
+// Imported words cut to `n` lines a slide: one run of lines for each part of a song the text names ("Chorus x2", marked by the
+// server, import.rs), else one run in all. "2 lines" is two rows on the screen, so a line too long for two is broken at its
+// punctuation, and `longAlone` gives a line of two rows its own slide.
+function importedInLines(blocks, n) {
+  const runs = [];
+  (blocks || []).filter(b => !b.image).forEach((b) => {
+    const label = b.section ? b.label : '', lines = Array.isArray(b.own) ? b.own : (b.lines || []);
+    const last = runs[runs.length - 1];
+    if (last && (b.section ? b.more : !last.label)) last.lines.push(...lines);
+    else runs.push({ label, lines: [...lines] });
+  });
+  if (!runs.length) runs.push({ label: '', lines: [] });
+  return { type: 'song', linesPerSlide: n, longAlone: true, blocks: runs.map(r => ({ label: r.label, lines: window.KairoSongLookup.withLines(r.lines.join('\n')).split('\n') })) };
+}
+
+// What an import becomes with the import step set to `n` lines a slide (0: Paragraph). The step's preview draws this too.
+function importedAs(blocks, n) {
+  return window.KairoImportMap.filled(blocks, n) || (n === 0 ? { type: 'slides', blocks: importedAsIs(blocks) } : importedInLines(blocks, n));
 }
 
 // ProPresenter's own source images routinely come in far above the fixed
@@ -226,11 +249,14 @@ async function importKairoDeck(file, target = service) {
     refreshMediaBinIfVisible();
     return true;
   } catch (err) {
-    openImport({ destination: 'playlist' });
-    const st = document.getElementById('import-status');
-    if (st) st.textContent = err.message;
+    importFailed(file, err);
     return false;
   }
+}
+
+// A file that couldn't be read: the import window says which one and why, beside the ways to try again.
+function importFailed(file, err, destination = 'playlist') {
+  window.KairoImport.open({ destination, status: `“${file.name}” wasn’t imported. ${err.message}` });
 }
 
 // `more`: { playlistId } when the file was dropped on a playlist, so the add step starts on it.
@@ -239,14 +265,7 @@ async function quickImportFile(file, destination = 'playlist', companions = [], 
     const d = await importArrayBufferAsFile(file, companions, destination);
     beginImportResult(d, file.name.replace(/\.[^.]+$/, ''), { destination, playlistId: more.playlistId || null });
   } catch (err) {
-    // A failed quick-import shows in the import dialog's own error line.
-    // Reuse the SAME inline-error surface the dialog-based import path already has (#import-status inside
-    // #import-modal) rather than inventing a new one — open that dialog
-    // straight into its error state so the failure is visible exactly
-    // where every other import failure already shows up.
-    openImport({ destination });
-    const st = document.getElementById('import-status');
-    if (st) st.textContent = err.message;
+    importFailed(file, err, destination);
   }
 }
 
@@ -263,9 +282,10 @@ async function readClipboardText() {
   throw new Error('clipboard unavailable');
 }
 
-// Pasted text is named after its first three words ("Amazing Grace How").
+// Pasted text is named after its first three words ("Amazing Grace How"), not a part's name on top of them ("Verse 1").
 function pastedTitle(text) {
-  const words = String(text || '').replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
+  const said = String(text || '').split('\n').filter(l => !window.KairoSectionCues.partName(l)).join('\n');
+  const words = said.replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
   return words.length ? words.join(' ') : 'Pasted content';
 }
 

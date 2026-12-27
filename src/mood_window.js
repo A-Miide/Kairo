@@ -76,9 +76,7 @@
       const own = spare(), up = own.find(c => w.ctx.running(c.id)) || (list.some(r => r.moodId) ? null : own.find(c => c.id === w.ctx.ready()) || own[0]);
       pick = up ? { mood: up.id } : list[0] ? { part: list[0].id } : own[0] ? { mood: own[0].id } : {};
     }
-    w.pick = pick;
-    prepare();
-    draw();
+    pickRow(pick);
   }
   // The mood picked, and the part it is picked through.
   function current() {
@@ -135,12 +133,18 @@
     if (colors) MC().KEYS.forEach(k => { const x = w.ctx.el('span'); x.style.background = colors[k]; b.appendChild(x); });
     return b;
   };
-  const pickRow = (pick) => { w.pick = pick; w.scope = null; w.picking = null; prepare(); draw(); };
+  // Picking a mood ticks the screens it includes, so it is plain where it goes (church, 25 Dec 2026).
+  const pickRow = (pick) => {
+    w.pick = pick;
+    prepare();
+    const { mood } = current(), ids = mood ? ML().included(mood, targets(), across()) : [];
+    w.scope = ids.length ? ids : null;
+    draw();
+  };
   // What a mood does, in a few words: "Background, lights".
   function whatIsSet(c) {
     const own = Object.values(c.screens || {}).concat(Object.values(c.canvases || {})).some(x => x && x.media);
-    const shows = [c.every].concat(Object.values(c.screens || {}), Object.values(c.canvases || {})).some(x => x && ML().saysLayers(x.layers));
-    const on = [shows && 'screens', (ML().everyMedia(c) || own) && 'background', c.colors && 'colours', (c.light || window.KairoClipGridLogic.lightColors(c)) && 'lights', c.sound && 'sound'].filter(Boolean).join(', ');
+    const on = [(ML().everyMedia(c) || own) && 'background', c.colors && 'colours', (c.light || window.KairoClipGridLogic.lightColors(c)) && 'lights', c.sound && 'sound'].filter(Boolean).join(', ');
     return on ? on[0].toUpperCase() + on.slice(1) : 'Nothing set';
   }
   // A mood's switch: it opens the mood, so the room and the controls are of what was just turned on. On, it goes to the screens
@@ -264,12 +268,12 @@
     return prop('Name', name);
   }
 
-  // What the screens show and the background behind it: for every screen, or for the one picked in the room.
+  // The background: for every screen, or for the ones ticked in the room. What a screen shows and how is its own (Style this screen).
   function screensSection(c) {
     const { el, section, prop } = w.ctx;
     const list = targets(), hint = (t) => el('p', 'ts-props-hint ss-hint', t);
     if (!list.length) return section('Screens', hint('No screens yet. Add them under Room.'));
-    const picked = pickedOf(list), names = picked.map(x => x.name).join(', ');
+    const ticked = pickedOf(list), picked = ML().ticksWhole(c, list, ticked.map(x => x.id), across()) ? [] : ticked, names = ticked.map(x => x.name).join(', ');
     const choose = (label, options, value, change) => {
       const sel = el('select', 'ts-select');
       sel.setAttribute('aria-label', label);
@@ -279,28 +283,18 @@
       return sel;
     };
     const rows = [], several = picked.length > 1;
-    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', !picked.length || picked.length === list.length ? 'All screens' : picked.length > 2 ? `${picked.length} screens` : names)));   // the screens ticked in the room
-    // What is shown, as one choice, or one by one.
-    const key = picked.length ? picked.map(x => x.id).join() : 'every';
-    const shows = (layers, now, save, mixed) => {
-      const is = mixed ? '' : ML().showsOf(layers), one = w.picking === key || is === 'some';
-      rows.push(prop('Shows', choose('What the screens show', (mixed && !one ? [['', 'Different on each']] : []).concat(ML().SHOWS.map(x => [x.id, x.name])), one ? 'some' : is, (v) => { if (!v) return; w.picking = v === 'some' ? key : null; save(ML().layersFor(v, layers, now)); })));
-      if (one) ML().SHOW_KEYS.forEach(k => { const name = S().LAYERS.find(x => x.id === k).name; rows.push(prop(name, window.KairoUI.toggle(layers[k] !== false, name, (on) => save(Object.assign({}, layers, { [k]: on }))))); });
-    };
+    if (list.length > 1) rows.push(prop('Applies to', el('span', 'mw-who', !ticked.length || ticked.length === list.length ? 'All screens' : ticked.length > 2 ? `${ticked.length} screens` : names)));   // the screens ticked in the room
     if (!picked.length) {
-      shows((c.every || {}).layers || {}, (list[0].shows || {}).layers, (layers) => edit({ every: { layers } }));
       rows.push(pickerRow(c, 'Background', ML().everyMedia(c), 'every', (v) => { const n = ML().setEveryMedia(c, v); return { every: n.every, cells: n.cells }; }));
       return section('Screens', ...rows);
     }
     // The screens picked, set together: a change makes each its own.
     const same = (of) => picked.every(x => JSON.stringify(of(x)) === JSON.stringify(of(picked[0])));
     const how = (x) => ML().partOf(c, x, across()), is = same(how) ? how(picked[0]) : '';
-    const layersOf = (x) => (S().moodRow(c, x.id, across()) || {}).layers || {};
-    rows.push(prop('In this mood', choose(`What ${names} ${several ? 'do' : 'does'} in this mood`, (is ? [] : [['', 'Different on each']]).concat([['every', 'Match all the other screens'], ['own', several ? 'Set these screens differently' : 'Set this screen differently'], ['leave', several ? 'Leave these screens as they are' : 'Leave this screen as it is']]), is, (v) => { if (v) edit(ML().setParts(c, picked, v, across())); })));
+    rows.push(prop('In this mood', choose(`What ${names} ${several ? 'do' : 'does'} in this mood`, (is ? [] : [['', 'Different on each']]).concat([['every', 'Match all the other screens'], ...(is === 'own' ? [['own', 'A background of its own']] : []), ['leave', several ? 'Leave these screens as they are' : 'Leave this screen as it is']]), is, (v) => { if (v) edit(ML().setParts(c, picked, v, across())); })));
     if (is !== 'leave') {
-      shows(layersOf(picked[0]), (picked[0].shows || {}).layers, (layers) => edit(ML().withParts(c, picked, { layers }, across())), !same(layersOf));
-      const pic = (x) => { const m = ML().pictureOf(c, x); return m === undefined && how(x) !== 'own' ? ML().everyMedia(c) : m; };
-      rows.push(pickerRow(c, 'Background', same(pic) ? pic(picked[0]) : undefined, picked.some(x => x.one) ? 'canvas' : 'screen', (v) => ML().withParts(c, picked, { media: v === undefined ? null : v }, across())));
+      const pic = (x) => { const m = ML().pictureOf(c, x); return m === undefined ? ML().everyMedia(c) : m; };
+      rows.push(pickerRow(c, 'Background', same(pic) ? pic(picked[0]) : undefined, picked.some(x => x.one) ? 'canvas' : 'screen', (v) => ML().withParts(c, picked, { media: v === undefined ? null : v }, across()), picked.every(x => ML().pictureOf(c, x) === undefined)));
       if (!same(pic)) rows.push(hint('They have different backgrounds now. Choose one for them all.'));
     } else rows.push(hint(`When this mood starts, ${several ? 'these screens keep' : 'this screen keeps'} showing what ${several ? 'they' : 'it'} had before.`));
     return section('Screens', ...rows);
@@ -311,18 +305,18 @@
     const list = targets(), has = (w.scope || []).includes(id);
     const ids = list.map(x => x.id).filter(x => (x === id ? !has : (w.scope || []).includes(x)));
     w.scope = ids.length ? ids : null;
-    w.picking = null;
     draw();
   }
-  // A picture (or the picks beside the files): what it is, and Choose. `change(v)` is the mood's change for a new one.
-  function pickerRow(c, label, media, type, change) {
-    const { el, mediaRow, openMediaPicker, backgroundChoices, emptyText } = w.ctx;
+  // A picture (or the picks beside the files): what it is, and Choose. `change(v)` is the mood's change for a new one;
+  // `shared`: it is the one every screen has.
+  function pickerRow(c, label, media, type, change, shared) {
+    const { el, mediaRow, backgroundChoices, emptyText } = w.ctx;
     const put = (v) => edit(change(MC().carry(v, media)));
     const take = (v) => {
       const m = MC().forMood(v, c.colors);
       if (m.media === v) put(v); else edit(Object.assign({ colors: m.colors }, change(m.media)));
     };
-    const row = mediaRow(MC().dressed(media, c.colors), () => openMediaPicker(backgroundChoices(type, true), take), emptyText(type, true));
+    const row = mediaRow(MC().dressed(media, c.colors), backgroundChoices(type, true), take, Object.assign({ shared }, emptyText(type, true)));
     const wrap = el('div', 'mw-pick');
     wrap.append(el('div', 'ss-dim mw-pick-label', label), row);
     return wrap;
@@ -404,6 +398,7 @@
     const head = el('div', 'mw-prev-head');
     head.appendChild(el('h3', 'mw-part', seg ? seg.name : c ? c.name : 'The room'));
     if (mood && w.ctx.running(mood.id)) head.appendChild(el('span', 'mw-now', 'On now'));
+    if (c && w.ctx.slide()) head.appendChild(window.KairoUI.segmented([['scripture', 'Scripture'], ['slide', 'Slide']], w.sample || 'scripture', (k) => { w.sample = k; draw(); }, 'Preview'));
     col.appendChild(head);
     if (!c) {
       const first = !parts().length;
@@ -418,9 +413,9 @@
       const n = pickedOf(list).length;
       const note = el('div', 'mw-ticked');
       note.appendChild(el('p', 'mw-note', n ? `${n} of ${list.length} screens ticked. What you change on the right goes to ${n === 1 ? 'it' : 'them'} only.` : 'What you change on the right goes to every screen. To change or leave out some, tick them.'));
-      if (n) note.appendChild(w.ctx.button('Untick all', 'modal-btn secondary', () => { w.scope = null; w.picking = null; draw(); }, 'Go back to setting every screen'));
+      if (n) note.appendChild(w.ctx.button('Untick all', 'modal-btn secondary', () => { w.scope = null; draw(); }, 'Go back to setting every screen'));
       col.appendChild(note);
-      if (n < list.length) note.appendChild(w.ctx.button('Tick all', 'modal-btn secondary', () => { w.scope = list.map(x => x.id); w.picking = null; draw(); }, 'Tick every screen, then untick the ones to leave out'));
+      if (n < list.length) note.appendChild(w.ctx.button('Tick all', 'modal-btn secondary', () => { w.scope = list.map(x => x.id); draw(); }, 'Tick every screen, then untick the ones to leave out'));
       const apart = mood ? ML().apartText(c, list, across()) : '';
       if (apart) col.appendChild(el('p', 'mw-note', apart));
     }
@@ -448,32 +443,36 @@
     const box = pick ? w.ctx.button('', 'mw-scr mw-pickable' + (pick.on ? ' sel' : ''), pick.toggle, pick.title) : el('div', 'mw-scr');
     if (pick) { box.setAttribute('aria-pressed', String(pick.on)); box.appendChild(el('span', 'mw-tick', pick.on ? '\u2713' : '')); }
     box.style.setProperty('--w', String(size.w / size.h));
-    const media = backgroundOf(c, sc), said = (S().moodRow(c, sc.id, across()) || {}).layers;
-    const up = Object.assign({}, (sc.shows || {}).layers, said);
-    const is = ML().showsOf(said), words = is === 'room' ? '' : is === 'some' ? ML().SHOW_KEYS.filter(k => up[k]).map(k => S().LAYERS.find(x => x.id === k).name).join(', ') : ML().SHOWS.find(x => x.id === is).name;
-    box.appendChild(el('span', 'mw-tag', sc.name + (words ? ` · ${words}` : '')));
+    const media = backgroundOf(c, sc), up = (sc.shows || {}).layers || {};
+    const slide = w.sample === 'slide' && up.slide !== false ? w.ctx.slide() : null, way = slide && !slide.image && media !== undefined ? S().SLIDE_WAYS.find(x => x.id === S().wayFor(w.ctx.wordsOf(sc))) : null;
+    box.appendChild(el('span', 'mw-tag', sc.name + (way ? ` · ${way.name}` : '')));
     if (media === undefined) { box.classList.add('mw-kept'); box.appendChild(el('span', 'mw-kept-text', 'Stays as it is')); return box; }
     const tint = media ? MC().tintOf(media, c.colors) : null;
     const over = MC().overOf(media, c.colors, draw);
-    const look = w.ctx.themeOf(sc, over, !!media);
+    const W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080;
+    const as = way && (media ? way.id : way.id !== 'screen' && 'full');   // with nothing behind it, its own background too
+    const drawn = as ? S().slideOver(slide, as, w.ctx.wordsOf(sc), w.ctx.plainTheme(sc, null, true), over, W, H) : null;
+    const look = drawn ? drawn.look : slide && !slide.image ? S().styleLook(slide.look || w.ctx.plainTheme(sc), w.ctx.wordsOf(sc), W, H, true, false, slide.style) : w.ctx.themeOf(sc, over, !!media);
     const isBg = (l) => l.type === 'background';
     const layer = (keep) => {
       const host = el('div', 'mw-look');
+      if (slide && !slide.image) { host._style = drawn ? drawn.style : slide.style; host._said = Object.assign({}, slide, drawn && { verseText: drawn.verse }); }
       host._look = look ? Object.assign({}, look, sc.one && !look.canvasSize ? { canvasSize: { w: size.w, h: size.h } } : {}, { layers: (look.layers || []).filter(keep) }) : null;
       return host;
     };
     const holder = media ? mediaLayer(media, tint) : null;
-    box.appendChild(holder || layer(isBg));
-    const wordsUp = up.bible !== false || up.slide !== false;
-    if (wordsUp) box.appendChild(layer(l => !isBg(l)));
+    const whole = !!slide && !slide.image, wordsUp = up.bible !== false || up.slide !== false;
+    if (holder || !whole) box.appendChild(holder || layer(isBg));
+    if (slide && slide.image) { const i = el('img', 'mw-slide'); i.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(slide.image.src) : slide.image.src; i.alt = ''; i.style.objectFit = slide.image.fit || 'contain'; box.appendChild(i); }
+    else if (wordsUp) box.appendChild(layer(l => whole || !isBg(l)));
     const warn = el('div', 'mw-warn', 'Words may be hard to read on this background.');
     warn.hidden = true;
     box.appendChild(warn);
     const textColor = (((look || {}).layers || []).find(l => l.type === 'text' && l.binding === 'verse') || {}).color;
-    if (holder && wordsUp) checkReadable(holder, tint, c.colors, textColor, warn);
+    if (holder && wordsUp && !slide) checkReadable(holder, tint, c.colors, textColor, warn);
     const paint = () => {
       const paintLook = window.KairoService && window.KairoService.paintLookLayers;
-      box.querySelectorAll('.mw-look').forEach((h) => { if (h._look && h.clientWidth && paintLook) paintLook(h, h._look, {}, SAMPLE, { still: true }); });
+      box.querySelectorAll('.mw-look').forEach((h) => { if (h._look && h.clientWidth && paintLook) paintLook(h, h._look, h._style || {}, h._said || SAMPLE, { still: true }); });
     };
     new ResizeObserver(paint).observe(box);
     requestAnimationFrame(paint);
@@ -566,6 +565,8 @@
     .mw-bg { position: absolute; inset: 0; }
     .mw-bg > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .mw-look { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .mw-look.is-alpha { background: none; }
+    .mw-slide { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     .mw-tag { position: absolute; left: 6px; bottom: 6px; z-index: 2; font-size: var(--fs-xs, 11px); padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,0.6); color: #fff; pointer-events: none; }
     .mw-warn { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 2; font-size: var(--fs-xs, 11px); padding: 3px 8px; border-radius: 4px; background: rgba(0,0,0,0.78); color: #fff; border: 1px solid rgba(255,255,255,0.35); }
     .mw-lights { display: flex; align-items: center; gap: var(--space-2); }

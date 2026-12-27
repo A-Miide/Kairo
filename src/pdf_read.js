@@ -135,8 +135,9 @@
   async function pdfjs() {
     try {
       library = library || await import('./vendor/pdfjs/pdf.min.mjs');
-    } catch {
-      throw new Error('This computer is too old for Kairo to read PDFs on it. Save the file as Word or PowerPoint and import that.');
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new Error('This computer is too old for Kairo to read PDFs on it. Save the file as Word or PowerPoint and import that.');
+      throw new Error('Kairo’s PDF reader didn’t open. Restart Kairo and try again, or save the file as Word or PowerPoint and import that.');
     }
     library.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
     return library;
@@ -150,6 +151,7 @@
     } catch (err) {
       await task.destroy().catch(() => {});   // already failing: the reason is what matters
       if (err && err.name === 'PasswordException') throw new Error('That PDF is locked with a password. Save a copy without one and import that.');
+      if (err && err.name && err.name !== 'InvalidPDFException') throw new Error(`This computer couldn’t open that PDF (${err.message || err.name}). Save the file as Word or PowerPoint and import that.`);
       throw new Error('That PDF couldn’t be read. It may be damaged: open it, save a new copy and try again.');
     }
   }

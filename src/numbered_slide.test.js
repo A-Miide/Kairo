@@ -109,3 +109,10 @@ test("the slide's own place, size and colour win", () => {
   assert.equal(on(p, 'number').color, '#00ff00');
   assert.equal(p.style.heading.visible, false);
 });
+
+test('a number in a box with no height has the size of its font', () => {
+  const at = (more) => on(N.prepare({ layers: [text('number', 'number', { x: 100, y: 200, w: 900 }, 80, more)] }, { verse: '1. Grace\nWe love him.' }), 'number');
+  assert.equal(at().font.size, 80);
+  assert.ok(at().pos.h > 0 && at().pos.y >= 190 && at().pos.y < 230);
+  assert.ok(at({ align: 'right' }).pos.x > at().pos.x);
+});

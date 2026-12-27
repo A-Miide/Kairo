@@ -184,7 +184,7 @@ function tsPaintBleed() {
 }
 
 // The canvas, then the rulers and guides around it (tsPaintRulers).
-function renderPreview() { renderStage(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
+function renderPreview() { renderStage(); tsHeldWords.paint(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
 // A text layer whose words run past its box gets a small yellow warning on its row in Layers, so it can be found at a
 // glance. Measured on the drawn canvas; the rows are marked in place (the list isn't rebuilt).
 const TS_WARN_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
@@ -663,8 +663,8 @@ function renderStage() {
           }
           // Still doesn't fit even at the cap — clip instead of spilling
           // past the canvas edge uncontained, and outline it red so it
-          // reads as "this needs a smaller size", not a rendering bug.
-          const stillOverflows = div.scrollWidth > (layer.pos.w / TS_DESIGN_W * stageRectNow.width) + 1;
+          // reads as "needs a smaller size". Not a word cropped on purpose (`decor`).
+          const stillOverflows = !layer.decor && div.scrollWidth > (layer.pos.w / TS_DESIGN_W * stageRectNow.width) + 1;
           div.style.overflow = stillOverflows ? 'hidden' : '';
           div.style.outline = stillOverflows ? '2px solid var(--red)' : '';
         }

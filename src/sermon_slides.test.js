@@ -103,6 +103,19 @@ test('words changed in the slide list go into the text layers, styling kept', ()
   assert.equal(edited.layers.find(l => l.id === 'ss-chip-0-text').customText, 'Romans 4:18');
 });
 
+test('one part of a sermon slide changes alone, and a scripture taken away leaves its chip empty', () => {
+  const b = S.build(S.readText(PASTED), { kit: 'ember' })[2], before = JSON.stringify(b);
+  const text = (block, id) => block.layers.find(l => l.id === id)?.customText;
+  const refs = S.withParts(b, { refs: ['Rom 4:18'] });
+  assert.equal(text(refs, 'ss-chip-0-text'), 'Romans 4:18');
+  assert.equal(text(refs, 'ss-chip-1-text') || '', '');
+  assert.equal(text(refs, 'ss-headline'), text(b, 'ss-headline'));
+  const words = S.withParts(b, { lines: ['Believe'] });
+  assert.equal(text(words, 'ss-headline'), 'Believe');
+  assert.equal(words.gen.label, b.gen.label);
+  assert.equal(JSON.stringify(b), before, 'the slide it came from is untouched');
+});
+
 test('words changed on the slide in the full editor come back to the slide text (quick edit shows them)', () => {
   const deck = S.build(S.readText(PASTED), { kit: 'ember' });
   const b = JSON.parse(JSON.stringify(deck[2]));
@@ -146,6 +159,23 @@ test('a change to a shared part is found, and applied to every slide and later d
   const again = S.regenerate(item);
   assert.equal(again[0].layers.find(l => l.id === 'ss-footer')?.customText ?? 'Grace Chapel · November', 'Grace Chapel · November');
   assert.ok(again.some(b => b.layers.find(l => l.id === 'ss-footer')?.customText === 'Grace Chapel · November'));
+});
+
+test('new spacing on one slide’s words goes to the others and leaves their size; a new size goes only where the old one was', () => {
+  const item = S.newDeck(S.readText(PASTED), { kit: 'ember' });
+  const heads = () => item.blocks.map(b => b.layers.find(l => l.id === 'ss-headline')).filter(Boolean), at = 2;
+  heads().forEach((l, i) => { l.font.size = [60, 80, 100][i % 3]; });
+  const sizes = heads().map(l => l.font.size), mine = item.blocks[at].layers.find(l => l.id === 'ss-headline').font.size;
+  const change = (font) => { const next = JSON.parse(JSON.stringify(item.blocks[at].layers)); Object.assign(next.find(l => l.id === 'ss-headline').font, font); const c = S.offerChanges(item, item.blocks[at].layers, next, at); item.blocks[at].layers = next; S.applyCommon(item, c, at); return c; };
+  change({ lineHeight: 1.77 });
+  assert.ok(heads().length > 3 && heads().every(l => l.font.lineHeight === 1.77));
+  assert.deepEqual(heads().map(l => l.font.size), sizes);
+  change({ size: 71 });
+  assert.deepEqual(heads().map(l => l.font.size), sizes.map(s => (s === mine ? 71 : s)));
+  assert.ok(S.regenerate(item).every(b => (b.layers.find(l => l.id === 'ss-headline') || { font: { lineHeight: 1.77 } }).font.lineHeight === 1.77), 'slides made later have the spacing');
+  heads().forEach((l) => { l.font.size = 50; });
+  item.blocks[at].layers.find(l => l.id === 'ss-headline').font.size = 40;
+  assert.deepEqual(change({ size: 33 }), [], 'no other slide had that size');
 });
 
 test('the operator’s own colours go on every slide, and a look brings its own back', () => {
@@ -209,7 +239,7 @@ test('any part other slides have is shared: a card change goes to later slides o
   after.find(l => l.id === 'ss-headline').customText = 'Only this slide';
   const changes = S.commonChanges(before, after);
   assert.deepEqual(changes.map(c => c.id), ['ss-card'], 'the headline words are each slide\'s own');
-  assert.ok(S.sharedWith(item, 'ss-card', at) > 0);
+  assert.ok(item.blocks.some((b, i) => i !== at && b.layers.some(l => l.id === 'ss-card')));
   item.blocks[at].layers = after;
   S.applyCommon(item, changes, at, 'after');
   const cardOf = (i) => item.blocks[i].layers.find(l => l.id === 'ss-card');

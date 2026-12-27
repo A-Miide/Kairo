@@ -509,13 +509,11 @@ function renderImageCycleProps(panel, layer) {
 
 // The picker stays open: a slideshow takes any number of pictures, one click each.
 function openCycleImagePicker(layer) {
-  return openMediaImagePicker(async (item) => {
-    try {
-      const { src } = await loadImageFromUrl(item.url);
-      layer.sources = layer.sources || [];
-      layer.sources.push(src);
-      up();
-      renderProps();
-    } catch { toast('Could not load that image', 'error'); }
-  });
+  return openMediaPicker(async (item) => {
+    const { src } = await libraryMediaFor(item);
+    layer.sources = layer.sources || [];
+    layer.sources.push(src);
+    up();
+    renderProps();
+  }, { pictures: true });
 }

@@ -23,11 +23,11 @@
     theme: { as: ['theme'], one: 'theme', many: 'themes' },
   };
   // Lyrics: song parts named (Verse, Chorus…), or short lines in several stanzas and no outline.
-  const SECTION = /^[[(]?\s*(verse|chorus|pre-?chorus|bridge|refrain|tag|intro|outro|ending|vamp|interlude|coda)\b[\s\d:.)\]-]*$/i;
+  const Cues = typeof module !== 'undefined' && module.exports ? require('./section_cues.js') : window.KairoSectionCues;
   function looksLikeLyrics(text, sermon) {
     const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (lines.length < 4) return false;
-    if (lines.some(l => SECTION.test(l))) return true;
+    if (lines.some(l => Cues.partName(l))) return true;
     if (lines.some(l => /^\d+[.)]\s/.test(l))) return false;
     const how = sermon?.readText?.(text)?.how;
     if (how && (how.mode === 'points' || how.mode === 'roles')) return false;

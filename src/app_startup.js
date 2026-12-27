@@ -255,6 +255,8 @@ function pressGate() {
 const undoGate = pressGate(), redoGate = pressGate(), duplicateGate = stepGate();
 function editUndo(redo) {
   const t = document.activeElement;
+  // Quick edit undoes breaks and joins as well as typing (service_words_page.js).
+  if (t?.undoWords && !redo) { t.undoWords(); return; }
   // Only a box with text in it undoes its typing; a slider, checkbox or colour input has none, so the panel's own undo takes it.
   if (window.KairoShortcuts.isTextField(t)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
   if ((redo ? redoGate : undoGate)()) pressEditKey('z', redo);

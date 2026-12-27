@@ -76,7 +76,7 @@ function menu({ clipboard = null, undo = false, selected = [], canDuplicate = tr
   const app = load('service_popovers.js', { window: {}, console, document: { addEventListener() {}, getElementById: () => null } });
   Object.assign(app, {
     slideClipboard: clipboard, selectedSlideIndices: new Set(selected), canDuplicateSlide: () => canDuplicate, anySlidesDuplicable: () => canDuplicate,
-    canUndoSlideDelete: () => undo, undoSlideDelete() {},
+    canUndoSlideDelete: () => undo, slideUndoName: () => 'Undo delete', undoSlideDelete() {},
   });
   const sections = app.slideEditSections({ id: 'd', type }, {}, 1, canDelete === undefined ? undefined : { canDelete });
   return Array.from(sections, s => Array.from(s, mi => mi.label + (mi.disabled ? ' (off)' : '')));

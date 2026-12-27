@@ -95,8 +95,8 @@
     } finally { K.md.fetching = false; }
     if (K.mounted) renderMedia();
   }
-  // The folder menu: all media, the bin's own items, then each folder (as on the normal screen).
-  const folderOptions = () => [['all', 'All media'], ['bin', 'Media Bin'], ...K.md.folders.map(f => [f.id, f.name])];
+  // The folder menu: all media, then each folder added (as on the normal screen).
+  const folderOptions = () => [['all', 'All media'], ...K.md.folders.map(f => [f.id, f.name])];
 
   // ── Media bin group ──────────────────────────────────────────────────────
   function toggleRow() {

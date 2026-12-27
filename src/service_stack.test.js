@@ -39,6 +39,7 @@ function stack() {
   load('service_stack.js');
   Object.assign(app, {
     slidesFor: (item) => item.blocks.map((b, blockIndex) => ({ blockIndex, text: b.text, image: b.image })),
+    shortOf: (item, i) => item.blocks[i].short || null,
     slideView: () => app.view,
     slidePicture: (item, s) => ({ look: item.look, verseText: s.text }),
     isSlideSelected: (i) => app.selectedSlideIndices.has(i),
@@ -101,6 +102,13 @@ test('the look, the fit, the time, a late font and the screens it is checked aga
     assert.equal(s.draw().length, 4);
     assert.equal(s.draw().length, 0);
   }
+});
+
+test('a short version given to one slide makes that card alone', () => {
+  const s = stack();
+  s.draw();
+  s.item.blocks[2].short = 'A few words';
+  assert.deepEqual(s.draw(), [2]);
 });
 
 test('selection and search mark the cards as they stand', () => {

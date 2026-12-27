@@ -60,10 +60,11 @@ function renderLayerAppearance() {
   const layer = activeLook && !multiSelectedLayerIds.size ? activeLayer : null;
   host.classList.toggle('hidden', !layer);
   if (!layer) { host.innerHTML = ''; delete host.dataset.layerId; return; }
+  const whole = layer.type === 'pp' ? 1 : 100;   // an imported layer keeps its opacity as 0 to 1
   if (host.dataset.layerId === layer.id && host.firstChild) {
     const sel = host.querySelector('select');
     if (sel) sel.value = layer.blendMode || 'Normal';
-    host.querySelectorAll('input').forEach(i => { if (document.activeElement !== i) i.value = Math.round(layer.opacity ?? 100); });
+    host.querySelectorAll('input').forEach(i => { if (document.activeElement !== i) i.value = Math.round((layer.opacity ?? whole) / whole * 100); });
     return;
   }
   host.innerHTML = '';
@@ -78,7 +79,6 @@ function renderLayerAppearance() {
     sel.addEventListener('change', () => { setLayerBlend(layer, sel.value); });
     host.appendChild(prop('Blend', sel));
   }
-  const whole = layer.type === 'pp' ? 1 : 100;   // an imported layer keeps its opacity as 0 to 1
   host.appendChild(fieldRow([numField('Opacity', Math.round((layer.opacity ?? whole) / whole * 100), {
     min: 0, max: 100, unit: '%', onChange: v => { layer.opacity = (v ?? 100) / 100 * whole; up(); },
   })]));
@@ -163,9 +163,8 @@ function renderLayersList() {
                          : 'T';
 
     // Name
-    const name = document.createElement('div');
-    name.className = 'ts-layer-name';
-    name.textContent = layer.name;
+    const name = Object.assign(document.createElement('div'), { className: 'ts-layer-name', textContent: layer.name, title: isBg ? '' : 'Double-click to rename' });
+    if (!isBg) renameOnDoubleClick(name, () => startRenamingLayer(layer.id));
 
     // Delete (text layers only)
     const delBtn = document.createElement('button');
@@ -275,12 +274,28 @@ function renderLayersList() {
   tsMarkOverflowRows();
 }
 
+// A layer's name, changed in its row: the same as in the Name field of its panel.
+function startRenamingLayer(id) {
+  const layer = activeLook?.layers.find(l => l.id === id);
+  if (!layer) return;
+  if (layer !== activeLayer) { activeLayer = layer; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); renderPreview(); }
+  const row = document.querySelector(`#ts-layers-list .ts-layer-row[data-layer-id="${CSS.escape(id)}"]`);
+  row.draggable = false;   // so its words can be picked with the mouse
+  renameInPlace(row.querySelector('.ts-layer-name'), layer.name || '', (name) => {
+    layer.name = name;
+    applyNameBinding(layer);
+    up();
+    renderProps();
+  }, renderLayersList);
+}
+
 // The right-click menu for a layer, from its row or from the canvas: the same actions as the keys.
 function tsOpenLayerMenu(layer, x, y) {
   const isBg = layer === baseBgLayer();
   const many = multiSelectedLayerIds.size > 1 && multiSelectedLayerIds.has(layer.id);
   const pick = () => { if (!many) { activeLayer = layer; multiSelectedLayerIds.clear(); } };
   const edit = [{ label: 'Select All', onClick: selectAllLayers }];
+  if (!isBg && !many) edit.push({ label: 'Rename', onClick: () => startRenamingLayer(layer.id) });
   if (!isBg) edit.push({ label: 'Copy', onClick: () => { pick(); copyLayers(); } });
   if (layerClipboard.length) edit.push({ label: 'Paste', onClick: pasteLayers });
   const sections = [edit];

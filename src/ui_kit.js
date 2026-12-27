@@ -6,7 +6,7 @@
 // headSwitch(label, checked, onChange)
 //                             a section's main on/off switch with its label, for the top right of
 //                             .settings-section-head (primary functions sit top right)
-// icon(name, size)            the markup of a small line icon: close, grip, more or trash
+// icon(name, size)            the markup of a small line icon: close, grip, more, plus, minus, pencil or trash
 // ownSelects(root)            every <select> under root, now and drawn later, becomes Kairo's own dropdown
 //                             (buildCustomSelect, app_settings.js), never the system one
 // popover(anchor, content, { cls, label, role, width, onClose })
@@ -31,6 +31,8 @@
     grip: [`${LINE} stroke-linecap="round"`, '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/>'],
     more: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'],
     plus: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<path d="M12 5v14M5 12h14"/>'],
+    minus: [`${LINE} stroke-width="2" stroke-linecap="round"`, '<path d="M5 12h14"/>'],
+    pencil: [`${LINE} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`, '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'],
     trash: [`${LINE} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`, '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'],
   };
   function icon(name, size) {
@@ -71,6 +73,13 @@
       const r = anchor.getBoundingClientRect();
       const w = pop.offsetWidth;
       const h = pop.offsetHeight;
+      // Beside it, when what it is about must stay in sight as the panel grows.
+      const left = r.right + 6 + w <= window.innerWidth - 8 ? r.right + 6 : r.left - 6 - w;
+      if (opts.beside && left >= 8) {
+        pop.style.top = `${Math.round(Math.max(8, Math.min(r.top, window.innerHeight - 8 - h)))}px`;
+        pop.style.left = `${Math.round(left)}px`;
+        return;
+      }
       // Below the button, or above it when it doesn't fit below and does above (a row near the
       // bottom of a list); otherwise as low as it stays on screen.
       const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h >= 8 ? r.top - 6 - h : Math.max(8, window.innerHeight - 8 - h);
@@ -172,5 +181,18 @@
     else document.getElementById(DIALOG_CANCEL[id]).click();
   }, true);
 
-  window.KairoUI = { el, icon, toggle, headSwitch, popover, ownSelects, undoButtons, undoKeys };
+  // The app's segmented switch (.toggle-group, styles.css): `options` [[value, label]].
+  function segmented(options, value, onChange, label) {
+    const g = el('div', 'toggle-group me-toggle');
+    g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
+    options.forEach(([v, l]) => {
+      const b = el('button', 'toggle-btn' + (v === value ? ' active' : ''), l);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(v === value));
+      b.addEventListener('click', () => onChange(v));
+      g.appendChild(b);
+    });
+    return g;
+  }
+  window.KairoUI = { el, icon, toggle, segmented, headSwitch, popover, ownSelects, undoButtons, undoKeys };
 })();

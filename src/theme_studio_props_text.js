@@ -340,21 +340,6 @@ function applyNameBinding(layer) {
   if (!b && layer.boundByName) { layer.binding = 'custom'; delete layer.boundByName; return true; }
   return false;
 }
-// Under the name of a theme's typed-text layer: name it to show scripture there.
-function nameBindingPrompt(layer, onPick) {
-  const row = document.createElement('div');
-  row.className = 'ts-name-bind';
-  row.append(Object.assign(document.createElement('span'), { textContent: 'Show scripture here? Name it' }));
-  for (const name of ['Verse', 'Reference', 'Translation']) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'ts-name-bind-chip';
-    b.textContent = name;
-    b.addEventListener('click', () => onPick(name));
-    row.appendChild(b);
-  }
-  return row;
-}
 
 // A Number layer's look, and how many lines the words of a numbered theme may take (numbered_slide.js).
 function numberedRows(layer) {
@@ -372,7 +357,7 @@ function numberedRows(layer) {
 // What a text layer can show.
 function textShows() {
   return [
-    { label: 'The verse or lyrics', value: 'verse' },
+    { label: 'The main words', value: 'verse' },
     { label: 'The reference', value: 'reference' },
     { label: 'The slide’s number', value: 'number' },
     { label: 'The slide’s heading', value: 'heading' },
@@ -386,7 +371,7 @@ function textShows() {
     { label: 'Countdown hours', value: 'timer-h' },
     { label: 'Countdown minutes', value: 'timer-m' },
     { label: 'Countdown seconds', value: 'timer-s' },
-    { label: 'The verse, translated', value: 'verse_translated' },
+    { label: 'The words, translated', value: 'verse_translated' },
     // A Monitor theme's own things (see MONITOR_COMPONENTS).
     ...(activeLook && activeLook.groupId === 'grp-monitor' ? MONITOR_COMPONENTS.filter(c => !c.base).map(c => ({ label: c.label, value: c.binding })) : []),
     { label: 'Text you type', value: 'custom' },
@@ -405,22 +390,9 @@ function renderTextProps(panel, layer) {
   // take the field away from under the cursor).
   nameInp.addEventListener('change', () => renderProps());
 
-  const customInp = document.createElement('textarea');
-  customInp.rows = 2; customInp.className = 'ts-prop-input';
-  customInp.value = layer.customText || ''; customInp.placeholder = 'Type the text — or double-click it on the canvas';
-  customInp.addEventListener('input', () => { layer.customText = customInp.value; up(); });
-  const customRow = prop('Text', customInp);
-  customRow.style.display = layer.binding === 'custom' ? '' : 'none';
-
   panel.appendChild(section('layer', null, ...[
     prop('Name', nameInp),
-    tsMode !== 'item' && layer.binding === 'custom' && !(activeLook && activeLook.groupId === 'grp-monitor') && nameBindingPrompt(layer, (name) => {
-      layer.name = name;
-      applyNameBinding(layer);
-      up(); renderLayersList(); renderProps();
-    }),
     prop('Shows', makeSelect(textShows(), layer.binding, v => { layer.binding = v; delete layer.boundByName; up(); renderProps(); })),
-    customRow,
     // What a Monitor's clock and next-group parts need beyond the choice itself.
     layer.binding === 'mon-clock' && prop('Time format', makeSelect([
       { label: 'Hours and minutes', value: 'hm' }, { label: 'With seconds', value: 'hms' },
@@ -468,14 +440,14 @@ function renderTextProps(panel, layer) {
   shrunkNote.dataset.layerId = layer.id;
   requestAnimationFrame(tsShowShrunkSize);
   const italicTick = toggleField('Italic', layer.font.italic, v => { layer.font.italic = v; up(); });
-  // A number fills its box, whatever size is set.
-  if (layer.binding === 'number') {
+  // A number fills its box, whatever size is set; with no height to fill, the size counts.
+  if (layer.binding === 'number' && (layer.pos?.h > 0 || (layer.numeral?.style || 'column') !== 'column')) {
     panel.appendChild(section('props', 'Character',
-      fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
+      fieldRow([makeFontSelect(layer.font.family, v => { setFontFamily(layer, v); up(); renderProps(); })]),
       fieldRow([makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family)])));
   } else {
     panel.appendChild(section('props', 'Character',
-      fieldRow([makeFontSelect(layer.font.family, v => { layer.font.family = v; up(); renderProps(); })]),
+      fieldRow([makeFontSelect(layer.font.family, v => { setFontFamily(layer, v); up(); renderProps(); })]),
       fieldRow([
         makeWeightSelect(layer.font.weight, v => { layer.font.weight = v; up(); }, layer.font.family),
         numField('Size', layer.font.size, { min: 8, max: 300, unit: 'px', onChange: v => {

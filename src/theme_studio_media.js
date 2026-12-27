@@ -112,26 +112,18 @@ function loadImageFromUrl(url) {
   }));
 }
 
-// Pushes a new image layer sourced from a media-library URL onto whatever
-// activeLook currently is — identical to the Add Image button above (theme
-// mode: the open theme; item mode: the current slide), just sourced from
-// the media library instead of a file picker. No tsMode branching needed:
-// up() already dispatches the right autosave for whichever mode is active,
-// same as every other layer mutation in this file.
-async function addMediaToCurrentSlide(url, nameHint) {
-  if (!activeLook) return false;
-  try {
-    const { src, w, h } = await loadImageFromUrl(url);
-    const layer = window.KairoServiceLogic.pictureLayer(src, nameHint || 'Image', w, h, TS_DESIGN_W, TS_DESIGN_H);
-    activeLook.layers.push(layer);
-    activeLayer = layer;
-    up();
-    renderProps();
-    return true;
-  } catch {
-    toast('Could not load that image', 'error');
-    return false;
-  }
+// A picture or video ({ src, w, h }) as a new layer of whatever activeLook is: the open theme, or the current slide (up()
+// saves the right one). `behind`: a background, which goes over the slide's own and under the rest of it.
+function addMediaToCurrentSlide({ src, w, h }, name, behind = false) {
+  const layer = window.KairoServiceLogic.pictureLayer(src, name, w, h, TS_DESIGN_W, TS_DESIGN_H), layers = activeLook.layers;
+  // The slide's own background may stop a few pixels short of its edges.
+  const spare = 0.02 * TS_DESIGN_W, fills = (p) => !!p && p.x <= spare && p.y <= spare && p.x + p.w >= TS_DESIGN_W - spare && p.y + p.h >= TS_DESIGN_H - spare;
+  const covers = (l) => l.type === 'background' || (l.type !== 'text' && !window.KairoPP.plainText(l).trim() && fills(l.pos));
+  const over = layers.findIndex(l => !covers(l));
+  layers.splice(behind && over >= 0 ? over : layers.length, 0, layer);
+  activeLayer = layer;
+  up();
+  renderProps();
 }
 
 // Pictures dragged in from Finder or Explorer land on the slide (or theme) being edited, as the Image button adds them.
@@ -151,9 +143,7 @@ tsFileDropArea?.addEventListener('drop', async (e) => {
   e.preventDefault();
   tsFileDropArea.classList.remove('is-file-over');
   for (const file of [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))) {
-    const url = URL.createObjectURL(file);
-    await addMediaToCurrentSlide(url, file.name);
-    URL.revokeObjectURL(url);
+    try { addMediaToCurrentSlide(await loadImageFile(file), file.name); } catch { toast('Could not load that image', 'error'); }
   }
 });
 
@@ -165,9 +155,9 @@ tsFileDropArea?.addEventListener('drop', async (e) => {
 // showing underneath" — so browsing has to happen from in here instead).
 document.getElementById('ts-add-media-lib-btn')?.addEventListener('click', () => {
   if (!activeLook) return;
-  openMediaImagePicker(async (item, card, close) => {
-    card.disabled = true;
-    if (await addMediaToCurrentSlide(item.url, item.name)) close(); else card.disabled = false;
+  openMediaPicker(async (item, close) => {
+    addMediaToCurrentSlide(await libraryMediaFor(item), item.name, isKairoBackground(item));
+    close();
   });
 });
 
@@ -193,13 +183,7 @@ tsImageFile?.addEventListener('change', async () => {
   if (!file || !activeLook) return;
   const isVideo = isVideoFile(file);
   try {
-    const { src, w, h } = isVideo ? await loadVideoFile(file) : await loadImageFile(file);
-    const layer = window.KairoServiceLogic.pictureLayer(src, file.name || (isVideo ? 'Video' : 'Image'), w, h, TS_DESIGN_W, TS_DESIGN_H);
-    activeLook.layers.push(layer);
-    activeLayer = layer;
-    // up() (not a bare render) — see the Add Text handler above for why.
-    up();
-    renderProps();
+    addMediaToCurrentSlide(isVideo ? await loadVideoFile(file) : await loadImageFile(file), file.name || (isVideo ? 'Video' : 'Image'));
   } catch {
     toast(isVideo ? 'Could not load that video' : 'Could not load that image', 'error');
   }

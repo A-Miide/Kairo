@@ -550,6 +550,7 @@ function buildSyntheticLook(item, slideIndex) {
     });
     if (ov.visible === false) layer.visible = false;
     if (ov.locked) layer.locked = true;
+    if (ov.name) layer.name = ov.name;
   });
   // Item/slide-specific layers the operator added in Full-scale edit — not
   // part of the theme, so they're stored whole (see writeItemSlideStyleFromSynthetic)

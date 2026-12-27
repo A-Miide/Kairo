@@ -360,6 +360,11 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
         let n = format!("[0-9]{{1,3}}|{}", nums.join("|"));
         re(&format!(r"(?-u:\b)({n}) down to ({n})(?-u:\b)"))
     });
+    // "verse one all the way to verse eleven": a range too.
+    static ALL_THE_WAY: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let nums: Vec<&str> = WORD_TO_NUM_ORDERED.iter().map(|(w, _)| w.as_str()).collect();
+        re(&format!(r"(?-u:\b)([0-9]{{1,3}}|{}) (?:all the|right|straight) (?:way )?(?:down |up |through )?(?:to|till|until)(?-u:\b)", nums.join("|")))
+    });
     static ORD_ALT: LazyLock<String> = LazyLock::new(|| {
         let mut keys: Vec<&str> = ORDINALS_ORDERED.iter().map(|(w, _)| w.as_str()).collect();
         keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
@@ -416,6 +421,9 @@ fn ordinal_forms(t: &str, books: &Books) -> String {
                 _ => c[0].to_string(),
             })
             .into_owned();
+    }
+    if t.contains(" all the ") || t.contains(" right ") || t.contains(" straight ") {
+        t = ALL_THE_WAY.replace_all(&t, "$1 to").into_owned();
     }
     if t.contains(" the end") {
         t = TO_THE_END.replace_all(&t, "$1 to end").into_owned();
@@ -571,6 +579,9 @@ mod tests {
         assert_eq!(n("in in John's gospel"), "in john gospel");
         assert_eq!(n("the twenty third psalm"), "psalm 23");
         assert_eq!(n("Romans eight from twenty eight down to thirty one"), "romans eight from twenty eight to thirty one");
+        assert_eq!(n("Luke two verse one all the way to verse eleven"), "luke two verse one to verse eleven");
+        assert_eq!(n("from verse one right down to eleven"), "from verse one to eleven");
+        assert_eq!(n("verse one all the way to the end of the chapter"), "verse one to end");
         assert_eq!(n("now drop down to verse thirty one"), "now drop down to verse thirty one");
         assert_eq!(n("the 23rd Psalm"), "psalm 23");
         assert_eq!(n("the second epistle of Timothy"), "second timothy");
