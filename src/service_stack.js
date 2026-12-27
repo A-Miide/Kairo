@@ -198,7 +198,7 @@ function drawSlides(body, item) {
     const picture = KairoKeyedList.text(slidePicture(item, s, i));
     return {
       id: i, of: item,
-      key: KairoKeyedList.text([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i)]) + picture + screens,
+      key: KairoKeyedList.text([view, s, item.fit, !!item.songBank, window.KairoServiceLogic.slideSeconds(item, s, i), shortOf(item, i)]) + picture + screens,
       make: (_was, spare) => {
         const card = slideCard(item, s, i), preview = card.querySelector('.svc-slide-preview');
         if (!preview.__pendingPaint) return card;
@@ -310,7 +310,7 @@ function sectionCard(item, idx, was) {
     sw.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') flip(e); });
     head.appendChild(sw);
   }
-  head.appendChild(moreBtn);
+  head.append(...quickEditButton(item), moreBtn);
 
   head.addEventListener('click', () => {
     activeItemId = item.id;
@@ -413,7 +413,7 @@ function fitScreens() {
   const list = SC.fromSettings(settings, typeof cachedScreens !== 'undefined' ? cachedScreens : [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null);
   const styles = outputStyleMap();
   fitScreensNow = list.filter(x => x.kind !== 'stage' && x.shows.layers.slide !== false)
-    .map(x => Object.assign({ name: x.name, words: (styles[x.id] || {}).words || null, textOnly: modes[x.id] === 'text', cover: fits[x.id] === 'cover' }, SC.wordsSize((settings.screenSetup || {})[x.id], x.size.width, x.size.height)));
+    .map(x => Object.assign({ name: x.name, words: ['design', 'full'].includes((styles[x.id] || {}).slides) ? SC.eyesOnly((styles[x.id] || {}).words) : (styles[x.id] || {}).words || null, short: (styles[x.id] || {}).slides === 'screen', textOnly: modes[x.id] === 'text', cover: fits[x.id] === 'cover' }, SC.wordsSize((settings.screenSetup || {})[x.id], x.size.width, x.size.height)));
   setTimeout(() => { fitScreensNow = null; }, 0);   // one reading serves a whole deck of cards
   return fitScreensNow;
 }
@@ -435,16 +435,17 @@ function wordWidth(word, font) {
 }
 // A slide to try a screen's style on while nothing is up: the open deck's or song's first with something on it, else the
 // playlist's. Told the way an output tells what it shows (display.html KairoOutputNow). Null: no slides.
-function sampleSlide() {
-  const fits = (i) => i && (i.type === 'slides' || i.type === 'song');
+// `types`: only these kinds of item.
+function sampleSlide(types = ['slides', 'song']) {
+  const fits = (i) => i && types.includes(i.type);
   const items = (service && service.items) || [], open = items.find(i => i.id === activeItemId);
   for (const item of [open, ...items].filter(fits)) {
     const all = slidesFor(item), i = all.findIndex(s => s.image || shownText(s) || (s.layers || []).some(l => l.type !== 'background'));
     if (i < 0) continue;
-    const s = all[i];
+    const s = all[i], picture = s.image ? pictureWithShort(item, i) : null;
     // An item on the output's own theme has none here: each screen draws it in its own.
-    const look = s.image ? null : s.isScene || item.themeId || slideThemeIdOf(item, i) ? slideLook(item, s, i) : undefined;
-    return { look, image: s.image || null, song: item.type === 'song', style: s.isScene ? {} : item.slideStyles?.[i] || {}, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
+    const look = picture || (s.image ? null : s.isScene || item.themeId || slideThemeIdOf(item, i) ? slideLook(item, s, i) : undefined);
+    return { look, image: picture ? null : s.image || null, song: item.type === 'song', style: { ...(s.isScene ? {} : item.slideStyles?.[i]), ...shortOf(item, i) }, white: false, verseText: shownText(s), referenceText: '', translatedText: '', timerText: '' };
   }
   return null;
 }
@@ -454,7 +455,7 @@ function markSlideFit(card) {
   const { item, s, i } = card.__fit;
   let found = [];
   try {
-    found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), fitScreens(), wordWidth);
+    found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: s.image ? null : slideLook(item, s, i), image: s.image, style: { ...(s.isScene ? {} : item.slideStyles?.[i]), ...shortOf(item, i) }, content: { verseText: shownText(s), referenceText: s.reference || '' } }), fitScreens(), wordWidth);
   } catch (err) { console.warn('[Slides] Could not check the slide against the screens:', err && err.message); }
   card.querySelector('.svc-fit-mark')?.remove();
   if (!found.length) return;
@@ -478,7 +479,7 @@ function slidesTooSmallIn(words, size) {
       if (s.image || !String(shownText(s) || '').trim()) return;
       all++;
       try {
-        const found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: slideLook(item, s, i), style: s.isScene ? {} : item.slideStyles?.[i] || {}, content: { verseText: shownText(s), referenceText: s.reference || '' } }), [screen], wordWidth);
+        const found = window.KairoSlideFit.check(KairoNumbered.slideOf({ look: slideLook(item, s, i), style: { ...(s.isScene ? {} : item.slideStyles?.[i]), ...shortOf(item, i) }, content: { verseText: shownText(s), referenceText: s.reference || '' } }), [screen], wordWidth);
         if (found.some(x => x.screen && /too small to read/.test(x.why))) small++;
       } catch { /* not measurable: left out */ }
     });
@@ -540,6 +541,12 @@ function moveLiveMarks() {
   if (card) markCardLive(card, liveSlideKey);
 }
 
+// What the caption says after the slide's number: its short version and its own time.
+function slideNotes(item, s, i) {
+  const note = (textContent, title = '') => Object.assign(document.createElement('em'), { className: 'svc-slide-secs', textContent, title });
+  const secs = window.KairoServiceLogic.slideSeconds(item, s, i), short = shortOf(item, i);
+  return [short && note('Short version', short.__short), secs && note(`${secs} s`)].filter(Boolean);
+}
 function slideCard(item, s, i) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
@@ -597,15 +604,11 @@ function slideCard(item, s, i) {
   // browsing view itself. `b.label` falls back to a generic `Slide N`
   // string (see slidesFor) when nothing real was ever set, so exclude
   // that shape and fall back to the plain numeral exactly as before.
-  // songBank distinguishes a real song (with genuine Verse/Chorus/Bridge
-  // structure) from an imported deck that merely reuses the song type's
-  // linesPerSlide chunking machinery internally (see confirmAddConfirm's
-  // "Custom lines" import mode) — that import's single block is just
-  // labelled with the deck's own title, not a real song section, so it
-  // shouldn't get the colored section highlight below (same distinction
-  // typeLabel() above already draws for the sidebar's type text).
+  // A library song's labels are its parts, whatever they are called. In imported words only a part's own name counts ("Chorus x2"):
+  // a label there can also be a heading or a ProPresenter group.
   // A bare part number ("2", an unnamed stanza's second slide) is no section name: the card says the deck's own slide number.
-  const isSection = (sl) => item.type === 'song' && item.songBank && sl?.label && !/^slide\s+\d+$/i.test(sl.label) && !/^\d+$/.test(sl.label.trim());
+  const isSection = (sl) => !!sl?.label && !/^slide\s+\d+$/i.test(sl.label) && !/^\d+$/.test(sl.label.trim())
+    && ((item.type === 'song' && !!item.songBank) || !!window.KairoSectionCues.partName(sl.label.split(' \u00b7 ')[0]));
   const realLabel = isSection(s) ? s.label : null;
   // The slide's place in the deck is written "#2", never "2.": a slide's own words often carry a number
   // that looks just like it (a verse number "48.", a list's "2."), and the two must not read alike.
@@ -631,8 +634,7 @@ function slideCard(item, s, i) {
   }
   // A song section's label is a coloured bar under the picture, as ProPresenter shows it; a bare slide number is a
   // quiet caption in the same place.
-  const secs = window.KairoServiceLogic.slideSeconds(item, s, i);
-  if (secs) label.appendChild(Object.assign(document.createElement('em'), { className: 'svc-slide-secs', textContent: `${secs} s` }));
+  label.append(...slideNotes(item, s, i));
   card.appendChild(preview);
   card.appendChild(label);
   card.__fit = { item, s, i };
@@ -663,7 +665,8 @@ function slideCard(item, s, i) {
     // style it or re-theme it without leaving to find that other menu.
     // Both jump straight to THIS slide (index i), not always slide 0.
     sections.push([
-      { label: 'Quick editor', onClick: () => openFullEdit(item.id, i) },
+      { label: 'Quick edit', onClick: () => openFullEdit(item.id, i) },
+      ...shortEntry(() => card, item, i),
       { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, i) },
       (() => {
         // Right-clicking inside a multi-slide selection re-themes the whole

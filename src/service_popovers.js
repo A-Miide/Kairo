@@ -258,7 +258,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
   const otherPlaylists = playlists.filter(p => p.id !== activePlaylistId);
   const sections = [
     [
-      { label: 'Quick editor', onClick: () => openFullEdit(item.id) },
+      { label: 'Quick edit', onClick: () => openFullEdit(item.id) },
       { label: 'Design', onClick: () => window.KairoItemStyleEditor?.open?.(item.id, 0) },
       { label: 'Rename', onClick: () => startRenamingItemTitle(titleEl, item, () => { renderSidebar(); renderStack(); }) },
       { label: 'Duplicate', onClick: () => duplicateItem(item) },
@@ -297,7 +297,7 @@ function openItemContextMenu(x, y, item, titleEl, anchorEl) {
       }] : []),
     ],
     [
-      ...(canUndoRemoval() ? [{ label: 'Undo delete', onClick: undoSlideDelete }] : []),
+      ...(canUndoRemoval() ? [{ label: slideUndoName(), onClick: undoSlideDelete }] : []),
       { label: 'Delete', danger: true, onClick: () =>
         confirmDeletePopover(anchorEl, `Remove "${item.title || '(untitled)'}" from this playlist?`, (o) => removeItem(item.id, o), { offerDefault: !!defaultCopyId(item.id) }) },
     ],
@@ -332,7 +332,7 @@ function slideEditSections(item, slide, i, { canDelete = true } = {}) {
   }
   if (slideClipboard && item.type === 'slides') edit.push({ label: 'Paste', onClick: () => pasteSlides(item, i) });
   if (edit.length) sections.push(edit);
-  if (canUndoSlideDelete(item.id)) sections.push([{ label: 'Undo delete', onClick: undoSlideDelete }]);
+  if (canUndoSlideDelete(item.id)) sections.push([{ label: slideUndoName(), onClick: undoSlideDelete }]);
   sections.push([{ label: 'Delete this slide', danger: true, disabled: !canDelete, onClick: () => deleteFlowSlideOrSong(item, i, slide) }]);
   return sections;
 }
@@ -389,6 +389,40 @@ function openLinesPopover(anchor, item) {
     requestAnimationFrame(() => { if (!pop.matches('.svc-submenu')) input.focus(); });
   });
 }
+
+// A slide's short version: what a screen on Screen layout shows of it, in place of all its words (or its picture). Empty: no short
+// version. It is saved, and put up if the slide is live, when the box closes; Escape leaves it as it was.
+function openShortPopover(card, item, i) {
+  const { el, popover } = window.KairoUI, block = item.blocks[i], input = el('textarea', 'setting-input'), name = el('label', 'svc-popover-label', 'Short version');
+  input.id = 'svc-short-input'; name.htmlFor = input.id;
+  input.rows = 3;
+  input.value = block.short || '';
+  input.placeholder = 'A few words';
+  const panel = el('div', 'svc-short-edit');
+  panel.append(name, input, el('div', 'svc-popover-hint', 'Shown instead of the whole slide on screens set to Screen layout.'));
+  let cancelled = false;
+  const onKey = (e) => {
+    if (e.key === 'Escape') cancelled = true;
+    if (e.key === 'Enter' && !e.shiftKey && e.target === input) { e.preventDefault(); e.stopPropagation(); pop.close(); }
+  };
+  // A press on the slide itself closes the box too: it sends the slide, with its new short version.
+  const onPress = (e) => { if (card.contains(e.target)) pop.close(); };
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('mousedown', onPress, true);
+  const pop = popover(card, panel, { label: `Short version of slide ${i + 1}`, width: 260, beside: true, onClose: () => {
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('mousedown', onPress, true);
+    const at = item.blocks.indexOf(block), said = input.value.trim();   // the slide may have moved since
+    if (cancelled || at < 0 || said === (block.short || '')) return;
+    if (said) block.short = said; else delete block.short;
+    saveService();
+    holdLiveSlideEdit(item.id, at);
+    window.KairoLiveEdit.commit(`slide:${item.id}:${at}`);
+    afterPress(() => refreshAfterSlideEdit(item));
+  } });
+  input.focus({ preventScroll: true });
+}
+const shortEntry = (anchor, item, i) => (item.type === 'slides' ? [{ label: 'Short version', onClick: () => openShortPopover(anchor(), item, i) }] : []);
 
 const canTime = (item) => item.type === 'slides' || item.type === 'song';
 const timerLabel = (item) => (item.advanceSec ? `Deck timer: ${item.advanceSec} s${item.advanceLoop ? ', loop' : ''}` : 'Deck timer');

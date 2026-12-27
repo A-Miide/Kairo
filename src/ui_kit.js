@@ -73,6 +73,13 @@
       const r = anchor.getBoundingClientRect();
       const w = pop.offsetWidth;
       const h = pop.offsetHeight;
+      // Beside it, when what it is about must stay in sight as the panel grows.
+      const left = r.right + 6 + w <= window.innerWidth - 8 ? r.right + 6 : r.left - 6 - w;
+      if (opts.beside && left >= 8) {
+        pop.style.top = `${Math.round(Math.max(8, Math.min(r.top, window.innerHeight - 8 - h)))}px`;
+        pop.style.left = `${Math.round(left)}px`;
+        return;
+      }
       // Below the button, or above it when it doesn't fit below and does above (a row near the
       // bottom of a list); otherwise as low as it stays on screen.
       const top = r.bottom + 6 + h <= window.innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h >= 8 ? r.top - 6 - h : Math.max(8, window.innerHeight - 8 - h);
@@ -174,5 +181,18 @@
     else document.getElementById(DIALOG_CANCEL[id]).click();
   }, true);
 
-  window.KairoUI = { el, icon, toggle, headSwitch, popover, ownSelects, undoButtons, undoKeys };
+  // The app's segmented switch (.toggle-group, styles.css): `options` [[value, label]].
+  function segmented(options, value, onChange, label) {
+    const g = el('div', 'toggle-group me-toggle');
+    g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
+    options.forEach(([v, l]) => {
+      const b = el('button', 'toggle-btn' + (v === value ? ' active' : ''), l);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(v === value));
+      b.addEventListener('click', () => onChange(v));
+      g.appendChild(b);
+    });
+    return g;
+  }
+  window.KairoUI = { el, icon, toggle, segmented, headSwitch, popover, ownSelects, undoButtons, undoKeys };
 })();

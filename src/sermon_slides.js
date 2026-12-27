@@ -1816,7 +1816,7 @@
         if (props.removed) { b.layers = b.layers.filter(x => x.id !== id); continue; }
         if (props.added) { if (!b.layers.some(x => x.id === id)) b.layers.push(JSON.parse(JSON.stringify(props.added))); continue; }
         const l = b.layers.find(x => x.id === id);
-        if (l) for (const [k, v] of Object.entries(props)) { if (v === null) delete l[k]; else l[k] = JSON.parse(JSON.stringify(v)); }
+        if (l) putProps(l, props, props.sizeWas)
       }
       return { b, name };
     });
@@ -1843,7 +1843,23 @@
     if (layer.type === 'background') return [...FILL, ...(layer.pos ? ['pos'] : [])];
     return ['visible', 'opacity', 'pos', 'fit', 'rotation', 'blendMode'];
   }
-  // A slide's parts that changed: [{ id, name, props }] with the new values to carry.
+  // Of a font, only what changed is carried, and a new size only to a text that had the old one (`sizeWas`): slides fit their
+  // words, so new spacing or a new weight must not bring one slide's size to the rest.
+  function fontChange(a, b) {
+    const was = a || {}, now = b || {}, out = {};
+    for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (JSON.stringify(was[k]) !== JSON.stringify(now[k])) out[k] = now[k] === undefined ? null : now[k];
+    return out;
+  }
+  function putProps(l, props, sizeWas) {
+    const set = (to, from) => { for (const [k, v] of Object.entries(from)) { if (v === null) delete to[k]; else to[k] = JSON.parse(JSON.stringify(v)); } };
+    const { font, sizeWas: _, ...rest } = props;
+    set(l, rest);
+    if (!font) return;
+    const { size, ...type } = font, takesSize = size !== undefined && (sizeWas === undefined || (l.font || {}).size === sizeWas);
+    l.font = { ...l.font };
+    set(l.font, takesSize ? font : type);
+  }
+  // A slide's parts that changed: [{ id, name, props, sizeWas }] with the new values to carry.
   function commonChanges(before, after) {
     const out = [];
     for (const b of after || []) {
@@ -1851,7 +1867,8 @@
       if (!a || !b.id) continue;
       const props = {};
       for (const k of carried(b)) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) props[k] = b[k] === undefined ? null : JSON.parse(JSON.stringify(b[k]));
-      if (Object.keys(props).length) out.push({ id: b.id, name: String(b.name || 'part').toLowerCase(), props });
+      if (props.font) props.font = fontChange(a.font, b.font);
+      if (Object.keys(props).length) out.push({ id: b.id, name: String(b.name || 'part').toLowerCase(), props, ...(props.font && props.font.size !== undefined ? { sizeWas: (a.font || {}).size } : {}) });
     }
     // A part taken away from this slide, or a new one put on it (a logo, a shape): offered the same way.
     for (const a of before || []) if (a.id && !(after || []).some(l => l.id === a.id)) out.push({ id: a.id, name: String(a.name || 'part').toLowerCase(), props: {}, removed: true });
@@ -1862,11 +1879,17 @@
   function offerChanges(item, before, after, fromIndex) {
     return commonChanges(before, after).filter(c => c.added
       ? slidesOf(item).some((b, i) => i !== fromIndex && !(b.layers || []).some(l => l.id === c.id))
-      : sharedWith(item, c.id, fromIndex) > 0);
+      : slidesOf(item).some((b, i) => i !== fromIndex && (b.layers || []).some(l => l.id === c.id && (!onlySize(c) || (l.font || {}).size === c.sizeWas))));
   }
-  // How many other slides of the deck have this part.
   const slidesOf = (item) => item.blocks || item.scenes || [];
-  const sharedWith = (item, id, fromIndex) => slidesOf(item).filter((b, i) => i !== fromIndex && (b.layers || []).some(l => l.id === id)).length;
+  const onlySize = (c) => c.sizeWas !== undefined && Object.keys(c.props).length === 1 && Object.keys(c.props.font).length === 1;
+  // A change added to what the deck keeps for a part; its size counts from the one the part first had.
+  function commonOf(had, c) {
+    const out = { ...had, ...c.props };
+    if (had.font && c.props.font) out.font = { ...had.font, ...c.props.font };
+    if (c.sizeWas !== undefined && !(had.font && had.font.size !== undefined)) out.sizeWas = c.sizeWas;
+    return out;
+  }
   // Those changes onto the same part of other slides: every slide ('all'), or only the slides after
   // this one ('after'). Applied to all, a change also becomes the deck's own, so slides made later
   // (a look or contents change) keep it.
@@ -1874,14 +1897,14 @@
     const d = item.sermon;   // a timer's slides have no deck record; the change just goes onto the slides
     if (scope === 'all' && d) d.common = { ...(d.common || {}) };
     for (const c of changes) {
-      if (scope === 'all' && d) d.common[c.id] = c.removed ? { removed: true } : c.added ? { added: c.added } : { ...(d.common[c.id] || {}), ...c.props };
+      if (scope === 'all' && d) d.common[c.id] = c.removed ? { removed: true } : c.added ? { added: c.added } : commonOf(d.common[c.id] || {}, c);
       slidesOf(item).forEach((b, i) => {
         if (i === fromIndex || (scope === 'after' && i < fromIndex)) return;
         if (c.removed) { b.layers = (b.layers || []).filter(x => x.id !== c.id); return; }
         if (c.added) { if (!(b.layers || []).some(x => x.id === c.id)) (b.layers = b.layers || []).push(JSON.parse(JSON.stringify(c.added))); return; }
         const l = (b.layers || []).find(x => x.id === c.id);
         if (!l) return;
-        for (const [k, v] of Object.entries(c.props)) { if (v === null) delete l[k]; else l[k] = JSON.parse(JSON.stringify(v)); }
+        putProps(l, c.props, c.sizeWas)
       });
     }
   }
@@ -1889,21 +1912,23 @@
 
   // A slide's words changed in the playlist's slide list: written into its text layers in place,
   // so any font, size or colour the operator set stays as it is.
-  function withText(block, text) {
-    if (!block || !block.gen) return block;
-    const gen = parse(text, block.gen);
-    const set = (id, value) => { const l = block.layers.find(x => x.id === id); if (l && value != null) l.customText = value; };
+  const withText = (block, text) => (block && block.gen ? withParts(block, parse(text, block.gen)) : block);
+  // The same with any of its label, its lines and its scriptures given on their own; one given empty is empty.
+  function withParts(block, parts) {
+    const gen = { ...block.gen, ...parts }, layers = block.layers.map(l => ({ ...l }));
+    if (parts.refs) gen.refs = parts.refs.map(r => normaliseRef(r) || r);
+    const set = (id, value) => { const l = layers.find(x => x.id === id); if (l && value != null) l.customText = value; };
     set('ss-label', gen.label);
     if (gen.kind === 'title') { set('ss-headline', (gen.lines || [])[0] || ''); set('ss-subtitle', (gen.lines || []).slice(1).join(' ')); }
     else set('ss-headline', (gen.lines || []).join(' '));
     // A layout that sets the last word apart in script (Worthy) keeps the split.
-    if (block.layers.some(l => l.id === 'ss-script')) {
-      const [rest, last] = lastWord(gen.kind === 'title' ? (gen.lines || [])[0] : (gen.lines || []).join(' '));
+    if (layers.some(l => l.id === 'ss-script')) {
+      const [rest, last] = lastWord((gen.kind === 'title' ? (gen.lines || [])[0] : (gen.lines || []).join(' ')) || '');
       set('ss-headline', rest); set('ss-script', last);
     }
-    (gen.refs || []).forEach((r, i) => set(`ss-chip-${i}-text`, r));
+    for (let i = 0; layers.some(l => l.id === `ss-chip-${i}-text`); i++) set(`ss-chip-${i}-text`, (gen.refs || [])[i] || '');
     set('ss-refs', (gen.refs || []).join('   \u00B7   '));
-    return { ...block, gen, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
+    return { ...block, gen, layers, text: serialize(gen), label: gen.label || (gen.lines || [])[0] || block.label };
   }
 
   // The other way round: the words a slide's text layers hold now (changed in the full editor), written back to
@@ -1959,7 +1984,7 @@
   }
 
   const api = { W, H, KITS, BACKGROUNDS, LAYOUTS, DESIGNS, backgroundLayers, kitById, withColors, kitWarnings, contrast, bookName, normaliseRef,
-    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, zipEntry, readText, readNotes, readParagraphs, notesTitle, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, sharedWith, withText, syncText, withEverything, serialize, parse, issues };
+    docxParagraphs, textParagraphs, labelParagraphs, outlineFrom, partsOf, readDocx, zipEntry, readText, readNotes, readParagraphs, notesTitle, build, newDeck, regenerate, restyleSlides, commonChanges, offerChanges, applyCommon, withParts, withText, syncText, withEverything, serialize, parse, issues };
   if (typeof window !== 'undefined') window.KairoSermonSlides = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

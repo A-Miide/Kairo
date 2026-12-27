@@ -7,8 +7,9 @@
 //   n → n lines per slide, stanzas never bleeding into each other
 // `breaks` holds line indices the operator forced onto a new slide; those win
 // over the delimiter, and the delimiter then chunks each resulting segment.
-// A line too long for one row takes a slide to itself, set on two rows (`longAlone`, on songs added since 22 Dec 2026: it moves the
-// slides after it, so a song already set up stays as it is). Two such lines on a two-line slide showed as four.
+// A line too long for one row takes a slide to itself, set on two rows (`longAlone`, on songs added since 22 Dec 2026 and anything
+// imported or cut again since 26 Dec: it moves the slides after it, so a song already set up stays as it is). Two such lines on a
+// two-line slide showed as four.
 const LONG_LINE = 44;   // letters: above this a line on one row is too small to read at the back
 const isLongLine = (line) => String(line).trim().length > LONG_LINE;
 // The line on two rows, broken near its middle, at its own punctuation when that is close enough.
@@ -113,6 +114,19 @@ const englishCache = new WeakMap();
 // What a slide shows on screen: for a song with English, each line followed by its English (marked, so a look can set it smaller).
 function shownText(slide) {
   return slide && slide.sub && window.KairoSongTranslations ? window.KairoSongTranslations.interleave(slide.lines, slide.sub) : (slide && (slide.rows || slide.text)) || '';
+}
+
+// A slide's short version (block.short): its own few words for a screen that shows slides in its own layout. It travels with the slide's
+// changes, so the outputs, the previews and the checks read it in one place (screens_logic.js wordsOnly).
+function shortOf(item, i) {
+  const short = item && item.type === 'slides' ? String(item.blocks?.[i]?.short || '').trim() : '';
+  return short ? { __short: short } : null;
+}
+// A picture slide with a short version is sent as layers, so each screen can choose between the two; in the app it stays a picture.
+function pictureWithShort(item, i) {
+  const { image } = item.blocks?.[i] || {}, drawn = { image };
+  if (!shortOf(item, i) || !window.KairoServiceLogic.pictureSlideLayers(drawn, item.fit, DESIGN_W, DESIGN_H)) return null;
+  return { layers: drawn.layers, canvasSize: drawn.canvasSize };
 }
 
 function slidesFor(item) {
@@ -297,11 +311,12 @@ function cutDesignedSlides(blocks, n) {
   };
   return whole.flatMap(({ b, lines }) => {
     const full = lines.filter(l => l.trim());
-    if (!n || full.length <= n) return [worded(b, lines)];
+    const parts = chunkStanza(full, n, null, true);
+    if (!n || parts.length < 2) return [worded(b, lines)];
     const cut = uid('cut'), out = [];
-    for (let i = 0; i < full.length; i += n) {
-      const piece = JSON.parse(JSON.stringify(worded(b, full.slice(i, i + n))));
-      if (i && /^slide\s+\d+$/i.test(piece.label || '')) piece.label = '';
+    for (const part of parts) {
+      const piece = JSON.parse(JSON.stringify(worded(b, part)));
+      if (out.length && /^slide\s+\d+$/i.test(piece.label || '')) piece.label = '';
       out.push({ ...piece, cut });
     }
     return out;
@@ -323,17 +338,19 @@ function setLinesPerSlide(item, n) {
   }
   if (n === 0) {
     if (item.type === 'song') {
-      item.blocks = (item.blocks || []).map(b => ({ label: b.label, text: (b.lines || []).join('\n') }));
+      item.blocks = (item.blocks || []).map(b => ({ label: b.label, text: (b.lines || []).join('\n'), ...(b.short && { short: b.short }) }));
       item.type = 'slides';
     }
     delete item.linesPerSlide;
+    delete item.longAlone;
     return;
   }
   if (item.type === 'slides') {
-    item.blocks = (item.blocks || []).map(b => ({ label: b.label, lines: (b.text || '').split('\n') }));
+    item.blocks = (item.blocks || []).map(b => ({ label: b.label, lines: (b.text || '').split('\n'), ...(b.short && { short: b.short }) }));
     item.type = 'song';
   }
   item.linesPerSlide = n;
+  item.longAlone = true;   // cut afresh, so by rows on the screen
 }
 
 // Theme this section renders with, if the operator overrode the output default.

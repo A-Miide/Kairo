@@ -335,7 +335,7 @@ function renderThemeBackgroundAndText(panel) {
   const verse = texts.find(l => l.binding === 'verse');
   if (!verse) return;
   panel.appendChild(section('props', 'Text',
-    fieldRow([makeFontSelect(verse.font.family, v => { texts.forEach(l => { l.font.family = v; }); up(); })]),
+    fieldRow([makeFontSelect(verse.font.family, v => { texts.forEach(l => setFontFamily(l, v)); up(); })]),
     fieldRow([
       numField('Size', verse.font.size, { min: 8, max: 300, unit: 'px', title: 'The verse\'s size', onChange: v => { verse.font.size = v ?? verse.font.size; up(); } }),
       colorField(verse.color, v => { verse.color = v; up(); }, 'The verse\'s colour'),

@@ -439,27 +439,101 @@ pub fn first_rtf_color(rtf: &str) -> Option<String> {
 
 // ── Text, Word, PowerPoint ──────────────────────────────────────────────────
 
-static SECTION: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)^\[?\s*((verse|chorus|pre-?chorus|bridge|tag|outro|ending|intro|interlude|refrain|solo|vamp|breakdown)\s*\d*)\s*\]?\s*:?\s*$"));
+/// A line's start that names a part of a song, as song sheets write it: "Chorus", "[Verse Two]", "Solo x2", "(REFRAIN 2 times):".
+/// Its groups: the part, its number, and how often it's sung; then the rest of the line.
+static PART: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?ix)^[\[({*_\s]*(?:repeat\s+)?
+        (verse|stanza|pre[-\s]?chorus|post[-\s]?chorus|chorus|refrain|solo|bridge|tag|hook|intro|interlude|instrumental|vamp|breakdown|coda|outro|ending)\b
+        (?:\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|i{1,3}|iv|vi{0,3})\b)?
+        (?:[\s\-\u2013\u2014,(\[]*(?:[x\u00d7]\s*(\d{1,2})|(\d{1,2})\s*(?:[x\u00d7]|times)|(twice))\b)?
+        (.*)$")
+});
 
-fn section_label(line: &str) -> String {
-    let s: String = line.chars().filter(|c| !"[]:".contains(*c)).collect();
-    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = String::new();
-    let mut at_word = true;
-    for c in s.chars() {
-        if at_word && c.is_alphanumeric() {
-            out.extend(c.to_uppercase());
-        } else {
-            out.push(c);
+/// The part of a song a line names ("Chorus x2") and the words after it, if any ("Solo: words"). A line that only starts with
+/// such a word ("Refrain from anger") names nothing.
+fn part_of(line: &str) -> Option<(String, String)> {
+    const NUMBERS: [&str; 10] = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    const ROMAN: [&str; 8] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"];
+    let m = PART.captures(line)?;
+    let rest = m.get(6).map_or("", |r| r.as_str());
+    let said = rest.trim_start_matches(|c: char| c.is_whitespace() || "])}*_".contains(c));
+    let words = said.trim_start_matches(':').trim();
+    let only = words.chars().all(|c| c.is_whitespace() || "])}*_.:-\u{2013}\u{2014}".contains(c));
+    if !only && !said.starts_with(':') {
+        return None;
+    }
+    let mut label: String = m[1].split(['-', ' ']).filter(|w| !w.is_empty()).map(capital).collect::<Vec<_>>().join("-");
+    if label == "Prechorus" || label == "Postchorus" {
+        label = label.replace("chorus", "-Chorus");
+    }
+    if let Some(n) = m.get(2) {
+        let n = n.as_str().to_lowercase();
+        let at = NUMBERS.iter().position(|w| *w == n).or_else(|| ROMAN.iter().position(|w| *w == n));
+        label = format!("{label} {}", at.map_or(n, |i| (i + 1).to_string()));
+    }
+    let times = m.get(3).or(m.get(4)).map(|t| t.as_str()).or(m.get(5).map(|_| "2"));
+    if let Some(t) = times {
+        label = format!("{label} x{t}");
+    }
+    Some((label, if only { String::new() } else { words.to_string() }))
+}
+
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c.flat_map(char::to_lowercase)).collect())
+}
+
+/// The part a line names, when that is all it says.
+fn section_label(line: &str) -> Option<String> {
+    part_of(line).filter(|(_, words)| words.is_empty()).map(|(label, _)| label)
+}
+
+/// Whether the words after a part's name on the same line ("Solo: words") are its first line: the text names more than one part,
+/// one of them sung as only songs have it. Notes that say "Verse 3: he is asking them" keep the line as written.
+fn is_song_sheet(paras: &[Para]) -> bool {
+    let parts: Vec<String> = paras.iter().flat_map(|p| &p.lines).filter_map(|l| part_of(l)).map(|(label, _)| label).collect();
+    parts.len() > 1 && parts.iter().any(|l| ["Chorus", "Pre-Chorus", "Refrain", "Solo"].iter().any(|s| l.starts_with(s)))
+}
+
+/// Paragraphs with every name of a part in one of its own.
+fn parts_apart(paras: &[Para]) -> Vec<Para> {
+    let song = is_song_sheet(paras);
+    let mut out = Vec::new();
+    for p in paras {
+        let mut lines: Vec<String> = Vec::new();
+        for l in &p.lines {
+            match part_of(l) {
+                Some((label, words)) if words.is_empty() || song => {
+                    if !lines.is_empty() {
+                        out.push(Para { lines: std::mem::take(&mut lines), ..Para::default() });
+                    }
+                    out.push(Para { lines: vec![label], ..Para::default() });
+                    if !words.is_empty() {
+                        lines.push(words);
+                    }
+                }
+                _ => lines.push(l.clone()),
+            }
         }
-        at_word = !(c.is_alphanumeric() || c == '_');
+        if !lines.is_empty() || p.lines.is_empty() {
+            out.push(Para { lines, heading: p.heading, item: p.item });
+        }
     }
     out
 }
 
+/// A part named with no words under it ("Chorus x2" after verse 2) is the earlier one sung again.
+fn sung_again(label: &str, out: &[Value]) -> Vec<Value> {
+    static TIMES: LazyLock<Regex> = LazyLock::new(|| re(r" x\d+$"));
+    let same = |b: &&Value| b["section"] == true && TIMES.replace(b["label"].as_str().unwrap_or(""), "") == TIMES.replace(label, "");
+    let Some(first) = out.iter().position(|b| same(&b)) else { return Vec::new() };
+    let mut again: Vec<Value> = out[first..].iter().enumerate().take_while(|(i, b)| *i == 0 || b["more"] == true).map(|(_, b)| b.clone()).collect();
+    again.iter_mut().for_each(|b| b["label"] = json!(label));
+    again
+}
+
 fn leading_label(lines: &[String]) -> Option<(String, Vec<String>)> {
-    (lines.len() > 1 && SECTION.is_match(&lines[0])).then(|| (section_label(&lines[0]), lines[1..].to_vec()))
+    (lines.len() > 1).then(|| section_label(&lines[0])).flatten().map(|l| (l, lines[1..].to_vec()))
 }
 
 fn block(label: String, lines: Vec<String>) -> Value {
@@ -468,7 +542,11 @@ fn block(label: String, lines: Vec<String>) -> Value {
 
 fn labelled(lines: Vec<String>, n: usize) -> Value {
     match leading_label(&lines) {
-        Some((l, rest)) => block(l, rest),
+        Some((l, rest)) => {
+            let mut b = block(l, rest);
+            b["section"] = json!(true);
+            b
+        }
         None => block(format!("Slide {n}"), lines),
     }
 }
@@ -481,16 +559,18 @@ pub fn from_text(text: &str) -> Vec<Value> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace(['\r', '\u{2029}'], "\n").replace(['\u{00A0}', '\t'], " ");
     let paras: Vec<Para> = text
         .split('\n')
-        .map(|p| Para { lines: p.split(['\u{000B}', '\u{2028}']).map(|l| l.trim().to_string()).collect(), heading: false })
+        .map(|p| Para { lines: p.split(['\u{000B}', '\u{2028}']).map(|l| l.trim().to_string()).collect(), ..Para::default() })
         .collect();
     blocks_from(&paras)
 }
 
-/// A paragraph of a document: its lines (line breaks inside it), and whether
-/// it's styled as a heading.
+/// A paragraph of a document: its lines (line breaks inside it), whether
+/// it's styled as a heading, and whether it is an item of a numbered or bulleted list.
+#[derive(Default)]
 pub struct Para {
     pub lines: Vec<String>,
     pub heading: bool,
+    pub item: bool,
 }
 
 impl Para {
@@ -544,38 +624,127 @@ fn split_prose(text: &str) -> Vec<String> {
     out
 }
 
+/// Whether a line is a scripture's reference and nothing else ("Luke 2:10", "2 Pet. 1:3-4 (NIV)").
+fn is_reference_line(line: &str) -> bool {
+    static REF: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^([1-3]?)\s*([a-z][a-z .]*?)\s*\d{1,3}\s*:\s*\d{1,3}[\d\s,:;/\u{2013}\u{2014}-]*(?:\(?[a-z]{2,5}\)?)?$"));
+    let Some(m) = REF.captures(line.trim()) else { return false };
+    let named = m[2].to_lowercase().replace('.', " ");
+    let books = kairo_detect::reference::Books::get();
+    let name = books.apply_titles(&format!("{} {}", &m[1], named.split_whitespace().collect::<Vec<_>>().join(" ")));
+    let words: Vec<&str> = name.split_whitespace().collect();
+    books.match_at(&words, 0).is_some_and(|(_, n)| n == words.len())
+}
+
+/// For each paragraph, whether the run it stands in (up to a blank line) is notes rather than a verse of a song or a reading:
+/// scriptures typed out under their references, points of a list in whole sentences, or several long paragraphs. Their
+/// writers leave no blank lines between them, so each is a slide of its own. (With no blank line anywhere, `blocks_from` already
+/// gives each paragraph of prose a slide.)
+fn in_notes(paras: &[Para]) -> Vec<bool> {
+    static SPEAKER: LazyLock<Regex> = LazyLock::new(|| re(r"^\p{L}[\p{L} ]{0,20}:"));
+    let blanks = paras.iter().any(Para::blank);
+    let mut out = Vec::with_capacity(paras.len());
+    for run in paras.split_inclusive(Para::blank) {
+        let one = |p: &Para| (p.lines.len() == 1).then(|| p.lines[0].trim().to_string());
+        let typed_out = run.windows(2).any(|w| one(&w[0]).is_some_and(|l| is_reference_line(&l)) && one(&w[1]).is_some_and(|l| is_prose(&l)));
+        let points = run.iter().filter(|p| p.item && one(p).is_some_and(|l| is_prose(&l))).count();
+        let long = run.iter().filter_map(one).filter(|l| l.split_whitespace().count() > 25 && !SPEAKER.is_match(l)).count();
+        out.extend(std::iter::repeat_n(typed_out || blanks && (points > 1 || long > 1), run.len()));
+    }
+    out
+}
+
+/// The slides of one paragraph of notes, added to `slides` as (lines, the document's own lines): a reference opens a slide its
+/// verse goes on, and stays at the top of each when the verse is too long for one.
+fn add_note(p: &Para, slides: &mut Vec<(Vec<String>, Vec<String>)>, open: &mut bool) {
+    let lines: Vec<String> = p.lines.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let prose = lines.iter().any(|l| is_prose(l));
+    let own: Vec<String> = lines.iter().flat_map(|l| own_line(l)).collect();
+    let reference = lines.len() == 1 && is_reference_line(&lines[0]);
+    let head = slides.last().filter(|_| *open).map(|(l, _)| l.clone()).unwrap_or_default();
+    let under = head.first().is_some_and(|l| is_reference_line(l));
+    let joins = !head.is_empty() && !reference && !p.item && if prose { under && head.len() == 1 } else { head.len() < LINES_PER_SLIDE };
+    if !joins {
+        slides.push((Vec::new(), Vec::new()));
+    }
+    let last = slides.last_mut().expect("a slide was just made");
+    last.1.extend(own.iter().cloned());
+    if prose && lines.len() == 1 {
+        last.0.push(own[0].clone());
+        for piece in &own[1..] {
+            slides.push((head.iter().filter(|_| joins).cloned().chain([piece.clone()]).collect(), Vec::new()));
+        }
+    } else {
+        last.0.extend(lines);
+    }
+    *open = !prose || p.item;
+}
+
 /// Slides from paragraphs. Each carries `own`: the document's lines behind it, as written (a long
 /// paragraph whole, though Paragraph mode cuts it across slides, unless it's past `LONG_LINE`),
-/// which the import dialog counts when asked for N lines to a slide. A blank line ends a slide; a section label
-/// ("Chorus") or a heading names the next. Without blank lines (most Word
+/// which the import dialog counts when asked for N lines to a slide. A blank line ends a slide; a part's name
+/// ("Chorus x2") or a heading names the next; a part's slides say so (`section`, and `more` on the ones after its first). Without blank lines (most Word
 /// documents), short lines are grouped a few to a slide and each paragraph
-/// of prose is a slide of its own.
+/// of prose is a slide of its own. Notes are cut into their points and scriptures either way (`in_notes`).
 pub fn blocks_from(paras: &[Para]) -> Vec<Value> {
+    let paras = parts_apart(paras);
     let blank_separated = paras.iter().any(Para::blank) && paras.iter().filter(|p| !p.blank()).count() > 1;
     let mut out: Vec<Value> = Vec::new();
-    let mut pending: Option<String> = None;
+    // What names the next slide: a part of a song (true) or a heading.
+    let mut pending: Option<(String, bool)> = None;
+    // The part that goes on when it takes more than one slide.
+    let mut part: Option<String> = None;
     let mut cur: Vec<String> = Vec::new();
     // The document's own lines behind the block being built: what "N lines to a slide" counts.
     let mut own: Vec<String> = Vec::new();
-    let flush = |cur: &mut Vec<String>, own: &mut Vec<String>, pending: &mut Option<String>, out: &mut Vec<Value>| {
+    let notes = if is_song_sheet(&paras) { vec![false; paras.len()] } else { in_notes(&paras) };
+    // The slides of the notes being read, and whether the last of them can take another line.
+    let (mut noted, mut open) = (Vec::new(), false);
+    let flush = |cur: &mut Vec<String>, own: &mut Vec<String>, pending: &mut Option<(String, bool)>, part: &mut Option<String>, out: &mut Vec<Value>| {
         if cur.is_empty() {
             return;
         }
-        let label = pending.take().unwrap_or_else(|| format!("Slide {}", out.len() + 1));
-        let mut b = block(label, std::mem::take(cur));
+        let more = pending.is_none() && part.is_some();
+        let (label, section) = pending.take().or_else(|| part.clone().map(|l| (l, true))).unwrap_or_else(|| (format!("Slide {}", out.len() + 1), false));
+        let mut b = block(label.clone(), std::mem::take(cur));
         b["own"] = json!(std::mem::take(own));
+        if section {
+            b["section"] = json!(true);
+        }
+        if more {
+            b["more"] = json!(true);
+        }
+        *part = (section && !blank_separated).then_some(label);
         out.push(b);
     };
-    for p in paras {
+    for (i, p) in paras.iter().enumerate() {
+        if notes[i] && !p.blank() && !p.heading {
+            add_note(p, &mut noted, &mut open);
+            if notes.get(i + 1) == Some(&true) && !paras[i + 1].heading && !paras[i + 1].blank() {
+                continue;
+            }
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
+            open = false;
+            for (lines, own_lines) in noted.drain(..) {
+                (cur, own) = (lines, own_lines);
+                flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
+            }
+            continue;
+        }
         if p.blank() {
-            flush(&mut cur, &mut own, &mut pending, &mut out);
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
             continue;
         }
         let lines: Vec<String> = p.lines.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        // A label on its own line, or a heading: names the slide that follows.
-        if lines.len() == 1 && (SECTION.is_match(&lines[0]) || (p.heading && lines[0].split_whitespace().count() <= 8)) {
-            flush(&mut cur, &mut own, &mut pending, &mut out);
-            pending = Some(if SECTION.is_match(&lines[0]) { section_label(&lines[0]) } else { lines[0].clone() });
+        // A part's name on its own line, or a heading: names the slide that follows.
+        let section = if lines.len() == 1 { section_label(&lines[0]) } else { None };
+        if section.is_some() || (lines.len() == 1 && p.heading && lines[0].split_whitespace().count() <= 8) {
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
+            if let Some((label, true)) = &pending {
+                let again = sung_again(label, &out);
+                out.extend(again);
+            }
+            part = None;
+            pending = Some(section.map_or_else(|| (lines[0].clone(), false), |l| (l, true)));
             continue;
         }
         if blank_separated {
@@ -584,50 +753,37 @@ pub fn blocks_from(paras: &[Para]) -> Vec<Value> {
             continue;
         }
         if lines.len() == 1 && is_prose(&lines[0]) {
-            flush(&mut cur, &mut own, &mut pending, &mut out);
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
+            part = None;
             own.extend(own_line(&lines[0]));
-            for part in split_prose(&lines[0]) {
-                cur.push(part);
-                flush(&mut cur, &mut own, &mut pending, &mut out);
+            for piece in split_prose(&lines[0]) {
+                cur.push(piece);
+                flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
             }
             continue;
         }
         // Lines broken inside one paragraph belong together; short lines group.
         if lines.len() > 1 {
-            flush(&mut cur, &mut own, &mut pending, &mut out);
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
             for chunk in lines.chunks(LINES_PER_SLIDE) {
                 cur.extend(chunk.iter().cloned());
                 own.extend(chunk.iter().flat_map(|l| own_line(l)));
-                flush(&mut cur, &mut own, &mut pending, &mut out);
+                flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
             }
             continue;
         }
         own.extend(lines.iter().flat_map(|l| own_line(l)));
         cur.extend(lines);
         if cur.len() >= LINES_PER_SLIDE {
-            flush(&mut cur, &mut own, &mut pending, &mut out);
+            flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
         }
     }
-    flush(&mut cur, &mut own, &mut pending, &mut out);
-    // A slide that opens with its own label ("Verse 2" then its lines).
-    out.into_iter()
-        .map(|b| {
-            let lines: Vec<String> = b["lines"].as_array().unwrap().iter().filter_map(|l| l.as_str().map(str::to_string)).collect();
-            match leading_label(&lines) {
-                Some((label, rest)) if b["label"].as_str().is_some_and(|l| l.starts_with("Slide ")) => {
-                    // The label line is the slide's name, not one of its lines.
-                    let mut nb = block(label, rest);
-                    let mut o = b["own"].as_array().cloned().unwrap_or_default();
-                    if o.first() == Some(&json!(lines[0])) {
-                        o.remove(0);
-                    }
-                    nb["own"] = json!(o);
-                    nb
-                }
-                _ => b,
-            }
-        })
-        .collect()
+    flush(&mut cur, &mut own, &mut pending, &mut part, &mut out);
+    if let Some((label, true)) = &pending {
+        let again = sung_again(label, &out);
+        out.extend(again);
+    }
+    out
 }
 
 fn decode_entities(s: &str) -> String {
@@ -661,7 +817,7 @@ fn from_docx(buf: &[u8]) -> Result<Vec<Value>, ImportError> {
             let body = m.get(1).map_or("", |b| b.as_str());
             let text = docx_paragraph_text(body);
             let style = STYLE.captures(body).map(|s| s[1].to_lowercase()).unwrap_or_default();
-            Para { lines: text.split('\n').map(|l| l.trim().to_string()).collect(), heading: style.starts_with("heading") || style == "title" }
+            Para { lines: text.split('\n').map(|l| l.trim().to_string()).collect(), heading: style.starts_with("heading") || style == "title", item: body.contains("<w:numPr") }
         })
         .collect();
     Ok(blocks_from(&paras))
@@ -1309,7 +1465,7 @@ mod tests {
 
     #[test]
     fn a_word_document_without_blank_lines() {
-        let p = |t: &str| Para { lines: vec![t.to_string()], heading: false };
+        let p = |t: &str| Para { lines: vec![t.to_string()], ..Para::default() };
         let b = blocks_from(&[
             p("Verse 1"),
             p("Amazing grace how sweet the sound"),
@@ -1325,6 +1481,47 @@ mod tests {
         assert_eq!(b[1]["label"], "Chorus");
         assert_eq!(b[1]["lines"], json!(["My chains are gone, I've been set free"]));
         assert_eq!(b[2]["lines"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn notes_without_blank_lines_between_their_points() {
+        let p = |t: &str| Para { lines: vec![t.to_string()], ..Para::default() };
+        let item = |t: &str| Para { item: true, ..p(t) };
+        let long = "3 Jesus answered and said unto him, Verily, verily, I say unto thee, Except a man be born again, he cannot see the kingdom of God. 4 Nicodemus saith unto him, How can a man be born when he is old? can he enter the second time into his mother's womb, and be born? 5 Jesus answered, Verily, verily, I say unto thee, Except a man be born of water and of the Spirit, he cannot enter into the kingdom of God.";
+        let b = blocks_from(&[
+            p("The church's name"), p("A teaching outline"), p(""),
+            p("What it means to be born again"),
+            item("It is how a person comes into the kingdom of God \u{2013} Jn. 3:3-5"),
+            p("John 3:3-5"), p(long),
+            item("It is a gift \u{2013} Eph. 2:8"),
+            p("Eph 2:8"), p("8 For by grace are ye saved through faith; and that not of yourselves: it is the gift of God:"),
+            p("Amen!"),
+        ]);
+        let slides: Vec<Vec<String>> = b.iter().map(|b| b["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect()).collect();
+        assert_eq!(slides[0], ["The church's name", "A teaching outline"]);
+        assert_eq!(slides[1], ["What it means to be born again"]);
+        assert!(slides[2].len() == 1 && slides[2][0].starts_with("It is how"), "{slides:?}");
+        assert!(slides[3].len() == 2 && slides[4].len() == 2 && slides[3][0] == "John 3:3-5" && slides[4][0] == "John 3:3-5", "{slides:?}");
+        assert_eq!(format!("{} {}", slides[3][1], slides[4][1]), long);
+        assert_eq!(slides[5..].iter().map(|s| s[0].split(' ').next().unwrap()).collect::<Vec<_>>(), ["It", "Eph", "Amen!"]);
+        // "N lines to a slide" still counts the document's own lines, the reference once.
+        assert_eq!(b.iter().flat_map(|b| b["own"].as_array().unwrap()).filter(|l| *l == "John 3:3-5").count(), 1);
+    }
+
+    #[test]
+    fn a_reference_on_a_line_of_its_own() {
+        for yes in ["Luke 2:10", "Eph 2:7-8", "John 3:3-5/16", "Matt 1:21", "Isa 7:14", "1 John 3:8", "2Pet. 1:3", "Rom 15:29", "Song of Solomon 2:4", "Psalm 95:1 (NIV)"] {
+            assert!(is_reference_line(yes), "{yes}");
+        }
+        for no in ["Friday 6:00", "Service 10:30 am", "Doors open 9:15", "John came to him", "Luke 2:10 says so to us"] {
+            assert!(!is_reference_line(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_reading_and_a_hymn_stay_together() {
+        assert_eq!(from_text("Leader: Lift up your hearts to the Lord our God, who made the heavens and the earth and all that is in them, and praise his holy name for ever and ever\nPeople: We lift them up to the Lord our God, who made the heavens and the earth and all that is in them, and praise his holy name for ever and ever\n\nAmen").len(), 2);
+        assert_eq!(from_text("A hymn of ours\nEphesians 2:8\n\nWe sing the first line of it here\nWe sing the second line of it here\n\nWe sing once more").len(), 3);
     }
 
     #[test]
@@ -1422,6 +1619,47 @@ mod tests {
         assert_eq!(b[0]["lines"], json!(["Amazing grace", "how sweet"]));
         assert_eq!(b[1]["label"], "Chorus");
         assert_eq!(b[2]["label"], "Slide 3");
+    }
+
+    fn parts(text: &str) -> Vec<(String, Vec<String>)> {
+        from_text(text).iter().map(|b| (b["label"].as_str().unwrap().to_string(), b["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect())).collect()
+    }
+
+    #[test]
+    fn a_parts_name_is_read_however_a_song_sheet_writes_it() {
+        for (line, label) in [
+            ("Chorus x2", "Chorus x2"), ("Solo x2", "Solo x2"), ("SOLO (X2):", "Solo x2"), ("(Refrain)", "Refrain"), ("[Refrain 2x]", "Refrain x2"),
+            ("Verse Two:", "Verse 2"), ("VERSE II", "Verse 2"), ("Verse 2 x3", "Verse 2 x3"), ("Verse 1.", "Verse 1"), ("Pre Chorus - 2x", "Pre-Chorus x2"),
+            ("prechorus", "Pre-Chorus"), ("Chorus (2 times)", "Chorus x2"), ("Chorus \u{00d7}3", "Chorus x3"), ("Bridge, twice", "Bridge x2"), ("**Chorus**", "Chorus"),
+            ("(Repeat Chorus)", "Chorus"), ("Stanza 3", "Stanza 3"),
+        ] {
+            assert_eq!(section_label(line).as_deref(), Some(label), "{line}");
+        }
+        for line in ["Refrain from anger", "Solo we stand", "Verse by verse", "Bridge over water", "Tag along with me", "Chorus of angels sing", "Verse 3 he is asking", "Versed in the word", "Ending well"] {
+            assert_eq!(part_of(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_song_sheet_becomes_its_parts() {
+        let p = |label: &str, lines: &[&str]| (label.to_string(), lines.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        // With no blank lines, a long part goes on under its own name.
+        let sheet = "Verse 1:\none\ntwo\nthree\nfour\nfive\nChorus x2:\nsix\nSolo x2\nseven";
+        assert_eq!(parts(sheet), [p("Verse 1", &["one", "two", "three", "four"]), p("Verse 1", &["five"]), p("Chorus x2", &["six"]), p("Solo x2", &["seven"])]);
+        assert_eq!(from_text(sheet).iter().map(|b| b["more"] == true).collect::<Vec<_>>(), [false, true, false, false]);
+        // A part named with no words is the earlier one again; one never written has nothing to show.
+        assert_eq!(parts("Intro\n\nChorus\none\n\nVerse 1\ntwo\n\nChorus x2\n\nBridge\nthree\n\nChorus"),
+            [p("Chorus", &["one"]), p("Verse 1", &["two"]), p("Chorus x2", &["one"]), p("Bridge", &["three"]), p("Chorus", &["one"])]);
+        // The name and the first words on one line.
+        assert_eq!(parts("Solo: one\ntwo\n\nChorus: three"), [p("Solo", &["one", "two"]), p("Chorus", &["three"])]);
+        // Notes that quote a verse are not a song sheet.
+        assert_eq!(parts("Verse 3: he is asking them\n\nVerse 4: they answer")[0], p("Slide 1", &["Verse 3: he is asking them"]));
+    }
+
+    #[test]
+    fn parts_named_inside_one_word_paragraph() {
+        let b = blocks_from(&[Para { lines: ["Verse 1", "one", "Chorus x2", "two"].map(String::from).to_vec(), ..Para::default() }]);
+        assert_eq!(b.iter().map(|b| b["label"].as_str().unwrap()).collect::<Vec<_>>(), ["Verse 1", "Chorus x2"], "{b:?}");
     }
 
     #[test]

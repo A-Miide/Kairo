@@ -14,6 +14,11 @@ test('a short slide suits every screen; a long one is told about only where it g
   assert.deepEqual(F.check(slide(8), [band, plain], wide), []);
   assert.deepEqual(F.check(slide(70), [band, plain], wide).filter(x => x.screen), [{ screen: 'LED', why: 'the design is squeezed into its text area, too small to read' }]);
 });
+test('a short version settles a slide that is too long for a screen in its own layout, unless it is too long itself', () => {
+  const wall = { ...band, short: true }, long = (short) => ({ ...slide(70), style: { __short: short } });
+  assert.deepEqual(F.check(long('Good news for you'), [wall, plain], wide).filter(x => x.screen), []);
+  assert.deepEqual(F.check(long(words(90)), [wall], wide).filter(x => x.screen), [{ screen: 'LED', why: 'its short version is too long to read there' }]);
+});
 test('long words alone are not this icon\'s business', () => {
   assert.deepEqual(F.check({ look: { layers: [typed('b', words(330), 0, 1080, 80)] } }, [plain], wide), []);
 });
@@ -48,6 +53,20 @@ test('a verse is measured with its own words and a slide\'s own changes', () => 
   assert.deepEqual(F.check({ look, content: { verseText: words(10) } }, [band], wide), []);
   assert.equal(F.check({ look, content: { verseText: words(90) } }, [band], wide).length, 1);
   assert.deepEqual(F.check({ look, style: { v: { visible: false } }, content: { verseText: words(90) } }, [band], wide), []);
+});
+
+test('breaks left in the middle of a sentence are taken out, and the ones set on purpose stay', () => {
+  const verse = 'Therefore prophesy and say unto\nthem, Thus saith the Lord; I will open your graves, and cause you\nto come up out of your graves.';
+  assert.equal(F.flowing(verse), verse.replace(/\n/g, ' '));
+  for (const kept of [
+    'Father, thank you for this great and wonderful day in your house.\n\nAmen and amen',      // a sentence that ended, a blank line
+    'Sunday service at eight in the morning\nBible study on Wednesday at seven\n2 services in all',  // a list
+    'Welcome\nto the house of God',                                                            // a few words set by hand
+    'all small letters is how this one was made\nand its lines are its own design to keep here', // no capitals to go by
+    'With God all things are possible for everyone who will believe:\nfaith comes by hearing',     // a line that opens another
+  ]) assert.equal(F.flowing(kept), kept);
+  assert.equal(F.flowing('Then the proud waters had gone over our\nsoul.'), 'Then the proud waters had gone over our soul.');
+  assert.equal(F.flowing(''), '');
 });
 
 test('too many words are split to fit: at a line or a sentence when one is near, else between words', () => {

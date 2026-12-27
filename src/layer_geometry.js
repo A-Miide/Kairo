@@ -460,6 +460,8 @@ function textRoom(box, drawn, others, within) {
   return end - top >= room.h * 0.3 ? { x: room.x, y: top, w: room.w, h: end - top } : room;
 }
 window.textRoom = textRoom;
+// The smallest these make words: a size on the slide, so a small preview of one is no fuller than the screen itself.
+const leastPx = (on) => 4 * (on.offsetHeight || 1080) / 1080;
 // Does it on a drawn slide: `root` is the output's layer or a preview. Starts from the design each time, so it can run again when
 // the size or the words change. The biggest block of words gives way first.
 function clearTexts(root) {
@@ -471,7 +473,7 @@ function clearTexts(root) {
     if (!el.dataset.designed) { el.dataset.designed = JSON.stringify([el.style.top, el.style.height, el.style.fontSize]); return; }
     [el.style.top, el.style.height, el.style.fontSize] = JSON.parse(el.dataset.designed);
   });
-  const host = typed[0].offsetParent || root, stage = host.getBoundingClientRect();
+  const host = typed[0].offsetParent || root, stage = host.getBoundingClientRect(), least = leastPx(host);
   if (stage.height < 20) return;
   const rectOf = (r) => ({ x: r.left - stage.left, y: r.top - stage.top, w: r.width, h: r.height });
   const drawnOf = (el) => { const r = document.createRange(); r.selectNodeContents(el); return rectOf(r.getBoundingClientRect()); };
@@ -487,7 +489,7 @@ function clearTexts(root) {
     el.style.top = (room.y / stage.height * 100) + '%';
     el.style.height = (room.h / stage.height * 100) + '%';
     let px = parseFloat(el.style.fontSize) || 0, now = drawnOf(el);
-    for (let i = 0; i < 50 && px > 3 && (now.h > room.h || now.w > room.w + 1); i++) { px *= 0.95; el.style.fontSize = px.toFixed(2) + 'px'; now = drawnOf(el); }
+    for (let i = 0; i < 50 && px > least && (now.h > room.h || now.w > room.w + 1); i++) { px *= 0.95; el.style.fontSize = px.toFixed(2) + 'px'; now = drawnOf(el); }
     drawn.set(el, now);
   });
 }
@@ -499,7 +501,7 @@ function flowTexts(root) {
   if (!list.length) return;
   const on = list[0].offsetParent || root, stage = on.getBoundingClientRect(), area = JSON.parse(list[0].dataset.within);
   if (stage.height < 20) return;
-  const scale = stage.height / (on.offsetHeight || stage.height);   // an output draws the design scaled to its size: font sizes are the design's, heights measured the screen's
+  const least = leastPx(on), scale = stage.height / (on.offsetHeight || stage.height);   // an output draws the design scaled to its size: font sizes are the design's, heights measured the screen's
   list.forEach((el) => { if (!el.dataset.designed) el.dataset.designed = parseFloat(el.style.fontSize) || 16; el.style.height = 'auto'; });
   const measure = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
   const room = area.h * stage.height, wide = area.w * stage.width + 1;
@@ -509,7 +511,7 @@ function flowTexts(root) {
     let px = Number(el.dataset.designed);
     if (!own) return px;
     el.style.width = (own.w * 100) + '%';
-    for (let i = 0; i < 50 && px > 4; i++, px *= 0.95) { el.style.fontSize = px.toFixed(2) + 'px'; if (measure(el).height <= own.h * stage.height) break; }
+    for (let i = 0; i < 50 && px > least; i++, px *= 0.95) { el.style.fontSize = px.toFixed(2) + 'px'; if (measure(el).height <= own.h * stage.height) break; }
     el.style.width = width;
     return px;
   });
@@ -521,7 +523,7 @@ function flowTexts(root) {
     tall = drawn.map(r => r.height);
     gaps = px.slice(1).map((p, n) => Math.max(p, px[n]) * 0.35 * scale);
     sum = tall.concat(gaps).reduce((a, b) => a + b, 0);
-    if ((sum <= room && drawn.every(r => r.width <= wide)) || Math.min(...px) < 4) break;
+    if ((sum <= room && drawn.every(r => r.width <= wide)) || Math.min(...px) < least) break;
   }
   let y = area.y * stage.height + Math.max(0, (room - sum) / 2);
   list.forEach((el, n) => {

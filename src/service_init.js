@@ -609,8 +609,8 @@ function initService() {
     commitItem(target, item);
     if (typeof openItemStyleEditor === 'function') openItemStyleEditor(item.id, 0); else openFullEdit(item.id);
   });
-  document.getElementById('ac-structure-paragraph')?.addEventListener('click', () => setAcStructureMode('paragraph'));
-  document.getElementById('ac-structure-lines')?.addEventListener('click', () => setAcStructureMode('lines'));
+  document.getElementById('ac-structure-paragraph')?.addEventListener('click', () => { setAcStructureMode('paragraph'); window.KairoImportMap.redraw(); });
+  document.getElementById('ac-structure-lines')?.addEventListener('click', () => { setAcStructureMode('lines'); window.KairoImportMap.redraw(); });
 
   // Stack view
   document.getElementById('svc-view-chips')?.addEventListener('click', (e) => {

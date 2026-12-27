@@ -103,29 +103,11 @@ test('a duplicated mood sits after the original with its own id and name, and no
   assert.equal(G.duplicateColumn(grid, 'missing'), grid);
 });
 
-test('what the screens show: each choice reads back as itself, and other switches are kept', () => {
-  for (const id of ['all', 'words', 'media', 'off']) assert.equal(M.showsOf(M.layersFor(id, {})), id);
-  assert.equal(M.showsOf({}), 'room');
-  assert.equal(M.showsOf({ overlay: false }), 'room');
-  assert.deepEqual(M.layersFor('room', { bible: false, overlay: false }), { overlay: false });
-  const some = M.layersFor('some', {}, { bible: true, slide: true, timer: false, media: true });
-  assert.deepEqual(some, { bible: true, slide: true, timer: false, media: true });
-  assert.equal(M.showsOf(some), 'some');
-});
-
-test('what a mood hides comes back with the next mood that does not name it', () => {
-  const room = { bible: true, media: true };
-  const a = M.layerSwitches(room, { bible: false }, undefined);
-  assert.deepEqual(a, { set: { bible: false }, before: { bible: { was: true, set: false } } });
-  const b = M.layerSwitches({ bible: false, media: true }, { bible: false, media: false }, a.before);
-  assert.deepEqual(b.set, { media: false });
-  assert.deepEqual(b.before.bible, { was: true, set: false });
-  assert.deepEqual(M.layerSwitches({ bible: false, media: false }, {}, b.before), { set: { bible: true, media: true }, before: {} });
-});
-
-test('a switch the operator changed while the mood was up is left as they put it', () => {
+test('what an older mood switched on a screen goes back, but not what the operator changed since', () => {
   const before = { bible: { was: true, set: false }, timer: { was: false, set: true } };
-  assert.deepEqual(M.layerSwitches({ bible: true, timer: true }, {}, before), { set: { timer: false }, before: {} });
+  assert.deepEqual(M.layersBack({ bible: false, timer: true }, before), { bible: true, timer: false });
+  assert.deepEqual(M.layersBack({ bible: true, timer: true }, before), { timer: false });
+  assert.deepEqual(M.layersBack({ bible: false }, undefined), {});
 });
 
 test('turning a mood off never puts the mood\'s own picture back', () => {
@@ -156,8 +138,8 @@ test('the card\'s switch says which mood is up, and only offers what can happen'
 
 test('the screens a mood sets apart or leaves alone are named', () => {
   const room = [{ id: 'a', name: 'Audience' }, { id: 'l', name: 'LED wall' }, { id: 't', name: 'Lobby TV' }];
-  const c = { every: { layers: {} }, screens: { l: { built: true, layers: {} }, t: { leave: true, layers: {} } }, canvases: {}, cells: {} };
-  assert.equal(M.apartText(c, room, {}), 'Set differently: LED wall. Left as it is: Lobby TV.');
+  const c = { every: { layers: {} }, screens: { a: { built: true, layers: {} }, l: { built: true, layers: {}, media: { kind: 'file', src: '/a.mp4' } }, t: { leave: true, layers: {} } }, canvases: {}, cells: {} };
+  assert.equal(M.apartText(c, room, {}), 'A background of its own: LED wall. Left as it is: Lobby TV.', 'one with nothing of its own is like the rest');
   assert.equal(M.apartText({ every: { layers: {} } }, room, {}), '');
 });
 
@@ -184,7 +166,7 @@ test('a mood with nothing to show yet has nothing on the screens to protect', ()
   assert.equal(M.putsUp(c), false);
   assert.equal(M.putsUp(Object.assign({}, c, { colors: { main: '#572613' }, screens: { a: { layers: {}, leave: true } } })), false);
   assert.equal(M.putsUp(Object.assign({}, c, { colors: { main: '#572613' }, lightsTake: true })), true);
-  assert.equal(M.putsUp(Object.assign({}, c, { every: { layers: { media: false } } })), true);
+  assert.equal(M.putsUp(Object.assign({}, c, { every: { layers: { media: false } } })), false, 'what a screen shows is its own');
   assert.equal(M.putsUp(Object.assign({}, c, M.withPart(c, 'a', { media: { kind: 'file', src: '/a.mp4' } }, {}))), true);
   const all = M.setEveryMedia(c, { kind: 'file', src: '/a.mp4' });
   assert.equal(M.putsUp(Object.assign({}, c, { every: all.every, cells: all.cells })), true);

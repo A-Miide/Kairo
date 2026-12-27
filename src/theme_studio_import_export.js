@@ -207,6 +207,7 @@ function createNewLook(screen) {
   const base = deepClone((starter && DEFAULT_LOOKS.find(d => d.id === starter)) || DEFAULT_LOOKS[0]);
   base.id   = 'look-' + Date.now();
   base.name = monitor ? 'New Monitor Theme' : screen ? 'New Screen' : 'New Theme';
+  if (!starter) { delete base.groupId; delete base.groupName; }   // a theme of its own, in none of Kairo's folders
   // A new theme's canvas starts transparent, with nothing behind the
   // content; Background picks a picture, a colour or a gradient for it.
   const canvasFill = screen ? null : base.layers.find(l => l.type === 'background' && !l.pos);
@@ -228,5 +229,5 @@ function createNewLook(screen) {
   renderPreview();
   renderProps();
   document.querySelector('.ts-theme-item.active')?.scrollIntoView({ block: 'nearest' });
-  document.querySelector('.ts-theme-item.active .ts-theme-name')?.dispatchEvent(new Event('dblclick', { bubbles: true }));
+  startRenamingLook(document.querySelector('.ts-theme-item.active .ts-theme-name'), base);
 }

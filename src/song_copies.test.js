@@ -7,9 +7,9 @@ const vm = require('node:vm');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const cut = (src, from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
-const ctx = vm.createContext({ uid: (k) => `${k}-1`, DEFAULT_LINES_PER_SLIDE: 2 });
+const ctx = vm.createContext({ window: { KairoSectionCues: require('./section_cues.js') }, uid: (k) => `${k}-1`, DEFAULT_LINES_PER_SLIDE: 2 });
 vm.runInContext(cut(read('service_follower.js'), 'function songItem(h)', '\n}\n') + '\n}\n', ctx);
-vm.runInContext(cut(read('service_quick_edit.js'), 'const GROUP_LINE', 'function renderTextView('), ctx);
+vm.runInContext(cut(read('service_quick_edit.js'), 'const GROUP_LINE', 'function renderFullEditHeader('), ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const song = {
@@ -36,4 +36,9 @@ test('words edited in the library change only the words', () => {
   const next = plain(ctx.textToBlocks(item, text.replace('two', 'too') + '\n\n[Bridge]\nsix'));
   assert.deepEqual(next[0], { ...song.blocks[0], lines: ['one', 'too', 'three'] });
   assert.deepEqual(next[2], { label: 'Bridge', lines: ['six'] });
+});
+
+test('a part named on its own line starts a part, with or without brackets', () => {
+  const blocks = plain(ctx.textToBlocks({ type: 'song', blocks: [] }, 'Verse 1:\none\ntwo\n\n(CHORUS X2)\nthree\n\nSolo 2x\nfour\n[Our own part]\nRefrain from it'));
+  assert.deepEqual(blocks.map((b) => [b.label, b.lines]), [['Verse 1', ['one', 'two']], ['Chorus x2', ['three']], ['Solo x2', ['four']], ['Our own part', ['Refrain from it']]]);
 });

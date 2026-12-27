@@ -67,8 +67,8 @@ function nextSlideInfo(item, index) {
 async function slideSendBody(item, index) {
   const slide = slidesFor(item)[index];
   if (!slide) return null;
-  const translatedText = await awaitTranslatedText(item, slide);
-  const look = slide.isScene ? { layers: slide.layers || [], ...(slide.canvasSize ? { canvasSize: slide.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(slide, item) || itemLookOverride(item), item, index);
+  const translatedText = await awaitTranslatedText(item, slide), picture = slide.image ? pictureWithShort(item, index) : null;
+  const look = picture || (slide.isScene ? { layers: slide.layers || [], ...(slide.canvasSize ? { canvasSize: slide.canvasSize } : {}) } : withOwnCanvas(slideThemeLook(slide, item) || itemLookOverride(item), item, index));
   return {
     look,
     next: nextSlideInfo(item, index),
@@ -79,9 +79,9 @@ async function slideSendBody(item, index) {
       text: shownText(slide),
       nlt_text: slide.text || '',
       translatedText,
-      image: slide.image || null,
+      image: picture ? null : slide.image || null,
       fit: item.type === 'image' ? (item.fit || 'contain') : undefined,
-      slideStyle: item.slideStyles?.[index] || null,
+      slideStyle: shortOf(item, index) ? { ...item.slideStyles?.[index], ...shortOf(item, index) } : item.slideStyles?.[index] || null,
       // A Scripture item goes out as the verse it is, so each output's Scripture switch applies to it (sent as book
       // "Service" it went out as a slide: only "Slides and songs" hid it; review of the outputs, 19 Nov 2026).
       ...(slide.book && Number(slide.chapter) > 0

@@ -400,6 +400,14 @@
   }
 
   // ── one element ──────────────────────────────────────────────────────────
+  // A background set a few pixels off its slide (common in imported decks) let what is behind show down one side (owner, 26 Dec 2026):
+  // a picture or colour within 1% of the slide's edges fills it, and runs a hair past them so no edge shows at any size.
+  function fillPos(layer, pos, rotate) {
+    const near = (a, b, size) => Math.abs(a - b) <= size * 0.01;
+    const fills = !!(layer.fill && layer.fill.enable) && !rotate && near(pos.x, 0, DESIGN_W) && near(pos.y, 0, DESIGN_H) && near(pos.x + pos.w, DESIGN_W, DESIGN_W) && near(pos.y + pos.h, DESIGN_H, DESIGN_H);
+    const says = ((layer.text || {}).paragraphs || []).some(p => (p.runs || []).some(r => String(r.t || '').trim()));   // an imported picture has an empty text box too
+    return fills && !says ? { x: -2, y: -2, w: DESIGN_W + 4, h: DESIGN_H + 4 } : pos;
+  }
   function render(layer, content = {}, opts = {}) {
     // A full-canvas stage at the design size, scaled to whatever holds it.
     const stage = document.createElement('div');
@@ -409,13 +417,13 @@
     canvas.style.cssText = `position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;`;
     stage.appendChild(canvas);
 
-    const { pos, rotate, opacity } = window.KairoLookLayer.placeOf(layer);
+    const { pos: at, rotate, opacity } = window.KairoLookLayer.placeOf(layer), pos = fillPos(layer, at, rotate);
     const w = Math.max(0, pos.w), h = Math.max(0, pos.h);
     const slideH = (layer.slideSize && layer.slideSize.h) || DESIGN_H;
     const textScale = DESIGN_H / slideH;
 
     const box = document.createElement('div');
-    box.className = 'pp-el';
+    box.className = pos === at ? 'pp-el' : 'pp-el pp-fills';
     const tf = [];
     if (rotate) tf.push(rotate);
     if (layer.flip === 'horizontal' || layer.flip === 'both') tf.push('scaleX(-1)');
@@ -538,5 +546,5 @@
     return ps.map(p => (p.runs || []).map(r => r.t || '').join('').replace(/\u2028/g, '\n')).join('\n');
   }
 
-  window.KairoPP = { render, plainText, rgba, cssGradient, titleCase, fontAlias };
+  window.KairoPP = { render, fillPos, plainText, rgba, cssGradient, titleCase, fontAlias };
 })();

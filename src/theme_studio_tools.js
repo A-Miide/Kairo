@@ -16,7 +16,7 @@
 // text box or shape is made with.
 const TS_TOOLS = { move: { key: 'v' }, type: { key: 't' }, shape: { key: 'u' } };
 let tsTool = 'move';
-const tsTypeDefaults = { family: 'Manrope', size: 72, weight: 600, italic: false, lineHeight: 1.2, letterSpacing: 0, transform: 'none', color: '#ffffff', align: 'left' };
+const tsTypeDefaults = { family: 'Manrope', size: 72, weight: 700, italic: false, lineHeight: 1.2, letterSpacing: 0, transform: 'none', color: '#ffffff', align: 'left' };
 // New text takes the colour and typeface of the design's own words: fixed white was invisible on a light one.
 function tsNewType() {
   const words = (activeLook?.layers || []).filter(l => l.type === 'text' && l.font);
@@ -197,8 +197,8 @@ document.querySelector('.ts-preview-wrap')?.addEventListener('contextmenu', (e) 
 document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) => {
   if (tsTool === 'move' || e.button !== 0 || !activeLook) return;
   const stage = tsStageEl();
-  // A box's own handles still resize and turn it; the rulers lay guides.
-  if (!stage || e.target.closest?.('.ts-handle, .ts-rulers')) return;
+  // A box's own handles still resize and turn it; the rulers lay guides; the toolbar picks another tool.
+  if (!stage || e.target.closest?.('.ts-handle, .ts-rulers, .ts-tools')) return;
   const hit = e.target.closest?.('[data-layer-id]');
   const hitLayer = hit && activeLook.layers.find(l => l.id === hit.dataset.layerId);
   if (tsActiveEdit) {
@@ -244,6 +244,8 @@ document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) =>
     band.remove();
     if (cancelled) return;
     const clicked = Math.hypot(ev.clientX - startPx.x, ev.clientY - startPx.y) < 4;
+    // A click off the canvas is no place for words: they would be out of sight.
+    if (clicked && (start.x < 0 || start.y < 0 || start.x >= TS_DESIGN_W || start.y >= TS_DESIGN_H)) return;
     if (tsTool === 'type') addTextBox(!clicked && box ? box : { x: Math.round(start.x), y: Math.round(start.y), w: 0, h: 0 }, clicked || !box || box.w < 40);
     else if (box && box.w >= 4 && box.h >= 4) addShape(box);
   };

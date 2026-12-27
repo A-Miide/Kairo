@@ -220,7 +220,7 @@ function layerKind(layer) {
 }
 
 // A named control on its own line: the name on the left, outside the box, and the box holding only the value
-// ("Shows  [The verse or lyrics ⌄]"). Every inspector draws its dropdowns and text fields with this (Theme Studio,
+// ("Shows  [The main words ⌄]"). Every inspector draws its dropdowns and text fields with this (Theme Studio,
 // the slide editor, Screens). `bare` is for a control that is its own box or none (a switch, a slider, a swatch):
 // it sits on the right, and the name takes the rest of the line.
 function prop(label, content, { cols } = {}) {
@@ -592,6 +592,9 @@ function makeWeightSelect(current, onChange, family) {
   sel.addEventListener('change', () => onChange(parseInt(sel.value, 10)));
   return sel;
 }
+
+// A picked font takes the place of the exact face an imported box asks for (font.ps), which would be drawn before it.
+function setFontFamily(layer, family) { layer.font.family = family; delete layer.font.ps; }
 
 // A native <select>'s dropdown popup is OS-rendered in WebKit — per-option
 // font-family CSS (which was already being set, correctly) is largely

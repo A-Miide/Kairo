@@ -61,6 +61,13 @@
     }) || all.some((a, i) => all.slice(i + 1).some(b => collide(a.at, b.at, 0.2)));
   }
 
+  // Whether a slide's short version comes out too small to read in a screen's text area.
+  function tooLong(text, sc, wordWidth, W, H) {
+    const made = S.wordsOnly({ look: null, style: { __short: text } }, null, sc.words, W, H), row = S.styleLook(made.look, sc.words, W, H, true, false, {}).layers[0];
+    const box = row.pos || { w: W * 0.84, h: H * 0.72 };
+    return row.font.size * shrinkTo([{ text, font: row.font }], { w: box.w, h: box.h }, wordWidth) < READABLE;
+  }
+
   // `slide`: { look, style, content: { verseText, referenceText, translatedText } }. `screens`: [{ name, words, textOnly, cover, w, h }].
   // Returns [{ screen, why }]: `screen` is null for what is wrong with the slide itself, on any screen.
   function check(slide, screens, wordWidth, W = 1920, H = 1080) {
@@ -78,6 +85,7 @@
     if (runTogether(solid, wordWidth, W, H)) out.push({ screen: null, why: 'Text boxes overlap, so some words are made much smaller or run into each other. Give each box its own space' });
     screens.forEach((sc) => {
       const tell = (why) => out.push({ screen: sc.name, why });
+      if (sc.short && style.__short) { if (tooLong(style.__short, sc, wordWidth, W, H)) tell('its short version is too long to read there'); return; }
       if (!asMade.length) { if (sc.textOnly && picture) tell('shows words only, so this picture won’t appear'); return; }
       const styled = S.styleLook(slide.look, sc.words, W, H, true, false, style), rows = wordsOf(styled);
       if (!rows.length) return;
@@ -130,6 +138,19 @@
     if (rest) pieces.push(rest);
     return pieces;
   }
-  const api = { check, splitToFit, heightOf, shrinkTo, READABLE };
+  // A slide's words with the line breaks taken out of the middle of its sentences, so they fill their box as they change. Decks from
+  // other programs keep the breaks of the box they were typed in ("…and cause you" / "to come up out of your graves"). A line that
+  // starts with a capital, a number or a bullet stays its own, and so do a few big words set out by hand or in small letters.
+  function flowing(words) {
+    const text = String(words || ''), count = (t) => t.split(/\s+/).filter(Boolean).length;
+    if (count(text) < 8 || /^\s*["'“‘(]?\p{Ll}/u.test(text)) return text;
+    const runsOn = (a, b) => count(a) > 2 && !/[.!?:…]["'”’)]*\s*$/.test(a) && /^\s*["'“‘(]?\p{Ll}/u.test(b);
+    return text.split('\n').reduce((lines, line) => {
+      const last = lines.length - 1;
+      if (last >= 0 && runsOn(lines[last], line)) lines[last] = `${lines[last].trimEnd()} ${line.trimStart()}`; else lines.push(line);
+      return lines;
+    }, []).join('\n');
+  }
+  const api = { check, splitToFit, flowing, heightOf, shrinkTo, READABLE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KairoSlideFit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -246,8 +246,8 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
 
     // The family set on this slide counts over the exact face an imported box asks for (font.ps).
     d.style.fontFamily = textFontFamilyCss((style || {})[layer.id]?.font?.family ? { ...t.font, ps: null } : t.font);
-    d.style.fontSize = (t.font.size * scale).toFixed(1) + 'px';
-    d.style.fontWeight = t.font.weight;
+    // To a hundredth, and with `pre-line` no room for the space at a line's end (typing needs it): lines break as on the output.
+    Object.assign(d.style, { fontSize: (t.font.size * scale).toFixed(2) + 'px', fontWeight: t.font.weight, whiteSpace: isVerse && opts.onCommit ? '' : 'pre-line' });
     d.style.fontStyle = t.font.italic ? 'italic' : 'normal';
     d.style.lineHeight = t.font.lineHeight;
     d.style.letterSpacing = (t.font.letterSpacing * scale).toFixed(2) + 'px';

@@ -37,6 +37,8 @@
         #video-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #clip-layer { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
         #panel-layer { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }   /* %, not vw: #kroot */
+        /* In a small copy of this screen, what is under a slide that covers it showed as a hairline down its edge. */
+        html.is-monitor body:has(#slide-layer .pp-fills) #clip-layer { clip-path: inset(6px); }
         body.has-panels #clip-layer { opacity: 0; }
         body.has-panels #video-layer:not([data-zone="part"]) { opacity: 0 !important; }   /* drawn into the panels (drawPanels) */
         /* The stream's camera is put under this page (src-tauri stream.rs): a background here would cover it. */
@@ -592,7 +594,7 @@
         let now = null;
         eachLayer(() => {
             if (!slideLayer.childElementCount || !(currentVerseText || currentVerseRef || currentImageSlide || slideLayer.textContent.trim())) return;
-            now = { look: currentImageSlide ? null : activeLook, image: currentImageSlide, song: currentIsSong, style: currentStyleByLayerId || {}, 
+            now = { look: currentImageSlide ? null : activeLook, image: currentImageSlide, song: currentIsSong, bible: !!currentSlideIsBible, style: currentStyleByLayerId || {},
                 verseText: currentVerseText, referenceText: currentVerseRef, translatedText: currentTranslatedText, timerText: currentTimerText };
         });
         return now;
@@ -901,13 +903,17 @@
         if (videoOn && outputMode === 'theme' && !hasVideoZone(look) && !frameMode) skipBackground = true;
         // A layout that styles the words itself (a lower third) draws them its own way, band and all, also on a screen with
         // a background or a text area of its own.
-        const dictated = opts.frame === 'band', ownBack = (!!opts.slide && !dictated && showsSlideBack()) || !!look.keepsBack, picture = pictureUp() && !dictated && !ownBack;
-        if (picture) skipBackground = true;
+        const dictated = opts.frame === 'band', way = opts.slide && !dictated ? slideWay(look, styleByLayerId) : null;
+        const ownBack = (!!opts.slide && !dictated && showsSlideBack()) || !!look.keepsBack, picture = pictureUp() && !dictated && !ownBack;
+        const designed = way === 'design' && picture;
+        // In the slide's own formatting, also with nothing behind it: then it has its own background too.
+        const asMade = designed || (way === 'full' && ownBack) || (!!opts.slide && !dictated && !pictureUp() && ['design', 'full'].includes(slidesAs()));
+        if (picture && !designed) skipBackground = true;
         // A theme with a number and a heading of its own takes them out of the words (numbered_slide.js). Where this screen
         // shows no pictures, the number is plain digits.
-        const bare = opts.slide && !dictated && !ownBack ? wordsAlone(look, { style: styleByLayerId, verse: verseText, reference: verseRef, translated: translatedText }, picture) : null;
+        const bare = opts.slide && !dictated && !ownBack && !designed ? wordsAlone(look, { style: styleByLayerId, verse: verseText, reference: verseRef, translated: translatedText }, picture) : null;
         if (bare) ({ look, style: styleByLayerId, verse: verseText } = bare);
-        const numbered = KairoNumbered.prepare(look, { verse: verseText, reference: verseRef, song: currentIsSong }, styleByLayerId, { plain: picture || outputMode === 'text' || (!!opts.slide && ownBackdrop()) });
+        const numbered = KairoNumbered.prepare(look, { verse: verseText, reference: verseRef, song: currentIsSong }, styleByLayerId, { plain: (picture && !designed) || outputMode === 'text' || (!!opts.slide && !asMade && ownBackdrop()) });
         if (numbered) { look = numbered.look; verseText = numbered.verse; styleByLayerId = numbered.style; }
         // Also while the photo is still loading: the words under it never flash up on an audience screen.
         if (opts.slide && (pictureUp() || outputMode === 'theme') && window.KairoScreens) {
@@ -915,12 +921,14 @@
             look = seen.look;
             if (!seen.words) verseText = verseRef = translatedText = '';
         }
-        if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
+        if (designed) ({ look, style: styleByLayerId } = window.KairoScreens.withoutBack(look, styleByLayerId, wordsOver, DESIGN_W, DESIGN_H));
+        else if (picture && window.KairoScreens) look = window.KairoScreens.wordsCentred(look, DESIGN_W, DESIGN_H);
         // The screen's own text style; the theme itself is not changed.
-        if (wordsOver && !dictated && !ownBack && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
+        if (wordsOver && !dictated && !ownBack && !designed && window.KairoScreens) look = window.KairoScreens.wordsOver(look, wordsOver, DESIGN_W, DESIGN_H);
         // Over a background, a slide's or song's pictures stay off, but for the layers switched on here.
-        const dropPictures = !!opts.slide && pictureUp();
-        const ownWords = styleNow && styleNow.words ? styleNow.words : null;
+        // In the screen's own layout wordsOnly has chosen them.
+        const dropPictures = !!opts.slide && pictureUp() && !bare && (!asMade || fullPicturesOff());
+        const allWords = styleNow && styleNow.words ? styleNow.words : null, ownWords = asMade && allWords ? window.KairoScreens.eyesOnly(allWords) : allWords;
         const wordsStyle = ownWords && opts.frame && window.KairoScreens ? window.KairoScreens.wordsInFrame(ownWords, opts.frame === 'card') : ownWords;
         const styleWords = dropPictures ? Object.assign({}, wordsStyle, { hide: [...new Set([...((wordsStyle && wordsStyle.hide) || []), 'pictures'])] }) : wordsStyle;
         if (styleWords && window.KairoScreens) {
@@ -935,7 +943,7 @@
         let layers = KairoLookLayer.slideLayers(look, styleByLayerId);
         // A screen with its own video (Screens: Background, or its canvas) shows it behind the words, so the theme's
         // full-screen background is left out, and a slide's own picture behind its words; they would cover the video.
-        if (picture) {
+        if (picture && !designed) {
             layers = layers.filter(l => (l.type !== 'background' || l.shownHere) && !(l.pos && isFullScreenFill(l)) && l.role !== 'backdrop');
             const off = layers.filter(l => ((styleByLayerId || {})[l.id] || {}).visible === false).map(l => l.id);
             // A slide whose words this screen hides is still no flyer: its picture stays off, as it does where pictures wait for Media.
@@ -1624,7 +1632,14 @@
     // this screen's Media switch, off until switched on (screens_logic.js mediaWaits).
     const fullPicturesOff = () => (outputKeying !== 'none' || ownBackdrop()) && !outputLayers.media;
     // Style this screen → Slide background: a slide's own background and pictures cover the screen's (its mood's).
-    const showsSlideBack = () => pictureUp() && !!(styleNow && styleNow.words && styleNow.words.slideBack);
+    const showsSlideBack = () => pictureUp() && (slidesAs() ? slidesAs() === 'full' : !!(styleNow && styleNow.words && styleNow.words.slideBack));
+    // How this screen shows slides (screens_logic.js wayFor). Null: a song, which keeps its theme.
+    const slidesAs = () => (currentIsSong ? null : (styleNow && styleNow.slides) || 'design');
+    // … and for one slide over a background. A flyer goes up whole, also where slides are their words only.
+    function slideWay(look, style) {
+        const way = pictureUp() && window.KairoScreens ? slidesAs() : null;
+        return way === 'screen' && !fullPicturesOff() && window.KairoScreens.isFlyer(look, style, DESIGN_W, DESIGN_H) ? 'design' : way;
+    }
     const ownThemeKeyed = () => outputKeying !== 'none' && !!assignedLook && outputMode !== 'confidence';
     function applyOutputKeying(k) {
         if (!KEYINGS.includes(k)) k = 'none';
@@ -1947,7 +1962,7 @@
         const next = v && typeof v === 'object' ? v : null;
         if (KairoLookLayer.same(next, styleNow)) return;
         const changed = (key) => !KairoLookLayer.same((next && next[key]) || null, (styleNow && styleNow[key]) || null);
-        const wordsChanged = changed('words'), picksChanged = changed('overlays');
+        const wordsChanged = changed('words') || changed('slides'), picksChanged = changed('overlays');
         styleNow = next;
         const box = document.getElementById('screen-shade');
         const css = next && window.KairoScreens ? window.KairoScreens.overlayCss(next.overlay) : null;

@@ -8,7 +8,7 @@
   // `o`: { ctx (show_studio.js moodWindowCtx), name, targets (the screens a mood can set), screenBox(mood, screen, pick) (one drawn as
   // it will look), save(mood, on) (make it, and with `on` put it up now) }.
   function open(o) {
-    const { el, button, closeButton, mediaRow, openMediaPicker, backgroundChoices, emptyText } = o.ctx;
+    const { el, button, closeButton, mediaRow, backgroundChoices, emptyText } = o.ctx;
     const prev = document.activeElement, across = o.ctx.across();
     let mood = o.ctx.blankMood(o.name), ticked = new Set(o.targets.map(x => x.id));
     const state = { blends: null };
@@ -60,7 +60,7 @@
     function draw() {
       const all = ML().everyMedia(mood), file = picture();
       const take = (v) => { const m = MC().forMood(v, mood.colors); change(Object.assign(m.media === v ? {} : { colors: m.colors }, withMedia(m.media))); };
-      back.replaceChildren(mediaRow(MC().dressed(all, mood.colors), () => openMediaPicker(backgroundChoices('every', true), take), emptyText('every', true)));
+      back.replaceChildren(mediaRow(MC().dressed(all, mood.colors), backgroundChoices('every', true), take, emptyText('every', true)));
       window.KairoMoodColorsField.prepare(state, file);
       let wait = null;
       colours.replaceChildren(window.KairoMoodColorsField.field(o.ctx, {

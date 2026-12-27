@@ -194,11 +194,8 @@ function offerThemeUpdate(anchor) {
 
 rememberSavedThemes(); // the themes as loaded, before any edit this session
 
-// `heldId`: a theme changed from outside Theme Studio (helper_edit.js) while it is on a screen, held back the same way.
-function saveLooks(heldId = null) {
-  looks.forEach(splitCanvasFill);
-  keepDeckThemeVersions();
-  refreshThemeUsage();
+// The themes written to this computer. False when there was no room.
+function storeLooks() {
   // A large embedded layer (e.g. an uncapped video data: URI — see
   // loadVideoFile's own size cap) can push `looks` past the origin's
   // storage quota; setItem throws SYNCHRONOUSLY. Uncaught, that used to
@@ -210,8 +207,17 @@ function saveLooks(heldId = null) {
   } catch (err) {
     console.warn('[KAIRO] saveLooks failed (storage quota?):', err.message);
     window.kairoProblem?.('Theme changes aren’t being saved: this computer’s storage for Kairo is full. A theme with a large picture or video inside it is the usual cause.', 'themes-save');
-    return;
+    return false;
   }
+  return true;
+}
+
+// `heldId`: a theme changed from outside Theme Studio (helper_edit.js) while it is on a screen, held back the same way.
+function saveLooks(heldId = null) {
+  looks.forEach(splitCanvasFill);
+  keepDeckThemeVersions();
+  refreshThemeUsage();
+  if (!storeLooks()) return;
   // Keep every live output in step with the edit (by design: an output showing this theme follows it) - except a theme
   // being edited in Theme Studio while it is on a screen: that waits for Save. Screens draws again if open.
   const held = heldId || (themeHeldBack() ? activeLook.id : null);
@@ -233,6 +239,54 @@ function renderLookThumbnail(container, look) {
   window.KairoService?.renderLookThumbnail(container, look);
 }
 
+// ── Renaming with a double-click ──────────────────────────────────────────
+// The first press can end typing on the canvas, and its click opens the row: either draws the list again, and it can move under
+// the pointer (a layer's Blend and Opacity come in above it). The second then lands on another element and is no double-click to
+// the browser, so it counts here by its time and place, for the name pressed first. `start` finds that name as it is drawn by then.
+let tsNamePress = null;   // { at, x, y, start }
+function renameOnDoubleClick(nameEl, start) {
+  nameEl.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.shiftKey && !e.metaKey && !e.ctrlKey) tsNamePress = { at: Date.now(), x: e.clientX, y: e.clientY, start };
+  });
+}
+document.addEventListener('mousedown', (e) => {
+  const first = tsNamePress;
+  tsNamePress = null;
+  if (!first || e.button !== 0 || Date.now() - first.at > 500 || Math.hypot(e.clientX - first.x, e.clientY - first.y) > 6) return;
+  e.preventDefault();
+  e.stopPropagation();
+  // The click that follows belongs to the double-click, whatever is under it.
+  document.addEventListener('click', (c) => { c.preventDefault(); c.stopPropagation(); first.start(); }, { capture: true, once: true });
+}, true);
+// The name becomes a field: Enter or a click elsewhere keeps what is typed, Escape doesn't. `redraw` puts the name back.
+function renameInPlace(nameEl, was, keep, redraw) {
+  if (!nameEl) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ts-theme-name-input';
+  input.value = was;
+  input.setAttribute('aria-label', 'Name');
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let settled = false;
+  const done = (save) => {
+    if (settled) return;
+    settled = true;
+    const name = input.value.trim();
+    if (save && name && name !== was) keep(name);
+    redraw();
+  };
+  input.addEventListener('click', e => e.stopPropagation());
+  input.addEventListener('blur', () => done(true));
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault();
+    done(e.key === 'Enter');
+  });
+}
+
 // ── Render themes list ────────────────────────────────────────────────────
 // Renaming and deleting both live here now — there's no top header anymore,
 // so the selected theme's own row is the one place both happen. Renaming is
@@ -241,6 +295,7 @@ function renderLookThumbnail(container, look) {
 // edits within one.
 function buildLookRow(look, indented) {
   const item = document.createElement('div');
+  item.dataset.lookId = look.id;
   item.className = 'ts-theme-item' + (look.id === activeLook?.id ? ' active' : '') + (indented ? ' ts-theme-item-grouped' : '');
 
   const thumb = document.createElement('div');
@@ -251,10 +306,6 @@ function buildLookRow(look, indented) {
   name.className = 'ts-theme-name';
   name.textContent = look.name;
   name.title = 'Double-click to rename';
-  name.addEventListener('dblclick', (e) => {
-    e.stopPropagation();
-    startRenamingLook(name, look);
-  });
 
   const dup = document.createElement('button');
   dup.className = 'ts-theme-del';
@@ -307,16 +358,39 @@ function buildLookRow(look, indented) {
     ]]);
   });
 
-  // Not again on the row already open: redrawing it under the pointer lost the second click of a rename.
-  item.addEventListener('click', () => { if (look.id !== activeLook?.id) selectLook(look); });
+  window.KairoThemeOrder.wire(item, { theme: look.id }, THEME_DRAG);
+  renameOnDoubleClick(name, () => {
+    if (look.id !== activeLook?.id) selectLook(look);
+    // Still not open: the theme before it is waiting for an answer about its changes.
+    if (look.id === activeLook?.id) startRenamingLook(document.querySelector(`.ts-theme-item[data-look-id="${CSS.escape(look.id)}"] .ts-theme-name`), look);
+  });
+  item.addEventListener('click', () => {
+    if (look.id !== activeLook?.id) selectLook(look);
+  });
   return item;
 }
+
+// A theme or a folder was dragged somewhere else. Only the order changes, so the screens are sent nothing.
+const THEME_DRAG = {
+  looks: () => looks,
+  builtIn: isBuiltInLook,
+  done(moved, themeId) {
+    themeHistory.settle();
+    const look = themeId && looks.find(l => l.id === themeId);
+    if (look && moved.folder) { look.groupId = moved.folder; look.groupName = moved.name; collapsedThemeGroups.delete(moved.folder); }
+    else if (look) { delete look.groupId; delete look.groupName; }
+    looks = moved.looks;
+    storeLooks();
+    renderLooksList();
+  },
+};
 
 // A collapsible header for one imported bundle's set of theme-slides — see
 // collapsedThemeGroups above for why this is a visual grouping only, not a
 // real container in the data model.
 function buildGroupHeader(groupId, groupName, groupLooks) {
   const header = document.createElement('div');
+  header.dataset.groupId = groupId;
   header.className = 'ts-theme-group-header' + (collapsedThemeGroups.has(groupId) ? ' collapsed' : '');
 
   const chevron = document.createElement('span');
@@ -331,10 +405,6 @@ function buildGroupHeader(groupId, groupName, groupLooks) {
   name.className = 'ts-theme-group-name';
   name.textContent = groupName;
   name.title = 'Double-click to rename this theme';
-  name.addEventListener('dblclick', (e) => {
-    e.stopPropagation();
-    startRenamingThemeGroup(name, groupId, groupLooks);
-  });
 
   const count = document.createElement('span');
   count.className = 'ts-theme-group-count';
@@ -359,37 +429,27 @@ function buildGroupHeader(groupId, groupName, groupLooks) {
     });
     header.appendChild(del);
   }
-  header.addEventListener('click', () => {
+  const fold = () => {
     if (collapsedThemeGroups.has(groupId)) collapsedThemeGroups.delete(groupId);
     else collapsedThemeGroups.add(groupId);
     renderLooksList();
+  };
+  header.addEventListener('click', fold);
+  window.KairoThemeOrder.wire(header, { folder: groupId }, { ...THEME_DRAG, folded: collapsedThemeGroups.has(groupId) });
+  // Renamed, it is left open or folded as it was before the first click.
+  const folded = collapsedThemeGroups.has(groupId);
+  renameOnDoubleClick(name, () => {
+    if (collapsedThemeGroups.has(groupId) !== folded) fold();
+    startRenamingThemeGroup(document.querySelector(`.ts-theme-group-header[data-group-id="${CSS.escape(groupId)}"] .ts-theme-group-name`), groupId, groupLooks);
   });
   return header;
 }
 
 function startRenamingThemeGroup(nameEl, groupId, groupLooks) {
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'ts-theme-name-input';
-  input.value = groupLooks[0]?.groupName || '';
-  nameEl.replaceWith(input);
-  input.focus();
-  input.select();
-  let settled = false;
-  const commit = () => {
-    if (settled) return;
-    settled = true;
-    const newName = input.value.trim();
-    if (newName) groupLooks.forEach(l => { l.groupName = newName; });
+  renameInPlace(nameEl, groupLooks[0]?.groupName || '', (name) => {
+    groupLooks.forEach(l => { l.groupName = name; });
     saveLooks();
-    renderLooksList();
-  };
-  input.addEventListener('click', e => e.stopPropagation());
-  input.addEventListener('blur', commit);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); settled = true; renderLooksList(); }
-  });
+  }, renderLooksList);
 }
 
 async function deleteThemeGroup(groupId, groupName, groupLooks) {
@@ -460,28 +520,7 @@ function selectLook(look) {
 }
 
 function startRenamingLook(nameEl, look) {
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'ts-theme-name-input';
-  input.value = look.name;
-  nameEl.replaceWith(input);
-  input.focus();
-  input.select();
-
-  let settled = false;
-  const commit = () => {
-    if (settled) return;
-    settled = true;
-    look.name = input.value.trim() || look.name;
-    scheduleThemeAutosave();
-    renderLooksList();
-  };
-  input.addEventListener('click', e => e.stopPropagation());
-  input.addEventListener('blur', commit);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); settled = true; renderLooksList(); }
-  });
+  renameInPlace(nameEl, look.name, (name) => { look.name = name; scheduleThemeAutosave(); }, renderLooksList);
 }
 
 // A built-in is any theme whose id matches the canonical DEFAULT_LOOKS set —

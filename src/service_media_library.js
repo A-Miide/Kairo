@@ -342,9 +342,25 @@ function buildMediaCard(item, { isRecent } = {}) {
   return card;
 }
 
-// "Add from Media Library": the pictures of the bin and the linked folders over whatever is open (a deck, Theme Studio).
-// onPick(item, card, close) adds the one clicked, and closes the picker when one is all there is to pick.
-async function openMediaImagePicker(onPick) {
+// What a slide takes of a library item: { src, w, h }. A picture is copied into it; a video plays from the library; one of
+// Kairo's own backgrounds is a still picture, in its colours.
+async function libraryMediaFor(item) {
+  if (isKairoBackground(item)) return window.KairoMoodColors.pictureIn(item.url, item.tint);
+  if (item.kind !== 'video') return loadImageFromUrl(item.url);
+  const src = await playableVideoUrl(item.url) || item.url;
+  return new Promise((ok) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => { ok({ src, w: v.videoWidth, h: v.videoHeight }); v.removeAttribute('src'); };
+    v.onerror = () => ok({ src, w: 0, h: 0 });   // still usable without a known shape
+    v.src = authedMediaUrl(src);
+  });
+}
+
+// "Add from Media Library": what the Media tab holds (the bin, the linked folders, then Kairo's own backgrounds) over whatever is
+// open (a deck, Theme Studio). onPick(item, close) adds the one clicked, and closes the picker when one is all there is to
+// pick; a card waits while it does. `pictures`: no videos, for a slideshow.
+async function openMediaPicker(onPick, { pictures = false } = {}) {
   document.querySelector('.ts-media-picker-overlay.is-library')?.remove();
   const el = window.KairoUI.el;
   const overlay = el('div', 'ts-media-picker-overlay is-library');
@@ -363,14 +379,22 @@ async function openMediaImagePicker(onPick) {
   overlay.append(panel);
   document.body.append(overlay);
 
-  const items = (await fetchAllMediaItemsForBin()).filter(it => it.kind === 'image');
-  if (!items.length) { say('No images in your Media Library yet.'); return; }
+  const [own, kairo] = await Promise.all([fetchAllMediaItemsForBin(), fetchKairoBackgrounds()]);
+  const items = [...own.filter(it => it.kind === 'image' || (it.kind === 'video' && !pictures)), ...kairo];
+  if (!items.length) { say('Nothing in your Media Library yet.'); return; }
   grid.replaceChildren(...items.map((item) => {
     const card = el('button', 'media-card');
-    const img = el('img');
-    img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + MEDIA_THUMB_WIDTH;   // a card shows the server's small copy, not the original
-    card.append(img, el('div', 'media-card-label', item.name));
-    card.addEventListener('click', () => onPick(item, card, close));
+    card.append(buildMediaThumb(item), el('div', 'media-card-label', mediaLabel(item)));
+    if (item.kind === 'video' && !isKairoBackground(item)) card.append(el('span', 'media-card-badge', 'VIDEO'));
+    card.disabled = !!item.cloud;   // still in the cloud: it is coming down
+    card.addEventListener('click', async () => {
+      card.disabled = true;
+      try { await onPick(item, close); } catch (err) {
+        kairoLogFailure('library-pick-failed')(err);
+        toast(`Couldn't add "${mediaLabel(item)}"`, 'error');
+      }
+      card.disabled = false;
+    });
     return card;
   }));
 }

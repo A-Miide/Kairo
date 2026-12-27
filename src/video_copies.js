@@ -87,10 +87,10 @@
   // Has the copies made before they are needed: the small one, and one for each size of screen.
   api.warm = (src, sides) => ['preview', ...new Set(sides)].forEach(size => { api.find(src, size); });
 
-  const still = (src) => address(src + (src.includes('?') ? '&' : '?') + 'poster=640');
+  const still = (src, width = 640) => address(src + (src.includes('?') ? '&' : '?') + 'poster=' + width);
   // One frame of a video as a picture, for a thumbnail: opening the file itself for it costs a decoder at the video's own
   // size. Null when the server can't cut one (a video that isn't in the library).
-  api.still = (src) => (isOurs(src) ? still(src) : null);
+  api.still = (src, width) => (isOurs(src) ? still(src, width) : null);
   // A preview in the app: its still first, then the small copy, playing only while it can be seen.
   api.preview = (v, src) => {
     const now = api.known(src, 'preview');

@@ -47,6 +47,7 @@ function diffLayerOverride(baseLayer, curLayer) {
     if (JSON.stringify(cur) !== JSON.stringify(base)) ov[k] = cur ? deepClone(cur) : null;
   });
   if (curLayer.visible === false) ov.visible = false; // only the hidden case is ever stored; visible is the assumed default
+  if (baseLayer && curLayer.name !== baseLayer.name) ov.name = curLayer.name;   // renamed on this slide
   if (curLayer.locked) ov.locked = true;              // likewise a lock on this slide's copy of a theme layer
   return ov;
 }
@@ -66,6 +67,13 @@ function sameGraphic(a, b) {
 // by this pass, so it drops out with no separate tombstone needed.
 function writeItemSlideStyleFromSynthetic() {
   if (!tsItemCtx || !activeLook) return;
+  const { item, slideIndex } = tsItemCtx;
+  const before = buildSyntheticLook(item, slideIndex).layers;
+  writeSlideFromSynthetic();
+  // A sermon deck's and a timer's shared parts have their own offer, made in there; every other text has this one.
+  offerSameText(item, slideIndex, before, activeLook.layers);
+}
+function writeSlideFromSynthetic() {
   const { item, slideIndex, baseLook } = tsItemCtx;
   // Scenes save whole, not diffed — see buildSyntheticLook's matching
   // branch for why (no base theme to diff against at all). Persisting
@@ -119,6 +127,15 @@ function writeItemSlideStyleFromSynthetic() {
     return;
   }
   writeSlideStyle(item, slideIndex, baseLook, activeLook);
+}
+// Another slide of the item, not the one open, saved with the look it now has (theme_studio_item_mode.js offerSameText).
+function writeSlideLook(item, i, look) {
+  if (item.type === 'timer' && item.scenes?.[i]) { item.scenes[i].layers = look.layers; return; }
+  const block = item.type === 'slides' ? item.blocks?.[i] : null;
+  if (!block?.layers) { writeSlideStyle(item, i, resolveItemBaseLook(item, i), look); return; }
+  if (window.KairoService.isThemedScene(item, block)) window.KairoService.saveThemedScene(item, block, look.layers);
+  else if (block.gen) { block.layers = look.layers; block.gen.edited = true; }
+  else window.KairoPPBoxes.applyEditedLayers(block, look.layers);
 }
 // What `look` changes of its base theme, kept on this one slide.
 function writeSlideStyle(item, slideIndex, baseLook, look) {
@@ -179,19 +196,21 @@ const itemHistory = createHistory({
   capture: () => {
     if (!tsItemCtx) return null;
     const { item, slideIndex } = tsItemCtx;
-    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null }) };
+    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null, common: item.sermon?.common || null }) };
   },
   // The edits live on the canvas look until written into item.slideStyles.
   flush: () => { if (tsItemCtx) writeItemSlideStyleFromSynthetic(); },
   restore: (snap) => {
     const { item } = tsItemCtx;
-    const { slideStyles, blocks, scenes, text, linesPerSlide } = deepClone(snap.data);
+    const { slideStyles, blocks, scenes, text, linesPerSlide, common } = deepClone(snap.data);
+    if (item.sermon) { if (common) item.sermon.common = common; else delete item.sermon.common; }   // what new slides take after the others
     if (linesPerSlide == null) delete item.linesPerSlide; else item.linesPerSlide = linesPerSlide;
     Object.assign(item, { slideStyles }, blocks && { blocks }, scenes && { scenes }, text !== null && { text });
     if (item.type === 'timer' && item.scenes) window.KairoService?.saveTimerScenes?.(item, { resend: false });
     else window.KairoService?.saveService?.();
     const slides = window.KairoService.slidesFor(item);
     tsItemCtx.slideIndex = Math.max(0, Math.min(snap.at, slides.length - 1));
+    hideApplyToAll();   // what it offered was undone
     activeLook = buildSyntheticLook(item, tsItemCtx.slideIndex);
     activeLayer = null; multiSelectedLayerIds.clear();
     renderItemSlidesList(); renderLayersList(); renderPreview(); renderProps();

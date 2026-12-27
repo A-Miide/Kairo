@@ -403,12 +403,12 @@ function paintMediaBin() {
   const strip = document.getElementById('media-bin-strip');
   const folderSel = document.getElementById('media-bin-folder');
   if (!strip) return;
-  // The folder menu, as the Media tab lists them: everything, Kairo's own, the bin's own items, then each folder.
+  // The folder menu, as the Media tab lists them: everything, Kairo's own, then each folder added.
   if (folderSel) {
     const want = readPref(MEDIA_BIN_FOLDER_KEY) || 'all';
     const folders = new Map();
     mediaBinItems.forEach(it => { if (it.binSource !== 'bin' && !isKairoBackground(it)) folders.set(it.binSource, it.binSourceName || 'Folder'); });
-    const options = [['all', 'All media'], ['kairo', 'Kairo backgrounds'], ['bin', 'Media Bin'], ...folders];
+    const options = [['all', 'All media'], ['kairo', 'Kairo backgrounds'], ...folders];
     folderSel.innerHTML = '';
     options.forEach(([v, label]) => {
       const o = document.createElement('option');
@@ -631,18 +631,13 @@ function focusInStack(id) {
 function openFullEdit(id, slideIndex = 0) {
   keepTypedWords();
   // The Text view keeps its field while it is open; opened again it starts from the slides as they are now.
-  document.querySelector('#svc-flow .svc-text-wrap')?.remove();
   activeItemId = id;
   showCenterView('fullscreen');
   renderFullEdit();
   renderSidebar();
   // Opened from a slide's own menu: that slide is the one in view. Only the list scrolls
   // (never the page, see focusInStack).
-  if (slideIndex > 0) {
-    const host = document.getElementById('svc-flow');
-    const row = host && host.querySelectorAll('.svc-flow-row')[slideIndex];
-    if (row) host.scrollTop = Math.max(0, row.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop - 8);
-  }
+  showFlowSlide(slideIndex);
 }
 function closeFullEdit() {
   keepTypedWords();

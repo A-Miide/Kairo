@@ -187,10 +187,12 @@
       font: { ...font, size, lineHeight: 1, letterSpacing: spacing(font) * size, transform: 'none' },
       pos: { x: inkLeft + m.left * k, y: base - (size - over - under) / 2 - over, w: (m.right + 4) * k, h: size } };
   }
+  // Fills its box; in a box with no height of its own (text typed on the canvas) it has the font's size, and stands where the text did.
   function column(layer, text) {
     const p = layer.pos, said = text + (layer.numeral && layer.numeral.stop ? '.' : ''), m = inkOf(said, layer.font), gaps = spacing(layer.font) * 100 * (said.length - 1);
-    const size = 100 * Math.min(p.h / m.up, p.w / (m.left + m.right + gaps)), k = size / 100;
-    return { layers: [digits(layer, said, size, p.x + (p.w - (m.left + m.right + gaps) * k) / 2, p.y + p.h / 2 + (m.up - m.down) * k / 2)], left: p.x };
+    const font = layer.font, auto = !(p.h > 0), h = auto ? font.size * (font.lineHeight || 1.15) : p.h, side = auto ? { left: 0, right: 1 }[layer.align] ?? 0.5 : 0.5;
+    const size = Math.min(auto ? font.size : 100 * h / m.up, 100 * p.w / (m.left + m.right + gaps)), k = size / 100;
+    return { layers: [digits(layer, said, size, p.x + (p.w - (m.left + m.right + gaps) * k) * side, p.y + h / 2 + (m.up - m.down) * k / 2)], left: p.x };
   }
   // A number that is a drawing, as big as the slide: `draw(scale)` answers a canvas.
   const drawn = (layer, draw) => ({ ...layer, type: 'image', binding: undefined, src: '', draw, fit: 'fill', pos: { x: 0, y: 0, w: W, h: H }, rotation: 0 });
@@ -328,7 +330,8 @@
       if (!parts[l.binding]) { made.set(l, []); continue; }
       const s = settle(l);
       if (l.binding === 'heading') continue;
-      const kind = NUMERALS[(l.numeral || {}).style] || column, n = (plain ? column : kind)(s.layer, parts.number);
+      const kind = plain ? column : NUMERALS[(l.numeral || {}).style] || column, at = s.layer.pos;
+      const n = kind(kind === column || at.h > 0 ? s.layer : { ...s.layer, pos: { ...at, h: H - at.y } }, parts.number);   // a drawn number runs to the foot
       made.set(l, n.layers);
       edge = n.left; under = n.under || 0;
     }
