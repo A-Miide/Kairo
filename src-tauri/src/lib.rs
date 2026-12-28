@@ -1493,6 +1493,50 @@ fn allow_own_permissions(webview: &tauri::Webview) {
     });
 }
 
+/// The running copy's window, back in front of the operator.
+fn bring_forward(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn one_copy() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_single_instance::init(|app, _args, _cwd| bring_forward(app))
+}
+
+#[cfg(target_os = "linux")]
+fn one_copy() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use kairo_server::one_copy::{claim, OneCopy};
+    tauri::plugin::Builder::new("one-copy")
+        .setup(|app, _| {
+            // The user's own runtime folder, emptied at sign-out; without one, Kairo's data folder.
+            let dir = app.path().runtime_dir().or_else(|_| app.path().app_local_data_dir())?;
+            let running = app.clone();
+            match claim(&dir, &app.config().identifier, move || bring_forward(&running)) {
+                Ok(Some(held)) => {
+                    app.manage(Mutex::new(Some(held)));
+                }
+                Ok(None) => {
+                    app.cleanup_before_exit();
+                    std::process::exit(0);
+                }
+                // Better a second copy than none.
+                Err(e) => eprintln!("[KAIRO] couldn't check for a running copy: {e}"),
+            }
+            Ok(())
+        })
+        .on_event(|app, event| {
+            // Let go before an update's restart opens the next copy.
+            if let (RunEvent::Exit, Some(held)) = (event, app.try_state::<Mutex<Option<OneCopy>>>()) {
+                held.lock().unwrap_or_else(|p| p.into_inner()).take();
+            }
+        })
+        .build()
+}
+
 pub fn run() {
     // Allocate the server's port + auth token ONCE, up front, so the same
     // values are visible to the Node sidecar (via env) and to the frontend
@@ -1505,13 +1549,7 @@ pub fn run() {
 
     let mut builder = tauri::Builder::default()
         // Opening Kairo again brings the running copy forward: a second copy would start its own server on another port.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
-        }))
+        .plugin(one_copy())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
