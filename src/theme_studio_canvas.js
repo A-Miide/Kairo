@@ -163,7 +163,7 @@ function tsBeginDrag(e, layer, mode, dir) {
     renderLayersList();
     renderProps();
     renderPreview();
-    if (tsMode === 'item') tsSave();
+    tsSave();
   }
   // renderPreview() tears down and rebuilds every layer's DOM element from
   // scratch — only actually needed here when the SELECTION changes (a
@@ -778,7 +778,7 @@ function beginInlineTextEdit(div, layer, at = null) {
   // A 'verse' layer in item mode is that specific slide's real lyric/text
   // line (backed by commitSlideText — see the wireDoubleClickSend call
   // site above), not a customText string on the layer itself. Everything
-  // else (single-line customText, revert-on-Escape) only applies to the
+  // else (single-line customText) only applies to the
   // plain 'custom' case.
   // In a numbered theme each part of the slide's text is typed in its own place.
   const part = tsPartTyped(layer), isVerseSlide = !!part || (layer.binding === 'verse' && tsMode === 'item' && !!tsItemCtx);
@@ -861,18 +861,6 @@ function beginInlineTextEdit(div, layer, at = null) {
     }
     if (!toPanel) renderProps();
   };
-  const cancel = () => {
-    if (settled) return;
-    settled = true;
-    tsActiveEdit = null;
-    div.removeEventListener('paste', onPaste);
-    div.contentEditable = 'false';
-    div.classList.remove('ts-el-editing');
-    if (!isVerseSlide) layer.customText = original;
-    if (tsFreshTextId === layer.id) { tsFreshTextId = null; deleteLayer(layer); return; }
-    renderPreview();
-    renderProps();
-  };
   // Registered so every OTHER entry point that starts a new selection/drag
   // (tsDecorateLayerEl, tsBeginDrag) can force this to commit first — see
   // tsCommitActiveEdit and the comment on tsActiveEdit's declaration for
@@ -888,18 +876,17 @@ function beginInlineTextEdit(div, layer, at = null) {
     // keystroke, closed the entire editor out from under it — which reads
     // exactly like "the edit didn't save", since the panel vanishes before
     // there's any chance to see it did.
+    // Escape finishes and keeps the words; Undo takes them back.
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); return; }
     if (isVerseSlide) {
       // Matches the Flow view's own contentEditable convention exactly
       // (renderFlowView/commitSlideText): plain Enter is a new line on
       // THIS slide, not a commit — there's no single-line assumption for
-      // real lyric text. Escape commits and exits; there's no "revert" for
-      // multi-line text here either, same as the Flow view.
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commit(); }
+      // real lyric text.
       return;
     }
     // Shift+Enter is a new line in the box; Enter alone finishes.
     if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); document.execCommand('insertLineBreak'); }
     else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); div.blur(); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); div.removeEventListener('blur', commit); cancel(); }
   });
 }

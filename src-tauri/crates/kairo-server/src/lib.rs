@@ -33,6 +33,7 @@ mod lab_qwen3;
 mod lab_ultra;
 mod library;
 mod media;
+mod media_lanes;
 mod backgrounds;
 mod file_author;
 mod inbox;
@@ -54,6 +55,8 @@ mod native_audio;
 #[cfg(windows)]
 mod wasapi_raw;
 mod obs;
+#[cfg(unix)]
+pub mod one_copy;
 mod output_links;
 mod pdf;
 pub mod easyworship;
@@ -322,8 +325,8 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
         load_meaning(&starting, meaning_multi::serves(&spoken) && meaning_multi::present(&meaning_multi::dir(&starting)));
     });
 
-    let router = router(&app);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", cfg.port)).await?;
+    let router = media_lanes::open(router(&app), cfg.port).await;
     mcp::announce(&cfg);
     // What this computer is, once per start, in the console and in the saved log, so any log says which machine it came from.
     let capability = capability::detect();

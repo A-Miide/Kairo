@@ -282,6 +282,7 @@ const TEXT_REVEALS = [
   { label: 'Stacked', value: 'stacked', title: 'Lyrics as one block: every line sized to the same width, short lines big, even gaps' },
   { label: 'Stacked, two-tone', value: 'stacked-two-tone', title: 'The stacked look with its last part in the highlight colour' },
   { label: 'Slide in', value: 'slide-in', title: 'Lines come in from alternate sides and stop; at the next slide they carry on out as the new ones come in' },
+  { label: 'Flow', value: 'flow', title: 'The whole song as one column: the lines on the slide are lit, the ones before and after are dimmed, and it glides up as the song moves' },
   { label: 'Fit lines', value: 'fit-rows', title: 'Your lines kept, one to a row, all one size: fits a strip, a wide screen, a square or a tall one' },
 ];
 function revealRows() {
@@ -309,7 +310,7 @@ function renderPPProps(panel, layer) {
   const nameInp = document.createElement('input');
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
   nameInp.value = layer.name || ''; nameInp.placeholder = 'Layer name';
-  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); });
+  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); tsSave(); });
   const note = document.createElement('p');
   note.className = 'setting-hint';
   note.textContent = 'Imported from ProPresenter and drawn as it was designed. Move, resize and rotate it here.';
@@ -383,8 +384,7 @@ function renderTextProps(panel, layer) {
   nameInp.value = layer.name; nameInp.placeholder = 'Layer name';
   nameInp.addEventListener('input', () => {
     layer.name = nameInp.value;
-    if (applyNameBinding(layer)) up();
-    renderLayersList();
+    if (applyNameBinding(layer)) up(); else { renderLayersList(); tsSave(); }
   });
   // The panel shows the new binding once the name is finished (redrawing it while typing would
   // take the field away from under the cursor).

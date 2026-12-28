@@ -1,5 +1,5 @@
 // Writes the "Shapes" and "Lines" templates' slides (src/preservice_looks.js) into the timer templates the Rust server
-// ships. The rest of that file (Reach, Highlands, the pace, the retired design old timers are compared with) is kept as it is.
+// ships. The pace in that file is kept as it is.
 //   node scripts/export-announcement-pack.js
 'use strict';
 const fs = require('fs'), path = require('path');

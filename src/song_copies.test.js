@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const cut = (src, from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
-const ctx = vm.createContext({ window: { KairoSectionCues: require('./section_cues.js') }, uid: (k) => `${k}-1`, DEFAULT_LINES_PER_SLIDE: 2 });
+const ctx = vm.createContext({ window: { KairoSectionCues: require('./section_cues.js') }, uid: (k) => `${k}-1`, DEFAULT_LINES_PER_SLIDE: 2, linesForTheme() {} });
 vm.runInContext(cut(read('service_follower.js'), 'function songItem(h)', '\n}\n') + '\n}\n', ctx);
 vm.runInContext(cut(read('service_quick_edit.js'), 'const GROUP_LINE', 'function renderFullEditHeader('), ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));

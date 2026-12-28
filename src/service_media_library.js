@@ -24,7 +24,6 @@ async function loadMediaFolders() {
   } catch (err) {
     // The folders already here stay: not being able to read them is not having none.
     console.warn('[Media] Could not load folders:', err);
-    if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
   }
   renderMediaFolderRail();
   renderMediaGrid();
@@ -171,8 +170,7 @@ async function fetchActiveMediaItems() {
     // Same reasoning as loadMediaFolders — an unreachable server used to
     // render identically to "this folder is empty".
     console.warn('[Media] Could not load items:', err);
-    if (typeof toast === 'function') toast('Could not reach Kairo server', 'error');
-    return [];
+    return Object.assign([], { unreachable: true });
   }
 }
 
@@ -566,10 +564,23 @@ async function mediaReadable(url) {
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
+// The newest click wins. A video being made ready, or a picture in a slow folder, went up when it was done, over whatever had
+// been sent or cleared since.
+let mediaClicks = 0;
+const forgetWaitingMedia = () => { mediaClicks++; };
+
 async function sendMediaItem(item, fit, direct = false) {
   if (item.cloud) return downloadFromCloud(item); // not on this Mac yet: nothing to send
+  // Staging in Preview leaves what is on its way to the screen alone.
+  const click = !direct && window.KairoVideoDirector?.isShown?.() ? mediaClicks : ++mediaClicks;
+  const overtaken = () => {
+    if (click === mediaClicks) return false;
+    debugLog('media-send', { file: mediaLabel(item), kind: item.kind, result: 'overtaken' });
+    return true;
+  };
   // A video is checked by its own preparation below; the extra read before every send was a pause after the click.
   if (item.kind !== 'video' && !isBinFile(item) && !(await mediaReadable(item.url))) {
+    if (overtaken()) return false;
     window.kairoProblem?.(`"${mediaLabel(item)}" can't be read from its folder. If the folder is in Google Drive, OneDrive or Dropbox, make the file available offline there, then send it again.`, 'media-unreadable');
     return false;
   }
@@ -577,15 +588,17 @@ async function sendMediaItem(item, fit, direct = false) {
   // Video director mode: a click stages it in Preview; Send to screen puts it on the Output.
   if (!direct && window.KairoVideoDirector?.stageMedia?.(item, fit, () => prepareMedia(item, fit))) return;
   const prepared = await prepareMedia(item, fit);
-  if (!prepared) return false;
+  if (!prepared || overtaken()) return false;
   try {
     const res = await fetchWithTimeout(`${SERVER}/api/service/send-media`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ src: prepared.src, kind: prepared.kind, fit: prepared.fit, tint: prepared.tint, loop: prepared.loop }),
     });
+    debugLog('media-send', { file: mediaLabel(item), kind: item.kind, result: res.ok ? 'sent' : 'refused' });
     // Refused (reported by problems.js): not on screen, so not "recent" and no transport.
     if (!res.ok) return false;
   } catch (err) {
+    debugLog('media-send', { file: mediaLabel(item), kind: item.kind, result: 'no answer' });
     return false;
   }
   pushRecent('media', item.url, { name: item.name, kind: item.kind, url: item.url });

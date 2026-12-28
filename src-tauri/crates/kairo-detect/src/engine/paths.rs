@@ -65,6 +65,8 @@ const TIE_MATCHED: u32 = 2;
 const TIE_BREAK_CONTINUITY_WINDOW_MS: u64 = 8_000;
 const CROSSCHECK_MIN_IDF: f32 = 10.0;
 const CROSSCHECK_COOLDOWN_MS: u64 = 20_000;
+/// "The book of", a book's name and a chapter: the words that name a passage before it is read.
+const BOOK_NAMED_WORDS: usize = 8;
 const CROSSCHECK_WORDS: usize = 100;
 const STREAM_MIN_WEIGHTY_WORDS: u32 = 3;
 /// …and one word at least this identifying.
@@ -469,6 +471,19 @@ impl Engine {
         }
     }
 
+    /// The last words heard name a book of the Bible: "…said in the book of Psalm one". A verse that names it in the same
+    /// words ("David himself saith in the book of Psalms", Luke 20:42, up on 27 Dec 2026) wasn't quoted; read on, it is
+    /// found by what follows.
+    fn just_named_a_book(&self) -> bool {
+        let last = self.paths.fed.len().saturating_sub(BOOK_NAMED_WORDS);
+        let heard = norm(&self.paths.fed.iter().skip(last).map(|f| f.word.as_str()).collect::<Vec<_>>().join(" "));
+        let fed: Vec<&str> = heard.split(' ').collect();
+        fed.windows(2).enumerate().any(|(i, pair)| {
+            let name = i + 2 + usize::from(fed.get(i + 2) == Some(&"the"));
+            pair == ["book", "of"] && self.k.books.match_at(&fed, name).is_some()
+        })
+    }
+
     fn process_stream(&mut self, words: &[String], now: u64) {
         let mut confirmed: Vec<StreamHit> = Vec::new();
         let mut anchors: Vec<StreamHit> = Vec::new();
@@ -495,6 +510,9 @@ impl Engine {
         }
         anchors.retain(|a| !confirmed.iter().any(|c| c.verse == a.verse));
         let mut ranked: Vec<StreamHit> = confirmed.into_iter().chain(anchors).collect();
+        if self.just_named_a_book() {
+            ranked.retain(|h| self.passage_pointed_at(h.verse, now) || !norm(&self.match_text(h.verse)).contains("book of"));
+        }
         if ranked.is_empty() {
             return;
         }

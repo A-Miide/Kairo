@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 
 globalThis.window = globalThis.window || {};
 require('./pp_boxes.js');
-const { toKairo, convertItem, mainBox, wordsInEmptyBox, applyEditedLayers } = window.KairoPPBoxes;
+const { toKairo, convertItem, mainBox, wordsInEmptyBox, applyEditedLayers, asImported } = window.KairoPPBoxes;
 
 const run = (t, extra = {}) => ({ t, font: 'APOLLO-Regular', size: 75, color: [1, 1, 1, 1], ...extra });
 const ppBox = (name, pos, paragraphs, extra = {}) => ({
@@ -90,4 +90,66 @@ test('words for a blank slide go into its empty box, in the font it was given, a
   assert.deepEqual([out[2].type, out[2].customText, out[2].main, out[2].font.family, out[2].font.size], ['text', 'Hello', true, 'Orbiga', 120]);
   assert.equal(wordsInEmptyBox(layers, '  ', null), null);
   assert.equal(wordsInEmptyBox([{ type: 'background' }], 'Hello', null), null);
+});
+
+// ── drawn as it was made (owner, 27 Dec 2026: imported files lose their positions and colours) ─────────────────────
+const gold = [1, 0.8, 0, 1];
+const mixed = () => toKairo(ppBox('Words', { x: 100, y: 100, w: 900, h: 300 }, [[run('Praise '), run('the Lord', { color: gold, ul: 1, size: 90 })], [run('all ye nations')]]))[0];
+const drawn = (el) => el.text.paragraphs.map(p => p.runs.map(r => [r.t, r.color[2], r.ul || 0, r.size]));
+
+test('an imported box keeps every colour, size and underline of its words', () => {
+  const el = asImported(mixed());
+  assert.equal(el.type, 'pp');
+  assert.deepEqual(drawn(el), [[['Praise ', 1, 0, 75], ['the Lord', 0, 1, 90]], [['all ye nations', 1, 0, 75]]]);
+  assert.equal(el.fill.enable, false, 'its shape is a layer of its own');
+});
+
+test('words typed over keep the look of what was around them, and the rest is untouched', () => {
+  const said = (words) => drawn(asImported({ ...mixed(), customText: words }));
+  assert.deepEqual(said('Praise the King\nall ye nations'), [[['Praise ', 1, 0, 75], ['the ', 0, 1, 90], ['King', 0, 1, 90]].reduce((a, r) => (a.length && a[a.length - 1][1] === r[1] ? (a[a.length - 1][0] += r[0], a) : [...a, r]), []), [['all ye nations', 1, 0, 75]]]);
+  assert.deepEqual(said('Praise the Lord\nall ye nations\nand people').slice(1), [[['all ye nations', 1, 0, 75]], [['and people', 1, 0, 75]]]);
+  assert.deepEqual(said('Praise the Lord'), [[['Praise ', 1, 0, 75], ['the Lord', 0, 1, 90]]]);
+  for (const words of ['x', 'Praise the Lord all ye nations', 'New\n\nwords', 'Praise the Lord\nall ye nations!']) assert.equal(said(words).map(p => p.map(r => r[0]).join('')).join('\n'), words);
+});
+
+test('empty lines around the words stay where ProPresenter had them', () => {
+  const box = toKairo(ppBox('Reference', { x: 240, y: 905, w: 1440, h: 154 }, [[], [run('Ezk. 37: 12')], []]))[0];
+  const text = (b) => asImported(b).text.paragraphs.map(p => p.runs.map(r => r.t).join(''));
+  assert.deepEqual(text(box), ['', 'Ezk. 37: 12', '']);
+  assert.deepEqual(text({ ...box, customText: 'Ezk. 37: 14' }), ['', 'Ezk. 37: 14', '']);
+});
+
+test('a place, size, colour or alignment set in Kairo is put on the original', () => {
+  const box = mixed(), at = (more) => asImported({ ...box, ...more });
+  assert.deepEqual(at({ color: '#ff0000' }).text.paragraphs.flatMap(p => p.runs.map(r => r.color)), [[1, 0, 0, 1], [1, 0, 0, 1], [1, 0, 0, 1]]);
+  assert.equal(at({ align: 'left' }).text.paragraphs[0].align, 'left');
+  assert.equal(at({ valign: 'top' }).text.valign, 'top');
+  assert.equal(at({ opacity: 40 }).opacity, 0.4);
+  assert.deepEqual(at({ pos: { x: 5, y: 6, w: 900, h: 300 } }).pos, { x: 5, y: 6, w: 900, h: 300 });
+  assert.equal(1080 / at({ font: { ...box.font, size: 150 } }).slideSize.h, 2, 'twice the size, line for line');
+  assert.equal(at({}).text.scale, undefined);
+  assert.equal(at({ pos: { x: 5, y: 6, w: 400, h: 300 } }).text.scale, 'down', 'a smaller box shrinks its words to fit');
+  const s = at({ shadow: { enabled: true, color: '#000000', opacity: 50, blur: 2, x: 3, y: 4 } }).text.shadow;
+  assert.deepEqual([s.enable, Math.round(s.offset), s.opacity, s.radius], [true, 5, 0.5, 2]);
+});
+
+test('what the original can not carry is drawn as a Kairo box, and so is a box Kairo made', () => {
+  const box = mixed();
+  assert.equal(asImported({ ...box, font: { ...box.font, family: 'Inter' } }), null);
+  assert.equal(asImported({ ...box, outline: { ...box.outline, enabled: true } }), null);
+  assert.equal(asImported({ ...box, colorFill: 'gradient' }), null);
+  assert.equal(asImported({ ...box, customText: 'Starts in {timer}' }), null);
+  assert.equal(asImported({ ...box, customText: '' }), null);
+  assert.equal(asImported({ ...box, imported: undefined }), null);
+});
+
+test('the output and the previews are told to draw the original, with the changes of the slide', () => {
+  const { describe } = require('./look_layer.js');
+  Object.assign(globalThis, { withLayerOverride: (l) => l, textVAlignCss: () => 'center', hexOpacity: (h) => h });
+  const box = mixed();
+  globalThis.KairoPPBoxes = window.KairoPPBoxes;
+  const d = describe(box, { look: {}, style: { [box.id]: { color: '#00ff00' } } });
+  assert.equal(d.layer.type, 'pp');
+  assert.deepEqual(d.layer.text.paragraphs[0].runs[0].color, [0, 1, 0, 1]);
+  assert.equal(describe({ ...box, imported: undefined }, { look: {}, style: {} }).layer.type, 'text');
 });

@@ -66,7 +66,7 @@ function transformControls(layer) {
       act(p);
       renderPreview();
       tsSyncPosInputs(layer);
-      if (tsMode === 'item') tsSave(); // same pre-existing-gap note as posField above
+      tsSave();
     }));
   });
 

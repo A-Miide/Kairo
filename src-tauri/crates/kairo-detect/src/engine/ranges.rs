@@ -242,7 +242,7 @@ impl Engine {
 
     fn can_advance(&self, now: u64) -> bool {
         self.range.current.is_some()
-            && !self.range.queue.is_empty()
+            && self.range.queue.front().is_some_and(|next| !self.stepped_off_unsaid(*next, now))
             // Another verse of the range's own chapter went up since (called by number: "…one to three", then "verse
             // eight"): the preacher left the range, and its next verse's words can't pull the screen back (Isaiah 60,
             // 25 Nov 2026). A quote from elsewhere is a digression the passage comes back from (Joel 2, Zechariah 8:23).
@@ -374,7 +374,7 @@ impl Engine {
         let before = cr.verse.checked_sub(1).and_then(|n| self.k.id(VerseRef::new(cr.book, cr.chapter, n)));
         let wc = weight(self, current).max(before.map_or(0.0, |b| weight(self, b)));
         let wb = weight(self, best);
-        if wb < CHAPTER_KEYWORD_MIN_IDF || wb - wc < CHAPTER_KEYWORD_MIN_MARGIN {
+        if wb < CHAPTER_KEYWORD_MIN_IDF || wb - wc < CHAPTER_KEYWORD_MIN_MARGIN || self.stepped_off_unsaid(best, now) {
             return;
         }
         // Long after the last move the reading has paused, and everyday words don't resume it: a

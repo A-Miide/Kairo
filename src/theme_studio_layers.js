@@ -45,7 +45,7 @@ function deleteLayer(layer) {
   renderLayersList();
   renderPreview();
   renderProps();
-  if (tsMode === 'item') tsSave(); else scheduleThemeAutosave();
+  tsSave();
 }
 
 // The selected layer's blend mode and opacity, above the layer list — where
@@ -134,17 +134,13 @@ function renderLayersList() {
         layer.fill = layer.fill === 'transparent' ? 'none' : 'transparent';
         renderLayersList();
         renderPreview();
-        if (tsMode === 'item') tsSave(); else scheduleThemeAutosave();
+        tsSave();
         return;
       }
       layer.visible = !layer.visible;
       renderLayersList();
       renderPreview();
-      // Pre-existing gap in theme mode: visibility toggles never called
-      // scheduleThemeAutosave() either — out of scope to fix here (see
-      // plan's "don't touch theme mode's behavior" note). Item mode needs
-      // this, though — it's how a slide's visible:false override gets set.
-      if (tsMode === 'item') tsSave();
+      tsSave();
     });
 
     // Type icon

@@ -5,7 +5,7 @@ const fs = require('fs');
 const vm = require('vm');
 
 // The slides model with the page's own pieces it leans on.
-const ctx = vm.createContext({ window: {}, console, setTimeout, document: { addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} }, DEFAULT_LINES_PER_SLIDE: 2 });
+const ctx = vm.createContext({ window: {}, console, setTimeout, document: { addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} }, DEFAULT_LINES_PER_SLIDE: 2, liveSlideOf: () => -1 });
 let n = 0;
 ctx.uid = (p) => `${p}-${++n}`;
 ctx.looks = [
@@ -13,7 +13,7 @@ ctx.looks = [
   { id: 'blue', layers: [{ id: 'canvas', type: 'background', color: 'blue' }, { id: 'v', type: 'text', binding: 'verse', color: 'black', font: { family: 'Inter', weight: 700 } }] },
 ];
 vm.runInContext(fs.readFileSync(`${__dirname}/pp_boxes.js`, 'utf8'), ctx);
-vm.runInContext(fs.readFileSync(`${__dirname}/service_slides_model.js`, 'utf8') + ';Object.assign(globalThis, { setLinesPerSlide, linesPerSlideValue, slidesFor, shortOf, pictureWithShort, saveThemedScene, themedSceneOf });', ctx);
+vm.runInContext(fs.readFileSync(`${__dirname}/service_slides_model.js`, 'utf8') + ';Object.assign(globalThis, { linesForTheme, setLinesPerSlide, linesPerSlideValue, slidesFor, shortOf, pictureWithShort, saveThemedScene, themedSceneOf });', ctx);
 const flow = fs.readFileSync(`${__dirname}/service_flow_view.js`, 'utf8');
 vm.runInContext(flow.slice(flow.indexOf('function sceneBlockWithText'), flow.indexOf('function commitSlideText')), ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -107,4 +107,67 @@ test('imported words set to 2 lines never show more than 2 rows, and keep the pa
   const deck = { type: 'slides', blocks: [imported(`${long}\n${long}\na\nb`)] };
   ctx.setLinesPerSlide(deck, 2);
   assert.deepEqual(plain(deck.blocks.map((b) => b.text)), [long, long, 'a\nb']);
+});
+
+test('a theme that lights one line at a time cuts a song to one line per slide, and another theme puts its slides back', () => {
+  ctx.looks.push({ id: 'one-line', textAnimation: 'flow', layers: [{ id: 'v', type: 'text', binding: 'verse' }] });
+  const words = (item) => plain(ctx.slidesFor(item).map((s) => s.text));
+  const song = (over) => ({ type: 'song', linesPerSlide: 2, longAlone: true, blocks: [{ label: 'Verse 1', lines: ['a', 'b', 'c', 'd'] }, { label: 'Chorus', lines: ['e', 'f'] }], ...over });
+
+  const item = song(), first = plain(item);
+  assert.deepEqual(plain(ctx.linesForTheme(item, 'one-line')), { was: 3, now: 6 });
+  assert.deepEqual(words(item), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.equal(ctx.linesForTheme(item, 'one-line'), null, 'nothing to tell the second time');
+  ctx.linesForTheme(item, 'red');
+  assert.deepEqual(plain(item), first);
+
+  const byHand = song({ linesPerSlide: 0 });
+  delete byHand.longAlone;
+  byHand.blocks[0].breaks = [1];
+  const made = plain(byHand);
+  ctx.linesForTheme(byHand, 'one-line');
+  assert.equal(words(byHand).length, 6);
+  ctx.linesForTheme(byHand, null);
+  assert.deepEqual(plain(byHand), made, 'slides made by hand come back as they were made');
+
+  const deck = { type: 'slides', blocks: [{ label: 'One', text: 'a\nb\nc' }, { label: 'Two', text: 'd' }] }, was = plain(deck);
+  ctx.linesForTheme(deck, 'one-line');
+  assert.deepEqual(words(deck), ['a', 'b', 'c', 'd']);
+  ctx.linesForTheme(deck, 'red');
+  assert.deepEqual(plain(deck), was);
+});
+
+test('a cut made by hand under a one-line theme stays, and designed slides are not cut by it', () => {
+  const item = { type: 'song', linesPerSlide: 2, longAlone: true, blocks: [{ label: 'V', lines: ['a', 'b', 'c', 'd'] }] };
+  ctx.linesForTheme(item, 'one-line');
+  ctx.setLinesPerSlide(item, 4);
+  ctx.linesForTheme(item, 'red');
+  assert.equal(item.linesPerSlide, 4);
+  assert.equal('linesBefore' in item, false);
+  const designed = { type: 'slides', blocks: [imported('a\nb')] }, was = plain(designed);
+  assert.equal(ctx.linesForTheme(designed, 'one-line'), null);
+  assert.deepEqual(plain(designed), was);
+});
+
+test('song colours follow their words through the one-line cut and back', () => {
+  const item = { type: 'song', linesPerSlide: 2, longAlone: true, slideStyles: { 1: { verse: { color: 'gold' } } }, blocks: [{ label: 'V', lines: ['a', 'b', 'c', 'd'] }] };
+  ctx.linesForTheme(item, 'one-line');
+  assert.deepEqual(Object.keys(item.slideStyles), ['2', '3']);
+  ctx.linesForTheme(item, 'red');
+  assert.deepEqual(plain(item.slideStyles), { 1: { verse: { color: 'gold' } } });
+});
+
+test('Undo puts the slides back when the one-line theme was picked with every slide selected', () => {
+  const popovers = fs.readFileSync(`${__dirname}/service_popovers.js`, 'utf8');
+  const part = (from, to) => popovers.slice(popovers.indexOf(from), popovers.indexOf(to));
+  Object.assign(ctx, { saveService() {}, renderStack() {}, refreshAfterSlideEdit() {}, liveSlideKey: null });
+  vm.runInContext(part('function setItemTheme', "// The words typed into a theme's own") + ';Object.assign(globalThis, { setItemTheme, themesNow });', ctx);
+  if (!ctx.looks.some((l) => l.id === 'one-line')) ctx.looks.push({ id: 'one-line', textAnimation: 'flow', layers: [] });
+  const item = { type: 'song', themeId: 'red', linesPerSlide: 2, slideThemes: { 1: 'blue' }, blocks: [{ label: 'Verse 1', lines: ['a', 'b', 'c', 'd'] }] };
+  const putBack = ctx.themesNow(item);
+  assert.deepEqual(plain(ctx.setItemTheme(item, [0, 1], 'one-line')), { was: 2, now: 4 });
+  putBack();
+  assert.equal(ctx.slidesFor(item).length, 2);
+  assert.equal(item.themeId, 'red');
+  assert.deepEqual(plain(item.slideThemes), { 1: 'blue' });
 });

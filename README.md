@@ -58,6 +58,18 @@ cargo run --release --manifest-path src-tauri/Cargo.toml -p kairo-eval --bin bun
 cargo test --release --manifest-path src-tauri/Cargo.toml -p kairo --lib
 ```
 
+Two slower tests run a real server on an empty data folder of its own (build it first: `cargo build --release --manifest-path src-tauri/Cargo.toml -p kairo-server`). Run them before a release:
+
+```bash
+# Every address of the server with missing, wrong, huge and hostile input
+node scripts/server-odd-input.mjs --server src-tauri/target/release/kairo-server
+
+# Every button, menu, dialog and field in the window, then random sending and clearing with an output watched (needs Chrome)
+node scripts/ui-walk.mjs --server src-tauri/target/release/kairo-server --minutes 5
+```
+
+The tests that make random edits take `KAIRO_RUNS=2000` (JS) or `KAIRO_CITATIONS=45` (`spoken_citations`) for a longer run.
+
 On Linux the Rust tests need `libssl-dev pkg-config libasound2-dev` (Ubuntu 24.04 or newer). Tests marked `#[ignore]` need files that aren't in git (the Core ML model, parity dumps); each says what it needs, and runs with `-- --ignored`.
 
 CI (`.github/workflows/checks.yml`) runs the JS tests and the engine crates' Rust tests on every pull request and push to `main`, and every release build waits for them.

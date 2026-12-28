@@ -1,6 +1,6 @@
 [package]
 name = "kairo"
-version = "4.9.4"
+version = "4.9.5"
 description = "Kairo — AI Scripture Assistant"
 authors = ["Kairo"]
 edition = "2021"
@@ -26,11 +26,12 @@ path = "src/main.rs"
 # here so Tauri's layout and CI's src-tauri/target cache are unchanged.
 [workspace]
 members = ["crates/*"]
+exclude = ["vendor"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "4.9.4"
+version = "4.9.5"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -91,14 +92,16 @@ crossbeam-channel = "0.5"
 # handling); trimmed feature set keeps compile time/binary size down.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
+# Opening Kairo again brings the running copy forward. The published plugin without its Linux half (its README says why);
+# Linux has its own, kairo-server's one_copy.rs.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
+
 # ── macOS-only: Syphon native sender ─────────────────────────────────────
 # Syphon publishes via OpenGL textures shared through IOSurface. We use
 # objc2 to talk to Cocoa + the bundled Syphon.framework; gl_loader / gl
 # for the CGL context and texture upload. All macOS-gated so non-Mac
 # builds (Linux .deb / Windows .msi) skip these entirely.
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-single-instance = "2"
-
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2            = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSString", "NSDictionary", "NSValue", "NSGeometry"] }

@@ -22,10 +22,11 @@
 use std::sync::LazyLock;
 
 use super::books::{levenshtein, Books};
+use kairo_bible::Book;
 use super::citation::{Citation, Shape, Verses};
 use super::i18n::Lang;
-use super::numbers::{consume_number, is_ambiguous_number_word};
-use super::parse::Active;
+use super::numbers::{consume_number, is_ambiguous_number_word, Num};
+use super::parse::{verse_put_right, Active};
 use super::positions::Position;
 use crate::re::re;
 
@@ -121,6 +122,13 @@ impl PartialResolver<'_> {
         None
     }
 
+    /// The number at `at` of a verse called in the chapter in play, one put right in the same breath included.
+    fn verse_number(&self, w: &[&str], at: usize, book: Book, chapter: Option<u32>) -> Option<Num> {
+        let said = consume_number(w, at, None)?;
+        let right = chapter.and_then(|c| verse_put_right(w, at, self.shape.verses(book, c)));
+        Some(right.map_or(said, |r| Num { value: r.value, consumed: r.consumed + 1 }))
+    }
+
     fn resolve_as_said(&self, text: &str, active: Active, allow_bare_number: bool) -> Option<Partial> {
         // "1:45", or "1.45" as the offline engine writes it: a time or a whole reference, never "verse 1" then "45"
         // ("Luke" | "1.45" put Luke 1:1 up over the 1:45 just sent).
@@ -168,7 +176,7 @@ impl PartialResolver<'_> {
                 i += 1;
                 continue;
             }
-            let Some(v) = consume_number(&w, i + 1, None) else {
+            let Some(v) = self.verse_number(&w, i + 1, book, active.chapter) else {
                 i += 1;
                 continue;
             };

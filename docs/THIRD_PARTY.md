@@ -167,3 +167,8 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
 - **Version:** `pdfjs-dist` 6.5.438 from npm, the `legacy` build, unmodified, in `src/vendor/pdfjs/` with its licence.
 - `wasm/` holds its plain JavaScript decoders for scanned pages (JBIG2, JPEG 2000), with their licences.
 - Scripts inside a PDF never run: `isEvalSupported` is off and the scripting build is not shipped.
+
+## Single instance plugin (macOS and Windows)
+
+[tauri-plugin-single-instance](https://github.com/tauri-apps/plugins-workspace) 2.4.5 (Apache 2.0 or MIT, Tauri Programme) is in
+`src-tauri/vendor/tauri-plugin-single-instance/` with its licences and without its Linux half; the README there says why.

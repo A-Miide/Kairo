@@ -923,9 +923,9 @@ function lyricText(id, name, o) {
     color: o.color || '#ffffff', opacity: o.opacity == null ? 100 : o.opacity, align: o.align || 'center',
     shadow: o.shadow || { ...TXT_SHADOW_NONE }, outline: o.outline || { ...NO_OUTLINE } };
 }
-function lyricLook(id, name, layers, extra = {}) {
+function lyricLook(id, name, layers, { canvas, ...extra } = {}) {
   return { id, name, layout: 'fullscreen', animation: 'fade', groupId: 'grp-lyrics', groupName: 'Lyrics', ...extra,
-    layers: [lyricCanvas(), ...layers,
+    layers: [{ ...lyricCanvas(), ...canvas }, ...layers,
       { id: 'ref', type: 'text', name: 'Song Title', visible: false, binding: 'reference', customText: '', pos: { x: 140, y: 900, w: 1640, h: 0 },
         font: { family: 'Inter', size: 26, weight: 600, italic: false, lineHeight: 1.2, letterSpacing: 6, transform: 'uppercase' },
         color: '#ffffff', opacity: 55, align: 'center', shadow: { enabled: true, color: '#000000', opacity: 80, blur: 10, x: 0, y: 2 }, outline: { ...NO_OUTLINE } }] };
@@ -970,6 +970,12 @@ DEFAULT_LOOKS.push(
   lyricLook('lyrics-fit-rows', 'Lyrics — Fit lines', [
     lyricText('verse', 'Lyrics', { family: 'Inter', size: 100, weight: 800, lineHeight: 1.05, pos: { x: 120, y: 90, w: 1680, h: 900 }, shadow: LYRIC_SOFT(18, 80) })],
     { textAnimation: 'fit-rows' }),
+  // The song as one column to follow along: the lines being sung lit, the ones around them dimmed, over deep blue.
+  lyricLook('lyrics-flow', 'Lyrics — Flow', [
+    lyricText('verse', 'Lyrics', { family: 'Inter', size: 96, weight: 700, lineHeight: 1.12, spacing: -1, pos: { x: 150, y: 0, w: 1620, h: 1080 } })],
+    { textAnimation: 'flow', canvas: { fill: 'gradient', color: '#0b1f52', color2: '#050916', angle: 170,
+      gradientStops: [{ pos: 0, color: '#0b1f52' }, { pos: 55, color: '#0a1638' }, { pos: 100, color: '#050916' }],
+      gradientGlows: [{ x: 80, y: 18, rx: 50, ry: 62, color: '#2f6bdc' }, { x: 8, y: 78, rx: 42, ry: 55, color: '#1b3fa8' }, { x: 52, y: 104, rx: 50, ry: 38, color: '#0f7fa8' }] } }),
   // Smaller lines low on the screen, for camera shots and the stream.
   lyricLook('lyrics-lower-third', 'Lyrics — Lower third', [
     lyricText('verse', 'Lyrics', { family: 'Inter', size: 58, weight: 700, lineHeight: 1.18, align: 'left', pos: { x: 120, y: 840, w: 1500, h: 150 }, shadow: LYRIC_SOFT(14, 85) })]),

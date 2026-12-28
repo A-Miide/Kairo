@@ -177,7 +177,7 @@ function duplicateSlide(item, index) {
   const bi = blockIndexForSlide(item, index, slide);
   if (bi == null || !item.blocks[bi]) return;
   const copy = JSON.parse(JSON.stringify(item.blocks[bi]));
-  keepingSlideDesigns(item, () => { item.blocks.splice(bi + 1, 0, copy); });
+  changeSlides(item, 'Undo duplicate', (blocks) => blocks.splice(bi + 1, 0, copy), (blocks) => blocks.splice(bi + 1, 1));
   refreshAfterSlideEdit(item);
 }
 
@@ -201,7 +201,7 @@ function copySlides(item, indices) {
 function pasteSlides(item, afterIndex) {
   if (!slideClipboard || item.type !== 'slides') return;
   const copy = JSON.parse(JSON.stringify(slideClipboard.blocks));
-  keepingSlideDesigns(item, () => { item.blocks.splice(afterIndex + 1, 0, ...copy); });
+  changeSlides(item, 'Undo paste', (blocks) => blocks.splice(afterIndex + 1, 0, ...copy), (blocks) => blocks.splice(afterIndex + 1, copy.length));
   refreshAfterSlideEdit(item);
   if (typeof toast === 'function') {
     toast(`Pasted ${copy.length} slide${copy.length === 1 ? '' : 's'}`, 'success');
@@ -231,20 +231,33 @@ function deleteSlideAt(item, index, slide) {
   return restore;
 }
 
-// Undo for slides deleted or split on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
+// Undo for slides deleted, split, moved or added on the Slides tab and items removed from a playlist, latest first. The slide editor isn't recorded here: it has its own
 // Undo, and a slide brought back by both would come back twice.
 const slideDeletions = [];
 function recordSlideDeletion(item, restores) {
-  if (!restores.length || window.KairoItemStyleEditor?.isOpen?.()) return;
-  slideDeletions.push({ itemId: item.id, restores });
+  if (!restores.length || window.KairoItemStyleEditor?.isOpen?.()) return null;
+  const step = { itemId: item.id, restores };
+  slideDeletions.push(step);
   if (slideDeletions.length > 20) slideDeletions.shift();
+  return step;
+}
+// Slides moved or added: `back` undoes `change`, only while the slides are still as it left them.
+function changeSlides(item, name, change, back) {
+  keepingSlideDesigns(item, () => { change(item.blocks); });
+  const after = KairoKeyedList.text(item.blocks);
+  const step = recordSlideDeletion(item, [(blocks) => { if (KairoKeyedList.text(blocks) === after) back(blocks); }]);
+  if (step) step.name = name;
+}
+// Moves slide `from` to place `to` of the deck without it.
+function moveSlideTo(item, from, to) {
+  const move = (a, b) => (blocks) => blocks.splice(b, 0, ...blocks.splice(a, 1));
+  if (from !== to) changeSlides(item, 'Undo move', move(from, to), move(to, from));
 }
 // A slide made into several (service_card_edit.js): put back only while the slides are still as that left them.
 function recordSlideCut(item, i, before) {
   const after = KairoKeyedList.text(item.blocks);
-  recordSlideDeletion(item, [(blocks) => { if (KairoKeyedList.text(blocks) === after) blocks.splice(0, blocks.length, ...before); }]);
-  const last = slideDeletions[slideDeletions.length - 1];
-  if (last) Object.assign(last, { name: 'Undo split', cutAt: i });
+  const step = recordSlideDeletion(item, [(blocks) => { if (KairoKeyedList.text(blocks) === after) blocks.splice(0, blocks.length, ...before); }]);
+  if (step) Object.assign(step, { name: 'Undo split', cutAt: i });
 }
 const slideUndoName = () => slideDeletions[slideDeletions.length - 1]?.name || 'Undo delete';
 function recordRemoval(restore) {
@@ -322,8 +335,8 @@ const FETCH_TIMEOUT_MS = 15_000;
 function fetchWithTimeout(url, opts = {}, timeoutMs = FETCH_TIMEOUT_MS) {
   const controller = new AbortController();
   // A timeout is a failure (reported), not a cancel: it aborts with a TimeoutError.
-  const timer = setTimeout(() => { try { controller.abort(new DOMException('Kairo’s server didn’t answer in time', 'TimeoutError')); } catch { controller.abort(); } }, timeoutMs);
-  return fetch(url, { ...opts, signal: controller.signal }).finally(() => clearTimeout(timer));
+  const done = window.kairoTimeLimit(timeoutMs, () => { try { controller.abort(new DOMException('Kairo’s server didn’t answer in time', 'TimeoutError')); } catch { controller.abort(); } });
+  return fetch(url, { ...opts, signal: controller.signal }).finally(done);
 }
 
 // Fire-and-forget diagnostic logging — forwards to the server's debug.log

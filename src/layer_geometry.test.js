@@ -191,7 +191,7 @@ test('the countdown keeps its place in the layers unless it would cost the words
   assert.equal(at({ timerFull: true }), true, 'its background would cover the words');
   assert.equal(at({ bibleFull: true }), true, 'the verse fills the screen');
   assert.equal(at({ picture: true }), true, 'a picture slide');
-  assert.equal(at({ timerBoxes: [] }), true, 'only the small corner time');
+  assert.equal(at({ timerBoxes: [] }), true, 'no time drawn on the slide');
 });
 
 test('typed text that sits clear is left alone; text over a title or off the slide gets the free part of its box', () => {

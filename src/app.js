@@ -578,7 +578,7 @@ function handleServerMessage(msg) {
         slideLayerMsg = null;
         if (msg.layer === 'all' || !bibleLayerUp) { clearPreviewScreen(); screenVerseRef = ''; liveVerse = null; screenSlide = null; renderVerseBar(); }
         // Cleared from anywhere (the output, a remote, Back): nothing is live for the slide follower to follow.
-        window.KairoService?.clearLive?.();
+        window.KairoService?.onSlideCleared?.();
       }
       if (msg.layer === 'media' || msg.layer === 'all') { clearMediaPreview(); window.KairoService?.onMediaLive?.(null); }
       if (msg.layer === 'all') window.KairoShow?.clipsCleared?.();

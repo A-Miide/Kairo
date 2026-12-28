@@ -1,5 +1,5 @@
-// KAIRO — Lyric layouts that set the whole slide as one piece of type (text animations 'stacked', 'stacked-two-tone'
-// and 'slide-in', dispatched from word_split.js's applyMotionText, so the Theme Studio canvas, Live Preview, the
+// KAIRO — Lyric layouts that set the whole slide as one piece of type (text animations 'stacked', 'stacked-two-tone',
+// 'slide-in', 'fit-rows' and 'flow', dispatched from word_split.js's applyMotionText, so the Theme Studio canvas, Live Preview, the
 // display output and thumbnails all draw them the same way).
 //
 // Block: the lines are re-broken (at the text's own punctuation first), every line is sized to fill the same width,
@@ -12,6 +12,9 @@
 //
 // Slide in: the slide's own lines, each sized to the same width, come in from alternate sides and stop, still while
 // the slide is up; at the next slide they carry on out the way they were going as the new ones come in.
+//
+// Flow: the whole song as one column to follow along. The lines on the slide are lit, those before and after them wait
+// dimmed, and at the next slide the column glides up to it.
 //
 // The layer's own font, case (its Case menu: capitals or as typed), colour and shadow are used as they are.
 'use strict';
@@ -28,6 +31,10 @@ const RULES = {
   rowsMinCap: 0.14, // fit lines: every row's capitals at least this share of the box's height...
   rowsMinCapW: 0.02, // ...or this share of its width, or the slide is too much for the screen
 };
+
+// Flow, in shares of the letter size or the box: the gap between two lines, how lit the waiting ones are, how much of the
+// height the lit lines may take before the letters shrink, and how many slides either side are laid out.
+const FLOW = { gap: 0.75, dim: 0.5, maxLit: 0.62, slides: 3, ms: 620 };
 
 const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
 
@@ -191,6 +198,10 @@ function planBlock(text, box, measure, { caps = false } = {}) {
 // Its own styles, added once: the display window keeps a stylesheet of its own, and these must look the same there.
 const CSS = `
 .kairo-lb, .kairo-si { position: absolute; inset: 0; }
+.kairo-fl { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 82%, transparent); }
+.kairo-fl-run { position: absolute; left: 0; right: 0; top: 0; text-wrap: balance; }
+.kairo-fl-slide { opacity: ${FLOW.dim}; }
+.kairo-fl-slide.is-on { opacity: 1; }
 .kairo-lb-line { position: absolute; white-space: nowrap; line-height: 1; }
 .kairo-lb-plain { position: absolute; left: 0; right: 0; text-align: center; line-height: 1.14; }
 .kairo-lb-w { display: inline-block; animation: kairo-lb-in 360ms cubic-bezier(.2,.8,.2,1) both; }
@@ -585,7 +596,98 @@ function renderRows(container, text, speedMultiplier = 1, opts = {}) {
   return wrap.querySelectorAll('.kairo-lb-w');
 }
 
-const api = { planBlock, planSlide, slideRows, tokens, bestSplit, renderBlock, renderSlideIn, planRows, rowsFit, splitToFit, renderRows, RULES };
+// ── Flow: the song as one column, the slide's lines lit ─────────────────────────────────────────────────────────
+// The words either side of slide `index`: what goes out with a slide for this layout. `texts` are every slide's words.
+function flowAround(id, texts, index) {
+  return { id, at: index, before: texts.slice(Math.max(0, index - FLOW.slides), index), after: texts.slice(index + 1, index + 1 + FLOW.slides) };
+}
+// What a theme shows with no song behind it.
+const FLOW_SAMPLE = { id: 'sample', at: 1, before: ['The line sung before it'], after: ['The line that comes next', 'And the one after that'] };
+
+// The slides of the column in order: { at, on, lines }.
+function flowSlides(text, around) {
+  const a = around || { at: 0, before: [], after: [] };
+  const before = a.before || [], after = a.after || [];
+  const lines = (t) => marked(t).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return [...before.map((t, i) => ({ at: a.at - before.length + i, on: false, lines: lines(t) })),
+    { at: a.at, on: true, lines: lines(text) },
+    ...after.map((t, i) => ({ at: a.at + 1 + i, on: false, lines: lines(t) }))].filter(s => s.on || s.lines.length);
+}
+
+// The columns last drawn in this window, by the size of their box: the next slide's column starts where this one stood
+// (an output may build a new text box for each slide). { id, at, tops: slide -> its distance from the box's top }
+const flowsUp = new Map();
+function renderFlow(container, text, speedMultiplier = 1, opts = {}) {
+  ensureStyles();
+  const around = opts.around || null;
+  const key = () => `${container.clientWidth}x${container.clientHeight}`;
+  const was = opts.still || opts.quiet || !around ? null : flowsUp.get(key());
+  container.innerHTML = '';
+  container.dataset.noShrink = '1';   // it runs past the box on purpose, and sizes itself by the lit lines
+  const wrap = document.createElement('div');
+  wrap.className = 'kairo-fl';
+  const run = document.createElement('div');
+  run.className = 'kairo-fl-run';
+  wrap.appendChild(run);
+  container.appendChild(wrap);
+  const slides = flowSlides(text, around);
+  let entered = false;
+  const paint = () => {
+    if (!wrap.isConnected) return;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (w < 10 || h < 10) return;
+    const gradient = gradientOf(container);
+    if (!run.children.length) {
+      slides.forEach((s) => {
+        const slide = document.createElement('div');
+        slide.className = 'kairo-fl-slide' + (s.on ? ' is-on' : '');
+        s.lines.forEach((l) => {
+          const line = document.createElement('div');
+          l.split(' ').forEach((wd, i) => {
+            if (i) line.append(' ');
+            const sp = document.createElement('span');
+            sp.textContent = unmarked(wd);
+            if (isMarked(wd) && opts.wordColor) sp.style.color = opts.wordColor;
+            line.append(sp);
+          });
+          fill(line, gradient, null);
+          slide.appendChild(line);
+        });
+        run.appendChild(slide);
+      });
+    }
+    const size = parseFloat(getComputedStyle(container).fontSize) || 16;
+    const lit = run.querySelector('.is-on');
+    const set = (px) => {
+      run.style.fontSize = px + 'px';
+      run.querySelectorAll('.kairo-fl-slide > div').forEach((l) => { l.style.paddingBottom = FLOW.gap * px + 'px'; });
+    };
+    let k = 1;
+    set(size);
+    while (k > 0.3 && (lit.offsetHeight - FLOW.gap * size * k > h * FLOW.maxLit || run.scrollWidth > w + 1)) { k -= 0.04; set(size * k); }
+    const top = (h - (lit.offsetHeight - FLOW.gap * size * k)) / 2 - lit.offsetTop;
+    run.style.transform = `translateY(${top}px)`;
+    const tops = new Map(slides.map((s, i) => [s.at, run.children[i].offsetTop + top]));
+    if (opts.still || !around) return;
+    flowsUp.set(key(), { id: around.id, at: around.at, tops });
+    if (entered || !was || !run.animate) return;
+    entered = true;
+    if (was.id === around.id && was.at === around.at) return;   // the same slide drawn again: an edit, a new background
+    const timing = { duration: Math.round(FLOW.ms * speedMultiplier), easing: 'cubic-bezier(.22,.8,.2,1)' };
+    if (was.id !== around.id || !tops.has(was.at) || !was.tops.has(was.at)) {   // another song, or a jump: nothing to glide from
+      wrap.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+      return;
+    }
+    const from = was.tops.get(was.at) - tops.get(was.at) + top;
+    run.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${top}px)` }], timing);
+    lit.animate([{ opacity: FLOW.dim }, { opacity: 1 }], timing);
+    run.children[slides.findIndex(s => s.at === was.at)].animate([{ opacity: 1 }, { opacity: FLOW.dim }], timing);
+  };
+  repaintOnChange(container, wrap, paint);
+  return run.children;
+}
+
+const api = { flowAround, flowSlides, FLOW_SAMPLE, renderFlow, planBlock, planSlide, slideRows, tokens, bestSplit, renderBlock, renderSlideIn, planRows, rowsFit, splitToFit, renderRows, RULES };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.KairoLyricLayout = api;
 })();

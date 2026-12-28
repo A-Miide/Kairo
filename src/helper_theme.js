@@ -32,7 +32,7 @@
       name: idx ? `${idx.length === 1 ? `slide ${idx[0] + 1}` : `${idx.length} slides`} of “${item.title}”` : `“${item.title}”`,
       was: () => JSON.parse(JSON.stringify({ themeId: now().themeId ?? null, slides: slidesFor(now()).map((_, i) => slideThemeIdOf(now(), i)) })),
       back: (was) => { const it = now(); if (!it) return; setItemTheme(it, null, was.themeId); if (hasSlideThemes(it)) was.slides.forEach((t, i) => { if (t) setItemTheme(it, [i], t); }); },
-      set: (id) => { if (now()) setItemTheme(now(), idx, id); },
+      set: (id) => now() && setItemTheme(now(), idx, id),
     };
   }
   function place(ui, asked, go) {
@@ -78,8 +78,8 @@
   }
   function put(ui, spot, id) {
     const was = spot.was();
-    spot.set(id);
-    ui.say(`${spot.name[0].toUpperCase()}${spot.name.slice(1)} now ${/, /.test(spot.name) ? 'use' : 'uses'} ${named(id)}.`);
+    const cut = spot.set(id);
+    ui.say(`${spot.name[0].toUpperCase()}${spot.name.slice(1)} now ${/, /.test(spot.name) ? 'use' : 'uses'} ${named(id)}.${cut && cut.now ? ` It shows one line at a time, so ${cut.was} slides became ${cut.now}.` : ''}`);
     const card = ui.card(ui.row(ui.button('Undo', () => { spot.back(was); card.replaceChildren(el('p', 'kh-note', 'Undone.')); }), ui.button('Another theme', () => which(ui, spot))));
   }
 

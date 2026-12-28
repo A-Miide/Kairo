@@ -62,6 +62,12 @@ function nextSlideInfo(item, index) {
   };
 }
 
+// The words of the slides either side, for a theme that shows the song as one column (lyric_layout.js, Flow). A picture or a
+// slide with a design of its own has none to show there.
+function wordsAround(item, index) {
+  return window.KairoLyricLayout?.flowAround(item.id, slidesFor(item).map((s) => (s.image || s.isScene ? '' : shownText(s))), index);
+}
+
 // What the output is sent for a slide: its theme, the verse-shaped content and what comes next. Shared by the
 // real send and by Video director mode, which stages the same thing in Preview first.
 async function slideSendBody(item, index) {
@@ -77,6 +83,7 @@ async function slideSendBody(item, index) {
       label: item.type === 'song' ? (slide.label || '') : '',
       group: item.title || '',   // what a Monitor theme's group name shows
       text: shownText(slide),
+      around: wordsAround(item, index),
       nlt_text: slide.text || '',
       translatedText,
       image: picture ? null : slide.image || null,
@@ -151,6 +158,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   if (!slide) return;
   // Video director mode: a click stages the slide in Preview; Send to screen puts it on the Output.
   if (!auto && !follow && !direct && window.KairoVideoDirector?.stageSlide?.(item, index, () => slideSendBody(item, index))) return;
+  slidesSent++;
   const wasLive = liveSlideKey;
   const sentAs = source || (follow ? 'follow' : auto ? 'find' : 'click');
   if (sentAs !== 'refresh') { lastSlideMoveAt = Date.now(); lastMoveByHand = !auto && sentAs !== 'timer'; }
@@ -178,10 +186,7 @@ async function sendSlide(item, index, { auto = false, follow = false, direct = f
   // A move never redraws the page under someone typing in it.
   // Nor a click into the words of the slide being sent: the redraw would take the caret away.
   const typing = full?.contains(document.activeElement) && document.activeElement.isContentEditable;
-  if (activeItemId === item.id && full && !full.classList.contains('hidden')) {
-    if (!typing) renderFlowView(item); // refresh the "live" highlight onto this row
-    else full.querySelectorAll('.svc-flow-row').forEach(r => r.classList.toggle('live', r.dataset.slide === String(index)));
-  }
+  if (activeItemId === item.id && full && !full.classList.contains('hidden') && !typing) renderFlowView(item);
   // Resolved (not just kicked off) — this is the actual live output, so it
   // must carry the real translation rather than sending blank and letting
   // a later re-render catch up. (The same content staging shows in Preview: slideSendBody.)
@@ -296,6 +301,16 @@ function liveIsPassageVerse(ref) {
 // nothing is live for it to sync position against anymore.
 // keepFollower: a Bible verse went off with no slide under it. The speaker is still in the deck, so the
 // follower keeps its place and the next slide it hears goes up (it used to stop here and never advance again).
+// This window's own clears on their way to the screens, each with the slides sent before it.
+let slidesSent = 0;
+const clearsAsked = [];
+const slideClearAsked = () => clearsAsked.push(slidesSent);
+const slideClearFailed = () => clearsAsked.pop();
+// The slide layer was cleared (the message every window gets). A slide sent since this window asked is on its way up and stays live.
+function onSlideCleared() {
+  if (clearsAsked.length && slidesSent > clearsAsked.shift()) return;
+  clearLive();
+}
 function clearLive({ keepFollower = false } = {}) {
   if (!keepFollower) songToShow = null;   // cleared by the operator: a song waiting to go up stays down
   if (!liveSlideKey) return;

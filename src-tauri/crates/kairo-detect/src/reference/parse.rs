@@ -68,6 +68,21 @@ fn word_digit(w: &str) -> Option<i64> {
     plain_number(w).filter(|n| (0..=9).contains(n))
 }
 
+/// "verse", ":" or "and verse" at `at`: the number before it was the chapter, whole.
+fn verse_called_at(w: &[&str], at: usize) -> bool {
+    let after = get(w, at);
+    is_verse_word(after) || after == ":" || (after == "and" && is_verse_word(get(w, at + 1)))
+}
+
+/// "verse eight twenty three": the number was put right in the same breath. Run together they make 823, which a chapter of
+/// `last` verses hasn't got, so the verse is the last one said, after the digit at `at` (Psalm 118:23, 27 Dec 2026).
+pub(super) fn verse_put_right(w: &[&str], at: usize, last: Option<u32>) -> Option<Num> {
+    let last = i64::from(last?);
+    word_digit(get(w, at)).filter(|d| *d > 0)?;
+    num(w, at, None).filter(|n| n.consumed >= 2 && n.value > last)?;
+    num(w, at + 1, None).filter(|n| (10..=last).contains(&n.value))
+}
+
 fn n32(v: i64) -> u32 {
     v.clamp(0, u32::MAX as i64) as u32
 }
@@ -240,9 +255,22 @@ impl Parser<'_> {
     /// The numbers after a book that are its chapter said in parts, or said wrong and put right.
     fn chapter_in_parts(&self, w: &[&str], idx: usize, book: Book, first: &Num, chapter_kw: bool) -> Split {
         match if chapter_kw { self.chapter_put_right(w, idx, book, first) } else { Split::No } {
-            Split::No if first.consumed == 1 => self.split_chapter(w, idx, book, n32(first.value)),
+            Split::No if first.consumed == 1 => match self.split_chapter(w, idx, book, n32(first.value)) {
+                Split::No => self.hundred_in_parts(w, idx, book, first).map_or(Split::No, Split::Joined),
+                decided => decided,
+            },
             decided => decided,
         }
+    }
+
+    /// "Psalm, chapter one, twenty four": one hundred and twenty four, said with a stop in it. Psalm 1 has no verse 24, so
+    /// the number can't be its verse (27 Dec 2026: Psalm 1 went up over Psalm 124).
+    fn hundred_in_parts(&self, w: &[&str], idx: usize, book: Book, first: &Num) -> Option<Num> {
+        let at = idx + 1 + usize::from(get(w, idx + 1) == "and");
+        let rest = num(w, at, Some(99)).filter(|n| (10..=99).contains(&n.value))?;
+        let joined = 100 + rest.value;
+        let whole = first.value == 1 && n32(joined) <= self.shape.chapters(book) && self.shape.verses(book, 1).is_some_and(|n| n32(rest.value) > n);
+        whole.then_some(Num { value: joined, consumed: at - idx + rest.consumed })
     }
 
     fn citation_at(&self, lead: &[&str], w: &[&str], i: usize, active: Active) -> Option<Citation> {
@@ -285,8 +313,7 @@ impl Parser<'_> {
         // up (detector audit, 19 Nov 2026). The rules for a chapter the book lacks decide below.
         if ch.consumed == 1 {
             if let Some(full) = num(w, idx, None) {
-                let after = get(w, idx + full.consumed);
-                if full.consumed == 2 && full.value < 100 && full.value > i64::from(self.shape.chapters(book)) && (is_verse_word(after) || after == ":") {
+                if full.consumed == 2 && full.value < 100 && full.value > i64::from(self.shape.chapters(book)) && verse_called_at(w, idx + full.consumed) {
                     ch = full;
                 }
             }
@@ -599,6 +626,12 @@ impl Parser<'_> {
                         v = Some(y);
                     }
                 }
+            }
+        }
+        if *idx > 0 && is_verse_word(get(w, *idx - 1)) {
+            if let Some(y) = verse_put_right(w, *idx, self.shape.verses(book, chapter)) {
+                *idx += 1;
+                v = Some(y);
             }
         }
         v

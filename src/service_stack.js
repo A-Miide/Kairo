@@ -530,6 +530,8 @@ function markCardLive(card, key) {
 // Another slide went up: only the marks move. Redrawing every card of a long deck held the app up at each slide, and for
 // seconds on a computer busy listening (church PC, 20 Dec 2026).
 function moveLiveMarks() {
+  // The deck open in Quick edit: also when its slide is cleared, or another deck's goes up.
+  document.querySelectorAll('#svc-fullscreen .svc-flow-row').forEach(row => row.classList.toggle('live', liveSlideKey === `${activeItemId}:${row.dataset.slide}`));
   if (stackDragging || slidePointerDrag) { stackRedrawWaiting = true; return; }
   document.querySelectorAll('#svc-stack-list .svc-slide.live').forEach(card => {
     card.classList.remove('live');
@@ -547,6 +549,11 @@ function slideNotes(item, s, i) {
   const secs = window.KairoServiceLogic.slideSeconds(item, s, i), short = shortOf(item, i);
   return [short && note('Short version', short.__short), secs && note(`${secs} s`)].filter(Boolean);
 }
+// A slide as a row of the Text view: its words alone.
+function rowWords(item, s, i) {
+  if (!s.text && (s.image || s.layers?.some(l => l.type === 'image') || hasAddedPicture(item.slideStyles?.[i]))) return '(picture)';
+  return String(s.text || '').replace(/\n+/g, '\n').trim();
+}
 function slideCard(item, s, i) {
   const card = document.createElement('button');
   const isLive = liveSlideKey === `${item.id}:${i}`;
@@ -562,7 +569,7 @@ function slideCard(item, s, i) {
     // Words only: no thumbnail is painted, so a long deck opens at once and every slide reads in one look.
     card.classList.add('svc-slide-text');
     preview.classList.add('svc-slide-textbody');
-    preview.textContent = !s.text && (s.image || s.layers?.some(l => l.type === 'image') || hasAddedPicture(item.slideStyles?.[i])) ? '(picture)' : String(s.text || '').replace(/\n+/g, '\n').trim();
+    preview.textContent = rowWords(item, s, i);
   } else if (s.image) {
     preview.style.backgroundImage = cssUrl(window.kairoSmall(s.image, 480));
     preview.classList.add('is-image');

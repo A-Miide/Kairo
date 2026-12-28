@@ -245,6 +245,20 @@ function slidesFor(item) {
 // takes out, cuts or moves slides goes through here: they move along with their slides. A slide cut in two leaves its look on both
 // halves, and stays live as the first. The live slide taken out leaves the mark at its place, on the one that follows it.
 let movingDesigns = false;
+// The same words in the same order cut in other places (another number of lines a slide): for each new slide the old one its
+// first word was on, and in `start` the new slide each old one now begins on. Null for any other change.
+function sameWordsCutAnew(was, now) {
+  const words = (list) => list.map(s => String(s.text || '').split(/\s+/).filter(Boolean));
+  const a = words(was), b = words(now);
+  if (a.flat().join(' ') !== b.flat().join(' ')) return null;
+  // Where each slide begins in the words; one without words (a picture) counts as one of its own.
+  const find = (list, others) => {
+    const spans = (l) => { let at = 0; return l.map(w => { const s = { at, end: at + w.length, none: !w.length }; at = s.end; return s; }); };
+    const to = spans(others);
+    return spans(list).map(s => to.findIndex(o => (s.none ? o.none && o.at === s.at : o.at <= s.at && s.at < o.end)));
+  };
+  return Object.assign(find(b, a), { start: find(a, b) });
+}
 const sameSlide = (a, b) => a.text === b.text && a.image === b.image && a.label === b.label && a.layers?.length === b.layers?.length;
 function keepingSlideDesigns(item, change) {
   const kept = ['slideThemes', 'slideStyles'].filter(k => item.type === 'song' && Object.keys(item[k] || {}).length);
@@ -260,9 +274,11 @@ function keepingSlideDesigns(item, change) {
   let top = 0, end = 0;
   while (top < least && sameSlide(was[top], now[top])) top++;
   while (end < least - top && sameSlide(was[was.length - 1 - end], now[now.length - 1 - end])) end++;
+  const recut = sameWordsCutAnew(was, now);
   const from = (i) => {
     if (i < top) return i;
     if (i >= now.length - end) return i - now.length + was.length;
+    if (recut) return recut[i];
     return was.length - end - top === 1 ? top : (i < was.length - end ? i : -1);
   };
   for (const k of kept) {
@@ -271,7 +287,7 @@ function keepingSlideDesigns(item, change) {
     now.forEach((_, i) => { const d = old[from(i)]; if (d) item[k][i] = typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : d; });
   }
   if (live >= 0 && was[live]) {
-    const same = block ? item.blocks.indexOf(block) : -1, changed = now.length - end - top;
+    const own = block ? item.blocks.indexOf(block) : -1, same = own < 0 && recut ? recut.start[live] : own, changed = now.length - end - top;
     // Joined to the slide before, its words are on that one.
     const joined = live >= top && live < was.length - end && changed > 0 ? top + Math.min(live - top, changed - 1) : -1;
     const at = same >= 0 ? same : now.findIndex((_, i) => from(i) === live);
@@ -326,6 +342,9 @@ function cutDesignedSlides(blocks, n) {
 // Re-chunks (n > 0) or un-chunks (n === 0) an item's slides. A deck of plain words becomes a song and back, the same way
 // confirmAddConfirm does at import time; a deck of designed slides stays one (cutDesignedSlides).
 function setLinesPerSlide(item, n) {
+  keepingSlideDesigns(item, () => cutToLines(item, n));
+}
+function cutToLines(item, n) {
   n = Math.max(0, Math.floor(Number(n)) || 0);
   if (item.type === 'slides' && (item.linesPerSlide || hasDesignedSlides(item))) {
     item.blocks = cutDesignedSlides(item.blocks || [], n);
@@ -351,6 +370,38 @@ function setLinesPerSlide(item, n) {
   }
   item.linesPerSlide = n;
   item.longAlone = true;   // cut afresh, so by rows on the screen
+}
+
+// A theme that lights one line of the song at a time (lyric_layout.js, Flow). `id` null: the output's own theme.
+function oneLineTheme(id) {
+  const look = id ? looks.find(l => l.id === id) : (typeof primaryOutputLook === 'function' ? primaryOutputLook() : null);
+  return look?.textAnimation === 'flow';
+}
+// Cuts a song (or a deck of plain words) to one line per slide for such a theme, and back to the slides it had for any other. How it was cut
+// is kept on it (`linesBefore`); a cut made by hand since then stays. Returns { was, now }, its slide counts, when a theme cut it.
+function linesForTheme(item, id) {
+  const plainDeck = item.type === 'slides' && !item.sermon && !item.titleHeader && (item.blocks || []).length > 0
+    && item.blocks.every(b => typeof b.text === 'string' && Object.keys(b).every(k => ['label', 'text', 'short'].includes(k)));
+  const lines = linesPerSlideValue(item), before = item.linesBefore;
+  const counts = () => (item.blocks || []).map(b => (b.lines || []).length);
+  if (oneLineTheme(id)) {
+    if (lines === 1 || !(item.type === 'song' || plainDeck)) return null;
+    const was = slidesFor(item).length;
+    const kept = { type: item.type, lines, longAlone: !!item.longAlone, breaks: item.blocks.map(b => b.breaks || null) };
+    setLinesPerSlide(item, 1);
+    item.linesBefore = { ...kept, counts: counts() };
+    return { was, now: slidesFor(item).length };
+  }
+  delete item.linesBefore;
+  if (!before || lines !== 1 || item.type !== 'song') return null;
+  if (before.type === 'slides') { setLinesPerSlide(item, 0); return null; }
+  keepingSlideDesigns(item, () => {
+    const same = String(counts()) === String(before.counts);   // slide breaks belong to the words they were put in
+    item.linesPerSlide = same || before.lines ? before.lines : DEFAULT_LINES_PER_SLIDE;
+    if (!before.longAlone) delete item.longAlone;
+    if (same) item.blocks.forEach((b, i) => { if (before.breaks[i]) b.breaks = before.breaks[i]; else delete b.breaks; });
+  });
+  return null;
 }
 
 // Theme this section renders with, if the operator overrode the output default.

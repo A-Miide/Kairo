@@ -818,6 +818,18 @@ pub fn theme_document(buf: &[u8], group_name: &str, ctx: &mut Ctx<'_, '_>) -> Op
     Some(looks)
 }
 
+/// A slide's background picture or video, as a full-screen layer under its words.
+fn behind(media: &Value) -> Value {
+    json!({
+        "id": uid("pp", 6), "type": "pp", "name": "Background", "visible": true, "binding": "none",
+        "pos": { "x": 0, "y": 0, "w": 1920, "h": 1080 }, "rotation": 0, "opacity": 1, "flip": "none",
+        "shape": { "type": "rectangle", "closed": true, "points": [] },
+        "fill": { "enable": true, "media": media },
+        "stroke": { "enable": false }, "shadow": { "enable": false }, "feather": { "enable": false },
+        "slideSize": { "w": 1920, "h": 1080 },
+    })
+}
+
 /// rv.data.Presentation (.pro) → slides in arrangement order, each with its
 /// own layers, its group's name and colour, and its words.
 pub fn presentation(buf: &[u8], ctx: &mut Ctx<'_, '_>) -> Option<Vec<Value>> {
@@ -849,6 +861,8 @@ pub fn presentation(buf: &[u8], ctx: &mut Ctx<'_, '_>) -> Option<Vec<Value>> {
         order = cues.iter().filter_map(|c| uuid(c, 1)).map(|u| (u, None)).collect();
     }
     let mut out = Vec::new();
+    // A background stays up under the slides after it until another replaces it, as it does in ProPresenter.
+    let mut background: Option<Value> = None;
     for (cid, gi) in order {
         let Some(&ci) = by_id.get(&cid) else { continue };
         let cue = &cues[ci];
@@ -860,13 +874,20 @@ pub fn presentation(buf: &[u8], ctx: &mut Ctx<'_, '_>) -> Option<Vec<Value>> {
             if let Some(base) = msg(&action, 23).and_then(|st| msg(&st, 2)).and_then(|ps| msg(&ps, 1)) {
                 let (layers, canvas, words) = slide(&base, true, ctx);
                 slide_v = Some(json!({ "layers": layers, "canvasSize": canvas, "text": words }));
-            } else if let Some(m) = msg(&action, 20).and_then(|mt| msg(&mt, 5)) {
+            } else if let Some(m) = msg(&action, 20).and_then(|mt| msg(&mt, 5)).filter(|_| boolean(&action, 6)) {
                 media_v = media(&m, ctx);
             }
         }
         let label = if label.is_empty() { format!("Slide {}", out.len() + 1) } else { label };
         let mut block = match (slide_v, media_v) {
-            (Some(s), _) => json!({ "label": label, "layers": s["layers"], "canvasSize": s["canvasSize"], "text": s["text"] }),
+            (Some(mut s), own) => {
+                if own.is_some() { background = own; }
+                if let (Some(m), Some(layers)) = (&background, s["layers"].as_array_mut()) {
+                    // A slide painted with its own colour covers what is behind it.
+                    if layers[0]["fill"] == "transparent" { layers.insert(1, behind(m)); }
+                }
+                json!({ "label": label, "layers": s["layers"], "canvasSize": s["canvasSize"], "text": s["text"] })
+            }
             (None, Some(m)) => json!({ "label": label, "lines": [], "image": m["src"] }),
             _ => continue,
         };
@@ -916,6 +937,37 @@ mod tests {
         let fields = pb_fields(&url).unwrap();
         let files = vec![("Media/Electronic Giving1.jpeg".to_string(), vec![1u8]), ("Media/Other.jpeg".to_string(), vec![2u8])];
         assert_eq!(Archive::new(&files).find(&fields).map(|(n, _)| n), Some("Media/Electronic Giving1.jpeg".to_string()));
+    }
+
+    /// Words on a slide with a background cue: the background comes in under the words, and stays under the next slide.
+    #[test]
+    fn a_background_cue_comes_in_under_the_words() {
+        fn ld(field: u64, body: &[u8]) -> Vec<u8> {
+            let mut out = vec![((field << 3) | 2) as u8];
+            let (mut n, tag) = (body.len(), field << 3 | 2);
+            if tag > 127 { out = vec![(tag & 127 | 128) as u8, (tag >> 7) as u8]; }
+            while n > 127 { out.push((n & 127 | 128) as u8); n >>= 7; }
+            out.push(n as u8);
+            out.extend_from_slice(body);
+            out
+        }
+        let on: &[u8] = &[6 << 3, 1];
+        let off: &[u8] = &[];
+        let id = |s: &str| ld(1, &ld(1, s.as_bytes()));
+        let slide_action = ld(10, &ld(23, &ld(2, &ld(1, &ld(1, &ld(1, &ld(2, b"Words")))))));
+        let picture = |enabled: &[u8]| ld(10, &[ld(20, &ld(5, &ld(2, &ld(1, b"file:///Media/sky.png")))), enabled.to_vec()].concat());
+        let cue = |name: &str, actions: &[Vec<u8>]| ld(13, &[id(name), actions.concat()].concat());
+        let names = |doc: &[u8]| -> Vec<Vec<String>> {
+            let dir = std::env::temp_dir().join(format!("kairo-pp-bg-{}-{}", std::process::id(), doc.len()));
+            let files = vec![("Media/sky.png".to_string(), vec![1u8, 2, 3])];
+            let (archive, assets, mut warnings) = (Archive::new(&files), Assets::new(&dir), Vec::new());
+            let blocks = presentation(doc, &mut Ctx { archive: &archive, assets: &assets, warnings: &mut warnings }).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            blocks.iter().map(|b| b["layers"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap().to_string()).collect()).collect()
+        };
+        let doc = [cue("a", &[slide_action.clone()]), cue("b", &[slide_action.clone(), picture(on)]), cue("c", &[slide_action.clone()])].concat();
+        assert_eq!(names(&doc), [vec!["Canvas", "Words"], vec!["Canvas", "Background", "Words"], vec!["Canvas", "Background", "Words"]]);
+        assert_eq!(names(&cue("d", &[slide_action, picture(off)])), [vec!["Canvas", "Words"]], "a switched-off cue isn't shown");
     }
 
     /// A bundle made on Windows: the picture's path has backslashes, and the picture is in the bundle's Media folder.

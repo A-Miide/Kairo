@@ -35,8 +35,11 @@ function slideParts(item, i, slide) {
   const block = item.type === 'slides' ? item.blocks[i] : null, gen = block?.gen, layers = block?.layers || [];
   const box = wordsLayerOf(item, slide, i), at = (id) => layers.find((l) => l.id === id), parts = [];
   if (!block?.layers || box || layers.some((l) => l.binding === 'verse') || window.KairoPPBoxes.emptyBoxes(layers).length) parts.push({ key: '', words: gen ? (gen.lines || []).join('\n') : slide.text || '', layer: box });
-  if (gen?.label && at('ss-label')) parts.push({ key: 'ss-label', words: gen.label, layer: at('ss-label') });
-  if (gen?.refs?.length && (at('ss-refs') || at('ss-chip-0-text'))) parts.push({ key: 'ss-refs', words: gen.refs.join(' · '), layer: at('ss-refs') || at('ss-chip-0-text') });
+  // (Some designs set the heading and the scriptures in one small line under the words.)
+  const under = (words) => (gen.kind !== 'title' && at('ss-subtitle')?.customText.includes(words) ? at('ss-subtitle') : null);
+  const heading = gen?.label && (at('ss-label') || under(gen.label)), scriptures = gen?.refs?.length && (at('ss-refs') || at('ss-chip-0-text') || under(gen.refs[0]));
+  if (heading) parts.push({ key: 'ss-label', words: gen.label, layer: heading });
+  if (scriptures) parts.push({ key: 'ss-refs', words: gen.refs.join(' · '), layer: scriptures });
   for (const l of [...layers, ...(block?.style?.__customLayers || [])]) {
     if (l.type !== 'text' || l.visible === false || l.id === box?.id || (l.binding || 'custom') !== 'custom' || (gen && SERMON_TEXTS.test(l.id))) continue;
     if (typeof l.customText === 'string' && l.customText.trim() && !/\{\w+\}/.test(l.customText)) parts.push({ key: l.id, words: l.customText, layer: (slide.layers || []).find((o) => o.id === l.id) || l });   // as the deck's theme sets it
@@ -152,6 +155,13 @@ function selectedWords(page) {
   if (before && !to.at && (before !== from.text || end(before) > from.at)) to = { text: before, i: slideOfText(before), at: end(before) };
   return { from, to, across: from.text !== to.text || !from.text.contains(range.startContainer) || !to.text.contains(range.endContainer) };
 }
+// Three clicks take a text to the start of the next one: only its own words are meant, so they are typed over in place.
+function pickedWords(page) {
+  const picked = selectedWords(page), text = picked?.from.text, words = text?.firstChild;
+  if (!picked?.across || text !== picked.to.text || words?.nodeType !== Node.TEXT_NODE || words !== text.lastChild) return picked;
+  window.getSelection().setBaseAndExtent(words, picked.from.at, words, Math.min(picked.to.at, words.length));
+  return selectedWords(page);
+}
 const caretPlace = () => { const text = caretText(), at = text && { text, i: slideOfText(text), at: wordsBeforeCaret(text).length }; return at && { from: at, to: at }; };
 const cutsIntoSlides = (item, i) => item.type === 'song' || (item.type === 'slides' && !item.blocks[i]?.image);
 // A text that says what the same one on slide i does (a heading or a footer carried on): joining the two loses nothing.
@@ -200,7 +210,18 @@ function keepPageWords(item, page) {
   const before = KairoKeyedList.copy(shapeOf(item));
   for (const i of new Set(typed.map(slideOfText))) saveSlideParts(item, i, slidesFor(item)[i], typedOn(i));
   recordShape(item, slideOfText(typed[0]), before, keyOf(typed[0]));
+  for (const i of new Set(typed.map(slideOfText))) followDesign(item, i);
   for (const text of typed) { text.dataset.startWords = fieldWords(text); if (keyOf(text)) paintTyped(item, text); }
+}
+// A design can write a text of its own from the slide's words (its big word): the field says what the slide now says.
+function followDesign(item, i) {
+  const parts = slideParts(item, i, slidesFor(item)[i]);
+  for (const text of textsOfSlide(i)) {
+    const words = parts.find((p) => p.key === keyOf(text))?.words;
+    if (words == null || isTyped(text) || text === caretText() || words === fieldWords(text)) continue;
+    text.textContent = words;
+    text.dataset.startWords = fieldWords(text);
+  }
 }
 const paintFlowPictures = (list) => paintNearView(list, [...list.querySelectorAll('.svc-slide-preview')].filter((p) => p.__pendingPaint), paintSlidePreview);
 // A picture is drawn for the size it has: one made larger or smaller with the window is drawn again once that settles.
@@ -223,7 +244,21 @@ function undoTyped(item, page) {
   const now = () => pageTexts(page).filter(isTyped).map(fieldWords).join('\n'), was = now();
   if (was && document.execCommand('undo') && now() !== was) return;
   keepTypedWords();
-  undoReshape(item);
+  undoSlides(item);
+}
+// The latest of the two histories: a step in the words goes only while the slides are as it left them, so a slide moved, added
+// or deleted since comes first.
+function undoSlides(item) {
+  if (undoReshape(item)) return true;
+  if (!canUndoSlideDelete(item.id)) return false;
+  undoSlideDelete();
+  return true;
+}
+// In Quick edit with the cursor in no words: what was typed or changed last, whichever it was.
+function undoInQuickEdit() {
+  if (canUndoRemoval() || window.KairoItemStyleEditor?.isOpen?.() || !document.getElementById('svc-fullscreen')?.checkVisibility()) return false;
+  const item = activeItem();
+  return !!item && undoSlides(item);
 }
 // ⌘Z comes from the page's own key or from the Edit menu, which owns it in the app (editUndo in app_startup.js), or from both.
 let wordsUndoGate = null;
@@ -235,7 +270,7 @@ function pageKeys(e, item, page) {
   const mod = e.metaKey || e.ctrlKey, plain = !mod && !e.shiftKey && !e.altKey;
   if (e.key === 'Escape') { e.preventDefault(); page.blur(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoWords(item, page); return; }
-  const picked = selectedWords(page);
+  const picked = pickedWords(page);
   if (picked?.across) {
     if (e.key === 'Enter') { e.preventDefault(); replaceWords(item, picked, mod || e.shiftKey ? ['', ''] : ['\n']); }
     else if (e.key === 'Dead') replaceWords(item, picked, ['']);   // an accent being typed can't be stopped once it has begun
@@ -262,6 +297,7 @@ function pageKeys(e, item, page) {
 
 // The page's bars and texts, to tell when the browser has taken one apart.
 const pageShape = (page) => [...page.querySelectorAll('.svc-flow-row')].map((r) => [...r.children, ...r.querySelectorAll('.svc-flow-text')].map((c) => c.classList[0]).join()).join(';');
+const KEEP_AFTER_MS = 700;
 function wordsPage(item) {
   const page = KairoUI.el('div', 'svc-flow-words');
   page.dataset.item = item.id;
@@ -278,7 +314,7 @@ function wordsPage(item) {
   page.addEventListener('keydown', (e) => pageKeys(e, item, page));
   page.addEventListener('beforeinput', (e) => {
     if (e.isComposing || /^history/.test(e.inputType)) return;
-    const picked = selectedWords(page);
+    const picked = pickedWords(page);
     if (!picked?.across) {
       // Three clicks take a line with its line break: typing over it keeps the break, so the next line stays one.
       const line = picked?.from.text.firstChild, overLine = picked && e.inputType === 'insertText' && picked.to.at - picked.from.at > 1 && line.data?.[picked.to.at - 1] === '\n';
@@ -291,7 +327,7 @@ function wordsPage(item) {
     replaceWords(item, picked, [typed]);
   });
   const changed = new Set();
-  let painting = 0;
+  let painting = 0, keeping = 0;
   page.addEventListener('input', () => {
     // Whatever the browser did over a bar in spite of all that: the slides as they are kept.
     if (pageShape(page) !== page.shape) { page.broken = true; renderFlowView(item); return; }
@@ -301,6 +337,9 @@ function wordsPage(item) {
     text.classList.toggle('is-empty', !fieldWords(text));
     changed.add(text);
     clearTimeout(painting);
+    // Kept at every pause in the typing: the app can be closed, or stop, with the caret still in the words.
+    clearTimeout(keeping);
+    keeping = setTimeout(() => { if (typingIn === page) keepTypedWords(); }, KEEP_AFTER_MS);
     // A moment behind, so a fast typist is never held up.
     painting = setTimeout(() => {
       for (const t of changed) if (t.isConnected) paintTyped(item, t);
@@ -311,14 +350,14 @@ function wordsPage(item) {
   });
   // Words pasted with blank lines between them are as many slides, and words copied over several slides have them.
   page.addEventListener('paste', (e) => {
-    const pasted = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n'), at = selectedWords(page) || caretPlace();
+    const pasted = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n'), at = pickedWords(page) || caretPlace();
     const parts = pasted.replace(/^\s*\n|\n\s*$/g, '').split(/\n[^\S\n]*\n\s*/).filter((p) => p.trim());
     if (!at || (!at.across && (parts.length < 2 || keyOf(at.from.text) || !cutsIntoSlides(item, at.from.i)))) return;
     e.preventDefault();
     replaceWords(item, at, parts.length > 1 ? parts : [pasted]);
   });
   const copy = (e) => {
-    const picked = selectedWords(page);
+    const picked = pickedWords(page);
     if (!picked?.across) return;
     e.preventDefault();
     const { from, to } = picked, all = pageTexts(page);

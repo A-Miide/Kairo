@@ -320,7 +320,10 @@ impl Engine {
                 }
                 self.on_speech(seg, now)
             }
-            Event::OperatorSent(v) => self.mark_shown(v, now),
+            Event::OperatorSent(v) => {
+                self.stepped_to(v, now);
+                self.mark_shown(v, now);
+            }
             Event::OperatorCited(verses) => self.operator_cited(verses, now),
             Event::OperatorStep(verse) => {
                 self.operator_cited(vec![verse], now);
@@ -340,6 +343,7 @@ impl Engine {
             Event::SlideLookup(on) => self.slides.set_on(on),
             Event::ScreenCleared => self.screen.up = None,
             Event::RangeNext => {
+                self.screen.stepped_off = None;   // their press moves the passage wherever it goes next
                 self.request_range_advance("the operator's Next", now);
             }
             Event::RangeJump(v) => {
@@ -830,6 +834,7 @@ impl Engine {
 
     fn operator_cited(&mut self, verses: Vec<VerseId>, now: u64) {
         let Some(&first) = verses.first() else { return };
+        self.stepped_to(first, now);
         if verses.len() > 1 {
             self.set_range(verses.clone(), now);
         } else {
@@ -846,6 +851,7 @@ impl Engine {
     fn restored(&mut self, up: Option<VerseId>, taken_down: Option<VerseId>, now: u64) {
         match up {
             Some(v) => {
+                self.stepped_to(v, now);
                 self.mark_shown(v, now);
                 if !self.range.all.is_empty() && !self.jump_range_to(v, now) {
                     self.clear_range(now);

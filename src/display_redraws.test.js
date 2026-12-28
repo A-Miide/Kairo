@@ -14,7 +14,7 @@ test('a redraw that cuts a fade short leaves the words in view', () => {
   const timers = [];
   const layer = { style: {}, innerHTML: '', offsetHeight: 0 };
   const box = { KairoNumbered: require('./numbered_slide.js'), renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L: { isBible: false, s: {} }, slideCtx: null,
-    window: {}, countdownText: '', DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, drawn: 0,
+    window: {}, countdownText: '', currentAround: null, shownAt: undefined, DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, drawn: 0,
     bound: f => f, picturesShown: () => new Map(), keepPictures() {}, syncTransparent() {}, hasVideoZone: () => false, applyVideoZone() {}, fitVerse() {}, lookCoversScreen: () => false,
     buildLayerDOM: () => ({ frag: {}, isTransparent: false }), mountCanvas: () => { box.drawn++; }, setTimeout: f => timers.push(f) };
   vm.createContext(box);
@@ -31,7 +31,7 @@ test('words sent while a slide is fading out are drawn, not put in a layer nobod
   const timers = [], drawn = [];
   const layer = { style: {}, innerHTML: '', offsetHeight: 0, querySelector: () => ({}), querySelectorAll: () => [] }, L = { isBible: false, s: {} };
   const box = { KairoNumbered: require('./numbered_slide.js'), renderGen: 0, activeLook: {}, FALLBACK_LOOK: {}, frameMode: false, frameLook: null, frameDictates: false, slideLayer: layer, L, slideCtx: null, stage: {}, lastContentLook: null, currentVersion: '', shownVersion: '',
-    window: {}, countdownText: '', DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, currentVerseText: 'A', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
+    window: {}, countdownText: '', currentAround: null, shownAt: undefined, DESIGN_W: 1920, DESIGN_H: 1080, currentSlideIsBible: false, outputAnimation: 'fade', outputAnimationSpeed: 1, QUICK_OUT_MS: 90, currentVerseText: 'A', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '',
     bound: f => f, picturesShown: () => new Map(), keepPictures() {}, syncTransparent() {}, hasVideoZone: () => false, applyVideoZone() {}, fitVerse() {}, lookCoversScreen: () => false, lookHasPpText: () => false, updateTextContent() {}, setRangeActive() {},
     buildLayerDOM: (look, text) => { drawn.push(text); return { frag: {}, isTransparent: false }; }, mountCanvas() {}, setTimeout: f => timers.push(f) };
   vm.createContext(box);
@@ -42,6 +42,23 @@ test('words sent while a slide is fading out are drawn, not put in a layer nobod
   timers.splice(0).forEach(f => f());
   assert.deepEqual(drawn, ['C']);
   assert.equal(layer.style.opacity, '1');
+});
+
+test('in a theme that shows the song as one column, a chorus sung again moves on, though its words are the same', () => {
+  const swapped = [];
+  const layer = { style: {}, querySelector: () => ({}), querySelectorAll: () => [] }, L = { isBible: false, s: {} };
+  const box = { KairoNumbered: require('./numbered_slide.js'), renderGen: 0, activeLook: { textAnimation: 'flow' }, frameLook: null, frameDictates: false, slideLayer: layer, L, window: {}, currentSlideIsBible: false,
+    outputAnimation: 'fade', outputAnimationSpeed: 1, currentVerseText: 'Chorus', currentVerseRef: '', currentTranslatedText: '', currentStyleByLayerId: {}, currentTimerText: '', currentVersion: '', shownVersion: '', currentAround: { at: 4 }, shownAt: 2,
+    fitVerse() {}, lookHasPpText: () => false, updateTextContent: (t) => swapped.push(t), setTimeout() { throw new Error('faded out first'); } };
+  vm.createContext(box);
+  vm.runInContext(fn('showVerse'), box);
+  box.showVerse('Chorus', '');
+  assert.deepEqual(swapped, ['Chorus']);
+  box.showVerse('Chorus', '');   // the same slide sent again
+  assert.equal(swapped.length, 1);
+  box.activeLook = {}; box.currentAround = { at: 5 };
+  box.showVerse('Chorus', '');   // any other theme: the same words are not a change
+  assert.equal(swapped.length, 1);
 });
 
 const KairoLookLayer = require('./look_layer.js');
@@ -218,4 +235,9 @@ test('a clear takes down the one coming in and the one under it', async () => {
   assert.equal(a.style.opacity, '0');
   await frame(); run();
   assert.deepEqual([a.up, box.mediaLayer.kids, box.mediaLeaving.length], [false, [], 0]);
+});
+
+test('nothing is put in a corner of the screen by itself: a time there is one the church placed', () => {
+  assert.doesNotMatch(page, /(?:timer|clock)-badge/);
+  assert.match(page, /A\.render\(/);
 });

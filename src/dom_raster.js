@@ -97,6 +97,36 @@
     return cv.toDataURL('image/png');
   }
 
+  // A moving picture's frame at full size, as data; null when none arrives in time.
+  async function videoFrame(v) {
+    if (v.readyState < 2) {
+      v.preload = 'auto';
+      await new Promise(ok => { v.addEventListener('loadeddata', ok, { once: true }); v.addEventListener('error', ok, { once: true }); setTimeout(ok, 5000); });
+    }
+    if (v.readyState < 2 || !v.videoWidth) return null;
+    const cv = document.createElement('canvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    cv.getContext('2d').drawImage(v, 0, 0);
+    return cv.toDataURL('image/jpeg', 0.92);
+  }
+
+  // WebKit draws the page before a large picture in it is decoded, so the first slide exported came out blank (27 Dec 2026).
+  // It waits for a picture marked to decode at once; one used as a background is put in as a dot at the back, marked the same.
+  function decodeAtOnce(copy) {
+    const behind = new Set();
+    for (const e of [copy, ...copy.querySelectorAll('*')]) {
+      if (e.tagName === 'IMG') e.setAttribute('decoding', 'sync');
+      for (const m of (e.style.backgroundImage || '').matchAll(/url\(["']?(data:[^"')]+)["']?\)/g)) behind.add(m[1]);
+    }
+    for (const src of behind) {
+      const dot = document.createElement('img');
+      dot.setAttribute('decoding', 'sync');
+      dot.setAttribute('src', src);
+      dot.setAttribute('style', 'position:absolute;left:0;top:0;width:1px;height:1px;');
+      copy.prepend(dot);
+    }
+  }
+
   // A deep copy of `el` with each element's computed style written onto it.
   async function styledCopy(el, families) {
     const copy = el.cloneNode(false);
@@ -121,7 +151,12 @@
       img.setAttribute('style', css);
       return img;
     } else if (el.tagName === 'VIDEO') {
-      return document.createElement('div');   // a moving picture has no still here
+      const frame = await videoFrame(el);
+      if (!frame) return document.createElement('div');
+      const img = document.createElement('img');
+      img.setAttribute('src', frame);
+      img.setAttribute('style', css);
+      return img;
     }
     for (const child of el.childNodes) {
       if (child.nodeType === 3) copy.appendChild(child.cloneNode());
@@ -141,6 +176,7 @@
     copy.style.setProperty('position', 'relative');
     copy.style.setProperty('transform', 'none');
     copy.style.setProperty('z-index', 'auto');
+    decodeAtOnce(copy);
     const fonts = await fontCss(families);
     // Safari's WebKit (the Mac app) writes the namespace itself; Chrome doesn't. Written twice, the picture is not
     // valid XML and WebKit refuses to draw it ("Slide 1 could not be drawn as a picture", owner, 18 Nov 2026).

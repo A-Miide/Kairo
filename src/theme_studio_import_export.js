@@ -47,7 +47,10 @@ function finishLookImport(look) {
 // with no UI), which silently broke every delete confirmation that used to
 // call confirm() directly. Same overlay-click-to-cancel convention as
 // #add-confirm-modal / confirmProthemeSizeConversion below.
+// The question on screen, put aside (answered No) when another is asked: one press never answers two.
+let putAsideQuestion = null;
 function confirmDialog(message, { title = 'Confirm', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false } = {}) {
+  putAsideQuestion?.();
   return new Promise(resolve => {
     const modal = document.getElementById('generic-confirm-modal');
     const confirmBtn = document.getElementById('gc-confirm');
@@ -60,7 +63,9 @@ function confirmDialog(message, { title = 'Confirm', confirmLabel = 'Confirm', c
     const close = (result) => { modal.classList.add('hidden'); cleanup(); resolve(result); };
     const onConfirm = () => close(true);
     const onCancel  = () => close(false);
+    putAsideQuestion = onCancel;
     function cleanup() {
+      putAsideQuestion = null;
       confirmBtn.removeEventListener('click', onConfirm);
       document.getElementById('gc-cancel').removeEventListener('click', onCancel);
       modal.querySelector('.modal-overlay').removeEventListener('click', onCancel);
@@ -75,6 +80,7 @@ function confirmDialog(message, { title = 'Confirm', confirmLabel = 'Confirm', c
 // a .protheme bundle's non-default slide size should convert to 1920x1080 or
 // stay as-is — same overlay-click-to-cancel convention as #add-confirm-modal.
 function confirmProthemeSizeConversion(bundleName, sizes) {
+  putAsideQuestion?.();
   return new Promise(resolve => {
     const modal = document.getElementById('protheme-size-modal');
     document.getElementById('pts-message').textContent =
@@ -83,8 +89,10 @@ function confirmProthemeSizeConversion(bundleName, sizes) {
     const close = (result) => { modal.classList.add('hidden'); cleanup(); resolve(result); };
     const onConvert = () => close(true);
     const onKeep = () => close(false);
+    putAsideQuestion = onKeep;
     const onOverlay = () => close(false);
     function cleanup() {
+      putAsideQuestion = null;
       document.getElementById('pts-convert').removeEventListener('click', onConvert);
       document.getElementById('pts-keep-original').removeEventListener('click', onKeep);
       modal.querySelector('.modal-overlay').removeEventListener('click', onOverlay);

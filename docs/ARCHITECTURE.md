@@ -83,6 +83,11 @@ The server binds to loopback only. Every HTTP request and WebSocket upgrade must
 (`Authorization: Bearer …` or `?token=`), except `/health` and static assets. The frontend fetches
 the token from Tauri on boot (`src/client_common.js`) and a patched `fetch` adds it to every call.
 
+Video and sound are the exception to the one port. A browser opens six connections to an address at most, for all windows
+together, and a long video holds one while it plays, so six of them would leave Kairo's own requests waiting. The server
+opens a few more loopback ports for reading media only, behind the same guards, and sends each player on to the least busy
+(`media_lanes.rs`).
+
 The one exception is a **link for OBS** (Settings → Outputs → Copy link for OBS):
 `display.html?output=<id>&view=<key>`. Each output's view key is kept in `output-links.json`, so
 the link survives restarts, and it only reads that output: its socket (read-only, display messages

@@ -52,6 +52,11 @@ function tsPartTyped(layer) {
   return { verse: 'words', number: 'number', heading: 'heading' }[layer.binding] || null;
 }
 
+// The slides either side of the one shown, for a theme that sets the song as one column.
+function tsWordsAround() {
+  if (tsMode === 'item' && tsItemCtx) return window.KairoService?.wordsAround?.(tsItemCtx.item, tsItemCtx.slideIndex);
+  return window.KairoLyricLayout?.FLOW_SAMPLE;
+}
 function layerTextContent(layer) {
   if (layer.shownText !== undefined) return layer.shownText;
   // Item mode edits a REAL slide's layout — the canvas has to show that
@@ -181,6 +186,16 @@ function tsPaintBleed() {
   tsAddHandles(front.el, layer, true);
   stage.before(behind.side);
   stage.after(front.side);
+}
+
+// A box from ProPresenter is drawn as on the output (pp_boxes.js asImported). `div`, over it, is what is dragged, and shows its
+// words only while they are typed.
+function tsPaintImported(stage, layer, div) {
+  const made = window.KairoPPBoxes.asImported(layer);
+  if (!made) return false;
+  stage.appendChild(window.KairoPP.render(made, {}, { motion: 'still', scale: (stage.clientWidth / TS_DESIGN_W) || SCALE }));
+  div.classList.add('ts-as-imported');
+  return true;
 }
 
 // The canvas, then the rulers and guides around it (tsPaintRulers).
@@ -579,9 +594,8 @@ function renderStage() {
         if (layer.entrance === 'fade-up') div.style.animation = 'kairo-text-in 700ms ease-out both';
       }
 
-      if (layer.binding) div.dataset.binding = layer.binding;
-      div.dataset.layerId = layer.id || '';
-      if (layer.follows) div.dataset.follows = layer.follows; // stackFollowers, end of renderStage
+      const imported = tsPaintImported(stage, layer, div);
+      Object.assign(div.dataset, layer.binding ? { binding: layer.binding } : {}, { layerId: layer.id || '' }, layer.follows ? { follows: layer.follows } : {}); // follows: stackFollowers, end of renderStage
       div.dataset.baseSize = (layer.font.size * pxScale).toFixed(1);
       // Marquee scroll — an inner span pushed fully off the right edge
       // (padding-left:100%) and animated to translateX(-100%) so it crosses
@@ -599,7 +613,7 @@ function renderStage() {
         span.textContent = layerTextContent(layer);
         div.textContent = '';
         div.appendChild(span);
-      } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, activeLook.textAnimation, layerTextContent(layer), activeLook.textAnimationSpeed || 1, { color: layer.secondColor || activeLook.textHighlightColor, intensity: activeLook.textAnimationIntensity, accentColor: layer.accentColor, quiet: canvasRevealShown(activeLook) })) {
+      } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, activeLook.textAnimation, layerTextContent(layer), activeLook.textAnimationSpeed || 1, { color: layer.secondColor || activeLook.textHighlightColor, intensity: activeLook.textAnimationIntensity, accentColor: layer.accentColor, quiet: canvasRevealShown(activeLook), around: tsWordsAround() })) {
         // Theme Studio's own canvas — same per-element motion rendering as
         // the real output (see display.html's
         // buildLayerDOM), so a Motion theme actually shows the effect while
@@ -632,7 +646,7 @@ function renderStage() {
       // that was reported.
       // (Not scrolling text: a marquee runs past its box on purpose — growing
       // it widened the box to the whole screen for good.)
-      if (layer.pos && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
+      if (layer.pos && !imported && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
         const stageRectNow = stage.getBoundingClientRect();
         if (stageRectNow.width > 40) {   // squeezed to nothing by a narrow window, every word is too wide
           // Capped at the canvas's own width — growing wasn't meant to be

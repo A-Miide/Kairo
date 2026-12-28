@@ -333,6 +333,9 @@ pub(crate) struct BareCitation {
     fit_tries: u8,
     /// Where in the word buffer the words after the numbers begin: each try reads all of them so far.
     words_from: u64,
+    /// Said under a book that hasn't got them ("Isaiah sixty eight and verse eleven"): the book or a number is wrong, and
+    /// only the words read next tell which.
+    under_a_book: bool,
 }
 
 const BARE_CITATION_MS: u64 = 30_000;
@@ -373,7 +376,9 @@ fn bare_citation_at(text: &str) -> Option<((u16, u16, u16), String)> {
         // The longest number ending just before "verse" ("one twenty five").
         // …and that isn't a verse number itself: "go to verse twenty three. Verse twenty three" is
         // verse 23 said twice, not chapter 23 verse 23 (MacArthur, dev build).
-        let Some((j, chapter)) = (1..=3).rev().filter_map(|back| i.checked_sub(back)).find_map(|j| consume_number(&w, j, Some(150)).filter(|n| j + n.consumed == i).map(|n| (j, n))) else {
+        // "sixty eight and verse eleven" too.
+        let end = if w[i - 1] == "and" { i - 1 } else { i };
+        let Some((j, chapter)) = (1..=3).rev().filter_map(|back| end.checked_sub(back)).find_map(|j| consume_number(&w, j, Some(150)).filter(|n| j + n.consumed == end).map(|n| (j, n))) else {
             continue;
         };
         if matches!(j.checked_sub(1).map(|p| w[p]), Some("verse" | "verses")) {
@@ -1074,7 +1079,7 @@ impl Engine {
         // Numbers only one book has name it: "eighty two verse six" is Psalm 82:6 (19 Nov 2026, the Core ML engine
         // never heard "Psalm", and "heaven say you are a God" shares too few words with "Ye are gods" to fit).
         let mut books = Book::all().filter(|&book| (b.from..=b.to).all(|n| self.k.id(VerseRef::new(book, b.chapter, n)).is_some()));
-        if let (Some(book), None) = (books.next(), books.next()) {
+        if let (false, Some(book), None) = (b.under_a_book, books.next(), books.next()) {
             let shown = self.bare_put_up(b, book, None, "the only book with those numbers", now);
             // Fully named: nothing waits on these numbers (they went up again with the next citation, and held
             // every other quote for half a minute).
@@ -1270,9 +1275,13 @@ impl Engine {
             // Split over two finals: "chapter seven verse" | "twenty two is" (Oyedepo, dev build).
             let prev = self.t.finals.len().checked_sub(2).and_then(|i| self.t.finals.get(i)).filter(|f| now.saturating_sub(f.at) < PREV_FINAL_JOIN_WINDOW_MS && bare_citation(&f.text).is_none());
             let found = bare_citation_at(text).or_else(|| prev.and_then(|p| bare_citation_at(&format!("{} {text}", p.text))));
+            // Said just after a book that has them ("ecclesiastes eleven and verse" | "seven"), they are that book's, not
+            // numbers without one (Isaiah 11:7 went up over Ecclesiastes 11:7, 20 Dec 2026 replayed).
+            let named = book_mentions(&prev.map_or_else(|| text.to_string(), |p| format!("{} {text}", p.text)), self.k.books, self.cfg.lang);
+            let found = found.filter(|((chapter, from, _), _)| !named.iter().any(|&b| self.k.id(VerseRef::new(b, *chapter, *from)).is_some()));
             if let Some(((chapter, from, to), after)) = found {
                 let words_from = self.t.words.end().saturating_sub(tokens(&after).len() as u64).max(self.t.words.start());
-                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from });
+                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from, under_a_book: !named.is_empty() });
                 self.note(|_| format!("chapter {chapter} verses {from}–{to} cited without a book"));
                 // The quote is the rest of the sentence the numbers are in.
                 let quote = text.split(['.', '?', '!']).find_map(|sentence| bare_citation_at(sentence).map(|(_, a)| a)).unwrap_or(after);
@@ -1297,7 +1306,7 @@ impl Engine {
             let lead: Vec<String> = tokens(&lead);
             let named_before = !book_mentions(&lead[lead.len().saturating_sub(8)..].join(" "), self.k.books, self.cfg.lang).is_empty();
             if !fresh && !named_before {
-                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from });
+                self.cites.bare = Some(BareCitation { chapter, from, to, at: now, resolved: None, fit_tries: 0, words_from, under_a_book: false });
                 self.note(|_| format!("chapter {chapter} verses {from}–{to} cited without a book (live words)"));
                 self.retry_bare_fit(now, false);
             }
@@ -2031,6 +2040,8 @@ mod bare_tests {
     fn numbers_without_a_book() {
         assert_eq!(bare_citation("17 verse seven to eight."), Some((17, 7, 8)));
         assert_eq!(bare_citation("chapter one twenty five verse one and two"), Some((125, 1, 2)));
+        assert_eq!(bare_citation("sixty eight and verse eleven"), Some((68, 11, 11)));
+        assert_eq!(bare_citation("and verse seven"), None);
         assert_eq!(bare_citation("in verse seven he said"), None);
         assert_eq!(bare_citation("three verses later"), None);
     }

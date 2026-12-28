@@ -164,4 +164,6 @@ pub enum Hold {
     LooksLikeVerseUp,
     /// A citation made of a word of the passage being read ("Levites one" read as Leviticus 1).
     BookWordReadInPassage,
+    /// A verse just replaced, found again only in what was said before that (settled.rs).
+    SaidBeforeTheChange,
 }

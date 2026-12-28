@@ -164,7 +164,7 @@ async function openFound(r, { send = false, auto = false } = {}) {
 window.KairoService = {
   segmentDefaultLook,
   get service() { return service; },
-  openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
+  openContextMenu, slidesFor, wordsAround, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
   effectiveTranslateTo, awaitTranslatedText, isThemedScene, themedSceneOf, saveThemedScene,
   refreshSlideFit, slidesTooSmallIn, sampleSlide, paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
   showMediaLibrary, onMediaStatus, onMediaFolderChanged, setMediaTransportVisible, onMediaLive,
@@ -175,12 +175,12 @@ window.KairoService = {
   openAddContent: (anchor) => openAddContentPopover(anchor),
   hasLiveTimer: () => segmentList.some(x => x.status === 'live'),
   startTimer: async (seg) => { const r = await startSegmentNow(seg); if (!r.ok) flashCardError(seg, r.error || 'Could not start'); return r.ok; },
-  showTimerLibrary, refreshTimerView, onTimerAction, onClockAction, getTimerItem, updateSegmentParams, saveTimerScenes, saveScenePace,
+  showTimerLibrary, refreshTimerView, onTimerAction, getTimerItem, updateSegmentParams, saveTimerScenes, saveScenePace,
   onTranscript, asLyrics, onEngineSlideFollow, onSectionCall, onBandClear, onMidiMap, onSongHeard, syncSongsToEngine, syncPlannedSongs, onSlideHeard, syncSlidesToEngine, setAutoFollow, get autoFollow() { return autoFollow; },
   planStart, planNext, planShow, planExtend, loadSegments, getSegments: () => segmentList, refreshTimerGrid: () => { try { renderTimerGrid(); } catch (err) { debugLog('render-failed', { where: 'timer-grid', msg: String((err && err.message) || err).slice(0, 200) }); } },
   noteBibleVerse, onLayerState,
   themeLookFor, deckLevelLook, keepThemeVersion, themeUsage, themeIdsOf, updateToCurrentTheme,
-  resendLiveForThemeEdit, resendLiveForSlideStyleEdit, slideIsOnScreen, holdLiveSlideEdit, refreshThumbnails, clearLive,
+  resendLiveForThemeEdit, resendLiveForSlideStyleEdit, slideIsOnScreen, holdLiveSlideEdit, refreshThumbnails, clearLive, onSlideCleared, slideClearAsked, slideClearFailed,
   // Lets Full-scale edit's canvas (app.js's beginInlineTextEdit) double-
   // click-edit a verse-bound layer's actual words — a song lyric or a
   // plain slide's own text — the same write-back the Flow view's

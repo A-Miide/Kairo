@@ -63,6 +63,7 @@ mod read_in;
 pub mod scoring;
 pub mod second_reading;
 pub mod state;
+mod settled;
 mod steps;
 mod triggers;
 mod twins;

@@ -362,6 +362,7 @@ function numField(label, value, { min = -Infinity, max = Infinity, step = 1, uni
   }
   const inp = document.createElement('input');
   inp.type = 'number'; inp.step = step;
+  inp.dataset.live = '';
   if (Number.isFinite(min)) inp.min = min;
   if (Number.isFinite(max)) inp.max = max;
   inp.value = value ?? '';

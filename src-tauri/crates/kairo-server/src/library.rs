@@ -1,5 +1,5 @@
 //! The service's lists, each a JSON file in the app-data directory, as the
-//! Node server kept them: songs, triggers (stage timer, system clock) and
+//! Node server kept them: songs, triggers (stage timers) and
 //! service segments (Preservice, Worship, The Word…), each with its timer.
 
 use std::collections::HashMap;
@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::detect::epoch_ms;
 use crate::hub::Hub;
@@ -140,9 +141,6 @@ pub fn trigger_types() -> Value {
             "endAtTime": { "type": "time", "label": "Ends at", "default": "" },
             "durationSec": { "type": "number", "label": "Duration (seconds)", "default": 0 },
         } },
-        { "id": "clock-message", "label": "System Clock", "paramsSchema": {
-            "format": { "type": "string", "label": "Format (24h/12h)", "default": "24h" },
-        } },
     ])
 }
 
@@ -163,7 +161,6 @@ impl Triggers {
     pub fn add(&self, r: &Value) -> Value {
         let type_label = match r["typeId"].as_str() {
             Some("stage-timer") => "Stage Timer",
-            Some("clock-message") => "System Clock",
             _ => "Trigger",
         };
         let t = json!({
@@ -228,20 +225,18 @@ impl Triggers {
     pub fn fire(&self, id: &str) -> Value {
         let Some(t) = crate::util::lock(&self.items).iter().find(|t| t["id"] == id).cloned() else { return json!({ "error": "No such trigger" }) };
         let kind = t["typeId"].as_str().unwrap_or("").to_string();
-        if kind != "stage-timer" && kind != "clock-message" {
+        if kind != "stage-timer" {
             return json!({ "error": format!("Unknown trigger type \"{kind}\"") });
         }
-        if kind == "stage-timer" {
-            if t["params"]["mode"] == "duration" {
-                if end_at(&t).is_none() {
-                    return json!({ "error": "Enter a duration" });
-                }
-            } else {
-                match end_at_time(t["params"]["endAtTime"].as_str().unwrap_or("")) {
-                    None => return json!({ "error": "Enter an end time" }),
-                    Some(at) if at <= epoch_ms() => return json!({ "error": "That time has already passed today — pick a later time" }),
-                    _ => {}
-                }
+        if t["params"]["mode"] == "duration" {
+            if end_at(&t).is_none() {
+                return json!({ "error": "Enter a duration" });
+            }
+        } else {
+            match end_at_time(t["params"]["endAtTime"].as_str().unwrap_or("")) {
+                None => return json!({ "error": "Enter an end time" }),
+                Some(at) if at <= epoch_ms() => return json!({ "error": "That time has already passed today — pick a later time" }),
+                _ => {}
             }
         }
         self.stop(id); // re-firing replaces the running one
@@ -256,41 +251,23 @@ impl Triggers {
         };
         let hub = self.hub.clone();
         let (tid, label) = (id.to_string(), fired["label"].clone());
-        let handle = if kind == "stage-timer" {
-            hub.timer_started();
-            let end = end_at(&fired).unwrap_or_else(epoch_ms);
-            let total = end as i64 - epoch_ms() as i64;
-            let style = fired["params"]["style"].clone();
-            let extra = self.extra.clone();
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(Duration::from_secs(1));
-                loop {
-                    tick.tick().await;
-                    let more = crate::util::lock(&extra).get(&tid).copied().unwrap_or(0);
-                    let remaining = end as i64 + more - epoch_ms() as i64;
-                    hub.broadcast(json!({ "type": "action", "actionId": "stage-timer", "target": "viewer", "triggerId": tid,
-                        "payload": { "remainingMs": remaining, "label": label, "style": style, "totalMs": total + more } }));
-                }
-            })
-        } else {
-            let format = fired["params"]["format"].as_str().unwrap_or("24h").to_string();
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(Duration::from_secs(1));
-                loop {
-                    tick.tick().await;
-                    hub.broadcast(json!({ "type": "action", "actionId": "clock-message", "target": "viewer", "triggerId": tid,
-                        "payload": { "now": epoch_ms(), "format": format, "label": label } }));
-                }
-            })
-        };
+        hub.timer_started();
+        let end = end_at(&fired).unwrap_or_else(epoch_ms);
+        let total = end as i64 - epoch_ms() as i64;
+        let style = fired["params"]["style"].clone();
+        let extra = self.extra.clone();
+        let handle = tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                tick.tick().await;
+                let more = crate::util::lock(&extra).get(&tid).copied().unwrap_or(0);
+                let remaining = end as i64 + more - epoch_ms() as i64;
+                hub.broadcast(json!({ "type": "action", "actionId": "stage-timer", "target": "viewer", "triggerId": tid,
+                    "payload": { "remainingMs": remaining, "label": label, "style": style, "totalMs": total + more } }));
+            }
+        });
         crate::util::lock(&self.active).insert(id.to_string(), handle);
         json!({ "ok": true, "trigger": fired })
-    }
-
-    /// Clock messages on screen (cleared with the timer layer).
-    pub fn active_clocks(&self) -> Vec<String> {
-        let active = crate::util::lock(&self.active);
-        crate::util::lock(&self.items).iter().filter(|t| t["typeId"] == "clock-message" && active.contains_key(t["id"].as_str().unwrap_or(""))).filter_map(|t| t["id"].as_str().map(str::to_string)).collect()
     }
 }
 
@@ -323,12 +300,9 @@ pub struct Segments {
 
 /// Saved looks for a timer: the slides (scenes), their pace, and the design under them. Anything edited can be saved as
 /// another and applied to any timer.
-/// (id, name, key in the announcement pack) of the ones Kairo ships: Reach (a raised hand in blue light, with the big
-/// words behind it), Highlands (a lake and a mountain path in blue, one serif and one sans), Shapes and Lines (the way into
-/// a service in eleven slides, the time set in the picture).
-const BUILT_IN_TEMPLATES: [(&str, &str, &str); 4] = [
-    ("builtin-reach", "Reach", "reach"),
-    ("builtin-highlands", "Highlands", "highlands"),
+/// (id, name, key in the announcement pack) of the ones Kairo ships: Shapes and Lines (the way into a service in eleven
+/// slides, the time set in the picture).
+const BUILT_IN_TEMPLATES: [(&str, &str, &str); 2] = [
     ("builtin-shapes", "Shapes", "shapes"),
     ("builtin-lines", "Lines", "lines"),
 ];
@@ -347,6 +321,47 @@ fn preservice_design() -> Map<String, Value> {
     m
 }
 
+/// Every design Kairo has shipped and since replaced, by `fingerprint`: "Welcome and invite", Reach and Highlands (as in
+/// 4.6 to 4.9.1, then 4.9.2 on), "Preservice 2" and Ember. The designs themselves are in tests/data/old_timer_designs.json.
+const RETIRED_DESIGNS: [&str; 8] = [
+    "2117779468954401", "8cc54e9df5a171f6", "488e6416a5f76b93", "8c7c3d6e355df3af", "f78c4da2cacf1a35", "83b2da41ad155882",
+    "7e52f09a957aec27", "943380e8027daca3",
+];
+
+/// The same for the same slides, however their keys are ordered and whole numbers written (1 or 1.0: the page saves its own way).
+fn fingerprint(scenes: &Value) -> String {
+    fn put(v: &Value, h: &mut Sha256) {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                h.update("{");
+                for k in keys {
+                    h.update(format!("{k:?}:"));
+                    put(&m[k], h);
+                }
+                h.update("}");
+            }
+            Value::Array(a) => {
+                h.update("[");
+                a.iter().for_each(|x| put(x, h));
+                h.update("]");
+            }
+            Value::Number(n) => h.update(format!("{},", n.as_f64().unwrap_or_default())),
+            other => h.update(format!("{other},")),
+        }
+    }
+    let mut h = Sha256::new();
+    put(scenes, &mut h);
+    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// A replaced design, still exactly as Kairo shipped it: nothing in it is the church's.
+fn is_retired(v: &Value) -> bool {
+    let restyled = v["slideStyles"].as_object().is_some_and(|m| !m.is_empty());
+    !restyled && v["scenes"].as_array().is_some_and(|a| !a.is_empty()) && RETIRED_DESIGNS.contains(&fingerprint(&v["scenes"]).as_str())
+}
+
 /// The names of a timer's slides, in order: two designs with the same ones are the same design.
 fn scene_names(v: &Value) -> Vec<String> {
     v["scenes"].as_array().into_iter().flatten().map(|s| s["name"].as_str().unwrap_or("").to_string()).collect()
@@ -363,7 +378,11 @@ impl TimerStyles {
         let mut items = load(&path);
         // The built-in templates are Kairo's own: a version that ships replaces an older copy, and one it no longer ships goes.
         let before = items.len();
-        items.retain(|s| s["builtIn"] != true || BUILT_IN_TEMPLATES.iter().any(|(id, _, _)| s["id"] == *id));
+        // So does a stock "Preservice 2" that an earlier version had put among the church's own.
+        items.retain(|s| {
+            let shipped = s["builtIn"] != true || BUILT_IN_TEMPLATES.iter().any(|(id, _, _)| s["id"] == *id);
+            shipped && !(s["name"] == PRESERVICE_2 && is_retired(s))
+        });
         let mut changed = items.len() != before;
         for (id, name, key) in BUILT_IN_TEMPLATES {
             let mut style = Value::Object(design(key));
@@ -436,6 +455,7 @@ impl Segments {
     }
 
     fn seed(&self) {
+        let is_second = |s: &Value| s["name"].as_str().unwrap_or("").trim().eq_ignore_ascii_case(PRESERVICE_2) && s["status"] != "live";
         let mut changed = false;
         {
             let mut items = crate::util::lock(&self.items);
@@ -446,12 +466,12 @@ impl Segments {
                     changed = true;
                 }
             }
-            // The design every Preservice timer came with until 4.9.2, "Welcome and invite". One still exactly as it came
-            // takes today's; one the church changed in any way is theirs.
-            let retired = design("welcome-retired");
-            for s in items.iter_mut() {
+            // A timer whose design is one Kairo has replaced, still exactly as it came, takes today's; one the church
+            // changed in any way is theirs.
+            let pace = design("shapes")["scenePace"].clone();
+            for s in items.iter_mut().filter(|s| !is_second(s)) {
                 let empty = s["scenes"].as_array().is_none_or(|a| a.is_empty()) && s["themeId"].is_null();
-                let as_it_came = s["scenes"] == retired["scenes"] && s["scenePace"] == retired["scenePace"];
+                let as_it_came = s["scenePace"] == pace && is_retired(s);
                 if as_it_came || (is_preservice(s["name"].as_str().unwrap_or("")) && s["loopSeeded"] != true && empty) {
                     for (k, v) in preservice_design() {
                         s[k.as_str()] = v;
@@ -463,10 +483,10 @@ impl Segments {
         // "Preservice 2" is a style of the one Preservice timer now. An existing card that isn't running becomes a saved
         // style (so nothing the church edited is lost) and leaves the list.
         let second = crate::util::lock(&self.items).iter()
-            .find(|s| s["name"].as_str().unwrap_or("").trim().eq_ignore_ascii_case(PRESERVICE_2) && s["status"] != "live").cloned();
+            .find(|s| is_second(s)).cloned();
         if let Some(sec) = second {
             // Kept as a template only when it isn't one we already have (a church that edited it, not the stock one).
-            if !self.styles.list().iter().any(|t| scene_names(t) == scene_names(&sec)) {
+            if !is_retired(&sec) && !self.styles.list().iter().any(|t| scene_names(t) == scene_names(&sec)) {
                 self.styles.add("Preservice 2", &sec);
             }
             self.triggers.remove(sec["triggerId"].as_str().unwrap_or(""));
@@ -705,6 +725,25 @@ impl Segments {
 mod template_tests {
     use super::*;
 
+    fn old_designs() -> Map<String, Value> {
+        serde_json::from_str(include_str!("../tests/data/old_timer_designs.json")).unwrap()
+    }
+
+    fn old_design(name: &str) -> Value {
+        old_designs()[name].clone()
+    }
+
+    #[test]
+    fn every_design_kairo_replaced_is_known_and_todays_are_not() {
+        for (name, scenes) in old_designs() {
+            assert!(is_retired(&json!({ "scenes": scenes })), "{name}: {}", fingerprint(&scenes));
+        }
+        for (_, _, key) in BUILT_IN_TEMPLATES {
+            assert!(!is_retired(&Value::Object(design(key))), "{key}");
+        }
+        assert_eq!(fingerprint(&json!([{ "a": 1, "b": 2.5 }])), fingerprint(&json!([{ "b": 2.5, "a": 1.0 }])));
+    }
+
     #[test]
     fn built_in_templates_are_refreshed_and_keep_their_own_slides() {
         let dir = std::env::temp_dir().join(format!("kairo-templates-{}", new_id()));
@@ -713,12 +752,14 @@ mod template_tests {
         let old = json!([
             {"id": "builtin-welcome", "name": "Starting soon", "builtIn": true, "scenes": []},
             {"id": "builtin-welcome-to-church", "name": "Welcome and invite", "builtIn": true, "scenes": []},
+            {"id": "builtin-reach", "name": "Reach", "builtIn": true, "scenes": old_design("reach 4.9.2")},
+            {"id": "kept", "name": "Preservice 2", "scenes": old_design("preservice 2")},
             {"id": "mine", "name": "Mine", "scenes": [{"name": "A"}]}
         ]);
         std::fs::write(dir.join("segments").join("timer_styles.json"), old.to_string()).unwrap();
         let styles = TimerStyles::open(&dir).list();
         let names: Vec<&str> = styles.iter().map(|s| s["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Mine", "Reach", "Highlands", "Shapes", "Lines"]);
+        assert_eq!(names, ["Mine", "Shapes", "Lines"]);
         for s in styles.iter().filter(|s| s["builtIn"] == true) {
             let scenes = s["scenes"].as_array().unwrap();
             assert!(scenes.len() >= 3, "{} has {} slides", s["name"], scenes.len());
@@ -735,16 +776,19 @@ mod template_tests {
     fn a_preservice_timer_as_it_came_takes_the_new_design_and_an_edited_one_stays() {
         let dir = std::env::temp_dir().join(format!("kairo-preservice-{}", new_id()));
         std::fs::create_dir_all(dir.join("segments")).unwrap();
-        let old = |id: &str| {
-            let mut s = Value::Object(design("welcome-retired"));
+        let old = |id: &str, was: &str| {
+            let mut s = json!({ "scenes": old_design(was), "scenePace": design("shapes")["scenePace"] });
             for (k, v) in [("id", json!(id)), ("name", json!("Preservice")), ("loopSeeded", json!(true)), ("status", json!("pending"))] {
                 s[k] = v;
             }
             s
         };
-        let mut edited = old("edited");
+        let mut edited = old("edited", "welcome 4.9.2");
         edited["scenes"][0]["layers"][6]["customText"] = json!("Welcome home");
-        std::fs::write(dir.join("segments").join("segments.json"), json!([old("came"), edited.clone()]).to_string()).unwrap();
+        let mut second = old("second", "preservice 2");
+        second["name"] = json!(PRESERVICE_2);
+        let all = json!([old("came", "welcome 4.9.2"), edited.clone(), old("older", "welcome 4.6"), second]);
+        std::fs::write(dir.join("segments").join("segments.json"), all.to_string()).unwrap();
         let open = || {
             let hub = Arc::new(Hub::new());
             Segments::open(&dir, Arc::new(Triggers::open(&dir, hub)))
@@ -753,6 +797,9 @@ mod template_tests {
         assert_eq!(scene_names(&timers[0]), ["Welcome", "Settle", "First time here?", "Prayer", "Worship", "Nearly time", "Countdown to start"]);
         assert_eq!(timers[0]["templateId"], "builtin-shapes");
         assert_eq!(timers[1]["scenes"], edited["scenes"]);
+        assert_eq!(timers[2]["templateId"], "builtin-shapes", "first installed before 4.9.2");
+        let templates: Vec<Value> = open().styles.list().iter().map(|t| t["name"].clone()).collect();
+        assert_eq!(templates, ["Shapes", "Lines"], "the old second timer leaves no template behind");
         // A first install starts on it too.
         std::fs::remove_file(dir.join("segments").join("segments.json")).unwrap();
         let first = &open().list()[0];

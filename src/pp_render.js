@@ -81,25 +81,47 @@
     };
   }
 
-  // A face's ascent and descent per point (hhea, as CoreText reads it).
+  // A face's ascent, descent and natural line height (its own line gap included) per point. Measured from drawn words:
+  // a canvas can't see the fonts people install themselves, and gave the fallback font's numbers for them.
   const metricCache = new Map();
-  let measureCtx = null;
   function fontMetrics(fc) {
     const key = fc.family + '|' + fc.weight + '|' + fc.italic;
     let m = metricCache.get(key);
     if (!m) {
-      measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
-      measureCtx.font = `${fc.italic ? 'italic ' : ''}${fc.weight} 100px ${fc.family}`;
-      const t = measureCtx.measureText('Hg');
-      m = { asc: (t.fontBoundingBoxAscent || 76) / 100, desc: (t.fontBoundingBoxDescent || 24) / 100 };
-      if (document.fonts && document.fonts.check(measureCtx.font)) metricCache.set(key, m);
+      const SIZE = 200;
+      const line = document.createElement('div');
+      line.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap;font:${fc.italic ? 'italic ' : ''}${fc.weight} ${SIZE}px/normal ${fc.family}`;
+      const words = document.createElement('span');
+      words.textContent = 'Hg';
+      const baseline = document.createElement('span');
+      baseline.style.cssText = 'display:inline-block;width:0;height:0;';
+      line.append(words, baseline);
+      document.body.appendChild(line);
+      const box = words.getBoundingClientRect(), base = baseline.getBoundingClientRect().bottom;
+      m = { asc: (base - box.top) / SIZE, desc: (box.bottom - base) / SIZE, line: line.getBoundingClientRect().height / SIZE };
+      line.remove();
+      if (document.fonts && document.fonts.check(`${fc.weight} ${SIZE}px ${fc.family}`)) metricCache.set(key, m);
     }
     return m;
   }
-  // ProPresenter's line pitch, measured against ProPresenter 21.4 itself:
-  // the paragraph's line-height multiple × 1.19 × the face's natural height
-  // (ascent + descent). Exact line spacing (RTF \sl without \slmult) is in points.
-  const PP_LINE_FACTOR = 1.19;
+  // ProPresenter lays its words out as macOS does, checked against the slide pictures it exports (27 Dec 2026): lines are the
+  // paragraph's line-height multiple × the face's natural height (ascent + descent + line gap) apart, and the words keep 5 points
+  // clear of each side of their box. Exact line spacing (RTF \sl without \slmult) is in points.
+  const SIDE_POINTS = 5;
+
+  // A paragraph's line height in pixels, from its face's natural one; `k` is pixels per point.
+  function lineHeight(p, pr, natural, size, k) {
+    // An "exact" height under the type's size was a minimum: RTF's \sl20 or \sl360 means "at
+    // least 1 pt / 18 pt", and imports before 4.4.10 stored it as exact, which stacked a slide's
+    // lines on one another. A real exact height that tight would overlap in ProPresenter too.
+    const exact = p.lineExact && p.lineExact >= 0.9 * size ? p.lineExact : 0;
+    let h = exact ? exact * k : natural * (p.lineMult || pr.lineMult || 1);
+    if (p.lineMin) h = Math.max(h, p.lineMin * k);
+    if (pr.maxLine > 0) h = Math.min(h, pr.maxLine * k);
+    if (pr.minLine > 0) h = Math.max(h, pr.minLine * k);
+    if (!exact && pr.lineSpacing) h += pr.lineSpacing * k;
+    return h;
+  }
 
   // ── text content ─────────────────────────────────────────────────────────
   const CAPS = { all: 'uppercase', title: 'none', start: 'capitalize', small: 'none', none: 'none' };
@@ -109,7 +131,7 @@
   // of each word is lowered, so text typed in capitals reads the same as text
   // typed in lower case: "WHAT A FELLOWSHIP" was "WHAT a FELLOWSHIP" beside
   // "What a Fellowship" on the next slide (church PC, 22 Nov 2026).
-  const MINOR = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'off', 'on', 'per', 'to', 'via', 'vs']);
+  const MINOR = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'off', 'on', 'out', 'per', 'to', 'via', 'vs']);
   function titleCase(t, state) {
     return t.replace(/[\p{L}\p{N}'’]+|[^\p{L}\p{N}'’]+/gu, (w) => {
       if (!/[\p{L}\p{N}]/u.test(w)) { if (/[.!?:;‘“"(\[]\s*$/.test(w) || /[\n\u2028]/.test(w)) state.start = true; return w; }
@@ -165,12 +187,12 @@
     holder.style.cssText = `position:absolute;left:${(m.l || 0) * textScale}px;top:${(m.t || 0) * textScale}px;right:${(m.r || 0) * textScale}px;bottom:${(m.b || 0) * textScale}px;overflow:visible;`;
     const flow = document.createElement('div');
     flow.className = 'pp-flow';
-    flow.style.cssText = 'position:absolute;left:0;right:0;top:0;';
+    flow.style.cssText = `position:absolute;left:${SIDE_POINTS * textScale}px;right:${SIDE_POINTS * textScale}px;top:0;`;
     holder.appendChild(flow);
     holder.style.display = 'block';
     // Where ProPresenter puts the text block: from the first line's ascent to
-    // the last line's baseline, aligned top / middle / bottom in the box.
-    const place = (asc) => {
+    // the foot of the last line, aligned top / middle / bottom in the box.
+    const place = (asc, desc) => {
       if (!holder.isConnected) return;
       const marks = [];
       const mark = (pd, atEnd) => {
@@ -189,7 +211,7 @@
       const bn = (mark(ps[ps.length - 1], true).getBoundingClientRect().top - top0) / k;
       marks.forEach(m => m.remove());
       const boxH = holder.offsetHeight;
-      const blockH = bn - b1 + asc;
+      const blockH = bn - b1 + asc + desc;
       let blockTop = 0;
       if (text.valign === 'middle') blockTop = (boxH - blockH) / 2;
       else if (text.valign === 'bottom') blockTop = boxH - blockH;
@@ -200,7 +222,7 @@
       flow.innerHTML = '';
       const capsMode = CAPS[text.caps] || 'none';
       const titleState = { start: true };
-      let firstAsc = 0;
+      let firstAsc = 0, lastDesc = 0;
       paras.forEach((p, pi) => {
         const pd = document.createElement('div');
         const pr = text.paragraph || {};
@@ -210,17 +232,7 @@
         const leadSize = (lead.size || base.size || 36) * textScale * fit;
         const leadFont = fontCss(lead, base);
         const fm = fontMetrics(leadFont);
-        const natural = (fm.asc + fm.desc) * leadSize;
-        const mult = p.lineMult || pr.lineMult || 1;
-        // An "exact" height under the type's size was a minimum: RTF's \sl20 or \sl360 means "at
-        // least 1 pt / 18 pt", and imports before 4.4.10 stored it as exact, which stacked a slide's
-        // lines on one another. A real exact height that tight would overlap in ProPresenter too.
-        const exact = p.lineExact && p.lineExact >= 0.9 * (lead.size || base.size || 36) ? p.lineExact : 0;
-        let lineH = exact ? exact * textScale * fit : natural * mult * PP_LINE_FACTOR;
-        if (p.lineMin) lineH = Math.max(lineH, p.lineMin * textScale * fit);
-        if (pr.maxLine > 0) lineH = Math.min(lineH, pr.maxLine * textScale * fit);
-        if (pr.minLine > 0) lineH = Math.max(lineH, pr.minLine * textScale * fit);
-        if (!exact && pr.lineSpacing) lineH += pr.lineSpacing * textScale * fit;
+        const lineH = lineHeight(p, pr, fm.line * leadSize, lead.size || base.size || 36, textScale * fit);
         const before = (p.before != null ? p.before : (pi > 0 ? pr.before : 0)) || 0;
         const after = (p.after != null ? p.after : pr.after) || 0;
         const indent = (p.indent != null ? p.indent : pr.indent) || 0;
@@ -298,9 +310,10 @@
         });
         if (!any) pd.appendChild(document.createTextNode('\u200b'));
         if (pi === 0) firstAsc = fm.asc * leadSize;
+        lastDesc = (fm.line - fm.asc) * leadSize;
         flow.appendChild(pd);
       });
-      place(firstAsc);
+      place(firstAsc, lastDesc);
       // Text shadow (the text tab's own, apart from the shape's).
       const sh = text.shadow;
       flow.style.textShadow = sh && sh.enable ? shadowCss(sh, textScale * fit, 'text') : 'none';
@@ -546,5 +559,5 @@
     return ps.map(p => (p.runs || []).map(r => r.t || '').join('').replace(/\u2028/g, '\n')).join('\n');
   }
 
-  window.KairoPP = { render, fillPos, plainText, rgba, cssGradient, titleCase, fontAlias };
+  window.KairoPP = { render, fillPos, plainText, rgba, cssGradient, titleCase, fontAlias, lineHeight };
 })();

@@ -5,7 +5,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { planBlock, planSlide, slideRows } = require('./lyric_layout.js');
+const { planBlock, planSlide, slideRows, flowAround, flowSlides } = require('./lyric_layout.js');
 const { cleanBankLine } = require('./hymns.js');
 
 const measure = (text) => ({ w: text.length * 0.62, l: 0, up: 0.72, down: /[gjpqy]/.test(text) ? 0.2 : 0, fA: 0.97, fD: 0.24 });
@@ -174,4 +174,33 @@ test('fit lines: empty text plans nothing, a single word is one row', () => {
 test('fit lines: capitals and coloured words go through', () => {
   const r = planRows('For God so *loved* the world', SHAPES.wide, measure, { caps: true, maxRows: 2 });
   assert.ok(r.rows.every(x => x.text === x.text.toUpperCase()));
+});
+
+const SONG = ['one\nuno', 'two', '', 'four', 'five', 'six', 'seven', 'eight'];
+test('flow: the slides either side go out with a slide, three each way, and none past the ends', () => {
+  assert.deepEqual(flowAround('s', SONG, 4), { id: 's', at: 4, before: ['two', '', 'four'], after: ['six', 'seven', 'eight'] });
+  assert.deepEqual(flowAround('s', SONG, 0).before, []);
+  assert.deepEqual(flowAround('s', SONG, 7).after, []);
+});
+test('flow: the column keeps every slide at its own place in the song, one of them lit, and leaves out one with no words', () => {
+  const col = flowSlides('five', flowAround('s', SONG, 4));
+  assert.deepEqual(col.map(c => c.at), [1, 3, 4, 5, 6, 7]);
+  assert.deepEqual(col.filter(c => c.on).map(c => [c.at, c.lines]), [[4, ['five']]]);
+  const next = flowSlides('six', flowAround('s', SONG, 5));
+  assert.ok(next.some(c => c.at === 4 && !c.on), 'the slide before is still there to glide up from');
+});
+test('flow: each line of a slide is a line of its own; with nothing around it, a slide stands alone', () => {
+  assert.deepEqual(flowSlides('one\n\n uno ', null), [{ at: 0, on: true, lines: ['one', 'uno'] }]);
+});
+
+test('flow: a slide card is painted with its own words only, not the slides either side', () => {
+  const src = require('fs').readFileSync(`${__dirname}/service_init.js`, 'utf8');
+  const from = src.indexOf('function slidePicture(');
+  const ctx = require('vm').createContext({ slideLook: () => ({ textAnimation: 'flow' }), shownText: (s) => s.text });
+  require('vm').runInContext(src.slice(from, src.indexOf('\n}\n', from) + 3), ctx);
+  const picture = ctx.slidePicture({ id: 's', type: 'song' }, { text: 'two' }, 1);
+  assert.equal(picture.verseText, 'two');
+  assert.equal('around' in picture, false);
+  const thumb = src.slice(src.indexOf('function paintSlideThumb('));
+  assert.equal(thumb.slice(0, thumb.indexOf('\n}\n')).includes('around'), false);
 });

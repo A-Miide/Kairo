@@ -171,6 +171,8 @@
     if (name === 'open') { openEditor(); return; }
     if (!S) return;
     let r;
+    // Started again after it was finished (last Sunday's): every part is ready again.
+    if (name === 'next' && !segments.some((x) => x.status === 'live' || (x.status === 'pending' && x.included !== false))) await act('reset');
     if (name === 'next') r = await S.planNext();
     else if (name === 'extend') r = await S.planExtend(300);
     else if (name === 'finish') {
@@ -184,8 +186,9 @@
       await S.loadSegments();
       return;
     }
-    if (r && r.needsLength) { problem(r.error, 'strip-segment'); openEditor(); }
+    if (r && r.needsLength) openEditor({ askLength: true });
     else if (r && !r.ok && r.error) problem(r.error, 'strip-segment');
+    else window.kairoProblemCleared?.('strip-segment');
     await S.loadSegments();
   }
 
@@ -267,9 +270,16 @@
     const length = `${Math.floor(total / 60) ? `${Math.floor(total / 60)} h ` : ''}${total % 60} min`;
     return open ? `<b>${length} so far</b><span>${open} ${open > 1 ? 'parts have' : 'part has'} no length</span>` : `<b>Ends ${end()}</b><span>${length} in all</span>`;
   }
+  // The part that starts next, when nothing says how long it runs.
+  function nextWithoutLength(rows) {
+    const saved = (x) => segments.find((y) => y.id === x.id);
+    const next = rows.find((x) => x.include && (saved(x)?.status || 'pending') === 'pending');
+    return next && !next.len && !saved(next)?.trigger?.params?.endAtTime ? next : null;
+  }
+
   // `fresh`: new ones to look over, [{ name, start, segments }] (the helper, from a sheet it read; a row's `check` says why to look at
   // it), the first of them open. They are saved like any other; `saved` is then called with the parts of the one in use.
-  function openEditor({ fresh = null, saved = null } = {}) {
+  function openEditor({ fresh = null, saved = null, askLength = false } = {}) {
     if ($('svp-editor')) return;
     let list = savedOrders(), fromSheet = [];
     let activeId = list.some((x) => x.id === activePreset) ? activePreset : list[0].id;
@@ -518,19 +528,10 @@
       if (b.id === 'svp-save') save();
       if (b.id === 'oos-start-service') {
         // Saving closes the window, so what would stop the start is said first, here.
-        const statusOf = (x) => segments.find((y) => y.id === x.id);
-        const first = allRows().map(read).find((x) => x.include && (statusOf(x)?.status || 'pending') === 'pending');
-        if (first && !first.len && !statusOf(first)?.trigger?.params?.endAtTime) { sayLength(first); return; }
+        if (lengthMissing()) return;
         if (await save()) await act('next');
       }
-      if (b.id === 'oos-end-service') {
-        const live = segments.find((x) => x.status === 'live');
-        if (live) {
-          try { await fetch(`${SERVER}/api/segments/${live.id}/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markDone: true }) }); } catch (e) { kairoLogFailure('segment-stop')(e); }
-          await svc()?.loadSegments();
-        }
-        unsaved.leave();
-      }
+      if (b.id === 'oos-end-service') { await act('finish'); unsaved.leave(); }
     });
     const onKey = (e) => { if (e.key === 'Escape' && wrap.style.display !== 'none') unsaved.leave(); };
     document.addEventListener('keydown', onKey);
@@ -551,8 +552,14 @@
     loadPreset();
     unsaved.from(!!fresh);
     clockNote();
+    if (askLength) lengthMissing();
 
-    // The first segment has no length, so the service can't start: said at the button, with that box ready to fill.
+    // The part to start next has no length, so it can't start: said by the button, with that box ready to fill.
+    function lengthMissing() {
+      const next = nextWithoutLength(allRows().map(read));
+      if (next) sayLength(next);
+      return !!next;
+    }
     function sayLength(row) {
       wrap.querySelector('.oos-why')?.remove();
       const line = document.createElement('div');
@@ -570,6 +577,7 @@
       keep();
       const rows = allRows().map(read);
       if (rows.some((r) => !r.name)) { problem('Give each part a name.', 'strip-segment-name'); return false; }
+      window.kairoProblemCleared?.('strip-segment-name');
       const send = async (method, path, body) => {
         const res = await fetch(`${SERVER}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);

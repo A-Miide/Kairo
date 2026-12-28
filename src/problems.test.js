@@ -19,14 +19,15 @@ function el() {
   };
 }
 function page(nodes = {}) {
-  const logged = [], waits = [];
+  const logged = [], waits = [], ticks = [], heard = {}, clock = { now: 1e12 };
   const document = {
     head: el(), body: el(), createElement: el, querySelector: (s) => nodes[s] || null,
     addEventListener() {},
   };
-  const window = { fetch: async () => new Response('{}'), addEventListener() {} };
+  const window = { fetch: async () => new Response('{}'), addEventListener: (type, fn) => { heard[type] = fn; }, setInterval: (fn) => ticks.push(fn) };
   window.parent = window;
   const ctx = {
+    Date: class extends Date { static now() { return clock.now; } },
     window, document, location: new URL('http://127.0.0.1:7777/index.html'), URL, Headers, Request, Response,
     // Short waits are over at once; a long one (a load's time limit) is kept for the test to end.
     setTimeout: (fn, ms) => { if (ms >= 10000) waits.push(fn); else fn(); return waits.length; }, clearTimeout: () => waits.pop(),
@@ -35,7 +36,7 @@ function page(nodes = {}) {
   vm.runInNewContext(common, ctx);
   window.kairoLog = (event, data) => logged.push({ event, data });
   vm.runInNewContext(problems, ctx);
-  return { window, logged, waits };
+  return { window, logged, waits, ticks, heard, clock };
 }
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const problemsLogged = (logged) => logged.filter((l) => l.event === 'problem').map((l) => l.data.text);
@@ -117,6 +118,29 @@ test('a load the server never answers is given up on and reported, not waited fo
   await assert.rejects(load, { name: 'TimeoutError' });
   assert.deepEqual(problemsLogged(logged), ['The song library couldn\'t be read: Kairo\'s server didn\'t answer.']);
   assert.equal(waits.length, 0, 'the limit is cleared');
+});
+
+test('a window that stood still reads the answer it has, instead of giving up on the server', async () => {
+  const { window, logged, waits, clock } = page();
+  let answer;
+  const f = window.kairoWatchFetch((url, init) => new Promise((ok, no) => { answer = ok; init.signal.addEventListener('abort', () => no(init.signal.reason)); }));
+  const load = f('/api/segments');
+  clock.now += 52000;   // 22 s past the limit: the timer itself came late
+  waits.shift()();
+  answer(json(200, { segments: [] }));
+  assert.equal((await load).status, 200);
+  assert.deepEqual(problemsLogged(logged), []);
+});
+
+test('a window that stood still is in the log, with what was last pressed; a normal tick is not', () => {
+  const { logged, clock, ticks, heard } = page();
+  heard.pointerdown({ target: { closest: () => ({ id: 'media-bin-btn' }) } });
+  clock.now += 1100; ticks[0]();
+  assert.equal(logged.length, 0);
+  clock.now += 53000; ticks[0]();
+  assert.equal(logged[0].event, 'window-stalled');
+  assert.equal(logged[0].data.ms, 52000);
+  assert.deepEqual({ ...logged[0].data.pressed }, { on: 'media-bin-btn', msBefore: 2100 });
 });
 
 test('a load the server answers 5xx is retried; one that then works says nothing', async () => {

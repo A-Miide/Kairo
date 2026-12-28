@@ -447,7 +447,7 @@ function songItem(h) {
     linesPerSlide: DEFAULT_LINES_PER_SLIDE, longAlone: true,
     blocks: JSON.parse(JSON.stringify(h.blocks || [])),
   };
-  if (h.themeId) item.themeId = h.themeId;
+  if (h.themeId) { item.themeId = h.themeId; linesForTheme(item, h.themeId); }
   return item;
 }
 
@@ -525,10 +525,29 @@ function setItemAuto(item, on) {
 }
 
 // ── Slides: the engine finds them (kairo-detect slides.rs), so the same audio gives the same finds on every device. It is
-// told, while listening, every slide of every deck in every playlist (the live playlist's first, so a deck copied into several
-// is found in the live one), every song by its title, and the staged decks by their opening; and which deck is live (that one is
+// told, while listening, every slide of every deck in every playlist (itemsToFind), every song by its title, and the staged decks by their opening; and which deck is live (that one is
 // followed, not found). A slide found from somewhere else is offered in Possible Matches, and sent by itself only if the
 // decider says so (auto_show.js). A staged deck whose opening is heard is brought up the same way.
+// The same words can be in several decks: they are found in the one on screen, else in the open playlist, else in the newest file
+// (the engine keeps the first it is given). An id holds when it was made.
+function madeAt(item) {
+  const at = parseInt(String(item.id).split('-')[1], 36);
+  return at > 1.5e12 && at < 1e13 ? at : 0;
+}
+function itemsToFind(lists, openId, liveId) {
+  const all = lists.flatMap((p) => (p.items || []).map((it) => ({ p, it })));
+  const first = ({ p, it }) => (it.id === liveId ? 2 : p.id === openId ? 1 : 0);
+  return all.sort((a, b) => first(b) - first(a) || madeAt(b.it) - madeAt(a.it));
+}
+const openingOf = (item) => { const b = (item.blocks || [])[0]; return b ? b.text || (isPictureBlock(b) ? imageTriggerPhrase(b) : '') : ''; };
+// Staged decks by their opening: of two that open the same way the newest stands for both, so an older one never comes up in its place.
+function decksToFind(items, liveId) {
+  const seen = new Set(), said = (t) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
+  return [...items].filter((i) => i.type === 'slides' && i.id !== liveId).sort((a, b) => madeAt(b) - madeAt(a)).filter((i) => {
+    const key = said(openingOf(i));
+    return !key || (!seen.has(key) && !!seen.add(key));
+  }).filter((i) => i.auto).map((i) => ({ id: i.id, opening: openingOf(i) }));
+}
 let slidesDirty = true, slidesSentFor = '', slidesSyncTimer = null;
 const slideEntries = new Map();   // the key the engine echoes -> the slide it stands for
 function markSlidesDirty() { slidesDirty = true; scheduleSlidesSync(); }
@@ -547,20 +566,16 @@ function syncSlidesToEngine(force) {
   slideEntries.clear();
   const slides = [];
   const add = (e) => { const key = `${e.playlistId}|${e.itemId}|${e.index}`; slideEntries.set(key, e); slides.push({ key, auto: !!e.auto, song: e.kind === 'song', item: e.itemId, text: e.text }); };
-  const ordered = [...playlists].sort((a, b) => (b.id === activePlaylistId) - (a.id === activePlaylistId));
-  for (const p of ordered) {
-    for (const it of p.items || []) {
-      // A song or hymn is found by its title being said (offered, never sent on that alone).
-      if (it.type === 'song' && it.title) { add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title, index: 0, text: it.title, kind: 'song', auto: !!it.auto }); continue; }
-      if (it.type !== 'slides') continue;
-      // auto: the file's Auto-Deploy switch is on, so finding any of its slides sends it. A deck set to Off never does.
-      (it.blocks || []).forEach((b, i) => { if (b && b.text) add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title || 'Slides', index: i, text: b.text, auto: !!it.auto }); });
-    }
+  for (const { p, it } of itemsToFind(playlists, activePlaylistId, liveId)) {
+    // A song or hymn is found by its title being said (offered, never sent on that alone).
+    if (it.type === 'song' && it.title) { add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title, index: 0, text: it.title, kind: 'song', auto: !!it.auto }); continue; }
+    if (it.type !== 'slides') continue;
+    // auto: the file's Auto-Deploy switch is on, so finding any of its slides sends it. A deck set to Off never does.
+    (it.blocks || []).forEach((b, i) => { if (b && b.text) add({ playlistId: p.id, playlistName: p.name, itemId: it.id, itemTitle: it.title || 'Slides', index: i, text: b.text, auto: !!it.auto }); });
   }
   const liveItem = liveItemAnywhere(), liveCopies = liveItem ? songCopies(liveItem).map((i) => i.id) : liveId ? [liveId] : [];
   // Staged decks of the current playlist whose Auto-Deploy switch is on (rule 5, docs/SLIDES_OUTPUT_FOUNDATIONS.md), not the live one.
-  const decks = service.items.filter((i) => i.id !== liveId && i.type === 'slides' && i.auto)
-    .map((i) => { const b = (i.blocks || [])[0]; return { id: i.id, opening: b ? (b.text || (isPictureBlock(b) ? imageTriggerPhrase(b) : '')) : '' }; });
+  const decks = decksToFind(service.items, liveId);
   fetchWithTimeout(`${SERVER}/api/detect/slides`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ on: autoFollow, slides, decks, exclude: liveCopies }),

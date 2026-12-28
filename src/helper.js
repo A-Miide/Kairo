@@ -254,7 +254,11 @@
   panel.append(head, log, foot, pick);
   box.addEventListener('input', grow);
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); show(false); } });
+  // Also when a press in it left the cursor nowhere.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || panel.hidden || !(panel.contains(e.target) || e.target === document.body)) return;
+    e.stopPropagation(); show(false);
+  }, true);
   // A picture copied from somewhere (a screenshot, a photo in a message) is pasted like words.
   box.addEventListener('paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])][0]; if (f) { e.preventDefault(); take(f, fileFor); } });
   panel.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });

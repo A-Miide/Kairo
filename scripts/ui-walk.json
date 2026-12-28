@@ -1,0 +1,711 @@
+{
+ "about": "What scripts/ui-walk.mjs puts in the scratch app before it presses anything. Neutral words only.",
+ "songs": [
+  {
+   "title": "Morning Song",
+   "author": "A Writer",
+   "category": "worship",
+   "blocks": [
+    {
+     "label": "Verse 1",
+     "text": "First line of the song\nSecond line of the song"
+    },
+    {
+     "label": "Chorus",
+     "text": "This is the chorus\nSing it again"
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "name": "Welcome",
+   "durationSec": 300
+  },
+  {
+   "name": "Sermon",
+   "durationSec": 2400
+  }
+ ],
+ "playlists": {
+  "v": 2,
+  "revision": 1,
+  "savedAt": 1,
+  "activePlaylistId": "walk-1",
+  "playlists": [
+   {
+    "id": "walk-1",
+    "name": "Default",
+    "isDefault": true,
+    "items": [
+     {
+      "id": "walk-deck",
+      "type": "slides",
+      "title": "Faith",
+      "blocks": [
+       {
+        "text": "Hebrews 11 verse one\nNow faith is the substance of things hoped for",
+        "gen": {
+         "label": "Hebrews 11 verse one",
+         "lines": [
+          "Now faith is the substance of things hoped for"
+         ],
+         "refs": [],
+         "footer": "Grace Church",
+         "kind": "story",
+         "layout": "halo",
+         "kit": "halo",
+         "style": "glow",
+         "edited": true
+        },
+        "layers": [
+         {
+          "id": "ss-bg",
+          "type": "background",
+          "name": "Background",
+          "visible": true,
+          "opacity": 100,
+          "angle": 180,
+          "radius": 0,
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          },
+          "fill": "gradient",
+          "color": "#0C1117",
+          "color2": "#0C1117",
+          "gradientStops": [
+           {
+            "pos": 0,
+            "color": "#0C1117"
+           },
+           {
+            "pos": 100,
+            "color": "#0C1117"
+           }
+          ],
+          "gradientGlows": [
+           {
+            "x": 50,
+            "y": 13,
+            "rx": 26,
+            "ry": 9,
+            "color": "#5279A8"
+           },
+           {
+            "x": 50,
+            "y": 6,
+            "rx": 60,
+            "ry": 40,
+            "color": "#1F3550"
+           },
+           {
+            "x": 50,
+            "y": 100,
+            "rx": 85,
+            "ry": 30,
+            "color": "#152539"
+           }
+          ]
+         },
+         {
+          "id": "ss-vignette",
+          "type": "image",
+          "name": "Vignette",
+          "visible": true,
+          "src": "backgrounds/vignette.svg",
+          "fit": "fill",
+          "opacity": 55,
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          }
+         },
+         {
+          "id": "ss-halo",
+          "type": "background",
+          "name": "Halo",
+          "visible": true,
+          "fill": "solid",
+          "color": "#0C1117",
+          "color2": "#0C1117",
+          "opacity": 0,
+          "angle": 0,
+          "radius": 0,
+          "pos": {
+           "x": 210,
+           "y": 130,
+           "w": 1500,
+           "h": 1500
+          },
+          "shape": "ellipse",
+          "stroke": {
+           "enabled": true,
+           "width": 3,
+           "color": "#D0E6FE"
+          },
+          "drop": {
+           "enabled": true,
+           "color": "#66A4E9",
+           "opacity": 90,
+           "blur": 80,
+           "x": 0,
+           "y": 0
+          }
+         },
+         {
+          "id": "ss-grain",
+          "type": "image",
+          "name": "Grain",
+          "visible": true,
+          "src": "backgrounds/grain.svg",
+          "fit": "cover",
+          "opacity": 100,
+          "blendMode": "Overlay",
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          }
+         },
+         {
+          "id": "ss-ghost",
+          "type": "text",
+          "name": "Ghost word",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Substance",
+          "pos": {
+           "x": -60,
+           "y": 690,
+           "w": 2040,
+           "h": 460
+          },
+          "font": {
+           "family": "Manrope",
+           "size": 420,
+           "weight": 600,
+           "italic": false,
+           "lineHeight": 1,
+           "letterSpacing": -14,
+           "transform": "none"
+          },
+          "color": "#367BC8",
+          "opacity": 80,
+          "align": "center",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true,
+          "decor": true,
+          "colorFill": "gradient",
+          "gradientStops": [
+           {
+            "pos": 0,
+            "color": "#9CCBFA"
+           },
+           {
+            "pos": 45,
+            "color": "#3A7CC4"
+           },
+           {
+            "pos": 100,
+            "color": "#0C1117"
+           }
+          ],
+          "angle": 180
+         },
+         {
+          "id": "ss-footer",
+          "type": "text",
+          "name": "Footer",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Grace Church",
+          "pos": {
+           "x": 120,
+           "y": 48,
+           "w": 900,
+           "h": 34
+          },
+          "font": {
+           "family": "Inter",
+           "size": 22,
+           "weight": 500,
+           "italic": false,
+           "lineHeight": 1.15,
+           "letterSpacing": 0,
+           "transform": "none"
+          },
+          "color": "#FFFFFF",
+          "opacity": 70,
+          "align": "left",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true
+         },
+         {
+          "id": "ss-label-pill",
+          "type": "background",
+          "name": "Label",
+          "visible": true,
+          "fill": "solid",
+          "color": "#FFFFFF",
+          "color2": "#FFFFFF",
+          "opacity": 8,
+          "angle": 0,
+          "radius": 26,
+          "pos": {
+           "x": 790,
+           "y": 250,
+           "w": 340,
+           "h": 52
+          },
+          "glass": true
+         },
+         {
+          "id": "ss-label",
+          "type": "text",
+          "name": "Label text",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Hebrews 11 verse one",
+          "pos": {
+           "x": 790,
+           "y": 254,
+           "w": 340,
+           "h": 44
+          },
+          "font": {
+           "family": "Inter",
+           "size": 24,
+           "weight": 600,
+           "italic": false,
+           "lineHeight": 1.1,
+           "letterSpacing": 0,
+           "transform": "none"
+          },
+          "color": "#FFFFFF",
+          "opacity": 100,
+          "align": "center",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true
+         },
+         {
+          "id": "ss-headline",
+          "type": "text",
+          "name": "Headline",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Now faith is the substance of things hoped for",
+          "pos": {
+           "x": 300,
+           "y": 330,
+           "w": 1320,
+           "h": 320
+          },
+          "font": {
+           "family": "Manrope",
+           "size": 58,
+           "weight": 600,
+           "italic": false,
+           "lineHeight": 1.08,
+           "letterSpacing": 0,
+           "transform": "none"
+          },
+          "color": "#FFFFFF",
+          "opacity": 100,
+          "align": "center",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true
+         }
+        ],
+        "canvasSize": {
+         "w": 1920,
+         "h": 1080
+        },
+        "label": "Hebrews 11 verse one"
+       },
+       {
+        "text": "Faith pleases God\nevery single day",
+        "gen": {
+         "label": "",
+         "lines": [
+          "Faith pleases God",
+          "every single day"
+         ],
+         "refs": [],
+         "footer": "Grace Church",
+         "kind": "point",
+         "n": 1,
+         "layout": "halo",
+         "kit": "halo",
+         "style": "glow",
+         "edited": true
+        },
+        "layers": [
+         {
+          "id": "ss-bg",
+          "type": "background",
+          "name": "Background",
+          "visible": true,
+          "opacity": 100,
+          "angle": 180,
+          "radius": 0,
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          },
+          "fill": "gradient",
+          "color": "#0C1117",
+          "color2": "#0C1117",
+          "gradientStops": [
+           {
+            "pos": 0,
+            "color": "#0C1117"
+           },
+           {
+            "pos": 100,
+            "color": "#0C1117"
+           }
+          ],
+          "gradientGlows": [
+           {
+            "x": 50,
+            "y": 13,
+            "rx": 26,
+            "ry": 9,
+            "color": "#5279A8"
+           },
+           {
+            "x": 50,
+            "y": 6,
+            "rx": 60,
+            "ry": 40,
+            "color": "#1F3550"
+           },
+           {
+            "x": 50,
+            "y": 100,
+            "rx": 85,
+            "ry": 30,
+            "color": "#152539"
+           }
+          ]
+         },
+         {
+          "id": "ss-vignette",
+          "type": "image",
+          "name": "Vignette",
+          "visible": true,
+          "src": "backgrounds/vignette.svg",
+          "fit": "fill",
+          "opacity": 55,
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          }
+         },
+         {
+          "id": "ss-halo",
+          "type": "background",
+          "name": "Halo",
+          "visible": true,
+          "fill": "solid",
+          "color": "#0C1117",
+          "color2": "#0C1117",
+          "opacity": 0,
+          "angle": 0,
+          "radius": 0,
+          "pos": {
+           "x": 210,
+           "y": 130,
+           "w": 1500,
+           "h": 1500
+          },
+          "shape": "ellipse",
+          "stroke": {
+           "enabled": true,
+           "width": 3,
+           "color": "#D0E6FE"
+          },
+          "drop": {
+           "enabled": true,
+           "color": "#66A4E9",
+           "opacity": 90,
+           "blur": 80,
+           "x": 0,
+           "y": 0
+          }
+         },
+         {
+          "id": "ss-grain",
+          "type": "image",
+          "name": "Grain",
+          "visible": true,
+          "src": "backgrounds/grain.svg",
+          "fit": "cover",
+          "opacity": 100,
+          "blendMode": "Overlay",
+          "pos": {
+           "x": 0,
+           "y": 0,
+           "w": 1920,
+           "h": 1080
+          }
+         },
+         {
+          "id": "ss-ghost",
+          "type": "text",
+          "name": "Ghost word",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Pleases",
+          "pos": {
+           "x": -60,
+           "y": 690,
+           "w": 2040,
+           "h": 460
+          },
+          "font": {
+           "family": "Manrope",
+           "size": 420,
+           "weight": 600,
+           "italic": false,
+           "lineHeight": 1,
+           "letterSpacing": -14,
+           "transform": "none"
+          },
+          "color": "#367BC8",
+          "opacity": 80,
+          "align": "center",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true,
+          "decor": true,
+          "colorFill": "gradient",
+          "gradientStops": [
+           {
+            "pos": 0,
+            "color": "#9CCBFA"
+           },
+           {
+            "pos": 45,
+            "color": "#3A7CC4"
+           },
+           {
+            "pos": 100,
+            "color": "#0C1117"
+           }
+          ],
+          "angle": 180
+         },
+         {
+          "id": "ss-footer",
+          "type": "text",
+          "name": "Footer",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Grace Church",
+          "pos": {
+           "x": 120,
+           "y": 48,
+           "w": 900,
+           "h": 34
+          },
+          "font": {
+           "family": "Inter",
+           "size": 22,
+           "weight": 500,
+           "italic": false,
+           "lineHeight": 1.15,
+           "letterSpacing": 0,
+           "transform": "none"
+          },
+          "color": "#FFFFFF",
+          "opacity": 70,
+          "align": "left",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true
+         },
+         {
+          "id": "ss-headline",
+          "type": "text",
+          "name": "Headline",
+          "visible": true,
+          "binding": "custom",
+          "customText": "Faith pleases God\nevery single day",
+          "pos": {
+           "x": 300,
+           "y": 330,
+           "w": 1320,
+           "h": 300
+          },
+          "font": {
+           "family": "Manrope",
+           "size": 88,
+           "weight": 600,
+           "italic": false,
+           "lineHeight": 1.08,
+           "letterSpacing": -2,
+           "transform": "none"
+          },
+          "color": "#FFFFFF",
+          "opacity": 100,
+          "align": "center",
+          "shadow": {
+           "enabled": false,
+           "color": "#000000",
+           "opacity": 0,
+           "blur": 0,
+           "x": 0,
+           "y": 0
+          },
+          "outline": {
+           "enabled": false,
+           "color": "#000000",
+           "width": 0
+          },
+          "webFont": true
+         }
+        ],
+        "canvasSize": {
+         "w": 1920,
+         "h": 1080
+        },
+        "label": "Faith pleases God"
+       },
+       {
+        "text": "A plain slide\nwith two lines"
+       }
+      ]
+     },
+     {
+      "id": "walk-song",
+      "type": "song",
+      "songBank": true,
+      "title": "Morning Song",
+      "author": "A Writer",
+      "year": null,
+      "linesPerSlide": 2,
+      "longAlone": true,
+      "blocks": [
+       {
+        "label": "Verse 1",
+        "text": "First line of the song\nSecond line of the song"
+       },
+       {
+        "label": "Chorus",
+        "text": "This is the chorus\nSing it again"
+       }
+      ],
+      "themeId": "lyrics-block"
+     },
+     {
+      "id": "walk-verse",
+      "type": "scripture",
+      "title": "John 3:16",
+      "reference": "John 3:16",
+      "blocks": [
+       {
+        "text": "For God so loved the world, that he gave his only begotten Son"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "walk-2",
+    "name": "Midweek",
+    "items": []
+   },
+   {
+    "id": "walk-3",
+    "name": "Youth",
+    "items": []
+   },
+   {
+    "id": "walk-4",
+    "name": "Choir",
+    "items": []
+   }
+  ]
+ }
+}

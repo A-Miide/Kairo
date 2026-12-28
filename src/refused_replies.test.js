@@ -1,5 +1,5 @@
 'use strict';
-// A refusal from Kairo's server is never read as data: the media lists (service_media_bin.js) and the clock (service_segment_cards.js).
+// A refusal from Kairo's server is never read as data: the media lists (service_media_bin.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -53,17 +53,4 @@ test('a folder that can’t be opened is missing, not empty, and nothing waits f
   assert.deepEqual(Array.from(items, i => i.url), ['a', 'b']);
   assert.deepEqual(Array.from(items.missed), ['f1']);
   assert.equal(parts[0], 'a');
-});
-
-test('a refused list of triggers makes no second clock', async () => {
-  const app = load('service_segment_cards.js', { 'GET /api/triggers': REFUSED });
-  await assert.rejects(app.ensureClockTrigger());
-  assert.deepEqual(app.asked, ['GET /api/triggers']);
-});
-
-test('the clock is made once when the church has none', async () => {
-  const app = load('service_segment_cards.js', { 'GET /api/triggers': [200, { triggers: [] }], 'POST /api/triggers': [200, { trigger: { id: 'c1' } }] });
-  assert.equal(await app.ensureClockTrigger(), 'c1');
-  assert.equal(await app.ensureClockTrigger(), 'c1');
-  assert.deepEqual(app.asked, ['GET /api/triggers', 'POST /api/triggers']);
 });
