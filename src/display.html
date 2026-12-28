@@ -115,8 +115,7 @@
         /* Extra text areas (screen_areas.js). A countdown with an area of its own shows there only. */
         #area-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
         #area-layer:empty { display: none; }
-        body.timer-area #timer-badge, body.timer-area #timer-layer { visibility: hidden; }
-        body.clock-area #clock-badge { visibility: hidden; }
+        body.timer-area #timer-layer { visibility: hidden; }
         /* Overlays (logo, bug, lower-third picture) sit above everything. */
         #overlay-layer { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
         #overlay-layer .kairo-overlay { position: absolute; height: auto; transform: translate(-50%, -50%); transition: opacity 300ms ease; }
@@ -184,47 +183,10 @@
         #conn-status.reconnecting { color: rgba(255, 255, 255, 0.6); }
         #conn-status.connected { color: rgba(255, 255, 255, 0.15); }
 
-        /* Timer/clock — a real third layer alongside #slide-layer and
-           #media-layer (see clear-layer handling below), just rendered as
-           a small fixed corner readout rather than a full-stage layer.
-           Two independent badges, not one shared slot — a segment
-           countdown and the live clock can be relevant at the same time
-           and shouldn't fight over the same element, overwriting each
-           other every tick. Same visual register as #kairo-label/
-           #conn-status (fixed, high z-index, low-emphasis). */
-        #timer-badge, #clock-badge {
-            position: fixed;
-            right: 18px;
-            font-family: var(--mono, monospace);
-            font-size: 22px;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            color: rgba(255, 255, 255, 0.82);
-            text-shadow: 0 1px 6px rgba(0,0,0,0.6);
-            z-index: 9999;
-        }
-        #timer-badge { top: 14px; }
-        /* Clock sits below the timer when both are showing, rather than
-           overlapping it. */
-        #clock-badge { top: 72px; }
-        #timer-badge.hidden, #clock-badge.hidden { display: none; }
-        body.timer-back #timer-badge, body.timer-back #timer-layer { visibility: hidden; }
-        /* The small corner time stands in when the countdown has no design of its own: never the same time twice. */
-        body:has(#timer-layer :is([data-binding^="timer"], [data-timer-template])) #timer-badge { display: none; }
-        /* Overtime — past the segment's end time but still running until
-           explicitly stopped, so it reads as "running long," not broken. */
-        #timer-badge.is-overtime { color: #ed1c24; text-shadow: 0 1px 6px rgba(237,28,36,0.35); }
-        #timer-badge.is-overtime .badge-label { color: rgba(237,28,36, 0.6); }
-        /* Warning — inside the last minute, still counting down. A step
-           between "normal" and "overtime" so the operator sees it coming
-           rather than the color jumping straight from plain to red at 0. */
-        #timer-badge.is-warning { color: #ff9130; text-shadow: 0 1px 6px rgba(255,145,48,0.3); }
-        #timer-badge.is-warning .badge-label { color: rgba(255, 145, 48, 0.6); }
+        body.timer-back #timer-layer { visibility: hidden; }
         /* The themed on-stage timer layer keeps the THEME's own colour — a
            warning/overtime state is signalled with a glow + gentle pulse, not
-           by overriding the operator's chosen colour. (The fixed corner badge
-           above, which is unthemed, still recolours since it has no theme to
-           respect.) */
+           by overriding the operator's chosen colour. */
         [data-binding="timer"].is-warning  { text-shadow: 0 0 14px rgba(255,145,48,0.55); }
         [data-binding="timer"].is-overtime { text-shadow: 0 0 16px rgba(237,28,36,0.6); animation: timer-otp 1s ease-in-out infinite; }
         @keyframes timer-otp { 50% { opacity: 0.55; } }
@@ -249,8 +211,6 @@
         body[data-mode="confidence"] { background: #000 !important; }
         body[data-mode="confidence"] #stage,
         body[data-mode="confidence"] #overlay-layer,
-        body[data-mode="confidence"] #timer-badge,
-        body[data-mode="confidence"] #clock-badge,
         body[data-mode="confidence"] #kairo-label { display: none !important; }
         #confidence-view { display: none; }
         body[data-mode="confidence"] #confidence-view { display: flex; }
@@ -265,8 +225,7 @@
         #multiview-view { display: none; }
         body[data-mode="multiview"] { background: #000 !important; }
         body[data-mode="multiview"] #stage, body[data-mode="multiview"] #video-layer, body[data-mode="multiview"] #overlay-layer,
-        body[data-mode="multiview"] #timer-badge, body[data-mode="multiview"] #clock-badge,
-        body[data-mode="multiview"] #kairo-label, body[data-mode="multiview"] #confidence-view { display: none !important; }
+               body[data-mode="multiview"] #kairo-label, body[data-mode="multiview"] #confidence-view { display: none !important; }
         body[data-mode="multiview"] #multiview-view { display: block; position: fixed; inset: 0; z-index: 1; padding: 2vh 2vw; background: #000; overflow: hidden; }
         #multiview-view { --border-md: rgba(255,255,255,0.14); --red: #ed1c24; --accent: #F5421A; --text: #f0f0f0; --text-2: #8e8e8e; --text-3: #6e6e6e; --selected-border: rgba(255,255,255,0.38); --radius-sm: 5px; --bg: #161618; }
         #multiview-view .vg { height: 100%; gap: 1.2vh 1.2vw; align-content: center; justify-content: stretch; }
@@ -343,15 +302,6 @@
         .cv-message[hidden] { display: none; }
         .cv-message.is-new { animation: cv-flash 0.6s ease-in-out 4; }
         @keyframes cv-flash { 50% { opacity: 0.3; } }
-        #timer-badge .badge-label, #clock-badge .badge-label {
-            display: block;
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.15em;
-            text-transform: uppercase;
-            color: rgba(255, 255, 255, 0.45);
-            text-align: right;
-        }
         /* Capture mode: the page is see-through where nothing is drawn, and the
        app snapshots it over black and over white to recover that
        transparency (src-tauri capture.rs) — for keying, NDI alpha and a video
@@ -389,8 +339,6 @@
     <div id="message-banner" hidden aria-live="polite"><span id="message-banner-text"></span></div>
     <div id="kairo-label">KAIRO</div>
     <div id="conn-status" class="visible reconnecting">Connecting…</div>
-    <div id="timer-badge" class="hidden"></div>
-    <div id="clock-badge" class="hidden"></div>
     <!-- A Monitor output: the confidence monitor (renderConfidenceView). -->
     <div id="multiview-view" aria-label="Multiview"></div>
     <div id="monitor-look" aria-label="Monitor"></div>
@@ -449,6 +397,7 @@
     <script src="song_translations.js"></script>
     <script src="motion_graphics.js"></script>
     <script src="pp_render.js"></script>
+    <script src="pp_boxes.js"></script>
     <script src="slide_markers.js"></script>
     <script src="service_plan.js"></script>
     <script>
@@ -1049,12 +998,12 @@
             //  - no intervalSec (the plain single-theme case): evenly
             //    spaces `sources` across the WHOLE countdown (totalMs).
             //  - intervalSec set (a scene's own layer — see segments.js's
-            //    `scenes` and handleActionBadge's per-scene advance below):
+            //    `scenes` and handleTimerTick's per-scene advance below):
             //    a fixed seconds-per-image pace, independent of how long
             //    the countdown or the scene itself runs, looping back to
             //    frame 0 if the scene has more time than images to fill it.
             // This initial paint always shows frame 0; the actual per-tick
-            // advance happens in handleActionBadge via [data-cycle-images],
+            // advance happens in handleTimerTick via [data-cycle-images],
             // a lightweight background-image swap rather than a full
             // buildLayerDOM rebuild every tick.
             if (layer.type === 'image-cycle') {
@@ -1063,7 +1012,7 @@
                 // Preload every frame up front (this runs once per scene
                 // paint, not per swap) — without it, each swap only starts
                 // fetching/decoding its image at the exact moment
-                // handleActionBadge's tick decides to show it, the worst
+                // handleTimerTick's tick decides to show it, the worst
                 // possible time for a stutter on the live output.
                 sources.forEach(src => { const pre = new Image(); pre.src = src; });
                 const { fit, size } = d.picture;
@@ -1074,7 +1023,7 @@
                 // oversized and slowly panned/zoomed, which would otherwise
                 // bleed past this layer's own bounds into whatever's next
                 // to it). [data-cycle-images] etc. live here, queried by
-                // handleActionBadge every tick — swapCycleImage finds the
+                // handleTimerTick every tick — swapCycleImage finds the
                 // inner .cycle-art itself to actually swap/animate.
                 const div = document.createElement('div');
                 div.className = 'display-layer';
@@ -1101,7 +1050,7 @@
 
             // Motion graphic (motion_graphics.js): an animated layer drawn from
             // shapes and CSS. Timer kinds follow the countdown through
-            // KairoMotion.tick in handleActionBadge; a hand-drawn line starts
+            // KairoMotion.tick in handleTimerTick; a hand-drawn line starts
             // drawing once its layer's build delay is up.
             if (layer.type === 'motion') {
                 if (!window.KairoMotion) return;
@@ -1161,7 +1110,7 @@
                 let content = '';
                 // A Custom layer whose text contains the literal "{timer}"
                 // placeholder gets that substituted with the live countdown
-                // on every tick (handleActionBadge) — this is what actually
+                // on every tick (handleTimerTick) — this is what actually
                 // weaves the number INTO a sentence ("Worship begins in
                 // {timer}") instead of it only ever being its own separate
                 // element next to the copy. hasTimerTemplate flags which
@@ -1172,7 +1121,7 @@
                 else if (layer.binding === 'reference') content = withVersion(verseRef, layer);
                 else if (layer.binding === 'timer') content = timerText || '';
                 // Individual hour/minute/second parts (see timeParts,
-                // handleActionBadge): the time as it is now, so a slide
+                // handleTimerTick): the time as it is now, so a slide
                 // coming up never shows zeros until the next tick.
                 else if (layer.binding === 'timer-h' || layer.binding === 'timer-m' || layer.binding === 'timer-s') content = timerPartText(layer.binding, timerText, look.layers);
                 else if (hasTimerTemplate) content = layer.customText.replace('{timer}', timerText || '0:00');
@@ -1215,7 +1164,7 @@
                 if (layer.binding === 'custom') div.style.whiteSpace = 'pre-line';
 
                 // Timer state colours travel on the element so the per-second
-                // 'action' tick (handleActionBadge) can recolour it as the
+                // 'action' tick (handleTimerTick) can recolour it as the
                 // countdown enters warning / overtime — the theme owns all
                 // three colours; these are just the classic defaults.
                 if (t.states) {
@@ -1702,8 +1651,6 @@
         }
         if (prev.timer && !next.timer) {
             updateConfidenceTimer({ cleared: true });
-            timerBadgeEl?.classList.add('hidden');
-            clockBadgeEl?.classList.add('hidden');
             if (timerLayer) timerLayer.innerHTML = '';
             lastTimerLayerArgs = null;   // a later mode change must not paint it back
             areaTimer = null;
@@ -1973,7 +1920,6 @@
         }
         areas = window.KairoScreens ? window.KairoScreens.areasOf(next) : [];
         document.body.classList.toggle('timer-area', areas.some(a => a.shows === 'timer'));
-        document.body.classList.toggle('clock-area', areas.some(a => a.shows === 'clock'));
         drawAreas();
         if (redraw && picksChanged) drawOverlays();
         if (redraw && wordsChanged && assignedLook) eachLayer(() => applyLook(activeLook || frameBaseLook(), false));   // a slide keeps its own design
@@ -2331,7 +2277,7 @@
     //  • Clear Timer removes just this, and the scripture/lyrics on the
     //    slide layer are still there underneath, no re-send needed.
     // The per-second value arrives via the 'action' broadcast
-    // (handleActionBadge writes into [data-binding="timer"], which lives in
+    // (handleTimerTick writes into [data-binding="timer"], which lives in
     // this layer). renderTimerLayer runs once, at segment start.
     // opts.builds: play each layer's build-in (a segment starting, a scene
     // arriving). opts.transition 'blur'/'fade': hand over from what's showing
@@ -2475,7 +2421,7 @@
     // Both animated transitions clip to the layer's own box via the
     // wrapper's own overflow:hidden (set at build time, above), not
     // whatever's next to it. `el` is the OUTER wrapper ([data-cycle-images]
-    // etc. — the thing handleActionBadge queries every tick); the actual
+    // etc. — the thing handleTimerTick queries every tick); the actual
     // background-image lives on its inner .cycle-art child instead (see the
     // image-cycle branch above).
     function swapCycleImage(el, newSrc, transition) {
@@ -2852,7 +2798,7 @@
             el.style.display = showCaptions ? 'flex' : 'none';
         });
         // Only writes when a real value is passed — the per-second countdown
-        // tick (handleActionBadge, below) writes into these same elements
+        // tick (handleTimerTick, below) writes into these same elements
         // far more often than any actual slide change does, and shouldn't
         // get blanked out by an ordinary verse update that has nothing to
         // do with the timer at all.
@@ -3383,11 +3329,9 @@
             if (clearsSlide || clearsBible) noteConfidenceTop();
             if (msg.layer === 'media' || msg.layer === 'all') { lastLiveMedia = null; if (msg.layer === 'media') repaintSceneForMedia(); }
             if (msg.layer === 'media' || msg.layer === 'all') transitionMedia(null);
-            // The countdown itself goes on; its ticks say offScreen until it is shown again (handleActionBadge).
+            // The countdown itself goes on; its ticks say offScreen until it is shown again (handleTimerTick).
             if (msg.layer === 'timer' || msg.layer === 'all') {
-                timerBadgeEl?.classList.add('hidden');
-                clockBadgeEl?.classList.add('hidden');
-                if (timerLayer) timerLayer.innerHTML = ''; // clear the full-screen countdown too
+                        if (timerLayer) timerLayer.innerHTML = ''; // clear the full-screen countdown too
                 lastTimerSlide = lastTimerLayerArgs = null;
                 // A scene's backdrop lives on the shared media layer (see
                 // renderTimerScene) — this is the actual "Clear Timer" button's
@@ -3497,13 +3441,10 @@
         }
 
         // Generic action/trigger broadcast (the server's Triggers (kairo-server library.rs)) — a
-        // segment's stage-timer countdown or the system-clock message.
-        // Two independent badges (see #timer-badge/#clock-badge above),
-        // not one shared slot, so both can be showing at once without
-        // overwriting each other every tick.
+        // segment's stage-timer countdown.
         if (msg.type === 'action') {
             if (msg.actionId === 'stage-timer' && outputLayers.timer) updateConfidenceTimer(msg.payload);
-            handleActionBadge(msg);
+            handleTimerTick(msg);
             return;
         }
     }
@@ -3847,8 +3788,6 @@
         return v;
     }
 
-    const timerBadgeEl = document.getElementById('timer-badge');
-    const clockBadgeEl = document.getElementById('clock-badge');
     function formatMs(ms) {
         const totalSec = Math.max(0, Math.ceil(ms / 1000));
         const h = Math.floor(totalSec / 3600);
@@ -3893,42 +3832,24 @@
     let lastTimerTick = null;   // { remainingMs, totalMs, at }
     // Time's up: a countdown on the screen ends there (owner, 2026-10-01: "does
     // the timer not supposed to clear off the screen if the preservice time is
-    // complete?") — its design, the corner badge, any {timer} text. It still
+    // complete?") — its design, any {timer} text. It still
     // counts on into overtime for the operator's own view and on Monitor
     // outputs (updateConfidenceTimer), for whoever is up front.
-    function handleActionBadge(msg) {
-        // The corner countdown and clock belong to the Timer layer: with it off for this output they never show.
-        if (!outputLayers.timer) {
-            timerBadgeEl?.classList.add('hidden');
-            clockBadgeEl?.classList.add('hidden');
-            return;
-        }
+    function handleTimerTick(msg) {
+        if (!outputLayers.timer) return;
         if (msg.actionId === 'stage-timer') {
-            const { remainingMs, label, style, totalMs, offScreen } = msg.payload || {};
+            const { remainingMs, totalMs, offScreen } = msg.payload || {};
             // Cleared from the screens while it still counts (Clear Timer): here that is the same as cleared. A Monitor
             // goes on showing it (updateConfidenceTimer).
             const cleared = !!(msg.payload?.cleared || offScreen);
             // Past zero the countdown stays on screen and counts up ("+0:07", in the overtime colour) until it is
             // stopped: the operator and the room should see that time is over, not have the timer vanish.
             lastTimerTick = !cleared && typeof totalMs === 'number' && totalMs > 0 ? { remainingMs, totalMs, at: Date.now() } : null;
-            // Two independent render targets share this one tick: the fixed
-            // corner badge (always available, no theme needed) and — if this
-            // segment was actually sent to the slide layer with a theme that
-            // has a real 'timer'-bound layer (sendSlide/toggleSegment in
-            // service.js) — that on-stage layer too. Both need to clear on
-            // an explicit stop, so that has to happen before either one's
-            // early-return, not stop at the badge and leave the on-stage
-            // layer frozen on its last value forever.
             const overtime = remainingMs < 0;
             // Inside the last minute but not yet at zero — a heads-up step
             // before overtime, not just a jump from plain to red at 0:00.
             const warning = !overtime && remainingMs <= 60000;
             const formatted = cleared ? '' : (overtime ? '+' : '') + formatMs(Math.abs(remainingMs));
-            // The themed on-stage layer needs the same warning/overtime
-            // treatment as the fixed corner badge below — it was only
-            // getting a textContent update before, so a themed timer (any
-            // color chosen in Full-scale edit) stayed that color forever
-            // instead of ever changing as the countdown ran down.
             stage.querySelectorAll('[data-binding="timer"]').forEach(el => {
                 el.textContent = formatted;
                 fitTime(el);
@@ -4027,46 +3948,6 @@
                 });
             }
 
-            // The fixed corner badge is the FALLBACK countdown display for a
-            // plain segment with no theme ("always available, no theme
-            // needed" — see the comment above). Once a segment ships a real
-            // scene storyboard, the scene owns the countdown's presentation
-            // entirely — its own corner readout, or the countdown woven
-            // right into a headline via {timer} — so leaving this fixed
-            // badge showing too just draws the same number a second (or
-            // third) time in the corner. Hide it whenever scenes are driving
-            // the layer; #clock-badge is untouched, since that's the
-            // operator's own separate Live Clock/clock-message toggle, not
-            // part of this redundancy.
-            if (!timerBadgeEl) return;
-            if (cleared || (timerScenes && timerScenes.length)) { timerBadgeEl.classList.add('hidden'); return; }
-            timerBadgeEl.classList.remove('hidden');
-            // Overtime, not "ended" — the countdown keeps going past zero
-            // (see triggers.js) until the operator actually stops it, so it
-            // switches to counting up in red instead of just disappearing.
-            timerBadgeEl.classList.toggle('is-overtime', overtime);
-            timerBadgeEl.classList.toggle('is-warning', warning);
-            // A custom font style is per-segment (see the countdown-style
-            // popover in service.js); warning/overtime color always wins
-            // over it — clearing the inline color lets the .is-warning /
-            // .is-overtime CSS rules apply instead of a same-priority
-            // inline color fighting them.
-            timerBadgeEl.style.fontFamily = style?.fontFamily || '';
-            timerBadgeEl.style.fontSize   = style?.fontSize ? style.fontSize + 'px' : '';
-            timerBadgeEl.style.fontWeight = style?.fontWeight || '';
-            timerBadgeEl.style.color      = (!overtime && !warning && style?.color) ? style.color : '';
-            // No segment name in the output — the congregation just needs the
-            // number. (Operator still sees which segment is live in-app.)
-            timerBadgeEl.textContent = formatted;
-        } else if (msg.actionId === 'clock-message') {
-            if (!clockBadgeEl) return;
-            const { now, format, cleared } = msg.payload || {};
-            if (cleared) { clockBadgeEl.classList.add('hidden'); return; }
-            const d = new Date(now || Date.now());
-            const text = format === '12h' ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-                                           : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-            clockBadgeEl.classList.remove('hidden');
-            clockBadgeEl.textContent = text;
         }
     }
 

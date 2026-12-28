@@ -6,8 +6,9 @@
 // itself wrote. Each Kairo slide becomes one slide in one group, so it opens as an ordinary song:
 //   text      → a text element (font, size, colour, alignment, spacing, shadow, case) with its words as RTF
 //   shapes    → rectangle / ellipse / rounded elements with a solid or gradient fill, stroke and shadow
-// Pictures aren't carried (a .pro points at media files on disk), and blend-mode layers, frosted glass,
-// glows and live clocks are left out or approximated, as in the PowerPoint export; `notes` says which.
+//   pictures  → an element filled with the picture, whose file is returned in `media` to be packed beside the .pro
+// Blend-mode layers, frosted glass, glows and live clocks are left out or approximated, as in the PowerPoint export;
+// `notes` says which. The app sends each slide as one picture of itself with its main words as text on top.
 //
 // It takes the same drawing items as export_pptx.js (itemsFromLayers), so both exports show the same slide.
 (function (root) {

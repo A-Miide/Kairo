@@ -59,7 +59,7 @@ function buildCustomSelect(nativeSelect) {
   trigger.type = 'button';
   trigger.className = triggerClass();
   if (nativeSelect.title) trigger.title = nativeSelect.title;
-  const label = nativeSelect.getAttribute('aria-label');
+  const label = nativeSelect.getAttribute('aria-label') || nativeSelect.labels?.[0]?.textContent.trim();
   if (label) trigger.setAttribute('aria-label', label);
 
   const triggerLabel = document.createElement('span');
@@ -223,7 +223,7 @@ async function loadSettings() {
     notifySettings('loaded');
   } catch (err) {
     console.warn('[Settings] Load failed:', err);
-    toast('Could not load settings from server', 'error');
+    kairoLogFailure('settings-load-failed')(err);   // settings that couldn't be read are on the status dot (problems.js)
   }
 }
 

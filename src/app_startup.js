@@ -257,9 +257,9 @@ function editUndo(redo) {
   const t = document.activeElement;
   // Quick edit undoes breaks and joins as well as typing (service_words_page.js).
   if (t?.undoWords && !redo) { t.undoWords(); return; }
-  // Only a box with text in it undoes its typing; a slider, checkbox or colour input has none, so the panel's own undo takes it.
-  if (window.KairoShortcuts.isTextField(t)) { document.execCommand(redo ? 'redo' : 'undo'); return; }
-  if ((redo ? redoGate : undoGate)()) pressEditKey('z', redo);
+  if (window.KairoUI.undoTyping(t, redo)) return;
+  // The open editor takes it. With none open, a box whose words were kept (a search, after Enter) still undoes them.
+  if ((redo ? redoGate : undoGate)() && !pressEditKey('z', redo) && window.KairoShortcuts.isTextField(t)) document.execCommand(redo ? 'redo' : 'undo');
 }
 // An open editor duplicates what it has selected; otherwise the items picked in the playlist.
 function editDuplicate() {
@@ -541,12 +541,11 @@ renderHotkeysList();
 // ═══════════════════════════════════════════════════════════════════════════
 // TRIGGERS — dispatch into the Timer tab (the server's Triggers (kairo-server library.rs), service.js)
 //   The actual UI lives in service.js as a top-bar tab (segment cards,
-//   see showTimerLibrary/onTimerAction) — this just forwards the two
-//   built-in trigger types' broadcasts there, same bridge pattern as
+//   see showTimerLibrary/onTimerAction) — this just forwards the
+//   countdown's broadcasts there, same bridge pattern as
 //   'media-status'/'media-folder-changed' above.
 // ═══════════════════════════════════════════════════════════════════════════
 registerActionHandler('stage-timer',   (msg) => window.KairoService?.onTimerAction?.(msg));
-registerActionHandler('clock-message', (msg) => window.KairoService?.onClockAction?.(msg));
 // An assistant sending a slide of the open playlist (mcp_live.rs show_playlist_item): the same as pressing it, so in
 // Video director mode it waits in Preview like any click.
 registerActionHandler('assistant-send-item', (msg) => {

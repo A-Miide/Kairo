@@ -192,18 +192,20 @@ function writeSlideStyle(item, slideIndex, baseLook, look) {
 }
 // One history for the whole item, so undo still works after moving between slides: every slide's words and styling,
 // with the slide that was open.
+// What a sermon deck's next slides are made with goes back with its slides.
+const DECK_LOOK = ['kit', 'colors', 'layout', 'style', 'common'];
 const itemHistory = createHistory({
   capture: () => {
     if (!tsItemCtx) return null;
     const { item, slideIndex } = tsItemCtx;
-    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null, common: item.sermon?.common || null }) };
+    return { at: slideIndex, data: deepClone({ slideStyles: item.slideStyles || {}, blocks: item.blocks || null, scenes: item.scenes || null, text: item.text ?? null, linesPerSlide: item.linesPerSlide ?? null, deck: item.sermon ? Object.fromEntries(DECK_LOOK.map((k) => [k, item.sermon[k]])) : null }) };
   },
   // The edits live on the canvas look until written into item.slideStyles.
   flush: () => { if (tsItemCtx) writeItemSlideStyleFromSynthetic(); },
   restore: (snap) => {
     const { item } = tsItemCtx;
-    const { slideStyles, blocks, scenes, text, linesPerSlide, common } = deepClone(snap.data);
-    if (item.sermon) { if (common) item.sermon.common = common; else delete item.sermon.common; }   // what new slides take after the others
+    const { slideStyles, blocks, scenes, text, linesPerSlide, deck } = deepClone(snap.data);
+    if (item.sermon && deck) for (const k of DECK_LOOK) if (deck[k] === undefined) delete item.sermon[k]; else item.sermon[k] = deck[k];
     if (linesPerSlide == null) delete item.linesPerSlide; else item.linesPerSlide = linesPerSlide;
     Object.assign(item, { slideStyles }, blocks && { blocks }, scenes && { scenes }, text !== null && { text });
     if (item.type === 'timer' && item.scenes) window.KairoService?.saveTimerScenes?.(item, { resend: false });
@@ -266,13 +268,13 @@ function themeRedo() { if (activeLook) themeHistory.redo(); }
 
 
 // Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (or Ctrl+Y) — only while Theme Studio is
-// open, and never while a text field has focus (its own native undo takes
-// that instead, same guard the Escape-to-close handler already uses).
+// open, and not while words are being typed in a box (its own native undo
+// takes that instead, ui_kit.js typingIn).
 document.addEventListener('keydown', (e) => {
   if (looksModal?.classList.contains('hidden')) return;
   const t = e.target;
-  // Text boxes keep their own undo; sliders and colour pickers use the theme's.
-  if (window.KairoShortcuts?.isTextField(t)) return;
+  // A box being typed in keeps its own undo; sliders, colour pickers and numbers use the theme's.
+  if (window.KairoUI.typingIn(t)) return;
   const mod = e.metaKey || e.ctrlKey;
   // Item mode reuses this same modal but has its own, separately-scoped
   // undo/redo stack (item.slideStyles, not a whole theme) — route there

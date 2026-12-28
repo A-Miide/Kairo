@@ -17,6 +17,7 @@ mod syphon;
 #[cfg(target_os = "windows")]
 mod spout;
 mod fonts;
+mod window_memory;
 #[cfg(any(windows, test))]
 mod windows_pin;
 
@@ -74,7 +75,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&MenuItemBuilder::with_id("menu-quit", "Quit KAIRO").accelerator("CmdOrCtrl+Q").build(app)?)
         .build()?;
 
     // Every item below only tells the frontend which one fired (see initNativeMenuBridge in app_startup.js); the frontend
@@ -729,6 +730,47 @@ fn pin_output_window(win: &tauri::WebviewWindow) -> bool {
     }
 }
 
+/// What is being typed is kept, and what waits to be saved is saved (the page saves 0.4 s after a change), before Kairo goes.
+async fn let_page_finish(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.eval("window.kairoLeaving?.()");
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    }
+}
+
+/// Quit, from the menu or by closing the main window. Asked twice, it goes at once.
+fn leave(app: &AppHandle) {
+    static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if LEAVING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        app.exit(0);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let_page_finish(&app).await;
+        app.exit(0);
+    });
+}
+
+/// The main window moved, sized, closed or gone.
+fn main_window_event(app: &AppHandle, event: &tauri::WindowEvent) {
+    match event {
+        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => window_memory::changed(app),
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            leave(app);
+        }
+        // Every output window goes with it. Their × and Esc work through the main window, so left behind they would be
+        // stuck on a screen with no way to close them.
+        tauri::WindowEvent::Destroyed => {
+            for (label, w) in app.webview_windows() {
+                if label != "main" { let _ = w.destroy(); }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Settings → About → "Check for updates": the same check as the Help menu's, answered either way.
 // Presentation > Run Macro, by name: the page sends the first nine whenever they change (macros.js).
 #[tauri::command]
@@ -770,6 +812,7 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
             .download_and_install(|_chunk, _total| {}, || {})
             .await
             .map_err(|e| e.to_string())?;
+        let_page_finish(&app).await;
         app.restart();
     }
     Ok(())
@@ -1517,15 +1560,9 @@ pub fn run() {
                     }
                 }
             }
-            // The main window gone: every output window goes with it. Their × and Esc work through the main
-            // window, so left behind they would be stuck on a screen with no way to close them.
+            if window.label() == "main" { main_window_event(window.app_handle(), event); }
             if let tauri::WindowEvent::Destroyed = event {
                 let_screens_sleep(window);
-                if window.label() == "main" {
-                    for (label, w) in window.app_handle().webview_windows() {
-                        if label != "main" { let _ = w.destroy(); }
-                    }
-                }
                 if let Some(id) = window.label().strip_prefix("kairo-cap-") {
                     let app = window.app_handle();
                     // A video or camera still starting for it is dropped when it arrives.
@@ -1610,6 +1647,7 @@ pub fn run() {
             // items handled entirely natively, since neither has (or needs)
             // a frontend counterpart.
             match id {
+                "menu-quit" => leave(app),
                 "menu-check-updates" => check_for_updates(app.clone(), true),
                 "menu-learn-more" => { let _ = app.shell().open("https://github.com/A-Miide/Kairo", None); }
                 // Every other item of ours ("menu-…") is the frontend's to
@@ -1627,6 +1665,7 @@ pub fn run() {
             for cap in SERVER_CAPABILITIES {
                 app.add_capability(server_capability(cap, port))?;
             }
+            if let Some(win) = app.get_webview_window("main") { window_memory::restore(&win); }
 
             // Owner: "can we remove this splash?" — the dedicated splash
             // window (branded loading screen shown while the Node sidecar
@@ -1754,6 +1793,7 @@ pub fn run() {
         .expect("Error building KAIRO")
         .run(|app, event| {
             if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+                window_memory::save(app);
                 kairo_server::shutdown();
                 app.state::<stream::Engines>().kill_now();
                 // Recover from a poisoned mutex instead of panicking — this is

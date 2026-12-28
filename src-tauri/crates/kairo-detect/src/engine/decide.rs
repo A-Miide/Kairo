@@ -160,35 +160,22 @@ impl Engine {
             }
         }
 
+        // 0d. What was said before the screen changed can't undo the change.
+        if self.undoes_the_screen(&c, now) {
+            c.hold = Some(Hold::SaidBeforeTheChange);
+        }
+
         // 1. A cited range's next verse moves the range, from any method.
-        let advance = if matches!(c.hold, Some(Hold::NumberReadInPassage | Hold::BookWordReadInPassage)) { RangeAdvance::No } else { self.try_range_advance_by_detection(&c, now) };
+        let advance = if matches!(c.hold, Some(Hold::NumberReadInPassage | Hold::BookWordReadInPassage | Hold::SaidBeforeTheChange)) { RangeAdvance::No } else { self.try_range_advance_by_detection(&c, now) };
         match advance {
             RangeAdvance::Moved => return Break(Target::Screen),
             RangeAdvance::Held => c.hold = Some(Hold::RangeNotReadOnYet),
             RangeAdvance::No => {}
         }
 
-        // 1b. A cited passage being read doesn't go back on shared wording: a verse the reading has
-        // passed is called back by its number (that's a citation, not a text match). Deuteronomy
-        // 28:1–6 cited and read, then 28:13 ("…if that thou hearken unto the commandments of the LORD
-        // thy God"): a fingerprint put 28:2 ("hearken unto the voice of the LORD thy God") back up,
-        // its rare word "hearken" taken for 28:2 said again (church PC, 22 Nov 2026).
-        if c.method.is_text_match() && c.hold.is_none() && self.behind_in_passage(top, now) && !self.number_said(top, now) {
-            c.hold = Some(Hold::QuoteBehindReading);
-        }
-
-        // 1c. While a passage is read, a verse elsewhere that looks like one of its verses waits in
-        // Possible Matches: Psalm 103:8 went up over Exodus 34:6 read in the BSB, 1 Chronicles 1
-        // over Genesis 36 (read-passage, 23 Nov 2026).
-        if c.method.is_text_match() && c.hold.is_none() && self.looks_like_passage(top) {
-            c.hold = Some(Hold::LooksLikePassage);
-        }
-        // …and a look-alike of the verse on screen, cited or not.
-        // Not a correction: the verse read next telling which of a refrain's verses it was ("then shall the
-        // earth yield her increase" makes Psalm 67:3 up the refrain at 67:5) is exactly a look-alike
-        // replacing the one up.
-        if c.method.is_text_match() && c.hold.is_none() && c.corrected_from.is_none() && self.looks_like_verse_up(top, now) {
-            c.hold = Some(Hold::LooksLikeVerseUp);
+        // 1b, 1c. A text match held back by the passage being read, or by the verse up.
+        if c.method.is_text_match() && c.hold.is_none() {
+            c.hold = self.held_by_what_is_read(c, top, now);
         }
 
         // 2. A verse continuing the chapter on screen is promoted.
@@ -260,6 +247,29 @@ impl Engine {
             )
         });
         Continue(Moment { continuity, score: s, decided, corroborated })
+    }
+
+    /// Steps 1b and 1c, for a match on the words alone.
+    fn held_by_what_is_read(&self, c: &Candidate, top: VerseId, now: u64) -> Option<Hold> {
+        // 1b. A cited passage being read doesn't go back on shared wording: a verse the reading has
+        // passed is called back by its number (that's a citation, not a text match). Deuteronomy
+        // 28:1–6 cited and read, then 28:13 ("…if that thou hearken unto the commandments of the LORD
+        // thy God"): a fingerprint put 28:2 ("hearken unto the voice of the LORD thy God") back up,
+        // its rare word "hearken" taken for 28:2 said again (church PC, 22 Nov 2026).
+        if self.behind_in_passage(top, now) && !self.number_said(top, now) {
+            return Some(Hold::QuoteBehindReading);
+        }
+        // 1c. While a passage is read, a verse elsewhere that looks like one of its verses waits in
+        // Possible Matches: Psalm 103:8 went up over Exodus 34:6 read in the BSB, 1 Chronicles 1
+        // over Genesis 36 (read-passage, 23 Nov 2026).
+        if self.looks_like_passage(top) {
+            return Some(Hold::LooksLikePassage);
+        }
+        // …and a look-alike of the verse on screen, cited or not.
+        // Not a correction: the verse read next telling which of a refrain's verses it was ("then shall the
+        // earth yield her increase" makes Psalm 67:3 up the refrain at 67:5) is exactly a look-alike
+        // replacing the one up.
+        (c.corrected_from.is_none() && self.looks_like_verse_up(top, now)).then_some(Hold::LooksLikeVerseUp)
     }
 
     /// Step 4: `method` landed `top`, which may be the second opinion a held match waited for.

@@ -1,7 +1,7 @@
 {
  "src-tauri/crates/kairo-detect/src/engine/citations.rs:references": 269,
  "src-tauri/crates/kairo-detect/src/lexical/lexicon.rs:build_grams": 166,
- "src-tauri/crates/kairo-detect/src/reference/parse.rs:citation_at": 317,
+ "src-tauri/crates/kairo-detect/src/reference/parse.rs:citation_at": 316,
  "src-tauri/crates/kairo-eval/src/bin/offline-transcribe.rs:main": 187,
  "src-tauri/crates/kairo-eval/src/bin/read-aloud.rs:main": 151,
  "src-tauri/crates/kairo-eval/src/bin/replay.rs:main": 296,

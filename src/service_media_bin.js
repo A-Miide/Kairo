@@ -374,6 +374,7 @@ async function playableVideoUrl(url, { force = false, onProgress } = {}) {
 
 let liveMediaSrc = null, liveMediaTint = null;   // the tint: the colours one of Kairo's own backgrounds was sent in
 function onMediaLive(src, kind, loop = true, tint = null) {
+  if (!src) forgetWaitingMedia();   // cleared: a file still being made ready stays off too
   liveMediaTint = (src && tint) || null;
   liveMediaSrc = (src && preparedOrigin.get(src)) || src || null;
   document.getElementById('media-loop-btn')?.classList.toggle('active', loop !== false);

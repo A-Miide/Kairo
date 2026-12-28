@@ -78,7 +78,7 @@ const CARD_WORDS_SHRUNK = 0.85;
 function openCardEdit(card, item, s, i) {
   const { el, icon, popover } = window.KairoUI;
   const gen = item.type === 'slides' && item.blocks[i].gen;
-  const live = slideIsOnScreen(item.id, i), putBack = slideAsItWas(item, i);
+  const live = slideIsOnScreen(item.id, i), putBack = slideAsItWas(item, i), asRow = card.classList.contains('svc-slide-text');
   const button = (cls, text, title, fn) => { const b = el('button', cls, text); b.type = 'button'; if (title) { b.title = title; b.setAttribute('aria-label', title); } b.addEventListener('click', fn); return b; };
 
   const words = el('textarea', 'setting-input svc-card-words');
@@ -94,6 +94,7 @@ function openCardEdit(card, item, s, i) {
   const draw = (s) => {
     const p = picture();
     if (!p || !s) return;
+    if (asRow) { p.textContent = rowWords(item, s, i); return; }
     p.__pendingPaint = { ...p.__pendingPaint, item, s, i };
     paintSlidePreview(p);
   };
@@ -109,7 +110,8 @@ function openCardEdit(card, item, s, i) {
   words.addEventListener('input', () => { tooBig = 0; grow(); clearTimeout(timer); timer = setTimeout(paint, 120); });
 
   // The size the words are drawn at: a long slide's have shrunk to fit, and a step starts from what is seen.
-  const layer = wordsLayerOf(item, s, i);
+  // A row of the Text view has no picture to see a size on: it takes words, and leaves their size as it is.
+  const layer = asRow ? null : wordsLayerOf(item, s, i);
   const box = () => (layer && picture()?.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`)) || null;
   const unit = () => (picture()?.clientHeight || 0) / (slideLook(item, slidesFor(item)[i], i)?.canvasSize?.h || 1080);
   const drawn = () => {

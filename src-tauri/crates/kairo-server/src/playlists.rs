@@ -123,6 +123,10 @@ pub(crate) fn update<T>(p: &Path, max_size: u64, change: impl FnOnce(&mut serde_
     let now = crate::util::epoch_ms();
     let revision = now.max(have.max(0.0) as u64 + 1);
     let saved_at = now.max(doc["savedAt"].as_u64().unwrap_or(0) + 1);
+    // When the page last saved, kept through any number of additions: a page with a later edit of its own never got it saved.
+    if doc["pageSavedAt"].is_null() {
+        doc["pageSavedAt"] = json!(doc["savedAt"].as_u64().unwrap_or(0));
+    }
     doc["revision"] = json!(revision);
     doc["savedAt"] = json!(saved_at);
     let bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
@@ -167,6 +171,19 @@ mod tests {
         // A client that sends no revision is still taken (older pages).
         assert!(matches!(save(&p, br#"{"playlists":[3]}"#, None).unwrap(), Saved::Done));
         assert!(std::fs::read_to_string(&p).unwrap().contains("[3]"));
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn additions_keep_when_the_page_last_saved() {
+        let p = temp("page-saved");
+        let add = |doc: &mut serde_json::Value| -> Result<(), String> { doc["playlists"].as_array_mut().unwrap().push(1.into()); Ok(()) };
+        let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&p).unwrap()).unwrap();
+        crate::util::write_atomic(&p, br#"{"playlists":[],"savedAt":50}"#).unwrap();
+        super::update(&p, 1000, add).unwrap();
+        super::update(&p, 1000, add).unwrap();
+        assert_eq!((read()["pageSavedAt"].as_u64(), read()["playlists"].as_array().unwrap().len()), (Some(50), 2));
+        assert!(read()["savedAt"].as_u64() > Some(50));
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 

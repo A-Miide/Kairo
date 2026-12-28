@@ -309,7 +309,7 @@ function renderPPProps(panel, layer) {
   const nameInp = document.createElement('input');
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
   nameInp.value = layer.name || ''; nameInp.placeholder = 'Layer name';
-  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); });
+  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); tsSave(); });
   const note = document.createElement('p');
   note.className = 'setting-hint';
   note.textContent = 'Imported from ProPresenter and drawn as it was designed. Move, resize and rotate it here.';
@@ -383,8 +383,7 @@ function renderTextProps(panel, layer) {
   nameInp.value = layer.name; nameInp.placeholder = 'Layer name';
   nameInp.addEventListener('input', () => {
     layer.name = nameInp.value;
-    if (applyNameBinding(layer)) up();
-    renderLayersList();
+    if (applyNameBinding(layer)) up(); else { renderLayersList(); tsSave(); }
   });
   // The panel shows the new binding once the name is finished (redrawing it while typing would
   // take the field away from under the cursor).

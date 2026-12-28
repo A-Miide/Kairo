@@ -51,6 +51,20 @@ function kairoIsOwnServer(input) {
 }
 window.kairoIsOwnServer = kairoIsOwnServer;
 
+// Runs `stop` once `ms` have passed without an answer; returns what calls it off. A window that stood still (the computer
+// asleep, a long stall) spent that time itself: the wait starts again, and the answer already here is read instead of
+// being given up on.
+const KAIRO_STALL_MS = 2000;
+window.kairoTimeLimit = function (ms, stop) {
+  let timer = null;
+  const wait = () => {
+    const due = Date.now() + ms;
+    timer = setTimeout(() => (Date.now() - due > KAIRO_STALL_MS ? wait() : stop()), ms);
+  };
+  wait();
+  return () => clearTimeout(timer);
+};
+
 // Every request to Kairo's own server carries the token, in every window, and one made before the token has loaded waits for
 // it: an output that asked for the lighter copy of a video without it was refused, and played the 4K file itself all service.
 // Any other request goes without it (a Google Fonts sheet, an API the operator configured).
@@ -61,8 +75,22 @@ window.kairoIsOwnServer = kairoIsOwnServer;
     if (AUTH_TOKEN || window.parent === window) return;
     try { AUTH_TOKEN = window.parent.kairoAuthToken?.() || ''; } catch { /* another site's page around this one: nothing to borrow */ }
   };
-  window.fetch = async (input, init) => {
-    const own = kairoIsOwnServer(input);
+  // What goes on the screens goes in the order it was asked for: two sent side by side raced, and a slide with a big picture
+  // landed over the smaller one clicked after it (24 of 25 times, 27 Dec 2026). With nothing on its way there is no wait, and
+  // one that hangs holds the next up for no longer than TURN_MS.
+  const TO_SCREENS = /\/api\/(service\/(send|send-media|send-timer|clear-layer)|verse\/step)$/, TURN_MS = 3000;
+  let onItsWay = null;
+  const inTurn = (go) => {
+    const mine = onItsWay ? Promise.race([onItsWay, new Promise(r => setTimeout(r, TURN_MS))]).then(go) : go();
+    const over = mine.then(() => {}, () => {}).then(() => { if (onItsWay === over) onItsWay = null; });
+    onItsWay = over;
+    return mine;
+  };
+  window.fetch = (input, init) => {
+    const own = kairoIsOwnServer(input), go = () => request(input, init, own);
+    return own && TO_SCREENS.test(String(input?.url || input).split('?')[0]) ? inTurn(go) : go();
+  };
+  const request = async (input, init, own) => {
     if (own && !AUTH_TOKEN && !KAIRO_VIEW) {
       borrow();
       if (!AUTH_TOKEN) await Promise.race([window.kairoAuthReady, new Promise(r => setTimeout(r, 5000))]);
@@ -82,6 +110,21 @@ window.kairoIsOwnServer = kairoIsOwnServer;
   };
 }
 
+// Kairo's server sends its videos on to addresses of their own (media_lanes.rs), so they can't hold up Kairo's requests. A
+// player is marked here, wherever it is made, to let the page go on reading what it plays: a mood's colours, an LED wall's
+// pieces. A video from anywhere else is left alone, since most other sites don't allow it.
+if (typeof HTMLMediaElement !== 'undefined') {
+  const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+    ...src,
+    set(address) {
+      if (/^(blob|data):/.test(address) || !kairoIsOwnServer(String(address))) { if (this.crossOrigin === 'anonymous') this.removeAttribute('crossorigin'); }
+      else this.crossOrigin = 'anonymous';
+      src.set.call(this, address);
+    },
+  });
+}
+
 // Every window's lines for the debug log (databases/debug.log, prefixed client: by the server):
 // one way to write them. They carry the token themselves, so they aren't refused (401) in the
 // packaged app, and a line written before the token has loaded waits for it instead of being
@@ -90,13 +133,18 @@ const _kairoLogQueue = [];
 let _kairoLogReady = false;
 // One after another, so the log keeps the order things happened in.
 let _kairoLogChain = Promise.resolve();
+const KAIRO_SLOW_MS = 4000;
 function _kairoPostLog(event, data) {
   if (KAIRO_VIEW) return;   // a link for OBS can't write to Kairo's log
   const body = JSON.stringify({ event, data });
   _kairoLogChain = _kairoLogChain.then(() => {
     const headers = { 'Content-Type': 'application/json' };
     if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
-    return (window.__kairoRawFetch || fetch)(`${location.origin}/api/debug-log`, { method: 'POST', headers, body });
+    const asked = Date.now();
+    return (window.__kairoRawFetch || fetch)(`${location.origin}/api/debug-log`, { method: 'POST', headers, body }).then(() => {
+      // The page was awake and its requests stood in line: what a stall looks like from here.
+      if (Date.now() - asked > KAIRO_SLOW_MS) kairoLog('requests-waited', { ms: Date.now() - asked, behind: event });
+    });
   }).catch(() => {});   // a log line that can't reach the server has nowhere else to go
 }
 function kairoLog(event, data) {

@@ -594,7 +594,7 @@ function pasteLayers() {
   if (reveal) Object.assign(activeLook, deepClone(reveal));
   multiSelectedLayerIds = new Set(pasted.length > 1 ? pasted.map(l => l.id) : []);
   activeLayer = pasted[pasted.length - 1];
-  if (tsMode === 'item') tsSave(); else saveLooks();
+  tsSave();
   renderLayersList(); renderPreview(); renderProps(); renderThemeCanvasSizeSelect();
   toast(`Pasted ${pasted.length} layer${pasted.length === 1 ? '' : 's'}${reveal ? `, with the ${revealName(reveal)} reveal` : ''}`, 'success');
 }
@@ -669,7 +669,7 @@ function pasteStyle(layer) {
   Object.assign(layer, deepClone(styleClipboard.style));
   const reveal = styleClipboard.reveal && layer.binding === 'verse' ? styleClipboard.reveal : null;
   if (reveal) Object.assign(activeLook, deepClone(reveal));
-  if (tsMode === 'item') tsSave(); else saveLooks();
+  tsSave();
   renderLayersList(); renderPreview(); renderProps();
   toast(`Pasted style${reveal ? `, with the ${revealName(reveal)} reveal` : ''}`, 'success');
 }

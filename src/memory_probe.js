@@ -66,7 +66,6 @@
           videos: [...d.querySelectorAll('video')].map(v => ({ ready: v.readyState, w: v.videoWidth, paused: v.paused, stream: !!v.srcObject })),
           zone: !!d.querySelector('#video-layer[data-zone]'),
           slide: (() => { const sl = d.getElementById('slide-layer'); if (!sl) return null; const r = sl.getBoundingClientRect(); return { text: (sl.innerText || '').replace(/\s+/g, ' ').slice(0, 40), w: Math.round(r.width), h: Math.round(r.height), opacity: getComputedStyle(sl).opacity }; })(),
-          clock: (d.getElementById('clock-badge') || {}).className === 'hidden' ? null : ((d.getElementById('clock-badge') || {}).textContent || '').slice(0, 20),
         });
       } catch { out.push({ src: (f.getAttribute('src') || '').slice(0, 60), unreadable: true }); }
     }

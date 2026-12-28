@@ -100,7 +100,7 @@ scriptureSearchInput?.addEventListener('keydown', (e) => {
   const open = scriptureSuggest && !scriptureSuggest.hidden && suggestItems.length;
   if (e.key === 'ArrowDown' && open) { e.preventDefault(); highlightSuggest((suggestActive + 1) % suggestItems.length); return; }
   if (e.key === 'ArrowUp' && open) { e.preventDefault(); highlightSuggest((suggestActive - 1 + suggestItems.length) % suggestItems.length); return; }
-  if (e.key === 'Escape' && open) { e.preventDefault(); hideSuggest(); return; }
+  if (e.key === 'Escape' && scriptureSuggest && !scriptureSuggest.hidden) { e.preventDefault(); hideSuggest(); return; }
   if (e.key === 'Enter') {
     if (open && suggestActive >= 0) { e.preventDefault(); sendSuggestion(suggestActive); return; }
     hideSuggest();
@@ -218,14 +218,17 @@ function clearPreviewScreen() {
 // Output layers, bottom to top: media, slide, Bible. Each is its own layer and clears alone: Clear Bible shows the slide
 // beneath it again; Clear Slide while a scripture is up removes only the slide beneath it.
 async function clearOutputLayer(layer) {
+  const slide = layer === 'slide' || layer === 'all';
+  if (slide) window.KairoService?.slideClearAsked?.();
+  const failed = () => { if (slide) window.KairoService?.slideClearFailed?.(); };
   try {
     const res = await fetch(`${SERVER}/api/service/clear-layer`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ layer }),
     });
     // Not cleared on screen: the Preview keeps showing what is still up (the problem strip says why).
-    if (!res.ok) return;
-  } catch (err) { console.warn('[KAIRO] clear-layer request failed:', err.message); return; }
+    if (!res.ok) return failed();
+  } catch (err) { failed(); console.warn('[KAIRO] clear-layer request failed:', err.message); return; }
   // The preview and the follower follow the clear-layer message every window gets (app.js).
   if (layer === 'media' || layer === 'all') clearMediaPreview();
 }

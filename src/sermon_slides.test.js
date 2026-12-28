@@ -596,3 +596,86 @@ test('empty notes read as nothing', () => {
   assert.equal(S.readNotes('  \n '), null);
   assert.equal(S.readNotes(''), null);
 });
+
+test('scriptures written side by side after a point are all on its slide', () => {
+  const refs = (line) => S.readNotes(`Walking in Faith\n\n1. Faith begins with trust – ${line}\n2. Faith endures – Jam. 1:3`).items[0].refs.map((r) => S.normaliseRef(r));
+  assert.deepEqual(refs('Act. 13:40-41 Act. 19:11-12'), ['Acts 13:40–41', 'Acts 19:11–12']);
+  assert.deepEqual(refs('Rom. 4:16, 1 Cor. 3:6 and Psa. 23:1, 4'), ['Romans 4:16', '1 Corinthians 3:6', 'Psalms 23:1, 4'].map((r) => S.normaliseRef(r)));
+  assert.deepEqual(refs('Rom. 4:16 2 Cor. 4:13; Heb. 11:1/6'), ['Romans 4:16', '2 Corinthians 4:13', 'Hebrews 11:1, 6'].map((r) => S.normaliseRef(r)));
+});
+
+test('a long typed passage goes over to the next slide where a verse starts', () => {
+  const verse = (n, words) => `${n} ${Array.from({ length: words }, (_, i) => `word${n}x${i}`).join(' ')}`;
+  const passage = `${verse(1, 18).slice(2)} ${verse(2, 20)} ${verse(3, 21)} ${verse(4, 12)}`;   // the first verse's number isn't typed
+  const outline = { header: [{ text: 'Title' }], title: 0, items: [{ kind: 'point', text: 'A point', refs: ['Psa. 124:1-4'], verses: [{ ref: 'Psa. 124:1-4', text: passage }] }], other: [] };
+  const pages = S.build(outline, { include: new Set(['i0v0']) }).map((b) => b.gen.lines.join(' '));
+  assert.deepEqual(pages.map((p) => p.match(/(?:^|\s)\d(?=\s)/g)?.map((n) => +n)), [[2], [3, 4]]);
+  assert.equal(pages.join(' '), passage, 'every word is kept');
+});
+
+test('a number said in a verse is not taken for the next verse', () => {
+  const passage = `10 ${'word '.repeat(30)}and 12 men came 11 ${'word '.repeat(20)}end`;
+  const outline = { header: [{ text: 'Title' }], title: 0, items: [{ kind: 'point', text: 'A point', refs: ['Gen. 5:10-11'], verses: [{ ref: 'Gen. 5:10-11', text: passage }] }], other: [] };
+  const pages = S.build(outline, { include: new Set(['i0v0']) }).map((b) => b.gen.lines.join(' '));
+  assert.deepEqual(pages.map((p) => p.split(' ')[0]), ['10', '11']);
+});
+
+test('a verse longer than a slide is shared out evenly, not left with a few words over', () => {
+  const clause = (n) => `${Array.from({ length: n }, (_, i) => `w${i}`).join(' ')},`;
+  const passage = `13 ${[12, 12, 11, 8].map(clause).join(' ')} the last words here.`;
+  const outline = { header: [{ text: 'Title' }], title: 0, items: [{ kind: 'point', text: 'A point', refs: ['Isa. 58:13'], verses: [{ ref: 'Isa. 58:13', text: passage }] }], other: [] };
+  const pages = S.build(outline, { include: new Set(['i0v0']) }).map((b) => b.gen.lines.join(' '));
+  assert.equal(pages.length, 2);
+  assert.ok(pages.every((p) => p.split(' ').length >= 15), JSON.stringify(pages.map((p) => p.split(' ').length)));
+  assert.equal(pages.join(' '), passage);
+});
+
+test('a deck restyled whole makes its next slides in that look; a slide restyled alone keeps its own', () => {
+  const part = (item, id) => item.blocks.find((b) => b.gen.part === id);
+  const item = S.newDeck(S.readText(PASTED), { kit: 'ember', layout: 'left', colors: { accent: '#12ab34' } });
+  const other = S.DESIGNS.find((d) => d.kit !== 'ember'), gone = item.sermon.include.at(-1);
+  item.blocks = S.restyleSlides(item, other);
+  S.setDeckLook(item.sermon, other);
+  assert.equal(item.sermon.colors, undefined, 'the old look\u2019s colours go');
+  const all = item.sermon.include;
+  item.sermon.include = all.filter((id) => id !== gone);
+  item.blocks = S.regenerate(item);
+  item.sermon.include = all;
+  item.sermon.made = item.sermon.made.filter((name) => !name.startsWith(`${gone}/`));
+  item.blocks = S.regenerate(item);
+  assert.equal(part(item, gone).gen.kit, other.kit, 'a part ticked again');
+
+  const third = S.DESIGNS.find((d) => ![other.kit, 'ember'].includes(d.kit));
+  item.blocks = S.restyleSlides(item, third, [1]);
+  item.blocks = S.regenerate(item);
+  assert.equal(item.blocks[1].gen.kit, third.kit, 'kept when the deck is made again');
+  assert.equal(item.blocks[2].gen.kit, other.kit);
+});
+
+test('a deck whose slides are all in another look than its own takes theirs', () => {
+  const item = S.newDeck(S.readText(PASTED), { kit: 'ember', layout: 'left' });
+  const other = S.DESIGNS.find((d) => d.kit !== 'ember');
+  item.blocks = S.restyleSlides(item, other);
+  S.matchDeckLook(item);
+  assert.equal(item.sermon.kit, other.kit);
+  assert.equal(item.sermon.layout, item.blocks[0].gen.layout);
+  item.blocks = S.restyleSlides(item, S.DESIGNS.find((d) => d.kit === 'ember'), [0]);
+  S.matchDeckLook(item);
+  assert.equal(item.sermon.kit, other.kit, 'mixed looks change nothing');
+});
+
+test('a part taken out and put back has the words changed by hand', () => {
+  const item = S.newDeck(S.readText(PASTED), { kit: 'ember', layout: 'left' });
+  const at = item.blocks.findIndex((b) => b.gen.kind === 'point'), id = item.blocks[at].gen.part, all = item.sermon.include;
+  item.blocks[at] = S.withParts(item.blocks[at], { lines: ['Said another way'] });
+  item.blocks[at].gen.edited = true;
+  const tick = (include) => { item.sermon.include = include; item.blocks = S.regenerate(item); };
+  tick(all.filter((x) => x !== id));
+  assert.ok(!item.blocks.some((b) => b.gen.part === id));
+  tick(all);
+  assert.deepEqual(item.blocks[at].gen.lines, ['Said another way']);
+  assert.equal(item.sermon.aside, undefined, 'nothing left over');
+  item.blocks.splice(at, 1);
+  tick(all);
+  assert.ok(!item.blocks.some((b) => b.gen.part === id), 'one deleted stays out');
+});

@@ -727,11 +727,8 @@ function initService() {
     // click/focus target is the row/thumbnail itself, not text inside it.
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
     // ⌘Z / Ctrl+Z puts back deleted slides, while the slides are what's on view (no open deck needed), and a removed item from any tab.
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && canUndoSlideDelete() && (canUndoRemoval() ? !window.KairoItemStyleEditor?.isOpen?.() : slidesOnView())) {
-      e.preventDefault();
-      undoSlideDelete();
-      return;
-    }
+    const undoing = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z';
+    if (undoing && (undoInQuickEdit() || (canUndoSlideDelete() && (canUndoRemoval() ? !window.KairoItemStyleEditor?.isOpen?.() : slidesOnView()) && (undoSlideDelete(), true)))) return e.preventDefault();
     const item = activeSlideSurfaceItem();
     if (!item) return;
     // The slide editor has its own keys (theme_studio_item_mode.js), so they don't fight its layers'.

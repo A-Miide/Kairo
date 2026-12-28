@@ -133,6 +133,79 @@
     return true;
   }
 
+  // New words in the original's paragraphs: what was not touched keeps its own font, size and colour, and what was typed
+  // takes those of the letter before it.
+  function retyped(paragraphs, before, now) {
+    const chars = [];
+    paragraphs.forEach((p, i) => {
+      if (i) chars.push({ ch: '\n', p: paragraphs[i - 1], r: null });
+      (p.runs || []).forEach(r => { for (const ch of String(r.t || '').split('')) chars.push({ ch, p, r }); });
+    });
+    const all = chars.map(c => c.ch).join('');
+    const lead = all.length - all.replace(/^\s*\n/, '').length, was = before.length;
+    let a = 0, b = 0;
+    while (a < Math.min(was, now.length) && lines(before[a]) === lines(now[a])) a++;
+    while (b < Math.min(was, now.length) - a && lines(before[was - 1 - b]) === lines(now[now.length - 1 - b])) b++;
+    const like = [chars[lead + a - 1], chars[lead + a], ...chars].find(c => c && c.r) || { p: paragraphs[0] || {}, r: {} };
+    const typed = now.slice(a, now.length - b).split('').map(ch => ({ ch, p: like.p, r: like.r }));
+    const next = [...chars.slice(0, lead + a), ...typed, ...chars.slice(lead + was - b)];
+    const out = [];
+    let runs = [], first = null, last = null;
+    const end = (p) => { out.push({ ...(first || p || {}), runs }); runs = []; first = last = null; };
+    for (const c of next) {
+      if (c.ch === '\n') { end(c.p); continue; }
+      first = first || c.p;
+      if (last === c.r) runs[runs.length - 1].t += c.ch; else runs.push({ ...c.r, t: c.ch });
+      last = c.r;
+    }
+    end(next.length ? next[next.length - 1].p : null);
+    return out;
+  }
+  const lines = (s) => String(s).replace(/\u2028/g, '\n');
+
+  // An imported text box as the element to draw: ProPresenter's own, with every font, colour and underline of its words, and
+  // what was changed since put on it (its words, place, size, colour, alignment, shadow). The box's own settings hold one of
+  // each, so drawn from them a slide lost its second colour, its underlines and its line spacing (owner, 27 Dec 2026).
+  // null when it was given something the original can't carry, such as another font: then it is drawn as Kairo's own box.
+  const SAME_FONT = ['family', 'ps', 'weight', 'italic', 'lineHeight', 'letterSpacing', 'transform'];
+  const OWN_ONLY = ['roles', 'notes', 'accentColor', 'entrance', 'within', 'follows'];
+  function asImported(box) {
+    const el = box && box.type === 'text' && box.binding === 'custom' && box.imported && box.imported.layer;
+    if (!el || !el.text || !box.pos || !box.font) return null;
+    const was = (toKairo(el) || []).find(l => l.type === 'text'), now = String(box.customText || '');
+    if (!was || !now.trim() || now.includes('{timer}') || box.colorFill === 'gradient' || (box.scroll && box.scroll.enabled)) return null;
+    const alike = (a, b, keys) => keys.every(k => (a || {})[k] === (b || {})[k]);
+    if (OWN_ONLY.some(k => box[k]) || !alike(box.font, was.font, SAME_FONT) || !alike(box.outline, was.outline, ['enabled', 'color', 'width'])) return null;
+    const text = { ...el.text, paragraphs: runsOf(el.text).map((runs, i) => ({ ...el.text.paragraphs[i], runs })) };
+    if (lines(now) !== lines(was.customText)) text.paragraphs = retyped(text.paragraphs, was.customText, now);
+    if (box.color !== was.color) {
+      const color = [1, 3, 5].map(i => parseInt(box.color.slice(i, i + 2), 16) / 255).concat(1);
+      if (color.some(Number.isNaN)) return null;
+      text.paragraphs = text.paragraphs.map(p => ({ ...p, runs: p.runs.map(r => ({ ...r, color })) }));
+      text.gradientFill = text.mediaFill = null;
+    }
+    if (box.align !== was.align) {
+      text.paragraph = { ...text.paragraph, align: box.align };
+      text.paragraphs = text.paragraphs.map(p => ({ ...p, align: box.align }));
+    }
+    if (box.valign !== was.valign) text.valign = box.valign;
+    if (!alike(box.shadow, was.shadow, ['enabled', 'color', 'opacity', 'blur', 'x', 'y'])) {
+      const s = box.shadow || {}, x = s.x || 0, y = s.y || 0;
+      text.shadow = { enable: !!s.enabled, angle: Math.atan2(-y, x) * 180 / Math.PI, offset: Math.hypot(x, y), radius: s.blur || 0, opacity: (s.opacity ?? 100) / 100,
+        color: [1, 3, 5].map(i => parseInt(String(s.color || '#000000').slice(i, i + 2), 16) / 255).concat(1) };
+    }
+    // Longer words, or a box with less room than its type had, shrink to fit as Kairo's own boxes do.
+    const k = box.font.size / was.font.size, less = (side) => box.pos[side] < el.pos[side] * k - 1;
+    if (box.shrink !== false && (now.length > was.customText.length || less('w') || less('h'))) text.scale = 'down';
+    const slide = el.slideSize || { w: 1920, h: 1080 };
+    return {
+      ...el, id: box.id, text, pos: box.pos, rotation: box.rotation || 0, visible: box.visible,
+      opacity: box.opacity === was.opacity ? el.opacity : (box.opacity ?? 100) / 100,
+      slideSize: { ...slide, h: slide.h / k },   // pp_render.js sizes its text by this
+      fill: { enable: false }, stroke: { enable: false }, feather: { enable: false }, shadow: { enable: false },   // the shape is a layer of its own
+    };
+  }
+
   // A 'slides' item's imported slides, converted in place; true when anything changed.
   function convertItem(item) {
     if (!item || item.type !== 'slides' || !Array.isArray(item.blocks)) return false;
@@ -150,5 +223,5 @@
     return changed;
   }
 
-  window.KairoPPBoxes = { toKairo, convertLayers, convertItem, mainBox, emptyBoxes, wordsInEmptyBox, wordsOf, applyEditedLayers };
+  window.KairoPPBoxes = { toKairo, convertLayers, convertItem, mainBox, emptyBoxes, wordsInEmptyBox, wordsOf, applyEditedLayers, asImported };
 })();

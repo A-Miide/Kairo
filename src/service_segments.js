@@ -12,13 +12,11 @@
 // independent layers, so each gets its own top-level tab and its own
 // Clear control (see clearOutputLayer('timer') in app.js).
 let segmentList = [];
-let segmentsUnread = false;   // the last read failed (said once, not every 15 s)
 
 async function loadSegments() {
   try {
     const d = await fetchWithTimeout(`${SERVER}/api/segments`).then(kairoReply);
     segmentList = d.segments || [];
-    segmentsUnread = false;
     // Every segment IS a timer item (see getTimerItem) — stamping this
     // here, not just lazily inside getTimerItem when Edit happens to be
     // opened, matters because loadSegments() itself runs again right
@@ -32,23 +30,20 @@ async function loadSegments() {
     try { window.KairoServiceStrip?.segmentsChanged?.(segmentList); window.KairoShow?.segmentsChanged?.(); } catch (err) { debugLog('render-failed', { where: 'service-strip', msg: String((err && err.message) || err).slice(0, 200) }); }
   } catch (err) {
     console.warn('[Timer] Could not load segments:', err);
-    // The parts already here stay: this runs every 15 s, and one slow answer must not empty the order of service.
-    if (!segmentsUnread && typeof toast === 'function') toast('Could not reach Kairo server', 'error');
-    segmentsUnread = true;
+    // The parts already here stay: this runs every 15 s, and one slow answer must not empty the order of service. What
+    // needs the operator is on the status dot, and goes when the timers are read again (problems.js).
   }
 }
 
 function showTimerLibrary() {
   showCenterView('timer');
   loadSegments().then(renderTimerGrid);
-  syncClockToggle();
 }
 
-// The Timer screen's content (segments, clock switch) without switching the centre view: for Director
+// The Timer screen's content (its segments) without switching the centre view: for Director
 // mode's dock, which shows the screen itself in its own area (the top-bar button does both).
 function refreshTimerView() {
   loadSegments().then(renderTimerGrid);
-  syncClockToggle();
 }
 
 function statusLabel(status) {
@@ -230,7 +225,7 @@ async function startSegmentNow(seg) {
 
 // Paints the segment's timer theme onto the independent timer layer once,
 // at Start. The per-second value then arrives via the stage-timer 'action'
-// broadcast (display.html's handleActionBadge writes into
+// broadcast (display.html's handleTimerTick writes into
 // [data-binding="timer"], which lives in that layer).
 // opts.resend: an edit to the countdown already running (resendLiveTimer),
 // which the outputs repaint in place instead of starting it over.

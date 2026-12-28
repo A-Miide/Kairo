@@ -200,6 +200,10 @@
       case 'text': {
         if (ov.visible === false) return null;
         const text = textOf(own, ov, slide);
+        // A box from ProPresenter is drawn as it was made there, with this slide's changes on it.
+        const made = own.imported && root.KairoPPBoxes && root.KairoPPBoxes.asImported({ ...own, font: text.font, pos: text.pos, align: text.align,
+          valign: ov.valign || own.valign, color: ov.color || own.color, opacity: ov.opacity ?? own.opacity, shadow: { ...own.shadow, ...ov.shadow }, outline: { ...own.outline, ...ov.outline } });
+        if (made) return { layer: made, ...placeOf(made), waiting: false };
         return shown({ text, pos: text.pos, box: text.box });
       }
       default: return shown({ radius: own.radius || 0 });   // a zone

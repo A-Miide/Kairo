@@ -99,6 +99,7 @@
     host.replaceChildren();
     if (!deck) { host.hidden = true; return; }
     host.hidden = false;
+    api.matchDeckLook(item);
     const block = item.blocks[ctx.slideIndex];
     // A look, layout, background or colour change (`restyle`) asks, once per deck, whether slides
     // changed by hand take it too (their words are kept either way); a contents change never restyles.
@@ -129,13 +130,7 @@
     // ── the deck's style: one button and pop-out (styleButton, below); Apply changes the deck. ──
     const styleBtn = styleButton({ outline: deck.outline, kit: deck.kit, colors: deck.colors, layout: deck.layout, style: deck.style, photo: deck.photo, part: block?.gen?.part },
       (c) => {
-        if (c.kit) { deck.kit = c.kit; delete deck.colors; }   // a look brings its own colours
-        if (c.layout) {
-          deck.layout = c.layout;
-          // A position applied to every slide belonged to the old layout.
-          for (const props of Object.values(deck.common || {})) { delete props.pos; delete props.align; }
-        }
-        if (c.style) deck.style = c.style;
+        api.setDeckLook(deck, c);
         remember(deck);
         apply(block?.gen?.part);
       });

@@ -169,6 +169,7 @@ async function slidePictureForExport(item, s, i, { withoutIds = null } = {}) {
       }
       const content = { song: item.type === 'song', verseText: s.text, referenceText: s.reference || '', translatedText: getTranslatedText(item, s, () => {}) };
       paintLookLayers(host, look, style, content, { builds: false, still: true });
+      host.classList.remove('is-alpha');   // the checkers that mean "no background" in Kairo aren't part of the slide
     }
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     await new Promise(ok => setTimeout(ok, 30));   // not requestAnimationFrame: it never fires while the window is hidden
@@ -193,13 +194,17 @@ async function kairoDeckFile(item) {
 // what Kairo shows, with the slide's own words on top as real, editable text: rebuilding every effect
 // from the other program's shapes never looked the same there (owner, 18 Nov 2026). A ProPresenter
 // export is a .probundle, the presentation with its pictures packed beside it, as ProPresenter packs one.
-// A text that stays real text in an export: big and not faint. A numeral at 7%, a footer, a label or a scripture
-// pill's words are decoration and are drawn into the picture instead, so they look as they do in Kairo.
-const MAIN_WORDS_MIN_PX = 60;
-function isMainWords(it) {
-  if (it.kind !== 'text' || it.layerId == null) return false;
-  const c = it.fill && it.fill.kind === 'solid' && it.fill.color;
-  return Number((it.font && it.font.size) || 0) >= MAIN_WORDS_MIN_PX && (c ? c.a : 1) >= 0.6;
+// The texts of a slide that stay real text in an export: not faint, and big or a sentence. A slide with neither
+// keeps its biggest text. A numeral at 7%, a footer, a label or a scripture pill's words are decoration and are
+// drawn into the picture instead, so they look as they do in Kairo.
+const MAIN_WORDS_MIN_PX = 60, SENTENCE_MIN_PX = 36, SENTENCE_MIN_WORDS = 4;
+function mainWords(items) {
+  const size = (it) => Number(it.font?.size || 0);
+  const strong = items.filter((it) => it.kind === 'text' && it.layerId != null && (it.fill?.kind === 'solid' && it.fill.color ? it.fill.color.a : 1) >= 0.6);
+  const main = strong.filter((it) => size(it) >= MAIN_WORDS_MIN_PX
+    || (size(it) >= SENTENCE_MIN_PX && it.text.trim().split(/\s+/).length >= SENTENCE_MIN_WORDS));
+  if (main.length || !strong.length) return main;
+  return [strong.reduce((a, b) => (size(b) > size(a) ? b : a))];
 }
 async function buildExportFile(item, format, base, places, onProgress) {
   if (format === 'kairo') return kairoDeckFile(item);
@@ -209,8 +214,8 @@ async function buildExportFile(item, format, base, places, onProgress) {
   for (let i = 0; i < all.length; i++) {
     const key = `slide:${i}`;
     if (onProgress) onProgress(i + 1, all.length);
-    // Real, editable text for the main words only (large and strong); the rest is part of the picture.
-    const words = all[i].image ? [] : slideForExport(item, all[i], i, { keepTextAlpha: true }).items.filter(isMainWords);
+    // Real, editable text for the main words only; the rest is part of the picture.
+    const words = all[i].image ? [] : mainWords(slideForExport(item, all[i], i, { keepTextAlpha: true }).items);
     try { images[key] = await slidePictureForExport(item, all[i], i, { withoutIds: new Set(words.map(w => w.layerId)) }); }
     catch (err) { throw new Error(`Slide ${i + 1} couldn’t be drawn as a picture (${err && err.message ? err.message : err}).`); }
     slides.push({ items: [{ kind: 'image', x: 0, y: 0, w: DESIGN_W, h: DESIGN_H, src: key, fit: 'fill' }, ...words] });

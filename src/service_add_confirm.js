@@ -822,7 +822,7 @@ function dropSlot(el, selector, x, y) {
 // Moves slide `from` of a deck to slot `to` (a position before the move), keeping what is live on it.
 function moveDeckSlide(item, from, to) {
   if (from === to || from + 1 === to || !item.blocks[from]) return;
-  keepingSlideDesigns(item, () => { const [moved] = item.blocks.splice(from, 1); item.blocks.splice(to > from ? to - 1 : to, 0, moved); });
+  moveSlideTo(item, from, to > from ? to - 1 : to);
   if (selectedSlideIndices.size) clearSlideSelection();
   saveService(); renderStack();
   if (activeItemId === item.id) renderFullEdit();
@@ -870,7 +870,7 @@ function wireMediaBinDropTarget(el, item) {
         if (!src) throw new Error(`unreadable picture: ${picture.name}`);   // readImage answers null: no blank slide
         const index = Math.max(0, Math.min(at, item.blocks.length));
         const slide = await pictureSlide(item, index, src, picture.name);
-        keepingSlideDesigns(item, () => { item.blocks.splice(index, 0, slide); });
+        changeSlides(item, 'Undo add', (blocks) => blocks.splice(index, 0, slide), (blocks) => blocks.splice(index, 1));
         at = index + 1;
         added = true;
       } catch (err) {

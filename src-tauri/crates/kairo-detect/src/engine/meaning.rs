@@ -691,8 +691,10 @@ impl Engine {
                 // only this verse has (said_rare_phrase): meaning alone put praise talk up ("stand to your feet" as
                 // Psalm 26:12), and a phrase alone names the wrong verse about as often as the right one. Both together
                 // (12 Dec 2026, dev sermons): paraphrase on screen 22 with 2 wrong, both right on reading, against 21
-                // with 10 on the meaning and wording rule. Sure without the phrase is offered at once instead.
-                if rr >= s_rr && margin >= s_margin && top.hit.cos >= t.offer.1 && top.phrase {
+                // with 10 on the meaning and wording rule. Sure without the phrase is offered at once instead. The phrase must
+                // come with an offer's wording too: four plain words are only one verse's in "to him be all the glory"
+                // (Romans 11:36, wording 4, up on 27 Dec 2026; the right ones that week shared 11 or more).
+                if rr >= s_rr && margin >= s_margin && top.hit.cos >= t.offer.1 && top.phrase && top.lex >= t.offer.2 {
                     return out(Target::Screen, SEND_SCORE);
                 }
                 if rr >= s_rr && margin >= s_margin && top.hit.cos >= t.offer.1 {

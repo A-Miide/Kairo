@@ -252,8 +252,8 @@
   async function fetchInTime(fetchImpl, input, init) {
     if (init && init.signal) return fetchImpl(input, init);
     const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(new DOMException('Kairo’s server didn’t answer in time', 'TimeoutError')), LOAD_WAIT_MS);
-    try { return await fetchImpl(input, { ...init, signal: stop.signal }); } finally { clearTimeout(timer); }
+    const done = window.kairoTimeLimit(LOAD_WAIT_MS, () => stop.abort(new DOMException('Kairo’s server didn’t answer in time', 'TimeoutError')));
+    try { return await fetchImpl(input, { ...init, signal: stop.signal }); } finally { done(); }
   }
   const failingLoads = new Set();
   async function loadWithRetry(fetchImpl, input, init, load) {
@@ -306,6 +306,17 @@
       return res;
     };
   };
+
+  // ── A window that stood still, for the log ──
+  // Nothing here runs while it does, so it is found afterwards, by a tick that comes late, with what was last pressed.
+  const TICK_MS = 1000, STALL_LOG_MS = 4000;
+  let ticked = Date.now(), pressed = null;
+  window.addEventListener('pointerdown', (e) => { pressed = { at: Date.now(), on: String((e.target?.closest?.('button, [id]') || {}).id || e.target?.className || '').slice(0, 80) }; }, true);
+  window.setInterval?.(() => {
+    const now = Date.now(), stood = now - ticked - TICK_MS;
+    ticked = now;
+    if (stood >= STALL_LOG_MS) log('window-stalled', { ms: stood, visible: document.visibilityState, focused: document.hasFocus?.(), pressed: pressed && { on: pressed.on, msBefore: now - stood - pressed.at } });
+  }, TICK_MS);
 
   // ── Uncaught errors, for the log ──
   window.addEventListener('error', (e) => log('js-error', { msg: String(e.message || '').slice(0, 300), src: String(e.filename || '').split('/').pop(), line: e.lineno, col: e.colno }));

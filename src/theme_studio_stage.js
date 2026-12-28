@@ -183,6 +183,16 @@ function tsPaintBleed() {
   stage.after(front.side);
 }
 
+// A box from ProPresenter is drawn as on the output (pp_boxes.js asImported). `div`, over it, is what is dragged, and shows its
+// words only while they are typed.
+function tsPaintImported(stage, layer, div) {
+  const made = window.KairoPPBoxes.asImported(layer);
+  if (!made) return false;
+  stage.appendChild(window.KairoPP.render(made, {}, { motion: 'still', scale: (stage.clientWidth / TS_DESIGN_W) || SCALE }));
+  div.classList.add('ts-as-imported');
+  return true;
+}
+
 // The canvas, then the rulers and guides around it (tsPaintRulers).
 function renderPreview() { renderStage(); tsHeldWords.paint(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
 // A text layer whose words run past its box gets a small yellow warning on its row in Layers, so it can be found at a
@@ -579,9 +589,8 @@ function renderStage() {
         if (layer.entrance === 'fade-up') div.style.animation = 'kairo-text-in 700ms ease-out both';
       }
 
-      if (layer.binding) div.dataset.binding = layer.binding;
-      div.dataset.layerId = layer.id || '';
-      if (layer.follows) div.dataset.follows = layer.follows; // stackFollowers, end of renderStage
+      const imported = tsPaintImported(stage, layer, div);
+      Object.assign(div.dataset, layer.binding ? { binding: layer.binding } : {}, { layerId: layer.id || '' }, layer.follows ? { follows: layer.follows } : {}); // follows: stackFollowers, end of renderStage
       div.dataset.baseSize = (layer.font.size * pxScale).toFixed(1);
       // Marquee scroll — an inner span pushed fully off the right edge
       // (padding-left:100%) and animated to translateX(-100%) so it crosses
@@ -632,7 +641,7 @@ function renderStage() {
       // that was reported.
       // (Not scrolling text: a marquee runs past its box on purpose — growing
       // it widened the box to the whole screen for good.)
-      if (layer.pos && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
+      if (layer.pos && !imported && !layer.scroll?.enabled && div.scrollWidth > div.clientWidth + 1) {
         const stageRectNow = stage.getBoundingClientRect();
         if (stageRectNow.width > 40) {   // squeezed to nothing by a narrow window, every word is too wide
           // Capped at the canvas's own width — growing wasn't meant to be

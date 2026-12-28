@@ -86,7 +86,10 @@ async function picturesToDisk() {
 async function putPlaylists() {
   putWanted = false;
   const seq = editSeq;
+  // Known from the moment it is sent: a save that lands and whose answer is lost is on disk all the same, and what the page
+  // deletes after must not come back as an assistant's addition.
   const keys = playlistKeys(playlists);
+  keys.forEach(k => knownPlaylistKeys.add(k));
   const res = await fetchWithTimeout(`${SERVER}/api/playlists`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: packPlaylists(),
   }, 60000);
@@ -131,6 +134,7 @@ async function mergePlaylistsFromDisk() {
 // The playlists go to disk first, so the last edit is kept even if Kairo closes while pictures
 // are still moving to disk; when pictures moved, the playlists go again with their addresses.
 // A change on disk the page hasn't read (mergeWanted) comes in before any save goes.
+let saveFailures = 0;   // in a row
 const diskSave = serialSaves(async () => {
   try {
     for (let tries = 0; (mergeWanted || putWanted) && tries < 3; tries++) {
@@ -144,11 +148,14 @@ const diskSave = serialSaves(async () => {
     }
     // Still refused after a merge (the disk changed again meanwhile): another go shortly.
     if (putWanted || mergeWanted) { setTimeout(diskSave, 1000); return; }
+    saveFailures = 0;
     if (diskSeq === editSeq) window.kairoProblemCleared?.('playlists-save');
   } catch (err) {
-    // The disk is the copy that always holds: if it can't be written, the operator must know. An
-    // assistant's addition that couldn't be read in is only logged: it comes in with the next save.
-    debugLog('playlists-save-failed', { error: String(err && err.message || err) });
+    // The disk is the copy that always holds: if it can't be written, the operator must know, and it is tried again until it
+    // can. An assistant's addition that couldn't be read in is only logged.
+    if (!saveFailures) debugLog('playlists-save-failed', { error: String(err && err.message || err) });
+    if (diskSeq !== editSeq) putWanted = true;
+    if (putWanted || mergeWanted) setTimeout(diskSave, diskRetryDelay(saveFailures++));
     if (diskSeq !== editSeq) window.kairoProblem?.('Playlist changes couldn’t be saved to this computer. Check its free disk space.', 'playlists-save');
   }
 });
@@ -212,7 +219,9 @@ async function syncPlaylistsFromDisk(attempt = 0) {
   diskReady = true;
   const usable = disk && !disk.none && Array.isArray(disk.playlists);
   if (usable && typeof disk.revision === 'number') saveRevision = Math.max(saveRevision, disk.revision);
-  if (!usable || ((disk.savedAt || 0) <= playlistsSavedAt && playlists.length)) {
+  // Newer only for what an assistant added (pageSavedAt, playlists.rs update), it may lack the page's last edit.
+  const unsaved = usable && storedKnownKeys && disk.pageSavedAt < playlistsSavedAt;
+  if (!usable || (((disk.savedAt || 0) <= playlistsSavedAt || unsaved) && playlists.length)) {
     // The page's copy is the newest (or the disk has none yet): it goes to disk, with anything an
     // assistant added that the page never read in (Kairo quit just after it, with an edit unsaved).
     const added = usable && storedKnownKeys ? mergeAddedPlaylists(playlists, disk.playlists, storedKnownKeys) : 0;
@@ -221,7 +230,7 @@ async function syncPlaylistsFromDisk(attempt = 0) {
     if (usable) playlistKeys(disk.playlists).forEach(k => knownPlaylistKeys.add(k));
     if (added && ensureDefaultPlaylist()) diskPending = true;
     if (added) { markSlidesDirty(); syncFollowerToPlaylists(); renderPlaylistSwitcher(); renderSidebar(); renderStack(); }
-    if (diskPending || !usable || added) { diskPending = false; playlistsSavedAt = Date.now(); saveToDisk(); }
+    if (diskPending || !usable || added || unsaved) { diskPending = false; playlistsSavedAt = Date.now(); saveToDisk(); }
     else diskSeq = editSeq;
     return;
   }

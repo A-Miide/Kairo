@@ -126,13 +126,14 @@
     postClips();
   }
   // Clear everything took the clips off every screen (server clear_layer): a later mood starts from none.
-  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); paintPreviewEmpty(); window.KairoServiceStrip?.redraw(); }
+  function clipsCleared() { clipState = {}; clipHeld = {}; lentBack(); moodGone = null; paintPreviewEmpty(); window.KairoServiceStrip?.redraw(); }
   // What the screens are showing, told by the server when this window opens: a mood put up before it opened is still up.
   function clipsNow(clips) {
     if (Object.keys(clipState).length) return;
     const { '*': all, ...held } = clips || {};
     clipState = Object.assign({}, all);
     clipHeld = held;
+    if (moodGone && !settings.moodUp && Object.values(clipState).some(Boolean)) keepMoodUp(moodGone);   // it was up all along: only this window opened again
     paintPreviewEmpty();
     window.KairoServiceStrip?.redraw();
   }
@@ -143,6 +144,15 @@
     const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
     const playing = S().withPicture(settings);
     history.aside(() => bringOwnBack(ids, playing));
+    if (settings.moodUp && !upId()) { moodGone = settings.moodUp; keepMoodUp(null); }
+  }
+  // The screens read this too: words put in place over a mood's background go back to the theme's layout once it is gone
+  // (screens_logic.js hasBackground).
+  let moodGone = null;
+  function keepMoodUp(up) {
+    settings.moodUp = up;
+    saveSettingsPatch({ moodUp: up });
+    if (typeof applyOutputStyles === 'function') applyOutputStyles();
   }
   // Whether a background plays behind the words on one screen, its own or a mood's: the big preview, which shows that screen's
   // page, is not "Nothing on screen" then.

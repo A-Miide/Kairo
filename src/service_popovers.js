@@ -94,19 +94,15 @@ function closePopover() {
   activePopoverAnchor?.classList.remove('is-popover-anchor');
   activePopoverAnchor = null;
 }
-// Escape is the standard way to dismiss any context menu/popover — closing
-// only on an outside click (the previous behavior) left keyboard-driven
-// dismissal broken. Ignored while typing in a focused input/contenteditable
-// so it doesn't steal Escape from e.g. an in-place rename or slide-edit
-// field that has its own more specific Escape handling.
+// Escape closes an open menu, wherever the cursor is: in the menu's own search box, or left in a field behind it. A field
+// that has its own use for the key (a rename) takes it first and says so.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  const tag = document.activeElement?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
   // Marked as used only when something was open: Director mode's Esc (clear what is staged)
   // must not also fire for the press that just closed a menu.
   const pop = document.getElementById('svc-popover');
-  if (pop && !pop.classList.contains('hidden')) e.preventDefault();
+  if (!pop || pop.classList.contains('hidden')) return;
+  e.preventDefault();
   closePopover();
 });
 
@@ -584,6 +580,7 @@ function openDesignPopover(anchor, item, opts = {}) {
     // A deck-wide theme would draw over the new slides; the slides left alone keep it as their own.
     if (keepTheme) blocks.forEach((b, i) => { if (!b.layers || (idx && !idx.includes(i))) { if (!b.themeId) b.themeId = keepTheme; } });
     item.blocks = blocks;
+    if (item.sermon && (!idx || idx.length >= blocks.length)) S.setDeckLook(item.sermon, design);
     item.themeId = null;
     delete item.slideThemes;
     saveService(); renderStack(); refreshAfterSlideEdit(item);

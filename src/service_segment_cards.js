@@ -123,7 +123,7 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage, create } = {}) 
         endsNote.className = 'svc-popover-hint';
         endsNote.style.cssText = 'margin:2px 0 6px;min-height:15px;';
         const showEnd = () => { const n = parseInt(inp.value, 10); endsNote.textContent = n > 0 ? `Ends at ${fmtClock(new Date(Date.now() + n * 60000))} if started now` : ''; };
-        inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); showEnd(); });
+        inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); err.style.display = 'none'; showEnd(); });
         requestAnimationFrame(showEnd);
         extra = endsNote;
         readParams = () => {
@@ -433,36 +433,8 @@ document.getElementById('segment-add-btn')?.addEventListener('click', (e) => {
   openSegmentTimePopover(e.currentTarget, { name: '', trigger: { params: { mode: 'duration' } } }, { create: true });
 });
 
-// ── Live clock toggle ────────────────────────────────────────────────
-// Independent of any segment — the clock has its own badge on the
-// output (#clock-badge in display.html) and can be on at the same time
-// as a segment's countdown.
-let clockTriggerId = null;
-async function ensureClockTrigger() {
-  if (clockTriggerId) return clockTriggerId;
-  const j = await fetchWithTimeout(`${SERVER}/api/triggers`).then(kairoReply);
-  let clock = (j.triggers || []).find(t => t.typeId === 'clock-message');
-  if (!clock) {
-    const made = await fetchWithTimeout(`${SERVER}/api/triggers`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typeId: 'clock-message', label: 'System Clock' }),
-    }).then(kairoReply);
-    clock = made.trigger;
-  }
-  clockTriggerId = clock?.id || null;
-  return clockTriggerId;
-}
-// The Live clock is always on: it is the device's own clock, shown in the output's corner badge and what the order
-// of service runs by. (It used to be a checkbox in the Timer tab, off until switched on; owner, 2026-11-10: it should
-// be on permanently.) A server restart drops the trigger's interval, so it is fired again here on every load.
-async function syncClockToggle() {
-  try {
-    const id = await ensureClockTrigger();
-    if (id) await fetchWithTimeout(`${SERVER}/api/triggers/${id}/fire`, { method: 'POST' });
-  } catch (err) { debugLog('clock-trigger-failed', { msg: String((err && err.message) || err).slice(0, 200) }); }   // tried again on the next load
-}
-
-// Called from app.js's WS switch via window.KairoService.onTimerAction/
-// onClockAction (see registerActionHandler wiring in app.js) — updates
+// Called from app.js's WS switch via window.KairoService.onTimerAction
+// (see registerActionHandler wiring in app.js) — updates
 // just the live card's readout in place rather than re-fetching and
 // re-rendering the whole grid every second.
 // The latest countdown tick, so a countdown sent now starts at the time it has reached.
@@ -534,5 +506,3 @@ function onTimerAction(msg) {
   previewEl?.classList.toggle('is-warning', warning);
   if (readoutEl) readoutEl.textContent = (overtime ? '+' : '') + formatTime(Math.abs(remainingMs) / 1000);
 }
-
-function onClockAction() { /* clock has no in-tab readout to update yet — the output badge is the source of truth */ }

@@ -1006,7 +1006,7 @@
   // Escape closes whatever is open over the Lights (a menu or a field being typed in takes it first).
   function escape(e) {
     if (e.key !== 'Escape' || !overlay || e.defaultPrevented || document.querySelector('.svc-popover:not(.hidden), .modal:not(.hidden)')) return;
-    if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox])')) return;
+    if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox])')) { e.target.blur(); return; }
     if (controlOpen) { controlOpen = null; render(); } else if (addOpen) closeAdd(); else if (choosing) leaveChoice(); else if (popAt) { popAt = null; render(); } else return;
     e.preventDefault();
   }
@@ -1153,7 +1153,8 @@
     if (statusKey() !== shown) render(); else repaintColors?.();
   }
   function slideStart(e) { if (e.target.matches && e.target.matches('input[type=range], .ls-vtrack')) sliding = true; }
-  function slideEnd() { if (!sliding) return; sliding = false; onStatus(); }
+  // After the release has reached the slider, which keeps its last value then.
+  function slideEnd() { if (!sliding) return; sliding = false; setTimeout(onStatus, 0); }
 
   // Option (Alt) held: the stage lets lights be dragged into place.
   function trackAlt(e) {

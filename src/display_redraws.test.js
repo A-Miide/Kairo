@@ -219,3 +219,8 @@ test('a clear takes down the one coming in and the one under it', async () => {
   await frame(); run();
   assert.deepEqual([a.up, box.mediaLayer.kids, box.mediaLeaving.length], [false, [], 0]);
 });
+
+test('nothing is put in a corner of the screen by itself: a time there is one the church placed', () => {
+  assert.doesNotMatch(page, /(?:timer|clock)-badge/);
+  assert.match(page, /A\.render\(/);
+});

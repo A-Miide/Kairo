@@ -114,7 +114,7 @@ const shapeOf = (item) => (item.type === 'song' ? [item.blocks, item.slideThemes
 const liveWordsOf = (item) => slidesFor(item)[liveSlideOf(item)]?.text;
 function recordShape(item, i, before, key) {
   shapeSteps.push({ id: item.id, i, key, before, after: KairoKeyedList.text(shapeOf(item)) });
-  if (shapeSteps.length > 20) shapeSteps.shift();
+  if (shapeSteps.length > 40) shapeSteps.shift();
 }
 // `change` answers where the caret goes, [slide, place in its words], or null when nothing was changed.
 function reshape(item, i, change) {
@@ -202,7 +202,9 @@ function newSlideHere(item) {
 // Words being typed are kept before what they are in goes away: leaving it isn't always told to the field.
 let typingIn = null;
 const keepTypedWords = () => { const page = typingIn; typingIn = null; page?.keepWords(); };
-window.addEventListener?.('pagehide', () => { keepTypedWords(); if (typeof tsCommitActiveEdit === 'function') tsCommitActiveEdit(null); }, true);
+// Words still being typed are kept when the page goes; the app calls it before it quits, when no page event comes (leave in lib.rs).
+window.kairoLeaving = () => { keepTypedWords(); if (typeof tsCommitActiveEdit === 'function') tsCommitActiveEdit(null); };
+window.addEventListener?.('pagehide', window.kairoLeaving, true);
 // Puts the caret in a slide's words, or in another of its texts (`key`), scrolled into view inside the list only.
 function editSlide(i, at = 0, key = '') {
   const text = textOfSlide(i, key) || textOfSlide(i);
@@ -523,14 +525,7 @@ function flowRow(item, slide, i, total, drawn) {
 
 function reorderFlowSlide(item, fromIndex, toIndex, after) {
   if (fromIndex == null || fromIndex === toIndex) return;
-  const blocks = item.blocks;
-  const targetBlock = blocks[toIndex];
-  keepingSlideDesigns(item, () => {
-    const [moved] = blocks.splice(fromIndex, 1);
-    let to = blocks.indexOf(targetBlock);
-    if (to < 0) to = blocks.length - 1;
-    blocks.splice(after ? to + 1 : to, 0, moved);
-  });
+  moveSlideTo(item, fromIndex, toIndex - (fromIndex < toIndex ? 1 : 0) + (after ? 1 : 0));
   saveService(); renderFullEdit(); renderSidebar();
 }
 

@@ -14,6 +14,7 @@ use super::state::CorrectedAway;
 use super::twins::TWIN_SPEECH_MARGIN;
 use super::types::{Method, Target};
 use crate::re::re_kept;
+use crate::reference::numbers::plain_number;
 
 const CHECK_WORDS: usize = 35;
 const CHECK_MS: u64 = 25_000;
@@ -136,7 +137,10 @@ impl Engine {
     /// and John 8:8 to 8:6 (church PC 22 Nov, oyedepo-meditation).
     fn rare_words(&self, v: VerseId, every_wording: bool) -> (HashSet<String>, HashSet<String>) {
         let lex = &self.k.lexicon;
-        let rare = |text: &str| -> HashSet<String> { meaningful_words(text).into_iter().filter(|w| lex.idf_of(w) >= WORD_MIN_IDF).map(|w| stem_lite(&w)).collect() };
+        // The book's own name is said to cite it: "Isaiah chapter forty eight" is no sign of 38:21, "For Isaiah had said"
+        // (church PC, 27 Dec 2026). Nor is its number: "verse six" of Jonah 2 is no sign of John 2:6, "six waterpots".
+        let name: Vec<String> = self.r(v).book.name().to_lowercase().split(' ').map(stem_lite).collect();
+        let rare = |text: &str| -> HashSet<String> { meaningful_words(text).into_iter().filter(|w| lex.idf_of(w) >= WORD_MIN_IDF && !name.contains(&stem_lite(w.trim_end_matches("'s"))) && !(every_wording && plain_number(w).is_some())).map(|w| stem_lite(&w)).collect() };
         let base = rare(&self.match_text(v));
         let others: Vec<String> = lex.others().iter().filter(|_| every_wording).filter_map(|o| o.text(v)).map(str::to_string).collect();
         let extra = rare(&others.join(" ")).into_iter().filter(|w| !base.contains(w)).collect();

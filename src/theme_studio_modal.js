@@ -182,7 +182,7 @@ function configuredTimerText(item) {
 // layer happens to be selected (or unselected) on the canvas right now.
 
 // Templates: what a timer looks like, kept under a name, so any timer can use it. Choosing one gives this timer's
-// slides its design (its words stay); edit freely, then "Save as template" to keep what you made. Three ship with Kairo.
+// slides its design (its words stay); edit freely, then "Save as template" to keep what you made. Two ship with Kairo.
 function timerStyleSection(item) {
   const sel = document.createElement('select');
   sel.className = 'ts-select';

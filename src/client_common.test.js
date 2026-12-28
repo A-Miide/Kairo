@@ -158,3 +158,85 @@ test('a picture is kept as JPEG only when that is much smaller and nothing shows
   assert.equal(kept(canvas(255, 500, 400), 'image/jpeg'), 'image/jpeg');
 });
 
+test('what goes on the screens lands in the order it was sent, however long each takes', async () => {
+  const landed = [], inner = [], asked = [];
+  let seed = 7;
+  const took = () => (seed = (seed * 48271) % 2147483647) % 12;
+  // A server that answers in its own time; one in ten isn't reached at all.
+  const p = (() => {
+    const w = { fetch: (input) => new Promise((ok, no) => setTimeout(() => { if (/fail/.test(input)) return no(new TypeError('no server')); landed.push(input); ok({ ok: true }); }, took())), __TAURI__: { core: { invoke: async () => 'tok-123' } } };
+    w.parent = w;
+    const c = { window: w, location: new URL('http://127.0.0.1:7777/'), URL, URLSearchParams, Headers, Request, setTimeout, clearTimeout, console };
+    vm.runInNewContext(`${src}\nthis.loadAuthToken = loadAuthToken;`, c);
+    return { w, c };
+  })();
+  await p.c.loadAuthToken(1, 0);
+  for (let i = 0; i < 60; i++) {
+    const path = ['service/send', 'service/send-media', 'service/clear-layer', 'verse/step'][i % 4], url = `/api/${path}?${i}${i % 10 === 3 ? 'fail' : ''}`;
+    if (i % 10 !== 3) asked.push(url);
+    inner.push(p.w.fetch(url).catch(() => {}));
+    if (i % 7 === 0) await new Promise((r) => setTimeout(r, 5));
+  }
+  await Promise.all(inner);
+  assert.deepEqual(landed, asked);
+});
+
+test('a send that hangs holds up the next for three seconds at most, and other requests not at all', async () => {
+  const later = [], landed = [], window = { fetch: (input) => { landed.push(input); return /first/.test(input) ? new Promise(() => {}) : Promise.resolve({ ok: true }); }, __TAURI__: { core: { invoke: async () => 'tok-123' } } };
+  window.parent = window;
+  const ctx = { window, location: new URL('http://127.0.0.1:7777/'), URL, URLSearchParams, Headers, Request, setTimeout: (go, ms) => { later.push({ go, ms }); return 0; }, console };
+  vm.runInNewContext(`${src}\nthis.loadAuthToken = loadAuthToken;`, ctx);
+  await ctx.loadAuthToken(1, 0);
+  later.length = 0;
+  window.fetch('/api/service/send?first');
+  window.fetch('/api/service/send?second');
+  await window.fetch('/api/settings');
+  assert.deepEqual(landed, ['/api/service/send?first', '/api/settings']);
+  assert.deepEqual(later.map((t) => t.ms), [3000]);
+  later[0].go();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(landed.at(-1), '/api/service/send?second');
+});
+
+test('a player of Kairo\'s own video is marked so it can be sent to an address of its own; any other is left alone', () => {
+  class HTMLMediaElement {
+    constructor() { this.crossOrigin = null; }
+    get src() { return this.kept; }
+    set src(v) { this.kept = v; this.markedFirst = this.crossOrigin; }
+    removeAttribute() { this.crossOrigin = null; }
+  }
+  const window = { fetch: () => Promise.resolve() };
+  window.parent = window;
+  vm.runInNewContext(src, { window, HTMLMediaElement, location: new URL('http://127.0.0.1:7777/'), URL, URLSearchParams, Headers, Request, setTimeout: () => 0, console });
+  const v = new HTMLMediaElement();
+  for (const [address, marked] of [['/api/media/a.mp4?token=t', 'anonymous'], ['https://videos.example/a.mp4', null], ['http://localhost:7777/api/media/a.mp4', 'anonymous'], ['blob:http://127.0.0.1:7777/x', null]]) {
+    v.src = address;
+    assert.equal(v.src, address);
+    assert.equal(v.markedFirst, marked, address);
+  }
+});
+
+test('no player gets its video in a way that skips the mark', () => {
+  for (const f of fs.readdirSync(__dirname).filter((n) => /\.(js|html)$/.test(n) && !/\.test\.js$/.test(n))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /<(video|audio|source)\b[^>]*\ssrc\s*=/i, f);
+  }
+});
+
+test('a log line that stood in line behind other requests says so', async () => {
+  const sent = [], answers = [];
+  let now = 1000;
+  const window = { __kairoRawFetch: (u, i) => { sent.push(JSON.parse(i.body)); return new Promise((r) => answers.push(r)); }, fetch: () => Promise.resolve() };
+  window.parent = window;
+  const ctx = { window, Date: { now: () => now }, location: new URL('http://127.0.0.1:7777/'), URL, URLSearchParams, Headers, Request, setTimeout: () => 0, console };
+  vm.runInNewContext(`${src}\nthis.ready = _kairoLogFlush;`, ctx);
+  ctx.ready();
+  const settle = () => new Promise((r) => setImmediate(r));
+  window.kairoLog('first', {});
+  await settle();
+  now += 52000; answers.shift()();
+  await settle(); await settle();
+  assert.deepEqual(sent[1], { event: 'requests-waited', data: { ms: 52000, behind: 'first' } });
+  now += 10; answers.shift()();
+  await settle(); await settle();
+  assert.equal(sent.length, 2);
+});

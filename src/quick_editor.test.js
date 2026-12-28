@@ -10,8 +10,10 @@ const ctx = vm.createContext({ window: {}, console, setTimeout: () => 0, documen
   live: -1, liveSlideOf: () => ctx.live, moveLiveTo: (item, i) => { if (i >= 0) ctx.live = i; } });
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
 ctx.KairoKeyedList = require('./keyed_list.js');
+const state = read('service_state.js');
+vm.runInContext(state.slice(state.indexOf('const slideDeletions = [];'), state.indexOf('function bulkDeleteSlides')), ctx);
 for (const f of ['pp_boxes.js', 'service_slides_model.js']) vm.runInContext(read(f), ctx);
-vm.runInContext(`${read('service_flow_view.js')}\n${read('service_words_page.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, reorderFlowSlide, keepingSlideDesigns, cutSlide, splitSlideInto, setLinesPerSlide, replaceWords, blockWithParts });`, ctx);
+vm.runInContext(`${read('service_flow_view.js')}\n${read('service_words_page.js')};Object.assign(globalThis, { slidesFor, reshape, undoReshape, splitSlide, addSlideAfter, joinSlideWithPrevious, commitSlideText, reorderFlowSlide, keepingSlideDesigns, cutSlide, splitSlideInto, setLinesPerSlide, undoSlides, changeSlides, recordSlideDeletion, moveSlideTo, replaceWords, blockWithParts, pickedWords, followDesign });`, ctx);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const words = (item) => plain(ctx.slidesFor(item).map((s) => s.text));
 const field = (text) => ({ innerText: text, dataset: { startWords: text } });
@@ -127,12 +129,11 @@ test('the slide on screen stays the live one when slides are added, taken out, m
 
 // The pencil on a slide's card: its cut is undone with the deleted slides' ⌘Z, which is service_state.js's.
 test('a slide cut from its card comes back whole, unless it was changed since', () => {
-  const state = read('service_state.js'), from = state.indexOf('const slideDeletions = [];'), to = state.indexOf('function bulkDeleteSlides');
   const deck = { id: 'd', type: 'slides', blocks: [{ label: 'Slide 1', text: 'One. Two.', themeId: 'red' }, { label: 'Slide 2', text: 'End' }] };
   const sent = [];
   Object.assign(ctx, { playlists: [{ items: [deck] }], clearSlideSelection() {}, holdLiveSlideEdit: (id, i) => sent.push(i) });
   ctx.window.KairoLiveEdit = { commit() {} };
-  vm.runInContext(`${state.slice(from, to)}\n${read('service_card_edit.js')};Object.assign(globalThis, { cutFromCard, undoSlideDelete, canUndoSlideDelete, slideUndoName });`, ctx);
+  vm.runInContext(`${read('service_card_edit.js')};Object.assign(globalThis, { cutFromCard, undoSlideDelete, canUndoSlideDelete, slideUndoName });`, ctx);
   ctx.cutFromCard(deck, 0, ['One.', 'Two.']);
   assert.deepEqual(words(deck), ['One.', 'Two.', 'End']);
   assert.equal(deck.blocks[1].themeId, 'red');
@@ -187,4 +188,84 @@ test('a new slide after an imported one types into the same box, not into anothe
   add(item, 0);
   item.blocks[1] = ctx.blockWithParts(item.blocks[1], { '': 'brand new' });
   assert.deepEqual(plain(item.blocks[1].layers.map((l) => [l.id, l.type, l.customText ?? null])), [['number', 'pp', null], ['words', 'text', 'brand new']]);
+});
+
+// A page of texts as the browser keeps them: one text node in each, and a selection from one place to another.
+function pageOf(slides) {
+  const texts = slides.flatMap((parts, i) => parts.map(([key, words]) => {
+    const node = { nodeType: 3, data: words, get length() { return this.data.length; } };
+    const text = { dataset: { layer: key, startWords: words }, firstChild: node, lastChild: node, childNodes: [node], closest: () => ({ dataset: { slide: String(i) } }),
+      contains: (n) => n === text || n === node, get innerText() { return node.data; }, set textContent(w) { node.data = w; } };
+    return text;
+  }));
+  const page = { contains: () => true, querySelectorAll: (q) => { const i = /data-slide="(\d+)"/.exec(q); return i ? texts.filter((t) => t.closest().dataset.slide === i[1]) : texts; } };
+  return { page, texts };
+}
+function select(t, from, to) {
+  const at = (n) => t.texts.findIndex((x) => x.contains(n));
+  const range = { startContainer: from[0], startOffset: from[1], endContainer: to[0], endOffset: to[1], intersectsNode: (x) => t.texts.indexOf(x) >= at(range.startContainer) && t.texts.indexOf(x) <= at(range.endContainer) };
+  const sel = { rangeCount: 1, isCollapsed: false, anchorNode: from[0], getRangeAt: () => range,
+    setBaseAndExtent: (a, i, b, j) => Object.assign(range, { startContainer: a, startOffset: i, endContainer: b, endOffset: j }) };
+  Object.assign(ctx.window, { getSelection: () => sel });
+  Object.assign(ctx, { Node: { TEXT_NODE: 3 } });
+  ctx.document.createRange = () => ({ selectNodeContents() {}, setEnd(n, i) { this.end = [n, i]; }, cloneContents() { return { childNodes: [{ nodeType: 3, data: this.end[0].nodeType === 3 ? this.end[0].data.slice(0, this.end[1]) : '' }] }; } });
+  return range;
+}
+
+test('three clicks on a text type over that text only, and in place', () => {
+  const t = pageOf([[['ss-label', 'Point 1 of 3'], ['', 'Faith comes by hearing'], ['ss-refs', 'Romans 10:17']]]);
+  const range = select(t, [t.texts[1].firstChild, 0], [t.texts[2], 0]);   // the browser ends at the start of the next text
+  const picked = ctx.pickedWords(t.page);
+  assert.equal(picked.across, false, 'typing stays with the browser: the slide is not taken apart and drawn again');
+  assert.deepEqual([range.startContainer === t.texts[1].firstChild, range.startOffset, range.endContainer === t.texts[1].firstChild, range.endOffset], [true, 0, true, 22]);
+});
+
+test('words picked over two texts are still taken as both', () => {
+  const t = pageOf([[['', 'Faith comes by hearing'], ['ss-refs', 'Romans 10:17']]]);
+  select(t, [t.texts[0].firstChild, 6], [t.texts[1].firstChild, 6]);
+  const picked = ctx.pickedWords(t.page);
+  assert.equal(picked.across, true);
+  assert.deepEqual([picked.from.at, picked.to.at], [6, 6]);
+});
+
+test('a text the design writes from the words says what the slide says, once they are changed', () => {
+  const box = (id, words) => ({ id, type: 'text', binding: 'custom', customText: words, imported: {}, pos: { x: 0, y: 0, w: 800, h: 400 } });
+  const item = { id: 'd', type: 'slides', blocks: [{ text: 'Hearing brings faith', layers: [box('words', 'Hearing brings faith'), box('big', 'Brings')] }] };
+  const t = pageOf([[['', 'Hearing brings faith'], ['big', 'Hearing']]]);
+  select(t, [t.texts[0].firstChild, 0], [t.texts[0].firstChild, 0]);
+  Object.assign(t.texts[0].firstChild, { parentElement: t.texts[0] });
+  const was = ctx.document.querySelector, byId = ctx.document.getElementById;
+  ctx.document.querySelector = () => t.page; ctx.document.getElementById = () => t.page;
+  ctx.window.getSelection().focusNode = t.texts[0];
+  ctx.slideLook = (_, s) => ({ layers: s.layers });
+  ctx.KairoNumbered = require('./numbered_slide.js');
+  try { ctx.followDesign(item, 0); } finally { ctx.document.querySelector = was; ctx.document.getElementById = byId; }
+  assert.deepEqual(t.texts.map((x) => x.innerText), ['Hearing brings faith', 'Brings']);
+  assert.equal(t.texts[1].dataset.startWords, 'Brings', 'and it does not count as typed');
+});
+
+test('slides moved, duplicated and added are undone one by one, with the words changed before and between them', () => {
+  const deck = { id: 'u', type: 'slides', blocks: ['A one', 'B', 'C'].map((text, i) => ({ label: `Slide ${i + 1}`, text })) };
+  Object.assign(ctx, { playlists: [{ items: [deck] }], clearSlideSelection() {} });
+  const seen = [words(deck)], step = (change) => { change(); seen.push(words(deck)); };
+  step(() => split(deck, 0, 'A '));
+  step(() => ctx.reorderFlowSlide(deck, 0, 2, true));
+  step(() => ctx.changeSlides(deck, 'Undo duplicate', (b) => b.splice(1, 0, { ...b[0] }), (b) => b.splice(1, 1)));
+  step(() => split(deck, 4, ''));
+  step(() => add(deck, 4));
+  step(() => ctx.moveSlideTo(deck, 3, 0));
+  const kept = seen.filter((w, i) => !i || w.join('|') !== seen[i - 1].join('|'));
+  assert.deepEqual(kept[2], ['one', 'B', 'A', 'C']);
+  for (kept.pop(); kept.length; ) {
+    assert.ok(ctx.undoSlides(deck));
+    assert.deepEqual(words(deck), kept.pop());
+  }
+  assert.equal(ctx.undoSlides(deck), false, 'nothing left');
+});
+
+test('a slide dropped where it was is no step', () => {
+  const deck = { id: 'n', type: 'slides', blocks: [{ text: 'A' }, { text: 'B' }] };
+  ctx.playlists = [{ items: [deck] }];
+  ctx.reorderFlowSlide(deck, 0, 1, false);
+  assert.equal(ctx.undoSlides(deck), false);
 });

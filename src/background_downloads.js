@@ -48,7 +48,7 @@
     state.forEach((item, name) => {
       if (!asked.has(name) || item.here || item.downloading) return;
       asked.delete(name);
-      if (item.error && typeof toast === 'function') toast(api.failure(labelOf(name), item.error), 'error');
+      if (item.error) root.kairoProblem?.(api.failure(labelOf(name), item.error));
     });
   }
 

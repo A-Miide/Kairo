@@ -903,11 +903,6 @@ async fn send_timer(State(app): State<Shared>, Json(b): Json<Value>) -> Json<Val
 /// `slide` clears the slide and leaves a verse up. `all` clears every layer. The running segment is not stopped: its
 /// countdown leaves the screens and goes on for the operator and the Monitors (`Live::timer_off`).
 pub(crate) async fn clear_layer(app: &Shared, layer: &str) -> Value {
-    if layer == "timer" || layer == "all" {
-        for id in app.triggers.active_clocks() {
-            app.triggers.stop(&id);
-        }
-    }
     app.hub.broadcast(json!({ "type": "clear-layer", "target": "viewer", "layer": layer }));
     if layer == "all" {
         clear_extras(app);

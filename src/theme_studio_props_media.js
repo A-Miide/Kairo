@@ -306,7 +306,7 @@ function layerNameSection(panel, layer) {
   const nameInp = document.createElement('input');
   nameInp.type = 'text'; nameInp.className = 'ts-prop-input';
   nameInp.value = layer.name; nameInp.placeholder = 'Layer name';
-  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); });
+  nameInp.addEventListener('input', () => { layer.name = nameInp.value; renderLayersList(); tsSave(); });
   panel.appendChild(section('layer', null, prop('Name', nameInp)));
 }
 // A video zone: where the live picture shows inside a screen theme.
@@ -425,7 +425,7 @@ function renderPhotoLookProps(panel, layer) {
 
 // Image Cycle layer properties — a slideshow of stills that advances on its
 // own as a live Timer segment's countdown runs (see triggers.js's
-// stage-timer totalMs/remainingMs and display.html's handleActionBadge),
+// stage-timer totalMs/remainingMs and display.html's handleTimerTick),
 // evenly spacing `sources.length` images across the whole countdown so the
 // last one lands right as it hits zero. Built for the "image left / timer
 // right" pre-service layout, but positioned/sized like any other layer
@@ -440,7 +440,7 @@ function renderImageCycleProps(panel, layer) {
 
   // Timing — "Each": seconds per picture, only meaningful for a scene's own
   // slideshow (a countdown's slides); blank spreads them evenly across the
-  // whole countdown instead (see display.html's handleActionBadge for which
+  // whole countdown instead (see display.html's handleTimerTick for which
   // applies). A continuous slow zoom while each picture is up is the same
   // plain CSS animation the Image layer's has (display.html's
   // startCycleMotion), so it keeps running against a countdown that can be

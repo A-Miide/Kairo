@@ -544,6 +544,7 @@ function duplicateLook(look) {
   resetThemeHistory();
   saveLooks();
   renderLooksList(); renderLayersList(); renderThemeCanvasSizeSelect(); renderPreview(); renderProps();
+  document.querySelector('.ts-theme-item.active')?.scrollIntoView({ block: 'nearest' });
 }
 
 async function deleteLook(look) {

@@ -144,14 +144,25 @@
     add('Redo', MAC ? '⇧⌘Z' : 'Ctrl+Y', '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>', steps.canRedo(), steps.redo);
     return box;
   }
+  // What is being typed and not kept yet. Once it is (Enter, or a box that keeps every letter: data-live), the undo is the editor's.
   let typing = null;
   document.addEventListener('input', (e) => { typing = e.target; }, true);
   document.addEventListener('change', () => { typing = null; }, true);
+  const typingIn = (t) => !!window.KairoShortcuts?.isTextField(t) && (t.tagName !== 'INPUT' || (typing === t && !('live' in t.dataset)));
+  // Undo or redo inside the box being typed in. False: there is nothing of its own to take back, so the undo is the editor's.
+  function undoTyping(t, redo) {
+    if (!typingIn(t)) return false;
+    const was = t.value;
+    document.execCommand(redo ? 'redo' : 'undo');
+    if (t.tagName !== 'INPUT' || t.value !== was) return true;
+    typing = null;
+    return false;
+  }
   function undoKeys(isOpen, steps) {
     document.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (!isOpen() || !(e.metaKey || e.ctrlKey) || e.altKey || (k !== 'z' && k !== 'y')) return;
-      if ((typing && typing === document.activeElement) || document.querySelector('.modal:not(.hidden)')) return;
+      if (typingIn(document.activeElement) || document.querySelector('.modal:not(.hidden)')) return;
       e.preventDefault(); e.stopPropagation();
       if (k === 'y' || e.shiftKey) steps.redo(); else steps.undo();
     }, true);
@@ -181,6 +192,31 @@
     else document.getElementById(DIALOG_CANCEL[id]).click();
   }, true);
 
+  // Leaving a field keeps what was typed, and many panels are drawn again when that happens: between the press and the release
+  // of the very click that left it. The button or field pressed is gone by then and the browser drops the click, so it is given to
+  // the same one in its place.
+  const FIELD = 'input, textarea';
+  const PRESSED = `${FIELD}, button, [role=button], [role=tab], [role=menuitem], [role=option], [role=switch], summary, a[href]`;
+  const sameControl = (a, b) => a.tagName === b.tagName && a.type === b.type && a.id === b.id && a.textContent === b.textContent
+    && a.getAttribute('aria-label') === b.getAttribute('aria-label') && a.title === b.title;
+  let pressed = null;
+  document.addEventListener('mousedown', (e) => {
+    const control = e.button === 0 && e.target.closest?.(PRESSED);
+    pressed = control ? { control, x: e.clientX, y: e.clientY } : null;
+  }, true);
+  document.addEventListener('mouseup', (e) => {
+    const was = pressed;
+    pressed = null;
+    if (!was || was.control.isConnected || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 4) return;
+    setTimeout(() => {
+      const now = document.elementFromPoint(e.clientX, e.clientY)?.closest(PRESSED);
+      // detail 1, as a mouse's click has: a button that acts on the press itself tells the two apart by it.
+      if (!now || now.disabled || !sameControl(now, was.control)) return;
+      if (now.matches(FIELD)) now.focus();
+      now.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: e.clientX, clientY: e.clientY }));
+    }, 0);
+  }, true);
+
   // The app's segmented switch (.toggle-group, styles.css): `options` [[value, label]].
   function segmented(options, value, onChange, label) {
     const g = el('div', 'toggle-group me-toggle');
@@ -194,5 +230,5 @@
     });
     return g;
   }
-  window.KairoUI = { el, icon, toggle, segmented, headSwitch, popover, ownSelects, undoButtons, undoKeys };
+  window.KairoUI = { el, icon, toggle, segmented, headSwitch, popover, ownSelects, undoButtons, undoKeys, typingIn, undoTyping };
 })();

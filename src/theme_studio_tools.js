@@ -211,14 +211,15 @@ document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) =>
       return;
     }
   }
-  if (tsTool === 'type' && hitLayer?.type === 'text') {
+  const pick = () => { activeLayer = hitLayer; multiSelectedLayerIds.clear(); renderLayersList(); renderProps(); };
+  // Words Kairo fills in (the verse, its reference) can't be typed in: a click picks them, and a drag over them draws a box.
+  const filledIn = tsTool === 'type' && hitLayer?.type === 'text' && !(hitLayer.binding === 'custom' || (hitLayer.binding === 'verse' && tsMode === 'item'));
+  if (tsTool === 'type' && hitLayer?.type === 'text' && !filledIn) {
     e.preventDefault(); e.stopPropagation();
     tsCommitActiveEdit(null);
-    activeLayer = hitLayer; multiSelectedLayerIds.clear();
-    renderLayersList(); renderProps();
-    const typable = hitLayer.binding === 'custom' || (hitLayer.binding === 'verse' && tsMode === 'item');
+    pick();
     const div = tsStageEl()?.querySelector(`[data-layer-id="${CSS.escape(hitLayer.id)}"]`);
-    if (div && typable) beginInlineTextEdit(div, hitLayer, { x: e.clientX, y: e.clientY });
+    if (div) beginInlineTextEdit(div, hitLayer, { x: e.clientX, y: e.clientY });
     return;
   }
   e.preventDefault(); e.stopPropagation();
@@ -244,6 +245,7 @@ document.querySelector('.ts-preview-wrap')?.addEventListener('mousedown', (e) =>
     band.remove();
     if (cancelled) return;
     const clicked = Math.hypot(ev.clientX - startPx.x, ev.clientY - startPx.y) < 4;
+    if (clicked && filledIn) { pick(); renderPreview(); return; }
     // A click off the canvas is no place for words: they would be out of sight.
     if (clicked && (start.x < 0 || start.y < 0 || start.x >= TS_DESIGN_W || start.y >= TS_DESIGN_H)) return;
     if (tsTool === 'type') addTextBox(!clicked && box ? box : { x: Math.round(start.x), y: Math.round(start.y), w: 0, h: 0 }, clicked || !box || box.w < 40);

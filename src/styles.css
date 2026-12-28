@@ -1415,10 +1415,10 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 /* The grip is drawn inside the bottom of the card above it; the strip still reaches into the gap, so it is easy to catch. */
 #ls-splitter, #ls-playlists-splitter {
   flex: none;
-  /* A strip over the card's bottom edge: pulled up over the column's 8px gap, so the cards keep only that gap between
-     them and the grip lands 7px inside the card. */
-  height: 21px;
-  margin: -29px 0 0;
+  /* A strip from the grip, 7px inside the card, down through the column's 8px gap. Any higher and it takes the clicks
+     meant for the last row of the list above it. */
+  height: 17px;
+  margin: -17px 0 -8px;
   background: transparent;
   border: none;
   cursor: row-resize;
@@ -1428,7 +1428,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
 #ls-splitter::after, #ls-playlists-splitter::after {
   content: '';
   position: absolute;
-  left: 50%; top: 12px;
+  left: 50%; top: 0;
   transform: translateX(-50%);
   width: 30px; height: 2px;
   border-radius: 2px;
@@ -4006,7 +4006,7 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   pointer-events: none;
 }
 .timer-card-preview.is-pending .timer-card-readout { color: var(--text-2); font-weight: 600; }
-/* Overtime/warning — matches display.html's #timer-badge treatment, so the
+/* Overtime/warning — matches display.html's timer layer, so the
    operator's own card agrees with what's on the real output. */
 .timer-card-preview.is-overtime .timer-card-readout { color: var(--red); }
 .timer-card-preview.is-overtime .timer-card-status { color: var(--red); }
@@ -5486,6 +5486,9 @@ body.ts-dragging-guide-h, body.ts-dragging-guide-h * { cursor: row-resize !impor
    app (e.g. a theme thumbnail's transparent fill) — set against the grey
    frame around it (.ts-center-col) for deliberate contrast, so the stage
    itself is unmistakably its own surface. */
+/* A box from ProPresenter: its words are drawn under it (theme_studio_stage.js) and show here only while they are typed. */
+.ts-as-imported:not([contenteditable="true"]) { color: transparent !important; text-shadow: none !important; }
+.pp-stage:has(+ .ts-as-imported[contenteditable="true"]) { visibility: hidden; }
 .ts-preview-stage.ts-transparent-bg {
   /* The checkerboard every design tool shows for "nothing here" (a transparent canvas). */
   background-color: #1b1b1d;
@@ -8242,7 +8245,10 @@ body:has(.onboarding:not(.hidden)) .ss-looks-modal { z-index: 3100; }
 .svc-slide-text .svc-slide-label.sec-labeled { min-width: 0; padding: 1px 7px; border-radius: 6px; background: var(--sec-color); color: #fff; }
 .svc-slide-text .svc-slide-label.sec-labeled :is(.svc-sec-dot, span) { display: none; }
 .svc-slide-text .svc-slide-label.sec-labeled b { color: #fff; }
-.svc-slide-text .svc-slide-preview { outline: none; }
+.svc-slide.svc-slide-text .svc-slide-preview.svc-slide-textbody { outline: none; animation: none; }
+.svc-slide-text .svc-slide-more { left: auto; right: 7px; }
+.svc-slide-text .svc-slide-edit { left: auto; right: 34px; }
+.svc-slide-text.live { padding-right: 68px; }
 .svc-slide-text .svc-live-tag { position: static; margin-left: 10px; flex: none; align-self: flex-start; }
 /* The size slider is a drawer that comes out of the Grid / Text box, joined to it (same fill and edge, no seam).
    It sizes whichever view is chosen: the thumbnails in Grid, the words in Text. */
@@ -8609,7 +8615,7 @@ select option:checked { background: var(--menu-selected); }
 .help-howto:empty { display: none; }
 
 /* An error, said where the thing was done (inline_errors.js). */
-.inline-error { flex: none; flex-basis: 100%; grid-column: 1 / -1; padding: var(--space-2) var(--space-3); color: var(--red); font-size: 13px; line-height: 1.4; }
+.inline-error { flex: none; width: 100%; grid-column: 1 / -1; padding: var(--space-2) var(--space-3); color: var(--red); font-size: 13px; line-height: 1.4; }
 
 /* Focus is the brand colour everywhere (owner, 13 Dec 2026): one rule over the many field and button styles. */
 *:focus-visible { outline-color: var(--brand) !important; }
@@ -8642,7 +8648,7 @@ select option:checked { background: var(--menu-selected); }
 
 /* Playlists block: the top of the left column, above the open playlist's files. */
 .ls-playlists-section { flex: none; display: flex; flex-direction: column; height: 168px; min-height: 168px; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-panel); box-shadow: var(--shadow-sm); }
-.ls-playlists-body { position: relative; overflow-y: auto; padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 1px; }
+.ls-playlists-body { position: relative; overflow-y: auto; padding: 4px 6px 10px; display: flex; flex-direction: column; gap: 1px; }
 .ls-playlists-body .svc-playlist-row { position: relative; }
 /* In the panel a playlist under the pointer lifts like the items below it. */
 .ls-playlists-body .svc-playlist-row:not(.active) .svc-popover-item:hover { background: var(--bg-hover); }

@@ -5,7 +5,7 @@ const fs = require('fs');
 const vm = require('vm');
 
 // The slides model with the page's own pieces it leans on.
-const ctx = vm.createContext({ window: {}, console, setTimeout, document: { addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} }, DEFAULT_LINES_PER_SLIDE: 2 });
+const ctx = vm.createContext({ window: {}, console, setTimeout, document: { addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} }, DEFAULT_LINES_PER_SLIDE: 2, liveSlideOf: () => -1 });
 let n = 0;
 ctx.uid = (p) => `${p}-${++n}`;
 ctx.looks = [

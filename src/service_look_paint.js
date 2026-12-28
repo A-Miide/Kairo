@@ -187,7 +187,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     if (layer.type === 'image-cycle') {
       // Same "always frame 0" rule as app.js's canvas — this preview
       // mirror doesn't get a live per-second countdown tick at all, only
-      // the real output (display.html's handleActionBadge) does.
+      // the real output (display.html's handleTimerTick) does.
       const sources = layer.sources || [];
       if (!sources.length) return;
       const d = document.createElement('div');
