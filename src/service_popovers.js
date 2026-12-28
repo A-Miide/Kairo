@@ -624,7 +624,10 @@ function openDesignPopover(anchor, item, opts = {}) {
 }
 
 // A theme (null: the output's own) for a whole item, or for the slides named: what the picker below and the helper both do.
+// Returns linesForTheme's answer when the theme cut the slides to one line each.
 function setItemTheme(item, slideIdx, id) {
+  let cut = null;
+  if (slideIdx && slideIdx.length === slidesFor(item).length && oneLineTheme(id)) slideIdx = null;   // on every slide: the whole song's theme
   if (id && item.themePins && item.themePins[id]) { delete item.themePins[id]; if (!Object.keys(item.themePins).length) delete item.themePins; }
   if (slideIdx) {
     slideIdx.forEach(i => setSlideThemeId(item, i, id));
@@ -633,10 +636,38 @@ function setItemTheme(item, slideIdx, id) {
     // Re-theming a whole deck replaces any slide-by-slide choices.
     if (item.type === 'slides') (item.blocks || []).forEach(b => { delete b.themeId; });
     delete item.slideThemes;
-    item.themeId = id; saveService(); renderStack();
+    const lines = linesPerSlideValue(item), same = (item.themeId || null) === (id || null);
+    item.themeId = id;
+    if (!same) cut = linesForTheme(item, id);   // picked again: a cut made by hand since then stays
+    saveService(); renderStack();
+    if (linesPerSlideValue(item) !== lines) refreshAfterSlideEdit(item);
   }
   // The slide on the screen takes the new theme now, not at the next send.
   if (liveSlideKey && liveSlideKey.startsWith(`${item.id}:`)) sendSlide(item, Number(liveSlideKey.slice(item.id.length + 1)), { auto: true, source: 'refresh' });
+  return cut;
+}
+
+// The themes an item and its slides have now, as a way back to them: a theme can change how many slides there are.
+function themesNow(item) {
+  const was = item.themeId || null, slides = hasSlideThemes(item) ? slidesFor(item).map((_, i) => slideThemeIdOf(item, i)) : [];
+  return () => {
+    setItemTheme(item, null, was);
+    slides.forEach((t, i) => { if (t) setItemTheme(item, [i], t); });
+  };
+}
+
+// The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
+const fixedTextOf = (look) => (look.layers || [])
+  .filter(x => x.type === 'text' && x.binding === 'custom' && !x.decor && String(x.customText || '').trim() && !/\{\w+\}/.test(x.customText))
+  .map(x => String(x.customText).trim());
+// Told once a theme is on that lights one line at a time: it changed how the words are cut, and how to go back.
+function tellAboutLines(pop, cut, undo) {
+  const { el } = window.KairoUI;
+  const choice = (text, run) => { const b = el('button', 'svc-popover-item', text); b.type = 'button'; b.addEventListener('click', run); return b; };
+  shutFlyout(pop);   // the list the theme was picked from
+  pop.replaceChildren(el('div', 'svc-popover-label', 'Now one line per slide'),
+    el('div', 'svc-popover-hint', `This theme shows one line at a time, so ${cut.was} slides became ${cut.now}. Another theme puts them back.`),
+    choice('OK', () => closePopover()), choice('Undo', undo));
 }
 
 // `opts.slideIndices` aims the pick at those slides of a Slides deck (the
@@ -647,10 +678,8 @@ function openThemePopover(anchor, item, opts = {}) {
   const sharedSlideTheme = slideIdx && slideThemes.every(t => t === slideThemes[0]) ? slideThemes[0] : undefined;
   const currentThemeId = slideIdx ? sharedSlideTheme : item.themeId;
   const applyTheme = (id) => setItemTheme(item, slideIdx, id);
-  // The words typed into a theme's own text boxes (not the ones filled from the slide, the verse or a timer).
-  const fixedTextOf = (look) => (look.layers || [])
-    .filter(x => x.type === 'text' && x.binding === 'custom' && !x.decor && String(x.customText || '').trim() && !/\{\w+\}/.test(x.customText))
-    .map(x => String(x.customText).trim());
+  const putBack = themesNow(item);
+  const undoTheme = () => { putBack(); finishTheme(); };
   const finishTheme = () => {
     if (activeItemId === item.id) renderFullEdit();
     window.KairoItemStyleEditor?.refreshTheme?.(item.id);
@@ -690,8 +719,9 @@ function openThemePopover(anchor, item, opts = {}) {
     dflt.className = 'svc-popover-item' + (!currentThemeId ? ' active' : '');
     dflt.textContent = slideIdx ? 'Same as the deck' : 'Output default';
     dflt.addEventListener('click', () => {
-      applyTheme(null); renderFullEditHeader();
+      const cut = applyTheme(null); renderFullEditHeader();
       window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+      if (cut) { tellAboutLines(pop, cut, undoTheme); return; }
       closePopover();
     });
     list.appendChild(dflt);
@@ -728,9 +758,10 @@ function openThemePopover(anchor, item, opts = {}) {
         // slides each takes the whole design, typed text included: ask first (owner, 26 Nov 2026).
         const fixed = fixedTextOf(l);
         if (fixed.length && slideIdx && slideIdx.length > 1) { askAboutFixedText(pop, l, fixed, slideIdx); return; }
-        applyTheme(l.id);
+        const cut = applyTheme(l.id);
         if (activeItemId === item.id) renderFullEdit();
         window.KairoItemStyleEditor?.refreshTheme?.(item.id);
+        if (cut) { tellAboutLines(pop, cut, undoTheme); return; }
         // Any theme with a verse_translated layer (not just the one
         // built-in preset whose id literally is 'multi-language' — a
         // custom theme, or "Lyrics — Bilingual", needs this exactly as

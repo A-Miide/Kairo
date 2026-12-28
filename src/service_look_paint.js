@@ -269,7 +269,7 @@ function paintLookLayers(frameHost, look, style, content, opts = {}) {
     // of animation.
     const editable = isVerse && !!opts.onCommit;
     if (content.song && isVerse && !editable && !window.KairoWordSplit?.isPerElementMotion(look?.textAnimation)) d.dataset.songLines = '1';
-    if (isVerse && !editable && window.KairoWordSplit?.applyMotionText(d, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content.verseText) : content.verseText, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, still: !!opts.still, accentColor: layer.accentColor })) {
+    if (isVerse && !editable && window.KairoWordSplit?.applyMotionText(d, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content.verseText) : content.verseText, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, still: !!opts.still, accentColor: layer.accentColor, around: content.around })) {
       // handled
     } else {
       const hasTimerTemplate = layer.binding === 'custom' && typeof layer.customText === 'string' && layer.customText.includes('{timer}');
@@ -369,7 +369,7 @@ function paintLookThumbnail(container, look) {
   const scale = THUMB_W / DESIGN_W;
   inner.style.cssText = `position:absolute;top:0;left:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform:scale(${scale});transform-origin:top left;`;
   container.appendChild(inner);
-  paintLookLayers(inner, look, {}, { verseText: KairoNumbered.used(look) ? KairoNumbered.SAMPLE : 'Sample text', referenceText: 'Reference', translatedText: '' }, { still: true });
+  paintLookLayers(inner, look, {}, { verseText: KairoNumbered.used(look) ? KairoNumbered.SAMPLE : 'Sample text', around: window.KairoLyricLayout?.FLOW_SAMPLE, referenceText: 'Reference', translatedText: '' }, { still: true });
   container.classList.toggle('is-transparent-thumb', inner.classList.contains('is-alpha'));
 }
 

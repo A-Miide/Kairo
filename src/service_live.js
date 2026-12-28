@@ -62,6 +62,12 @@ function nextSlideInfo(item, index) {
   };
 }
 
+// The words of the slides either side, for a theme that shows the song as one column (lyric_layout.js, Flow). A picture or a
+// slide with a design of its own has none to show there.
+function wordsAround(item, index) {
+  return window.KairoLyricLayout?.flowAround(item.id, slidesFor(item).map((s) => (s.image || s.isScene ? '' : shownText(s))), index);
+}
+
 // What the output is sent for a slide: its theme, the verse-shaped content and what comes next. Shared by the
 // real send and by Video director mode, which stages the same thing in Preview first.
 async function slideSendBody(item, index) {
@@ -77,6 +83,7 @@ async function slideSendBody(item, index) {
       label: item.type === 'song' ? (slide.label || '') : '',
       group: item.title || '',   // what a Monitor theme's group name shows
       text: shownText(slide),
+      around: wordsAround(item, index),
       nlt_text: slide.text || '',
       translatedText,
       image: picture ? null : slide.image || null,

@@ -191,7 +191,7 @@ function openAddConfirm(item, opts = {}) {
       if (!pick) {
         pick = buildThemeDropdown({
           value: () => themeSel.value,
-          onPick: (id) => { themeSel.value = id; if (wholePoints(id)) setAcStructureMode('paragraph'); window.KairoImportMap.themed(); },
+          onPick: (id) => { themeSel.value = id; structureForTheme(id); window.KairoImportMap.themed(); },
           defaultLabel: 'Output default', named: true,
         });
         themeSel.after(pick);
@@ -203,7 +203,7 @@ function openAddConfirm(item, opts = {}) {
   const delimGroup = document.getElementById('ac-delim-group');
   if (delimGroup) delimGroup.style.display = (acDraft.showDelimiter && !isSceneImport) ? '' : 'none';
   document.getElementById('ac-delim-input').value = DEFAULT_LINES_PER_SLIDE;
-  setAcStructureMode(opts.defaultKeepAsIs || wholePoints(themeSel?.value) ? 'paragraph' : 'lines');
+  setAcStructureMode(opts.defaultKeepAsIs ? 'paragraph' : 'lines'); structureForTheme(themeSel?.value);
   window.KairoImportMap.open(acDraft.rawBlocks, acLines, destination === 'playlist' && !isSceneImport);
 
   // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
@@ -501,6 +501,15 @@ function wholePoints(themeId) {
   return KairoNumbered.used(looks.find(l => l.id === themeId) || (!themeId && primaryOutputLook()));
 }
 
+// Sets the step's structure to what the theme chosen needs: whole points, or a line to a slide (and the usual number again after one).
+function structureForTheme(themeId) {
+  const input = document.getElementById('ac-delim-input'), one = !!themeId && oneLineTheme(themeId);
+  if (wholePoints(themeId)) setAcStructureMode('paragraph');
+  else if (one) { input.value = 1; setAcStructureMode('lines'); document.getElementById('ac-delim-hint').textContent = 'This theme shows one line at a time.'; }
+  else if (input.dataset.one) { input.value = DEFAULT_LINES_PER_SLIDE; setAcStructureMode(acStructureMode); }
+  if (one) input.dataset.one = '1'; else delete input.dataset.one;
+}
+
 // The lines per slide the step is set to; 0 is Paragraph.
 function acLines() {
   const input = document.getElementById('ac-delim-input');
@@ -570,6 +579,7 @@ function confirmAddConfirm() {
     } else {
       item.linesPerSlide = n;
     }
+    if (n === 1 && oneLineTheme(item.themeId)) item.linesBefore = { type: 'song', lines: DEFAULT_LINES_PER_SLIDE, longAlone: true, breaks: [], counts: [] };
   }
 
   // Song Library entries aren't playlist items — no playlist target, no

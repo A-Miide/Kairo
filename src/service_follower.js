@@ -447,7 +447,7 @@ function songItem(h) {
     linesPerSlide: DEFAULT_LINES_PER_SLIDE, longAlone: true,
     blocks: JSON.parse(JSON.stringify(h.blocks || [])),
   };
-  if (h.themeId) item.themeId = h.themeId;
+  if (h.themeId) { item.themeId = h.themeId; linesForTheme(item, h.themeId); }
   return item;
 }
 

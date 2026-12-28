@@ -164,7 +164,7 @@ async function openFound(r, { send = false, auto = false } = {}) {
 window.KairoService = {
   segmentDefaultLook,
   get service() { return service; },
-  openContextMenu, slidesFor, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
+  openContextMenu, slidesFor, wordsAround, sendSlide, slideSendBody, sendMedia: sendMediaItem, liveSlideKey: () => liveSlideKey, liveIsPassageVerse, cycleSectionLabel, focusInStack, openFullEdit, closeStack, closeFullEdit,
   effectiveTranslateTo, awaitTranslatedText, isThemedScene, themedSceneOf, saveThemedScene,
   refreshSlideFit, slidesTooSmallIn, sampleSlide, paintLookLayers, renderLookThumbnail: paintLookThumbnail, buildThemeTree, slideThemeIdOf, hasSlideThemes, mediaMuted: () => mediaMutedState, saveService, openContextMenu, openThemePopover, openPopover, closePopover, themeForItem,
   showMediaLibrary, onMediaStatus, onMediaFolderChanged, setMediaTransportVisible, onMediaLive,

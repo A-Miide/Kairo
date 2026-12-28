@@ -528,7 +528,7 @@
     // names below read and write that layer's own state. A callback that runs later keeps its layer with bound().
     const layerState = () => ({ currentVerseText: '', currentVerseRef: '', currentTranslatedText: '', currentVersion: '', shownVersion: '',
         currentStyleByLayerId: {}, currentTimerText: '', activeLook: null, pendingFade: false, renderGen: 0, currentImageSlide: null,
-        lastContentLook: null, framedLook: '', lastLiveSlide: null, currentIsSong: false, transparent: false, covers: false });
+        lastContentLook: null, framedLook: '', lastLiveSlide: null, currentIsSong: false, currentAround: null, shownAt: undefined, transparent: false, covers: false });
     const slideCtx = { name: 'slide', isBible: false, el: document.getElementById('slide-layer'), s: layerState() };
     const bibleCtx = { name: 'bible', isBible: true, el: document.getElementById('bible-layer'), s: layerState() };
     const LAYERS = [slideCtx, bibleCtx];
@@ -1223,7 +1223,7 @@
                     div.innerHTML = rolesHtml(content, layer.roles);   // call and response, each voice in its colour
                 } else if (hasNotes(content, layer.notes)) {
                     div.innerHTML = notesHtml(content, layer.notes);   // sermon notes: a heading and its points
-                } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content) : content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor })) {
+                } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, look?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(content) : content, look?.textAnimationSpeed || 1, { color: layer.secondColor || look?.textHighlightColor, intensity: look?.textAnimationIntensity, accentColor: layer.accentColor, around: currentAround })) {
                     // handled
                 } else if (layer.binding === 'verse' && window.KairoSongTranslations?.hasMarks(content)) {
                     div.innerHTML = window.KairoSongTranslations.subHtml(content);   // a song with English under each line
@@ -2780,7 +2780,7 @@
             const layer = (activeLook?.layers || []).find(l => l.id === el.dataset.layerId) || {};
             if (hasRoleLines(verseText, layer.roles)) { el.innerHTML = rolesHtml(verseText, layer.roles); return; }
             if (hasNotes(verseText, layer.notes)) { el.innerHTML = notesHtml(verseText, layer.notes); return; }
-            if (!window.KairoWordSplit?.applyMotionText(el, activeLook?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(verseText) : verseText, activeLook?.textAnimationSpeed || 1, { color: activeLook?.textHighlightColor, intensity: activeLook?.textAnimationIntensity })) {
+            if (!window.KairoWordSplit?.applyMotionText(el, activeLook?.textAnimation, window.KairoSongTranslations ? window.KairoSongTranslations.stripMarks(verseText) : verseText, activeLook?.textAnimationSpeed || 1, { color: activeLook?.textHighlightColor, intensity: activeLook?.textAnimationIntensity, accentColor: layer.accentColor, around: currentAround })) {
                 if (window.KairoSongTranslations?.hasMarks(verseText)) el.innerHTML = window.KairoSongTranslations.subHtml(verseText);
                 else if (hasAccentMarkup(verseText, layer.accentColor)) el.innerHTML = accentHtml(verseText, layer.accentColor);
                 else {
@@ -2872,9 +2872,11 @@
         // In a lower third a slide's words come from all its boxes, so it is drawn whole each time.
         const inBand = !!frameLook && frameDictates && !currentSlideIsBible;
         const changed  = text !== currentVerseText || ref !== currentVerseRef || translatedText !== currentTranslatedText || styleChanged || timerText !== currentTimerText || currentVersion !== shownVersion
+            || (activeLook?.textAnimation === 'flow' && currentAround?.at !== shownAt)   // a chorus sung again: the same words, further on
             || (inBand && L.s.framedLook !== JSON.stringify(lastContentLook));
         const prevText = currentVerseText, prevRef = currentVerseRef, prevTranslated = currentTranslatedText;
         shownVersion = currentVersion;
+        shownAt = currentAround?.at;
         currentVerseText = text;
         currentVerseRef  = ref;
         currentTranslatedText = translatedText;
@@ -2930,7 +2932,8 @@
             // entirely. Text Animation (a separate per-theme setting from
             // this Transition) still runs inside updateTextContent either
             // way — Fade/Slide + a Text Animation is a valid combination.
-            if (animType === 'cut') {
+            // Flow moves its own words up to the new slide.
+            if (animType === 'cut' || activeLook?.textAnimation === 'flow') {
                 updateTextContent(text, ref, translatedText, timerText);
                 fitVerse();
                 if (isRangeActive) setRangeActive(true);
@@ -3241,6 +3244,7 @@
                     // Words after a picture slide: the layer still holds the picture, so all of it is drawn.
                     if (!verse.image && currentImageSlide) { currentImageSlide = null; lastContentLook = null; }
                     currentIsSong = verse.songSlide === true;
+                    currentAround = verse.around || null;
                     // Keyed over a camera with a theme of its own (a lower third): every slide's and verse's words go in that
                     // theme, not in the slide's own design, whose pictures would fill the frame. A slide that is only a picture
                     // follows the Media switch, as a picture does (owner, 19 Dec 2026).

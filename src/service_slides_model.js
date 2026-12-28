@@ -372,6 +372,38 @@ function cutToLines(item, n) {
   item.longAlone = true;   // cut afresh, so by rows on the screen
 }
 
+// A theme that lights one line of the song at a time (lyric_layout.js, Flow). `id` null: the output's own theme.
+function oneLineTheme(id) {
+  const look = id ? looks.find(l => l.id === id) : (typeof primaryOutputLook === 'function' ? primaryOutputLook() : null);
+  return look?.textAnimation === 'flow';
+}
+// Cuts a song (or a deck of plain words) to one line per slide for such a theme, and back to the slides it had for any other. How it was cut
+// is kept on it (`linesBefore`); a cut made by hand since then stays. Returns { was, now }, its slide counts, when a theme cut it.
+function linesForTheme(item, id) {
+  const plainDeck = item.type === 'slides' && !item.sermon && !item.titleHeader && (item.blocks || []).length > 0
+    && item.blocks.every(b => typeof b.text === 'string' && Object.keys(b).every(k => ['label', 'text', 'short'].includes(k)));
+  const lines = linesPerSlideValue(item), before = item.linesBefore;
+  const counts = () => (item.blocks || []).map(b => (b.lines || []).length);
+  if (oneLineTheme(id)) {
+    if (lines === 1 || !(item.type === 'song' || plainDeck)) return null;
+    const was = slidesFor(item).length;
+    const kept = { type: item.type, lines, longAlone: !!item.longAlone, breaks: item.blocks.map(b => b.breaks || null) };
+    setLinesPerSlide(item, 1);
+    item.linesBefore = { ...kept, counts: counts() };
+    return { was, now: slidesFor(item).length };
+  }
+  delete item.linesBefore;
+  if (!before || lines !== 1 || item.type !== 'song') return null;
+  if (before.type === 'slides') { setLinesPerSlide(item, 0); return null; }
+  keepingSlideDesigns(item, () => {
+    const same = String(counts()) === String(before.counts);   // slide breaks belong to the words they were put in
+    item.linesPerSlide = same || before.lines ? before.lines : DEFAULT_LINES_PER_SLIDE;
+    if (!before.longAlone) delete item.longAlone;
+    if (same) item.blocks.forEach((b, i) => { if (before.breaks[i]) b.breaks = before.breaks[i]; else delete b.breaks; });
+  });
+  return null;
+}
+
 // Theme this section renders with, if the operator overrode the output default.
 // Falls back to the REAL configured primary-output default theme
 // (app.js's primaryOutputLook, backed by Settings' per-output theme map) —

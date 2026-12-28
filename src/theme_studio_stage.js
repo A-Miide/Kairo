@@ -52,6 +52,11 @@ function tsPartTyped(layer) {
   return { verse: 'words', number: 'number', heading: 'heading' }[layer.binding] || null;
 }
 
+// The slides either side of the one shown, for a theme that sets the song as one column.
+function tsWordsAround() {
+  if (tsMode === 'item' && tsItemCtx) return window.KairoService?.wordsAround?.(tsItemCtx.item, tsItemCtx.slideIndex);
+  return window.KairoLyricLayout?.FLOW_SAMPLE;
+}
 function layerTextContent(layer) {
   if (layer.shownText !== undefined) return layer.shownText;
   // Item mode edits a REAL slide's layout — the canvas has to show that
@@ -608,7 +613,7 @@ function renderStage() {
         span.textContent = layerTextContent(layer);
         div.textContent = '';
         div.appendChild(span);
-      } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, activeLook.textAnimation, layerTextContent(layer), activeLook.textAnimationSpeed || 1, { color: layer.secondColor || activeLook.textHighlightColor, intensity: activeLook.textAnimationIntensity, accentColor: layer.accentColor, quiet: canvasRevealShown(activeLook) })) {
+      } else if (layer.binding === 'verse' && window.KairoWordSplit?.applyMotionText(div, activeLook.textAnimation, layerTextContent(layer), activeLook.textAnimationSpeed || 1, { color: layer.secondColor || activeLook.textHighlightColor, intensity: activeLook.textAnimationIntensity, accentColor: layer.accentColor, quiet: canvasRevealShown(activeLook), around: tsWordsAround() })) {
         // Theme Studio's own canvas — same per-element motion rendering as
         // the real output (see display.html's
         // buildLayerDOM), so a Motion theme actually shows the effect while
