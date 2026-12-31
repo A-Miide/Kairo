@@ -1,6 +1,6 @@
 [package]
 name = "kairo"
-version = "4.9.5"
+version = "4.9.6"
 description = "Kairo — AI Scripture Assistant"
 authors = ["Kairo"]
 edition = "2021"
@@ -31,7 +31,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "4.9.5"
+version = "4.9.6"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -15,8 +15,7 @@
     if (!parts.length) return { kind: 'none', text: 'Order of service', link: 'Plan it' };
     const clock = opts.clock || SP.timeOfDay;
     const set = SP.clockToMs(serviceStart, nowMs);
-    const firstStart = [...parts].sort((a, b) => (a.order || 0) - (b.order || 0)).find((s) => s.startedAt);
-    const plan = SP.buildPlan(parts, set != null ? set : firstStart ? firstStart.startedAt : nowMs, nowMs);
+    const plan = SP.buildPlan(parts, SP.startOf(parts, serviceStart, nowMs) ?? nowMs, nowMs);
     const row = plan.rows[plan.liveIndex];
     const next = plan.rows[plan.nextIndex];
 

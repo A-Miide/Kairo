@@ -3736,9 +3736,7 @@
     function boardState(nowMs) {
         const SP = window.KairoServicePlan;
         if (!SP || !boardSegments.length) return null;
-        const set = SP.clockToMs(boardStart, nowMs);
-        const first = [...boardSegments].sort((a, b) => (a.order || 0) - (b.order || 0)).find(x => x.startedAt);
-        const startMs = set != null ? set : first ? first.startedAt : nowMs;
+        const startMs = SP.startOf(boardSegments, boardStart, nowMs) ?? nowMs;
         const plan = SP.buildPlan(boardSegments, startMs, nowMs);
         const now = plan.liveIndex >= 0 ? plan.rows[plan.liveIndex] : null;
         const after = plan.rows.filter((r, i) => r.status === 'pending' && (plan.liveIndex < 0 || i > plan.liveIndex));

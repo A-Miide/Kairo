@@ -26,12 +26,7 @@
   let lastTick = null;              // { triggerId, remainingMs, at } from the server's timer
   let timer = null;
 
-  const startMs = () => {
-    const set = SP.clockToMs(serviceStart, Date.now());
-    if (set != null) return set;
-    const first = [...segments].sort((a, b) => (a.order || 0) - (b.order || 0)).find((s) => s.startedAt);
-    return first ? first.startedAt : Date.now();
-  };
+  const startMs = () => SP.startOf(segments, serviceStart, Date.now()) ?? Date.now();
   // A time of day as this computer writes it ("1:05 PM" or "13:05"), the same as the editor's clock.
   const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   // Telling the operator about a problem must never break the save it is reporting.
@@ -645,7 +640,7 @@
       presets = next;
     },
     redraw: render,
-    automatic: () => ({ on: runByClock, startsAt: SP.clockToMs(serviceStart, Date.now()) }),
+    automatic: () => ({ on: runByClock, startsAt: SP.startOf(segments, serviceStart, Date.now()) }),
     setAutomatic,
   };
 
