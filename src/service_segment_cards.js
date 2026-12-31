@@ -148,7 +148,7 @@ function openSegmentTimePopover(anchor, seg, { autoStart, stage, create } = {}) 
           }
         });
         // Says how the time was read and whether it is still ahead, as it is typed.
-        const when = (resolved) => { const [h, m] = resolved.split(':').map(Number); const t = new Date(); t.setHours(h, m, 0, 0); return t; };
+        const when = (resolved) => new Date(window.KairoServicePlan.nextAt(resolved, Date.now()));
         const status = document.createElement('div');
         status.className = 'svc-popover-hint';
         status.style.cssText = 'margin:2px 0 6px;min-height:15px;';
@@ -339,7 +339,7 @@ function buildSegmentCard(seg) {
         if (p.mode === 'duration' && Number(p.durationSec) > 0) return formatTime(Number(p.durationSec));
         if (p.endAtTime) {
           // Set by an end time: the time left until then.
-          const at = window.KairoServicePlan?.clockToMs(p.endAtTime, Date.now());
+          const at = window.KairoServicePlan?.nextAt(p.endAtTime, Date.now());
           return at != null && at > Date.now() ? formatTime((at - Date.now()) / 1000) : '0:00';
         }
         return '0:00';

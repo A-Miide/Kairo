@@ -163,10 +163,9 @@ function configuredTimerText(item) {
   const p = item?.trigger?.params || {};
   let sec = 0;
   if (p.mode === 'duration') sec = p.durationSec || 0;
-  else if (/^\d{2}:\d{2}$/.test(p.endAtTime || '')) {
-    const [h, m] = p.endAtTime.split(':').map(Number);
-    const end = new Date(); end.setHours(h, m, 0, 0);
-    sec = Math.max(0, Math.ceil((end.getTime() - Date.now()) / 1000));
+  else {
+    const end = window.KairoServicePlan?.nextAt(p.endAtTime, Date.now());
+    if (end != null) sec = Math.max(0, Math.ceil((end - Date.now()) / 1000));
   }
   if (!(sec > 0)) return '';
   const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;

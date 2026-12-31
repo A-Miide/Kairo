@@ -19,6 +19,35 @@
     return d.getTime();
   }
 
+  // The same clock time a day on (days: 1) or back (-1), the clocks' own change allowed for.
+  const dayAway = (ms, days) => { const d = new Date(ms); d.setDate(d.getDate() + days); return d.getTime(); };
+  // An end time: the next 'HH:MM' after `nowMs`. Today's, or tomorrow's when today's has gone by and tomorrow's is close
+  // ("12:00 AM" set at 11:50 PM); otherwise today's, which has passed. The server says the same (clock.rs next_at).
+  const OVERNIGHT_MS = 6 * 60 * 60 * 1000;
+  function nextAt(hhmm, nowMs) {
+    const today = clockToMs(hhmm, nowMs);
+    if (today == null || today > nowMs) return today;
+    const tomorrow = dayAway(today, 1);
+    return tomorrow - nowMs <= OVERNIGHT_MS ? tomorrow : today;
+  }
+  // The time a part is pinned to, in a service (or after a part) that began at `startMs`: that day's, or the next day's when
+  // that day's was more than half a day before it (12:00 AM in a service that began at 11 PM).
+  const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+  function pinnedAt(hhmm, startMs) {
+    const same = clockToMs(hhmm, startMs);
+    return same != null && startMs - same > HALF_DAY_MS ? dayAway(same, 1) : same;
+  }
+  // When the service starts or started: its start time today, or, while a part runs, the one that part belongs to (a service
+  // that went past midnight started yesterday). With no start time set, when its first part did. Null: nothing says.
+  function startOf(segments, serviceStart, nowMs) {
+    const list = [...(segments || [])].sort((a, b) => (a.order || 0) - (b.order || 0));
+    const live = list.find((s) => s.status === 'live' && s.startedAt);
+    const set = clockToMs(serviceStart, live ? live.startedAt : nowMs);
+    if (set != null) return live && set - live.startedAt > HALF_DAY_MS ? dayAway(set, -1) : set;
+    const first = list.find((s) => s.startedAt);
+    return first ? first.startedAt : null;
+  }
+
   // Planned length in seconds, or null when the segment only has an end time (or nothing).
   function lengthSec(seg) {
     const p = (seg && seg.trigger && seg.trigger.params) || {};
@@ -38,11 +67,10 @@
     let projCursor = serviceStartMs;
     for (const seg of list) {
       const len = lengthSec(seg);
-      const fixedMs = clockToMs(seg.fixedAt, serviceStartMs);
-      const endAtMs = len == null && seg.trigger && seg.trigger.params && seg.trigger.params.mode !== 'duration'
-        ? clockToMs(seg.trigger.params.endAtTime, serviceStartMs) : null;
-
+      const fixedMs = pinnedAt(seg.fixedAt, serviceStartMs);
       const plannedStartMs = fixedMs != null ? fixedMs : plannedCursor;
+      const endAtMs = len == null && seg.trigger && seg.trigger.params && seg.trigger.params.mode !== 'duration'
+        ? nextAt(seg.trigger.params.endAtTime, plannedStartMs) : null;
       const plannedEndMs = len != null ? plannedStartMs + len * 1000 : (endAtMs != null && endAtMs > plannedStartMs ? endAtMs : plannedStartMs);
       plannedCursor = plannedEndMs;
 
@@ -110,8 +138,8 @@
     const live = list[at], next = list.slice(at + 1).find((s) => s.status === 'pending');
     if (!live.startedAt || !next) return out;
     const len = lengthSec(live), extra = (Number(live.extendedSec) || 0) * 1000;
-    const end = len != null ? live.startedAt + len * 1000 : clockToMs(live.trigger && live.trigger.params && live.trigger.params.endAtTime, live.startedAt);
-    const fixed = clockToMs(next.fixedAt, nowMs);   // a part fixed to a later time waits for it
+    const end = len != null ? live.startedAt + len * 1000 : nextAt(live.trigger && live.trigger.params && live.trigger.params.endAtTime, live.startedAt);
+    const fixed = pinnedAt(next.fixedAt, live.startedAt);   // a part fixed to a later time waits for it
     if (end != null && due(end + extra) && !(fixed != null && fixed > nowMs)) out.push({ id: next.id, key: `after:${live.id}:${live.startedAt}:${extra}` });
     return out;
   }
@@ -128,7 +156,7 @@
     return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  const API = { buildPlan, dueParts, lengthSec, clockToMs, clockText, timeOfDay };
+  const API = { buildPlan, dueParts, lengthSec, clockToMs, nextAt, startOf, clockText, timeOfDay };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.KairoServicePlan = API;
 })(typeof window !== 'undefined' ? window : null);

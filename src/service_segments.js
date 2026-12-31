@@ -288,8 +288,8 @@ function timerStartText(seg) {
   let sec = 0;
   if (p.mode === 'duration') sec = Number(p.durationSec) || 0;
   else if (p.endAtTime) {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(p.endAtTime);
-    if (m) { const t = new Date(); t.setHours(Number(m[1]), Number(m[2]), 0, 0); sec = Math.max(0, Math.round((t - Date.now()) / 1000)); }
+    const at = window.KairoServicePlan?.nextAt(p.endAtTime, Date.now());
+    if (at != null) sec = Math.max(0, Math.round((at - Date.now()) / 1000));
   }
   const h = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
   return h ? `${h}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;

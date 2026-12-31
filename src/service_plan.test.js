@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPlan, dueParts, clockText, timeOfDay } = require('./service_plan.js');
+const { buildPlan, dueParts, nextAt, startOf, clockText, timeOfDay } = require('./service_plan.js');
 
 const DAY = new Date(2026, 10, 15, 0, 0, 0).getTime();   // a Sunday
 const at = (h, m = 0, s = 0) => new Date(2026, 10, 15, h, m, s).getTime();
@@ -128,4 +128,52 @@ test('on its times, each part follows the one before, with added minutes and fix
   assert.equal(ids(run, at(9, 0))[0], 'c');
   const last = [{ ...seg('z', 'Close', 0, 5), status: 'live', startedAt: at(9, 0) }];
   assert.deepEqual(ids(last, at(9, 6)), []);                  // the last part stays up
+});
+
+// 31 December into 1 January; hours past 24 are the next day.
+const eve = (h, m = 0, s = 0) => new Date(2026, 11, 31, h, m, s).getTime();
+const endsAt = (id, order, endAtTime, extra = {}) => ({ id, name: id, order, status: 'pending', trigger: { params: { mode: 'endAt', endAtTime } }, ...extra });
+
+test('an end time past midnight is tomorrow\'s; one that has just gone by, or is far off, is not', () => {
+  assert.equal(nextAt('00:00', eve(23, 50)), eve(24));
+  assert.equal(nextAt('00:30', eve(22)), eve(24, 30));
+  assert.equal(nextAt('23:55', eve(23, 50)), eve(23, 55));
+  assert.equal(nextAt('23:40', eve(23, 50)), eve(23, 40));
+  assert.equal(nextAt('00:00', eve(17, 59)), eve(0));
+  assert.equal(nextAt('', eve(23)), null);
+});
+
+test('a service over midnight: planned times, a part pinned to 12:00 AM and one that ends at 12:30 AM', () => {
+  const s = [seg('a', 'Worship', 0, 50), seg('b', 'Countdown', 1, 10, { fixedAt: '23:50' }), seg('c', 'New year', 2, 5, { fixedAt: '00:00' }), endsAt('d', 3, '00:30')];
+  const p = buildPlan(s, eve(23), eve(22, 30));
+  assert.deepEqual(p.rows.map((r) => [r.plannedStartMs, r.plannedEndMs]), [[eve(23), eve(23, 50)], [eve(23, 50), eve(24)], [eve(24), eve(24, 5)], [eve(24, 5), eve(24, 30)]]);
+  assert.equal(p.rows.some((r) => r.squeezedSec), false);
+});
+
+test('after midnight the plan still counts from the evening the service started', () => {
+  const s = [seg('a', 'Countdown', 0, 10, { status: 'done', startedAt: eve(23, 50), endedAt: eve(24) }), seg('b', 'New year', 1, 5, { status: 'live', startedAt: eve(24) })];
+  assert.equal(startOf(s, '23:50', eve(24, 2)), eve(23, 50));
+  assert.equal(buildPlan(s, startOf(s, '23:50', eve(24, 2)), eve(24, 2)).driftSec, 0);
+  assert.equal(startOf(SERVICE(), '08:40', at(8)), at(8, 40));   // before it starts: today
+  assert.equal(startOf(s, '', eve(24, 2)), eve(23, 50));          // no start time: when its first part did
+  assert.equal(startOf(SERVICE(), '', at(8)), null);
+});
+
+test('on its times, parts move on at and after midnight, and one pinned to 12:00 AM is not started early', () => {
+  const due = (list, now) => dueParts(list, '23:00', now, 5 * 60 * 1000).map((d) => d.id);
+  const byLength = [seg('a', 'Countdown', 0, 10, { status: 'live', startedAt: eve(23, 50) }), seg('b', 'New year', 1, 5)];
+  assert.deepEqual([due(byLength, eve(23, 59, 59)), due(byLength, eve(24))], [[], ['b']]);
+  const byClock = [endsAt('a', 0, '00:00', { status: 'live', startedAt: eve(23, 50) }), seg('b', 'New year', 1, 5)];
+  assert.deepEqual([due(byClock, eve(23, 59, 59)), due(byClock, eve(24))], [[], ['b']]);
+  const pinned = [seg('a', 'Worship', 0, 5, { status: 'live', startedAt: eve(23, 50) }), seg('b', 'New year', 1, 5, { fixedAt: '00:00' })];
+  assert.deepEqual(due(pinned, eve(23, 55)), []);
+  assert.equal(due(pinned, eve(24))[0], 'b');
+});
+
+test('a long day keeps to its own date: a morning service with a part pinned to the evening', () => {
+  const s = [seg('a', 'Morning', 0, 60, { status: 'live', startedAt: at(7) }), seg('b', 'Evening', 1, 60, { fixedAt: '20:00' })];
+  assert.equal(buildPlan(s, at(7), at(7, 30)).rows[1].plannedStartMs, at(20));
+  assert.deepEqual(dueParts(s, '07:00', at(8), 5 * 60 * 1000), []);           // it waits for the evening
+  const late = [{ ...s[0], status: 'done', endedAt: at(8) }, { ...s[1], status: 'live', startedAt: at(20) }];
+  assert.equal(startOf(late, '07:00', at(20, 10)), at(7));
 });

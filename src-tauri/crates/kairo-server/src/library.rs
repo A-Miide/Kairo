@@ -113,8 +113,8 @@ pub struct Triggers {
     extra: Arc<Mutex<HashMap<String, i64>>>,
 }
 
-/// "HH:MM" today, as epoch milliseconds.
-fn end_at_time(hhmm: &str) -> Option<u64> {
+/// The next "HH:MM" after `now`, as epoch milliseconds (clock.rs `next_at`).
+fn end_at_time(hhmm: &str, now: u64) -> Option<u64> {
     let (h, m) = hhmm.split_once(':')?;
     if h.len() != 2 || m.len() != 2 {
         return None;
@@ -123,15 +123,15 @@ fn end_at_time(hhmm: &str) -> Option<u64> {
     if h > 23 || m > 59 {
         return None;
     }
-    crate::clock::today_at(h, m)
+    crate::clock::next_at(h, m, now)
 }
 
-fn end_at(t: &Value) -> Option<u64> {
+fn end_at(t: &Value, now: u64) -> Option<u64> {
     if t["params"]["mode"] == "duration" {
         let sec = t["params"]["durationSec"].as_f64().or_else(|| t["params"]["durationSec"].as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0);
-        return (sec > 0.0).then(|| epoch_ms() + (sec * 1000.0) as u64);
+        return (sec > 0.0).then(|| now + (sec * 1000.0) as u64);
     }
-    end_at_time(t["params"]["endAtTime"].as_str().unwrap_or(""))
+    end_at_time(t["params"]["endAtTime"].as_str().unwrap_or(""), now)
 }
 
 pub fn trigger_types() -> Value {
@@ -229,13 +229,14 @@ impl Triggers {
             return json!({ "error": format!("Unknown trigger type \"{kind}\"") });
         }
         if t["params"]["mode"] == "duration" {
-            if end_at(&t).is_none() {
+            if end_at(&t, epoch_ms()).is_none() {
                 return json!({ "error": "Enter a duration" });
             }
         } else {
-            match end_at_time(t["params"]["endAtTime"].as_str().unwrap_or("")) {
+            let now = epoch_ms();
+            match end_at(&t, now) {
                 None => return json!({ "error": "Enter an end time" }),
-                Some(at) if at <= epoch_ms() => return json!({ "error": "That time has already passed today — pick a later time" }),
+                Some(at) if at <= now => return json!({ "error": "That time has already passed today — pick a later time" }),
                 _ => {}
             }
         }
@@ -252,8 +253,9 @@ impl Triggers {
         let hub = self.hub.clone();
         let (tid, label) = (id.to_string(), fired["label"].clone());
         hub.timer_started();
-        let end = end_at(&fired).unwrap_or_else(epoch_ms);
-        let total = end as i64 - epoch_ms() as i64;
+        let now = epoch_ms();
+        let end = end_at(&fired, now).unwrap_or(now);
+        let total = end as i64 - now as i64;
         let style = fired["params"]["style"].clone();
         let extra = self.extra.clone();
         let handle = tokio::spawn(async move {

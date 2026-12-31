@@ -1238,9 +1238,9 @@
   // A start is given only where it is known: the service has a start time or has begun, and every part before it has a length.
   function partTimes() {
     const P = window.KairoServicePlan, list = tableSegments(), now = Date.now(), out = {};
-    const begun = list.find(x => x.startedAt), set = window.KairoServiceStrip?.automatic().startsAt ?? null;
-    let known = set != null || !!begun;
-    P.buildPlan(list, set != null ? set : begun ? begun.startedAt : now, now).rows.forEach((r) => {
+    const start = window.KairoServiceStrip?.automatic().startsAt ?? null;
+    let known = start != null;
+    P.buildPlan(list, start ?? now, now).rows.forEach((r) => {
       const sec = P.lengthSec(r.seg);
       if (r.seg.fixedAt) known = true;
       out[r.seg.id] = { start: known ? P.timeOfDay(r.plannedStartMs) : '', length: sec ? `${Math.max(1, Math.round(sec / 60))} min` : '' };
