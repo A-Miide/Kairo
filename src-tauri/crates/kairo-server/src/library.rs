@@ -4,11 +4,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::detect::epoch_ms;
 use crate::hub::Hub;
@@ -335,62 +334,129 @@ const BUILT_IN_TEMPLATES: [(&str, &str, &str); 2] = [
     ("builtin-lines", "Lines", "lines"),
 ];
 
-/// The template's slides about what is on this week. Their events are examples for the church to change.
-const EXAMPLE_EVENTS: [&str; 4] = ["shapes-this-week", "shapes-daily-prayer", "shapes-midweek", "shapes-fellowship"];
+/// The slides about what is on this week, in every template. Their events are examples for the church to change.
+const EXAMPLE_EVENTS: [&str; 4] = ["this-week", "daily-prayer", "midweek", "fellowship"];
 
-/// What a Preservice timer starts with: Shapes without its example events, so no made-up time reaches a screen by itself.
-fn preservice_design() -> Map<String, Value> {
-    let mut m = design("shapes");
+/// What a Preservice timer starts with: a built-in template (Shapes, unless `template` is the other) without its example
+/// events, so no made-up time reaches a screen by itself.
+fn preservice_design(template: &Value) -> Map<String, Value> {
+    let (id, _, key) = BUILT_IN_TEMPLATES.iter().find(|t| template == t.0).unwrap_or(&BUILT_IN_TEMPLATES[0]);
+    let mut m = design(key);
     if let Some(slides) = m["scenes"].as_array_mut() {
-        slides.retain(|s| !EXAMPLE_EVENTS.iter().any(|id| s["id"] == *id));
+        slides.retain(|s| !EXAMPLE_EVENTS.iter().any(|e| s["id"] == format!("{key}-{e}")));
     }
-    m.insert("templateId".into(), json!("builtin-shapes"));
+    m.insert("templateId".into(), json!(id));
     m.insert("loopSeeded".into(), json!(true));
     m
 }
 
-/// Every design Kairo has shipped and since replaced, by `fingerprint`: "Welcome and invite", Reach and Highlands (as in
-/// 4.6 to 4.9.1, then 4.9.2 on), "Preservice 2" and Ember. The designs themselves are in tests/data/old_timer_designs.json.
-const RETIRED_DESIGNS: [&str; 8] = [
-    "2117779468954401", "8cc54e9df5a171f6", "488e6416a5f76b93", "8c7c3d6e355df3af", "f78c4da2cacf1a35", "83b2da41ad155882",
-    "7e52f09a957aec27", "943380e8027daca3",
-];
-
-/// The same for the same slides, however their keys are ordered and whole numbers written (1 or 1.0: the page saves its own way).
-fn fingerprint(scenes: &Value) -> String {
-    fn put(v: &Value, h: &mut Sha256) {
-        match v {
-            Value::Object(m) => {
-                let mut keys: Vec<&String> = m.keys().collect();
-                keys.sort();
-                h.update("{");
-                for k in keys {
-                    h.update(format!("{k:?}:"));
-                    put(&m[k], h);
-                }
-                h.update("}");
-            }
-            Value::Array(a) => {
-                h.update("[");
-                a.iter().for_each(|x| put(x, h));
-                h.update("]");
-            }
-            Value::Number(n) => h.update(format!("{},", n.as_f64().unwrap_or_default())),
-            other => h.update(format!("{other},")),
-        }
-    }
-    let mut h = Sha256::new();
-    put(scenes, &mut h);
-    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+/// Every design Kairo has shipped for a timer. A design that is replaced moves from the announcement pack to
+/// data/retired_timer_designs.json, named with the version it came in, so timers still on it are known.
+struct Shipped {
+    todays: Vec<Value>,
+    retired: Vec<Value>,
 }
 
-/// A replaced design, still exactly as Kairo shipped it: nothing in it is the church's.
+static SHIPPED: LazyLock<Shipped> = LazyLock::new(|| {
+    let old: Map<String, Value> = serde_json::from_str(include_str!("../data/retired_timer_designs.json")).expect("bundled retired timer designs");
+    let mut todays: Vec<Value> = BUILT_IN_TEMPLATES.iter().map(|(_, _, key)| Value::Object(design(key))).collect();
+    todays.extend(BUILT_IN_TEMPLATES.iter().map(|(id, _, _)| Value::Object(preservice_design(&json!(id)))));
+    Shipped { todays, retired: old.into_iter().map(|(_, scenes)| json!({ "scenes": scenes })).collect() }
+});
+
+impl Shipped {
+    fn designs(&self) -> impl Iterator<Item = &Value> {
+        self.todays.iter().chain(&self.retired)
+    }
+
+    fn slides(&self) -> impl Iterator<Item = &Value> {
+        self.designs().flat_map(|d| list(&d["scenes"]))
+    }
+
+    /// Nothing on this slide is the church's. Choosing a template on a timer that had slides mixed the two: from 4.9.2 the
+    /// new slide with the old one's words, before that (`restyled`) the new pictures with the old slide's text.
+    fn made(&self, slide: &Value) -> bool {
+        let layers = list(&slide["layers"]);
+        let words = |l: &Value| self.slides().flat_map(|s| list(&s["layers"])).any(|x| x["name"] == l["name"] && x["customText"] == l["customText"]);
+        slide.get("canvasSize").is_none()
+            && layers.iter().filter(|l| is_text(l)).all(words)
+            && self.slides().any(|s| {
+                let pictures = |of: &[Value]| of.iter().filter(|l| !is_text(l)).cloned().collect::<Vec<_>>();
+                self.fits(layers, list(&s["layers"]))
+                    || self.fits(&pictures(layers), &pictures(list(&s["layers"])))
+                        && self.slides().filter(|from| from["name"] == slide["name"]).any(|from| self.fits(layers, &restyled(from, s)))
+            })
+            && self.slides().any(|s| s["name"] == slide["name"] && same(&s["durationSec"], &slide["durationSec"]))
+    }
+
+    /// `layers` are `design`'s, whatever their words. A drawing that stood in for the church's photo in an older design was
+    /// carried along from template to template, so an extra one is Kairo's too.
+    fn fits(&self, layers: &[Value], design: &[Value]) -> bool {
+        let mut left = design.iter().peekable();
+        layers.iter().all(|l| {
+            let stand_in = || l["type"] == "image" && l["src"].as_str().is_some_and(|s| s.starts_with("data:")) && self.slides().flat_map(|s| list(&s["layers"])).any(|x| same(x, l));
+            left.next_if(|d| same_layer(l, d)).is_some() || stand_in()
+        }) && left.next().is_none()
+    }
+}
+
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn is_text(layer: &Value) -> bool {
+    layer["type"] == "text"
+}
+
+/// Equal, with whole numbers the same however they are written (1 or 1.0: the page saves its own way).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64().zip(y.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w))),
+        _ => a == b,
+    }
+}
+
+fn same_layer(a: &Value, b: &Value) -> bool {
+    let (Some(x), Some(y)) = (a.as_object(), b.as_object()) else { return false };
+    x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| k == "customText" || same(v, w)))
+}
+
+/// `slide` as 4.6 to 4.9.1 gave it the template slide `to`: its pictures, then `slide`'s text in `to`'s colours and faces.
+fn restyled(slide: &Value, to: &Value) -> Vec<Value> {
+    let (text, mut layers): (Vec<Value>, Vec<Value>) = list(&to["layers"]).iter().cloned().partition(is_text);
+    for l in list(&slide["layers"]).iter().filter(|l| is_text(l)) {
+        let mut l = l.clone();
+        let like = text.iter().find(|t| t["binding"] == l["binding"] && t["name"] == l["name"])
+            .or_else(|| text.iter().find(|t| t["binding"] == l["binding"])).or(text.first());
+        if let Some(t) = like {
+            for k in ["color", "shadow"] {
+                l[k] = t[k].clone();
+            }
+            for k in ["family", "weight"] {
+                l["font"][k] = t["font"][k].clone();
+            }
+        }
+        layers.push(l);
+    }
+    layers
+}
+
+/// A timer or template on a design Kairo has replaced, with nothing in it changed by the church: choosing templates is the
+/// only thing that was ever done to it.
 fn is_retired(v: &Value) -> bool {
     let restyled = v["slideStyles"].as_object().is_some_and(|m| !m.is_empty());
-    !restyled && v["scenes"].as_array().is_some_and(|a| !a.is_empty()) && RETIRED_DESIGNS.contains(&fingerprint(&v["scenes"]).as_str())
+    let (slides, names) = (list(&v["scenes"]), scene_names(v));
+    let is_todays = |s: &Value| {
+        let mut slides = SHIPPED.todays.iter().flat_map(|d| list(&d["scenes"]));
+        slides.any(|t| t["name"] == s["name"] && SHIPPED.fits(list(&s["layers"]), list(&t["layers"])))
+    };
+    !restyled && !slides.is_empty() && SHIPPED.designs().any(|d| scene_names(d) == names)
+        && !slides.iter().all(is_todays) && slides.iter().all(|s| SHIPPED.made(s))
 }
 
-/// The names of a timer's slides, in order: two designs with the same ones are the same design.
+/// The names of a timer's slides, in order.
 fn scene_names(v: &Value) -> Vec<String> {
     v["scenes"].as_array().into_iter().flatten().map(|s| s["name"].as_str().unwrap_or("").to_string()).collect()
 }
@@ -503,15 +569,17 @@ impl Segments {
                     changed = true;
                 }
             }
-            // A timer whose design is one Kairo has replaced, still exactly as it came, takes today's; one the church
-            // changed in any way is theirs.
-            let pace = design("shapes")["scenePace"].clone();
+            // A timer on a design Kairo has replaced takes today's, at its own pace. One the church changed in any way, or
+            // saved as a template of its own, is theirs.
+            let own_template = |s: &Value| s["templateId"].as_str().and_then(|id| self.styles.get(id)).is_some_and(|t| t["builtIn"] != true);
             for s in items.iter_mut().filter(|s| !is_second(s)) {
-                let empty = s["scenes"].as_array().is_none_or(|a| a.is_empty()) && s["themeId"].is_null();
-                let as_it_came = s["scenePace"] == pace && is_retired(s);
+                let empty = list(&s["scenes"]).is_empty() && s["themeId"].is_null();
+                let as_it_came = is_retired(s) && !own_template(s);
                 if as_it_came || (is_preservice(s["name"].as_str().unwrap_or("")) && s["loopSeeded"] != true && empty) {
-                    for (k, v) in preservice_design() {
-                        s[k.as_str()] = v;
+                    for (k, v) in preservice_design(&s["templateId"]) {
+                        if k != "scenePace" || s["scenePace"].is_null() {
+                            s[k.as_str()] = v;
+                        }
                     }
                     changed = true;
                 }
@@ -523,7 +591,7 @@ impl Segments {
             .find(|s| is_second(s)).cloned();
         if let Some(sec) = second {
             // Kept as a template only when it isn't one we already have (a church that edited it, not the stock one).
-            if !is_retired(&sec) && !self.styles.list().iter().any(|t| scene_names(t) == scene_names(&sec)) {
+            if !is_retired(&sec) && !self.styles.list().iter().any(|t| same(&t["scenes"], &sec["scenes"])) {
                 self.styles.add("Preservice 2", &sec);
             }
             self.triggers.remove(sec["triggerId"].as_str().unwrap_or(""));
@@ -541,7 +609,7 @@ impl Segments {
             for name in DEFAULT_SEGMENTS {
                 let mut opts = Map::new();
                 if is_preservice(name) {
-                    opts = preservice_design();
+                    opts = preservice_design(&Value::Null);
                 }
                 self.add(name, &Value::Object(opts));
             }
@@ -766,22 +834,116 @@ mod template_tests {
     use super::*;
 
     fn old_designs() -> Map<String, Value> {
-        serde_json::from_str(include_str!("../tests/data/old_timer_designs.json")).unwrap()
+        serde_json::from_str(include_str!("../data/retired_timer_designs.json")).unwrap()
     }
 
     fn old_design(name: &str) -> Value {
         old_designs()[name].clone()
     }
 
+    /// Timers as the releases named left them when one of their templates was chosen on an older design.
+    fn mixes() -> Map<String, Value> {
+        serde_json::from_str(include_str!("../tests/data/mixed_timer_designs.json")).unwrap()
+    }
+
+    /// An install with these timers and templates in it.
+    fn install(timers: &[Value], templates: &[Value]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kairo-timers-{}", new_id()));
+        std::fs::create_dir_all(dir.join("segments")).unwrap();
+        std::fs::write(dir.join("segments").join("segments.json"), json!(timers).to_string()).unwrap();
+        std::fs::write(dir.join("segments").join("timer_styles.json"), json!(templates).to_string()).unwrap();
+        dir
+    }
+
+    fn open(dir: &std::path::Path) -> Segments {
+        Segments::open(dir, Arc::new(Triggers::open(dir, Arc::new(Hub::new()))))
+    }
+
+    fn timer(id: &str, scenes: Value) -> Value {
+        json!({ "id": id, "name": "Preservice", "order": 0, "loopSeeded": true, "status": "pending", "themeId": null, "slideStyles": {},
+            "scenes": scenes, "scenePace": design("shapes")["scenePace"] })
+    }
+
+    fn template_names(s: &Segments) -> Vec<String> {
+        s.styles.list().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    }
+
     #[test]
     fn every_design_kairo_replaced_is_known_and_todays_are_not() {
-        for (name, scenes) in old_designs() {
-            assert!(is_retired(&json!({ "scenes": scenes })), "{name}: {}", fingerprint(&scenes));
+        for (name, scenes) in old_designs().into_iter().chain(mixes()) {
+            assert!(is_retired(&json!({ "scenes": scenes })), "{name}");
         }
-        for (_, _, key) in BUILT_IN_TEMPLATES {
-            assert!(!is_retired(&Value::Object(design(key))), "{key}");
+        for d in &SHIPPED.todays {
+            assert!(!is_retired(d), "{:?}", scene_names(d));
         }
-        assert_eq!(fingerprint(&json!([{ "a": 1, "b": 2.5 }])), fingerprint(&json!([{ "b": 2.5, "a": 1.0 }])));
+        assert!(same(&json!([{ "a": 1, "b": 2.5 }]), &json!([{ "b": 2.5, "a": 1.0 }])));
+    }
+
+    #[test]
+    fn an_update_from_any_older_version_leaves_only_todays_templates() {
+        for (was, scenes) in old_designs().into_iter().chain(mixes()) {
+            let mut mine = timer("mine", scenes);
+            mine["name"] = json!("Before church");
+            mine["scenePace"]["maxSec"] = json!(12);
+            mine["fixedAt"] = json!("09:30");
+            if was.contains("Lines") {
+                mine["templateId"] = json!("builtin-lines");
+            }
+            let mut second = timer("second", old_design("preservice 2 3.2.3"));
+            second["name"] = json!(PRESERVICE_2);
+            let dir = install(&[mine.clone(), second], &[json!({ "id": "builtin-ember", "name": "Ember", "builtIn": true, "scenes": old_design("ember") })]);
+            let now = open(&dir);
+            assert_eq!(template_names(&now), ["Shapes", "Lines"], "{was}");
+            let timers = now.list();
+            assert_eq!(timers.len(), 1, "{was}");
+            let key = if was.contains("Lines") { "lines" } else { "shapes" };
+            assert_eq!(timers[0]["templateId"], format!("builtin-{key}"), "{was}");
+            assert_eq!(timers[0]["scenes"], preservice_design(&timers[0]["templateId"])["scenes"], "{was}");
+            for k in ["id", "name", "scenePace", "fixedAt"] {
+                assert_eq!(timers[0][k], mine[k], "{was}: {k}");
+            }
+            // Opened again, nothing more changes.
+            let again = open(&dir);
+            assert_eq!((again.list(), again.styles.list()), (timers, now.styles.list()), "{was}");
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn what_the_church_changed_or_saved_stays_as_it_is() {
+        let was = old_design("welcome 3.2.3");
+        let edit = |id: &str, change: &dyn Fn(&mut Value)| {
+            let mut t = timer(id, was.clone());
+            change(&mut t);
+            t
+        };
+        let mut timers = vec![
+            edit("words", &|t| t["scenes"][0]["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["binding"] == "custom").unwrap()["customText"] = json!("Welcome home")),
+            edit("moved", &|t| t["scenes"][1]["layers"].as_array_mut().unwrap().iter_mut().find(|l| is_text(l)).unwrap()["pos"]["x"] = json!(7)),
+            edit("logo", &|t| t["scenes"][2]["layers"].as_array_mut().unwrap().push(json!({ "id": "image-1", "type": "image", "name": "Logo", "src": "/api/media/logo.png" }))),
+            edit("fewer", &|t| drop(t["scenes"].as_array_mut().unwrap().remove(3))),
+            edit("longer", &|t| t["scenes"][0]["durationSec"] = json!(45)),
+            edit("template", &|t| t["templateId"] = json!("ours")),
+        ];
+        for (i, t) in timers.iter_mut().enumerate() {
+            t["order"] = json!(i);
+        }
+        let ours = json!({ "id": "ours", "name": "Our welcome", "scenes": was });
+        let mut second = timer("second", old_design("preservice 2 3.2.3"));
+        second["name"] = json!(PRESERVICE_2);
+        second["order"] = json!(timers.len());
+        second["scenes"][0]["name"] = json!("Hello");
+        let dir = install(&[timers.clone(), vec![second.clone()]].concat(), &[ours.clone()]);
+        for _ in 0..2 {
+            let now = open(&dir);
+            for (t, kept) in timers.iter().zip(now.list()) {
+                assert_eq!((&kept["id"], &kept["scenes"], &kept["templateId"]), (&t["id"], &t["scenes"], &t["templateId"]));
+            }
+            assert_eq!(template_names(&now), ["Our welcome", "Shapes", "Lines", PRESERVICE_2]);
+            assert_eq!(now.styles.get("ours").unwrap(), ours);
+            assert_eq!(now.styles.list()[3]["scenes"], second["scenes"]);
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
