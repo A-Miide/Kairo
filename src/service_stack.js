@@ -689,7 +689,7 @@ function slideCard(item, s, i) {
       const indices = selectedSlideIndices.size > 1 && selectedSlideIndices.has(i) ? [...selectedSlideIndices].sort((a, b) => a - b) : [i];
       sections[0].push({ label: indices.length > 1 ? `Timer (${indices.length} slides)` : 'Slide timer', beside: () => openTimerPopover(card, item, { indices }) });
     }
-    if (s.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
+    if (s.image) sections.push([{ label: 'Fit to screen', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     // Real gap: a song's section label (Verse/Chorus/Bridge/etc) was only

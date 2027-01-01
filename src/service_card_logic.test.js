@@ -35,6 +35,17 @@ test('running: the part, its countdown, the next part and the Next part button',
   assert.equal(Math.round(s.pct), 79);
 });
 
+test('the card says when the service ends, and moves it when a part runs over', () => {
+  assert.equal(cardState(PARTS(), '10:00', at(9, 30), { clock }).ends, '10:00 to 11:35');
+  assert.equal(cardState(PARTS(), '', at(9, 30), { clock }).ends, '', 'no start time, no end');
+  const parts = PARTS();
+  parts[0] = { ...parts[0], status: 'live', startedAt: at(10, 5) };
+  assert.equal(cardState(parts, '10:00', at(10, 10), { clock }).ends, 'Service ends 11:40');
+  assert.equal(cardState(parts, '10:00', at(10, 30), { clock }).ends, 'Service ends 11:45');
+  parts[2].trigger = { params: {} };
+  assert.equal(cardState(parts, '10:00', at(10, 30), { clock }).ends, '', 'a part with no length');
+});
+
 test('over time is said plainly', () => {
   const parts = PARTS();
   parts[0] = { ...parts[0], status: 'live', startedAt: at(10, 0) };

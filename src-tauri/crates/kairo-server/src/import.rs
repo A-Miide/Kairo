@@ -646,9 +646,13 @@ fn in_notes(paras: &[Para]) -> Vec<bool> {
     for run in paras.split_inclusive(Para::blank) {
         let one = |p: &Para| (p.lines.len() == 1).then(|| p.lines[0].trim().to_string());
         let typed_out = run.windows(2).any(|w| one(&w[0]).is_some_and(|l| is_reference_line(&l)) && one(&w[1]).is_some_and(|l| is_prose(&l)));
+        // One scripture under its point, set apart by empty lines and short enough for a slide, is a slide already.
+        let fits = blanks
+            && run.iter().flat_map(|p| &p.lines).map(|l| l.split_whitespace().count()).sum::<usize>() <= WORDS_PER_SLIDE
+            && run.iter().filter_map(one).filter(|l| is_reference_line(l)).count() == 1;
         let points = run.iter().filter(|p| p.item && one(p).is_some_and(|l| is_prose(&l))).count();
         let long = run.iter().filter_map(one).filter(|l| l.split_whitespace().count() > 25 && !SPEAKER.is_match(l)).count();
-        out.extend(std::iter::repeat_n(typed_out || blanks && (points > 1 || long > 1), run.len()));
+        out.extend(std::iter::repeat_n(typed_out && !fits || blanks && (points > 1 || long > 1), run.len()));
     }
     out
 }
@@ -686,7 +690,10 @@ fn add_note(p: &Para, slides: &mut Vec<(Vec<String>, Vec<String>)>, open: &mut b
 /// documents), short lines are grouped a few to a slide and each paragraph
 /// of prose is a slide of its own. Notes are cut into their points and scriptures either way (`in_notes`).
 pub fn blocks_from(paras: &[Para]) -> Vec<Value> {
-    let paras = parts_apart(paras);
+    // Empty lines before the first words or after the last part nothing.
+    let first = paras.iter().position(|p| !p.blank()).unwrap_or(paras.len());
+    let last = paras.iter().rposition(|p| !p.blank()).map_or(first, |i| i + 1);
+    let paras = parts_apart(&paras[first..last]);
     let blank_separated = paras.iter().any(Para::blank) && paras.iter().filter(|p| !p.blank()).count() > 1;
     let mut out: Vec<Value> = Vec::new();
     // What names the next slide: a part of a song (true) or a heading.
@@ -1654,6 +1661,14 @@ mod tests {
         assert_eq!(parts("Solo: one\ntwo\n\nChorus: three"), [p("Solo", &["one", "two"]), p("Chorus", &["three"])]);
         // Notes that quote a verse are not a song sheet.
         assert_eq!(parts("Verse 3: he is asking them\n\nVerse 4: they answer")[0], p("Slide 1", &["Verse 3: he is asking them"]));
+    }
+
+    #[test]
+    fn an_empty_line_at_either_end_parts_nothing() {
+        let plain = "one\ntwo\nthree\nfour\nfive\nsix";
+        assert_eq!(parts(plain).len(), 2);
+        assert_eq!(parts(&format!("\n{plain}\n")), parts(plain));
+        assert!(from_text("\n \n").is_empty());
     }
 
     #[test]

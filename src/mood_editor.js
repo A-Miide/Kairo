@@ -132,9 +132,12 @@
   function topBar(c) {
     const { el } = ed.ctx;
     const bar = el('div', 'me-top');
-    const held = ed.ctx.onScreen();
-    bar.append(el('h2', 'me-title', c.name), el('span', 'ss-dim', held ? 'Changes show on the screen when you press Save' : 'Changes show on the screen right away'));
-    if (held) bar.appendChild(window.KairoLiveEdit.saveButton('style'));
+    const held = ed.ctx.onScreen(), LE = window.KairoLiveEdit, note = el('span', 'ss-dim', '');
+    const says = () => { note.textContent = !held ? 'Changes show on the screen right away' : LE.has('style') ? 'Press Save to show your changes on the screen' : 'On the screen now'; };
+    says();
+    const off = LE.onChange(() => { if (note.isConnected) says(); else off(); });
+    bar.append(el('h2', 'me-title', c.name), note);
+    if (held) bar.appendChild(LE.saveButton('style'));
     bar.appendChild(ed.ctx.closeButton(leave));
     return bar;
   }
@@ -690,8 +693,9 @@
       const m = window.KairoMoodColors.forMood(v, c.colors);
       if (m.media === v) put(v); else ed.ctx.edit(ed.id, Object.assign({ colors: m.colors }, at.change(m.media)));
     };
-    const pick = ed.ctx.mediaRow(window.KairoMoodColors.dressed(at.media, c.colors), at.choices, (v) => { rememberPicture(at); take(v); draw(); }, at.said);
-    return section('Background', pick, el('p', 'ts-props-hint ss-hint', at.hint));
+    const mood = ed.ctx.fromMood && ed.ctx.fromMood();
+    const pick = ed.ctx.mediaRow(mood ? mood.media : window.KairoMoodColors.dressed(at.media, c.colors), at.choices, (v) => { rememberPicture(at); take(v); draw(); }, mood ? { mood: mood.name, shared: true } : at.said);
+    return section('Background', pick, el('p', 'ts-props-hint ss-hint', mood ? 'Choose another to replace the mood’s on this screen.' : at.hint));
   }
   // The theme this screen draws its words with, by name, and the way to another. A theme that fills only part of the screen
   // (made to sit over a camera) looks like a split screen here: the section says so.
@@ -927,11 +931,11 @@
     // A slide's own texts move as one block (screens_logic.js groupInto): the box goes round them all.
     const alone = ed.row === 'slide' && aloneHere(sc, w), on = alone && alone.look.layers.find(l => l.within);
     if (on) return Object.assign({}, on.within);
-    const own = ed.row === 'slide' && !alone ? slideLayers(sc).filter(x => x.kind === 'text' && x.layer.pos && x.layer.binding !== 'verse').map(x => x.layer.pos) : [];
+    const own = ed.row === 'slide' && !alone ? slideLayers(sc).filter(x => x.kind === 'text' && x.layer.pos && x.layer.binding !== 'verse').map(x => Object.assign({}, x.layer.pos, { h: S().textTall(x.layer) })) : [];
     if (own.length) {
       const in1 = (n) => Math.max(0, Math.min(1, n));   // a text box can run past the slide's edge
       const x = in1(Math.min(...own.map(q => q.x)) / W), y = in1(Math.min(...own.map(q => q.y)) / H);
-      return { x, y, w: Math.max(0.05, in1(Math.max(...own.map(q => q.x + q.w)) / W) - x), h: Math.max(0.05, in1(Math.max(...own.map(q => q.y + (q.h || 0))) / H) - y) };
+      return { x, y, w: Math.max(0.05, in1(Math.max(...own.map(q => q.x + q.w)) / W) - x), h: Math.max(0.05, in1(Math.max(...own.map(q => q.y + q.h)) / H) - y) };
     }
     const look = themeHere(sc);
     const text = (look && look.layers || []).filter(l => l.type === 'text');

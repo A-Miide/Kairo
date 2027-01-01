@@ -134,19 +134,19 @@
       const max = S().MAX_PANELS, say = () => { const n = split.across * split.down; go.textContent = n > max ? `${max} pieces at most` : `Split into ${n} pieces`; go.disabled = n < 2 || n > max; };
       const count = (label, k) => numBox(label, split[k], { min: 1, max, onChange: (v) => { split[k] = Math.round(v); say(); } });
       say();
-      return [section('LED pieces', hint('Only for a wall in pieces standing apart, fed by this one picture. One solid wall needs no split.'), prop('Across', count('', 'across')), prop('Down', count('', 'down')), go)];
+      return [section('LED pieces', hint('Only for a wall in pieces standing apart, fed by this one picture. One solid wall needs no split.'), prop('Pieces across', count('', 'across')), prop('Pieces down', count('', 'down')), go)];
     }
     const p = list.find(x => x.id === ctx.picked());
     const full = hint('There is no room left in the feed. Make a piece smaller, or set this screen to a bigger size.');
     full.hidden = true;
     const all = section('LED pieces', button('Add a piece', 'ts-field-btn', () => { if (!add(ctx)) full.hidden = false; }), full,
-      button('Stand them as in the feed', 'ts-field-btn', () => save(ctx, list.map(x => Object.assign({}, x, { stage: null }))), 'Puts every piece back side by side on the stage'),
+      button('Arrange as in the picture', 'ts-field-btn', () => save(ctx, list.map(x => Object.assign({}, x, { stage: null }))), 'Puts every piece back side by side on the stage'),
       button('Use as one screen', 'ts-field-btn', ctx.join, 'Takes the pieces away: the wall shows one whole picture'));
     const on = el('select', 'ts-select'); on.setAttribute('aria-label', 'Words on');
     on.append(new Option('No piece', ''), ...list.map((x, i) => new Option(`${i + 1} · ${x.name}`, x.id)));
     on.value = words || '';
     on.addEventListener('change', () => save(ctx, list, on.value || null));
-    const say = section('Words', prop('Show on', on), hint(words ? 'Scripture and slides go on this piece. Video runs across them all.' : 'No scripture or slides on this wall, only video.'));
+    const say = section('Words', prop('Words go on', on), hint(words ? 'Scripture and slides go on this piece. Video runs across them all.' : 'No scripture or slides on this wall, only video.'));
     if (!p) return [say, all];
     const q = px(p, z), clash = S().panelClashes(list, z.w, z.h);
     const name = el('input'); name.type = 'text'; name.maxLength = 40; name.value = p.name; name.setAttribute('aria-label', 'Piece name');
@@ -156,7 +156,7 @@
     const remove = button('Remove this piece', 'ts-field-btn', () => removePiece(ctx));
     return [
       section(`Piece ${list.indexOf(p) + 1}`, prop('Name', name), pair(numBox('W', q.w, size('w', z.w)), numBox('H', q.h, size('h', z.h))), hint('Its size in LED pixels, from the processor or the cabinets.'), remove),
-      section('Place in the feed', pair(numBox('X', q.x, place('x', z.w, q.w)), numBox('Y', q.y, place('y', z.h, q.h))),
+      section('Position in the picture', pair(numBox('X', q.x, place('x', z.w, q.w)), numBox('Y', q.y, place('y', z.h, q.h))),
         hint(clash.includes(p.id) ? 'It shares part of the feed with another piece, so they show the same picture there.' : 'Set your LED processor to take these same parts.')),
       say, all,
     ];

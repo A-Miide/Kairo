@@ -158,10 +158,10 @@
                     </svg>
                     <span>Theme Studio</span>
                 </button>
-                <!-- Room: the Lights and Screens workspaces (lights_studio.js, show_studio.js) under one button. The two buttons keep
-                     their ids; room_menu.js only opens and closes this menu and lights the Room button while one of them is open. -->
+                <!-- Room: the Lights and Screens workspaces (lights_studio.js, show_studio.js) under one button. Moods opens
+                     Screens on its Moods tab. room_menu.js only opens and closes this menu and lights the Room button while one of them is open. -->
                 <div class="tb-room">
-                    <button id="room-btn" class="tb-room-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Room — lights and screens">
+                    <button id="room-btn" class="tb-room-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Room — lights, screens and moods">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                         <span>Room</span>
                         <svg class="tb-room-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -171,9 +171,13 @@
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
                     <span>Lights</span>
                 </button>
-                        <button id="show-btn" class="tb-studio-btn" title="Screens — your room, and the moods for each part of the service">
+                        <button id="show-btn" class="tb-studio-btn" title="Screens — every screen in your room">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span>Screens</span>
+                </button>
+                        <button id="moods-btn" class="tb-studio-btn" title="Moods — the background, colours and lights of each part of the service">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.9-.7-1.3-.7-2.1 0-.9.7-1.6 1.7-1.6H17a4 4 0 0 0 4-4c0-4.700-4-8.500-9-8.500z"/><circle cx="7.500" cy="11.500" r=".8"/><circle cx="11" cy="7.500" r=".8"/><circle cx="15.500" cy="8.500" r=".8"/></svg>
+                    <span>Moods</span>
                 </button>
                     </div>
                 </div>
@@ -306,7 +310,7 @@
             <div id="funnel-tracker" class="funnel-tracker" style="display:none;">
                 <div class="funnel-tracker-row">
                     <span class="funnel-tracker-icon">🔎</span>
-                    <span class="funnel-tracker-label" id="funnel-label">Funnel idle</span>
+                    <span class="funnel-tracker-label" id="funnel-label">Waiting for a verse</span>
                     <span class="funnel-tracker-words" id="funnel-words"></span>
                 </div>
                 <div class="funnel-tracker-bar"><div class="funnel-tracker-fill" id="funnel-bar-fill" style="width:0%"></div></div>
@@ -870,7 +874,7 @@
                     <label class="setting-label">What goes where</label>
                     <div class="ac-map-rows" id="ac-map-rows"></div>
                 </div>
-                <div class="setting-group ac-song-part hidden">
+                <div class="setting-group hidden" id="ac-author-group">
                     <label class="setting-label" for="ac-author">Writer or artist</label>
                     <input type="text" id="ac-author" class="setting-input" autocomplete="off">
                 </div>
@@ -1236,10 +1240,10 @@
                              for the OS's own title tooltip. -->
                         <div class="ts-tool-float">
                             <div class="ts-tools" role="toolbar" aria-label="Tools">
-                                <button class="ts-tool-btn" data-tool="move" data-tool-name="Move · V" title="Move (V) — drag to move, handles to resize, circle to rotate · Arrows nudge, Shift ×10 · 1–0 opacity · Double-click text to type" aria-label="Move (V)">
+                                <button class="ts-tool-btn" data-tool="move" data-tool-name="Move · V" title="Move (V) — drag to move (Shift keeps it straight, Option drags a copy), handles to resize, circle to rotate · Arrows nudge, Shift ×10 · 1–0 opacity · Double-click text to type" aria-label="Move (V)">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l6.5 17 2.2-7.3L21 10.5z"/></svg><span class="ts-tool-label">Move</span>
                                 </button>
-                                <button class="ts-tool-btn" data-tool="type" data-tool-name="Type · T" title="Type (T) — drag a text box, or click for one · Click text to edit it · Return or a click outside to finish, Esc to cancel" aria-label="Type (T)">
+                                <button class="ts-tool-btn" data-tool="type" data-tool-name="Type · T" title="Type (T) — drag a text box, or click for one · Click text to edit it · Return starts a new line · Esc, ⌘Return or a click outside finishes" aria-label="Type (T)">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span class="ts-tool-label">Text</span>
                                 </button>
                                 <!-- Choosing it opens every shape it draws (the list
@@ -1283,6 +1287,7 @@
                             </div>
                             <div class="ts-tool-tooltip" id="ts-tool-tooltip"></div>
                         </div>
+                        <button class="ts-zoom" id="ts-zoom" type="button" title="Fit the canvas (⌘0) · ⌘+ and ⌘− zoom · hold Space and drag to move about"></button>
                         <button id="ts-add-media-lib-btn" class="hidden" title="Add an image from your Media Library"></button>
                         <input type="file" id="ts-image-file" accept="image/*" style="display:none">
                     </div>
@@ -1689,7 +1694,7 @@
 
                 <div class="settings-section" id="mcp-section">
                     <div class="settings-section-head">
-                        <div class="settings-section-label">MCP</div>
+                        <div class="settings-section-label">AI assistant</div>
                         <span class="mcp-state" id="mcp-status" role="status" hidden></span>
                     </div>
                     <div class="setting-switch-row">
@@ -1823,7 +1828,7 @@
                 <div class="settings-section" id="midi-section">
                     <div class="settings-section-label">MIDI in</div>
                     <div class="setting-group">
-                        <label class="setting-label" for="midi-source">Listen to</label>
+                        <label class="setting-label" for="midi-source">MIDI device</label>
                         <select id="midi-source" class="setting-input"></select>
                         <span class="setting-hint" id="midi-status"></span>
                     </div>
@@ -1864,7 +1869,7 @@
                 </div>
                 <div class="settings-section" id="midi-map-section">
                     <div class="settings-section-head">
-                        <div class="settings-section-label">Note map</div>
+                        <div class="settings-section-label">What each note does</div>
                         <div class="kui-head-switch"><label for="midi-map-enabled">Run actions</label><label class="output-toggle"><input type="checkbox" id="midi-map-enabled"><span class="output-toggle-track"></span></label></div>
                     </div>
                     <p class="setting-hint">Notes clear layers, choose a playlist or item, put up a slide and run macros. For the numbered ones, the note&rsquo;s velocity is the number.</p>
@@ -2028,14 +2033,15 @@
                             <div class="help-body">
                                 <p>Bring in existing material instead of rebuilding it by hand, from either <strong>File → Import</strong> or the <strong>+</strong> button on a playlist item:</p>
                                 <ul>
-                                    <li><strong>Import…</strong> opens the Import window, which lists every format Kairo reads: ProPresenter (<code>.pro</code>/<code>.pro6</code>/<code>.probundle</code>/<code>.proplaylist</code>, plus <code>.protheme</code> themes), PowerPoint (<code>.pptx</code>), Word (<code>.docx</code>), PDF (<code>.pdf</code>: slides come in as they look, notes as their words) and text (<code>.txt</code>/<code>.md</code>/<code>.rtf</code>). Pick a row, or drop a file on the window.</li>
+                                    <li><strong>Import…</strong> opens the Import window, which lists every format Kairo reads: ProPresenter (<code>.pro</code>/<code>.pro6</code>/<code>.probundle</code>/<code>.proplaylist</code>, plus <code>.protheme</code> themes), PowerPoint (<code>.pptx</code>), Word (<code>.docx</code>), PDF (<code>.pdf</code>: slides come in as they look, notes as their words) and text (<code>.txt</code>/<code>.md</code>/<code>.rtf</code>). Pick a row, or drop a file on the window. You can also drop a file straight onto the <strong>Slides</strong> or <strong>Songs</strong> tab.</li>
                                     <li><strong>Paste from clipboard</strong> — pasted lyrics/text, split into slides automatically.</li>
+                                    <li><strong>A song sheet</strong> (pasted, or a Word, PDF or text file) keeps its title, writer and CCLI number with the song, not on the slides. Check the title and writer before you press <strong>Add</strong>.</li>
                                 </ul>
                                 <p><strong>ProPresenter files are handled specially.</strong> Kairo auto-detects them and preserves the file's own design exactly as authored — fonts, colors, positions, images, layer structure — instead of reformatting it into a Kairo theme. The Add dialog shows a notice confirming this rather than asking you to pick a theme, since none is needed. A playlist file with several presentations imports all of them at once, each keeping its own original layout.</p>
                                 <p><strong>Exporting.</strong> Right-click a deck or song in the playlist (or open <strong>Actions</strong> in Edit text) and choose <strong>Export…</strong>. Pick <strong>PowerPoint</strong> (opens in most slide apps) or <strong>ProPresenter</strong>, change the name if you like, and choose the folder: exports go to <strong>Documents &rarr; Kairo &rarr; Exports</strong> unless you pick another, and Kairo remembers your choice. Words stay real text and shapes stay shapes, so you can still edit them. Install the slides' fonts on the computer that opens the file. To export a whole playlist, open the <strong>⋯</strong> on its row in the Playlists list (or right-click it) and point at <strong>Export playlist</strong>: choose PowerPoint, ProPresenter or .kairo, pick the folder, and every slide deck, song, scripture and picture in it becomes its own file. The same menu holds <strong>Recap</strong>, <strong>Transcript</strong> and <strong>Verses</strong>, the downloads of File &rarr; Export.</p>
                                 <p><strong>For ProPresenter.</strong> A deck with pictures is saved as a <code>.probundle</code> (the presentation with its pictures inside), otherwise as a <code>.pro</code>. Import it in ProPresenter (File &rarr; Import &rarr; File).</p>
                                 <p>A plain text/Word import instead asks how to split it into slides (by paragraph, or a fixed number of lines each) and which theme to render it with, since there's no original design to preserve.</p>
-                                <p><strong>Sermon slides.</strong> The first row of <strong>+ Add content</strong> is <strong>Sermon slides from notes…</strong>: paste your notes or choose a Word or text file, then press <strong>Make slides</strong>. The slides land in the open playlist. A Word file or pasted text that reads like a sermon outline brought in with <strong>Import…</strong> also offers <strong>Make slides</strong>. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. Check the result in the slide editor (<strong>Design</strong>), where <strong>In the deck</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. The deck uses the style you last chose; change it any time with <strong>Style</strong> in a slide's menu or in the editor, and its four colours (background, second tone, text, accent) there too.</p>
+                                <p><strong>Sermon slides.</strong> The first row of <strong>+ Add content</strong> is <strong>Sermon slides from notes…</strong>: paste your notes or choose a Word or text file, then press <strong>Make slides</strong>. The slides land in the open playlist. A Word file or pasted text that reads like a sermon outline brought in with <strong>Import…</strong> also offers <strong>Make slides</strong>. Kairo reads numbered or lettered points (<code>1.</code> <code>1)</code> <code>I.</code> <code>A.</code> <code>Point 1:</code>), bullets and dashes, with the scriptures after a dash, in brackets or on the line below. A document with headings and no points becomes one point per heading, and a plain document becomes one slide per paragraph. Check the result in the slide editor (<strong>Design</strong>), where <strong>Slides to include</strong> lists every line (tick one to add it) and <strong>This slide</strong> can treat a line as a Point, Section or Introduction. The deck uses the style you last chose; change it any time with <strong>Style</strong> in a slide's menu or in the editor, and its four colours (background, second tone, text, accent) there too.</p>
                                 <p><strong>Style</strong> opens one panel with a preview of your first point. Switch between <strong>Look</strong> (colours, fonts and background) and <strong>Layout</strong> (Left, Centred, Lower third, Split, Editorial, Statement, Card, Quote, Badge card, Worthy or Light); each is shown on your own words. What you pick is only tried out until you press <strong>Apply</strong>.</p>
                                 <p>The deck opens in the slide editor, where <strong>Style</strong> sits under <strong>Look</strong>. Every word is ordinary text: double-click it on the slide to change it, and its font and colour stay as they are. A slide you change by hand keeps its styling when the deck's look changes.</p>
                                 <p>Change a part that other slides have too (the footer, the card, a label, a ghost word, the background...) and Kairo asks where else it goes: <strong>Just this slide</strong>, <strong>This and later slides</strong>, or <strong>All slides</strong>. Its look and place carry; each slide keeps its own words (except the footer, the same everywhere). The same goes for any text in any deck, song or timer: a new font, weight, colour or spacing is offered to the slides with that text style. A text at another size keeps its size; a new size goes only to texts that had the old one. Sent to all slides, the change also stays when the deck's look changes. A slide whose words run past their box is tagged <strong>Text doesn&rsquo;t fit</strong> (top left of its thumbnail, in the editor and in Edit); ghost words and quote marks are cropped on purpose and never tagged.</p>
@@ -2097,7 +2103,7 @@
                                     <li>Choose when a section starts: <strong>After the count</strong> (right for guides that count the bar in), a number of <strong>bars</strong> or <strong>seconds</strong> after the call, or <strong>On the call</strong>.</li>
                                 </ol>
                                 <p>The song is the one open in your playlist, else the one on screen. A call puts up that section's first slide; &ldquo;Chorus&rdquo; goes to the next chorus after the slide on screen. The last calls and what each did are listed under the switch. It works with or without Start Listening, uses the offline speech model, and follows the Bible tab's Auto-Deploy switch: off, nothing moves.</p>
-                                <p><strong>MIDI instead.</strong> If your tracks app can send MIDI notes, open <strong>Settings → MIDI</strong>, choose what to listen to, turn on <strong>Band cues</strong> and Learn each one; a cue moves the song that is on screen. When the tracks play on this computer, a Mac needs the IAC Driver turned on in Audio MIDI Setup, and Windows needs a virtual MIDI cable. If your app sends numbered section markers, turn on <strong>Settings → MIDI → Section markers</strong>. Markers on channel 16 name sections by number (6 is Chorus); <strong>Marker numbers</strong> shows each number and can rename it. MIDI clock from the tracks gives Kairo the tempo for &ldquo;bars after the call&rdquo;. The <strong>Note map</strong> (channel 2) lets a keyboard or controller clear layers, choose a playlist or item, put up a slide or run a macro, on the same notes show controllers commonly use (100 clears all). For the numbered ones the note's velocity is the number: choose playlist 2, choose item 4, then put up slide 1.</p>
+                                <p><strong>MIDI instead.</strong> If your tracks app can send MIDI notes, open <strong>Settings → MIDI</strong>, choose the <strong>MIDI device</strong>, turn on <strong>Band cues</strong> and Learn each one; a cue moves the song that is on screen. When the tracks play on this computer, a Mac needs the IAC Driver turned on in Audio MIDI Setup, and Windows needs a virtual MIDI cable. If your app sends numbered section markers, turn on <strong>Settings → MIDI → Section markers</strong>. Markers on channel 16 name sections by number (6 is Chorus); <strong>Marker numbers</strong> shows each number and can rename it. MIDI clock from the tracks gives Kairo the tempo for &ldquo;bars after the call&rdquo;. The <strong>What each note does</strong> (channel 2) lets a keyboard or controller clear layers, choose a playlist or item, put up a slide or run a macro, on the same notes show controllers commonly use (100 clears all). For the numbered ones the note's velocity is the number: choose playlist 2, choose item 4, then put up slide 1.</p>
                             </div>
                         </details>
 
@@ -2126,10 +2132,10 @@
                                 <p>Open <strong>Room → Screens</strong>, or press the <strong>Screens</strong> button beside the preview. It has three tabs.</p>
                                 <ul>
                                     <li><strong>Room</strong> — see and style every screen. Click one to set it up; nothing drags here. Pick several by dragging a box or with Shift/⌘-click, then set them together. With two or more picked, <strong>Join into one picture</strong> on the right puts one picture across them (not Monitors, or screens already joined). <strong>Style this screen</strong> is the one place to style a screen. The list on the left says what shows; the eye beside <strong>Scripture</strong> or <strong>Slides and songs</strong> hides them all on this screen. Under Slides and songs, pick once, for every mood: <strong>No background</strong> (the slide over the screen's background), <strong>Full slide</strong>, or <strong>Screen layout</strong> (its words in the screen's own place and style). Every layer of the slide is sent; in Screen layout, a card behind words and decorative lettering wait for their eye. There, <strong>Slide’s own fonts</strong> on the right keeps each text’s own font; the font has to be installed on this computer.  <strong>Advanced</strong> lists them: the eye or <kbd>Delete</kbd> hides one on this screen, the × on a background clears it, <kbd>⌘Z</kbd> (Ctrl+Z on Windows) undoes. <strong>Timer and extras</strong> adds a line of text or a clock on top of everything. Screens with their own style are tagged <strong>Own style</strong>. <strong>New canvas</strong> also makes one picture across screens; <strong>Overlap</strong> fades the shared edges of blended projectors.</li>
-                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound. How a screen shows slides is set on the screen, not here. Parts are on the left, the room in the middle, controls on the right. A warning shows when words would be hard to read. <strong>New mood</strong> asks for a name, the screens, a background and colours, then saves it or turns it on; it needs no order of service.</li>
+                                    <li><strong>Moods</strong> — the look of each part of the service: background, colours, lights and sound. How a screen shows slides is set on the screen, not here. Parts are on the left, the room in the middle, controls on the right. A warning shows when words would be hard to read. <strong>General moods</strong> go up whenever you turn them on; the rest belong to a part of the service. <strong>New mood</strong>, or <strong>Create mood</strong> on a part with none, makes one in three steps; a click on a mood that exists edits it.</li>
                                     <li><strong>Stage setup</strong> — drag screens and LED pieces to where they stand. <strong>Scan a photo</strong> finds them from a photo, <strong>Numbers on the wall</strong> labels them, <strong>Arrange in rows</strong> lines them up, and an LED wall can be shown <strong>On the stage</strong> or <strong>In the feed</strong>.</li>
                                 </ul>
-                                <p><strong>Kind</strong> decides what is an LED wall. Any other kind puts a split wall back to one picture; <strong>Use as one screen</strong> in Stage setup does the same and keeps it an LED wall. ⌘Z (Ctrl+Z) undoes a change and ⇧⌘Z (Ctrl+Y) redoes it.</p>
+                                <p><strong>Type</strong> decides what is an LED wall. Any other type puts a split wall back to one picture; <strong>Use as one screen</strong> in Stage setup does the same and keeps it an LED wall. ⌘Z (Ctrl+Z) undoes a change and ⇧⌘Z (Ctrl+Y) redoes it.</p>
                                 <p>Add a screen from <strong>Add a screen</strong> here or from Settings → Outputs: it is the same window.</p>
                             
                             </div>
@@ -2358,7 +2364,7 @@
             </aside>
 
             <div class="settings-section">
-                <div class="settings-section-label" data-n="2">Kairo hears it with</div>
+                <div class="settings-section-label" data-n="2">Speech model</div>
                 <div class="setting-group" id="lang-engine"></div>
             </div>
 
@@ -2607,7 +2613,7 @@
             </div>
 
             <footer class="ob-foot">
-                <button id="first-run-skip" class="ob-skip-link">Skip tour</button>
+                <button id="first-run-skip" class="ob-skip-link">Skip setup</button>
                 <button id="onboarding-back" class="modal-btn secondary hidden">Back</button>
                 <button id="onboarding-next" class="modal-btn primary">Get started</button>
                 <button id="first-run-save" class="modal-btn primary hidden">Finish</button>
@@ -2990,6 +2996,7 @@
     <script src="service_media_library.js"></script>
     <script src="service_segments.js"></script>
     <script src="service_segment_cards.js"></script>
+    <script src="song_sheet.js"></script>
     <script src="service_import.js"></script>
     <script src="service_init.js"></script>
     <script src="service_api.js"></script>
@@ -3020,6 +3027,7 @@
     <script src="theme_studio_layers.js"></script>
     <script src="theme_studio_stage.js"></script>
     <script src="theme_studio_held_words.js"></script>
+    <script src="box_drag_logic.js"></script>
     <script src="theme_studio_canvas.js"></script>
     <script src="theme_studio_fields.js"></script>
     <script src="same_text.js"></script>
@@ -3032,6 +3040,7 @@
     <script src="theme_studio_modal.js"></script>
     <script src="theme_studio_item_mode.js"></script>
     <script src="theme_studio_overspill.js"></script>
+    <script src="theme_studio_view.js"></script>
     <script src="theme_studio_tools.js"></script>
     <script src="theme_studio_crop.js"></script>
     <script src="settings_panes.js"></script>

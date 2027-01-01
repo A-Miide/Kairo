@@ -459,7 +459,7 @@
       save();
     })));
     if (cur) {
-      menu.appendChild(prop('Acts', makeSelect([{ label: 'Click to switch on or off', value: 'toggle' }, { label: 'On only while held', value: 'flash' }], cur.mode, (k) => { cur.mode = k; save(); })));
+      menu.appendChild(prop('When pressed', makeSelect([{ label: 'Click to switch on or off', value: 'toggle' }, { label: 'On only while held', value: 'flash' }], cur.mode, (k) => { cur.mode = k; save(); })));
       menu.appendChild(button('Remove button', 'modal-btn secondary', () => { btns.splice(at, 1); popAt = null; save(); render(); }));
     } else if (!cfg().scenes.length) menu.appendChild(el('p', 'setting-hint', 'Make a look first.'));
     menu.appendChild(button('Close', 'modal-btn secondary', () => { popAt = null; render(); }));

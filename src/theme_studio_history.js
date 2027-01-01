@@ -240,8 +240,47 @@ function settleItemEdits() { if (tsItemCtx) itemHistory.settle(); }
 function resetItemHistory() { itemHistory.reset(); }
 function recordItemChange() { if (tsItemCtx) itemHistory.changed(); }
 function rebaseItemHistory() { if (tsItemCtx) itemHistory.rebase(); }
-function itemUndo() { if (tsItemCtx) itemHistory.undo(); }
-function itemRedo() { if (tsItemCtx) itemHistory.redo(); }
+// The edits waiting to be saved are saved now.
+function tsSettleEdits() { if (tsMode === 'item') settleItemEdits(); else if (activeLook) themeHistory.settle(); }
+// The same, with the words still being typed.
+function tsFinishEdits() { tsCommitActiveEdit(null); tsSettleEdits(); }
+window.kairoFinishEdits = tsFinishEdits;
+// Undo and Redo put back what was there, not what was picked: the same layers stay picked.
+// A copy that goes gives way to what it was copied from.
+const tsCopiedFrom = new Map();
+function tsKeepPicked(draw) {
+  const one = activeLayer?.id, many = [...multiSelectedLayerIds], had = new Set(activeLook?.layers.map(l => l.id));
+  draw();
+  // What comes back (a deleted layer, a copy made again) is what is picked, so the next key acts on it.
+  const back = activeLook?.layers.filter(l => !had.has(l.id)) || [];
+  if (back.length) {
+    multiSelectedLayerIds = new Set(back.length > 1 ? back.map(l => l.id) : []);
+    activeLayer = back[back.length - 1];
+    renderLayersList(); renderPreview(); renderProps();
+    return;
+  }
+  const find = (id) => activeLook?.layers.find(l => l.id === id), here = (id) => find(id) || find(tsCopiedFrom.get(id));
+  multiSelectedLayerIds = new Set(many.map(here).filter(Boolean).map(l => l.id));
+  activeLayer = here(one) || here([...multiSelectedLayerIds][0]) || null;
+  if (multiSelectedLayerIds.size < 2) multiSelectedLayerIds = new Set();
+  renderLayersList(); renderPreview(); renderProps();
+}
+// A value set in the panel is one undo step of its own, however soon the next one follows.
+if (typeof document !== 'undefined') document.getElementById('ts-props-col')?.addEventListener('change', () => queueMicrotask(tsSettleEdits));
+// And what came before it is a step of its own too: the panel being used, or a key of another kind, saves what was waiting.
+// A run of arrow keys, and the two digits of an opacity, stay one step.
+let tsLastKeyKind = '';
+if (typeof document !== 'undefined') {
+  document.getElementById('ts-props-col')?.addEventListener('pointerdown', tsSettleEdits, true);
+  document.addEventListener('keydown', (e) => {
+    if (looksModal?.classList.contains('hidden') || ['Shift', 'Alt', 'Meta', 'Control'].includes(e.key) || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    const kind = /^Arrow/.test(e.key) ? 'arrow' : /^[0-9]$/.test(e.key) ? 'digit' : '';
+    if (!kind || kind !== tsLastKeyKind) tsSettleEdits();
+    tsLastKeyKind = kind;
+  }, true);
+}
+function itemUndo() { if (tsItemCtx) tsKeepPicked(itemHistory.undo); }
+function itemRedo() { if (tsItemCtx) tsKeepPicked(itemHistory.redo); }
 
 // ── Undo / redo ────────────────────────────────────────────────────────────
 // Scoped to whichever theme is currently open — switching themes, creating
@@ -263,8 +302,8 @@ function restoreLookSnapshot(snapshot) {
   renderLooksList(); renderLayersList(); renderThemeCanvasSizeSelect(); renderPreview(); renderProps();
 }
 
-function themeUndo() { if (activeLook) themeHistory.undo(); }
-function themeRedo() { if (activeLook) themeHistory.redo(); }
+function themeUndo() { if (activeLook) tsKeepPicked(themeHistory.undo); }
+function themeRedo() { if (activeLook) tsKeepPicked(themeHistory.redo); }
 
 
 // Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (or Ctrl+Y) — only while Theme Studio is

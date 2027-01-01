@@ -50,8 +50,8 @@ html .output-toggle-track::after { transition: transform 260ms var(--ease-spring
 .tb-room-btn[aria-expanded="true"] .tb-room-caret { transform: rotate(180deg); }
 @keyframes m-fade { from { opacity: 0; } }
 @keyframes m-window { from { opacity: 0; transform: translateY(12px) scale(0.965); } }
-:is(.modal-overlay, .me-shade, .mw-shade, .rp-back, .svp-editor-back, .vd-sheet-backdrop, .vd-cam-modal) { animation: m-fade 200ms ease-out; }
-.modal .modal-content, .me-box, .mw-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > * { animation: m-window 260ms var(--ease-out); }
+:is(.modal-overlay, .me-shade, .rp-back, .svp-editor-back, .vd-sheet-backdrop, .vd-cam-modal) { animation: m-fade 200ms ease-out; }
+.modal .modal-content, .me-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > * { animation: m-window 260ms var(--ease-out); }
 .modal { transition: opacity 130ms ease-out, display 130ms allow-discrete; }
 .modal.hidden { opacity: 0; pointer-events: none; }
 
@@ -63,6 +63,6 @@ html .output-toggle-track::after { transition: transform 260ms var(--ease-spring
 @media (prefers-reduced-motion: reduce) {
   html.kairo-app :is(button, [role="button"], .svc-item, .ts-theme-item, .media-card, .svc-slide, .hymn-more) { scale: none !important; translate: none !important; }
   html.kairo-app button > svg { scale: none !important; rotate: none !important; }
-  .svc-popover:not(.hidden), .kui-pop, .cs-select-dropdown.open, .tb-room-menu:not([hidden]), .svc-submenu, .modal .modal-content, .me-box, .mw-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > *,
+  .svc-popover:not(.hidden), .kui-pop, .cs-select-dropdown.open, .tb-room-menu:not([hidden]), .svc-submenu, .modal .modal-content, .me-box, :is(.rp-back, .svp-editor-back, .vd-cam-modal) > *,
   .center-stage > :is(.cs-lookup, .cs-live-queue-main):not(.hidden), .settings-pane.active, #looks-modal:not(.hidden) { animation-name: m-fade; }
 }

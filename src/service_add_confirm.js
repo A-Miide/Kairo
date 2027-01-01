@@ -56,6 +56,20 @@ function chosenPlaylist() {
   return playlists.find(p => p.id === v) || service;
 }
 
+// The song fields of the add window: the writer, and the words when they are typed here.
+function setupSongFields(item, newSong, destination, isSceneImport) {
+  // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
+  acDraft.editWords = !!newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
+  document.querySelectorAll('.ac-song-part').forEach(g => g.classList.toggle('hidden', !acDraft.editWords));
+  // Its writer is asked for on the way into the library too, and shown when the file named one.
+  acDraft.writer = acDraft.editWords || (!isSceneImport && (destination === 'library' || !!item.author));
+  document.getElementById('ac-author-group')?.classList.toggle('hidden', !acDraft.writer);
+  if (acDraft.writer) document.getElementById('ac-author').value = item.author || '';
+  if (acDraft.editWords) {
+    document.getElementById('ac-words').value = itemToText(item);
+  }
+}
+
 function openAddConfirm(item, opts = {}) {
   const destination = opts.destination || 'playlist';
   acDraft = {
@@ -206,13 +220,7 @@ function openAddConfirm(item, opts = {}) {
   setAcStructureMode(opts.defaultKeepAsIs ? 'paragraph' : 'lines'); structureForTheme(themeSel?.value);
   window.KairoImportMap.open(acDraft.rawBlocks, acLines, destination === 'playlist' && !isSceneImport);
 
-  // A library song being typed or edited: its writer and its words, as Quick edit's Text view writes them.
-  acDraft.editWords = !!opts.newSong || (!!acDraft.libraryId && !(item.blocks || []).some(b => b.image || b.layers));
-  document.querySelectorAll('.ac-song-part').forEach(g => g.classList.toggle('hidden', !acDraft.editWords));
-  if (acDraft.editWords) {
-    document.getElementById('ac-author').value = item.author || '';
-    document.getElementById('ac-words').value = itemToText(item);
-  }
+  setupSongFields(item, opts.newSong, destination, isSceneImport);
   document.getElementById('ac-confirm').textContent = acDraft.libraryId || opts.newSong ? 'Save' : 'Add';
 
   document.getElementById('add-confirm-heading').textContent = destination === 'library'
@@ -270,8 +278,8 @@ async function chooseSermonNotesFile(file) {
       setSermonSlidesHint(`${file.name}: ${made} ${made === 1 ? 'slide' : 'slides'} found. Press Make slides.`);
     } else {
       ssFile = { outline: null, title };
-      box.value = await file.text();
-      setSermonSlidesHint();
+      box.value = await fileWords(file);
+      setSermonSlidesHint(box.value.trim() ? '' : `${file.name} has no words in it.`);
     }
   } catch (err) {
     setSermonSlidesHint(`Couldn’t read that file: ${err && err.message ? err.message : err}`);
@@ -315,7 +323,7 @@ function renderSermonLayouts(outline) {
   palette.className = 'ac-palette';
   palette.setAttribute('role', 'group');
   palette.setAttribute('aria-label', 'Colours');
-  const KEYS = [['bg', 'Background'], ['bg2', 'Second tone'], ['text', 'Text'], ['accent', 'Accent']];
+  const KEYS = [['bg', 'Background'], ['bg2', 'Second colour'], ['text', 'Text'], ['accent', 'Accent']];
   const inputs = KEYS.map(([key, name]) => {
     const lab = document.createElement('label');
     lab.className = 'ac-palette-swatch';
@@ -564,8 +572,8 @@ function confirmAddConfirm() {
   const themeSel = document.getElementById('ac-theme');
   item.themeId = themeSel?.value || null;
   if (acDraft.scripture) { commitScripture(); return; }
+  if (acDraft.writer) item.author = document.getElementById('ac-author').value.trim();
   if (editWords) {
-    item.author = document.getElementById('ac-author').value.trim();
     const blocks = textToBlocks(item, document.getElementById('ac-words').value);
     if (blocks.length) item.blocks = blocks;   // all the words wiped out: the song keeps the ones it had
   }
@@ -641,7 +649,7 @@ function confirmAddConfirm() {
     const extras = pendingExtraBlockItems; pendingExtraBlockItems = [];
     const n = acLines();
     for (const extra of extras) {
-      const made = importedAs(extra.blocks, n), extraItem = { id: uid(made.type), title: extra.name || 'Imported slides', themeId: item.themeId, ...made };
+      const made = importedAs(extra.blocks, n), extraItem = aboutSong({ id: uid(made.type), title: extra.name || 'Imported slides', themeId: item.themeId, ...made }, extra);
       archiveImportToDefault(extraItem, target);
       target.items.push(extraItem);
     }
@@ -662,7 +670,7 @@ function playlistForChoice(choice = {}) {
 // as they are, text in slides of DEFAULT_LINES_PER_SLIDE lines), archived into Default too.
 function addImportResult(d, title, target) {
   const keepAsIs = /^(pro|pptx$|pdf$|easyworship$)/.test(d.format || '');
-  const parts = d.items && d.items.length ? d.items.map(x => ({ blocks: x.blocks || [], title: x.name || title, author: x.author, ccli: x.ccli, copyright: x.copyright })) : [{ blocks: d.blocks || [], title }];
+  const parts = importParts(d, title);
   const made = parts.filter(x => x.blocks.length).map(x => {
     const item = keepAsIs || x.blocks.some(b => b.layers)
       ? toBlocksItem(x.blocks, x.title)
@@ -702,7 +710,7 @@ async function addPictureResult(url, title, target) {
 // `category` (the same song twice isn't added again) and, with a `target`, into that playlist too.
 // Answers how many songs it made.
 async function addImportToLibrary(d, title, category, target) {
-  const parts = d.items && d.items.length ? d.items.map(x => ({ blocks: x.blocks || [], title: x.name || title, author: x.author, ccli: x.ccli, copyright: x.copyright })) : [{ blocks: d.blocks || [], title }];
+  const parts = importParts(d, title, true);
   let made = 0;
   for (const x of parts) {
     const blocks = toLibraryBlocks(x.blocks.filter(b => !b.image && !b.layers)).filter(b => b.lines.length);

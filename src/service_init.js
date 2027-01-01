@@ -566,6 +566,7 @@ function initService() {
     e.target.value = '';
     if (f) importFileIntoDialog(f);
   });
+  document.getElementById('import-text')?.addEventListener('input', typedOverImport);
   document.getElementById('import-confirm')?.addEventListener('click', confirmImport);
 
   // Add / import confirmation dialog
@@ -595,7 +596,9 @@ function initService() {
     if (!acDraft || !acDraft.outline) return;
     acDraft.onDone?.();
     const { item, outline, layout, kit, colors, style, photo } = acDraft;
-    const title = document.getElementById('ac-title')?.value.trim() || item.title || 'Sermon slides';
+    // Named as typed; left as it came (the file's name, or its first words), the sermon's own title says more.
+    const typed = document.getElementById('ac-title')?.value.trim();
+    const title = (typed && typed !== item.title ? typed : window.KairoSermonSlides.notesTitle(outline)) || typed || item.title || 'Sermon slides';
     const target = chosenPlaylist();
     closeAddConfirm();
     const { sermon, blocks } = window.KairoSermonSlides.newDeck(outline, { ...window.KairoSermonSlides.lastChoice(), layout, kit, colors, style, photo });

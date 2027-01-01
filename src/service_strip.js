@@ -123,21 +123,22 @@
     if (linked) { renderLinked(el); return; }
     const c = window.KairoServiceCard.cardState(segments, serviceStart, Date.now(), { liveRemainingSec: liveRemaining(), moodColor, clock });
     el.hidden = false;
-    el.className = `svp-card ${c.kind}${c.over ? ' over' : ''}`;
+    el.className = `svp-card ${c.kind}${c.over ? ' over' : ''}${c.ends ? ' ends' : ''}`;
     // Fixed height per state: the heading alone with nothing planned, heading and two lines (and the bar) while a service runs. Redrawn every second while a part runs.
     // The card's heading reads like the Playlists heading under it; the part itself is the line that stands out.
     const head = (right = '') => `<div class="svp-head"><span class="ls-section-label">Order of service</span>${right}</div>`;
+    const ends = c.ends ? `<div class="svp-ends">${escapeHtml(c.ends)}</div>` : '';
     let html;
     if (c.kind === 'none') {
       html = head(`<button type="button" class="svp-link" data-act="open">${c.link}</button>`);
     } else if (c.kind === 'running') {
       html = `${head(c.count ? `<span class="svp-count${c.over ? ' red' : ''}">${c.count}</span>` : '')}
         <div class="svp-row1"><span class="svp-name">${escapeHtml(c.name)}</span><button type="button" class="svp-more" data-act="extend" aria-label="Add five minutes to this part">+5 min</button></div>
-        <div class="svp-row2"><span class="svp-next">${escapeHtml(c.next)}</span><button type="button" class="svp-main" data-act="next">${c.button}</button></div>
+        <div class="svp-row2"><span class="svp-next">${escapeHtml(c.next)}</span><button type="button" class="svp-main" data-act="next">${c.button}</button></div>${ends}
         <div class="svp-bar${c.color ? '' : ' none'}"><i style="width:${c.pct.toFixed(1)}%;${c.color ? `background:${escapeHtml(c.color)}` : ''}"></i></div>`;
     } else if (c.kind === 'before') {
-      html = `${head(c.title !== 'Order of service' ? `<span class="svp-when">${escapeHtml(c.title)}</span>` : '')}
-        <div class="svp-row2"><span class="svp-next">${escapeHtml(c.sub)}</span><button type="button" class="svp-main" data-act="next">${c.button}</button></div>`;
+      html = `${head(c.title !== 'Order of service' && !c.ends ? `<span class="svp-when">${escapeHtml(c.title)}</span>` : '')}
+        <div class="svp-row2"><span class="svp-next">${escapeHtml(c.sub)}</span><button type="button" class="svp-main" data-act="next">${c.button}</button></div>${ends}`;
     } else {
       html = `${head()}
         <div class="svp-row1"><span class="svp-name">${escapeHtml(c.text)}</span><button type="button" class="svp-main" data-act="reset">${c.button}</button></div>`;
@@ -224,7 +225,7 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
     inp.addEventListener('blur', () => finish(true), { once: true });
   }
-  // The mood window opens over everything, so the editor steps aside, with what was typed in it, until it is closed.
+  // Moods opens in Screens, so the editor steps aside, with what was typed in it, until Order of service there is pressed.
   function openRowMood(row, wrap, redraw) {
     // The part's own as it is now; another service's part has a mood of its own, opened by itself.
     const now = () => segments.find((x) => x.id === row.dataset.id), own = now() && (now().column || '') === row.dataset.mood;
@@ -540,8 +541,7 @@
       if (!note) return;
       const start = SP.clockToMs(startInput().value, now);
       const secs = start == null ? null : Math.round((start - now) / 1000);
-      note.textContent = secs == null ? '' : secs > 0 ? `in ${SP.clockText(secs)}` : secs > -60 ? 'now' : 'already passed';
-      note.classList.toggle('late', secs != null && secs <= -60);
+      note.textContent = secs == null ? '' : secs > 0 ? `in ${SP.clockText(secs)}` : secs > -60 ? 'now' : 'passed today';   // not a fault: the order may be for another day
     }
     const clockTimer = setInterval(clockNote, 1000);
     loadPreset();

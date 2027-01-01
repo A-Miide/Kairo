@@ -1029,6 +1029,12 @@
   const SMALLEST = 34;   // of 1080: a designed slide's small lines get no smaller in a text area
   // A line broken mid-sentence was broken for the slide's width.
   const joined = (text) => String(text).replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ');
+  // How tall a text box is: one as tall as its words keeps no height of its own, so its lines are counted.
+  function textTall(l) {
+    if (l.pos.h > 0) return l.pos.h;
+    const f = l.font || {}, size = f.size || 60, across = Math.max(1, Math.floor(l.pos.w / (size * 0.5)));
+    return String(l.customText || '').split('\n').reduce((n, t) => n + Math.max(1, Math.ceil(t.length / across)), 0) * size * (f.lineHeight || 1.2);
+  }
   function groupInto(layers, area, W, H) {
     const there = layers.filter(l => l && l.visible !== false && l.pos);
     if (layers.some(l => l && l.visible !== false && (l.type === 'text' || l.type === 'pp') && l.binding === 'verse')) return null;
@@ -1070,7 +1076,7 @@
       return out;
     }
     // The words fill the area; the trimmings keep their place around them (church, 25 Dec 2026: counted in, they made the words tiny).
-    const words = own.filter(l => !isTrim(l)), all = (words.length ? words : own).concat(behind).map(l => l.pos);
+    const words = own.filter(l => !isTrim(l)), all = (words.length ? words : own).concat(behind).map(l => Object.assign({}, l.pos, { h: textTall(l) }));
     const x = Math.min(...all.map(p => p.x)), y = Math.min(...all.map(p => p.y));
     const w = Math.max(...all.map(p => p.x + p.w)) - x, h = Math.max(...all.map(p => p.y + p.h)) - y;
     if (!(w > 0 && h > 0)) return null;
@@ -1214,7 +1220,25 @@
     };
     const out = left.map(seen);
     if (own.__customLayers) next.__customLayers = own.__customLayers.map(l => (l ? seen(l) : l));
-    return { look: Object.assign({}, look, { layers: out }), style: next };
+    const gone = layers.filter(l => l && panel(l) && shownIn(l, own));
+    return slideCentred({ look: Object.assign({}, look, { layers: out }), style: next }, gone, posOf, W);
+  }
+  // Words kept to one side to leave room for a picture or a panel (the Burst themes) go to the middle once it is gone, as
+  // wordsCentred does for scripture. Everything left moves together, so the slide keeps its arrangement.
+  function slideCentred(made, gone, posOf, W) {
+    if (!gone.some(l => l.type === 'background' && l.src)) return made;
+    const { look, style } = made, added = style.__customLayers || [];
+    const seen = look.layers.concat(added).filter(l => l && shownIn(l, style));
+    if (!seen.length || !seen.every(posOf) || !seen.some(l => l.type === 'text')) return made;
+    const left = Math.min(...seen.map(l => posOf(l).x)), right = Math.max(...seen.map(l => posOf(l).x + posOf(l).w));
+    const by = Math.round(W / 2 - (left + right) / 2);
+    if (right - left > W * 0.65 || Math.abs(by) < W * 0.02) return made;
+    const across = (l) => (l && l.pos ? Object.assign({}, l, { pos: Object.assign({}, l.pos, { x: l.pos.x + by }) }) : l);
+    const next = Object.assign({}, style);
+    look.layers.concat(added).forEach((l) => { if (l && style[l.id] && style[l.id].pos) next[l.id] = across(style[l.id]); });
+    if (style.__customLayers) next.__customLayers = added.map(across);
+    const themed = (l) => (l && l.type === 'text' && ['verse', 'reference'].includes(l.binding) ? Object.assign({}, l, { align: 'center' }) : l);
+    return { look: Object.assign({}, look, { layers: look.layers.map(l => themed(across(l))) }), style: next };
   }
   // One slide as a screen draws it over a background, for the previews (display.html buildLayerDOM is the output's own):
   // { look, style, verse, back }. `back`: with its own background. `theme`: the screen's; `over`: what the background asks of the words.
@@ -1451,6 +1475,7 @@
       ['font', 'shadow', 'outline'].forEach(k => { if (o[k]) n[k] = Object.assign({}, l[k], o[k]); });
       ['pos', 'align', 'valign', 'color'].forEach(k => { if (o[k]) n[k] = o[k]; });
       if (o.color) delete n.colorFill;   // a slide's own colour is plain
+      ['colorFill', 'color2', 'gradientStops', 'gradientGlows', 'angle'].forEach(k => { if (o[k] === null) delete n[k]; else if (o[k] !== undefined) n[k] = o[k]; });
       if (o.opacity != null) n.opacity = o.opacity;
       if (o.shrink != null && !area) n.shrink = o.shrink;
       maps.forEach(m => { if (m && m.has(l)) m.set(n, m.get(l)); });
@@ -1719,13 +1744,15 @@
     const verse = text.find(l => l.binding === 'verse') || PLAIN, ref = text.find(l => l.binding === 'reference');
     const keys = layerKeys(base, layerRoles(base, W, H), W, H), off = obj(raw).off || [], isWords = (l) => l.type === 'text' || (l.type === 'pp' && typed(l));
     const sent = (l) => { const key = keys.get(l); return !!key && key !== 'backdrop' && !off.includes(key) && !rows.some(r => r.l.id === l.id) && (show.includes(key) || (!isWords(l) && !waitsHere(l, base, W, H))); };
-    const beside = (l) => besideWords(placed(l), raw, W, H), kept = base.filter(sent).map(beside);
+    // Where the slide's words go to the middle, what is beside them goes along.
+    const over = withoutBack(bare.look, own, null, W, H), moved = new Map(over.look.layers.concat(over.style.__customLayers || []).filter(Boolean).map(l => [l.id, (over.style[l.id] && over.style[l.id].pos) || l.pos]));
+    const beside = (l) => besideWords(moved.get(l.id) ? Object.assign({}, l, { pos: moved.get(l.id) }) : placed(l), raw, W, H), kept = base.filter(sent).map(beside);
     const addedOn = added.filter(l => l.type !== 'text' && (l.shownHere || !l.pos || (placed(l).pos.w < W * 0.9 && placed(l).pos.h < H * 0.9))).map(beside);   // one that fills the slide is a flyer
     const plain = (t) => t.replace(/\*([^*\n]+)\*/g, '$1');   // a word marked for the design's second colour
     const setSize = (l) => ((own[l.id] || {}).font || {}).size, sizeOf = (l) => setSize(l) || (l.font && l.font.size) || 0;
     const main = rows.find(r => r.part === 'words') || rows.reduce((a, b) => (b.text.length > a.text.length ? b : a)), size = (verse.font && verse.font.size) || PLAIN.font.size;
     const byHand = setSize(main.l) && main.l.font && main.l.font.size ? setSize(main.l) / main.l.font.size : 1;   // made bigger or smaller on this slide
-    const done = (layers, words) => ({ look: Object.assign({}, look, { layers: kept.concat(layers) }), style: { __customLayers: addedOn }, verse: words });
+    const done = (layers, words) => ({ look: Object.assign({}, look, { layers: kept.concat(addedOn, layers) }), style: {}, verse: words });
     const styled = (l, from, px) => Object.assign({}, from, { id: l.id, name: l.name, font: Object.assign({}, inBold(from).font, obj(raw).ownFonts && slideFont(l, own[l.id], px), { size: Math.round(px) }) }, obj(raw).ownFonts && { ownFont: true });
     if (rows.length === 1 && main.l.binding === 'verse') return done([styled(main.l, verse, size * byHand)], plain(main.text));
     const on = [verse, ref].map(l => l && l.pos).filter(p => p && p.w > 0 && p.h > 0);
@@ -1845,7 +1872,7 @@
     return out;
   }
 
-  const api = { SLIDE_WAYS, wayFor, withWay, slideKinds, waitsHere, isFlyer, withoutBack, eyesOnly, slideOver, wordsOnly, isTrim, hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, layerKeys, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
+  const api = { textTall, SLIDE_WAYS, wayFor, withWay, slideKinds, waitsHere, isFlyer, withoutBack, eyesOnly, slideOver, wordsOnly, isTrim, hasBackground, wordsHere, wordsCentred, withPicture, gridPanels, MAX_PANELS, withoutHeld, keptScreens, withKeptScreens, joinPanels, setKind, HIDEABLE, layerRoles, layerKeys, freeSpot, wordsSize, packPanels, panelParts, snap, panelClashes, wallPlaces, stageHeight, addTypes, typeName, freeScreen, soften, softCopy, AREA_SHOWS, AREA_BOX, cleanAreas, areasOf, cleanScreenStyle, cleanScreenStyles, ownStyleText, ownStyleOf, withScreenStyle, outputStyle, ownBack, overlaysHere, cleanGroups, addGroup, everyRow, OVERLAYS, PLACES, placeBox, cleanShade, cleanWords, overlayCss, styleLook, wordsInFrame, slideInFrame, styleAdded, withoutBackdrop, withoutBuried, fullPicture, wordsOver, cleanPanels, addPanel, panelParts, panelPlan, MAX_PANELS, cleanCanvas, cleanCanvases, cleanMedia, phaseAt, maskLayers, applyMask, blendRow, cleanPart, slice, cleanAttach, mediaCanvas, canvasMembers, acrossMap, sharedStyle, pictureKey, canvasPlay, moodCanvas, moodRow, moodRows, overlaysAcross, split, partFrame, roomOrder, wallFrom, sideBySide, sizeFor, stageLayout, captionLines, stagePlaces, marqueeHits, joinName, snap, shapeBox, cleanStage, LAYERS, effectiveLayers, keyingOn, mediaWaits, layersOn, KINDS, KIND_IDS, GOES, FLAT, cleanShape, isFlat, cleanPlan, cleanSetup, keyOf, matchDisplay, fromSettings, byId, kindName, sizeText, ratioText, check, withSetup, PRESETS, presetFor, layoutLayers, layersText, withPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KairoScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

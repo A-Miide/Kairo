@@ -1814,8 +1814,9 @@ pub fn run() {
                 // false) — unlike the menu's on-demand "Check for Updates…", a
                 // background check the user didn't ask for shouldn't ever pop up
                 // just to say "you're fine".
+                // A test copy (its own identifier) stays what it is: the release would replace it.
                 #[cfg(not(debug_assertions))]
-                {
+                if handle2.config().identifier == "com.kairo.scripture" {
                     let handle3 = handle2.clone();
                     tauri::async_runtime::spawn(async move {
                         // Small delay so the UI settles before we show a banner.

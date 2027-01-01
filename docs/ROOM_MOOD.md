@@ -24,24 +24,30 @@ backgrounds that were chosen on purpose, and no one asked for it.
 - **The card** at the top of the left column is the only place the service is started and moved on (Start service, Next part, +5 min,
   Finish). Its body, and Plan it, open the **order of service editor** (`service_strip.js`, the same one as the Timer tab's Order of
   service button): the start time, each part's length, its **Mood**, its lights, and "Start each part on its time".
-- **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens the mood window at that part
-  (`KairoShow.openMoods`, which opens Screens behind it when it is not open and closes it again with the window); the editor steps
-  aside and comes back with its edits. A row not saved yet has no part, so its Mood waits for Save.
+- **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens Moods at that part
+  (`KairoShow.openMoods`, which opens Screens when it is not open); the editor steps aside and comes back with its edits on **Back to order of
+  service**, over the list, or when Screens is closed. A row not saved yet has no part, so its Mood waits for Save.
 - **On and off** (Moods tab): one switch beside "Order of service" lets the parts put their moods up as they start, and each mood
-  made on its own has a switch. Only one can be on. Turning a mood on turns the others off, and turning it off gives every screen back
+  made on its own has a switch. Only one can be on. Turning a mood on turns the others off: the parts' moods wait while it is
+  up (`moodUp.paused`) and carry on once it is turned off, the live part's at once. Turning a mood off gives every screen back
   the picture and content it had. A part's mood goes up with its part. Off, a part still starts and moves the service on, but changes
   no screen, light or MIDI cue. Both are kept after a restart (`settings.moodUp`, `settings.serviceMoods`).
 - **On and off on the card**: the card's bottom line names the mood that is up and has one switch. It is the same state as the
   Moods tab (`moodUp`, `serviceMoods`): off is the order of service switch off, which also takes down a mood made on its own; on
   is that switch on. With no part given a mood it is the switch of one mood: the last one up (`settings.moodLast`), or the newest.
   Pressing the name opens Moods.
-- **The switch and the screens ticked**: with some screens ticked in a mood, its switch puts it on those and leaves the others as
-  they are, unless one is set differently in the mood (then a tick only says which one is being changed). What a mood gets first
-  goes up at once when it is on; after that, changes wait for Save.
-- **Several screens at once**: tick the box beside each screen's name in the mood's grid, or Tick all, then set them together.
-  The line above the room names the screens set differently and the ones left as they are.
-- **Room → Screens** has two tabs: Room (the screens) and Moods (the mood window). A part's background on each screen, its
-  colours, lights and sound are the mood window's, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
+- **A general mood given to a part** is copied: the part gets its own, and the general one stays under General moods. Same as shares
+  another part's mood instead.
+- **The screens ticked** are the ones the mood goes on, in New mood and in Moods alike. One without a tick stays as it is. With none
+  ticked a mood can still change the lights and the sound. What a mood gets first goes up at once when it is on; after that, changes
+  wait for Save.
+- **Turning moods off**: while a mood is up, the top of the list names it, whoever put it up, with **Turn off**. The order of
+  service's moods go off with it, so the next part puts none up.
+- **One screen's own style**: double-click it in the mood's grid, as in Room. A single click only ticks it.
+- **A background of its own**: Background → For picks one of the mood's screens; what is chosen then is that screen's alone, until
+  Use the same as the others.
+- **Room → Screens** has three tabs that change the same page in place: Room (the screens), Moods and Stage setup. A part's background on each screen, its
+  colours, lights and sound are set in Moods, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
   (Ctrl+Z / Ctrl+Y on Windows) still undo and redo what was changed in Screens.
 
 ## A screen's own style
@@ -49,7 +55,7 @@ backgrounds that were chosen on purpose, and no one asked for it.
 Room → a screen → **Style this screen** (also on right-click or a double-click on the screen; **Style this canvas** for screens sharing one picture) opens
 an editor on that screen alone: background, colours, shade, which overlays it may show, what it shows, and its text with
 the box to drag. Changes go to the screen at once. Monitors have their own themes and no style. A mood never changes any of
-this (MOOD_COLOURS_PLAN.md, "The mood window"); a screen with a style of its own wears an **Own style** tag wherever screens are listed.
+this (MOOD_COLOURS_PLAN.md, "The Moods tab"); a screen with a style of its own wears an **Own style** tag wherever screens are listed.
 
 - Kept in `settings.screenStyles[id]` `{ words, overlay (the shade), overlays (ids, or none for all) }`; the background and its
   colours stay in `screenSetup[id].media` (a canvas's in `screenCanvases`).

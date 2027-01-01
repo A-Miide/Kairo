@@ -288,7 +288,7 @@ const TEXT_REVEALS = [
 function revealRows() {
   const anim = activeLook.textAnimation || 'none';
   const set = (key, v) => { activeLook[key] = v; scheduleThemeAutosave(); renderPreview(); };
-  const rows = [prop('Reveal', makeSelect(TEXT_REVEALS, anim, v => {
+  const rows = [prop('Word animation', makeSelect(TEXT_REVEALS, anim, v => {
     activeLook.textAnimation = v === 'none' ? null : v;
     scheduleThemeAutosave(); renderPreview(); renderProps();
   }))];
@@ -345,7 +345,7 @@ function applyNameBinding(layer) {
 // A Number layer's look, and how many lines the words of a numbered theme may take (numbered_slide.js).
 function numberedRows(layer) {
   if (tsMode === 'item') return [];
-  if (layer.binding === 'verse' && layer.fitLines) return [prop('Most lines', makeSelect([3, 4, 5, 6, 7].map(n => ({ label: String(n), value: String(n) })), String(layer.fitLines), v => { layer.fitLines = Number(v); up(); }))];
+  if (layer.binding === 'verse' && layer.fitLines) return [prop('Maximum lines', makeSelect([3, 4, 5, 6, 7].map(n => ({ label: String(n), value: String(n) })), String(layer.fitLines), v => { layer.fitLines = Number(v); up(); }))];
   if (layer.binding !== 'number') return [];
   const style = layer.numeral?.style || 'column';
   return [
@@ -398,7 +398,7 @@ function renderTextProps(panel, layer) {
       { label: 'Hours and minutes', value: 'hm' }, { label: 'With seconds', value: 'hms' },
       { label: '24-hour', value: 'h24' }, { label: '24-hour with seconds', value: 'h24s' },
     ], layer.clockFormat || 'hm', v => { if (v === 'hm') delete layer.clockFormat; else layer.clockFormat = v; up(); })),
-    layer.binding === 'mon-next-group' && prop('Before the name', (() => {
+    layer.binding === 'mon-next-group' && prop('Text before the name', (() => {
       const i = document.createElement('input');
       i.type = 'text'; i.className = 'ts-prop-input'; i.maxLength = 40; i.placeholder = 'Next: ';
       i.value = layer.prefix || '';

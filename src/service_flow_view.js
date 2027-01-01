@@ -168,14 +168,19 @@ function cutSlide(item, i, slide, pieces) {
 function splitSlideInto(item, i, slide, pieces) {
   if (keepingSlideDesigns(item, () => cutSlide(item, i, slide, pieces))) refreshAfterSlideEdit(item);
 }
+// A new slide of a deck, to type in: in the design of the slide it comes after, with no words yet.
+function emptySlideAfter(item, i) {
+  const own = { label: `Slide ${i + 2}`, text: '' }, designed = (b) => b?.layers && (b.gen || window.KairoPPBoxes?.mainBox(b.layers));
+  const like = item.blocks[i];
+  if (!designed(like)) return own;
+  return like.gen ? { ...window.KairoSermonSlides.emptyLike(like), label: own.label } : blockWithParts({ ...like, short: undefined, ...own }, { '': '' });
+}
 // An empty slide after this one, to type in.
 function addSlideAfter(item, i, slide, el) {
   const typed = el && fieldWords(el);
   if (el && typed !== el.dataset.startWords) saveFlowWords(item, i, slide, typed);
   if (item.type === 'slides') {
-    // After a slide with a design of its own, the same design with no words yet.
-    const block = item.blocks[i], own = { label: `Slide ${i + 2}`, text: '' };
-    item.blocks.splice(i + 1, 0, block?.layers && (block.gen || window.KairoPPBoxes?.mainBox(block.layers)) ? blockWithParts({ ...block, short: undefined, ...own }, { '': '' }) : own);
+    item.blocks.splice(i + 1, 0, emptySlideAfter(item, i));
     return [i + 1, 0];
   }
   // For a song it is a part of its own; the part this slide is in goes on after it. `open` keeps it in the list while it has no words.
@@ -203,7 +208,7 @@ function newSlideHere(item) {
 let typingIn = null;
 const keepTypedWords = () => { const page = typingIn; typingIn = null; page?.keepWords(); };
 // Words still being typed are kept when the page goes; the app calls it before it quits, when no page event comes (leave in lib.rs).
-window.kairoLeaving = () => { keepTypedWords(); if (typeof tsCommitActiveEdit === 'function') tsCommitActiveEdit(null); };
+window.kairoLeaving = () => { keepTypedWords(); window.kairoFinishEdits?.(); };
 window.addEventListener?.('pagehide', window.kairoLeaving, true);
 // Puts the caret in a slide's words, or in another of its texts (`key`), scrolled into view inside the list only.
 function editSlide(i, at = 0, key = '') {
@@ -481,7 +486,7 @@ function flowRow(item, slide, i, total, drawn) {
     if (before && cutAt(fieldWords(content), before)) sections[0].push({ label: 'Split here', onClick: () => { keepTypedWords(); reshape(item, i, () => splitSlide(item, i, slidesFor(item)[i], content, before)); } });
     if (canReorder || item.type === 'song') sections[0].push({ label: 'New slide below', onClick: () => { keepTypedWords(); reshape(item, i, () => addSlideAfter(item, i, slidesFor(item)[i])); } });
     if (item.type === 'song') sections[0].push({ label: 'Section', submenu: sectionMenuItems(item, slide, i).map((m) => ({ ...m, onClick: () => { m.onClick(); renderFlowView(item); } })) });
-    if (slide.image) sections.push([{ label: 'Fit mode', submenu: fitModeMenuItems(item) }]);
+    if (slide.image) sections.push([{ label: 'Fit to screen', submenu: fitModeMenuItems(item) }]);
     if (window.KairoLighting?.available()) sections.push([{ label: 'Lights', submenu: window.KairoLighting.menuItems(item, i) }]);
     if (window.KairoMidiOut?.available()) sections.push([{ label: 'MIDI', submenu: window.KairoMidiOut.menuItems(item, i) }]);
     sections.push(...slideEditSections(item, slide, i, { canDelete }));

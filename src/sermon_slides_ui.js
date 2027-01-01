@@ -134,7 +134,7 @@
         remember(deck);
         apply(block?.gen?.part);
       });
-    const deckSec = section('Deck look', styleBtn);
+    const deckSec = section('Design', styleBtn);
     const photoSec = section('Opening and closing photo', photoField(deck.photo, (ph) => {
       if (ph) deck.photo = ph; else delete deck.photo;
       apply(block?.gen?.part);
@@ -204,7 +204,7 @@
       li.append(box, lab);
       list.append(li);
     }
-    host.append(...[deckSec, photoSec, colorSec, slideSec, section('In the deck', list)].filter(Boolean));
+    host.append(...[deckSec, photoSec, colorSec, slideSec, section('Slides to include', list)].filter(Boolean));
     const current = block?.gen?.part || null;
     if (current && current !== shownPart && current !== touched) showRow(host, current);
     else restoreAnchor(host, anchor);
@@ -229,7 +229,7 @@
 
   // Background, second tone, text and accent: the editor's own colour field (a swatch and its hex).
   let colorTimer = null;
-  const COLOR_KEYS = [['bg', 'Background'], ['bg2', 'Second tone'], ['text', 'Text'], ['accent', 'Accent']];
+  const COLOR_KEYS = [['bg', 'Background'], ['bg2', 'Second colour'], ['text', 'Text'], ['accent', 'Accent']];
   function colorRows(kit, onPick) {
     const grid = el('div', 'ssp-colors');
     for (const [key, name] of COLOR_KEYS) {

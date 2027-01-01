@@ -75,12 +75,13 @@
     return out;
   }
 
-  // The words as lines, each a list of cells: one for a paragraph, several for a table's row (an empty cell keeps its place).
+  // The words as lines, each a list of cells: one for a paragraph, several for a table's row (an empty cell keeps its place). An empty
+  // paragraph is an empty line: it is where the writer parted one thing from the next.
   function lines(raw) {
     let s = raw, was;
     do { was = s; s = s.replace(/\u0013[^\u0013\u0014\u0015]*(?:\u0014([^\u0013\u0014\u0015]*))?\u0015/g, '$1'); } while (s !== was);   // a link or page number: what it shows
     s = s.replace(/\u001e/g, '-').replace(/\u00a0/g, ' ').replace(/[\u0000-\u0006\u0008\u001f\u00ad]/g, '').replace(/[\u000b\u000c\u000e]/g, '\n');
-    const out = [], tidy = (t) => t.replace(/[ \r\n]+/g, ' ').trim(), paragraphs = (t) => t.split(/[\r\n]/).forEach((p) => { if (p.trim()) out.push([p.replace(/ +$/, '')]); });
+    const out = [], tidy = (t) => t.replace(/[ \r\n]+/g, ' ').trim(), paragraphs = (t) => t.split(/[\r\n]/).forEach((p) => { out.push([p.trim() && p.replace(/ +$/, '')]); });
     const bits = s.split('\u0007'), rest = bits.pop();
     // Each row ends with a mark of its own after its last cell's: an empty bit. With empty cells about, the width that fits all rows.
     let run = [];
@@ -99,7 +100,7 @@
     });
     flush();
     paragraphs(rest);
-    return out.filter((row) => row.some(Boolean));
+    return out;
   }
 
   // → { lines, text }, or throws with why not.
@@ -110,7 +111,7 @@
     else if (starts(b, 0x7b, 0x5c, 0x72, 0x74, 0x66)) raw = rtfText(Array.from({ length: Math.ceil(b.length / 8192) }, (_, i) => String.fromCharCode(...b.subarray(i * 8192, (i + 1) * 8192))).join(''));
     else throw new Error('it isn’t a Word document');
     const all = lines(raw);
-    return { lines: all, text: all.map((row) => row.join('\t')).join('\n') };
+    return { lines: all.filter((row) => row.some(Boolean)), text: all.map((row) => row.join('\t')).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\s+$/g, '') };
   }
 
   const api = { read, isZip };

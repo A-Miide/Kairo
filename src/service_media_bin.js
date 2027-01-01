@@ -308,7 +308,7 @@ async function deleteMediaFile(item) {
 // The right-click menu of a media card, in the Media tab and in the Media Bin. A picture can be added to a playlist (a video
 // cannot be an item of one); only Kairo's own Media Bin files can be renamed or deleted, a linked folder's stay on disk.
 function mediaMenuSections(card, item, opts = {}) {
-  const sections = [[{ label: 'Fit mode', submenu: mediaFitMenu(item) }]];
+  const sections = [[{ label: 'Fit to screen', submenu: mediaFitMenu(item) }]];
   if (item.kind !== 'video') {
     const add = (o) => beginPictureImport(item.url, mediaLabel(item), o);
     sections.push([{ label: 'Add to playlist', submenu: [

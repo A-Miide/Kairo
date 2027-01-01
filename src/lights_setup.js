@@ -477,7 +477,7 @@
       fam.addEventListener('change', () => { u.family = fam.value; keep(); });
       const uni = el('input', 'setting-input'); uni.type = 'number'; uni.min = '1'; uni.max = '32768'; uni.value = u.universe; uni.setAttribute('aria-label', 'Universe sent to the adapter');
       uni.addEventListener('change', () => { u.universe = Number(uni.value) || 1; keep(); });
-      d.append(f('Output', proto), f('Adapter', el('span', 'lsu-meta', u.port || 'none chosen')), f('Kind', fam), f('Universe', uni), hint('An adapter sends one universe.'));
+      d.append(f('Output', proto), f('Adapter', el('span', 'lsu-meta', u.port || 'none chosen')), f('Adapter type', fam), f('Universe', uni), hint('An adapter sends one universe.'));
     } else d.append(f('Output', proto), f('Send to', addr), hint('255.255.255.255 reaches every box on this network.'));
     if (cfg().fixtures.length) {
       d.appendChild(heading('Addresses'));

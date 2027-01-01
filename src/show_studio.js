@@ -133,7 +133,13 @@
     const { '*': all, ...held } = clips || {};
     clipState = Object.assign({}, all);
     clipHeld = held;
-    if (moodGone && !settings.moodUp && Object.values(clipState).some(Boolean)) keepMoodUp(moodGone);   // it was up all along: only this window opened again
+    if (moodGone && !settings.moodUp && Object.values(clipState).some(Boolean)) {   // it was up all along: only this window opened again
+      keepMoodUp(moodGone);
+      if (moodGone.paused) keepServiceMoods(false);
+      const back = Object.fromEntries(Object.entries(lent).filter(([k, v]) => v && JSON.stringify(v) !== JSON.stringify(settings[k])));   // the screens it borrowed are its again
+      if (Object.keys(back).length) { Object.assign(settings, back); saveSettingsPatch(back); if (typeof applyOutputCanvases === 'function') applyOutputCanvases(); }
+      moodGone = null;
+    }
     paintPreviewEmpty();
     window.KairoServiceStrip?.redraw();
   }
@@ -143,12 +149,13 @@
     if (Object.values(clipState).some(Boolean)) return;
     const ids = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage').map(x => x.id);
     const playing = S().withPicture(settings);
+    const was = { screenSetup: settings.screenSetup, screenCanvases: settings.screenCanvases };
     history.aside(() => bringOwnBack(ids, playing));
-    if (settings.moodUp && !upId()) { moodGone = settings.moodUp; keepMoodUp(null); }
+    if (settings.moodUp && !upId()) { moodGone = settings.moodUp; lent = was; keepMoodUp(null); partsAgain(moodGone); }
   }
   // The screens read this too: words put in place over a mood's background go back to the theme's layout once it is gone
   // (screens_logic.js hasBackground).
-  let moodGone = null;
+  let moodGone = null, lent = null;   // and the screens as they were with it up
   function keepMoodUp(up) {
     settings.moodUp = up;
     saveSettingsPatch({ moodUp: up });
@@ -166,6 +173,17 @@
   function backgroundOn(id) {
     const bg = (clipHeld[id] || clipState).background;
     return bg && bg.src ? bg : null;
+  }
+  // The mood that is up and the picture it has put on a screen ({ screen }) or a canvas ({ canvas, members }): { name, media }, or null.
+  function fromMood({ screen, canvas, members }) {
+    const c = cues().columns.find(x => x.id === upId()), plan = c && G.columnPlan(c);
+    if (!plan) return null;
+    const row = canvas ? S().canvasPlay(plan, canvas.id, members) : S().moodRow(plan, screen, across());
+    if (!row) return null;
+    const main = canvas ? (canvas.followsMain ? backgroundOn(members[0]) : null) : backgroundOn(screen);
+    const mine = canvas ? canvas.media : (S().cleanSetup(settings.screenSetup)[screen] || {}).media;
+    const media = window.KairoMoodLogic.pictureFromMood(row.media, mine, main, plan.clips.background);
+    return media ? { name: c.name, media } : null;
   }
   // One at a time, in order: a mood going down and the next going up are two of these, and the last must land last.
   let clipsSent = Promise.resolve();
@@ -300,6 +318,7 @@
   // empty tile that says what it does. The × on a file clears it: back to the first of `choices`, what there is without one.
   // `said$.shared`: the file is the one every screen has, so there is none of its own to clear.
   const emptyText = (type, every, own) => (type === 'every' ? { none: 'Each screen’s theme background' } : every ? { keep: 'Same as every screen' } : own ? { keep: `Its own: ${mediaName(own)}` } : {});
+  // `said$.mood`: the name of the mood that put the file there, said on the picture.
   function mediaRow(current, choices, take, said$) {
     const file = !!current && typeof current === 'object', onClick = () => openMediaPicker(choices, take);
     const wrap = el('div', 'ss-media');
@@ -311,6 +330,7 @@
     line.append(el('span', 'ss-media-name', said), button(file ? 'Change' : 'Choose', 'ts-field-btn', onClick));
     const frame = el('div', 'ss-media-frame');
     frame.appendChild(tile);
+    if ((said$ || {}).mood) frame.appendChild(el('span', 'ss-media-mood', `From ${said$.mood}`));
     if (file && !(said$ || {}).shared) {
       const x = button('×', 'ss-media-clear', () => take(choices[0][1]), 'Clear the background');
       x.setAttribute('aria-label', 'Clear the background');
@@ -482,9 +502,10 @@
   function putUp(c, layersOnly, layersDone) {
     const msgs = [];
     const plan = G.columnPlan(c);
-    // One of the operator's own moods, however it was called: the order of service's moods are off while it is up, and the mood
-    // before it leaves nothing behind.
-    if (!layersOnly && !tableSegments().some(x => x.column === c.id)) {
+    // One of the operator's own moods, however it was called: the order of service's moods wait while it is up (`paused`, and go on
+    // after it), and the mood before it leaves nothing behind.
+    const own = !layersOnly && !tableSegments().some(x => x.column === c.id), paused = own && (settings.serviceMoods !== false || !!(settings.moodUp || {}).paused);
+    if (own) {
       keepServiceMoods(false);
       if (!plan.clips.background && upId() && upId() !== c.id) putBack();
     }
@@ -517,7 +538,7 @@
     // already called the lights and sent the MIDI, so a window that is open does not send it twice.
     if (plan.midiCue && !layersOnly) fireMidi(plan.midiCue, msgs);
     if (plan.sound) fireSound(plan.sound, msgs);
-    settings.moodUp = { id: c.id, before };
+    settings.moodUp = Object.assign({ id: c.id, before }, paused ? { paused } : {});
     settings.moodLast = c.id;
     saveSettingsPatch({ moodUp: settings.moodUp, moodLast: c.id });
     applyOutputStyles();   // words put in place over a background are there again
@@ -542,6 +563,14 @@
   // The mood turned off: every screen has the picture and the content it had before, the lights go back to their look's own colours,
   // and a track the mood started fades out. A lights look or MIDI cue it called stays: there is nothing to say what was there before.
   function takeDown() { if (upId()) history.aside(putBack); }
+  // One of the operator's own moods turned off: the order of service goes on with its moods, if it had them on.
+  function partsAgain(was) { if (was && was.paused) keepServiceMoods(true); return !!(was && was.paused); }
+  function turnOff() {
+    const was = settings.moodUp, live = cueOf(tableSegments().find(x => x.status === 'live'));
+    takeDown();
+    if (partsAgain(was) && live && live.id !== was.id) fire(live);
+    render();
+  }
   // The order of service's moods and the operator's own are never on together. On (as it is to begin with), each part puts its mood
   // up as it starts; off, a part changes neither the screens nor the lights (the server reads this too, start_segment).
   function serviceMoods() {
@@ -641,7 +670,7 @@
     const out = new Set(dropped.concat(moved.left).filter(id => !rows[id]));
     S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => out.has(x.id)).forEach(layersHome);
     if (dropped.length && typeof applyOutputCanvases === 'function') applyOutputCanvases();
-    settings.moodUp = { id: c.id, before };
+    settings.moodUp = Object.assign({}, settings.moodUp, { id: c.id, before });
     saveSettingsPatch({ moodUp: settings.moodUp });
     applyOutputStyles();
     recolour(c);
@@ -712,10 +741,10 @@
   // From Settings → Outputs → Advanced screen controls, and anything that needs the room itself.
   // Screens opened on one of its two workspaces: 'room' or 'stage' (Stage setup).
   function openTab(id) {
-    // Leave the mood window first: opened from the order of service, its leaving closes Screens, which must not undo this.
+    // Moods first: it may have a save question to ask.
     leaveMoodsThen(() => { openRoom(); setTab(id); });
   }
-  // Switching tab with the mood window open asks its save question first: dismissing it leaves you where you were.
+  // Leaving Moods asks its save question first: dismissing it leaves you where you were.
   function leaveMoodsThen(go) {
     if (window.KairoMoodWindow) window.KairoMoodWindow.leave(go); else go();
   }
@@ -727,18 +756,26 @@
     if (overlay) render(); else document.getElementById('show-btn')?.click();
   }
   // The order of service editor (service_strip.js) opens a part's mood from outside Screens: the Screens workspace is opened
-  // to host the mood window, and closed again with it. `done` runs when the window is closed. False when the part is not in the
+  // on Moods, with a way back over its list. `done` runs on the way back, or when Screens is closed. False when the part is not in the
   // service as saved (a new row, or one not ticked in yet), where there is no mood to set up.
-  let leaveAfterMoods = false;
-  let afterMoods = null;
+  let wayBack = null;   // { done, outside }: outside, Screens was not open and closes again
   function openMoodsFor(want, done) {
     if (want.part && !tableSegments().some(x => x.id === want.part)) return false;
     const outside = !overlay;
     if (outside) open();
-    leaveAfterMoods = outside;
-    afterMoods = done || null;
+    if (done) wayBack = { done, outside };
     openMoods(want);
     return true;
+  }
+  function goBack() {
+    leaveMoodsThen(() => { if (wayBack && wayBack.outside) close(); else backDone(); });
+  }
+  function backDone() {
+    if (!wayBack) return;
+    const { done } = wayBack;
+    wayBack = null;
+    done();
+    render();
   }
   // The mood a part calls, or null.
   const moodOf = (seg) => (seg && seg.column ? cues().columns.find(x => x.id === seg.column) : null) || null;
@@ -836,7 +873,7 @@
       let cards = [];
       if (type === 'display') {
         kind = formSelect(S().KINDS.filter(k => k.id !== 'stage').map(k => [k.id, k.name]), 'audience');
-        form.appendChild(formRow('Kind', kind));
+        form.appendChild(formRow('Type', kind));
       }
       if (plugged) {
         where = formSelect([['', 'Choose later']].concat(screensInOrder().map(s => {
@@ -845,7 +882,10 @@
         })), '');
         const free = S().freeScreen(cachedScreens, Object.values(outputScreenMap()));   // the only screen left: no choice to make
         if (free) where.value = String(free.index);
-        form.appendChild(formRow('Physical screen', where, 'It goes up as soon as you add it.'));
+        const row = formRow('Physical screen', where, ' '), says = () => { row.lastChild.textContent = where.value ? 'It goes up as soon as you add it.' : 'You can choose one later, under Setup.'; };
+        where.addEventListener('change', says);
+        says();
+        form.appendChild(row);
       }
       if (sender) { source = formInput('KAIRO Scripture'); form.appendChild(formRow('Name others see', source)); }
       if (type === 'decklink') {
@@ -1004,6 +1044,14 @@
     settings.screenStyles = S().withScreenStyle(settings, ids, { media: null });   // their pictures are the canvas's now
     keepOwn(c.id, media);
     saveCanvases(canvases().concat(c), setup);
+    playTogether(ids);
+  }
+  // The screens of a canvas play one picture: one the mood that is up had left as it was joins the others.
+  function playTogether(ids) {
+    const held = ids.filter(id => clipHeld[id]);
+    if (!held.length || held.length === ids.length) return;
+    held.forEach(id => { delete clipHeld[id]; });
+    postClips();
   }
   // New canvas: its name, the screens on it and its size, which fits the screens until another is typed.
   function openNewCanvas() {
@@ -1053,6 +1101,7 @@
       list = list.map(c => (c.id === id ? S().cleanCanvas(Object.assign({}, c, { width: r.width, height: r.height })) : c));
     });
     saveCanvases(list, setup);
+    if (cid) playTogether(S().canvasMembers(settings, screens.map(x => x.id))[cid] || []);
   }
   // Overlapping projectors: each shared edge fades so the light adds up even (0 packs them side by side again).
   function setOverlap(c, overlap) {
@@ -1202,7 +1251,7 @@
     box.appendChild(kindHeader(cv ? 'canvas' : 'screen', (cv || sc).name));
     if (sc && !(canMap(sc) && panelId)) box.appendChild(section('Screen', ...kindRows(sc)));
     if (sc && canMap(sc)) { box.append(...window.KairoLedWall.props(ledCtx(sc.id))); return box; }
-    box.appendChild(section('Place', hint('Drag it to where it stands, seen from the seats. Pull its corner to make it bigger or smaller beside the others.')));
+    box.appendChild(section('Position on stage', hint('Drag it to where it stands, seen from the seats. Pull its corner to make it bigger or smaller beside the others.')));
     return box;
   }
   // No screens yet: the middle says what to do and has the button, as Lights does.
@@ -1211,7 +1260,7 @@
     none.append(el('p', 'setting-hint', 'Add the screens in your room: projectors, TVs, LED walls, stage monitors.'), button('Add a screen', 'modal-btn primary', () => openAddScreen()));
     return none;
   }
-  // The mood window (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
+  // Moods (mood_window.js): `want` is { part } or { mood }. Opened from the Moods tab or a part's Mood in the editor.
   function openMoods(want) { window.KairoMoodWindow?.open(moodWindowCtx(), want); }
   // A screen's own style (Style this screen), shared by the screens of one picture.
   // `inMood`: as a mood has it, whether or not one is up.
@@ -1282,19 +1331,14 @@
       room: () => { readRoom(); return screens.filter(x => x.kind !== 'stage'); },
       across,
       fire: (c) => fire(c),
-      takeDown, serviceMoods, setServiceMoods,
+      takeDown: turnOff, pausedBy: () => ((settings.moodUp || {}).paused ? (grid.columns.find(x => x.id === upId()) || {}).name : ''), serviceMoods, setServiceMoods, styleScreen,
       ready: () => (readyMood() || {}).id,
       blankMood: (name) => { const c = G.newColumn({ columns: [] }, name).columns[0]; return Object.assign(c, { every: { layers: {} } }); },
       partTimes, chosenFor,
       setPartMood, moodForPart, newMood, duplicateMood, deleteMood,
       confirmDelete: (anchor, c, then) => confirmDeletePopover(anchor, `Delete “${c.name}”?`, then),
-      closed: () => {
-        render();
-        const done = afterMoods;
-        afterMoods = null;
-        if (leaveAfterMoods) { leaveAfterMoods = false; close(); }
-        if (done) done();
-      },
+      host: () => overlay.querySelector('.ls-panel'), tabs: stageBar, nothingPicked, back: () => (wayBack ? goBack : null),
+      closed: render,
     };
   }
   // ── Style this screen: the mood editor on one screen (or the canvas it shares a picture with), kept as the screen's own ──
@@ -1387,6 +1431,7 @@
       room: () => { find(); return screens.filter(x => ids().includes(x.id)).map(alone); },
       backgroundChoices: (type) => (type === 'canvas' ? [['Same as main', 'main'], ['Nothing', 'none']] : [[sameAs(), undefined]]),
       emptyText: () => { const own = mineNow() ? null : chosenFor(shared() ? shared().canvas.id : id); return { keep: own ? `${mediaName(own)}, after this mood` : sameAs() }; },
+      fromMood: () => { const a = shared(); return fromMood(a ? { canvas: a.canvas, members: a.members } : { screen: id }); },
       live: () => liveOn(ids()),
       onScreen: onScreenNow,
       closed: () => render(),
@@ -1460,13 +1505,13 @@
     if (sc.kind === 'stage') return 'Its own design. Moods don’t change it';
     const own = (S().cleanSetup(settings.screenSetup)[sc.id] || {}).media;
     const cv = part ? S().mediaCanvas(canvases(), sc) : null;
-    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : (cv && !cv.followsMain) || (left && !backgroundOn(sc.id)) ? 'No picture' : 'Main background';
+    const pic = own ? mediaName(own) : cv && cv.media ? mediaName(cv.media) : (cv && !cv.followsMain) || (left && !backgroundOn(sc.id)) ? 'No picture' : left ? 'Left as it was' : 'Main background';
     // Slides and songs with their words and pictures both hidden here (Style this screen) show nothing: the caption says so.
     const hide = ((S().cleanScreenStyles(settings.screenStyles)[sc.id] || {}).words || {}).hide || [];
     const bare = sc.shows.layers.slide && hide.includes('words') && hide.includes('pictures');
-    const on = ['bible', 'slide', 'timer'].filter(k => sc.shows.layers[k] && !(bare && k === 'slide')).map(layerName);
-    const back = seg && !cueOf(seg) && chosenFor(part ? (sc.canvas || {}).id : sc.id);   // the part has no mood: the screen is on its own again
-    return [mood && !back ? mood.name : '', pic, on.length ? on.join(', ') : 'No words', bare ? `${layerName('slide')} hidden` : ''].filter(Boolean).join(' · ');
+    const on = ['bible', 'slide', 'timer', 'media'].filter(k => sc.shows.layers[k] && !(bare && k === 'slide')).map(layerName);
+    const back = serviceMoods() && seg && !cueOf(seg) && chosenFor(part ? (sc.canvas || {}).id : sc.id);   // the part has no mood: the screen is on its own again
+    return [mood && !back ? mood.name : '', pic, on.length === 4 ? 'Shows everything' : on.length ? on.join(', ') : 'No words', bare ? `${layerName('slide')} hidden` : ''].filter(Boolean).join(' · ');
   }
   function screenBox(sc) {
     const b = el('div', 'ss-scr');
@@ -2207,13 +2252,13 @@
     if (host.isConnected) stage.place();
     return host;
   }
-  // Above the stage: the two tabs in the middle. Moods opens the mood window, which sits over the workspace.
+  // Above the middle column: the three tabs.
   function stageBar() {
     const bar = el('div', 'ss-bar');
     const seg = el('div', 'ss-tabs');
     seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Screens');
     const moods = window.KairoMoodWindow?.isOpen();
-    [['room', 'Room', 'Every screen as it is now. Click one to style it', () => leaveMoodsThen(() => setTab('room'))], ['moods', 'Moods', 'The room for each part of the service: background, colours, lights, sound', () => { openMoods({}); render(); }],
+    [['room', 'Room', 'Every screen as it is now. Click one to style it', () => leaveMoodsThen(() => setTab('room'))], ['moods', 'Moods', 'The room for each part of the service: background, colours, lights, sound', () => { if (!moods) openMoods({}); }],
       ['stage', 'Stage setup', 'Where your screens and LED pieces stand: set once', () => leaveMoodsThen(() => setTab('stage'))]].forEach(([id, name, hint, go]) => {
       const on = moods ? id === 'moods' : id === tab;
       const b = button(name, 'ss-tab' + (on ? ' on' : ''), go, hint);
@@ -2271,7 +2316,7 @@
 
   function deleteMood(id) {
     window.KairoLiveEdit.drop('mood', k => k !== `mood:${id}`);
-    if ((settings.moodUp || {}).id === id && cues().columns.some(x => x.id === id)) history.aside(putBack);   // off first, so its picture does not stay
+    if ((settings.moodUp || {}).id === id && cues().columns.some(x => x.id === id)) turnOff();   // off first, so its picture does not stay
     setGrid(G.normalize(Object.assign({}, grid, { columns: grid.columns.filter(x => x.id !== id) })));
     unlinkSegments(id);
   }
@@ -2385,7 +2430,7 @@
         if (ch.classList.contains('monitor-about')) return;   // Kind already says what a stage monitor is
         if (ch.classList.contains('outputs-detail-header')) {
           const flip = ch.querySelector('.output-toggle'), status = ch.querySelector('.native-output-status');
-          if (flip) parts.where.push(prop('On', flip));
+          if (flip) parts.where.push(prop('Turned on', flip));
           if (status) { status.classList.add('ss-status'); parts.where.push(status); }
           return;
         }
@@ -2431,7 +2476,7 @@
     moreRows.forEach(r => { const l = r.querySelector('.ts-line-label'); if (l && /^Keying$/.test(l.textContent.trim())) l.textContent = 'For a video mixer'; });
     const shared = across()[sc.id];
     const themeSays = shared ? [el('p', 'ts-props-hint ss-hint', `${shared.canvas.name} sets the theme.`)] : themeRows;
-    box.appendChild(section('Content', ...themeSays, ...layers, ...(themeHow ? [themeHow] : [])));
+    box.appendChild(section('What it shows', ...themeSays, ...layers, ...(themeHow ? [themeHow] : [])));
 
     const cv = el('select', 'ts-select'); cv.setAttribute('aria-label', 'Canvas');
     cv.title = 'One picture across several screens';
@@ -2490,7 +2535,7 @@
       if (n && n < on.length) some.push(l.name);
       return toggleField(l.name, n === on.length, (v) => { if (typeof setOutputLayer === 'function') ids.forEach(id => setOutputLayer(id, l.id, v)); readRoom(); render(); });
     });
-    box.appendChild(section('Content', ...layers, some.length ? el('p', 'ts-props-hint ss-hint', `Only on some of them: ${some.join(', ')}.`) : null));
+    box.appendChild(section('What it shows', ...layers, some.length ? el('p', 'ts-props-hint ss-hint', `Only on some of them: ${some.join(', ')}.`) : null));
     return box;
   }
 
@@ -2514,7 +2559,7 @@
     S().KINDS.forEach(k => kind.appendChild(new Option(k.name, k.id)));
     kind.value = sc.kind;
     kind.addEventListener('change', () => savePieces(S().setKind(settings, sc.id, kind.value)));
-    return [prop('Kind', kind), n ? el('p', 'ts-props-hint ss-hint', `Split into ${n} pieces. Any other kind puts it back to one picture.`) : null];
+    return [prop('Type', kind), n ? el('p', 'ts-props-hint ss-hint', `Split into ${n} pieces. Any other type puts it back to one picture.`) : null];
   }
   function savePieces(setup) {
     settings.screenSetup = setup;
@@ -2687,7 +2732,7 @@
       onChange: (v) => set({ blend: Object.fromEntries(edges.map((k, n) => [k, v[n]])) }),
     }));
     if (Object.values(sh.blend).some(v => v > 0)) {
-      rows.push(pair(numBox('Gamma', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
+      rows.push(pair(numBox('Brightness', sh.gamma, { min: 0.5, max: 4, step: 0.1, title: 'Raise it if the overlap looks dark, lower it if it looks bright', onChange: (v) => set({ gamma: v }) })));
     }
     const mask = el('select', 'ts-select'); mask.setAttribute('aria-label', 'Mask picture');
     mask.title = 'For an odd-shaped wall: white shows the picture, black or clear hides it';
@@ -2696,7 +2741,7 @@
     if (sh.mask && !mediaItems.some(m => m.url === sh.mask)) mask.appendChild(new Option('Missing picture', sh.mask));
     mask.value = sh.mask || '';
     mask.addEventListener('change', () => set({ mask: mask.value || null }));
-    rows.push(prop('Mask', mask));
+    rows.push(prop('Shape from a picture', mask));
     return rows;
   }
 
@@ -2733,13 +2778,14 @@
     const spans = toggleField('One picture across them', c.spans, (v) => editCanvas(c.id, { spans: v }));
     spans.title = 'Off: each screen shows its own picture, as if not on a canvas';
     const now = c.media ? c.media : c.followsMain ? 'main' : 'none';
-    const video = mediaRow(now, [['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); });
+    const mood = fromMood({ canvas: c, members: members.map(x => x.id) });
+    const video = mediaRow(mood ? mood.media : now, [['Same as main', 'main'], ['Nothing', 'none']], (v) => { keepOwn(c.id, typeof v === 'string' ? null : v); editCanvas(c.id, typeof v === 'string' ? { media: null, followsMain: v === 'main' } : { media: Object.assign({}, v, { at: Date.now() }), followsMain: true }); }, mood && { mood: mood.name, shared: true });
     if (c.spans) {
       const words = toggleField('Words across them', c.shares, (v) => editCanvas(c.id, { shares: v }));
       words.title = 'Off: each screen shows all the words in its own theme, for screens that stand apart';
-      box.appendChild(section('Content', words));
+      box.appendChild(section('What it shows', words));
     }
-    box.appendChild(section('Video', video, spans, el('p', 'ts-props-hint ss-hint', 'A mood can change it for its part. Then it comes back.')));
+    box.appendChild(section('Video', video, spans, el('p', 'ts-props-hint ss-hint', mood ? 'Choose another to replace the mood’s here.' : 'A mood can change it for its part. Then it comes back.')));
     return box;
   }
   // The canvas with each screen's part on it (the reference's canvas map).
@@ -2776,7 +2822,7 @@
   // A screen's or canvas's settings under tabs, the same ones as Theme Studio's panel (.ts-props-tabs). The tab stays as
   // it is from one screen to the next.
   let page = 'Setup';
-  const PAGES = { Setup: ['Screen', 'Output', 'Canvas', 'Screens'], Content: ['Content', 'Video', 'Video director'], Layout: ['Shape', 'Picture'] };
+  const PAGES = { Setup: ['Screen', 'Output', 'Canvas', 'Screens'], Content: ['What it shows', 'Video', 'Video director'], Layout: ['Shape', 'Picture'] };
   function paged(box) {
     const all = [...box.querySelectorAll(':scope > .ts-props-section')];
     const names = Object.keys(PAGES).filter(n => all.some(s => PAGES[n].includes(s.dataset.name)));
@@ -2802,6 +2848,7 @@
     if (!overlay) return;
     if (overlay.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName) && document.activeElement.type === 'text') return;
     readRoom();
+    if (window.KairoMoodWindow?.isOpen()) return;   // Moods draws itself; the room is drawn again on the way out
     const panel = overlay.querySelector('.ls-panel');
     // The shell is made once; each render swaps the side columns, the bar and the cues, and updates the stage in place.
     let body = panel.querySelector(':scope > .ls-body');
@@ -2873,6 +2920,7 @@
     render();
   }
   function close() {
+    window.KairoMoodWindow?.close();
     if (!overlay) return;
     if (scan) scan.close();
     showNumbers(false);
@@ -2884,10 +2932,16 @@
     disposeStage();
     document.getElementById('show-btn')?.classList.remove('active');
     if (!document.getElementById('lights-btn')?.classList.contains('active')) document.querySelector('.main-layout')?.classList.remove('hidden-el');
+    backDone();
   }
-  document.getElementById('show-btn')?.addEventListener('click', () => (overlay ? close() : open()));
+  document.getElementById('show-btn')?.addEventListener('click', () => (!overlay ? open() : tab === 'room' && !window.KairoMoodWindow?.isOpen() ? close() : leaveMoodsThen(() => setTab('room'))));   // from Moods or Stage setup it goes to Room
+  document.getElementById('moods-btn')?.addEventListener('click', () => openMoodsFor({}));
   document.querySelectorAll('.tb-studio-btn').forEach(b => {
-    if (b.id !== 'show-btn' && b.closest('.tb-group')) b.addEventListener('click', close, true);
+    if (b.id !== 'show-btn' && b.id !== 'moods-btn' && b.closest('.tb-group')) b.addEventListener('click', (e) => {
+      if (!overlay || !window.KairoLiveEdit.has('mood')) { close(); return; }
+      e.stopImmediatePropagation();   // Moods asks about its changes first, then this press goes through
+      leaveMoodsThen(() => b.click());
+    }, true);
   });
 
   const style = document.createElement('style');
@@ -2923,6 +2977,7 @@
     .ss-media-tile.empty { border-style: dashed; }
     .ss-media-frame { position: relative; }
     .ss-media-clear { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+    .ss-media-mood { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.72); color: #fff; font-size: var(--fs-xs); pointer-events: none; }
     .ss-media-clear:hover { background: var(--brand); }
     .ss-media-tile:hover { border-color: var(--border-strong, var(--text-3)); color: var(--text-2); }
     .ss-media-thumb, .ss-media-thumb img, .ss-media-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -3133,9 +3188,9 @@
     if (now === seenSegments) return;
     seenSegments = now;
     // A part that starts without a mood: the last mood's pictures leave the screens that have a background of their own, and
-    // each screen shows what Room sets again.
+    // each screen shows what Room sets again. Not while a mood of the operator's own is up: that one stays till it is turned off.
     const live = (typeof segmentList !== 'undefined' ? segmentList : []).find(x => x.status === 'live') || null;
-    if (live && livePart !== null && livePart !== live.id && !live.column) history.aside(() => {
+    if (live && livePart !== null && livePart !== live.id && !live.column && serviceMoods()) history.aside(() => {
       const room = S().fromSettings(settings, [], typeof PRIMARY_DISPLAY !== 'undefined' ? PRIMARY_DISPLAY : null).filter(x => x.kind !== 'stage');
       bringOwnBack(room.map(x => x.id), []);
       room.forEach(layersHome);

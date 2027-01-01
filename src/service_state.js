@@ -210,7 +210,7 @@ function pasteSlides(item, afterIndex) {
 
 // A blank slide at the end, for the slide editor.
 function addSlide(item) {
-  if (item.type === 'slides') item.blocks.push({ label: `Slide ${item.blocks.length + 1}`, text: '' });
+  if (item.type === 'slides') item.blocks.push(emptySlideAfter(item, item.blocks.length - 1));
   else if (item.type === 'song') item.blocks.push({ label: `Verse ${item.blocks.length + 1}`, lines: [''], open: true });
   else return;
   refreshAfterSlideEdit(item);

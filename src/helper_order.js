@@ -43,7 +43,7 @@
     const word = /\.(?:docx?|rtf)$/i.test(file.name) && await file.arrayBuffer();
     if (word && !/x$/i.test(file.name) && !window.KairoDoc.isZip(word)) return window.KairoDoc.read(word).lines.flatMap((row) => (row.length > 1 ? [row.map((text, i) => ({ text, x: 100 * i, right: 100 * i + 90, sure: 1 })).filter((c) => c.text)] : O.rowsOfText(row[0])));
     if (word) { const xml = await window.KairoSermonSlides.zipEntry(word, 'word/document.xml'); return xml ? O.rowsOfWord(new TextDecoder().decode(xml)) : []; }
-    return O.rowsOfText(await file.text());
+    return O.rowsOfText(await fileWords(file));
   }
   const textOf = (rows) => rows.map((r) => r.map((c) => c.text).join(' ')).join('\n');
 

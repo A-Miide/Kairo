@@ -66,7 +66,7 @@ function layerTextContent(layer) {
     const slides = window.KairoService?.slidesFor?.(tsItemCtx.item) || [];
     const s = slides[tsItemCtx.slideIndex];
     if (s) {
-      if (layer.binding === 'verse') return s.text || '(empty slide)';
+      if (layer.binding === 'verse') return s.text || 'Double-click to type';
       if (layer.binding === 'reference') return s.reference || '';
       if (layer.binding === 'timer') return s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE;
       if (/^timer-[hms]$/.test(layer.binding || '')) return timerPartText(layer.binding, s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE, activeLook?.layers);
@@ -76,7 +76,7 @@ function layerTextContent(layer) {
       if (layer.binding === 'custom' && typeof layer.customText === 'string' && layer.customText.includes('{timer}')) {
         return layer.customText.replace('{timer}', s.timerText || configuredTimerText(tsItemCtx.item) || PREVIEW_TIMER_SAMPLE);
       }
-      return layer.customText || '[Custom Text]';
+      return layer.customText || 'Double-click to type';
     }
   }
   if (layer.binding === 'mon-next-group') return (layer.prefix || '') + MONITOR_SAMPLES['mon-next-group'];
@@ -98,7 +98,7 @@ function layerTextContent(layer) {
   if (layer.binding === 'custom' && typeof layer.customText === 'string' && layer.customText.includes('{timer}')) {
     return layer.customText.replace('{timer}', PREVIEW_TIMER_SAMPLE);
   }
-  return layer.customText || '[Custom Text]';
+  return layer.customText || 'Double-click to type';
 }
 
 // Computes the largest box matching a w:h ratio that fits inside
@@ -124,8 +124,10 @@ function fitPreviewStage(stage, w, h) {
   const ratio = w / h;
   let stageW = availW, stageH = stageW / ratio;
   if (stageH > availH) { stageH = availH; stageW = stageH * ratio; }
+  [stageW, stageH] = tsViewSize(stageW, stageH, w);
   stage.style.width  = Math.round(stageW) + 'px';
   stage.style.height = Math.round(stageH) + 'px';
+  tsPlaceView(stage);
 }
 // Re-fit on window resize — the stage's size is now computed once per
 // render, not left to the browser to keep recomputing on its own the way a
@@ -157,35 +159,77 @@ function tsImageArt(layer, src, fit, kenBurns) {
   return clip;
 }
 
-// A selected picture larger than the canvas: what hangs over the edge shows faintly around it, with the handles on the
-// picture's real corners. The canvas, every output and every export still end at the edge.
+// A sheet over the canvas, the same size, that cuts nothing off.
+function tsBleedSide(stage) {
+  const side = document.createElement('div');
+  side.className = 'ts-bleed';
+  side.style.cssText = `left:${stage.offsetLeft + stage.clientLeft}px;top:${stage.offsetTop + stage.clientTop}px;width:${stage.clientWidth}px;height:${stage.clientHeight}px;`;
+  return side;
+}
+// Several picked layers' own frame, with corner handles to scale them together.
+function tsPaintGroupFrame(stage) {
+  const sel = tsSelectedLayers();
+  if (sel.length < 2) return;
+  const b = tsGroupBounds(sel, { measureOnly: true });
+  const f = document.createElement('div');
+  f.className = 'ts-group-frame';
+  f.style.left = (b.x / TS_DESIGN_W * 100) + '%';
+  f.style.top = (b.y / TS_DESIGN_H * 100) + '%';
+  f.style.width = (b.w / TS_DESIGN_W * 100) + '%';
+  f.style.height = (b.h / TS_DESIGN_H * 100) + '%';
+  ['nw', 'ne', 'se', 'sw'].forEach(dir => {
+    const h = document.createElement('div');
+    h.className = `ts-handle ts-handle-${dir}`;
+    h.addEventListener('mousedown', (e) => tsBeginGroupScale(e, dir));
+    f.appendChild(h);
+  });
+  if (tsDrag && tsDrag.mode === 'group-scale' && tsDrag.scale) {
+    const badge = document.createElement('div');
+    badge.className = 'ts-drag-badge';
+    badge.textContent = `${Math.round(tsDrag.scale * 100)}%`;
+    badge.style.left = '50%';
+    badge.style.top = 'calc(100% + 14px)';
+    f.appendChild(badge);
+  }
+  const side = tsBleedSide(stage);
+  side.appendChild(f);
+  stage.after(side);
+}
+// The frame and handles of a selected layer are drawn over the canvas, not in it: the canvas cuts off what passes its edge,
+// and with it the rotate handle of a layer near the bottom. A picture larger than the canvas also shows faintly round it.
+// The canvas, every output and every export still end at the edge.
 function tsHangsOver(layer) {
-  const p = layer?.type === 'image' && !layer.locked && layer.visible !== false && layer.pos;
-  return !!p && (p.x < 8 || p.y < 8 || p.x + p.w > TS_DESIGN_W - 8 || p.y + p.h > TS_DESIGN_H - 8);
+  return !!layer?.pos && !layer.locked && layer.visible !== false;
 }
 function tsPaintBleed() {
   document.querySelectorAll('.ts-bleed').forEach(el => el.remove());
   const stage = document.getElementById('looks-preview-stage'), layer = activeLayer;
-  if (!stage || !activeLook || multiSelectedLayerIds.size >= 2 || !activeLook.layers.includes(layer) || !tsHangsOver(layer)) return;
-  const p = layer.pos, box = () => {
-    const side = document.createElement('div');
-    side.className = 'ts-bleed';
-    side.style.cssText = `left:${stage.offsetLeft + stage.clientLeft}px;top:${stage.offsetTop + stage.clientTop}px;width:${stage.clientWidth}px;height:${stage.clientHeight}px;`;
+  if (stage && activeLook && multiSelectedLayerIds.size >= 2) { tsPaintGroupFrame(stage); return; }
+  if (!stage || !activeLook || !activeLook.layers.includes(layer) || !tsHangsOver(layer)) return;
+  const drawn = stage.querySelector(`[data-layer-id="${CSS.escape(layer.id)}"]`);
+  if (!drawn) return;
+  const p = { ...layer.pos, h: layer.pos.h && !drawn.isContentEditable ? layer.pos.h : drawn.offsetHeight / stage.clientHeight * TS_DESIGN_H };
+  if (layer.follows) p.y = drawn.offsetTop / stage.clientHeight * TS_DESIGN_H;
+  const box = () => {
+    const side = tsBleedSide(stage);
     const el = document.createElement('div');
     el.style.cssText = `left:${p.x / TS_DESIGN_W * 100}%;top:${p.y / TS_DESIGN_H * 100}%;width:${p.w / TS_DESIGN_W * 100}%;height:${p.h / TS_DESIGN_H * 100}%;`
       + (layer.rotation ? `transform:rotate(${layer.rotation}deg);` : '');
     side.appendChild(el);
     return { side, el };
   };
-  const behind = box(), front = box();
+  const front = box();
+  front.el.className = 'ts-bleed-frame';
+  tsAddHandles(front.el, layer, true);
+  stage.after(front.side);
+  const over = p.x < 0 || p.y < 0 || p.x + p.w > TS_DESIGN_W || p.y + p.h > TS_DESIGN_H;
+  if (layer.type !== 'image' || (!over && !layer.rotation)) return;
+  const behind = box();
   behind.el.className = 'ts-bleed-pic';
   behind.el.dataset.layerId = layer.id;
   if (!isVideoLayerSrc(layer.src)) behind.el.appendChild(tsImageArt(layer, layer.src, layer.fit || 'contain', false));
   behind.el.addEventListener('mousedown', (e) => { if (tsTool === 'move') tsBeginDrag(e, layer, 'move'); });
-  front.el.className = 'ts-bleed-frame';
-  tsAddHandles(front.el, layer, true);
   stage.before(behind.side);
-  stage.after(front.side);
 }
 
 // A box from ProPresenter is drawn as on the output (pp_boxes.js asImported). `div`, over it, is what is dragged, and shows its
@@ -199,7 +243,12 @@ function tsPaintImported(stage, layer, div) {
 }
 
 // The canvas, then the rulers and guides around it (tsPaintRulers).
-function renderPreview() { renderStage(); tsHeldWords.paint(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows(); if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb(); }
+// Words being typed are never drawn over: whatever changed is drawn once the typing ends, which draws the canvas again.
+function renderPreview() {
+  if (tsActiveEdit?.div.isConnected) return;
+  renderStage(); tsHeldWords.paint(); tsPaintBleed(); tsPaintRulers(); tsMarkOverflowRows();
+  if (typeof refreshItemSlideThumb === 'function') refreshItemSlideThumb();
+}
 // A text layer whose words run past its box gets a small yellow warning on its row in Layers, so it can be found at a
 // glance. Measured on the drawn canvas; the rows are marked in place (the list isn't rebuilt).
 const TS_WARN_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
@@ -773,34 +822,6 @@ function renderStage() {
       badge.style.left = ((p.x + p.w / 2) / TS_DESIGN_W * 100) + '%';
       badge.style.top = (Math.min(bottom + 28, TS_DESIGN_H - 10) / TS_DESIGN_H * 100) + '%';
       stage.appendChild(badge);
-    }
-  }
-  // A multi-selection's own frame, with corner handles to scale the group.
-  if (multiSelectedLayerIds.size >= 2) {
-    const sel = tsSelectedLayers();
-    if (sel.length >= 2) {
-      const b = tsGroupBounds(sel, { measureOnly: true });
-      const f = document.createElement('div');
-      f.className = 'ts-group-frame';
-      f.style.left = (b.x / TS_DESIGN_W * 100) + '%';
-      f.style.top = (b.y / TS_DESIGN_H * 100) + '%';
-      f.style.width = (b.w / TS_DESIGN_W * 100) + '%';
-      f.style.height = (b.h / TS_DESIGN_H * 100) + '%';
-      ['nw', 'ne', 'se', 'sw'].forEach(dir => {
-        const h = document.createElement('div');
-        h.className = `ts-handle ts-handle-${dir}`;
-        h.addEventListener('mousedown', (e) => tsBeginGroupScale(e, dir));
-        f.appendChild(h);
-      });
-      if (tsDrag && tsDrag.mode === 'group-scale' && tsDrag.scale) {
-        const badge = document.createElement('div');
-        badge.className = 'ts-drag-badge';
-        badge.textContent = `${Math.round(tsDrag.scale * 100)}%`;
-        badge.style.left = '50%';
-        badge.style.top = 'calc(100% + 14px)';
-        f.appendChild(badge);
-      }
-      stage.appendChild(f);
     }
   }
   // A reference following its verse sits where the output will put it.

@@ -23,6 +23,69 @@ let lastPropsLayerId = null;
 function propsIsDesignSelection() {
   return !multiSelectedLayerIds.size && (!activeLayer || activeLayer === baseBgLayer());
 }
+// The panel for several layers picked at once: align them, and place or size them together.
+function renderSeveralProps(panel) {
+  const count = tsSelectedLayers().length;
+  panel.appendChild(kindHeader('several', `${count} layers`));
+  // Same icon set and behavior as a single layer's own "align to canvas"
+  // row (transformControls/TS_ALIGN_ICONS) — this used to be a separate
+  // plain-text-chip control, which read as a different feature instead
+  // of the same alignment tool just given more than one layer to work on.
+  const alignWrap = document.createElement('div');
+  alignWrap.className = 'ts-align-group';
+  ['left', 'h-center', 'right', 'top', 'v-center', 'bottom'].forEach(kind => {
+    alignWrap.appendChild(tsAlignIconBtn(kind, () => tsAlignSelection(kind)));
+  });
+  panel.appendChild(section(null, 'Align', fieldRow([alignWrap])));
+
+  // Transform — the group's own bounding box as one X/Y/W/H, the same
+  // fields a single layer gets. X/Y moves every selected layer by the same
+  // delta (same as dragging one of them). W/H, with the chain link locked
+  // (default), SCALES every layer's position and size together relative to
+  // the group's own top-left, instead of only ever being able to resize
+  // members one at a time.
+  const bounds = tsGroupBounds(tsSelectedLayers(), { measureOnly: true });
+  const groupLinked = layerAspectLock.get('__group__') ?? true;
+  const groupBoxes = {};
+  const groupField = (label, key, min, max, change) => {
+    const f = groupBoxes[key] = numField(label, Math.round(bounds[key]), {
+      min, max, onChange: (v) => {
+        const layers = tsSelectedLayers(), was = from();
+        if (was) layers.forEach(l => { if (was.at.has(l.id)) l.pos = { ...was.at.get(l.id) }; });
+        const b = tsGroupBounds(layers);
+        tsTransformSelection(layers, b, change(v ?? b[key], b));
+        const now = tsGroupBounds(layers);
+        Object.entries(groupBoxes).forEach(([k, box]) => { const inp = box.querySelector('input'); if (inp !== document.activeElement) inp.value = Math.round(now[k]); });
+        up();
+      },
+    });
+    const from = whereItStarted(f, () => ({ at: new Map(tsSelectedLayers().map(l => [l.id, { ...tsBoxNow(l) }])) }));
+    return f;
+  };
+  const linkBtn = document.createElement('button');
+  linkBtn.type = 'button';
+  linkBtn.className = 'ts-aspect-link ts-row-icon ts-link-mid' + (groupLinked ? ' active' : '');
+  linkBtn.title = groupLinked ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
+  linkBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/></svg>';
+  linkBtn.addEventListener('click', () => {
+    const now = !(layerAspectLock.get('__group__') ?? true);
+    layerAspectLock.set('__group__', now);
+    linkBtn.classList.toggle('active', now);
+    linkBtn.title = now ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
+  });
+  const linked = () => layerAspectLock.get('__group__') ?? true;
+  panel.appendChild(section(null, 'Transform',
+    fieldRow([
+      groupField('X', 'x', -TS_DESIGN_W, TS_DESIGN_W, (v, b) => ({ dx: v - b.x })),
+      groupField('Y', 'y', -TS_DESIGN_H, TS_DESIGN_H, (v, b) => ({ dy: v - b.y })),
+    ]),
+    fieldRow([
+      groupField('W', 'w', 4, TS_DESIGN_W, (v, b) => { const sx = v / Math.max(1, b.w); return { sx, sy: linked() ? sx : 1 }; }),
+      groupField('H', 'h', 4, TS_DESIGN_H, (v, b) => { const sy = v / Math.max(1, b.h); return { sy, sx: linked() ? sy : 1 }; }),
+      linkBtn,
+    ])));
+}
+
 function renderProps() {
   const empty = document.getElementById('ts-props-empty');
   const panel = document.getElementById('ts-props-panel');
@@ -89,52 +152,7 @@ function renderProps() {
     tabs?.classList.add('hidden');
     itemPane?.classList.add('ts-tab-hidden');
     lastPropsLayerId = null;
-    const count = tsSelectedLayers().length;
-    panel.appendChild(kindHeader('several', `${count} layers`));
-    // Same icon set and behavior as a single layer's own "align to canvas"
-    // row (transformControls/TS_ALIGN_ICONS) — this used to be a separate
-    // plain-text-chip control, which read as a different feature instead
-    // of the same alignment tool just given more than one layer to work on.
-    const alignWrap = document.createElement('div');
-    alignWrap.className = 'ts-align-group';
-    ['left', 'h-center', 'right', 'top', 'v-center', 'bottom'].forEach(kind => {
-      alignWrap.appendChild(tsAlignIconBtn(kind, () => tsAlignSelection(kind)));
-    });
-    panel.appendChild(section(null, 'Align', fieldRow([alignWrap])));
-
-    // Transform — the group's own bounding box as one X/Y/W/H, the same
-    // fields a single layer gets. X/Y moves every selected layer by the same
-    // delta (same as dragging one of them). W/H, with the chain link locked
-    // (default), SCALES every layer's position and size together relative to
-    // the group's own top-left, instead of only ever being able to resize
-    // members one at a time.
-    const bounds = tsGroupBounds(tsSelectedLayers());
-    const groupLinked = layerAspectLock.get('__group__') ?? true;
-    const groupField = (label, key, min, max, apply) => numField(label, Math.round(bounds[key]), {
-      min, max, onChange: (v) => { apply(v ?? 0, tsGroupBounds(tsSelectedLayers())); up(); },
-    });
-    const linkBtn = document.createElement('button');
-    linkBtn.type = 'button';
-    linkBtn.className = 'ts-aspect-link ts-row-icon ts-link-mid' + (groupLinked ? ' active' : '');
-    linkBtn.title = groupLinked ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
-    linkBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a3.54 3.54 0 0 1 5 5L16 11"/><path d="M13 18l-1.5 1.5a3.54 3.54 0 0 1-5-5L8 13"/></svg>';
-    linkBtn.addEventListener('click', () => {
-      const now = !(layerAspectLock.get('__group__') ?? true);
-      layerAspectLock.set('__group__', now);
-      linkBtn.classList.toggle('active', now);
-      linkBtn.title = now ? 'Width/Height are linked — click to unlink' : 'Width/Height are unlinked — click to link';
-    });
-    const linked = () => layerAspectLock.get('__group__') ?? true;
-    panel.appendChild(section(null, 'Transform',
-      fieldRow([
-        groupField('X', 'x', -TS_DESIGN_W, TS_DESIGN_W, (v, b) => tsTransformSelection(tsSelectedLayers(), b, { dx: v - b.x })),
-        groupField('Y', 'y', -TS_DESIGN_H, TS_DESIGN_H, (v, b) => tsTransformSelection(tsSelectedLayers(), b, { dy: v - b.y })),
-      ]),
-      fieldRow([
-        groupField('W', 'w', 4, TS_DESIGN_W, (v, b) => { const sx = v / Math.max(1, b.w); tsTransformSelection(tsSelectedLayers(), b, { sx, sy: linked() ? sx : 1 }); renderProps(); }),
-        groupField('H', 'h', 4, TS_DESIGN_H, (v, b) => { const sy = v / Math.max(1, b.h); tsTransformSelection(tsSelectedLayers(), b, { sy, sx: linked() ? sy : 1 }); renderProps(); }),
-        linkBtn,
-      ])));
+    renderSeveralProps(panel);
     return;
   }
 

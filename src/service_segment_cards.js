@@ -329,6 +329,7 @@ function buildSegmentCard(seg) {
   go.addEventListener('click', (e) => { e.stopPropagation(); toggleSegment(seg, preview); });
   go.addEventListener('dblclick', (e) => e.stopPropagation());
   preview.appendChild(go);
+  const NO_LENGTH = 'No length yet';
   const readout = document.createElement('div');
   readout.className = 'timer-card-readout';
   readout.id = `timer-readout-${seg.id}`;
@@ -342,8 +343,9 @@ function buildSegmentCard(seg) {
           const at = window.KairoServicePlan?.nextAt(p.endAtTime, Date.now());
           return at != null && at > Date.now() ? formatTime((at - Date.now()) / 1000) : '0:00';
         }
-        return '0:00';
+        return NO_LENGTH;
       })();
+  readout.classList.toggle('is-unset', readout.textContent === NO_LENGTH);
   const label = document.createElement('div');
   label.className = 'timer-card-label';
   label.textContent = seg.name;

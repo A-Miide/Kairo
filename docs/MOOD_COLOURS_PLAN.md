@@ -2,15 +2,18 @@
 
 Status (18 Dec 2026): **steps 1 (all screens) and 2 (colours) are built, uncommitted, in one mood window built around the order of service (below); the assistant is a plan.** Builds on `SCREENS_MOODS_PLAN.md`, `ROOM_MOOD.md` and `LIGHTING.md`.
 
-## The mood window
+## The Moods tab
 
 A mood is the room's look for a part of the service: the background on the screens, its colours, the room lighting (and sound).
 It never changes how words, verses or lyrics look: that is the theme, and a screen's own style (Room → the screen → Style this
 screen). Moods have no text and no overlays.
 
-One window (`mood_window.js`, rules in `mood_logic.js`), opened by Room → Screens → **Moods** or a part's **Mood** cell in the order of service editor:
+In the left, middle and right columns of Screens (`mood_window.js`, rules in `mood_logic.js`), opened by Room → Screens → **Moods** or a part's **Mood** cell in the order of service editor:
 
-- **Left:** **Moods**, the ones no part uses, with **New mood** (the hand, a macro or a MIDI note puts them up, with or without an
+- **Creating is not editing:** a mood is made in a window of its own (`mood_new.js`): every screen in a grid, its background, colours,
+  lights and sound on the right, locked until a screen is picked. Nothing exists until **Create mood**. A part with none shows only
+  that button; the controls in Moods are for a mood that exists.
+- **Left:** **General moods**, the ones no part uses, with **New mood** (the hand, a macro or a MIDI note puts them up, with or without an
   order of service); under it the order of service, one row per part with its mood's colours and name.
 - **Several screens at once:** tick the screens in the room, as many as wanted (a click anywhere on one ticks it); the controls then set them all (`withParts`,
   `setParts` in `mood_logic.js`), and the rest keep what all screens have.

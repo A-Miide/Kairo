@@ -311,7 +311,9 @@ const FILL_OVERRIDE_KEYS = ['fill', 'color', 'color2', 'angle', 'opacity', 'src'
 const LAYER_OVERRIDE_KEYS = ['rotation', 'accentColor', 'secondColor', 'grayscale', 'fade', 'blendMode', 'shrink', 'crop'];
 // A picture is its file and its box as well: moved, resized, stretched or replaced on one slide, it is so on every output.
 const PICTURE_OVERRIDE_KEYS = [...LAYER_OVERRIDE_KEYS, 'src', 'pos', 'fit', 'radius', 'opacity', 'naturalW', 'naturalH'];
-const overrideKeysOf = (layer) => (layer && layer.type === 'image' ? PICTURE_OVERRIDE_KEYS : LAYER_OVERRIDE_KEYS);
+// Text has its gradient and what the panel sets beside its font: left out, a gradient put on one song slide was gone once saved.
+const TEXT_OVERRIDE_KEYS = [...LAYER_OVERRIDE_KEYS, 'colorFill', 'color2', 'gradientStops', 'gradientGlows', 'angle', 'fitLines', 'numeral', 'prefix', 'scroll', 'showVersion', 'clockFormat'];
+const overrideKeysOf = (layer) => ({ image: PICTURE_OVERRIDE_KEYS, text: TEXT_OVERRIDE_KEYS })[layer && layer.type] || LAYER_OVERRIDE_KEYS;
 function withLayerOverride(layer, ov, keys = overrideKeysOf(layer)) {
   if (!ov) return layer;
   let out = layer;

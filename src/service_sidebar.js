@@ -484,16 +484,20 @@ function moveItemToPlaylist(itemId, destPlaylistId) {
   return true;
 }
 
-// The open playlist takes files from the computer too: they import into it.
-(function () {
-  const list = document.getElementById('svc-items-list');
-  if (!list) return;
-  list.addEventListener('dragover', (e) => { if (takesFiles(e)) { e.preventDefault(); list.classList.add('svc-drop-target'); } });
-  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) list.classList.remove('svc-drop-target'); });
-  list.addEventListener('drop', (e) => {
-    list.classList.remove('svc-drop-target');
+// The open playlist takes files from the computer too, on its list and on the slides; the Songs tab takes them into the library.
+function takeDroppedFiles(id, to) {
+  const host = document.getElementById(id);
+  if (!host) return;
+  // A deck takes a picture itself and shows where it lands (wireMediaBinDropTarget); importFiles leaves pictures alone.
+  host.addEventListener('dragover', (e) => { if (!e.defaultPrevented && takesFiles(e)) { e.preventDefault(); host.classList.add('svc-drop-target'); } });
+  host.addEventListener('dragleave', (e) => { if (!host.contains(e.relatedTarget)) host.classList.remove('svc-drop-target'); });
+  host.addEventListener('drop', (e) => {
+    host.classList.remove('svc-drop-target');
     if (!takesFiles(e)) return;
     e.preventDefault();
-    window.KairoImport?.importFiles(e.dataTransfer.files, { playlistId: activePlaylistId });
+    window.KairoImport?.importFiles(e.dataTransfer.files, to());
   });
-})();
+}
+takeDroppedFiles('svc-items-list', () => ({ playlistId: activePlaylistId }));
+takeDroppedFiles('svc-stack-view', () => ({ playlistId: activePlaylistId }));
+takeDroppedFiles('songs-library-view', () => ({ destination: 'library' }));

@@ -1249,6 +1249,18 @@ test('without its background a slide keeps its formatting, its cards and its pla
   assert.equal(style.head.color, '#ffffff', 'dark on a dark background, also when picked by hand');
   assert.equal(look.layers[2].color, '#111111', 'on its card it stays dark');
 });
+test('words that made room for a side picture go to the middle once a mood takes it away, with what was added to the slide', () => {
+  const burst = (over) => ({ layers: [{ id: 'bg', type: 'background', visible: true, color: '#eeeeee' }, { id: 'rays', type: 'background', visible: true, src: 'rays.svg', pos: { x: 1320, y: 0, w: 600, h: 1080 } },
+    Object.assign({ id: 'v', type: 'text', binding: 'verse', visible: true, color: '#ffffff', align: 'left', pos: { x: 150, y: 190, w: 1020, h: 610 } }, over)] });
+  const added = { __customLayers: [{ id: 'c1', type: 'text', binding: 'custom', visible: true, customText: 'Welcome', color: '#ffffff', align: 'left', pos: { x: 177, y: 826, w: 500, h: 0 } }] };
+  const { look, style } = S.withoutBack(burst(), added, null, 1920, 1080);
+  assert.deepEqual([look.layers[0].pos.x, look.layers[0].align], [450, 'center']);
+  assert.deepEqual([style.__customLayers[0].pos.x, style.__customLayers[0].align], [477, 'left'], 'it moves with the words, as it was typed');
+  const placed = S.withoutBack(burst(), { v: { pos: { x: 100, y: 190, w: 1000, h: 610 } } }, null, 1920, 1080);
+  assert.equal(placed.style.v.pos.x, 460, 'also where the words were moved by hand');
+  const wide = S.withoutBack(burst({ pos: { x: 150, y: 190, w: 1500, h: 610 } }), {}, null, 1920, 1080);
+  assert.equal(wide.look.layers[0].pos.x, 150, 'words across most of the screen stay');
+});
 test('dark words beside a flyer turn light even where their box runs under it, and a design\'s ghost words keep their colour', () => {
   const words = (id, more) => Object.assign({ id, type: 'text', binding: 'custom', visible: true, customText: 'Youth night', color: '#111111', align: 'left', pos: { x: 160, y: 60, w: 1100, h: 130 }, font: { family: 'Anton', size: 90 } }, more);
   const look = { layers: [{ id: 'image-abc', type: 'image', visible: true, src: 'f.png', pos: { x: 656, y: 0, w: 608, h: 1080 } }, words('beside'), words('under', { pos: { x: 700, y: 60, w: 500, h: 130 } }), words('ghost', { decor: true })] };
@@ -1355,4 +1367,27 @@ test('with Slide\'s own fonts, each text keeps its font in the screen\'s own pla
 test('words only is kept with a screen\'s style, and the slide\'s own background switched on counts over it', () => {
   assert.deepEqual(S.cleanWords({ plain: true }), { plain: true });
   assert.deepEqual(S.cleanWords({ plain: true, slideBack: true }), { slideBack: true });
+});
+
+test('a shape added to a slide stays behind its words in a screen layout, and goes along when they go to the middle', () => {
+  const words = { id: 'verse', type: 'text', binding: 'verse', align: 'left', color: '#111111', font: { size: 64 }, pos: { x: 150, y: 190, w: 1020, h: 610 } };
+  const burst = { id: 'burst', type: 'background', src: 'burst.svg', pos: { x: 1320, y: 0, w: 600, h: 1080 } };
+  const shape = { id: 'shape-1', type: 'background', shape: 'rect', color: '#ed1c24', pos: { x: 160, y: 200, w: 1000, h: 200 } };
+  const look = { layers: [burst, words] };
+  const made = S.wordsOnly({ look, style: { __customLayers: [shape] }, verse: 'Great is thy faithfulness' }, look, { box: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }, 1920, 1080);
+  const ids = made.look.layers.map(l => l.id);
+  assert.ok(ids.indexOf('shape-1') >= 0 && ids.indexOf('shape-1') < ids.indexOf('verse'));
+  const p = made.look.layers.find(l => l.id === 'shape-1').pos;
+  assert.ok(Math.abs(p.x + p.w / 2 - 960) <= 2, `centred: ${p.x + p.w / 2}`);
+});
+
+test('a text box as tall as its words is measured by its lines', () => {
+  const l = { font: { size: 100, lineHeight: 1.2 }, customText: 'Welcome home\nfamily', pos: { x: 0, y: 0, w: 1000, h: 0 } };
+  assert.equal(S.textTall(l), 240);
+  assert.equal(S.textTall(Object.assign({}, l, { pos: { x: 0, y: 0, w: 1000, h: 411 } })), 411);
+});
+
+test('the output draws a shape this screen shows, also over a background of its own', () => {
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, 'display.html'), 'utf8');
+  assert.match(page, /if \(skipBackground && !\(layer\.shownHere && layer\.pos\)\) return;/);
 });

@@ -18,6 +18,10 @@
     const plan = SP.buildPlan(parts, SP.startOf(parts, serviceStart, nowMs) ?? nowMs, nowMs);
     const row = plan.rows[plan.liveIndex];
     const next = plan.rows[plan.nextIndex];
+    // When the whole service ends, running late or early counted in: only when it has begun or has a start time, and every
+    // part still to come has a length.
+    const begun = plan.rows.some((r) => r.status !== 'pending');
+    const ends = () => ((begun || set != null) && plan.rows.every((r) => r.status === 'done' || !r.unplanned) ? `Service ends ${clock(plan.projectedEndMs)}` : '');
 
     if (row) {
       if (typeof opts.liveRemainingSec === 'number') {
@@ -33,14 +37,15 @@
         count: !timed ? '' : over ? `${SP.clockText(row.overSec)} over` : `${SP.clockText(row.remainingSec)} left`,
         next: next ? `Next: ${next.seg.name}` : 'Last part',
         button: next ? 'Next part' : 'Finish',
-        color,
+        ends: ends(), color,
         pct: over ? 100 : timed && total > 0 ? Math.min(100, Math.max(0, 100 * (total - row.remainingSec) / total)) : 0,
       };
     }
     if (!next) return { kind: 'done', text: 'Service finished', button: 'Run again' };
     const anyDone = plan.rows.some((r) => r.status === 'done');
-    if (anyDone) return { kind: 'before', title: 'Service paused', sub: `Next: ${next.seg.name}`, button: 'Next part' };
-    return { kind: 'before', title: set != null ? `Starts ${clock(set)}` : 'Order of service', sub: `${next.seg.name} first`, button: 'Start service' };
+    if (anyDone) return { kind: 'before', title: 'Service paused', sub: `Next: ${next.seg.name}`, button: 'Next part', ends: ends() };
+    return { kind: 'before', title: set != null ? `Starts ${clock(set)}` : 'Order of service', sub: `${next.seg.name} first`, button: 'Start service',
+      ends: ends() && `${clock(set)} to ${clock(plan.projectedEndMs)}` };
   }
 
   // On a linked PC the card shows what the director has live (link/live.rs director_live), to look at: a worker starts nothing.

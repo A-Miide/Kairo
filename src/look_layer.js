@@ -143,8 +143,8 @@
       place: layoutText((slide.look && slide.look.layout) || 'fullscreen', layer),
       align: ov.align || layer.align,
       justify: textVAlignCss(layer, ov),
-      // A colour set on the slide is plain: it wins over the theme's gradient as it does over the theme's colour.
-      color: layer.colorFill === 'gradient' && !ov.color
+      // A colour set on the slide is plain, unless the slide has a gradient of its own: it wins over the theme's gradient as it does over the theme's colour.
+      color: layer.colorFill === 'gradient' && (!ov.color || ov.colorFill === 'gradient')
         ? { background: gradientCss(layer, shade), webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }
         : { color: shade(ov.color || layer.color) },
       // The countdown's colours as it runs, at the layer's own opacity so a faded one stays faded.
@@ -170,7 +170,7 @@
   // A slide's own changes to a layer, less the ones a screen's style has already made part of it (screens_logic.js withOwnText).
   function ownLeft(layer, ov) {
     if (!layer.ownIn) return ov;
-    const { pos, font, align, valign, color, shadow, outline, opacity, shrink, ...rest } = ov;
+    const { pos, font, align, valign, color, shadow, outline, opacity, shrink, colorFill, color2, gradientStops, gradientGlows, angle, ...rest } = ov;
     return rest;
   }
 

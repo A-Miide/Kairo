@@ -1067,8 +1067,8 @@
             if (layer.type === 'background') {
                 // The timer layer is a transparent overlay on top of the live
                 // slide — its theme's background must never paint over the
-                // scripture/lyrics underneath.
-                if (skipBackground) return;
+                // scripture/lyrics underneath. A shape of the slide that this screen shows beside its words is no background.
+                if (skipBackground && !(layer.shownHere && layer.pos)) return;
                 // A keyed output shows its key colour where the canvas would be (the Background shape stands for it).
                 if ((!layer.pos || layer.role === 'backdrop') && outputKeying !== 'none') return;
                 // The Split themes' dimmed "camera half": on a keyed output (Transparent, Chroma, Luma)
