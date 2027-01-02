@@ -93,42 +93,12 @@ function initVerticalSplitter({ splitterId, paneSelector, minTop, minBottom, sto
 // Each left-column box keeps its own height: Playlists, then the open playlist's files; the transcript takes the rest.
 initVerticalSplitter({
   splitterId: 'ls-playlists-splitter', paneSelector: '.ls-playlists-section',
-  minTop: 168, minBottom: 260, storageKey: 'kairo-ls-playlists-h3',   // 168: the header and four playlists
+  minTop: 168, minBottom: 310, storageKey: 'kairo-ls-playlists-h3',   // 168: the header and four playlists
 });
 initVerticalSplitter({
   splitterId: 'ls-splitter', paneSelector: '.ls-playlist-section',
-  minTop: 110, minBottom: 140, storageKey: 'kairo-ls-playlist-h4',
+  minTop: 110, minBottom: 190, storageKey: 'kairo-ls-playlist-h4',
 });
-
-// Until the operator drags a divider: the open playlist's files get room for five items, and the
-// playlists list and the transcript share the rest equally.
-(function defaultLeftColumn() {
-  const col = document.querySelector('aside.left-sidebar');
-  const lists = document.querySelector('.ls-playlists-section');
-  const files = document.querySelector('.ls-playlist-section');
-  if (!col || !lists || !files) return;
-  const own = (k) => parseInt(localStorage.getItem(k) || '', 10) > 0;
-  if (own('kairo-ls-playlists-h3') || own('kairo-ls-playlist-h4')) return;
-  const fit = () => {
-    if (own('kairo-ls-playlists-h3') || own('kairo-ls-playlist-h4')) return;
-    const top = files.getBoundingClientRect().top - lists.getBoundingClientRect().top + files.offsetHeight;
-    const rest = col.querySelector('.ls-transcript-section')?.offsetHeight || 0;
-    const gap = files.getBoundingClientRect().top - lists.getBoundingClientRect().bottom;
-    const total = top + rest - gap;
-    const body = files.querySelector('.ls-playlist-body');
-    const row = files.querySelector('.svc-item')?.offsetHeight || 51;
-    const chrome = files.offsetHeight - (body?.clientHeight || 0);
-    const pad = body ? parseFloat(getComputedStyle(body).paddingTop) + parseFloat(getComputedStyle(body).paddingBottom) : 12;
-    // Playlists keep room for four rows; the open playlist's files take the rest, the transcript staying small.
-    const l = Math.max(168, Math.round((total - Math.round(chrome + pad + row * 5)) / 2));
-    const f = Math.min(Math.round(chrome + pad + row * 5), total - l - 120);
-    if (f < 110) return;
-    lists.style.height = l + 'px';
-    files.style.height = f + 'px';
-  };
-  new ResizeObserver(fit).observe(col);
-  fit();
-})();
 
 // Drag the divider to trade height between the two left-column panes. The
 // chosen size persists so the operator's working layout survives a restart.

@@ -256,6 +256,17 @@ about 1,170; most of the new ones were said and aren't listed. Two things were t
 own words (right 42% of the time on sermons not used for tuning), and preferring the quoted verse to a slightly higher unquoted one
 (11 cases in all, about 60% right).
 
+## Another passage's words (2 Jan 2027)
+
+A 34-minute Lab run of back-to-back sermon clips put up three verses nobody was on and only offered one that was being read.
+Each came from weighing words against the wrong passage (`tests/lab_2jan.rs`, `tests/steady_screen.rs`):
+
+- going back to the passage the sermon left to cite a verse is not an aside (`detour.rs`);
+- a look-alike in another book doesn't take the next verse of a reading: the verses just read hold its words too (`twins.rs`);
+- "verse N" said with its own chapter, the book misheard, isn't verse N of the chapter in play (`numbers_said_elsewhere`);
+- a chapter waiting for its verse picks none from everyday words once another passage has been named and put up; its verse
+  quoted or called by number still goes up.
+
 ## The screen stays steady (1 Jan 2027)
 
 Measured with `steadiness` (`cargo run --release -p kairo-eval --bin steadiness -- -v`, about 10 minutes): 37.2 hours of

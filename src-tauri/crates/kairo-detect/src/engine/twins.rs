@@ -59,11 +59,18 @@ impl Engine {
         }
         twins.sort_by(|a, b| b.shared.cmp(&a.shared));
         twins.truncate(TWINS_COMPARED);
+        // A look-alike never takes the verse just after the one up, the reading going on: Deuteronomy 28:12 up, "the LORD
+        // shall make thee the head, and not the tail" is 28:13, not 28:1 cited a minute before (church PC, 22 Nov 2026). The
+        // verses just read hold a look-alike's words too: Luke 12:27 is Matthew 6:28 and 6:29 in one.
+        let reads_on = self.screen.up.is_some_and(|(up, at)| {
+            let (u, r) = (self.r(up), self.r(v));
+            u.book == r.book && u.chapter == r.chapter && r.verse > u.verse && r.verse <= u.verse + READ_ON_VERSES && now.saturating_sub(at) < SAME_BOOK_WINDOW_MS
+        });
         if let Some((d, at)) = self.twins.decided.get(&v).copied() {
             if now.saturating_sub(at) < TWIN_DECISION_TTL_MS {
                 self.note(|e| format!("twin decision for {} reused: {d:?}", e.label(v)));
                 return match d {
-                    Decided::Switch(t) => Some(TwinOutcome::Switch(t)),
+                    Decided::Switch(t) => (!reads_on).then_some(TwinOutcome::Switch(t)),
                     Decided::Keep => None,
                 };
             }
@@ -72,12 +79,6 @@ impl Engine {
         if self.cited_recently(v, now) || self.range.all.contains(&v) {
             return None;
         }
-        // …except a verse just after the one up, the reading going on: Deuteronomy 28:12 up, "the LORD shall make thee
-        // the head, and not the tail" read is 28:13, not its look-alike 28:1 cited a minute before (church PC, 22 Nov 2026).
-        let reads_on = self.screen.up.is_some_and(|(up, at)| {
-            let (u, r) = (self.r(up), self.r(v));
-            u.book == r.book && u.chapter == r.chapter && r.verse > u.verse && r.verse <= u.verse + READ_ON_VERSES && now.saturating_sub(at) < SAME_BOOK_WINDOW_MS
-        });
         if let Some(t) = twins.iter().find(|t| !reads_on && self.cited_recently(t.verse, now)) {
             self.note(|e| format!("twin {} of {} was cited", e.label(t.verse), e.label(v)));
             return Some(TwinOutcome::Switch(t.verse));
@@ -138,6 +139,7 @@ impl Engine {
         }
         self.note(|e| format!("twin check {}: speech {:?}, candidate affinity {cand_aff}, best {:?}", e.label(v), speech, best.map(|(o, h)| (o, h))));
         match best {
+            Some((TwinOutcome::Switch(_), _)) if reads_on => None,
             Some((TwinOutcome::Switch(t), hits)) => {
                 // Kept only when the words said chose it. Picked for where the sermon is, it is weighed again with the
                 // words that follow: Luke 22:20 up, "for the remission of sins" still makes it Matthew 26:28.
