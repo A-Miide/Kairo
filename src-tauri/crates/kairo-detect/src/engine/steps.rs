@@ -32,14 +32,14 @@ static VERSE_WORD: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?i)\bverses?\
 const NOT_THE_STEP: &[&str] = &["verse", "verses", "from", "and", "of", "in", "is", "says", "was", "to"];
 /// "Go back ten verses" at most: further than that the verse is called by its number.
 const STEP_VERSES_MAX: i64 = 10;
-/// The same call heard again in a longer piece of the same speech starts within this many words of where it did.
-const SAME_CALL_WORDS: u64 = 3;
+/// A word or two put in before a call moves it on to words heard this much later.
+const RESTATED_MS: u64 = 1_500;
 
 impl Engine {
     /// The other calls made from where the service is.
     pub(crate) fn step_called(&mut self, text: &str, is_final: bool, now: u64) -> bool {
         let lower = localize(text, self.cfg.lang).to_lowercase().replace('\u{2019}', "'");
-        self.verses_away(&lower, now) || self.next_verses(&lower, now) || self.chapter_step(&lower, is_final, now)
+        self.verses_away(&lower, is_final, now) || self.next_verses(&lower, is_final, now) || self.chapter_step(&lower, is_final, now)
     }
 
     /// The verse up, while a step from it still means something and none was just taken.
@@ -54,23 +54,31 @@ impl Engine {
         (!is_ambiguous_number_word(count)).then(|| consume_number(&[count], 0, None)).flatten().map(|n| n.value).filter(|n| (1..=STEP_VERSES_MAX).contains(n))
     }
 
-    /// A call that starts at `from` in `lower`, unless it was acted on already in a shorter piece of this speech.
-    fn new_step(&mut self, lower: &str, from: usize) -> bool {
-        let at = self.t.words.end().saturating_sub(lower[from..].split_whitespace().count() as u64);
-        let again = self.throttle.step_said_at.is_some_and(|last| at.abs_diff(last) <= SAME_CALL_WORDS);
+    /// The words of a call, from `from` in the end of what was said, were heard since the last call was taken or let go.
+    /// Told by when they were heard: two calls with little said between ("next verse", read silently, "next verse") are two.
+    pub(crate) fn new_call(&mut self, said: &str, from: usize, is_final: bool, now: u64) -> bool {
+        let w = &self.t.words;
+        // A long stretch settles a piece at a time, its newest words still live after the piece.
+        let end = if is_final { w.live_from() } else { w.end() };
+        let at = end.saturating_sub(said[from..].split_whitespace().count() as u64);
+        let heard = w.word(at).map_or(now, |x| x.at);
+        let again = self.throttle.steps_heard_to.is_some_and(|to| heard <= to + RESTATED_MS);
         if !again {
-            self.throttle.step_said_at = Some(at);
+            self.throttle.steps_heard_to = Some(now);
         }
         !again
     }
 
     /// "Skip down two verses", "go back three verses": that many from the verse up.
-    fn verses_away(&mut self, lower: &str, now: u64) -> bool {
+    fn verses_away(&mut self, lower: &str, is_final: bool, now: u64) -> bool {
         let Some(said) = STEP_VERSES.captures(lower) else { return false };
         let Some(n) = Self::verses_counted(&said[2]) else { return false };
         let Some(up) = self.stepping_from(now) else { return false };
         let back = matches!(&said[1], "back" | "up");
         let Some(v) = self.verse_in_chapter(up, i64::from(self.r(up).verse) + if back { -n } else { n }) else { return false };
+        if !self.new_call(lower, said.get(1).map_or(0, |m| m.start()), is_final, now) {
+            return false;
+        }
         self.throttle.next_verse_at = now;
         if !self.jump_range_to(v, now) {
             self.clear_range(now);
@@ -80,13 +88,13 @@ impl Engine {
     }
 
     /// "Let us read the next three verses": a range from the verse after the one up, read a verse at a time.
-    fn next_verses(&mut self, lower: &str, now: u64) -> bool {
+    fn next_verses(&mut self, lower: &str, is_final: bool, now: u64) -> bool {
         let Some(said) = NEXT_VERSES.captures(lower) else { return false };
         let Some(n) = Self::verses_counted(&said[1]) else { return false };
         let Some(up) = self.stepping_from(now) else { return false };
         let from = i64::from(self.r(up).verse);
         let verses: Vec<VerseId> = (from + 1..=from + n).filter_map(|v| self.verse_in_chapter(up, v)).collect();
-        if verses.is_empty() || !self.new_step(lower, said.get(1).map_or(0, |m| m.start())) {
+        if verses.is_empty() || !self.new_call(lower, said.get(1).map_or(0, |m| m.start()), is_final, now) {
             return false;
         }
         self.throttle.next_verse_at = now;
@@ -109,7 +117,7 @@ impl Engine {
         let r = self.r(up);
         let chapter = if &said[1] == "previous" { r.chapter.checked_sub(1) } else { r.chapter.checked_add(1) };
         let Some(v) = chapter.and_then(|c| self.k.id(VerseRef::new(r.book, c, 1))) else { return false };
-        if !self.new_step(lower, said.get(1).map_or(0, |m| m.start())) {
+        if !self.new_call(lower, said.get(1).map_or(0, |m| m.start()), is_final, now) {
             return false;
         }
         self.throttle.next_verse_at = now;

@@ -56,7 +56,8 @@ fn what_already_worked_is_unchanged() {
     // One show of the range, the first verse up: the screen takes its first verse, the rest follow.
     assert_eq!(screens(false, &["Genesis chapter 21 verse 1 and verse 6"]), ["Genesis 21:1, Genesis 21:6"]);
     assert_eq!(screens(false, &["Genesis chapter 21 verse 1.", "And then we go to verse 6."]), ["Genesis 21:1", "Genesis 21:6"]);
-    assert_eq!(screens(false, &["Romans 8:28, then we go to Romans 8:31"]), ["Romans 8:28", "Romans 8:31"]);
+    // Both heard at the same moment: the screen goes to where it ended up, 8:28 offered (it was up for no time at all).
+    assert_eq!(screens(false, &["Romans 8:28, then we go to Romans 8:31"]), ["Romans 8:31"]);
     assert_eq!(screens(false, &["John 3:16 then we will talk about love"]), ["John 3:16"]);
 }
 

@@ -528,11 +528,20 @@ pub(crate) fn one_channel<T: Copy>(data: &[T], channels: usize, channel: usize, 
     data.chunks(channels).filter_map(|c| c.get(channel - 1).map(|&s| f(s))).collect()
 }
 
+/// A channel never this loud in a block has nothing plugged in (-60 dB).
+const CHANNEL_IN_USE: f32 = 0.001;
+
+/// The channels mixed to one: averaged, over two or over those with sound in them when there are more. An interface with eight
+/// inputs and one microphone in use gave that microphone an eighth of its level, the other seven being silence.
 pub(crate) fn mono<T: Copy>(data: &[T], channels: usize, f: impl Fn(T) -> f32) -> Vec<f32> {
     if channels <= 1 {
         return data.iter().map(|&s| f(s)).collect();
     }
-    data.chunks(channels).map(|c| c.iter().map(|&s| f(s)).sum::<f32>() / c.len() as f32).collect()
+    let in_use = match channels {
+        2 => 2,
+        _ => (0..channels).filter(|ch| data.iter().skip(*ch).step_by(channels).any(|&s| f(s).abs() > CHANNEL_IN_USE)).count().max(1),
+    };
+    data.chunks(channels).map(|c| c.iter().map(|&s| f(s)).sum::<f32>() / in_use as f32).collect()
 }
 
 /// How a device packs one sample (little-endian). 24 bits sent in 32 sit at the top of them, so they read as `I32`.
@@ -763,6 +772,16 @@ mod tests {
         assert_eq!(one_channel(&d, 2, 1, |s| s), vec![0.1, 0.3]);
         assert_eq!(one_channel(&d, 2, 0, |s| s), mono(&d, 2, |s| s));
         assert_eq!(one_channel(&d, 2, 5, |s| s), mono(&d, 2, |s| s));
+    }
+
+    #[test]
+    fn inputs_with_nothing_plugged_in_dont_quieten_the_microphone() {
+        let one_of_four = [0.5f32, 0.0, 0.0001, 0.0, -0.25, 0.0, 0.0, 0.0];
+        assert!(mono(&one_of_four, 4, |s| s).iter().zip([0.5, -0.25]).all(|(a, b)| (a - b).abs() < 0.001));
+        // A laptop's four microphones hearing the same voice: no louder than one.
+        assert_eq!(mono(&[0.8f32; 8], 4, |s| s), vec![0.8, 0.8]);
+        assert_eq!(mono(&[0.5f32, 0.0], 2, |s| s), vec![0.25], "two channels: as always");
+        assert_eq!(mono(&[0.0f32; 4], 4, |s| s), vec![0.0]);
     }
 
     #[test]

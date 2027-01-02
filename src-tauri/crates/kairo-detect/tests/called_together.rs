@@ -89,3 +89,36 @@ fn a_stumble_between_listed_references_is_not_a_correction() {
     let got = run(&[(0, "second Corinthians chapter nine and verse fifteen and sorry um Luke chapter two and verse ten")]);
     assert_eq!(got, ["2 Corinthians 9:15", "called Luke 2:10"]);
 }
+
+// A verse whose book was settled by the words after it, or corrected, was still cited where its numbers were said: the
+// preacher's talk since then isn't a list, and the next verse cited goes up.
+#[test]
+fn a_verse_whose_book_was_settled_late_does_not_hold_the_next() {
+    let got = run(&[
+        (0, "He said in chapter eight verse twenty eight all things work together for good."),
+        (800, "Isaiah forty verse thirty one says they that wait"),
+    ]);
+    assert_eq!(got, ["Romans 8:28", "Isaiah 40:31"]);
+}
+
+#[test]
+fn a_corrected_verse_does_not_hold_the_next() {
+    let got = run(&[(0, "John four verse eight says he that loveth not knoweth not God."), (800, "But Isaiah forty verse thirty one says they that wait")]);
+    assert_eq!(got, ["John 4:8", "1 John 4:8", "Isaiah 40:31"]);
+}
+
+// Settled late but with no talk in between, the second is still one of a list.
+#[test]
+fn a_list_still_waits_after_a_verse_whose_book_was_held_back() {
+    let got = run(&[(0, "Jonah chapter two verse eight and Second Corinthians two verse fourteen and Luke chapter two verse ten")]);
+    assert_eq!(got, ["Jonah 2:8", "called 2 Corinthians 2:14", "called Luke 2:10"]);
+}
+
+// A chapter waiting for its verse takes a later sentence's bare number, but never one said after another book's name.
+#[test]
+fn a_waiting_chapter_does_not_take_another_books_verse() {
+    let got = run(&[(0, "Turn to Ephesians six. We will come to it. Isaiah for the verse ten says something else. Stay with me")]);
+    assert!(!got.iter().any(|v| v.contains("Ephesians 6:10")), "{got:?}");
+    let got = run(&[(0, "Turn to Psalm twenty two. We will read twenty seven and twenty eight. Praise the Lord")]);
+    assert!(got.contains(&"Psalms 22:27".to_string()), "{got:?}");
+}

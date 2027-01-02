@@ -78,6 +78,8 @@ pub enum Event {
 pub enum TimerId {
     /// A chapter said twice: the hold for the words read after it is over.
     RestatedChapter(u32),
+    /// "Psalm 119 verse one" and nothing after it: the number hasn't grown.
+    VerseOneSaid(u32),
     /// The sentence buffer has gone quiet.
     SentenceBuffer,
     /// A meaning search's words were followed by a pause (meaning.rs).

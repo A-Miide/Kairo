@@ -51,11 +51,18 @@ fn a_verse_looked_up_goes_up_though_it_was_passed() {
 }
 
 #[test]
-fn speech_still_cannot_drag_the_screen_back() {
+fn old_words_cannot_drag_the_screen_back_but_a_new_call_can() {
+    let said = |is_final| Event::Speech(Segment { text: "Esther chapter 8 verse 9".into(), is_final, speech_final: is_final, continues_live: false });
+    let up = |o: &Output| landed(o).contains(&(verse(9), Target::Screen));
+    // Heard before the operator went on, finished by the recogniser after.
+    let mut e = Engine::new(K.clone(), Config::default());
+    e.handle(said(false), 10_000);
+    e.handle(Event::OperatorStep(verse(9)), 11_000);
+    e.handle(Event::OperatorStep(verse(10)), 12_000);
+    assert!(!up(&e.handle(said(true), 13_000)));
+    // Called in full since: it goes up, earlier in the chapter or not.
     let mut e = Engine::new(K.clone(), Config::default());
     e.handle(Event::OperatorStep(verse(9)), 10_000);
     e.handle(Event::OperatorStep(verse(10)), 20_000);
-    let said = Segment { text: "Esther chapter 8 verse 9".into(), is_final: true, speech_final: true, continues_live: false };
-    let o = e.handle(Event::Speech(said), 100_000);
-    assert!(landed(&o).iter().all(|(v, to)| *v != verse(9) || *to != Target::Screen), "{:?}", landed(&o));
+    assert!(up(&e.handle(said(true), 100_000)));
 }

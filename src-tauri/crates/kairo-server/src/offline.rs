@@ -1125,6 +1125,8 @@ const REMEMBERED_WORDS: usize = 60;
 /// one of the six restarts came in the hush or room tone around a song, the engine was never stuck, and each reload lost
 /// what was sung next. The engine stops only when asked to, or when its process ends by itself.
 const STUCK_SPEECH: Duration = Duration::from_secs(30);
+/// The operator is told after this many of them in a row. One or two are a hush around a song (six in the service of 18 Dec).
+const UNHEARD_TOLD_AFTER: u32 = 4;
 /// A frame this loud somewhere is speech (or song), not room tone.
 const SPEECH_PEAK_MIN: i32 = 1500;
 
@@ -1235,6 +1237,23 @@ pub(crate) fn read_input() -> Input {
     Input { rx, gone, singing, music }
 }
 
+/// The recogniser with other settings, in the old one's place. The old one goes first: the model is hundreds of MB, and
+/// loading the new beside it held both at every change between speech and song. The sound waits in the queue meanwhile. When
+/// it can't be loaded, the code to end with: the app starts the engine again.
+fn reload(mut heard: Transcriber, dir: &std::path::Path, decoding: &Decoding, language: &Option<String>, emit: &impl Fn(Heard)) -> Result<Transcriber, i32> {
+    if let Some(h) = heard.cut() {
+        emit(h);
+    }
+    drop(heard);
+    match recognizer(dir, decoding) {
+        Ok(r) => Ok(Transcriber::new(r, language.clone())),
+        Err(e) => {
+            eprintln!("[Offline] {e}");
+            Err(2)
+        }
+    }
+}
+
 fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
     use std::io::Write;
     // Live speech goes before a browser tab or video player on a busy media machine (a YouTube
@@ -1318,31 +1337,21 @@ fn run_worker(dir: &std::path::Path, language: Option<String>) -> i32 {
                 let swap_song = song.chunk(music.load(Ordering::Relaxed), (samples.len() * 1000 / SAMPLE_RATE_HZ) as u64);
                 if let Some(on) = swap_song {
                     decoding.blank_penalty = if on { SONG_BLANK_PENALTY } else { BLANK_PENALTY };
-                    match recognizer(dir, &decoding) {
-                        Ok(r) => {
-                            if let Some(h) = heard.cut() {
-                                emit(h);
-                            }
-                            heard = Transcriber::new(r, language.clone());
-                            eprintln!("[Offline] Decoding for {} from now", if on { "a song" } else { "speech" });
-                        }
-                        Err(e) => eprintln!("[Offline] {e}"),
-                    }
+                    heard = match reload(heard, dir, &decoding, &language, &emit) {
+                        Ok(t) => t,
+                        Err(code) => return code,
+                    };
+                    eprintln!("[Offline] Decoding for {} from now", if on { "a song" } else { "speech" });
                 }
                 if decoding.beam && pace.full() && pace.value() < BEAM_MIN_PACE {
                     let slow = pace.value();
                     decoding = Decoding { blank_penalty: decoding.blank_penalty, ..Decoding::default() };
-                    match recognizer(dir, &decoding) {
-                        Ok(r) => {
-                            if let Some(h) = heard.cut() {
-                                emit(h);
-                            }
-                            heard = Transcriber::new(r, language.clone());
-                            pace = Pace::default();
-                            eprintln!("[Offline] Decoding greedy from now: beam search ran at {slow:.1}x real time");
-                        }
-                        Err(e) => eprintln!("[Offline] {e}"),
-                    }
+                    heard = match reload(heard, dir, &decoding, &language, &emit) {
+                        Ok(t) => t,
+                        Err(code) => return code,
+                    };
+                    pace = Pace::default();
+                    eprintln!("[Offline] Decoding greedy from now: beam search ran at {slow:.1}x real time");
                 }
             }
             Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -1461,6 +1470,31 @@ fn finish_worker(mut child: std::process::Child, input: Option<std::process::Chi
     let _ = child.wait();
 }
 
+/// One chunk of sound to the engine, its length first.
+fn send_chunk(to: &mut std::process::ChildStdin, chunk: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    to.write_all(&(chunk.len() as u32).to_le_bytes())?;
+    to.write_all(chunk)
+}
+
+/// Another stretch of sound with no words in it, after `unheard` before it: logged, and the operator is told of enough of them.
+fn one_more_unheard(hub: &crate::hub::Hub, unheard: u32, sound_ms: u64) -> u32 {
+    eprintln!("[Offline] {} s of sound with nothing heard back", sound_ms / 1000);
+    crate::routes::write_debug_global("server:speech-engine-stuck", json!({ "soundMs": sound_ms }));
+    if unheard + 1 == UNHEARD_TOLD_AFTER {
+        hub.broadcast(json!({ "type": "detection-problem", "key": "unheard", "message": "Sound is coming in, but no words have been heard in it for two minutes. If someone is speaking, check the input and its level." }));
+    }
+    unheard + 1
+}
+
+/// Words or music were heard after `unheard` stretches without: the operator is told it is over, if told of it. None in a row now.
+fn unheard_over(hub: &crate::hub::Hub, unheard: u32) -> u32 {
+    if unheard >= UNHEARD_TOLD_AFTER {
+        hub.broadcast(json!({ "type": "detection-problem", "key": "unheard", "ok": true }));
+    }
+    0
+}
+
 /// What the log calls the engine a session runs.
 fn engine_name(program: Option<&std::path::Path>, dir: &std::path::Path) -> &'static str {
     match program.and_then(|p| p.file_stem()).and_then(|n| n.to_str()) {
@@ -1577,6 +1611,8 @@ fn supervise(
     let mut started = Some(started);
     let mut deaths: std::collections::VecDeque<Instant> = Default::default();
     let mut recent: std::collections::VecDeque<Bytes> = Default::default();
+    // Stretches of STUCK_SPEECH in a row with sound and no words.
+    let mut unheard = 0;
     loop {
         // Start (or restart) the engine and wait for its model to load. The
         // audio queue isn't read meanwhile: it holds what's said.
@@ -1588,7 +1624,8 @@ fn supervise(
                     let _ = s.send(Err(e));
                     return;
                 }
-                if stopping.load(Ordering::SeqCst) {
+                // Stop is told in two steps (`cancel_start`, then `stopping`): either is no failure to report.
+                if stopping.load(Ordering::SeqCst) || start_cancelled() {
                     return;
                 }
                 if take_over(&app, &mut dir, &mut engine, "it couldn't restart", true) {
@@ -1618,12 +1655,7 @@ fn supervise(
         if !recent.is_empty() {
             catching_up.set(true);
             let w = input.as_mut().expect("engine input");
-            for chunk in &recent {
-                if w.write_all(&(chunk.len() as u32).to_le_bytes()).and_then(|_| w.write_all(chunk)).is_err() {
-                    dead = true;
-                    break;
-                }
-            }
+            dead = recent.iter().any(|chunk| send_chunk(w, chunk).is_err());
         }
         loop {
             if last_report.elapsed() >= Duration::from_secs(60) {
@@ -1634,6 +1666,7 @@ fn supervise(
                 match m {
                     FromWorker::Heard(h) => {
                         unanswered_ms = 0;
+                        unheard = unheard_over(&hub, unheard);
                         tell(h)
                     }
                     // A song dropped to stay live is no loss: logged, not put to the operator.
@@ -1660,6 +1693,7 @@ fn supervise(
                 break;
             }
             if stopping.load(Ordering::SeqCst) {
+                unheard_over(&hub, unheard);
                 finish_worker(child, input.take(), &from, &mut tell);
                 return;
             }
@@ -1684,14 +1718,14 @@ fn supervise(
             while let Ok(chunk) = audio.try_recv() {
                 got = true;
                 let w = input.as_mut().expect("engine input");
-                if w.write_all(&(chunk.len() as u32).to_le_bytes()).and_then(|_| w.write_all(&chunk)).is_err() {
+                if send_chunk(w, &chunk).is_err() {
                     dead = true;
                     break;
                 }
                 crate::audio_stats::STATS.engine_frames.fetch_add(1, Ordering::Relaxed);
                 // Music without words (a band playing, singing heard) is sound an engine rightly says nothing to.
                 let music = crate::music::SINGING.load(Ordering::Relaxed) || crate::music::MUSIC_HEARD.load(Ordering::Relaxed);
-                if music { unanswered_ms = 0 } else { unanswered_ms += sound_ms(&chunk) }
+                if music { (unanswered_ms, unheard) = (0, unheard_over(&hub, unheard)) } else { unanswered_ms += sound_ms(&chunk) }
                 recent.push_back(chunk);
                 if recent.len() > REPLAY_FRAMES {
                     recent.pop_front();
@@ -1701,8 +1735,7 @@ fn supervise(
                 break;
             }
             if unanswered_ms > STUCK_SPEECH.as_millis() as u64 {
-                eprintln!("[Offline] {} s of sound with nothing heard back", unanswered_ms / 1000);
-                crate::routes::write_debug_global("server:speech-engine-stuck", json!({ "soundMs": unanswered_ms }));
+                unheard = one_more_unheard(&hub, unheard, unanswered_ms);
                 unanswered_ms = 0;
                 // This service only: Ultra passed its check.
                 stuck = take_over(&app, &mut dir, &mut engine, "it heard nothing in 30 s of sound", false);

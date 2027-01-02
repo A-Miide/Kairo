@@ -103,7 +103,7 @@ pub fn calibrate(method: Method, e: &Evidence) -> f32 {
             (clamp01(sim) * 0.7).min(0.60)
         }
         Method::Paraphrase => clamp01(e.paraphrase_score.unwrap_or(0.0)),
-        Method::NamedPassage => 0.70,
+        Method::NamedPassage => clamp01(sim),
     }
 }
 

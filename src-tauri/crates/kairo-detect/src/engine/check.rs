@@ -220,10 +220,15 @@ impl Engine {
         words[words.len().saturating_sub(BEFORE_WORDS)..].join(" ")
     }
 
+    /// The verse cited is still the one the screen is on: a check puts its sibling in its place, never in another's.
+    fn still_cited(&self, v: VerseId) -> bool {
+        self.screen.last_detected.map(|(d, _, _)| d) == Some(v) && !(self.cfg.auto_send && self.screen.up_verse().is_some_and(|u| u != v))
+    }
+
     /// Every segment while a check is open: the rare words, then meaning, decide.
     pub(crate) fn check_citation_siblings(&mut self, text: &str, is_final: bool, just_started: bool, now: u64) {
         let Some(mut c) = self.check.take() else { return };
-        if now.saturating_sub(c.at) > CHECK_MS || self.screen.last_detected.map(|(v, _, _)| v) != Some(c.verse) {
+        if now.saturating_sub(c.at) > CHECK_MS || !self.still_cited(c.verse) {
             self.note(|e| format!("citation check of {} closed", e.label(c.verse)));
             return;
         }
@@ -294,6 +299,9 @@ impl Engine {
     /// The meaning comparison for an open check: (cosine, cross-encoder) per
     /// verse, the cited verse first.
     pub(crate) fn on_compare(&mut self, id: u32, scores: &[(Option<f32>, Option<f32>)], now: u64) {
+        if self.check.as_ref().is_some_and(|c| !self.still_cited(c.verse)) {
+            self.check = None;
+        }
         let Some(c) = self.check.as_mut() else { return };
         let Some((asked, by_words, text)) = c.asked.take().filter(|(a, _, _)| *a == id) else { return };
         let _ = asked;

@@ -172,3 +172,9 @@ Downloaded on demand for services in other languages (not bundled), from Kairo's
 
 [tauri-plugin-single-instance](https://github.com/tauri-apps/plugins-workspace) 2.4.5 (Apache 2.0 or MIT, Tauri Programme) is in
 `src-tauri/vendor/tauri-plugin-single-instance/` with its licences and without its Linux half; the README there says why.
+
+## Rhema
+
+The way Kairo turns a song's slide early (`src/lyrics_follow.js`, `_tellEnding`: the words left on the slide against
+the singers' pace) is taken from [Rhema](https://github.com/openbezal/rhema), rewritten; none of its code is included.
+MIT License, © 2025 OpenBezal.
