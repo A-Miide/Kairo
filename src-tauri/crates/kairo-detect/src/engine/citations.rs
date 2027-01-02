@@ -13,6 +13,7 @@ use super::twins::TWIN_SPEECH_MARGIN;
 use super::types::{Hold, Method, Target};
 use crate::re::{re, re_kept};
 use crate::reference::numbers::{consume_number, spoken_to_number, stops_inside_a_number};
+use crate::reference::partial::Partial;
 use crate::reference::{book_mentions, Citation, Verses};
 
 /// A citation split by a pause is joined with the previous final this long after it.
@@ -1075,6 +1076,16 @@ impl Engine {
         self.bare_put_up(b, r.book, c.verses.first().copied(), c.method.wire(), now)
     }
 
+    /// "verse N" whose chapter was said with it, its book unheard ("Titles one and verse two", for Titus): not verse N of the
+    /// chapter in play.
+    pub(crate) fn numbers_said_elsewhere(&self, p: &Partial, now: u64) -> bool {
+        let Verses::One(n) = p.citation.verses else { return false };
+        !p.chapter_given
+            && self.cites.bare.is_some_and(|b| {
+                now.saturating_sub(b.at) < BARE_CITATION_MS && b.resolved.is_none() && u32::from(b.from) == n && u32::from(b.chapter) != p.citation.chapter
+            })
+    }
+
     /// The numbers of a bare citation fit one book's verse by the words said right after them (the preacher's
     /// own wording, too loose for a quote match: "four verse four, who is in you is greater than the devils in the
     /// world" is 1 John 4:4, 19 Nov 2026): the same weight and margin as for a quote.
@@ -1350,6 +1361,12 @@ impl Engine {
         if !is_final {
             let found = self.chapter_callout(pending.book, pending.chapter as u32, &since);
             return found.is_some_and(|v| self.send_chapter_keyword(pending.book, pending.chapter as u32, v, true, now));
+        }
+        // Another passage named and put up since: what is said now is about that one, and everyday words don't pick a verse here.
+        let active = self.active(now);
+        if !named_since_up && active.chapter.is_some() && (active.book, active.chapter) != (Some(pending.book), Some(u32::from(pending.chapter))) {
+            self.note(|_| format!("chapter {} of {} is waiting, but another passage is being read", pending.chapter, pending.book.name()));
+            return false;
         }
         let accumulated = last_n_words(&since, CHAPTER_PENDING_TEXT_MAX_WORDS);
         match self.chapter_by_keywords(pending.book, pending.chapter as u32, &accumulated) {

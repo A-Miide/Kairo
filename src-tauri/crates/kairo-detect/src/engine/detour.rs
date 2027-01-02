@@ -7,7 +7,7 @@
 
 use kairo_bible::VerseId;
 
-use super::core::{Candidate, Engine, CHAPTER_NAMED_WAITS_MS};
+use super::core::{Candidate, Engine, CHAPTER_NAMED_WAITS_MS, CONTEXT_WINDOW_MS};
 use super::evidence::{meaningful_words, stem_lite};
 use super::types::{Method, Target};
 
@@ -85,7 +85,13 @@ impl Engine {
         let elsewhere = (t.book, t.chapter) != (c.book, c.chapter);
         // Read already ("Psalm 67:5… let the people praise thee"), there's nothing to come back to.
         let unread = self.share_said(called.verse, &self.t.words.since(called.at)) < READ_SHARE;
-        if method.is_text_match() && elsewhere && unread && now.saturating_sub(called.at) <= DIGRESSION_STARTS_WITHIN_MS {
+        // The sermon's own passage taken up again isn't one either: the call was the aside (Luke 10:19, "Revelation
+        // twenty verse one", then Luke 10:23 read on).
+        let left_for_the_call = self.screen.recent_detections.iter().any(|(v, at)| {
+            let r = self.r(*v);
+            *at < called.at && now.saturating_sub(*at) <= CONTEXT_WINDOW_MS && (r.book, r.chapter) == (t.book, t.chapter)
+        });
+        if method.is_text_match() && elsewhere && !left_for_the_call && unread && now.saturating_sub(called.at) <= DIGRESSION_STARTS_WITHIN_MS {
             self.called = Some(Called { detour: Some((top, now, now)), ..called });
         } else {
             // Moved on: nothing to come back to.

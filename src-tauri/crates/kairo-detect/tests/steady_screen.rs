@@ -294,3 +294,30 @@ fn a_passage_called_to_a_verse_opens_on_its_first_verse() {
         assert_eq!(s.up, [first], "«{call}»");
     }
 }
+
+#[test]
+fn going_back_to_the_sermons_passage_is_not_an_aside() {
+    let mut s = Service::new();
+    s.say("Luke chapter ten verse nineteen");
+    s.wait(15_000);
+    s.say("let's read Revelation twenty verse one to two the Bible calls it the bottomless pit");
+    s.say("a pit so low that it never had a problem you can't get lower than that");
+    s.wait(15_000);
+    s.say("and he turned him unto his disciples and said privately blessed are the eyes which see the things that ye see");
+    assert!(s.up.last().is_some_and(|v| v.starts_with("Luke 10:")), "{:?}", s.up);
+    s.went_up();
+    for _ in 0..4 {
+        s.say("now right after this he goes into a long debate with an attorney about the people who live next door");
+        s.wait(5_000);
+    }
+    assert_eq!(s.went_up(), [] as [String; 0]);
+}
+
+#[test]
+fn a_verse_said_with_its_own_chapter_is_not_the_open_chapters() {
+    let mut s = Service::new();
+    s.say("Luke chapter ten verse eighteen");
+    s.wait(20_000);
+    s.say("titles one and verse two it says in hope of eternal life which God that cannot lie promised before the world began");
+    assert!(!s.up.contains(&"Luke 10:2".to_string()), "{:?}", s.up);
+}

@@ -1408,7 +1408,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: default; }
   display: flex;
   flex-direction: column;
   height: 320px;      /* JS drag + localStorage override this */
-  flex: none;
+  flex: 0 1 auto;
   min-height: 110px;
   overflow: hidden;
   /* Match the transcript card so the two read as peers. */
@@ -3335,10 +3335,10 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   color: var(--text-3);
 }
 
-/* Transcript card — fills all remaining sidebar space */
+/* Transcript card: six lines, until the operator drags the divider above it; then it takes what is left. */
 .ls-transcript-section {
   flex: 1;
-  min-height: 0;
+  min-height: 190px;   /* six lines; the open playlist above gives up the room */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3347,6 +3347,10 @@ mark.help-hit.is-current { background: rgba(255,255,255,0.38); }
   background: var(--bg-panel);
   box-shadow: var(--shadow-sm);
 }
+
+.ls-playlist-section:not([style*="height"]) { flex: 1 1 0; }
+.ls-playlist-section:not([style*="height"]) ~ .ls-transcript-section { flex: 0 0 190px; }
+.ls-playlist-section:not([style*="height"]) ~ .ls-transcript-section:has(.listen-model-offer:not([hidden])) { flex-basis: auto; max-height: 300px; }
 
 .ls-transcript-header {
   display: flex;

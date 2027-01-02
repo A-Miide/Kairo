@@ -284,6 +284,9 @@ impl Engine {
         if names_other_chapter(text, p.citation.chapter) {
             return;
         }
+        if self.numbers_said_elsewhere(&p, now) {
+            return;
+        }
         let Verses::One(verse) = p.citation.verses else { return };
         // A complete number ("verse twenty four") needn't be heard twice: the offline engine's next
         // interim is half a second away, and its final over a second (live 2026-10-28).
@@ -702,7 +705,7 @@ impl Engine {
         let query = if carried { format!("verse {text}") } else { text.to_string() };
         let Some(p) = self.k.partials(self.cfg.lang).resolve(&query, self.verse_call_context(now), true) else { return false };
         let p = self.chapter_said_before(p, &query, now);
-        if names_other_chapter(&query, p.citation.chapter) {
+        if names_other_chapter(&query, p.citation.chapter) || self.numbers_said_elsewhere(&p, now) {
             return false;
         }
         let p = self.announced_instead(p, &query);
