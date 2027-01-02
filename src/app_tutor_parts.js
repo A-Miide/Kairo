@@ -57,7 +57,7 @@
     ] },
     moods: { title: 'Moods', parts: [
       ['Your moods', '.mw-list', 'The switch turns a mood on or off. Parts of your service can each have their own.'],
-      ['The room', '.mw-room', 'How the room will look. Tick the screens this mood covers.'],
+      ['The room', '.mw-stage', 'How the room will look. Press Change to pick the screens this mood covers.'],
       ['The picked mood', '.mw-controls', 'Its background, colours, lights and sound.'],
     ] },
     stage: { title: 'Stage setup', parts: [

@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn every_video_in_the_list_has_a_size_and_a_checksum() {
         let list = bundled_catalog();
-        assert_eq!(list.len(), 24);
+        assert_eq!(list.len(), 25);
         for e in list {
             assert!(e.sha256.len() == 64 && e.bytes > 1_000_000, "{}", e.name);
         }

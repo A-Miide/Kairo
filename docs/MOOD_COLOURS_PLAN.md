@@ -15,11 +15,11 @@ In the left, middle and right columns of Screens (`mood_window.js`, rules in `mo
   that button; the controls in Moods are for a mood that exists.
 - **Left:** **General moods**, the ones no part uses, with **New mood** (the hand, a macro or a MIDI note puts them up, with or without an
   order of service); under it the order of service, one row per part with its mood's colours and name.
-- **Several screens at once:** tick the screens in the room, as many as wanted (a click anywhere on one ticks it); the controls then set them all (`withParts`,
+- **Several screens at once:** press **Change**, then tick the screens in the room, as many as wanted, until **Done**; the controls then set them all (`withParts`,
   `setParts` in `mood_logic.js`), and the rest keep what all screens have.
-- **Middle:** the picked part's mood (its own, or "Same as Worship": moods are named and shared; "Give it its own copy" splits
+- **Right:** the picked part's mood (its own, or shared with Worship: moods are named and shared; "Give it its own copy" splits
   them), the background (all screens, and per screen: same, its own, or keeps what it has), colours, lights, sound.
-- **Right:** each screen as it will look with that background and the light colours. When the theme's words would be hard to read
+- **Middle:** each screen as it will look with that background and the light colours. When the theme's words would be hard to read
   on the background (contrast under 3:1, `mood_logic.js` `readability`) the screen says "Words may be hard to read on this
   background." Nothing is changed for the operator.
 
@@ -88,7 +88,7 @@ exceptions; a screen a look does not name gets the default; stage screens are a 
 
 ## Backgrounds that come with Kairo
 
-The 24 looping 4K videos are optional downloads, not part of the app. The app carries a still picture of each (`backgrounds/stills/<Name>.jpg`)
+The 25 looping 4K videos are optional downloads, not part of the app. The app carries a still picture of each (`backgrounds/stills/<Name>.jpg`)
 and a list with each video's size and SHA-256 (`kairo-server/data/background_catalog.json`). A video is fetched once, the first time it is
 wanted, from the GitHub release `backgrounds-v1`, and kept in `backgrounds/` in the app data folder; that folder is looked in first, then
 the one beside `src` (a development checkout still has the files there). They are drawn in grey, light and dark only, so the three colours

@@ -203,10 +203,21 @@ impl Triggers {
         true
     }
 
-    pub fn stop(&self, id: &str) {
+    /// Ends the countdown without telling anyone: for one that starts again at once. True when it was running.
+    fn halt(&self, id: &str) -> bool {
         crate::util::lock(&self.extra).remove(id);
-        if let Some(h) = crate::util::lock(&self.active).remove(id) {
+        let running = crate::util::lock(&self.active).remove(id);
+        if let Some(h) = &running {
             h.abort();
+        }
+        running.is_some()
+    }
+
+    /// Ends the countdown and says so. One that wasn't running says nothing: the notice takes the timer off the screens, and
+    /// another may be on them.
+    pub fn stop(&self, id: &str) {
+        if !self.halt(id) {
+            return;
         }
         if let Some(t) = crate::util::lock(&self.items).iter().find(|t| t["id"] == id) {
             self.hub.broadcast(json!({ "type": "action", "actionId": t["typeId"], "target": "viewer", "triggerId": id, "payload": { "cleared": true } }));
@@ -240,7 +251,7 @@ impl Triggers {
                 _ => {}
             }
         }
-        self.stop(id); // re-firing replaces the running one
+        self.halt(id); // re-firing replaces the running one; a stop notice here would have every window mark the new one done
         let fired = {
             let mut items = crate::util::lock(&self.items);
             // Deleted between the check above and here: nothing to fire.
@@ -268,7 +279,10 @@ impl Triggers {
                     "payload": { "remainingMs": remaining, "label": label, "style": style, "totalMs": total + more } }));
             }
         });
-        crate::util::lock(&self.active).insert(id.to_string(), handle);
+        // Started twice at once: the other one ends, or nothing could stop it.
+        if let Some(twin) = crate::util::lock(&self.active).insert(id.to_string(), handle) {
+            twin.abort();
+        }
         json!({ "ok": true, "trigger": fired })
     }
 }
@@ -278,6 +292,18 @@ impl Triggers {
 const DEFAULT_SEGMENTS: [&str; 6] = ["Preservice", "Prayer", "Worship", "The Word", "Testimony", "Ministration"];
 const PRESERVICE_2: &str = "Preservice 2";
 const PACK: &str = include_str!("../data/announcement_pack.json");
+
+/// Kairo opened this long after the last part started or ended: that service is over.
+const SERVICE_OVER_MS: u64 = 6 * 60 * 60 * 1000;
+
+/// When a part ran, and the time added to it: gone when it goes back to waiting.
+fn forget_run(s: &mut Value) {
+    if let Some(o) = s.as_object_mut() {
+        o.remove("startedAt");
+        o.remove("endedAt");
+        o.remove("extendedSec");
+    }
+}
 
 fn is_preservice(name: &str) -> bool {
     let n = name.trim().to_lowercase().replace(' ', "");
@@ -465,6 +491,15 @@ impl Segments {
             for s in items.iter_mut() {
                 if s["status"] == "live" && !self.triggers.is_active(s["triggerId"].as_str().unwrap_or("")) {
                     s["status"] = json!("pending");
+                    changed = true;
+                }
+            }
+            // Nor is an earlier service: its parts are ready for this one. A restart in the middle of a service keeps what is done.
+            let last = items.iter().flat_map(|s| [s["startedAt"].as_u64(), s["endedAt"].as_u64()]).flatten().max();
+            if last.is_some_and(|at| epoch_ms().saturating_sub(at) > SERVICE_OVER_MS) && !items.iter().any(|s| s["status"] == "live") {
+                for s in items.iter_mut().filter(|s| s["status"] == "done") {
+                    s["status"] = json!("pending");
+                    forget_run(s);
                     changed = true;
                 }
             }
@@ -656,10 +691,8 @@ impl Segments {
             // How long it really ran: kept when it is marked done, forgotten when it goes back to waiting.
             if status == "done" {
                 s["endedAt"] = json!(epoch_ms());
-            } else if let Some(o) = s.as_object_mut() {
-                o.remove("startedAt");
-                o.remove("endedAt");
-                o.remove("extendedSec");
+            } else {
+                forget_run(s);
             }
             let out = s.clone();
             save(&self.path, &items);
@@ -720,6 +753,11 @@ impl Segments {
 
     pub fn has_live(&self) -> bool {
         crate::util::lock(&self.items).iter().any(|s| s["status"] == "live")
+    }
+
+    /// The part a countdown belongs to, while it runs.
+    pub fn live_with(&self, trigger_id: &str) -> Option<String> {
+        crate::util::lock(&self.items).iter().find(|s| s["status"] == "live" && s["triggerId"] == trigger_id).and_then(|s| s["id"].as_str().map(str::to_string))
     }
 }
 
@@ -806,6 +844,48 @@ mod template_tests {
         std::fs::remove_file(dir.join("segments").join("segments.json")).unwrap();
         let first = &open().list()[0];
         assert_eq!((&first["name"], &first["templateId"]), (&json!("Preservice"), &json!("builtin-shapes")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_part_started_again_says_nothing_of_the_old_countdown() {
+        let dir = std::env::temp_dir().join(format!("kairo-restart-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hub = Arc::new(Hub::new());
+        let triggers = Triggers::open(&dir, hub.clone());
+        let t = triggers.add(&json!({ "typeId": "stage-timer", "label": "Worship", "params": { "mode": "duration", "durationSec": 60 } }));
+        let id = t["id"].as_str().unwrap();
+        let mut rx = hub.subscribe();
+        let mut cleared = || std::iter::from_fn(|| rx.try_recv().ok()).filter(|m| m.contains("\"cleared\":true")).count();
+        assert_eq!(triggers.fire(id)["ok"], true);
+        assert_eq!(triggers.fire(id)["ok"], true);
+        assert!(triggers.is_active(id));
+        assert_eq!(cleared(), 0, "every window marks a part done on a stop notice");
+        triggers.stop(id);
+        assert_eq!(cleared(), 1);
+        triggers.stop(id);
+        assert_eq!(cleared(), 0, "nothing was running: another part's countdown may be on the screens");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_earlier_services_parts_are_ready_again_and_a_restart_in_the_middle_keeps_them() {
+        let dir = std::env::temp_dir().join(format!("kairo-next-sunday-{}", new_id()));
+        std::fs::create_dir_all(dir.join("segments")).unwrap();
+        let open = |ago_ms: u64| {
+            let at = epoch_ms() - ago_ms;
+            let parts = json!([
+                { "id": "a", "name": "Prayer", "status": "done", "startedAt": at - 1000, "endedAt": at, "extendedSec": 60 },
+                { "id": "b", "name": "Worship", "status": "live", "startedAt": at },
+            ]);
+            std::fs::write(dir.join("segments").join("segments.json"), parts.to_string()).unwrap();
+            Segments::open(&dir, Arc::new(Triggers::open(&dir, Arc::new(Hub::new())))).list()
+        };
+        let soon = open(60_000);
+        assert_eq!((&soon[0]["status"], &soon[1]["status"]), (&json!("done"), &json!("pending")));
+        let later = open(7 * 24 * 60 * 60 * 1000);
+        assert_eq!((&later[0]["status"], &later[1]["status"]), (&json!("pending"), &json!("pending")));
+        assert!(later[0]["startedAt"].is_null() && later[0]["extendedSec"].is_null());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

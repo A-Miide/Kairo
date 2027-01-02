@@ -49,11 +49,11 @@
   // until other colours are chosen:
   const BUILT_IN = '/api/media/folders/kairo/file/';
   const WARM = ['#a83a00', '#ff8a12', '#fff0a8'], BLUE = ['#0a3bd0', '#2f86ff', '#e4eeff'], VIOLET = ['#4a12b8', '#9a5cff', '#f0e2ff'];
-  const TEAL = ['#00625e', '#16b8a6', '#d8fff4'], ROSE = ['#8a0f4e', '#e8488e', '#ffe0ec'], RED = ['#8f0500', '#e0220c', '#ff9a6a'];
+  const TEAL = ['#00625e', '#16b8a6', '#d8fff4'], ROSE = ['#8a0f4e', '#e8488e', '#ffe0ec'], RED = ['#8f0500', '#e0220c', '#ff9a6a'], GOLD = ['#9a1206', '#f2a032', '#fff0b8'];
   const WEARS = { Pillars: WARM, Lines: RED, Horizon: WARM, Blades: TEAL, Arches: BLUE, Drift: VIOLET, Grain: BLUE,
     Halo: WARM, Curtain: ROSE, Rays: BLUE, Silk: TEAL, Molten: WARM, Fold: BLUE, Hall: VIOLET,
     Fan: WARM, Lanes: RED, Wall: WARM, Swell: WARM,
-    Zoom: WARM, Glass: WARM, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM };
+    Zoom: WARM, Glass: WARM, Spokes: BLUE, Coils: RED, Burst: BLUE, Ribbon: WARM, Sparks: GOLD };
   function ownColors(src) {
     if (typeof src !== 'string' || !src.startsWith(BUILT_IN)) return null;
     const file = decodeURIComponent(src.slice(BUILT_IN.length));
@@ -174,9 +174,11 @@
     } finally { v.removeAttribute('src'); v.load(); }
     return out;
   }
+  // The colours a background that comes with Kairo wears, by name; none for any other.
+  api.ownBlend = (media) => { const own = media && ownColors(media.src); return own ? [{ name: 'Original', colors: named(own) }] : []; };
   api.suggestFor = async (media) => {
-    const own = media && ownColors(media.src);
-    return own ? [{ name: 'Original', colors: named(own) }, ...suggest([])] : suggest(media ? await pixels(media) : []);
+    const own = api.ownBlend(media);
+    return own.length ? [...own, ...suggest([])] : suggest(media ? await pixels(media) : []);
   };
   // What a screen's background asks of the words over it (screens_logic.js wordsOver): 'white' for one in the mood's colours,
   // else its average colour, or null while that is not known; `ready` is called once when it is.

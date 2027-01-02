@@ -13,7 +13,7 @@
   const MC = () => window.KairoMoodColors;
   const SAMPLE = { verseText: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.', referenceText: 'John 3:16', translatedText: '' };
 
-  let w = null;   // open: { ctx, pick: { part } or { mood }, only: the one screen whose background is being chosen, or null, root, making }
+  let w = null;   // open: { ctx, pick: { part } or { mood }, only: the one screen whose background is being chosen, or null, picking: the screens have ticks, to change which ones it is on, root, making }
 
   function open(ctx, want) {
     if (!w) {
@@ -26,7 +26,7 @@
   // Creating a mood, a general one or for a part with none: its own steps (mood_new.js). Moods then shows what was made.
   function makeMood(seg) {
     window.KairoMoodNew.open({
-      ctx: w.ctx, part: seg ? seg.name : '', name: seg ? seg.name : ML().newName(w.ctx.columns()), targets: targets(), screenBox, lights: lightsSection,
+      ctx: w.ctx, part: seg ? seg.name : '', name: seg ? seg.name : ML().newName(w.ctx.columns()), targets: targets(), matesOf, screenBox, lights: lightsSection,
       save: async (made, on) => {
         if (!w) return;
         const { id: _id, name, ...set } = made;
@@ -113,6 +113,7 @@
     center.appendChild(inner);
     panel.replaceChildren(listColumn(), center, mood ? controls() : noControls());
     w.seen = JSON.stringify([seg && seg.name, mood && mood.id]);
+    if (mood) w.place();
     scrolls.forEach(([k, t]) => { const n = panel.querySelector(`[data-scroll="${k}"]`); if (n) n.scrollTop = t; });
     if (focus) panel.querySelector(`[data-keep="${focus}"]`)?.focus({ preventScroll: true });
   }
@@ -126,6 +127,7 @@
   const pickRow = (pick) => {
     w.pick = pick;
     w.only = null;
+    w.picking = false;
     prepare();
     draw();
   };
@@ -143,16 +145,6 @@
     else w.ctx.takeDown();
     draw();
   }
-  // The mood on the screens now, whoever put it up (a part's own has no switch in the lists), and the one button that turns it off.
-  // The order of service's moods go off with it, or the next part would put another up.
-  function upRow() {
-    const { el, button } = w.ctx, c = w.ctx.columns().find(x => w.ctx.running(x.id));
-    if (!c) return null;
-    const row = el('div', 'mw-up'), text = el('div', 'mw-up-text');
-    text.append(el('span', 'ss-dim', 'On the screens now'), el('span', 'mw-up-name', c.name));
-    row.append(text, button('Turn off', 'modal-btn secondary set-btn', () => { w.ctx.setServiceMoods(false); draw(); }, 'Every screen goes back to what it had before. Parts stop putting moods up until you turn them on again'));
-    return row;
-  }
   function listColumn() {
     const { el, button } = w.ctx;
     const col = el('div', 'ls-col mw-list');
@@ -166,7 +158,7 @@
       const b = button('', 'ls-look mw-row' + (w.pick.part === r.id ? ' active' : ''), () => pickRow({ part: r.id }), `Set up ${r.name}`);
       const text = el('span', 'mw-row-text');
       const time = times[r.id] || {};
-      const about = [time.length, !r.moodId ? 'No mood yet' : r.sameAs ? `Same as ${r.sameAs}` : whatIsSet(w.ctx.mood(r.moodId))].filter(Boolean).join(' · ');
+      const about = [time.length, !r.moodId ? 'No mood yet' : r.sameAs ? `Shares ${r.sameAs}’s mood` : whatIsSet(w.ctx.mood(r.moodId))].filter(Boolean).join(' · ');
       text.append(el('span', 'ls-look-name', r.name), el('span', 'ss-dim', about));
       b.append(bar(r.colors), text);
       if (r.status === 'live') b.appendChild(el('span', 'mw-now', 'On now'));
@@ -198,15 +190,17 @@
     service.appendChild(el('div', 'ls-title', 'Order of service'));
     const back = w.ctx.back();
     if (back) col.appendChild(button('Back to order of service', 'modal-btn secondary mw-back', back, 'Back to the order of service you were editing'));
-    const up = upRow();
-    if (up) col.appendChild(up);
-    col.append(head, rest, service);
+    // Two panels: the moods turned on by hand, and the ones that come with the service.
+    const own = el('section', 'mw-group'), parted = el('section', 'mw-group');
+    own.append(head, rest);
+    parted.appendChild(service);
+    col.append(own, parted);
     if (list.length) {
       const on = w.ctx.serviceMoods();
       service.appendChild(window.KairoUI.toggle(on, on ? 'Turn the order of service moods off' : 'Turn the order of service moods on. Any other mood goes off', (v) => { w.ctx.setServiceMoods(v); draw(); }));
-      col.appendChild(el('p', 'mw-note mw-service-note', on ? 'Each part puts its mood up as it starts.' : w.ctx.pausedBy() ? `Waiting while ${w.ctx.pausedBy()} is on. Turn it off to carry on.` : 'Off: parts start without changing the screens or lights.'));
+      parted.appendChild(el('p', 'mw-note mw-service-note', on ? 'Each part puts its mood up as it starts.' : w.ctx.pausedBy() ? `Waiting while ${w.ctx.pausedBy()} is on. Turn it off to carry on.` : 'Off: parts start without changing the screens or lights.'));
     }
-    col.appendChild(rows);
+    parted.appendChild(rows);
     return col;
   }
   // The order of service changed, here or on a linked PC: the list follows at once. The controls are drawn again only when the part
@@ -235,8 +229,8 @@
     box.append(screensSection(c), coloursSection(c), lightsSection(c), ...w.ctx.soundSections(c, edit));
     const actions = el('div', 'mw-actions');
     actions.append(
-      button('Duplicate', 'modal-btn secondary', () => { const id = w.ctx.duplicateMood(mood.id); if (id) select({ mood: id }); }, 'A copy of this mood, under Moods'),
-      button('Delete', 'modal-btn secondary', (e) => w.ctx.confirmDelete(e.currentTarget, mood, () => { w.ctx.deleteMood(mood.id); select(seg ? { part: seg.id } : {}); }), 'Parts that use it go back to nothing set'));
+      button('Duplicate', 'modal-btn secondary', () => { const id = w.ctx.duplicateMood(mood.id); if (id) select({ mood: id }); }, 'A copy of this mood, under General moods'),
+      button('Delete', 'modal-btn secondary danger', (e) => w.ctx.confirmDelete(e.currentTarget, mood, () => { w.ctx.deleteMood(mood.id); select(seg ? { part: seg.id } : {}); }), 'Parts that use it go back to nothing set'));
     box.appendChild(section('This mood', ...(seg ? [nameRow(mood)] : []), actions));
     return box;
   }
@@ -246,12 +240,13 @@
     const choices = ML().moodChoices(w.ctx.segments(), w.ctx.columns(), seg);
     if (choices.length < 2) return [];
     const sel = el('select', 'ts-select');
-    sel.setAttribute('aria-label', `Mood for ${seg.name}`);
-    choices.forEach(c => sel.appendChild(new Option(!mood && !c.value ? 'Choose a mood' : c.label, c.value)));
+    sel.setAttribute('aria-label', mood ? `Mood for ${seg.name}` : `Use an existing mood for ${seg.name}`);
+    choices.forEach(c => sel.appendChild(new Option(!mood && !c.value ? 'Select a mood' : c.label, c.value)));
     sel.value = mood ? mood.id : '';
     sel.addEventListener('change', async () => { await usePicked(seg, mood, choices.find(c => c.value === sel.value)); if (!w) return; prepare(); draw(); });
-    const rows = [prop(mood ? 'Mood' : 'Or use', sel)];
-    const others = mood ? ML().sharedWith(w.ctx.segments(), seg) : [];
+    if (!mood) return [el('div', 'mw-or-label', 'Or use an existing mood'), sel];
+    const rows = [prop('Mood', sel)];
+    const others = ML().sharedWith(w.ctx.segments(), seg);
     if (others.length) rows.push(el('p', 'ts-props-hint ss-hint', `Changes here change ${others.join(', ')} too.`),
       button(`Give ${seg.name} its own copy`, 'ts-field-btn', async () => { await w.ctx.moodForPart(seg, mood); if (!w) return; prepare(); draw(); }, 'A separate copy, so the others keep theirs'));
     return rows;
@@ -277,12 +272,12 @@
     const { el, section, prop, button } = w.ctx;
     const list = targets(), hint = (t) => el('p', 'ts-props-hint ss-hint', t);
     if (!list.length) return section('Background', hint('No screens yet. Add them under Room.'));
-    const inMood = includedOf(c, list), one = inMood.find(x => x.id === w.only) || null, rows = [];
+    const inMood = pictures(includedOf(c, list)), one = inMood.find(x => x.id === w.only) || null, rows = [];
     if (!inMood.length) return section('Background', hint('No screen is picked. Pick the ones this mood goes on.'));
     if (inMood.length > 1) {
       const sel = el('select', 'ts-select');
       sel.setAttribute('aria-label', 'Background for');
-      sel.append(new Option(inMood.length === list.length ? 'All screens' : `All ${inMood.length} picked`, ''), ...inMood.map(x => new Option(ownPicture(c, x) ? `${x.name} (its own)` : x.name, x.id)));
+      sel.append(new Option(inMood.length === pictures(list).length ? 'All screens' : `All ${inMood.length} picked`, ''), ...inMood.map(x => new Option(ownPicture(c, x) ? `${x.name} (its own)` : x.name, x.id)));
       sel.value = one ? one.id : '';
       sel.addEventListener('change', () => { w.only = sel.value || null; draw(); });
       rows.push(prop('For', sel));
@@ -293,12 +288,16 @@
       if (apart.length) rows.push(hint(`${apart.join(', ')} ${apart.length > 1 ? 'have backgrounds' : 'has a background'} of ${apart.length > 1 ? 'their' : 'its'} own.`));
       return section('Background', ...rows);
     }
-    const mine = ML().pictureOf(c, one);
-    rows.push(pickerRow(c, mine === undefined ? ML().everyMedia(c) : mine, one.one ? 'canvas' : 'screen', (v) => ML().withParts(c, [one], { media: v === undefined ? null : v }, across()), mine === undefined));
-    if (ownPicture(c, one)) rows.push(button('Use the same as the others', 'ts-field-btn', () => edit(ML().setParts(c, [one], 'every', across())), 'Takes this screen’s own background away'));
+    const mine = ML().pictureOf(c, matesOf(one).find(x => ML().partOf(c, x, across()) === 'own') || one);
+    rows.push(pickerRow(c, mine === undefined ? ML().everyMedia(c) : mine, one.one ? 'canvas' : 'screen', (v) => ML().withParts(c, matesOf(one), { media: v === undefined ? null : v }, across()), mine === undefined));
+    if (ownPicture(c, one) && typeof mine !== 'object') rows.push(button('Use the same as the others', 'ts-field-btn', () => edit(ML().setParts(c, matesOf(one), 'every', across())), 'Takes this screen’s own background away'));
     return section('Background', ...rows);
   }
-  const ownPicture = (c, sc) => ML().partOf(c, sc, across()) === 'own';
+  const ownPicture = (c, sc) => matesOf(sc).some(x => ML().partOf(c, x, across()) === 'own');
+  // The screens on one canvas share its picture, so they go in and out of a mood and get a background together (mood_logic.js
+  // together). `pictures`: each canvas once, by its name.
+  const matesOf = (sc, list = targets()) => ML().together(list, sc, S().cleanCanvases(settings.screenCanvases));
+  const pictures = (list) => list.filter(sc => matesOf(sc, list)[0] === sc).map(sc => (onCanvas(sc) ? Object.assign({}, sc, { name: onCanvas(sc).name }) : sc));
   const includedOf = (c, list) => { const ids = ML().included(c, list, across()); return list.filter(x => ids.includes(x.id)); };
   // A tick means the mood goes on that screen, here as in the window it is made in. Without it the screen stays as it is.
   function putOn(c, list, on) {
@@ -314,7 +313,7 @@
       const m = MC().forMood(v, c.colors);
       if (m.media === v) put(v); else edit(Object.assign({ colors: m.colors }, change(m.media)));
     };
-    const row = mediaRow(MC().dressed(media, c.colors), backgroundChoices(type, true), take, Object.assign({ shared }, emptyText(type, true)));
+    const row = mediaRow(MC().dressed(media, c.colors), backgroundChoices(type, true), take, Object.assign({ shared, clears: type === 'every' ? null : 'Use the same background as the others' }, emptyText(type, true)));
     const wrap = el('div', 'mw-pick');
     wrap.append(row);
     return wrap;
@@ -367,7 +366,11 @@
       const grows = !mood.colors || !!extra;
       w.ctx.edit(mood.id, Object.assign({ colors }, extra || {}));
       if (grows) { draw(); return; }
-      w.root.querySelector('.mw-prev')?.replaceWith(preview());
+      const was = w.root.querySelector('.mw-prev'), top = was ? was.querySelector('.mw-stage').scrollTop : 0;
+      if (!was) return;
+      was.replaceWith(preview());
+      w.place();
+      w.root.querySelector('.mw-stage').scrollTop = top;
     }, 120);
   }
 
@@ -391,9 +394,9 @@
 
   // ── Nothing made yet: no controls, only the way to make one (or to use another part's) ──
   function nothingYet(seg) {
-    const { el, button } = w.ctx, box = el('div', 'mw-empty');
+    const { el, button } = w.ctx, box = el('div', 'mw-empty mw-floor ls-floor');
     box.append(el('h3', 'mw-part', seg ? `No mood for ${seg.name} yet` : 'No moods yet'),
-      el('p', 'mw-note', seg ? 'The screens and lights stay as they are when this part starts.' : 'A mood sets the background and colours on your screens, and the lights if you have them.'),
+      el('p', 'mw-note', seg ? 'The look before it stays up. A screen with its own background goes back to that.' : 'A mood sets the background and colours on your screens, and the lights if you have them.'),
       button('Create mood', 'modal-btn primary', () => makeMood(seg)));
     const uses = seg ? usesRows(seg, null) : [];
     if (uses.length) { const or = el('div', 'mw-or'); or.append(...uses); box.append(or); }
@@ -409,87 +412,123 @@
   // ── Middle: the room, each screen as it will look ──
   function preview() {
     const { el } = w.ctx;
-    const col = el('div', 'mw-prev');
+    const col = el('div', 'mw-prev ss-frame ls-floor');
     const { seg, mood } = current(), c = mood;
-    const head = el('div', 'mw-prev-head');
+    const head = el('div', 'ss-frame-head mw-prev-head');
     head.appendChild(el('h3', 'mw-part', seg ? seg.name : c.name));
     const list = targets(), n = includedOf(c, list).length;
     if (list.length > 1) head.appendChild(el('span', 'mw-count', n === list.length ? 'On all screens' : n ? `On ${n} of ${list.length} screens` : 'On no screens'));
-    if (w.ctx.slide()) head.appendChild(window.KairoUI.segmented([['scripture', 'Scripture'], ['slide', 'Slide']], w.sample || 'scripture', (k) => { w.sample = k; draw(); }, 'Preview'));
+    // The ticks are there only while the screens are being changed.
+    if (list.length > 1) head.appendChild(screenPicks());
+    head.appendChild(el('span', 'mw-gap'));
     // The mood that is up now (a part running) waits for Save before the screens and lights change.
     if (w.ctx.running(c.id)) head.appendChild(window.KairoLiveEdit.saveButton('mood'));
-    if (list.length > 1) {
-      const all = n === list.length;
-      head.appendChild(w.ctx.button(all ? 'Pick none' : 'Pick all', 'modal-btn secondary', () => putOn(c, all ? list : list.filter(x => ML().partOf(c, x, across()) === 'leave'), !all), all ? 'Take this mood off every screen, then pick the ones you want' : 'Put this mood on every screen'));
-    }
     col.appendChild(head);
-    col.dataset.scroll = 'room';
-    const room = el('div', 'mw-room mw-floor');
+    const scroll = el('div', 'ss-scroll mw-stage'), room = el('div', 'mw-plan');
+    scroll.dataset.scroll = 'room';
     if (!list.length) room.appendChild(el('p', 'setting-hint', 'No screens yet. Add them under Room.'));
-    list.forEach(sc => room.appendChild(screenBox(c, sc)));
-    col.appendChild(room);
+    const boxes = list.map(sc => [sc, w.picking && list.length > 1 ? screenBox(c, sc, tickOf(c, sc)) : settledBox(c, sc)]).concat(w.ctx.monitors().map(sc => [sc, monitorBox(sc)]));
+    // A canvas takes the room of all its screens: one that stands on its own in it goes on top.
+    boxes.sort(([a], [b]) => (b.one ? 1 : 0) - (a.one ? 1 : 0));
+    room.append(...boxes.map(([, box]) => box));
+    scroll.appendChild(room);
+    col.appendChild(scroll);
+    // Each screen stands where Room has it.
+    const place = () => {
+      if (!scroll.isConnected || !scroll.offsetWidth) return;
+      const plan = w.ctx.floor(scroll.offsetWidth, scroll.offsetHeight);
+      room.style.height = `${plan.height}px`;
+      boxes.forEach(([sc, box]) => {
+        const p = plan.spot(sc);
+        box.hidden = !p;
+        if (!p) return;
+        box.classList.toggle('small', p.w < 150);
+        Object.assign(box.style, { left: `${Math.round(p.x)}px`, top: `${Math.round(p.y)}px`, width: `${Math.round(p.w)}px`, height: `${Math.round(p.h)}px` });
+      });
+    };
+    w.place = place;
+    const ro = new ResizeObserver(() => { if (scroll.isConnected && w) place(); else ro.disconnect(); });
+    ro.observe(scroll);
     if (w.ctx.lightsState().setUp) col.appendChild(lightStrip(c));
     return col;
   }
+  // A Monitor keeps its place, so the room looks the same as in Room, but a mood never changes it.
+  function monitorBox(sc) {
+    const box = w.ctx.el('div', 'mw-scr mw-kept mw-fixed');
+    box.append(w.ctx.el('span', 'mw-tag', sc.name), w.ctx.el('span', 'mw-kept-text', 'Moods don’t change it'));
+    return box;
+  }
+  function screenPicks() {
+    const on = !!w.picking;
+    const b = w.ctx.button(on ? 'Done' : 'Change', 'bi-link mw-change', () => { w.picking = !on; draw(); }, on ? 'Back to the screens as they will look' : 'Add a screen to this mood, or leave one out');
+    b.dataset.keep = 'picks';
+    if (!on) b.setAttribute('aria-label', 'Change screens');
+    return b;
+  }
+  // The canvas whose picture a screen shows its part of, when the words on it are its own.
+  const onCanvas = (sc) => (sc.one ? null : S().mediaCanvas(S().cleanCanvases(settings.screenCanvases), sc));
   // The background a screen or canvas shows in the mood: a file, null for its theme's own, or undefined when the mood keeps what it has.
   function backgroundOf(c, sc) {
     const row = S().moodRow(c, sc.id, across());
     if (!row) return undefined;
-    const m = sc.one ? ML().pictureOf(c, sc) : row.media;
+    const cv = onCanvas(sc), play = cv && S().canvasPlay(c, cv.id, S().canvasMembers(settings, w.ctx.room().map(x => x.id))[cv.id] || [sc.id]);
+    const m = sc.one ? ML().pictureOf(c, sc) : play ? (play.plays === 'media' ? play.media : play.plays) : row.media;
     if (m === 'none') return null;
     if (m !== undefined && m !== 'main') return typeof m === 'object' ? m : null;
     const bg = c.cells && c.cells.background;
-    return bg && (bg.kind === 'file' || bg.kind === 'picture') ? { kind: bg.kind, src: bg.path, name: bg.name, tint: bg.tint } : w.ctx.chosenFor(sc.id);   // the mood gives none: the one the screen has in Room
+    return bg && (bg.kind === 'file' || bg.kind === 'picture') ? { kind: bg.kind, src: bg.path, name: bg.name, tint: bg.tint } : w.ctx.chosenFor((sc.one || cv || sc).id);   // the mood gives none: the one the screen, or its canvas, has in Room
+  }
+  const whole = (sc) => (matesOf(sc).length > 1 ? `the screens of ${onCanvas(sc).name}` : sc.name);
+  const tickOf = (c, sc) => {
+    const on = ML().partOf(c, sc, across()) !== 'leave';
+    return { on, toggle: () => putOn(c, matesOf(sc), !on), title: on ? `Leave ${whole(sc)} out of this mood` : `Put this mood on ${whole(sc)}` };
+  };
+  // A screen as it will look, with its own style on a button or a double-click. A canvas is styled in Room.
+  function settledBox(c, sc) {
+    const box = screenBox(c, sc, null);
+    box.classList.toggle('only', matesOf(sc).some(x => x.id === w.only));
+    if (sc.one) return box;
+    const style = () => w.ctx.styleScreen(sc.id);
+    box.appendChild(w.ctx.button('Style', 'mw-style', style, `Style ${sc.name}: its text, shade and what it shows`));
+    box.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) style(); });   // as in Room
+    return box;
   }
   // `pick`: { on, title, toggle } where the screen can be ticked, null where it can't.
-  const tickOf = (c, sc) => {
-    if (targets().length < 2) return null;
-    const on = ML().partOf(c, sc, across()) !== 'leave';
-    return { on, only: w.only === sc.id, toggle: () => putOn(c, [sc], !on), was: { screens: c.screens, canvases: c.canvases }, edit: sc.one ? null : () => w.ctx.styleScreen(sc.id), title: on ? `Leave ${sc.name} out of this mood` : `Put this mood on ${sc.name}` };
-  };
-  function screenBox(c, sc, pick = tickOf(c, sc), again = draw) {
+  function screenBox(c, sc, pick, again = draw) {
     const { el } = w.ctx;
     const size = sc.one ? { w: sc.one.width, h: sc.one.height } : w.ctx.sizeOf(sc);
-    // A double-click is for the screen itself: the mood is as it was before its first click.
-    const click = (e) => {
-      if (!pick.edit || e.detail < 2) { if (pick.edit) w.was = pick.was; pick.toggle(); return; }
-      if (w.was) edit(w.was);
-      w.was = null;
-      pick.edit();
-    };
-    const box = pick ? w.ctx.button('', 'mw-scr mw-pickable' + (pick.on ? ' sel' : '') + (pick.only ? ' only' : ''), click, pick.title) : el('div', 'mw-scr');
-    if (pick) { box.setAttribute('aria-pressed', String(pick.on)); box.appendChild(el('span', 'mw-tick', pick.on ? '\u2713' : '')); }
+    const box = pick ? w.ctx.button('', 'mw-scr mw-pickable' + (pick.on ? ' sel' : ''), pick.toggle, pick.title) : el('div', 'mw-scr');
+    if (pick) { box.setAttribute('aria-pressed', String(pick.on)); box.dataset.keep = `screen-${sc.id}`; box.appendChild(el('span', 'mw-tick', pick.on ? '\u2713' : '')); }
     box.style.setProperty('--w', String(size.w / size.h));
     const media = backgroundOf(c, sc), up = (sc.shows || {}).layers || {};
-    const slide = w.sample === 'slide' && up.slide !== false ? w.ctx.slide() : null, way = slide && !slide.image && media !== undefined ? S().SLIDE_WAYS.find(x => x.id === S().wayFor(w.ctx.wordsOf(sc))) : null;
-    box.appendChild(el('span', 'mw-tag', sc.name + (way ? ` · ${way.name}` : '')));
+    box.appendChild(el('span', 'mw-tag', sc.name));
     if (media === undefined) { box.classList.add('mw-kept'); box.appendChild(el('span', 'mw-kept-text', 'Stays as it is')); return box; }
     const tint = media ? MC().tintOf(media, c.colors) : null;
     const over = MC().overOf(media, c.colors, again);
-    const W = window.KAIRO_DESIGN_W || 1920, H = window.KAIRO_DESIGN_H || 1080;
-    const as = way && (media ? way.id : way.id !== 'screen' && 'full');   // with nothing behind it, its own background too
-    const drawn = as ? S().slideOver(slide, as, w.ctx.wordsOf(sc), w.ctx.plainTheme(sc, null, true), over, W, H) : null;
-    const look = drawn ? drawn.look : slide && !slide.image ? S().styleLook(slide.look || w.ctx.plainTheme(sc), w.ctx.wordsOf(sc), W, H, true, false, slide.style) : w.ctx.themeOf(sc, over, !!media);
+    const look = w.ctx.themeOf(sc, over, !!media);
     const isBg = (l) => l.type === 'background';
     const layer = (keep) => {
       const host = el('div', 'mw-look');
-      if (slide && !slide.image) { host._style = drawn ? drawn.style : slide.style; host._said = Object.assign({}, slide, drawn && { verseText: drawn.verse }); }
       host._look = look ? Object.assign({}, look, sc.one && !look.canvasSize ? { canvasSize: { w: size.w, h: size.h } } : {}, { layers: (look.layers || []).filter(keep) }) : null;
       return host;
     };
     const holder = media ? mediaLayer(media, tint) : null;
-    const whole = !!slide && !slide.image, wordsUp = up.bible !== false || up.slide !== false;
-    if (holder || !whole) box.appendChild(holder || layer(isBg));
-    if (slide && slide.image) { const i = el('img', 'mw-slide'); i.src = typeof authedMediaUrl === 'function' ? authedMediaUrl(slide.image.src) : slide.image.src; i.alt = ''; i.style.objectFit = slide.image.fit || 'contain'; box.appendChild(i); }
-    else if (wordsUp) box.appendChild(layer(l => whole || !isBg(l)));
+    const wordsUp = up.bible !== false || up.slide !== false;
+    if (holder && onCanvas(sc)) {
+      const f = S().partFrame(100, 100, sc.canvas.part), part = el('div', 'mw-bg');
+      Object.assign(holder.style, { inset: 'auto', left: `${f.left}%`, top: `${f.top}%`, width: `${f.width}%`, height: `${f.height}%` });
+      part.appendChild(holder);
+      box.appendChild(part);
+    } else box.appendChild(holder || layer(isBg));
+    if (wordsUp) box.appendChild(layer(l => !isBg(l)));
     const warn = el('div', 'mw-warn', 'Words may be hard to read on this background.');
     warn.hidden = true;
     box.appendChild(warn);
     const textColor = (((look || {}).layers || []).find(l => l.type === 'text' && l.binding === 'verse') || {}).color;
-    if (holder && wordsUp && !slide) checkReadable(holder, tint, c.colors, textColor, warn);
+    if (holder && wordsUp) checkReadable(holder, tint, c.colors, textColor, warn);
     const paint = () => {
       const paintLook = window.KairoService && window.KairoService.paintLookLayers;
-      box.querySelectorAll('.mw-look').forEach((h) => { if (h._look && h.clientWidth && paintLook) paintLook(h, h._look, h._style || {}, h._said || SAMPLE, { still: true }); });
+      box.querySelectorAll('.mw-look').forEach((h) => { if (h._look && h.clientWidth && paintLook) paintLook(h, h._look, {}, SAMPLE, { still: true }); });
     };
     new ResizeObserver(paint).observe(box);
     requestAnimationFrame(paint);
@@ -536,12 +575,15 @@
     .ls-panel:has(> .mw) > .ls-body:not(.mw) { display: none; }   /* Room and Stage setup wait behind, as they were */
     .mw-empty { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); text-align: center; flex: 1; }
     .mw-empty .modal-btn { margin-top: var(--space-2); }
-    .mw-or { width: 280px; margin-top: var(--space-4); }
-    .mw-list { gap: 0; }
-    .mw-back { flex: none; margin-bottom: var(--space-4); }
-    .mw-list > .ls-head { margin-bottom: var(--space-4); }
-    .mw-list .ls-looks { gap: var(--space-2); }
-    .mw-sub { margin-top: var(--space-8); }
+    .mw-or { width: 280px; margin-top: var(--space-4); display: grid; gap: var(--space-2); }
+    .mw-or-label { font-size: var(--fs-sm); color: var(--text-2); }
+    .mw-list { gap: var(--space-4); padding-inline: 10px; }
+    .mw-group { flex: none; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+    .mw-group > :is(.ls-head, .mw-sub) { min-height: 44px; padding: 0 var(--space-2) 0 10px; }
+    .mw-group .setting-hint { margin: 0; padding: 0 10px var(--space-3); }
+    .mw-back { flex: none; }
+    .mw-list .ls-looks { gap: 2px; }
+    .mw-list .mw-row { gap: var(--space-2); padding-inline: 8px; }
     .mw-row { align-items: center; gap: var(--space-3); padding-block: 10px; }
     .mw-row.active .ls-look-name { font-weight: 700; }
     .mw-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -552,48 +594,57 @@
     .mw-controls { min-width: 0; padding-top: 14px; overflow-y: auto; }
     .mw-pick { display: flex; flex-direction: column; gap: 4px; }
     .mw-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-    .mw-prev { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); flex: 1; padding: 3px; overflow-y: auto; }
-    .mw-prev-head { display: flex; align-items: center; gap: var(--space-3); min-height: 34px; }
+    .mw-prev { position: relative; }
+    .mw-prev-head { display: flex; align-items: center; gap: var(--space-3); }
     .mw-prev-head > .modal-btn { flex: none; }
-    .mw-count { white-space: nowrap; font-size: var(--fs-sm); color: var(--text-muted); }
-    .mw-prev-head > .mw-count, .mw-prev-head > .mw-part:not(:has(+ .mw-count)) { margin-right: auto; }
-    .mw-up { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-6); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--bg-card); }
-    .mw-up-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-    .mw-up-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .mw-count { white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); }
+    .mw-gap { flex: 1; }
+    .mw-change { flex: none; font-size: var(--fs-sm); margin-left: calc(-1 * var(--space-1)); }
     .mw-line { display: flex; align-items: center; gap: var(--space-2); }
     .mw-line > .mw-row { flex: 1; min-width: 0; }
     /* A mood and its switch are one row: the outline goes round both. */
     .mw-item { padding-right: 10px; border: 1px solid transparent; border-radius: var(--radius); }
     .mw-item:hover, .mw-item.active { background: var(--bg-hover); }
-    .mw-item.active { border-color: var(--border-md); }
+    .mw-list .mw-row.active { border-color: transparent; }   /* the panel is the box; the row picked is filled */
     .mw-item > .mw-row, .mw-item > .mw-row:hover { border: 0; background: none; }
     .mw-line > .output-toggle { flex: none; margin-left: auto; }
-    .mw-list .mw-service-note { margin: var(--space-2) 0 var(--space-4); line-height: 1.5; font-size: var(--fs-xs); }
+    .mw-list .mw-service-note { margin: 0; padding: 0 10px var(--space-3); line-height: 1.5; font-size: var(--fs-xs); }
     .mw-part { margin: 0; font-size: var(--fs-lg); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mw-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
     .mw-time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
     .mw-now { flex: none; margin-left: auto; font-size: var(--fs-xs); font-weight: 600; color: var(--brand); }
-    .mw-room { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); align-content: start; }
-    .mw-floor { flex: 1; padding: var(--space-5); background: #08080a; border: 1px solid var(--border); border-radius: var(--radius); overflow-y: auto; }   /* as Room's */
+    .mw-room { display: grid; gap: var(--space-4); align-content: start; }
+    .mw-floor { flex: 1; padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius); overflow-y: auto; }
+    .mw-plan { position: relative; min-height: 100%; }
+    .mw-plan > .mw-scr { position: absolute; aspect-ratio: auto; }
+    .mw-plan > .mw-scr[hidden], .mw-scr.small > .mw-style { display: none; }
+    .mw-fixed { opacity: 0.55; }
     .mw-scr { position: relative; aspect-ratio: var(--w); border-radius: var(--radius-sm); overflow: hidden; background: #000; }
     button.mw-scr { display: block; width: 100%; padding: 0; border: 0; font: inherit; color: inherit; text-align: center; cursor: pointer; overflow: visible; }
     button.mw-scr > :is(.mw-bg, .mw-look) { border-radius: inherit; overflow: hidden; }
-    .mw-pickable:hover { outline: 1px solid var(--text-3); outline-offset: 2px; }
-    .mw-pickable.sel { outline: 2px solid var(--text); outline-offset: 2px; }
+    .mw-scr:is(.mw-pickable, :has(> .mw-style)):hover { outline: 1px solid var(--text-3); outline-offset: 2px; }   /* as Room's */
+    .mw-scr.mw-pickable.sel, .mw-scr.mw-pickable.sel:hover { outline: 2px solid var(--text); outline-offset: 2px; }
+    .mw-style { position: absolute; right: 8px; bottom: 8px; z-index: 3; height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.35); border-radius: 5px; background: rgba(0,0,0,0.8); color: #fff; font: inherit; font-size: var(--fs-xs, 11px); cursor: pointer; }
+    .mw-scr:hover > .mw-style { border-color: #fff; }
+    .mw-scr > .mw-style:hover { background: #fff; color: #000; }
+    .mw-scr:has(> .mw-style) > .mw-tag { max-width: calc(100% - 90px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mw-tick { position: absolute; left: 8px; bottom: 8px; z-index: 3; width: 20px; height: 20px; display: grid; place-items: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 5px; background: rgba(0,0,0,0.6); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; pointer-events: none; }
     .mw-pickable .mw-tag { left: 34px; bottom: 8px; }
-    .mw-pickable.only { outline-color: var(--brand); }   /* its own background is being chosen */
+    .mw-scr.only, .mw-scr.only:has(> .mw-style):hover { outline: 2px solid var(--brand); outline-offset: 2px; }   /* its own background is being chosen */
+    .mw-pickable:not(.sel):hover .mw-tick { background: rgba(255,255,255,0.3); }
     .mw-pickable.sel .mw-tick { background: var(--brand); border-color: var(--brand); }
+    .mw-pickable.sel:hover .mw-tick { background: var(--brand-hover); border-color: #fff; }
     .mw-kept { background: repeating-linear-gradient(45deg, #0d0d0f 0 12px, #121215 12px 24px); display: grid; place-items: center; }
     button.mw-kept { display: grid; }
     .mw-kept-text { color: var(--text-3); font-size: var(--fs-sm); }
     .mw-bg { position: absolute; inset: 0; }
+    .mw-bg:has(> .mw-bg) { overflow: hidden; }   /* one screen's part of a canvas's picture */
     .mw-bg > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .mw-look { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     .mw-look.is-alpha { background: none; }
-    .mw-slide { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-    .mw-tag { position: absolute; left: 6px; bottom: 6px; z-index: 2; font-size: var(--fs-xs, 11px); padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,0.6); color: #fff; pointer-events: none; }
+    .mw-tag { position: absolute; left: 8px; bottom: 8px; z-index: 2; font-size: var(--fs-xs, 11px); padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,0.6); color: #fff; pointer-events: none; }
     .mw-warn { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 2; font-size: var(--fs-xs, 11px); padding: 3px 8px; border-radius: 4px; background: rgba(0,0,0,0.78); color: #fff; border: 1px solid rgba(255,255,255,0.35); }
+    .mw-prev > .mw-lights { position: absolute; left: 20px; bottom: 10px; z-index: 3; }
     .mw-lights { display: flex; align-items: center; gap: var(--space-2); }
     .mw-lights .mw-swatch { width: 54px; height: 18px; }
   `;

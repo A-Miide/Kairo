@@ -694,7 +694,7 @@
       if (m.media === v) put(v); else ed.ctx.edit(ed.id, Object.assign({ colors: m.colors }, at.change(m.media)));
     };
     const mood = ed.ctx.fromMood && ed.ctx.fromMood();
-    const pick = ed.ctx.mediaRow(mood ? mood.media : window.KairoMoodColors.dressed(at.media, c.colors), at.choices, (v) => { rememberPicture(at); take(v); draw(); }, mood ? { mood: mood.name, shared: true } : at.said);
+    const pick = ed.ctx.mediaRow(mood ? mood.media : window.KairoMoodColors.dressed(at.media, c.colors), at.choices, (v) => { rememberPicture(at); take(v); draw(); }, mood ? { mood: mood.name, shared: true, off: mood.off } : at.said);
     return section('Background', pick, el('p', 'ts-props-hint ss-hint', mood ? 'Choose another to replace the mood’s on this screen.' : at.hint));
   }
   // The theme this screen draws its words with, by name, and the way to another. A theme that fills only part of the screen

@@ -34,7 +34,7 @@
     const wear = (colors, tint) => { const m = picture(); return Object.assign({ colors }, m && !MC().ownColors(m.src) ? withMedia(Object.assign({}, m, { tint })) : {}); };
 
     const box = el('div', 'modal-content mn-box'), head = el('div', 'modal-header'), body = el('div', 'mn-body'), foot = el('div', 'modal-footer');
-    const side = el('div', 'mn-side'), top = el('div', 'mn-side-head'), room = el('div', 'mw-room mw-floor'), ask = el('div', 'mn-ask');
+    const side = el('div', 'mn-side'), top = el('div', 'mn-side-head'), room = el('div', 'mw-room mw-floor ls-floor'), ask = el('div', 'mn-ask');
     head.append(el('h2', '', title), closeButton(close));
     side.append(top, o.targets.length ? room : el('p', 'setting-hint', 'No screens yet. Add them under Room.'));
     body.append(side, ask);
@@ -51,13 +51,12 @@
     const ready = () => !o.targets.length || ticked.size > 0;
 
     function drawRoom() {
-      const c = asTicked(), all = ticked.size === o.targets.length;
+      const c = asTicked();
       top.replaceChildren(el('div', 'setting-label', 'Screens'), ticked.size ? el('span', 'ss-dim', `${ticked.size} of ${o.targets.length} picked`) : el('span', 'mn-first', 'Pick at least one to start'));
-      if (o.targets.length > 1) top.appendChild(button(all ? 'Pick none' : 'Pick all', 'modal-btn secondary', () => { if (all) ticked.clear(); else o.targets.forEach(x => ticked.add(x.id)); draw(); }));
       // One not picked shows what it has now: the mood leaves it alone.
       room.replaceChildren(...o.targets.map((sc) => o.screenBox(ticked.has(sc.id) ? c : untouched, sc, {
         on: ticked.has(sc.id), title: ticked.has(sc.id) ? `Leave ${sc.name} out of this mood` : `Put this mood on ${sc.name}`,
-        toggle: () => { if (!ticked.delete(sc.id)) ticked.add(sc.id); draw(); },
+        toggle: () => { const on = ticked.has(sc.id); o.matesOf(sc).forEach(x => (on ? ticked.delete(x.id) : ticked.add(x.id))); draw(); },   // a canvas is one picture
       }, drawRoom)));
     }
     function drawControls() {
@@ -102,7 +101,6 @@
     .mn-side { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); background: var(--bg-hover); }
     .mn-side-head { flex: none; display: flex; align-items: center; gap: var(--space-3); min-height: 32px; }
     .mn-side-head > .setting-label { margin: 0; }
-    .mn-side-head > .modal-btn { margin-left: auto; }
     .mn-first { color: var(--text); font-size: var(--fs-sm); }
     .mn .mw-room { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
     .mn .ts-props-hint { margin: 0; padding: 0; }

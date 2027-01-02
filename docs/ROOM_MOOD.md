@@ -21,8 +21,8 @@ backgrounds that were chosen on purpose, and no one asked for it.
 
 ## Where the order of service lives
 
-- **The card** at the top of the left column is the only place the service is started and moved on (Start service, Next part, +5 min,
-  Finish). Its body, and Plan it, open the **order of service editor** (`service_strip.js`, the same one as the Timer tab's Order of
+- **The card** at the top of the left column is the only place the service is started and moved on (Start service, Next part,
+  Finish); Add time opens the editor at the running part (`service_add_time.js`), where the change shows before Apply, for this service only. Its body, and Plan it, open the **order of service editor** (`service_strip.js`, the same one as the Timer tab's Order of
   service button): the start time, each part's length, its **Mood**, its lights, and "Start each part on its time".
 - **Mood** in each editor row shows the mood's main colour and name, or None. Pressing it opens Moods at that part
   (`KairoShow.openMoods`, which opens Screens when it is not open); the editor steps aside and comes back with its edits on **Back to order of
@@ -32,20 +32,17 @@ backgrounds that were chosen on purpose, and no one asked for it.
   up (`moodUp.paused`) and carry on once it is turned off, the live part's at once. Turning a mood off gives every screen back
   the picture and content it had. A part's mood goes up with its part. Off, a part still starts and moves the service on, but changes
   no screen, light or MIDI cue. Both are kept after a restart (`settings.moodUp`, `settings.serviceMoods`).
-- **On and off on the card**: the card's bottom line names the mood that is up and has one switch. It is the same state as the
-  Moods tab (`moodUp`, `serviceMoods`): off is the order of service switch off, which also takes down a mood made on its own; on
-  is that switch on. With no part given a mood it is the switch of one mood: the last one up (`settings.moodLast`), or the newest.
-  Pressing the name opens Moods.
-- **A general mood given to a part** is copied: the part gets its own, and the general one stays under General moods. Same as shares
-  another part's mood instead.
-- **The screens ticked** are the ones the mood goes on, in New mood and in Moods alike. One without a tick stays as it is. With none
+- **A general mood given to a part** is copied: the part gets its own, and the general one stays under General moods. Share
+  uses another part's mood itself, so a change shows in both.
+- **The screens ticked** are the ones the mood goes on. New mood starts with the ticks; a mood already made shows its screens as
+  they will look, and **Change**, beside the count, brings the ticks back until Done. One without a tick stays as it is. With none
   ticked a mood can still change the lights and the sound. What a mood gets first goes up at once when it is on; after that, changes
   wait for Save.
-- **Turning moods off**: while a mood is up, the top of the list names it, whoever put it up, with **Turn off**. The order of
-  service's moods go off with it, so the next part puts none up.
-- **One screen's own style**: double-click it in the mood's grid, as in Room. A single click only ticks it.
+- **Turning a mood off** has one control: a general mood's own switch, or the Order of service switch for a part's mood. Turning
+  a general mood off lets the order of service carry on; the Order of service switch stops its parts putting any up.
+- **One screen's own style**: **Style** on the screen in the mood's grid, or a double-click on it, while the ticks are away.
 - **A background of its own**: Background → For picks one of the mood's screens; what is chosen then is that screen's alone, until
-  Use the same as the others.
+  its × gives it the one the others have.
 - **Room → Screens** has three tabs that change the same page in place: Room (the screens), Moods and Stage setup. A part's background on each screen, its
   colours, lights and sound are set in Moods, per part. There is no Run panel and no Undo/Redo buttons there: ⌘Z / ⇧⌘Z
   (Ctrl+Z / Ctrl+Y on Windows) still undo and redo what was changed in Screens.
@@ -88,6 +85,8 @@ A sent camera covers the background, and the background is there again when the 
 
 - Behind a lower third the camera fills the screen; in a split it shows in its place, with the background round it.
 - A screen in panels shows the camera in the same pieces as the background.
+- Videos and pictures sent to an LED wall in pieces play on the piece with the words, or on the whole wall: Room, Content,
+  Plays on (`screenSetup[id].mediaAcross`, off unless chosen). A verse or slide still takes only its own piece.
 - The live stream leaves the background out where its camera is: FFmpeg puts the camera under the page (`updateStreamHole`).
 - NDI, Syphon and DeckLink carry no camera yet, so they keep the background.
 

@@ -197,7 +197,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     let service_menu = SubmenuBuilder::new(app, "Service")
         .text("menu-service-start", "Start Service")
         .text("menu-run-segment-next", "Next Part")
-        .text("menu-service-extend", "Add 5 Minutes")
+        .text("menu-service-extend", "Add Time…")
         .text("menu-service-finish", "Finish Service")
         .separator()
         .text("menu-service-edit", "Edit Order of Service…")

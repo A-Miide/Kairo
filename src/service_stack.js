@@ -371,7 +371,7 @@ function startRenamingItemTitle(titleEl, item, onCommit) {
 // small "×" shouldn't be able to drop a section with no way back.
 // `offerDefault`: the items have a copy in Default, so the operator is asked whether it goes too
 // (unticked: only this playlist's copy is deleted). onConfirm gets { alsoDefault }.
-function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '' } = {}) {
+function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false, checkLabel = '', action = 'Delete' } = {}) {
   openPopover(anchor, (pop) => {
     pop.classList.add('svc-popover-wide');
     const msg = document.createElement('div');
@@ -398,7 +398,7 @@ function confirmDeletePopover(anchor, message, onConfirm, { offerDefault = false
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'modal-btn primary ts-danger-btn';
     deleteBtn.style.cssText = 'flex:1;justify-content:center;';
-    deleteBtn.textContent = 'Delete';
+    deleteBtn.textContent = action;
     deleteBtn.addEventListener('click', () => { const alsoDefault = !!(also && also.checked); closePopover(); onConfirm({ alsoDefault, checked: alsoDefault }); });
     row.appendChild(cancelBtn); row.appendChild(deleteBtn);
     pop.appendChild(row);

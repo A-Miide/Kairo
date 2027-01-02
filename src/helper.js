@@ -206,7 +206,8 @@
   // Where the logo is, from the right and bottom edges; the panel opens beside it, wherever there is room.
   // In Director mode the corner holds live controls, so it sits in Possible Matches there and keeps a place of its own.
   let at = null;
-  const directing = () => document.body.classList.contains('video-director');
+  const directorOn = () => document.body.classList.contains('video-director');
+  const directing = () => directorOn() && !window.KairoShow?.isOpen();   // Screens covers the Director's controls
   const placeKey = () => (directing() ? 'helperAtDirector' : 'helperAt');
   function corner() {
     const box = directing() && document.querySelector('.rs-candidates');
@@ -267,9 +268,10 @@
   window.addEventListener('resize', place);
   onSettingsChange((d) => { if (!drag && (d.reason === 'loaded' || d.keys.some((k) => k === 'helperAt' || k === 'helperAtDirector'))) place(); });
   place();
-  new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  const moved = new MutationObserver(place);
+  [document.body, document.getElementById('show-btn')].forEach((n) => n && moved.observe(n, { attributes: true, attributeFilter: ['class'] }));   // Director mode, and Screens opened or closed over it
   const beside = document.querySelector('.rs-candidates');
-  if (beside) new ResizeObserver(() => { if (directing()) place(); }).observe(beside);
+  if (beside) new ResizeObserver(() => { if (directorOn()) place(); }).observe(beside);
   // A verse to decide on comes first: while listening, the panel gets out of its way. What was typed stays.
   const matches = document.getElementById('queue-list');
   if (matches) new MutationObserver((list) => { if (isListening && !panel.hidden && list.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && n.matches('.cand-card, .locked-verse-card')))) show(false); }).observe(matches, { childList: true });

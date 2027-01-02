@@ -195,7 +195,7 @@
   const strip = (name) => window.KairoServiceStrip?.run(name);
   // Start Service begins the service; while a part is live "next" would end it, so the card's own button is the one to press.
   on('menu-service-start',  () => { if (!window.KairoService?.getSegments?.().some(x => x.status === 'live')) strip('next'); });
-  on('menu-service-extend', () => strip('extend'));
+  on('menu-service-extend', () => strip('add-time'));
   on('menu-service-finish', () => strip('finish'));
   on('menu-service-edit',   () => strip('open'));
   on('menu-service-moods',  () => window.KairoShow?.openMoods({}));

@@ -299,7 +299,11 @@ async fn fire_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Resp
     answer(r, not_found)
 }
 async fn stop_trigger(State(app): State<Shared>, Path(id): Path<String>) -> Json<Value> {
-    app.triggers.stop(&id);
+    // A part's countdown ends that part.
+    match app.segments.live_with(&id) {
+        Some(part) => drop(app.segments.stop(&part, true)),
+        None => app.triggers.stop(&id),
+    }
     Json(json!({ "ok": true }))
 }
 

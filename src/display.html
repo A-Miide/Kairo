@@ -44,6 +44,8 @@
         /* The stream's camera is put under this page (src-tauri stream.rs): a background here would cover it. */
         body.camera-below #clip-layer, body.camera-below #panel-layer { visibility: hidden; }
         body.has-panels.no-words #stage { visibility: hidden; }
+        body.media-on-wall :is(#media-layer, .media-leaving) { filter: opacity(0); }   /* drawn into the panels (drawPanels); its own opacity still says how far a fade is */
+        body.media-on-wall .media-tint { min-width: 100vw; }   /* its colours are drawn as large as it shows: the wall, not one piece */
         /* The screen's own shade over its video or picture, under the words (Style this screen). */
         #screen-shade { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
         #screen-shade[hidden] { display: none; }
@@ -111,7 +113,7 @@
         body.bible-covers :is(#slide-layer, #timer-layer) { opacity: 0 !important; }
         /* The same for a picture or video sent from Media: under a verse or slide whose design covers it on the other screens,
            a screen with its own background shows that background, not the media. */
-        body.words-cover-media :is(#media-layer, .media-leaving) { opacity: 0 !important; }
+        body.words-cover-media:not(.media-on-wall) :is(#media-layer, .media-leaving) { opacity: 0 !important; }
         /* Extra text areas (screen_areas.js). A countdown with an area of its own shows there only. */
         #area-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
         #area-layer:empty { display: none; }
@@ -1292,6 +1294,21 @@
         clearTexts(slideLayer);
     }
 
+    // Room's copies of the screens have no size while another tab is open, and get no resize on the way back: what was drawn
+    // meanwhile is fitted then.
+    let fitWaits = false;
+    const unseen = () => !document.documentElement.getClientRects().length;
+    function fitWhenShown() {
+        if (fitWaits || !unseen()) return;
+        fitWaits = true;
+        const look = () => {
+            if (unseen()) { setTimeout(() => requestAnimationFrame(look), 200); return; }
+            fitWaits = false;
+            window.dispatchEvent(new Event('resize'));
+        };
+        requestAnimationFrame(look);
+    }
+
     // A theme can show the same words more than once (a coloured copy behind them, as in Lyrics: Printed): each is fitted.
     const fitTextLayer = (binding) => slideLayer.querySelectorAll(`[data-binding="${binding}"]`).forEach(fitText);
     function fitText(el) {
@@ -1302,7 +1319,7 @@
         // Not laid out yet (0-size stage during load / detached window). Shrinking
         // against a bogus size would collapse the text to the floor — bail and let
         // the next render or the resize handler fit it once dimensions are real.
-        if (stageH < 50 || stage.clientWidth < 50) return;
+        if (stageH < 50 || stage.clientWidth < 50) { fitWhenShown(); return; }
 
         // Free-canvas verse box: the budget is its own box height when set, or
         // the space from its top edge to the bottom of the stage when auto.
@@ -1822,11 +1839,12 @@
     let panelKey = '';
     function applyPanels(v) {
         const next = v && v.panels.every(p => frac(p.out) && frac(p.part)) ? v : null;
-        const plan = (v) => v && [v.panels, v.aspect, v.words];
+        const plan = (v) => v && [v.panels, v.aspect, v.words, v.mediaAcross === true];
         if (KairoLookLayer.same(plan(next), plan(panelPlan))) return;   // nothing changed: the words are not fitted again
         panelKey = next ? JSON.stringify(plan(next)) : '';
         panelPlan = next;
         document.body.classList.toggle('has-panels', !!panelPlan);
+        if (!panelPlan) document.body.classList.remove('media-on-wall');
         document.body.classList.toggle('no-words', !!panelPlan && !frac(panelPlan.words));
         const st = document.getElementById('stage');
         const w = panelPlan && frac(panelPlan.words) ? panelPlan.words : null;   // %, not vw: #kroot
@@ -1838,6 +1856,34 @@
         if (panelPlan) panelFrame = requestAnimationFrame(drawPanels);
         else { cv.width = cv.height = 0; }
         panelDrawn = '';
+    }
+    // The videos and pictures sent to this wall, under the newest first, when they play on all of it. A theme's frame keeps media in
+    // its own place.
+    let wallIds = 0;
+    function wallMedia() {
+        const on = panelPlan.mediaAcross === true && !frameMode;
+        if (document.body.classList.contains('media-on-wall') !== on) document.body.classList.toggle('media-on-wall', on);
+        return !on ? [] : [...mediaLeaving, { el: mediaLayer, paint: mediaPaint }].map(({ el, paint }) => {
+            const m = el.querySelector('video, img'), seen = m ? Number(getComputedStyle(el).opacity) : 0;
+            if (!m || !(seen > 0) || !(m.videoWidth || m.naturalWidth)) return null;
+            m.__wall = m.__wall || ++wallIds;
+            return { m, paint, seen, fit: m.dataset.repeat ? 'repeat' : m.style.objectFit || 'contain' };
+        }).filter(Boolean);
+    }
+    function drawWallMedia(g, { m, paint, seen, fit }, W, H) {
+        const S = window.KairoScreens, vw = m.videoWidth || m.naturalWidth, vh = m.videoHeight || m.naturalHeight;
+        const lay = (from, w, h, how) => S.wallCuts(how, w / h, panelPlan, W, H).forEach(c => g.drawImage(from, c.sx * w, c.sy * h, c.sw * w, c.sh * h, c.x * W, c.y * H, c.w * W, c.h * H));
+        g.globalAlpha = seen;
+        // A picture shown whole: its soft copy fills what is left of the wall, as on a canvas (fillSides).
+        const wide = Number(panelPlan.aspect) > 0 ? Number(panelPlan.aspect) : W / H;
+        if (fit === 'contain' && m.tagName === 'IMG' && Math.abs(vw / vh / wide - 1) > 0.01) {
+            const key = wide.toFixed(2);
+            if (!m.__wallSides || m.__wallSides.key !== key) m.__wallSides = { key, copy: S.softCopy(m, wide) };
+            const copy = m.__wallSides.copy;
+            if (copy) lay(copy, copy.width, copy.height, 'fill');
+        }
+        const from = paint ? paint.canvas : m;
+        lay(from, paint ? from.width : vw, paint ? from.height : vh, fit);
     }
     let panelDrawn = '';   // what the last drawing showed
     function drawPanels() {
@@ -1855,9 +1901,10 @@
         const layer = document.getElementById('video-layer');
         const cameras = layer.dataset.zone === 'part' ? [] : [...layer.querySelectorAll('video')].filter(v => v.srcObject && v.readyState >= 2)
             .map(v => ({ v, seen: Number(getComputedStyle(v).opacity) * Number(layer.style.opacity || 1) })).filter(c => c.seen > 0);
-        if (!cameras.some(c => c.seen >= 1) && !rows.every(row => ready(clipSlots[row].el))) { panelFrame = requestAnimationFrame(drawPanels); return; }
+        const sent = wallMedia();
+        if ((!cameras.some(c => c.seen >= 1) && !rows.every(row => ready(clipSlots[row].el))) || !sent.every(s => ready(s.m))) { panelFrame = requestAnimationFrame(drawPanels); return; }
         // Drawn again only when a picture has moved on: a 25 frames-a-second clip is not drawn 60 times.
-        const sig = [W, H, panelKey, ...cameras.map(c => `${c.seen}|${c.v.currentTime}`), ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; })].join();
+        const sig = [W, H, panelKey, ...cameras.map(c => `${c.seen}|${c.v.currentTime}`), ...rows.map(row => { const s = clipSlots[row]; return `${s.key}|${s.opacity}|${s.paint ? s.paint.drawn() : s.el.currentTime}`; }), ...sent.map(s => `${s.m.__wall}|${s.seen}|${s.fit}|${s.paint ? s.paint.drawn() : s.m.currentTime}`)].join();
         if (sig === panelDrawn) { panelFrame = requestAnimationFrame(drawPanels); return; }
         panelDrawn = sig;
         if (window.KairoMoodColors.onDraw) window.KairoMoodColors.onDraw();
@@ -1878,6 +1925,7 @@
         };
         rows.forEach(row => { const s = clipSlots[row]; if (s) draw(s.paint ? s.paint.canvas : s.el, Number(s.opacity || 1)); });
         cameras.forEach(c => draw(c.v, c.seen));
+        sent.forEach(s => drawWallMedia(g, s, W, H));
         g.globalAlpha = 1;
         panelFrame = requestAnimationFrame(drawPanels);
     }
@@ -3712,7 +3760,7 @@
     // (the svc- bindings), and a shape can fill with the segment's progress. All of it reads the order of service
     // the Timer tab's plan keeps (segments, their lengths and the service start time) and works the times out with
     // service_plan.js, the same arithmetic as the operator's strip, so both always agree. It never starts or stops
-    // anything: moving on is the operator's (Next, +5 min, Keep going in the strip).
+    // anything: moving on is the operator's (Next part and Add time, on the order of service card).
     let boardSegments = [];
     let boardStart = '';            // 'HH:MM', the plan's service start
     let boardPoll = null, boardTick = null;

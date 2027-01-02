@@ -376,6 +376,24 @@ test('stagePlaces keeps hand-placed screens where they were put, fitted to the b
   assert.ok(Math.abs(wall.x + wall.w - 750) < 1e-6);          // the whole fills the width
 });
 
+test('the floor fits a few screens and grows, to scroll, when there are more', () => {
+  const room = (n) => Array.from({ length: n }, (_, i) => ({ id: `s:${i}`, w: 1920, h: 1080, screen: { id: String(i) } }));
+  const few = S.floorPlan(room(4), 791, 670, null);
+  assert.equal(few.height, 670);
+  const many = S.floorPlan(room(14), 791, 670, null);
+  assert.ok(many.height > 670 && many.places[0].w >= 240);
+  assert.ok(many.places.every(p => p.y >= 12 - 1e-6 && p.y + p.h <= many.height - 40 + 1 && p.x >= 40 - 1e-6 && p.x + p.w <= 751 + 1e-6));
+  const narrow = S.floorPlan(room(3), 250, 670, null);
+  assert.equal(narrow.height, 670, 'a narrow window is no reason to scroll');
+});
+test('a screen\u2019s box on the floor: its own, its part of a canvas, or round its pieces', () => {
+  const part = { x: 0.5, y: 0, w: 0.5, h: 1 };
+  const items = [{ id: 's:a', screen: { id: 'a' } }, { id: 'c:1', members: [{ id: 'b', canvas: { part } }] }, { id: 'p:w:1', screen: { id: 'w' } }, { id: 'p:w:2', screen: { id: 'w' } }];
+  const plan = { places: [{ id: 's:a', x: 1, y: 2, w: 3, h: 4 }, { id: 'c:1', x: 10, y: 0, w: 20, h: 5 }, { id: 'p:w:1', x: 0, y: 20, w: 5, h: 9 }, { id: 'p:w:2', x: 8, y: 22, w: 5, h: 9 }] };
+  const at = (id, whole) => { const b = S.floorSpot(plan, items, id, whole); return b && [b.x, b.y, b.w, b.h]; };
+  assert.deepEqual([at('a'), at('b'), at('b', true), at('w'), at('gone')], [[1, 2, 3, 4], [20, 0, 10, 5], [10, 0, 20, 5], [0, 20, 13, 11], null]);
+});
+
 test('an LED wall goes back to one picture, and any other kind has no pieces', () => {
   const piece = (id, x) => ({ id, name: id, out: { x: 0, y: 0, w: 0.5, h: 1 }, stage: { x, y: 0.1, w: 0.2 } });
   const settings = { screenSetup: { a: { panels: [piece('p1', 0.1), piece('p2', 0.6)], wordsPanel: 'p2' }, b: { kind: 'stage' } } };
@@ -389,12 +407,12 @@ test('an LED wall goes back to one picture, and any other kind has no pieces', (
 });
 
 test('screens not placed yet stand in rows under the placed ones', () => {
-  const r = S.stagePlaces([{ id: 'a', w: 100, h: 100, stage: { x: 0, y: 0, w: 1 } }, ...['b', 'c', 'd', 'e'].map(id => ({ id, w: 100, h: 100 }))], 1000, 1000, 0);
-  const at = (id) => r.places.find(p => p.id === id), a = at('a');
+  const r = S.stagePlaces([{ id: 'a', w: 100, h: 100, stage: { x: 0, y: 0, w: 0.3 } }, { id: 'z', w: 100, h: 100, stage: { x: 0.7, y: 0, w: 0.3 } }, ...['b', 'c', 'd', 'e'].map(id => ({ id, w: 100, h: 100 }))], 1000, 1000, 0);
+  const at = (id) => r.places.find(p => p.id === id), a = at('a'), z = at('z');
   assert.ok(at('b').y > a.y + a.h);
   assert.equal(at('b').x, a.x);
   assert.equal(at('d').y, at('b').y);               // three to a row here
-  assert.ok(at('d').x + at('d').w <= a.x + a.w);
+  assert.ok(at('d').x + at('d').w <= z.x + z.w + 1e-6);
   assert.ok(at('e').y > at('b').y + at('b').h);     // the fourth starts the next
   assert.equal(at('e').x, a.x);
 });
@@ -566,7 +584,7 @@ test('screens on a canvas share one picture, the leftmost leading', () => {
   assert.deepStrictEqual(S.canvasMembers(st, ['left', 'right']), { c: ['left', 'right'] }, 'its video still goes across');
   st.screenCanvases[0].shares = true;
   st.screenSetup.left = on(0, { media: { kind: 'picture', src: '/api/media/bin/file/a.png' } });
-  assert.deepStrictEqual(S.acrossMap(st, ['left', 'right']).right.members, ['right'], 'a screen with its own background stands alone');
+  assert.deepStrictEqual(S.acrossMap(st, ['left', 'right']), {}, 'a screen with its own background stands alone, and so does the one left');
 });
 test('one words style for a shared picture', () => {
   const rows = { b: { words: { size: 90 } }, a: { overlay: { kind: 'full' } } };
@@ -643,6 +661,9 @@ test('words put in place over a background go back to the theme’s layout witho
   assert.deepStrictEqual(at({ screenStyles: { a: { words: { box } } } }).words, null, 'a place saved before this was known');
   const resized = put(off, { size: 120 });
   assert.deepStrictEqual([at(resized).words, at(Object.assign({}, resized, { moodUp: { id: 'm' } })).words.box], [{ size: 120 }, box], 'changed meanwhile, it is kept for the mood');
+  const left = Object.assign({}, mood, { moodUp: { id: 'm', bare: ['a'] } });
+  assert.deepStrictEqual(at(left).words, { size: 90, hide: ['title'] }, 'the mood still up, but this screen taken out of it');
+  assert.deepStrictEqual(at(Object.assign({}, left, { screenSetup: setup })).words.box, box, 'then given a background of its own');
   const onTheme = put({}, { box });
   assert.deepStrictEqual(at(onTheme).words, { box }, 'put there over the theme itself: it stays');
   assert.deepStrictEqual(at(put(onTheme, { box, size: 110 })).words, { box, size: 110 });
@@ -1390,4 +1411,55 @@ test('a text box as tall as its words is measured by its lines', () => {
 test('the output draws a shape this screen shows, also over a background of its own', () => {
   const page = require('node:fs').readFileSync(require('node:path').join(__dirname, 'display.html'), 'utf8');
   assert.match(page, /if \(skipBackground && !\(layer\.shownHere && layer\.pos\)\) return;/);
+});
+
+test('a screen or canvas not placed yet is drawn to the scale of the ones that are', () => {
+  const S = require('./screens_logic.js');
+  const placed = { id: 'a', w: 1920, h: 1080, stage: { x: 0, y: 0, w: 0.4 } }, photo = { id: 'photo', w: 4000, h: 3000, stage: { x: 0, y: 0, w: 1 } };
+  const at = (items, id) => S.stagePlaces(items, 1000, 1000, 0).places.find(p => p.id === id);
+  const items = [placed, { id: 'canvas', w: 3840, h: 1080 }];
+  assert.ok(Math.abs(at(items, 'canvas').w - at(items, 'a').w * 2) < 1e-6);
+  assert.ok(Math.abs(at(items, 'canvas').h - at(items, 'a').h) < 1e-6);
+  const onPhoto = [photo, { id: 'b', w: 1920, h: 1080 }];
+  assert.ok(Math.abs(at(onPhoto, 'b').w - at(onPhoto, 'photo').w * 0.3) < 1e-6);
+});
+
+test('words do not spread over a canvas when only one screen is left sharing it', () => {
+  const S = require('./screens_logic.js');
+  const on = (x) => ({ canvas: { id: 'c', part: { x, y: 0, w: 0.5, h: 1 } } }), half = (id, x) => ({ id, name: id, out: { x, y: 0, w: 0.5, h: 1 } });
+  const settings = { screenCanvases: [{ id: 'c', name: 'Front', width: 3840, height: 1080, spans: true, shares: true }], screenSetup: { a: on(0), b: on(0.5) } };
+  assert.deepStrictEqual(Object.keys(S.acrossMap(settings, ['a', 'b'])), ['a', 'b']);
+  settings.screenSetup.b.panels = [half('p1', 0), half('p2', 0.5)];   // an LED wall in pieces shows its own picture
+  assert.deepStrictEqual(S.acrossMap(settings, ['a', 'b']), {});
+});
+
+// Three equal pieces side by side, filling a 16:9 feed.
+const thirds = { aspect: 16 / 9, panels: [0, 1, 2].map(i => ({ out: { x: i / 3, y: 0, w: 1 / 3, h: 1 }, part: { x: i / 3, y: 0, w: 1 / 3, h: 1 } })) };
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+test('a picture of the wall’s shape runs across its pieces, each showing its part', () => {
+  for (const fit of ['cover', 'contain', 'fill']) {
+    const cuts = S.wallCuts(fit, 16 / 9, thirds, 1920, 1080);
+    assert.equal(cuts.length, 3);
+    cuts.forEach((c, i) => { near(c.sx, i / 3); near(c.sw, 1 / 3); near(c.x, i / 3); near(c.w, 1 / 3); near(c.h, 1); });
+  }
+});
+test('a tall picture on a wall: whole in the middle, or cropped to fill it', () => {
+  const whole = S.wallCuts('contain', 9 / 16, thirds, 1920, 1080);
+  assert.equal(whole.length, 1, 'only the middle piece has any of it');
+  near(whole[0].sw, 1); near(whole[0].h, 1); near(whole[0].x + whole[0].w / 2, 0.5);
+  const full = S.wallCuts('cover', 9 / 16, thirds, 1920, 1080);
+  assert.equal(full.length, 3);
+  near(full[0].h, 1); near(full[0].sh, (9 / 16) / (16 / 9));
+});
+test('repeat shows the whole picture on each piece', () => {
+  const cuts = S.wallCuts('repeat', 16 / 9, thirds, 1920, 1080);
+  assert.equal(cuts.length, 3);
+  cuts.forEach(c => { near(c.sw, 1); near(c.sh, 1); near(c.w, 1 / 3); });
+});
+test('where sent media plays is kept with the wall, and goes with its pieces', () => {
+  const wall = (mediaAcross, panels = [{ id: 'a' }, { id: 'b' }]) => S.cleanSetup({ w: { kind: 'wall', panels, wordsPanel: 'a', mediaAcross } }).w;
+  assert.equal(wall(true).mediaAcross, true);
+  assert.equal(wall(undefined).mediaAcross, false);
+  assert.equal(wall(true, []).mediaAcross, false);
+  assert.equal(S.withSetup({ screenSetup: { w: wall(true) } }, 'w', { wordsPanel: 'b' }).w.mediaAcross, true);
 });

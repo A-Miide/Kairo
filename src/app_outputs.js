@@ -629,6 +629,20 @@ async function nativeStop(invokeFn, kind, id) {
 function nativeSenderLabel() {
   return document.documentElement.classList.contains('platform-win32') ? 'Spout' : 'Syphon';
 }
+// A screen's Remove asks first: it stops what the screen shows, and a sender does not come back with undo.
+function askToRemove(button, name, remove) {
+  button.addEventListener('click', () => confirmDeletePopover(button, `Remove “${name}”? It stops showing and its settings go.`, remove, { action: 'Remove' }));
+}
+
+// What is kept for an output that is being removed: its place on a canvas and in the moods, its theme and its layers.
+function forgetOutput(id) {
+  window.KairoShow?.screenRemoved(id);
+  const themes = { ...outputThemeMap() }, layers = { ...outputLayerMap() };
+  delete themes[id]; delete layers[id];
+  settings.outputThemes = themes; settings.outputLayers = layers;
+  saveSettingsPatch({ outputThemes: themes, outputLayers: layers });
+}
+
 function outputTypeLabel(type) {
   return window.KairoScreens.typeName(type, nativeSenderLabel());
 }
@@ -1382,19 +1396,17 @@ function renderDisplayDetail(host, o) {
     del.type = 'button';
     del.className = 'modal-btn secondary display-output-del';
     del.textContent = 'Remove screen';
-    del.addEventListener('click', () => {
+    askToRemove(del, o.name, () => {
       // Its window goes too: nothing else would close it once the output is gone.
       if (typeof closeDisplayWindow === 'function') closeDisplayWindow(`kairo-${o.id}`);
       displaysWaiting.delete(o.id);
+      forgetOutput(o.id);
       settings.extraDisplays = extraDisplays().filter(x => x.id !== o.id);
       const screens = { ...outputScreenMap() }; delete screens[o.id];
       settings.outputScreens = screens;
-      const themes = { ...outputThemeMap() }; delete themes[o.id];
-      const layers = { ...outputLayerMap() }; delete layers[o.id];
-      settings.outputThemes = themes; settings.outputLayers = layers;
-      saveSettingsPatch({ extraDisplays: settings.extraDisplays, outputScreens: screens, outputThemes: themes, outputLayers: layers });
+      saveSettingsPatch({ extraDisplays: settings.extraDisplays, outputScreens: screens });
       selectedOutputId = PRIMARY_DISPLAY;
-      applyOutputThemes(); applyOutputLayers(); applyOutputModes();
+      applyOutputThemes(); applyOutputLayers(); applyOutputModes(); applyOutputCanvases();
       outputsChanged();
     });
     host.appendChild(del);
@@ -1676,16 +1688,13 @@ function renderNativeOutputDetail(host, o) {
   del.type = 'button';
   del.className = 'modal-btn secondary display-output-del';
   del.textContent = `Remove this ${outputTypeLabel(kind)} output`;
-  del.addEventListener('click', async () => {
+  askToRemove(del, o.name, async () => {
     if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, kind, o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind, id: o.id })(err); } }
-    const list = nativeOutputsOf(kind).filter(x => x.id !== o.id);
-    settings[`${kind}Outputs`] = list;
-    const themes = { ...outputThemeMap() }; delete themes[o.id];
-    const layers = { ...outputLayerMap() }; delete layers[o.id];
-    settings.outputThemes = themes; settings.outputLayers = layers;
-    saveSettingsPatch({ [`${kind}Outputs`]: list, outputThemes: themes, outputLayers: layers });
+    forgetOutput(o.id);
+    settings[`${kind}Outputs`] = nativeOutputsOf(kind).filter(x => x.id !== o.id);
+    saveSettingsPatch({ [`${kind}Outputs`]: settings[`${kind}Outputs`] });
     selectedOutputId = PRIMARY_DISPLAY;
-    applyOutputThemes(); applyOutputLayers();
+    applyOutputThemes(); applyOutputLayers(); applyOutputCanvases();
     outputsChanged();
   });
   host.appendChild(del);
@@ -1817,15 +1826,13 @@ function renderDeckLinkDetail(host, o) {
   del.type = 'button';
   del.className = 'modal-btn secondary display-output-del';
   del.textContent = 'Remove this DeckLink output';
-  del.addEventListener('click', async () => {
+  askToRemove(del, o.name, async () => {
     if (invokeFn && raw.enabled) { try { await nativeStop(invokeFn, 'decklink', o.id); } catch (err) { kairoLogFailure('native-stop-failed', { kind: 'decklink', id: o.id })(err); } }
-    const list = decklinkOutputs().filter(x => x.id !== o.id);
-    const themes = { ...outputThemeMap() }; delete themes[o.id];
-    const layers = { ...outputLayerMap() }; delete layers[o.id];
-    settings.decklinkOutputs = list; settings.outputThemes = themes; settings.outputLayers = layers;
-    saveSettingsPatch({ decklinkOutputs: list, outputThemes: themes, outputLayers: layers });
+    forgetOutput(o.id);
+    settings.decklinkOutputs = decklinkOutputs().filter(x => x.id !== o.id);
+    saveSettingsPatch({ decklinkOutputs: settings.decklinkOutputs });
     selectedOutputId = PRIMARY_DISPLAY;
-    applyOutputThemes(); applyOutputLayers();
+    applyOutputThemes(); applyOutputLayers(); applyOutputCanvases();
     outputsChanged();
   });
   host.appendChild(del);
@@ -2441,7 +2448,7 @@ function outputCanvasMap(src = settings) {
     const ps = setup[o.id] && setup[o.id].panels;
     if (ps && ps.length) {
       const { w, h } = typeof monitorResolution === 'function' ? monitorResolution(o) : { w: 1920, h: 1080 };
-      map[o.id] = Object.assign({ part: { x: 0, y: 0, w: 1, h: 1 }, media: own || (c && c.media) || null, empty: false }, S.panelPlan(ps, setup[o.id].wordsPanel, w, h));
+      map[o.id] = Object.assign({ part: { x: 0, y: 0, w: 1, h: 1 }, media: own || (c && c.media) || null, empty: false }, S.panelPlan(ps, setup[o.id].wordsPanel, w, h), { mediaAcross: setup[o.id].mediaAcross });
       continue;
     }
     map[o.id] = own ? { part: { x: 0, y: 0, w: 1, h: 1 }, media: own, empty: false } // its own video wins over a canvas
@@ -2940,9 +2947,11 @@ function ocChipState(row, o, map, textOnly) {
     if (o.type !== 'display') return { on: false, disabled: true, why: `Not available for ${outputTypeLabel(o.type)}` };
     return { on: !!textOnly[o.id], disabled: false, why: 'Just the words: no background, shapes or pictures' };
   }
-  if (row.key === 'media' && o.monitor) return { on: false, disabled: true, why: 'A Monitor shows words only' };
+  if (o.monitor && ['media', 'overlay', 'video'].includes(row.key)) return { on: false, disabled: true, why: 'A Monitor shows words only' };
+  if (textOnly[o.id] && ['media', 'overlay'].includes(row.key)) return { on: false, disabled: true, why: 'This screen is set to words only' };
+  if (row.key === 'video' && !outputSupportsVideo(o.id)) return { on: false, disabled: true, why: VIDEO_NATIVE_NOTE };
   if (row.key === 'video' && !isDirectorOn()) return { on: map[o.id]?.video === true, disabled: true, why: DIRECTOR_ONLY_NOTE };
-  if (row.key === 'video') return outputSupportsVideo(o.id) ? { on: map[o.id]?.video === true, disabled: false, why: '' } : { on: false, disabled: true, why: VIDEO_NATIVE_NOTE };
+  if (row.key === 'video') return { on: map[o.id]?.video === true, disabled: false, why: '' };
   if (row.key === 'message' && !o.monitor) return { on: map[o.id]?.message === true, disabled: false, why: 'Alerts go to the Monitors; switch on to show them on this screen too' };
   return { on: map[o.id]?.[row.key] !== false, disabled: false, why: '' };
 }
@@ -2970,7 +2979,7 @@ function applyLayoutToDisplay(look, o, map, textOnly) {
   keys.forEach((k) => {
     const row = rowOf(k);
     if (!row) return;
-    const st = ocChipState(row, o, map, textOnly);
+    const st = ocChipState(row, o, map, {});   // words only or not, the Look's switches are kept for when it is turned off
     const want = look.layers ? look.layers[k] !== false : true;
     if (!st.disabled && st.on !== want) setRowForOutputs(row, [o.id], want);
   });
